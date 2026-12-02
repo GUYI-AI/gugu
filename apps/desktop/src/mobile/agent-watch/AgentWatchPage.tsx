@@ -27,6 +27,7 @@ const log = rendererLogger('mobile/agent-watch')
 const CreateSessionPage = lazy(() => import('./CreateSessionPage').then((m) => ({ default: m.CreateSessionPage })))
 
 /** 「项目」标签页自己管理返回栈，根页上可以打开时间线或新建任务。 */
+// 「我的」须用这页替换 detail 壳，避免与 PaneHeader 叠成两个返回键，其中一个会直接退回「我的」。
 type AgentWatchRoute =
   /** reveal 把外部点名的项目或不可打开的会话定位到根页。 */
   | { name: 'projects'; reveal?: { deviceId: string; sessionId: string } | { projectId: string } }
@@ -113,6 +114,7 @@ export function AgentWatchPage({
     const group = isPhoneDevice(host) ? result?.birthGroup : undefined
     if (group?.status === 'failed') {
       log.error({ deviceId: host.device_id, sessionId: session.conversationId, chatId: group.chatId, reason: group.error ?? null }, 'phone agent created but group join failed')
+      // 群满／已解散等已知拒绝报具体原因；只有认不出的才显示通用错误。
       const denial = groupJoinDenialKey(group.error)
       if (denial) toast(tWorkspace('groupJoinDenied'), 'error', tMessaging(denial))
       else toast(tWorkspace('groupJoinFailed'), 'error', messageForUser(group.error))

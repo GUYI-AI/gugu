@@ -62,6 +62,7 @@ export function createSessionAgentRosterHost({
     if (!agent) return { found: false, schedulesRemoved: 0 }
     const emdash = loadEmdashBridge()
     const sessionId = cacheString(agent.cache, SESSION_CACHE_KEY)
+    // Without the roster's session/project binding, retire only the roster entry; its session and schedules stay.
     const schedulesRemoved = emdash && sessionId ? await emdash.removeSessionSchedules(sessionId) : 0
     assistantRetireLogger.info(
       { agentUserId, hasEmdash: !!emdash, sessionId, projectId: cacheString(agent.cache, PROJECT_CACHE_KEY), schedulesRemoved },

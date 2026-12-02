@@ -157,6 +157,10 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     const create = ({ createChatView }: ChatUi) => {
       const parent = ref.current;
       if (disposed || !parent) return;
+      // AcpChatPanel reuses this transcript across sessions. A switch during lazy load runs the state effect
+      // before the view exists, so capturing old props would mount the wrong body under the new title indefinitely.
+      // Windows CDP A/B: with a 5 s chunk delay and ~120 ms switch, old code showed ALPHA under BRAVO; reading
+      // the current props showed BRAVO. Switching after 7 s worked both ways.
       const current = propsRef.current;
       const view = createChatView({
         parent, shown: shownRef.current, context: current.context, state: current.state,

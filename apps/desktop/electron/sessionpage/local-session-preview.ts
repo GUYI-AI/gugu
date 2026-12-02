@@ -31,6 +31,7 @@ export async function readBoundedLocalSessionPreview({ filePath, engine, scanOpt
     budget.charge('decodedBytes', bytes.length);
     const digest = newDigest();
     // Recover completed identity scalars from an oversized first metadata record.
+    // The identity can be complete before the metadata record is. Do not infer it from body text.
     if (end < snapshot.size && !bytes.includes(10)) Object.assign(digest, transcriptPrefixMetadata(Buffer.from(bytes).toString('utf8'), engine));
     const turns: Array<{ start: number; turn: ImportedTranscriptTurn }> = [];
     const absorb = (line: string, start: number) => {
@@ -44,6 +45,7 @@ export async function readBoundedLocalSessionPreview({ filePath, engine, scanOpt
     const scanHead = () => {
       let start = 0, examined = 0;
       // Decode complete UTF-8 records. A split final row belongs to the next window.
+      // A split character or partial JSON at the boundary must not create replacement text or a fake turn.
       for (let index = 0; index <= bytes.length; index++) {
         signal?.throwIfAborted();
         const eof = index === bytes.length;

@@ -357,6 +357,8 @@ async function provisionAndOverrideOnce(
   }
 
   // Reuse the existing process, thread and model across reopen or PTY respawn.
+  // A PTY crash leaves the separate app-server alive. Its model/effort were set as process-level -c overrides
+  // when the thread was created; Session Page has no in-place model change for an existing PTY.
   let existing = sessions.get(info.sessionId)
   // ❌ A dead socket cannot be used with --remote. Reopen the terminal and resume the same thread instead.
   if (existing && !existing.session.isLive() && !existing.session.isAwaitingTuiThread()) {

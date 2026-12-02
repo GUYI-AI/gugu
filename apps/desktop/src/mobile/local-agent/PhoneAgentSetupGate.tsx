@@ -32,6 +32,7 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
   const phoneHost = platform.kind === 'capacitor' && (platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost)
   const readsInstallation = phoneHost && !ios
   const installation = useReplica(phoneInstallation, readsInstallation ? [] : null)
+  // Native installation owns setup progress. A restored WebView identifier is not installation proof.
   const installId = !phoneHost ? null : ios ? binding?.installationId ?? null : installation.state === 'value' ? installation.value.installId : null
   const installFailure = readsInstallation && installation.state === 'error' ? installation.error : null
 

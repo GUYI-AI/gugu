@@ -2637,6 +2637,7 @@ async function resumeAcpSession(id, params) {
     loadStartedAt + SESSION_LOAD_SOFT_BUDGET_MS,
   )
   /** @type {ReplayStatus} */
+  // Omitted history is a host decision. Only an attempted replay can make history unknown.
   let historyStatus = { status: 'omitted' }
   if (replayRequest.replay) {
     historyStatus = await replayHistoryWithinBudget(replayDeadline, () => replayHistory(sessionId, generation, replayDeadline))

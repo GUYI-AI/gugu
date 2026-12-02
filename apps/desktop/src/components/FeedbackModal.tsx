@@ -156,6 +156,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
       submittedRef.current = true
       await clearFeedbackDraft(user.id)
       toast(t('feedback.submitted'), 'success')
+      // 提交成功后停在致谢态：感谢发生在用户已经付出之后，不应立刻关窗。
       setSubmitted(true)
     } catch (err) {
       // 落库/上传失败:清掉本次刚传上去的孤儿(它们已无引用),草稿仍在本地可重试(不清)。fail loud。

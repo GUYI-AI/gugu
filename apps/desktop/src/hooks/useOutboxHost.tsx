@@ -112,6 +112,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
       setSessionInputEnqueueCheck(input => {
         if (omittedFiles(input)) throw new Error(translateSessionMessage('composer.attachmentHostUpdateRequired'))
         const device = input.annotations?.length && input.deviceId && hosts.current.find(row => row.device_id === input.deviceId)
+        // An older host would deliver the words and lose the comments. Refuse before putting the row on its queue.
         if (device && !device.is_current_device && device.capabilities.task_annotations !== 1) {
           throw new Error(translateSessionMessage('composer.annotationHostUpdateRequired'))
         }

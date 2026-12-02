@@ -30,6 +30,7 @@ type CreateLocalProjectParams = {
   // #2358 Most imported local sessions measured were in non-Git folders. Requiring Git would exclude them; initializing Git would modify the user's folder.
   allowNonGit?: boolean;
   /** Imports reuse projects already registered at the repository root. */
+  // Import often starts in a directory already registered as a project; reuse it instead of inserting a duplicate.
   reuseExisting?: boolean;
   /** Keep the original cwd so Claude can find imported sessions by directory. */
   exactPath?: boolean;

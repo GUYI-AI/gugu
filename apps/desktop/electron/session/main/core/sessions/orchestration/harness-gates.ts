@@ -28,6 +28,7 @@ export function assertOfferedHarness(harnessId: string): AgentProviderId {
 }
 
 // Check the provider's message transport and launchability before writing a session row.
+// The provider/surface registry must permit delivery before a row is written, or the new task could never receive its delegation.
 export async function assertSpawnableSurface(provider: AgentProviderId, transport: SessionRuntime): Promise<void> {
   const integration = resolveSessionpageSessionIntegration(provider, transport === 'acp' ? 'acp' : 'tui');
   if (integration.messageTransport === 'none') {

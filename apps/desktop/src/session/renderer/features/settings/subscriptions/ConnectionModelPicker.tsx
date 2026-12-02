@@ -89,6 +89,7 @@ export function useConnectionModelList(machine: string | null, source: Connectio
       clearTimeout(timer)
     }
   }, [machine, sourceKey])
+  // Switching source must show reading immediately. Never display models fetched for the previous source.
   return !sourceKey ? { kind: 'waiting' } : read.key === sourceKey ? read.list : { kind: 'reading' }
 }
 

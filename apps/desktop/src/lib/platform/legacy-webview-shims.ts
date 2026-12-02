@@ -1,6 +1,8 @@
 // Android WebViews behind Chrome 98 lack structuredClone plus several newer built-ins.
 // Install only missing methods, before the renderer reads its first local snapshot.
 
+// Android 11 and earlier may still have Chrome 91. Without structuredClone (Chrome 98), the first local read
+// throws before rendering and leaves only the error page. Load these shims before application modules.
 function dataCloneError(value: unknown): DOMException {
   return new DOMException(`${String(value)} could not be cloned.`, 'DataCloneError')
 }

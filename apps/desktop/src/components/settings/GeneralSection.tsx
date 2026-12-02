@@ -78,6 +78,7 @@ const NOTIFICATION_PERMISSION: readonly SystemPermission[] = ['notifications']
  */
 export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () => void }) {
   const { t } = useTranslation('main')
+  // 选中态看偏好：系统此刻是浅色时，跟随系统也不能把高亮落在「浅色」。
   const { preference: themePreference, setTheme } = useTheme()
   const mobile = useMobileShell()
   const { preference, setPreference } = useLocale()

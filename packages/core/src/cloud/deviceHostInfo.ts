@@ -120,6 +120,7 @@ export function parseServerRollback(text: string, nowMs: number, supervisorVersi
   const data = last?.kind === 'rolledBack' ? { version: last.bad, restored: last.back, at: last.at } : record
   if (typeof data.version !== 'string' || !data.version || typeof data.restored !== 'string' || !data.restored) return null
   if (typeof data.at !== 'number' || !Number.isFinite(data.at) || nowMs - data.at > SERVER_ROLLBACK_REPORT_MS) return null
+  // The currently running supervisor has moved on; the old rollback no longer describes this device.
   if (supervisorVersion && supervisorVersion !== data.restored) return null
   return { version: data.version, restored: data.restored }
 }

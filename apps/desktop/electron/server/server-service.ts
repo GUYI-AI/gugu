@@ -225,6 +225,7 @@ export function stopRegisteredSystemdService(): (() => void) | undefined {
   }
 }
 
+// A systemd user service without linger stops when the last SSH session exits, even after installation succeeded.
 function lingerEnabled(user: string): boolean {
   const r = tryRun('loginctl', ['show-user', user, '-p', 'Linger', '--value'])
   return r.ok && r.out === 'yes'
@@ -475,6 +476,8 @@ const expectedSupervisor = (mode: ServiceMode): RunningServer['supervisedBy'] =>
   mode === 'launchd' ? 'launchd' : mode === 'fallback' ? 'none' : 'systemd'
 
 // Reinstall can interrupt active agents; report it before replacing the running version.
+// Reinstall is the urgent upgrade (spec 5): warn about interrupting the active turn, then replace the daemon now.
+// Database history and tmux sessions remain. Return false after reporting a failure to confirm the target version.
 export async function installServiceWith(out: Out, deps: InstallServiceDeps): Promise<boolean> {
   const { mode, targetVersion } = deps
   const deadline = deps.now() + CONFIRM_TIMEOUT_MS

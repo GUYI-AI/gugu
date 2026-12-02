@@ -51,6 +51,8 @@ export type EmdashLibraryMcpForSession = {
 }
 
 // 每次开启或重开按宿主能力与任务已有 MCP 决定资源库里哪些可以送达。
+// Filter missing entries, unsupported native/HTTP transports, then same-name MCPs read from this task's directory.
+// The task's user, local or project MCP wins on a same-name match.
 export async function emdashLibraryMcpForSession(sessionId: string): Promise<EmdashLibraryMcpForSession> {
   const session = (await getSessions()).find((row) => row.id === sessionId)
   if (!session?.libraryMcp?.length) return { servers: [], leftOut: [] }

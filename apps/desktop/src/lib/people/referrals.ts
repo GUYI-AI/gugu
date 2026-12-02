@@ -45,6 +45,7 @@ async function referralRequest(expectedUserId: string, request: () => PromiseLik
 
 export async function getMyReferral(expectedUserId: string): Promise<ReferralSummary> {
   const row = await referralRequest(expectedUserId, () => dataClient.schema('billing').rpc('referral_me')) as ReferralSummaryCandidate | null
+  // Reject a missing field so a failed read cannot look like zero invitations.
   if (!isReferralSummary(row)) throw new Error('Referral service returned an invalid response')
   return row
 }

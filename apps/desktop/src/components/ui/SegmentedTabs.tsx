@@ -120,6 +120,7 @@ export function SegmentedTabs<T extends string>({
     const target = items[next]
     if (!target) return
     onChange(target.value)
+    // Move focus with selection, or the next arrow key starts from the previous tab.
     listRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
   }, [items, focusIndex, onChange])
 

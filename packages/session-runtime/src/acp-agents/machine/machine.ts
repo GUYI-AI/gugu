@@ -523,6 +523,7 @@ function evolveWorkEnded(s: SessionMachineState, ev: Extract<DomainEvent, { type
   // Record an end before provider admission without stopping or draining anything.
   if (s.phase.kind === 'ready') return changed(s, { lastStopReason: stopReason, lastTurnOutcome });
   if (s.phase.kind !== 'working' && s.phase.kind !== 'cancelling') return warn(s, `WorkEnded in phase '${s.phase.kind}'`);
+  // Ending foreground work releases the next input. Background agents do not keep the foreground turn open.
   const { queuedPrompts, effects: queueEffects } = ev.dequeueQueuedPrompt === false
     ? { queuedPrompts: s.queuedPrompts, effects: [] }
     : dequeuePromptEffects(s.queuedPrompts);

@@ -184,6 +184,7 @@ async function dialForward(context: ForwardDialContext, forward: Forward, sessio
     forward.child = null;
     closeAskpass(forward);
     // A live forward can close after readiness. Before readiness the polling loop classifies the exit.
+    // A holder retries a closed forward on its next load.
     if (forward.link.phase === 'ready') publish(forward, { phase: 'closed', localPort: null, prompt: null });
   });
 
