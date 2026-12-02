@@ -109,6 +109,49 @@ export function CustomModelCatalog({ list, enabled, entries, onChange, allowManu
   </div>;
 }
 
+/** The same three token fields edit a single model or the selected catalog models. */
+export function ModelTokenLimits({ input, field, choose, settle, adjusted, catalog, hint }: {
+  input: number | undefined;
+  field: (key: LimitKey) => { value: number | undefined; text: string; placeholder?: string };
+  choose: (key: LimitKey, text: string, value: number | undefined | null) => void;
+  settle: (input?: number) => void;
+  adjusted?: string;
+  catalog?: boolean;
+  hint?: string;
+}) {
+  const { translate } = useSessionMessages();
+  const labels = { contextWindow: 'customModels.inputLimit', maxOutput: 'customModels.outputLimit', maxContext: 'customModels.maxContext' } as const;
+  const description = (key: LimitKey) => {
+    if (key === 'contextWindow') return translate('customModels.inputLimitHint');
+    if (key === 'maxContext') return input
+      ? translate('customModels.maxContextHintCapped', { limit: formatTokenLimit(input) })
+      : translate('customModels.maxContextHint');
+  };
+  const limitField = (key: LimitKey, presets: readonly (readonly [string, number])[]) => {
+    const { value, text, placeholder = translate('customModels.limitDefault') } = field(key);
+    const help = description(key);
+    return <label className="gg-model-field">
+      <span className="gg-model-field-label">{translate(labels[key])}</span>
+      <Input type="text" inputMode="numeric" spellCheck={false} data-testid={`custom-model-${key}`} value={text}
+        aria-invalid={parseTokenLimit(text) === null ? true : undefined} placeholder={placeholder}
+        onChange={event => choose(key, event.target.value, parseTokenLimit(event.target.value))}
+        onBlur={key === 'maxOutput' ? undefined : event => { if (!leftForSave(event)) settle(); }} />
+      <span className={catalog ? 'gg-model-limit-presets flex-wrap' : 'gg-model-limit-presets'}>
+        {presets.map(([label, tokens]) => <Button key={tokens} type="button" size="sm" variant="ghost" aria-pressed={value === tokens}
+          onClick={() => { choose(key, label, tokens); if (key === 'contextWindow') settle(tokens); }}>{label}</Button>)}
+      </span>
+      {help && <span className="gg-model-hint">{help}</span>}
+      {key === 'maxContext' && adjusted && <span className="gg-model-hint" data-tone="warning" data-testid="custom-model-maxContext-adjusted">
+        {translate('customModels.maxContextAdjusted', { limit: adjusted })}</span>}
+      {key === 'maxContext' && hint && <span className="gg-model-hint">{hint}</span>}
+    </label>;
+  };
+  return <>
+    <div className="gg-model-limits">{limitField('contextWindow', INPUT_LIMITS)}{limitField('maxOutput', OUTPUT_LIMITS)}</div>
+    <div className="gg-model-limits">{limitField('maxContext', contextPresets(input))}</div>
+  </>;
+}
+
 export function CatalogModelFields({ entries, onChange, protocolControl, fastSupported, limitDrafts, onLimitDraft }: {
   entries: readonly (ModelSettings | undefined)[];
   /** Fast is a request field of the OpenAI protocols: off and disabled when the address speaks neither (as in one model's form). */
@@ -160,36 +203,14 @@ export function CatalogModelFields({ entries, onChange, protocolControl, fastSup
     onLimitDraft('maxContext', undefined);
     setAdjusted([...new Set(lowered)].sort((a, b) => a - b));
   };
-  const input = sameValue(entry => entry?.contextWindow);
-  const limitField = (key: LimitKey, presets: readonly (readonly [string, number])[]) => {
+  const choose = (key: LimitKey, text: string, parsed: number | undefined | null) => {
+    onLimitDraft(key, text);
+    if (parsed !== null) applyLimit(key, parsed);
+    if (key !== 'maxOutput') setAdjusted([]);
+  };
+  const field = (key: LimitKey) => {
     const { value, differs } = sameValue(entry => key === 'maxContext' ? maxContextOf(entry) : entry?.[key]);
-    const text = limitDrafts[key] ?? formatTokenLimit(value);
-    const choose = (typed: string, parsed: number | undefined | null) => {
-      onLimitDraft(key, typed);
-      if (parsed !== null) applyLimit(key, parsed);
-      if (key !== 'maxOutput') setAdjusted([]);
-    };
-    const choices = key === 'maxContext' ? contextPresets(input.value) : presets;
-    const description = key === 'contextWindow' ? translate('customModels.inputLimitHint') : key === 'maxContext'
-      ? input.value ? translate('customModels.maxContextHintCapped', { limit: formatTokenLimit(input.value) }) : translate('customModels.maxContextHint')
-      : undefined;
-    return (
-    <label className="gg-model-field">
-      <span className="gg-model-field-label">{translate(key === 'contextWindow' ? 'customModels.inputLimit' : key === 'maxOutput' ? 'customModels.outputLimit' : 'customModels.maxContext')}</span>
-      <Input type="text" inputMode="numeric" spellCheck={false} data-testid={`custom-model-${key}`} value={text}
-        aria-invalid={parseTokenLimit(text) === null ? true : undefined}
-        placeholder={differs && limitDrafts[key] === undefined ? mixed : translate('customModels.limitDefault')}
-        onChange={event => choose(event.target.value, parseTokenLimit(event.target.value))}
-        onBlur={key === 'maxOutput' ? undefined : event => { if (!leftForSave(event)) settle(); }} />
-      <span className="gg-model-limit-presets flex-wrap">
-        {choices.map(([label, tokens]) => <Button key={tokens} size="sm" type="button" variant="ghost"
-          aria-pressed={value === tokens} onClick={() => { choose(label, tokens); if (key === 'contextWindow') settle(tokens); }}>{label}</Button>)}
-      </span>
-      {description && <span className="gg-model-hint">{description}</span>}
-      {key === 'maxContext' && adjusted.length > 0 && <span className="gg-model-hint" data-tone="warning" data-testid="custom-model-maxContext-adjusted">
-        {translate('customModels.maxContextAdjusted', { limit: adjusted.map(formatTokenLimit).join(' / ') })}</span>}
-    </label>
-    );
+    return { value, text: limitDrafts[key] ?? formatTokenLimit(value), placeholder: differs && limitDrafts[key] === undefined ? mixed : undefined };
   };
 
   return <>
@@ -245,12 +266,7 @@ export function CatalogModelFields({ entries, onChange, protocolControl, fastSup
         </div>
       </fieldset>
     </div>}
-    <div className="gg-model-limits">
-      {limitField('contextWindow', INPUT_LIMITS)}
-      {limitField('maxOutput', OUTPUT_LIMITS)}
-    </div>
-    <div className="gg-model-limits">
-      {limitField('maxContext', [])}
-    </div>
+    <ModelTokenLimits catalog input={sameValue(entry => entry?.contextWindow).value}
+      field={field} choose={choose} settle={settle} adjusted={adjusted.map(formatTokenLimit).join(' / ')} />
   </>;
 }
