@@ -30,7 +30,7 @@ test('phone session_message refuses files, says how to hand them over, and sends
   const fx = await fixture()
   try {
     assert.equal(fx.send.parameters.properties.files, undefined)
-    await assert.rejects(fx.send.execute('call-one', { to: [`session:${fx.receiver.sessionId}`], text: 'here', files: [{ file_path: '/tmp/a.bin' }] }),
+    await assert.rejects(fx.send.execute('call-one', { to: [`session:${fx.receiver.sessionId}`], text: 'here', files: [{ file_path: join(tmpdir(), 'unsent.bin') }] }),
       /no longer carries files; nothing was sent.*local path.*file_put/s)
     assert.equal(fx.delivered.length, 0)
   } finally { await fx.close() }
