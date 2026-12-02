@@ -80,6 +80,29 @@ it('turning the switch off removes both cues from an already open group card, an
   await waitFor(() => document.querySelector('[data-testid="group-details-entry-dot"]') && document.querySelector('.group-details-entry-label'));
 });
 
+function ConversationTab({ kind }: { kind: 'group' | 'dm' }) {
+  const [title, setTitle] = useState<HTMLElement | null>(null);
+  return <>
+    <div data-chat-workspace-conversation-tab="" style={{ display: 'flex', width: 160, height: 34 }}>
+      <span ref={setTitle} className="flex flex-1" />
+    </div>
+    <ChatBlockHead host={{ icon: null, title }} chat={{ ...chat, kind }} name="w" avatar={null} isAgent={false} />
+  </>;
+}
+
+it.each(['group', 'dm'] as const)('full-view %s tab opens its shared card on right click, with group hints only', async kind => {
+  writeDevicePreferences({ groupDetailsEntryHint: true });
+  harness = createReactHarness();
+  await renderWithAppProviders(harness, <ConversationTab kind={kind} />);
+  const tab = document.querySelector<HTMLElement>('[data-chat-workspace-conversation-tab]')!;
+  await userEvent.click(document.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')!);
+  expect(document.querySelector('[data-testid="conversation-card"]')).toBeNull();
+  await userEvent.click(tab, { button: 'right' });
+  const row = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]'));
+  expect(!!document.querySelector('[data-testid="group-details-entry-dot"]')).toBe(kind === 'group');
+  expect(!!row.querySelector('.group-details-entry-label')).toBe(kind === 'group');
+});
+
 // Owner 11-26: 「点 Search chat history 到 prompt 最终出现」 — the search panel mounts with its input focused in the same
 // render the card closes in, and the closing card handed focus back to the name: the prompt was up but typing went nowhere.
 function CapsuleWithSearch() {
