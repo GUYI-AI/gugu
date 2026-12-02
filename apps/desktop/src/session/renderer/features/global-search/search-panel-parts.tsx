@@ -45,7 +45,7 @@ export function PanelHints({ hints, end }: { hints: readonly { keys: readonly Ho
     <span key={label} className={className ?? 'flex items-center gap-1'}>{keys.map((key) => <Shortcut key={key} hotkey={key} variant="keycaps" />)}{label}</span>
   )
   return (
-    <div className="flex shrink-0 items-center gap-4 border-t border-foreground/[0.08] px-4 py-2 text-xs text-foreground/40 max-sm:hidden">
+    <div data-search-keyboard-hints="" className="flex shrink-0 items-center gap-4 border-t border-foreground/[0.08] px-4 py-2 text-xs text-foreground/40 max-sm:hidden">
       {hints.map((item) => hint(item))}
       {end && hint(end, 'ml-auto flex items-center gap-1')}
     </div>
