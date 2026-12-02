@@ -614,6 +614,7 @@ export const enUSSessionWorkflowMessages = {
   'taskConfig.sessionViewGeneralRequiredHere': 'Started from here, {name} runs in General mode',
   'taskConfig.sessionViewRemoteNeedsSsh': 'General only here. For Terminal, add this machine with Remote SSH in Settings → Devices.',
   'taskConfig.sessionViewCodeOnly': "{name}'s General mode is not available yet, so it runs in Terminal mode",
+  'taskConfig.sessionViewTerminalUnsupportedVersion': "{name} {version} doesn't support Terminal mode yet, so it runs in General mode",
   // 选择闸只剩这一类失败还要出声,人话直说(product spec:19:实现术语不见用户)。
   // 「没装 / 没配默认 / id 退役」三条已于 2026-09-17 退成空态,不再有文案 —— 理由见
   // `provider-selection.ts` 的 `resolveSessionProviderSelection` 抬头。
@@ -1336,6 +1337,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'taskConfig.sessionViewGeneralRequiredHere': '从这里发起时，{name} 只能用通用模式',
   'taskConfig.sessionViewRemoteNeedsSsh': '此处仅支持「通用」。如需使用「终端」，请在「设置 → 设备」中通过远程 SSH 添加此设备。',
   'taskConfig.sessionViewCodeOnly': '{name} 的通用模式尚未接入，当前使用终端模式',
+  'taskConfig.sessionViewTerminalUnsupportedVersion': '{name} {version} 暂不支持终端模式，当前使用通用模式',
   // 选择闸只剩这一类失败还要出声,人话直说(product spec:19:实现术语不见用户)。
   'providerSelection.noTaskpageSession': '{name} 暂不支持在此创建 Agent，请选择其他智能体。',
 

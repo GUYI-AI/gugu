@@ -47,7 +47,7 @@ describe('opencode --version', () => {
     await expect(probe(stdout)).resolves.toMatchObject({ harnessVersion: version });
   });
 
-  it('the terminal leg refuses v2, pointing to the chat mode', async () => {
+  it('the terminal leg refuses v2, pointing to General mode', async () => {
     const refused = resolveSessionRuntimeCompatible({
       providerId: 'opencode',
       surface: 'tui',
@@ -57,7 +57,7 @@ describe('opencode --version', () => {
       executionContext: contextPrinting('opencode v2.4.3\n'),
     });
     await expect(refused).rejects.toMatchObject({ code: 'runtime-version-unsupported', installedVersion: '2.4.3' });
-    await expect(refused).rejects.toThrow(/does not support harness runtime 2\.0\.0 or newer; found .*Use the chat mode/);
+    await expect(refused).rejects.toThrow(/does not support harness runtime 2\.0\.0 or newer; found .*General mode/);
   });
 
   it('a readable version below the floor is still refused', async () => {
