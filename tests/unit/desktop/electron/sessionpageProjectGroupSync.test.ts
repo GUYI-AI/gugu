@@ -290,7 +290,7 @@ async function settleCloud(): Promise<void> {
   await settleSessionpageCloudProvisioning()
 }
 /**
- * A session is named when it is created (createSession → task-name.ts → `defaultTaskAgentName`) and carries that
+ * A session is named when it is created (createSession → session-name.ts → `defaultTaskAgentName`) and carries that
  * name from then on; provisioning only binds the name the session carries. `sessionNames` stands in for those
  * session rows: a session already bound in the roster carries its identity's name, a new one is named once.
  */
@@ -816,23 +816,23 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
 
   it('retains an existing identity when a cloud retry fails and retries the same identity on reopen', async () => {
     const { awaitSessionpageCloudIdentity, setCloudProvisionRetryDelaysForTests } = await import(SUT)
-    const task = { sessionId: 'retry-task', providerId: 'codex', surface: 'tui', cwd: '/retry', projectId: '' }
+    const session = { sessionId: 'retry-task', providerId: 'codex', surface: 'tui', cwd: '/retry', projectId: '' }
     const provisionOneTrip = vi.fn(deps.provisionOneTrip).mockRejectedValueOnce(new Error('temporary mint failure'))
     const withDeps = { ...deps, provisionOneTrip }
     roster.push({
       id: 'pending-row', name: 'Codex 7', agent_type: 'codex', gugu_user_id: 'pending-agent',
-      cache: { emdash_session_id: task.sessionId, sessionpage_owner_user_id: 'owner-1', sessionpage_cloud_identity_state: 'pending' },
+      cache: { emdash_session_id: session.sessionId, sessionpage_owner_user_id: 'owner-1', sessionpage_cloud_identity_state: 'pending' },
     })
     setCloudProvisionRetryDelaysForTests([])
     try {
-      const first = await provisionCreated(task, withDeps)
+      const first = await provisionCreated(session, withDeps)
       await settleCloud()
       expect(first?.guguAgentUserId).toBe('pending-agent')
       await expect(awaitSessionpageCloudIdentity('pending-agent')).rejects.toThrow('cloud identity provisioning failed')
       expect(roster[0]?.cache?.sessionpage_cloud_identity_state).toBe('failed')
       expect(removedRuntimeSessions).toEqual([])
 
-      const reopened = await provisionCreated(task, withDeps)
+      const reopened = await provisionCreated(session, withDeps)
       await settleCloud()
       expect(reopened?.guguAgentUserId).toBe('pending-agent')
       await expect(awaitSessionpageCloudIdentity('pending-agent')).resolves.toBeUndefined()

@@ -11,7 +11,7 @@ describe('agent rows', () => {
     const fork = session('fork', 'agent-f', 'parent')
     const parent = session('parent', 'agent-p')
     expect(rows([parent, fork]).onlyForks.has('agent-f')).toBe(true)
-    expect(rows([fork]).withTopLevelTask.has('agent-f')).toBe(true)
+    expect(rows([fork]).withTopLevelSession.has('agent-f')).toBe(true)
   })
 
   it('uses the DM for a pin even when hidden, and the session row only when there is no DM', () => {

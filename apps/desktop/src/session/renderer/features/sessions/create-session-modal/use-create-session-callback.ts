@@ -22,7 +22,7 @@ import { buildInitialSession } from './build-create-session-params';
 import { firstTurnTransportOf } from './first-turn-transport';
 import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
 import { turnAttachmentText } from '@gugu/core/shared/attachmentFolderLine';
-import { assertTaskAttachmentProtocol, taskAttachmentUsesSsh, taskAttachmentWorkspacePath } from '@/lib/taskAttachmentTarget';
+import { assertSessionAttachmentProtocol, sessionAttachmentUsesSsh, sessionAttachmentWorkspacePath } from '@/lib/sessionAttachmentTarget';
 import { readCachedDevices } from '@/store/devicesCache';
 import type { CreateSessionState } from './use-create-session-state';
 import { composerDrafts, type PendingCreationMessage, type SubmittedComposerDraft } from '../composer-drafts';
@@ -126,7 +126,7 @@ function allowsAttachmentProtocol(
   if (pendingAttachmentCount > 0 && !pendingMessage()) {
     const deviceId = selectedProjectId ? machineRegistry.machineOf(selectedProjectId) : null;
     if (deviceId) {
-      try { assertTaskAttachmentProtocol(readCachedDevices().find(device => device.device_id === deviceId)?.capabilities?.remote_protocol); }
+      try { assertSessionAttachmentProtocol(readCachedDevices().find(device => device.device_id === deviceId)?.capabilities?.remote_protocol); }
       catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         log.warn('Attachment protocol check failed', { machineId: deviceId, error: detail });
@@ -191,8 +191,8 @@ function prepareFirstTurn(
   baseSession: BaseSession, input: InitialSessionState, named: readonly TurnFileRef[], deviceId: DeviceId,
   transport: FirstTurnTransport, taskChatId: string | undefined, draft: SessionDraft,
 ) {
-  const files = named.map(ref => deviceId && taskAttachmentUsesSsh(deviceId)
-    ? { ...ref, path: undefined, workspacePath: taskAttachmentWorkspacePath(ref.itemId, ref.name) } : ref);
+  const files = named.map(ref => deviceId && sessionAttachmentUsesSsh(deviceId)
+    ? { ...ref, path: undefined, workspacePath: sessionAttachmentWorkspacePath(ref.itemId, ref.name) } : ref);
   // ACP keeps the person's words: Life prepares file context only after placement. PTY retains its text-only leg.
   const text = baseSession.type === 'acp' ? input.prompt.trim() : [input.prompt.trim(),
     ...named.map(ref => turnAttachmentText(ref, deviceId || !ref.path || taskChatId ? null : { localPath: ref.path })),
@@ -319,7 +319,7 @@ async function finishCreatedMessage(
   // retry needs no second write.
   void input.rememberStartedConfiguration(sessionId).catch((error: unknown) => {
     log.error('remember the started configuration failed', { error: error instanceof Error ? error.message : String(error) });
-    toast({ title: translateSessionMessage('task.newSessionMemoryNotSaved'), description: messageForUser(error), tier: 'warning' });
+    toast({ title: translateSessionMessage('session.newSessionMemoryNotSaved'), description: messageForUser(error), tier: 'warning' });
   });
   // The first ACP turn is already queued; its dispatch waits until DM placement (including SSH upload) has finished.
   try {

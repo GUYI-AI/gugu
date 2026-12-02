@@ -3,7 +3,7 @@ import { sessionStartFailureLine } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { agentOffersConnections, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
 import { useConnectionPanel } from '@renderer/features/settings/subscriptions/use-connection-panel';
-import { useSearchedTaskReveal, useSessionSourceMessage } from './use-session-source-message';
+import { useSearchedSessionReveal, useSessionSourceMessage } from './use-session-source-message';
 import { useConversationVisibility } from '@/components/chat/useConversationVisibility';
 import { useNativeConversationRead } from '@/hooks/useNativeConversationRead';
 import { useSessionMessageQuotes } from './use-session-message-quotes';
@@ -71,7 +71,7 @@ import { resolveAttachmentDataUrl } from './acp-attachment-image';
 import { useBirthGroupJoin } from './use-birth-group-join';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { agentForksOn } from '@shared/core/agents/agent-payload';
-import { forkTask } from '@renderer/features/sessions/fork-task';
+import { startSessionFork } from '@renderer/features/sessions/fork-session';
 import {
   ThreadWelcome,
   type ThreadSuggestion,
@@ -194,7 +194,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     setComposerSlot(null);
     setHeroSlot(null);
   }, [bindGoneView]);
-  useSearchedTaskReveal(store, chatView, sourceMessage.reveal);
+  useSearchedSessionReveal(store, chatView, sourceMessage.reveal);
 
   /**
    * 滚到顶 ⇒ 往上翻一页(#5381)。
@@ -430,7 +430,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           // 版本低于下界:说出要几、现在是几(与终端腿 #6341 同一句),给更新入口;升好了点重试。
           return {
             code: 'start-failed',
-            label: translate('taskError.runtimeUpgradeRequired', {
+            label: translate('sessionError.runtimeUpgradeRequired', {
               harnessName: agent?.name ?? providerId ?? '',
               supportedFloor: error.supportedFloor,
               installedVersion: error.installedVersion,
@@ -439,7 +439,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             actions: [
               ...(providerId
                 ? [{
-                    label: translate('taskError.runtimeUpgradeOpenInstaller', { harnessName: agent?.name ?? providerId }),
+                    label: translate('sessionError.runtimeUpgradeOpenInstaller', { harnessName: agent?.name ?? providerId }),
                     run: () => openAgentAppDetail(navigate, providerId, machine),
                   }]
                 : []),
@@ -520,7 +520,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
           const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, store.startFailure, translate);
           if (!reason) return { code: 'start-failed', label: text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
-            ? [{ label: translate('taskError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
+            ? [{ label: translate('sessionError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
             : [retry] };
           return {
             code: membership ? 'membership-required' : 'start-failed',
@@ -615,11 +615,11 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const messageEditPending = store?.reverting ?? false;
   // The agent speaking in this transcript is this task; its name is the task's one name.
   const conversationAgentName = sessionStore?.data.title ?? null;
-  const canForkTask = !!store && agentForksOn(agents?.find(agent => agent.id === providerId)?.capabilities, 'acp');
+  const canForkSession = !!store && agentForksOn(agents?.find(agent => agent.id === providerId)?.capabilities, 'acp');
   const quotes = useSessionMessageQuotes(store, editorApiRef, {
     canEdit: (itemId) => (store?.isRejectedInput(itemId) ?? false) || (historyActionsEnabled && (store?.canRevertMessage(itemId) ?? false)),
     onEdit: (itemId) => store?.beginMessageEdit(itemId),
-    ...(canForkTask ? { onForkTask: () => forkTask({ projectId: store.projectId, sessionId: store.sessionId, navigate, translate }) } : {}),
+    ...(canForkSession ? { onForkSession: () => startSessionFork({ projectId: store.projectId, sessionId: store.sessionId, navigate, translate }) } : {}),
   });
   const openWebLink = useOpenWebLink();
   const transcriptCommands = useMemo<ChatCommands>(

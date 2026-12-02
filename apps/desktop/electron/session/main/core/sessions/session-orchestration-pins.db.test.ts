@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import { setProjectGroupHost } from '../projects/project-group-host';
 import { setSessionIdentityHost } from './session-identity-host';
-import { setTaskNamer } from './task-name';
+import { setSessionNamer } from './session-name';
 
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
@@ -101,10 +101,10 @@ import { sessionOutputs } from './session-outputs';
 import { resolveCreateModelChoice } from './spawn-model-selection';
 import {
   openSessionFileForApp,
-  openTaskBrowserPane,
+  openSessionBrowserPane,
   runSessionAction,
   setRemotePaneOpener,
-  showTaskPageOnDesktop,
+  showSessionAppPageOnDesktop,
   type SessionCallerContext,
 } from './session-orchestration';
 
@@ -117,7 +117,7 @@ const target = { projectId: 'project-1', sessionId: 'target' };
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 
 beforeEach(async () => {
-  setTaskNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error('no identities in this test'); } });
+  setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error('no identities in this test'); } });
   fixture = await openFixture('empty');
   setSessionIdentityHost({ archive: async () => null, release: async () => {}, restore: async () => {} });
   setProjectGroupHost({
@@ -161,7 +161,7 @@ afterEach(() => {
   setRemotePaneOpener(null);
   setProjectGroupHost(null);
   setSessionIdentityHost(null);
-  setTaskNamer(null);
+  setSessionNamer(null);
   fixture.close();
   mocks.db = undefined;
 });
@@ -257,7 +257,7 @@ describe('openSessionFileForApp', () => {
 describe('openTaskBrowserPane', () => {
   it('acquires the task\'s browser tab for a url and records a page it created', async () => {
     mocks.nextResult = { success: true, browserId: 'browser-1', created: true };
-    await expect(openTaskBrowserPane(target, 'https://example.com/page')).resolves.toBe('browser-1');
+    await expect(openSessionBrowserPane(target, 'https://example.com/page')).resolves.toBe('browser-1');
     expect(mocks.emit).toHaveBeenCalledWith(sessionOpenBrowserInPaneChannel, {
       requestId: expect.any(String), projectId: 'project-1', sessionId: 'target', url: 'https://example.com/page', intent: 'pinned',
       acquire: { browserId: undefined, createIfMissing: true, deadline: expect.any(Number), mapped: true },
@@ -267,7 +267,7 @@ describe('openTaskBrowserPane', () => {
 
   it('with no url restores a blank tab without creating one, and never records the blank page', async () => {
     mocks.nextResult = { success: true, browserId: 'browser-2', created: true };
-    await expect(openTaskBrowserPane(target, undefined, undefined, 'browser-2')).resolves.toBe('browser-2');
+    await expect(openSessionBrowserPane(target, undefined, undefined, 'browser-2')).resolves.toBe('browser-2');
     expect(mocks.emit).toHaveBeenCalledWith(sessionOpenBrowserInPaneChannel, expect.objectContaining({
       url: 'about:blank', acquire: expect.objectContaining({ browserId: 'browser-2', createIfMissing: false }),
     }));
@@ -275,23 +275,23 @@ describe('openTaskBrowserPane', () => {
   });
 
   it('refuses a url the browser pane cannot load before asking it', async () => {
-    await expect(openTaskBrowserPane(target, 'ftp://example.com/x')).rejects.toThrow('cannot open this url (unsupported-protocol): ftp://example.com/x');
+    await expect(openSessionBrowserPane(target, 'ftp://example.com/x')).rejects.toThrow('cannot open this url (unsupported-protocol): ftp://example.com/x');
     expect(mocks.emit).not.toHaveBeenCalled();
   });
 
   it('cancels the acquisition when the pane refuses, and needs the tab the pane restored', async () => {
     mocks.nextResult = { success: false, error: 'no browser here' };
-    await expect(openTaskBrowserPane(target, 'https://example.com/page')).rejects.toThrow('no browser here');
+    await expect(openSessionBrowserPane(target, 'https://example.com/page')).rejects.toThrow('no browser here');
     const requestId = mocks.emit.mock.calls[0]![1].requestId;
     expect(mocks.emit).toHaveBeenCalledWith(sessionCancelBrowserAcquireChannel, { requestId });
 
     mocks.nextResult = { success: true };
-    await expect(openTaskBrowserPane(target, 'https://example.com/page')).rejects.toThrow('the session pane did not identify the browser tab it restored');
+    await expect(openSessionBrowserPane(target, 'https://example.com/page')).rejects.toThrow('the session pane did not identify the browser tab it restored');
   });
 
   it('on a computer with no window it says so and asks nothing', async () => {
     setRemotePaneOpener({ open: vi.fn() } as never);
-    await expect(openTaskBrowserPane(target, 'https://example.com/page'))
+    await expect(openSessionBrowserPane(target, 'https://example.com/page'))
       .rejects.toThrow('this computer has no window: the browser tools only work for sessions on a desktop');
     expect(mocks.emit).not.toHaveBeenCalled();
   });
@@ -299,14 +299,14 @@ describe('openTaskBrowserPane', () => {
 
 describe('showTaskPageOnDesktop', () => {
   it('does nothing on a computer with windows', async () => {
-    await expect(showTaskPageOnDesktop('target')).resolves.toBeUndefined();
+    await expect(showSessionAppPageOnDesktop('target')).resolves.toBeUndefined();
     expect(mocks.emit).not.toHaveBeenCalled();
   });
 
   it('on a Gugu server hands the task page to the desktop watching the task', async () => {
     const open = vi.fn(async () => ({ tabs: [] }));
     setRemotePaneOpener({ open } as never);
-    await expect(showTaskPageOnDesktop('target')).resolves.toBeUndefined();
+    await expect(showSessionAppPageOnDesktop('target')).resolves.toBeUndefined();
     expect(open).toHaveBeenCalledExactlyOnceWith('target', { kind: 'task-page' }, 'pinned', undefined);
   });
 });

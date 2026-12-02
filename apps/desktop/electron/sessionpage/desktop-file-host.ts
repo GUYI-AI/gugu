@@ -13,7 +13,7 @@ import { createDesktopFileAccess, signedInFileRpc } from '../desktopFileAccess'
 import { rendererImagePreview } from '../imagePreview'
 import { createLogger } from '../lib/logger'
 import { createNativeFileHost, registerNativeFileIpc } from '../nativeFileHost'
-import { writeTaskCopy } from '../projectFilePublication'
+import { writeSessionCopy } from '../projectFilePublication'
 import { remoteFileStreams, type HeldFileSshLinks } from '../projectFileSsh'
 import { trackRemoteFileDirectory } from '../remoteFileOpen'
 import { makeChatClient } from '../supabase'
@@ -70,8 +70,8 @@ export function installDesktopFileHost({
   const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments: attachmentUploads,
     owner: async () => (await readAuth())?.userId ?? null,
     alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
-    local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, task) => desktopFiles.publish(chat, file, null, actor, undefined, { message, ...(task ? { task: true, itemId: task.itemId } : {}) }),
-    taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: async () => false,
+    local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, session) => desktopFiles.publish(chat, file, null, actor, undefined, { message, ...(session ? { session: true, itemId: session.itemId } : {}) }),
+    sessionCopy: (name, bytes, mimeType) => writeSessionCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: async () => false,
     openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
     stored: sha256 => desktopFiles.here(sha256),
     versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },

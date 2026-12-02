@@ -59,16 +59,16 @@ afterEach(() => {
 })
 
 it('takes the newest preview across owned tasks and counts notifications from the most recent task', async () => {
-  const otherTask = session('other-task', {
+  const otherSession = session('other-task', {
     nativeLastMessage: { text: 'latest reply', at: latest, activityVersion: 1, activity: null },
     nativeOwnerNotificationUnreadCount: 8,
   })
-  const recentTask = session('recent-task', {
+  const recentSession = session('recent-task', {
     lastInteractedAt: latest,
     nativeLastMessage: { text: 'older reply', at: early, activityVersion: 1, activity: null },
     nativeOwnerNotificationUnreadCount: 3,
   })
-  publishSessions([otherTask, recentTask])
+  publishSessions([otherSession, recentSession])
   const ownedChat = chat({
     peer_user_id: 'owned-agent', calls: 2, last_message_at: latest,
     last_message_preview: 'cloud reply', last_message_notice: { kind: 'member-managed' },
@@ -78,7 +78,7 @@ it('takes the newest preview across owned tasks and counts notifications from th
     calls: 5, last_message_at: latest, last_message_preview: 'latest reply', last_message_notice: null,
   })
   const previous = projected
-  await act(async () => publishSessions([recentTask, otherTask, session('unbound', { agent: null })]))
+  await act(async () => publishSessions([recentSession, otherSession, session('unbound', { agent: null })]))
   expect(projected).toBe(previous)
 })
 

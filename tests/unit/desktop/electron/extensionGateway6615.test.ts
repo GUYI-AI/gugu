@@ -241,7 +241,7 @@ describe('the extension gateway (#6615)', () => {
 describe('the caller task context in _meta (#6615 问题 11)', () => {
   it('stamps display identity from caller facts rather than model-supplied metadata', async () => {
     const host = createExtensionGatewayHost(() => programs, undefined, { sessionContext: async () => ({
-      sessionId: 'actual-task', workspaceRoot: null, model: 'a-model', agentName: '论文助理', taskTitle: '核对参考文献',
+      sessionId: 'actual-task', workspaceRoot: null, model: 'a-model', agentName: '论文助理', sessionTitle: '核对参考文献',
     }) })
     hosts.push(host)
     const client = await connect((await gatewayFor(host, 'actual-task')).servers[0]!)

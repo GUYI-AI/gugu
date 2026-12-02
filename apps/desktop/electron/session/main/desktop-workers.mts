@@ -16,7 +16,7 @@ export const desktopWorkers = {
   },
   'session-index': { entry: 'main/core/session-index/worker.ts', file: 'session-index.js' },
   'task-turn-search': {
-    entry: 'main/core/search/task-turn-search-worker.ts',
+    entry: 'main/core/search/session-turn-search-worker.ts',
     file: 'task-turn-search.js',
   },
   acp: {

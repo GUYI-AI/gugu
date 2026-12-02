@@ -6,7 +6,7 @@ import { readMobileShell } from '@/hooks/useMobileShell'
 export function composeChatDraft(detail: AppComposeDetail) {
   document.dispatchEvent(new CustomEvent(APP_COMPOSE_EVENT, { detail, bubbles: true }))
 }
-export async function composeTaskDraft(row: Pick<SessionDirectoryRow, 'session'> & Partial<Pick<SessionDirectoryRow, 'deviceId'>>, text: string, phone = readMobileShell(), files: File[] = [], groupParticipantRequestId?: string) {
+export async function composeSessionDraft(row: Pick<SessionDirectoryRow, 'session'> & Partial<Pick<SessionDirectoryRow, 'deviceId'>>, text: string, phone = readMobileShell(), files: File[] = [], groupParticipantRequestId?: string) {
   if (phone) {
     window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: row }))
     await handoffNativeComposer(row.session.conversationId, { text, files }); return
