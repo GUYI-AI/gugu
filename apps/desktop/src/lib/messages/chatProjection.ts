@@ -223,6 +223,10 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   let cache = new Map<EntityKey, Cell>()
   let planner: PlannerState = EMPTY_PLANNER
   let rows: ChatItem[] = []
+  // @@@list-heads — the groups' head channels follow the rows the projection holds, whichever path changes them (the
+  // stored list or snapshot hydrate adopts, a batch, a channel event, a removal): every write of rows goes through here.
+  let followRows: ((next: readonly ChatItem[]) => void) | null = null
+  const setRows = (next: ChatItem[]) => { rows = next; followRows?.(rows) }
   // @@@incremental-list: members by conversation and conversations by person, kept current as cells merge — the
   // incremental republish reads these instead of scanning the cache.
   const membersByChat = new Map<string, Map<string, MembershipValue>>()
@@ -327,7 +331,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         chats.add(row.id)
       }
     }
-    rows = shareRows(held?.rows() ?? [], [...durable.rows].sort(compareListRows))
+    setRows(shareRows(held?.rows() ?? [], [...durable.rows].sort(compareListRows)))
     snapshotAt = cursor
     log.info({ head: cursor, chats: rows.length }, 'chat projection adopted the stored list')
   }
@@ -545,7 +549,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     const next = snapshot
       ? assemble(cache, viewerId).filter(row => !confirmedDeletions.has(row.id))
       : reassemble(rows, touchedChats(unpublished, userId => chatsByUser.get(userId) ?? []), source, viewerId, chatId => !confirmedDeletions.has(chatId))
-    rows = snapshot ? shareRows(held?.rows() ?? rows, next) : next
+    setRows(snapshot ? shareRows(held?.rows() ?? rows, next) : next)
     unpublished.clear()
     return rows
   }
@@ -648,7 +652,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
             conversation_hidden_at: newer ? (current.value as MembershipValue).conversation_hidden_at ?? null : receipt.hidden_at,
             conversation_visibility_revision: newer ? current.stamp : receipt.account_revision,
           })
-          if (confirmed !== row) rows = rows.map(item => item === row ? confirmed : item)
+          if (confirmed !== row) setRows(rows.map(item => item === row ? confirmed : item))
           return rows
         }
       }
@@ -665,7 +669,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     },
     confirmPersonalDeletion({ chat_id, deleted_at }) {
       confirmedDeletions.set(chat_id, deleted_at)
-      rows = rows.filter(row => row.id !== chat_id)
+      setRows(rows.filter(row => row.id !== chat_id))
     },
     async hydrate(cursor, signal) {
       assertRevision(cursor, 'projection cursor')
@@ -851,7 +855,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           merge(cells)
           // These reads only settle removal authority; a live row's other cells may still be unread.
           for (const [key] of cells) unpublished.delete(key)
-          rows = rows.filter(row => !owner.isConversationDeleted(row.id) && !owner.isMembershipRevoked(row.id) && !owner.isConversationArchived(row.id))
+          setRows(rows.filter(row => !owner.isConversationDeleted(row.id) && !owner.isMembershipRevoked(row.id) && !owner.isConversationArchived(row.id)))
           record({ ...facts, ms: Date.now() - startedAt, ok: true })
           return rows
         } catch (error) {
@@ -890,7 +894,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const published = async (next: ChatItem[] | null) => {
         if (next === null) return // 键已新鲜 ⇒ 零发、零重绘(spec I3/I6)
         await publish(next)
-        channels.groups(groups(next))
       }
       // @@@topic-lines — after the rows are published, what the same events mean for the groups' topic lists (and, a
       // message gone, for whatever shows it elsewhere: @@@message-gone).
@@ -914,13 +917,14 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           log.error({ events: events.map(event => event.kind), error: String(error) }, 'list channel events failed')
         })
       }, () => rows.flatMap(row => row.kind === 'dm' ? [row.id] : []))
-      channels.groups(groups(rows))
+      followRows = next => channels.groups(groups(next))
+      followRows(rows)
       // The same user: channel carries what only I see of a message's content (@@@my-copies): into the store.
       const copies = attachMyCopies(viewerId, topics, writes => ingestMessages(viewerId, { writes, revisions: [] }))
       const stop = subscribe(PROJECTED_REVISION_EVENTS, async (operations) => {
         await published(await owner.advance(toProjectionOperations(operations), cursor(), signal()))
       })
-      return () => { stop(); channels.stop(); copies() }
+      return () => { followRows = null; stop(); channels.stop(); copies() }
     },
     reset() {
       forgetArchivedGroups()
@@ -936,7 +940,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       identityReads.clear()
       identities = undefined
       planner = EMPTY_PLANNER
-      rows = []
+      setRows([])
       ledger.length = 0
       open = null
       inflight = null

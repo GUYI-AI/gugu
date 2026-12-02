@@ -4,7 +4,7 @@ import { redactAll } from '@gugu/session-shared/logger'
 import type { FeedbackAttachments, FeedbackContext, FeedbackItem } from '../../shared/feedback-attachments'
 import { currentLogFile } from './logger'
 import { feedbackWindow, fitBundle, linesWithin, readTail, type FeedbackWindow } from './feedback-trim'
-import { currentTaskLogFile } from '../sessionpage/host-api/feedback-bundle'
+import { currentSessionLogFile } from '../sessionpage/host-api/feedback-bundle'
 import { journalTurns } from '../sessionpage/host-api/feedback-bundle'
 import { sessionRecordFile } from '../sessionpage/host-api/feedback-bundle'
 
@@ -27,7 +27,7 @@ export async function collectFeedbackAttachments(window: WebContents, context: F
   const journal = context.sessionId ? await readJournal(context.sessionId, context.turn) : null
   const record = context.sessionId ? await readRecordLines(context.sessionId, span) : null
   const logs: Record<string, string[]> = {}
-  for (const file of [currentLogFile(), currentTaskLogFile()]) {
+  for (const file of [currentLogFile(), currentSessionLogFile()]) {
     if (file) logs[basename(file)] = linesWithin(await readTail(file, logTime, span.logs.from), logTime, span.logs).map(redactAll)
   }
   const summary = context.summary === undefined ? {} : { summary: redactAll(context.summary) }

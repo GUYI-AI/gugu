@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
-import type { TaskPageState } from '@shared/browser-task-page';
+import type { SessionAppPageState } from '@shared/browser-session-app-page';
 import { ExtensionProjections, type ProjectionSource } from './extension-projections';
 import { revokeExtensionProgramAccess } from './extension-program-access';
 import { createProjectionRemoteHost, PROJECTION_REMOTE_VIEWERS, type ProjectionRemoteSources } from './projection-remote-host';
@@ -74,14 +74,14 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
   });
   it("a task page's toolbar there: its state comes back with the watch and as it changes; its controls reach the page", async () => {
     const control = vi.fn(async () => {});
-    let report: ((state: TaskPageState) => void) | null = null;
-    const page: TaskPageState = { url: 'https://example.com/', title: 'Example', isLoading: false, canGoBack: false, canGoForward: false };
+    let report: ((state: SessionAppPageState) => void) | null = null;
+    const page: SessionAppPageState = { url: 'https://example.com/', title: 'Example', isLoading: false, canGoBack: false, canGoForward: false };
     twoComputers({}, undefined, async (_session, _send, state) => {
       report = state;
       state(page);
       return { receive: async () => {}, control, close: () => {} };
     });
-    const states: TaskPageState[] = [];
+    const states: SessionAppPageState[] = [];
     const viewer = await watchRemoteProjection('device-d22', { session: 'task-on-d22', page: true }, () => {}, state => states.push(state));
     expect(states).toEqual([page]);
     report!({ ...page, url: 'https://example.org/', canGoBack: true });

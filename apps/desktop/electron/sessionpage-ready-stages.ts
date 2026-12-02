@@ -62,7 +62,7 @@ interface SessionReadyState {
   sessionpagePlatformRecoveryHooks: SessionpagePlatformHooks | null
   desktopClosureBootReady: boolean
   watchOwnerConnections: (() => void) | null
-  adoptCloudTaskNames: (() => Promise<void>) | null
+  adoptCloudSessionNames: (() => Promise<void>) | null
   reconcileSessionpagePlatformOnResume: (() => Promise<void>) | null
   sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
   sessionpageLocalSessionSource: HostLocalSessionSource | null
@@ -197,13 +197,13 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     return { bootOwnerWithin, sessionpageIdentityHost, sessionpageIdentityDeps }
   }
 
-  function publishTaskOwner(emdash: EmdashBridgeModule) {
-    return emdash.setTaskNameOwner(accountId())
+  function publishSessionOwner(emdash: EmdashBridgeModule) {
+    return emdash.setSessionNameOwner(accountId())
   }
 
   function installSessionActions(emdash: EmdashBridgeModule, identity: ReturnType<typeof installDeliveryAndIdentity>) {
     const { bootOwnerWithin, sessionpageIdentityHost, sessionpageIdentityDeps } = identity
-    const { adoptTaskNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
+    const { adoptSessionNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
     const ownerConnections = createDesktopOwnerConnectionRuntime({
       emdash, getSessionpageAuth, getDeviceRuntimeHost: () => state.deviceRuntimeHost, localDeviceId,
     })
@@ -346,17 +346,17 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     if (process.env.GUGU_SESSION_TEST_HOOKS === '1') {
       installSessionTestHooks({ emdash, createDeviceSessionpageBridge })
     }
-    return { bootOwnerWithin, runSessionpageReap, adoptTaskNames }
+    return { bootOwnerWithin, runSessionpageReap, adoptSessionNames }
   }
 
   function bootSessionHost(emdash: EmdashBridgeModule, actions: ReturnType<typeof installSessionActions>) {
-    const { bootOwnerWithin, runSessionpageReap, adoptTaskNames } = actions
+    const { bootOwnerWithin, runSessionpageReap, adoptSessionNames } = actions
     const emdashBoot = emdash.bootEmdashModule(ipcMain)
     void emdashBoot.then(() => { state.desktopClosureBootReady = true; desktopClosureReady.resolve(); state.deviceRuntimeHost?.notifyAuthChanged(); resumeAccountClosureV2() }, error => desktopClosureReady.reject(error))
     watchPlatformCredentialsBoot(emdashBoot)
     // Task names are projected during boot; adopting names (cloud, then the one-time legacy ones) follows it.
     void emdashBoot
-      .then(() => { state.adoptCloudTaskNames = adoptTaskNames; return adoptTaskNames() })
+      .then(() => { state.adoptCloudSessionNames = adoptSessionNames; return adoptSessionNames() })
       .catch((error: unknown) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting task names failed'))
     refreshPlatformCredentials()
     syncResourceMonitorPermission(emdashBoot, deviceActionsRuntime)
@@ -393,5 +393,5 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     return { boot: emdashBoot, ready }
   }
 
-  return { installDeliveryAndIdentity, publishTaskOwner, installSessionActions, bootSessionHost }
+  return { installDeliveryAndIdentity, publishSessionOwner, installSessionActions, bootSessionHost }
 }

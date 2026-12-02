@@ -156,23 +156,23 @@ export class AgentUpdateService {
     installOptions: InstallOption[],
     target?: InstallTarget,
   ): Promise<InstallSourceVersions> {
-    const sources = new Map<string, string>();
+    const sources = new Map<string, { packageName: string; pinned?: string }>();
     for (const option of installOptions) {
       if (option.registry && option.registryPackage) {
-        sources.set(option.registry, option.registryPackage);
+        sources.set(option.registry, { packageName: option.registryPackage, pinned: option.registryVersion });
       }
     }
 
     // Display metadata has no side effect on the next installation's source.
     const entries = await Promise.all([...sources.keys()].map(async (registry) => {
-      const packageName = sources.get(registry)!;
+      const { packageName, pinned } = sources.get(registry)!;
       const [version, platformBuild] = await Promise.all([
         this.latestVersionService.fetchLatestVersion(
-          { kind: 'npm', package: packageName },
+          { kind: 'npm', package: packageName, ...(pinned ? { version: pinned } : {}) },
           registry,
         ),
         target
-          ? this.latestVersionService.probePlatformBuild(packageName, registry, target)
+          ? this.latestVersionService.probePlatformBuild(packageName, registry, target, pinned)
           : Promise.resolve('unknown' as const),
       ]);
       return [registry, version, platformBuild] as const;
@@ -203,7 +203,7 @@ export class AgentUpdateService {
         // Only cache a resolved version. Caching null would make handleManagerEvent — which
         // fetches only when the entry is `undefined` — treat one unreachable registry as a
         // final answer and never check that agent again for the life of the process.
-        if (version !== null && sources.get(registry) === releaseSource.package) {
+        if (version !== null && sources.get(registry)?.packageName === releaseSource.package) {
           this.latestVersionCache.set(this.cacheKey(id, descriptor, registry), version);
         }
       }

@@ -50,7 +50,7 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
       deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
       deliverSave: (sessionId, requestId, status, credentialId) => emdash.deliverPasswordBetaSaveResult(sessionId, requestId, status, credentialId),
       home: () => app.getPath('userData'),
-      privateLogin: (sessionId, input) => emdash.serverTaskPrivateLogin(sessionId, input),
+      privateLogin: (sessionId, input) => emdash.serverSessionPrivateLogin(sessionId, input),
     }))
     return
   }

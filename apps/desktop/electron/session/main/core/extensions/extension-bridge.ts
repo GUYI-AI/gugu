@@ -2485,35 +2485,35 @@ const surfaceDispatchHandlers = {
     return extensionAppSurfaces.post(caller, args.message);
   },
   async taskPageAcquire(caller, args) {
-    const { extensionTaskPages } = await import('./task-page-host');
+    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
     return await extensionTaskPages.acquire(caller, args);
   },
   async taskPageSend(caller, args) {
-    const { extensionTaskPages } = await import('./task-page-host');
+    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
     return await extensionTaskPages.send(caller, args);
   },
   async taskPageMaintain(caller, args) {
-    const { extensionTaskPages } = await import('./task-page-host');
+    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
     return await extensionTaskPages.maintain(caller, args);
   },
   async taskPagePresentation(caller, args) {
-    const { extensionTaskPages } = await import('./task-page-host');
+    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
     return extensionTaskPages.presentation(caller, args);
   },
   async taskPageFilePayloads(caller, args) {
-    const { extensionTaskPages } = await import('./task-page-host');
+    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
     return await extensionTaskPages.filePayloads(caller, args);
   },
   async taskPageRelease(caller, args) {
-    const { extensionTaskPages } = await import('./task-page-host');
+    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
     return extensionTaskPages.release(caller, args.id);
   },
   async taskPageMount(caller, args) {
-    const { extensionTaskPages } = await import('./task-page-host');
+    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
     return extensionTaskPages.mount(caller, args);
   },
   async taskPageUnmount(caller, args) {
-    const { extensionTaskPages } = await import('./task-page-host');
+    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
     return extensionTaskPages.unmount(caller, args.id);
   },
   async projectionCreate(caller, args) {
@@ -2552,10 +2552,10 @@ const surfaceDispatchHandlers = {
       (page, text) => deliver(page, { kind: 'taskMessage', text }));
   },
   async showTaskPages(caller) {
-    const [{ showTaskPages }, { projectionTaskProject }, { openTaskPagesOfApp }] = await Promise.all([
-      import('./show-task-pages'), import('./projection-task'), import('../sessions/session-orchestration'),
+    const [{ showSessionAppPages }, { projectionSessionProject }, { openSessionAppPagesOfApp: openTaskPagesOfApp }] = await Promise.all([
+      import('./show-session-app-pages'), import('./projection-session'), import('../sessions/session-orchestration'),
     ]);
-    return showTaskPages(caller, { projectOf: projectionTaskProject, open: openTaskPagesOfApp, authorize: id => {
+    return showSessionAppPages(caller, { projectOf: projectionSessionProject, open: openTaskPagesOfApp, authorize: id => {
       const service = extensionsService(); service.get(id);
       if (!service.isEnabled(id) || !service.hasCapability(id, 'agents:tools')) throw new Error('App task page access was revoked');
     } });

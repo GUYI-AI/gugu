@@ -1,5 +1,5 @@
 {
- "source": "OpenCode 2.4.3 (@opencode/cli), gpu2 2026-12-01, scripted fake model; acp session (cancel, 400, plain) + run session (tool, text, 500 after retries)",
+ "source": "OpenCode 2.4.3 (@opencode/cli), gpu2 2026-12-01, scripted fake model; acp session (cancel, 400, plain) + run session (tool, text, 500 after retries); third session: a 1.19.6 session as 2.4.3 migrated it on first run (gpu2 2026-12-02, parts inline in data.content)",
  "sessions": [
   {
    "id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
@@ -228,6 +228,31 @@
      "data": "{\"type\":\"text\",\"text\":\"Hello from the fake model. Done.\"}"
     }
    ]
+  },
+  {
+   "id": "ses_dcb4c0938ffeWaE6sn9Ae5XuCg",
+   "migratedFrom": "1.19.6",
+   "messages": [
+    {
+     "id": "msg_mig_user",
+     "session_id": "ses_dcb4c0938ffeWaE6sn9Ae5XuCg",
+     "type": "user",
+     "seq": 1,
+     "time_created": 1796180539128,
+     "time_updated": 1796180542882,
+     "data": "{\"text\": \"只回复四个字：第一轮好\", \"time\": {\"created\": 1796180539128}}"
+    },
+    {
+     "id": "msg_mig_asst",
+     "session_id": "ses_dcb4c0938ffeWaE6sn9Ae5XuCg",
+     "type": "assistant",
+     "seq": 2,
+     "time_created": 1796180539146,
+     "time_updated": 1796180542876,
+     "data": "{\"agent\": \"build\", \"model\": {\"providerID\": \"gugu-platform\", \"id\": \"glm-5.3-flash\", \"variant\": \"low\"}, \"content\": [{\"type\": \"reasoning\", \"text\": \"Simple: reply with exactly four characters as instructed.\", \"time\": {\"created\": 1796180542382, \"completed\": 1796180542815}}, {\"type\": \"text\", \"text\": \"第一轮好\"}], \"finish\": \"stop\", \"cost\": 0, \"time\": {\"created\": 1796180539146, \"completed\": 1796180542876}}"
+    }
+   ],
+   "parts": []
   }
  ]
 }
