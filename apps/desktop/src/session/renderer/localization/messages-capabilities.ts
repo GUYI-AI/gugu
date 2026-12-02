@@ -27,35 +27,35 @@ export const enUSCapabilityMessages = {
   'settings.refreshFailed': 'Could not read the latest value; showing the last value read',
 
   // ── settings · task defaults ───────────────────────────────────────────────
-  'taskDefaults.autoGenerateName': 'Auto-generate agent names',
-  'taskDefaults.titleModel': 'Name agents with a model',
-  'taskDefaults.titleModelDescription':
+  'sessionDefaults.autoGenerateName': 'Auto-generate agent names',
+  'sessionDefaults.titleModel': 'Name agents with a model',
+  'sessionDefaults.titleModelDescription':
     'When a new agent starts, this model reads the first message and gives the agent a short name. Billed in credits; without credits the first message stays as the name.',
-  'taskDefaults.titleModelOff': 'Do not name',
-  'taskDefaults.titleModelMembership': 'Membership',
-  'taskDefaults.titleModelsLoadFailed': 'Could not read the model list.',
-  'taskDefaults.titleInstructions': 'Naming preferences',
-  'taskDefaults.titleInstructionsDescription':
+  'sessionDefaults.titleModelOff': 'Do not name',
+  'sessionDefaults.titleModelMembership': 'Membership',
+  'sessionDefaults.titleModelsLoadFailed': 'Could not read the model list.',
+  'sessionDefaults.titleInstructions': 'Naming preferences',
+  'sessionDefaults.titleInstructionsDescription':
     'Added to the model instructions when it names an agent. Style only, such as the language or a prefix.',
-  'taskDefaults.titleInstructionsPlaceholder': 'e.g. in English; start with the project name',
-  'taskDefaults.titleInstructionsEmpty': 'empty',
-  'taskDefaults.autoApprove': 'Auto-approve by default',
-  'taskDefaults.autoApproveDescription':
+  'sessionDefaults.titleInstructionsPlaceholder': 'e.g. in English; start with the project name',
+  'sessionDefaults.titleInstructionsEmpty': 'empty',
+  'sessionDefaults.autoApprove': 'Auto-approve by default',
+  'sessionDefaults.autoApproveDescription':
     'Skip permission prompts for supported agents when creating new agents.',
-  'taskDefaults.autoTrustWorktrees': 'Auto-trust worktree directories',
-  'taskDefaults.autoTrustWorktreesInfoLabel': 'More info about auto-trust worktrees',
-  'taskDefaults.autoTrustWorktreesInfo':
+  'sessionDefaults.autoTrustWorktrees': 'Auto-trust worktree directories',
+  'sessionDefaults.autoTrustWorktreesInfoLabel': 'More info about auto-trust worktrees',
+  'sessionDefaults.autoTrustWorktreesInfo':
     'Applies to Claude Code and GitHub Copilot. Writes trust entries before launching.',
-  'taskDefaults.autoTrustWorktreesDescription':
+  'sessionDefaults.autoTrustWorktreesDescription':
     'Skip the folder trust prompt in supported CLIs for new agents.',
-  'taskDefaults.preserveCapitalization': 'Preserve agent name capitalization',
-  'taskDefaults.preserveCapitalizationDescription':
+  'sessionDefaults.preserveCapitalization': 'Preserve agent name capitalization',
+  'sessionDefaults.preserveCapitalizationDescription':
     'Keep uppercase letters in generated and manually entered agent names. Defaults to lowercase.',
-  'taskDefaults.idleCompaction': 'Compact long conversations while you are away',
-  'taskDefaults.idleCompactionDescription':
+  'sessionDefaults.idleCompaction': 'Compact long conversations while you are away',
+  'sessionDefaults.idleCompactionDescription':
     'Claude Code conversations are summarized before the prompt cache expires, so your next message costs less and replies sooner.',
-  'taskDefaults.enableTmux': 'Enable tmux',
-  'taskDefaults.enableTmuxDescription':
+  'sessionDefaults.enableTmux': 'Enable tmux',
+  'sessionDefaults.enableTmuxDescription':
     'Use tmux for agents and terminals unless the project has its own setting.',
 
   // ── settings · theme ───────────────────────────────────────────────────────
@@ -1055,31 +1055,31 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'settings.refreshFailed': '无法读取最新值，当前显示上次读取的值',
 
   // ── 设置 · 任务默认值 ───────────────────────────────────────────────────────
-  'taskDefaults.autoGenerateName': '自动生成 Agent 名称',
-  'taskDefaults.titleModel': '使用模型为 Agent 命名',
-  'taskDefaults.titleModelDescription':
+  'sessionDefaults.autoGenerateName': '自动生成 Agent 名称',
+  'sessionDefaults.titleModel': '使用模型为 Agent 命名',
+  'sessionDefaults.titleModelDescription':
     '新 Agent 开始后，此模型读取第一条消息并生成简短名称，按积分计费；没有积分时以第一条消息作为名称。',
-  'taskDefaults.titleModelOff': '不命名',
-  'taskDefaults.titleModelMembership': '会员',
-  'taskDefaults.titleModelsLoadFailed': '无法读取模型列表。',
-  'taskDefaults.titleInstructions': '命名要求',
-  'taskDefaults.titleInstructionsDescription': '命名时附加给模型的要求，仅影响风格，例如使用的语言或前缀。',
-  'taskDefaults.titleInstructionsPlaceholder': '例如：使用英文；以项目名开头',
-  'taskDefaults.titleInstructionsEmpty': '空',
-  'taskDefaults.autoApprove': '默认自动批准',
-  'taskDefaults.autoApproveDescription': '新建 Agent 时，对支持的智能体跳过权限确认。',
-  'taskDefaults.autoTrustWorktrees': '自动信任 worktree 目录',
-  'taskDefaults.autoTrustWorktreesInfoLabel': '关于自动信任 worktree 的更多说明',
-  'taskDefaults.autoTrustWorktreesInfo':
+  'sessionDefaults.titleModelOff': '不命名',
+  'sessionDefaults.titleModelMembership': '会员',
+  'sessionDefaults.titleModelsLoadFailed': '无法读取模型列表。',
+  'sessionDefaults.titleInstructions': '命名要求',
+  'sessionDefaults.titleInstructionsDescription': '命名时附加给模型的要求，仅影响风格，例如使用的语言或前缀。',
+  'sessionDefaults.titleInstructionsPlaceholder': '例如：使用英文；以项目名开头',
+  'sessionDefaults.titleInstructionsEmpty': '空',
+  'sessionDefaults.autoApprove': '默认自动批准',
+  'sessionDefaults.autoApproveDescription': '新建 Agent 时，对支持的智能体跳过权限确认。',
+  'sessionDefaults.autoTrustWorktrees': '自动信任 worktree 目录',
+  'sessionDefaults.autoTrustWorktreesInfoLabel': '关于自动信任 worktree 的更多说明',
+  'sessionDefaults.autoTrustWorktreesInfo':
     '适用于 Claude Code 和 GitHub Copilot。启动前会写入信任记录。',
-  'taskDefaults.autoTrustWorktreesDescription': '新建的 Agent 在支持的 CLI 中跳过目录信任提示。',
-  'taskDefaults.preserveCapitalization': '保留 Agent 名称大小写',
-  'taskDefaults.preserveCapitalizationDescription':
+  'sessionDefaults.autoTrustWorktreesDescription': '新建的 Agent 在支持的 CLI 中跳过目录信任提示。',
+  'sessionDefaults.preserveCapitalization': '保留 Agent 名称大小写',
+  'sessionDefaults.preserveCapitalizationDescription':
     '在生成和手动输入的 Agent 名称中保留大写字母，默认转小写。',
-  'taskDefaults.idleCompaction': '离开时压缩长对话',
-  'taskDefaults.idleCompactionDescription': 'Claude Code 的长对话在提示缓存过期前压缩为摘要，下次发送消息时费用更低、响应更快。',
-  'taskDefaults.enableTmux': '启用 tmux',
-  'taskDefaults.enableTmuxDescription': '除非项目有单独设置，否则在 tmux 会话中运行 Agent 和终端。',
+  'sessionDefaults.idleCompaction': '离开时压缩长对话',
+  'sessionDefaults.idleCompactionDescription': 'Claude Code 的长对话在提示缓存过期前压缩为摘要，下次发送消息时费用更低、响应更快。',
+  'sessionDefaults.enableTmux': '启用 tmux',
+  'sessionDefaults.enableTmuxDescription': '除非项目有单独设置，否则在 tmux 会话中运行 Agent 和终端。',
 
   // ── 设置 · 主题 ─────────────────────────────────────────────────────────────
   'theme.sidebarTint': '侧栏渐进底色',

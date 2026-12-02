@@ -45,8 +45,8 @@ function shouldConfirm(): boolean {
 function stopAskingBeforeArchive(): void {
   stopAsking('confirmBeforeArchive', {
     logTag: '[gugu-archive]',
-    title: translateSessionMessage('task.archiveDontAskAgainFailed'),
-    description: translateSessionMessage('task.archiveDontAskAgainFailedHint'),
+    title: translateSessionMessage('session.archiveDontAskAgainFailed'),
+    description: translateSessionMessage('session.archiveDontAskAgainFailedHint'),
   });
 }
 
@@ -73,7 +73,7 @@ export function archiveSessionNow(args: { projectId: string; sessionId: string; 
     (error: unknown) => {
       log.error('[gugu-archive] 归档会话失败', { sessionId, error: String(error) });
       toast({
-        title: translateSessionMessage('task.archiveTaskFailed'),
+        title: translateSessionMessage('session.archiveTaskFailed'),
         description: messageForUser(error),
         variant: 'destructive',
       });
@@ -91,11 +91,11 @@ function offerUndo(archived: ArchivedSessionRef[]): void {
   if (archived.length === 0) return;
   let undone = false;
   toast({
-    title: translateSessionMessage('task.archivedToast'),
+    title: translateSessionMessage('session.archivedToast'),
     description: createElement(ArchivedToastHint),
     duration: ARCHIVE_UNDO_DWELL_MS,
     action: {
-      label: translateSessionMessage('task.archiveUndo'),
+      label: translateSessionMessage('session.archiveUndo'),
       onClick: () => {
         // 一次:提示还挂着时连点两下,第二下不该再跑一遍恢复。
         if (undone) return;
@@ -113,7 +113,7 @@ async function undoArchive(archived: ArchivedSessionRef[]): Promise<void> {
     // 撤销没成的话,东西还在归档里 —— 出路是会话历史,提示里指过去。
     log.error('[gugu-archive] 撤销归档失败', { archived, error: String(error) });
     toast({
-      title: translateSessionMessage('task.archiveUndoFailed'),
+      title: translateSessionMessage('session.archiveUndoFailed'),
       description: messageForUser(error),
       variant: 'destructive',
     });
@@ -166,20 +166,20 @@ export function confirmArchive(args: {
   }
 
   showModal('confirmActionModal', {
-    title: title ?? translateSessionMessage('task.archiveTaskTitle'),
-    description: description ?? translateSessionMessage('task.archiveSessionDescription'),
-    confirmLabel: confirmLabel ?? translateSessionMessage('task.archiveTaskConfirm'),
+    title: title ?? translateSessionMessage('session.archiveTaskTitle'),
+    description: description ?? translateSessionMessage('session.archiveSessionDescription'),
+    confirmLabel: confirmLabel ?? translateSessionMessage('session.archiveTaskConfirm'),
     variant: 'default',
-    option: { label: translateSessionMessage('task.archiveRemoveSocialIdentity'), defaultChecked: true, disabled: identity === 'only' },
+    option: { label: translateSessionMessage('session.archiveRemoveSocialIdentity'), defaultChecked: true, disabled: identity === 'only' },
     // 名下没有子会话时不摆这个勾选 —— 勾了也不改变结果的开关比没有更坏。
     scopeLabel:
       childCount > 1
-        ? translateSessionMessage('task.archiveSessionWithChildren', { count: childCount })
+        ? translateSessionMessage('session.archiveSessionWithChildren', { count: childCount })
         : childCount === 1
-          ? translateSessionMessage('task.archiveSessionWithChildrenOne')
+          ? translateSessionMessage('session.archiveSessionWithChildrenOne')
           : undefined,
     dontAskAgainLabel: identity === 'choice' && canOfferDontAskAgain()
-      ? translateSessionMessage('task.archiveDontAskAgain')
+      ? translateSessionMessage('session.archiveDontAskAgain')
       : undefined,
     onSuccess: ({ dontAskAgain, scopeChecked, optionChecked }) => {
       // 先落偏好再归档:归档会把这一行从列表里收起、连带卸掉触发它的组件,顺序反过来就赌一个正在

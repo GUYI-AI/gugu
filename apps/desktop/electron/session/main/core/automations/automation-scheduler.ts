@@ -49,10 +49,10 @@ class SlotPool {
     return Math.max(0, this.limit - this.activeCount);
   }
 
-  start(task: () => Promise<void>): boolean {
+  start(session: () => Promise<void>): boolean {
     if (this.availableSlots <= 0) return false;
     this.activeCount += 1;
-    void task().finally(() => {
+    void session().finally(() => {
       this.activeCount -= 1;
       this.onSlotFreed();
     });

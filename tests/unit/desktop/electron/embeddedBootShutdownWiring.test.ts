@@ -19,7 +19,7 @@ function setup() {
     performance: { now: () => 0 },
     beginSessionLifeHostQuit: action('quit-intent'),
     stopAllExtensionBackgrounds: action('extension-backgrounds'),
-    stopTaskTurnSearch: action('search'),
+    stopSessionTurnSearch: action('search'),
     stopSessionIndexBackfill: action('index-backfill'),
     releaseDataDir: action('data-dir'),
     automationsService: { stop: action('automations') },

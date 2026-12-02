@@ -33,7 +33,7 @@ type AgentHomes = {
   /** Agents with a session in a project on any machine (a project of the account project list; a task workspace is none). */
   readonly inProjects: ReadonlySet<string>
   /** Agents with a top-level task (no parent session) outside every project. */
-  readonly withTopLevelTask: ReadonlySet<string>
+  readonly withTopLevelSession: ReadonlySet<string>
   /** Agents pinned to the sidebar (固定到左侧栏): a pinned session of theirs lives in a group or a project. */
   readonly pinned: ReadonlySet<string>
   /** Agents whose every known session is a fork (has a parent session): a fork lives under its parent, never in the list. */
@@ -81,7 +81,7 @@ function accountProjectReading(list: readonly Pick<AccountProject, 'bindings'>[]
  * A session is in a project when its machine's local project is a project (ProjectReading). A fork with a listed
  * parent is nested. A fork whose parent is archived or unread keeps a row until its parent is listed.
  */
-type AgentTaskHomes = Pick<AgentHomes, 'inProjects' | 'withTopLevelTask' | 'onlyForks'> & {
+type AgentSessionHomes = Pick<AgentHomes, 'inProjects' | 'withTopLevelSession' | 'onlyForks'> & {
   /**
    * #2599 For each agent with a top-level task outside every project: the conversations those tasks were created from
    * (null = one was created from no conversation, or by a host that does not say).
@@ -92,9 +92,9 @@ type AgentTaskHomes = Pick<AgentHomes, 'inProjects' | 'withTopLevelTask' | 'only
 export function agentTaskHomes(
   machines: readonly (Pick<DeviceSessions, 'projects' | 'sessions'> & { readonly deviceId: string })[],
   reading: ProjectReading,
-): AgentTaskHomes {
+): AgentSessionHomes {
   const inProjects = new Set<string>()
-  const withTopLevelTask = new Set<string>()
+  const withTopLevelSession = new Set<string>()
   const listed = new Set(machines.flatMap(({ sessions }) => sessions.map((session) => session.conversationId)))
   const topLevel = new Set<string>()
   const forked = new Set<string>()
@@ -112,13 +112,13 @@ export function agentTaskHomes(
       }
       topLevel.add(agentId)
       if (inProject) continue
-      withTopLevelTask.add(agentId)
+      withTopLevelSession.add(agentId)
       const chats = bornIn.get(agentId) ?? new Set<string | null>()
       chats.add(session.bornInChatId ?? null)
       bornIn.set(agentId, chats)
     }
   }
-  return { inProjects, withTopLevelTask, onlyForks: new Set([...forked].filter((agentId) => !topLevel.has(agentId))), bornIn }
+  return { inProjects, withTopLevelSession, onlyForks: new Set([...forked].filter((agentId) => !topLevel.has(agentId))), bornIn }
 }
 
 /**
@@ -146,7 +146,7 @@ export function oneListShows(
   if (chat.kind === 'group') return listed
   const peer = chat.peer_user_id
   if (!peer || !ownsAgent(peer)) return listed
-  return agentHasOwnRow(peer, homes) && (listed || homes.withTopLevelTask.has(peer) || homes.pinned.has(peer))
+  return agentHasOwnRow(peer, homes) && (listed || homes.withTopLevelSession.has(peer) || homes.pinned.has(peer))
 }
 
 /**
@@ -215,7 +215,7 @@ export function useAgentHomes(
   const firstRead = useSyncExternalStore(subscribeFirstRead, readFirstRead)
   // A group read as dissolved is gone before the chat list drops it (archivedGroupsRead): its agents get their own row.
   const archivedGroups = useSyncExternalStore(subscribeArchivedGroups, readArchivedGroups)
-  const tasks = useMemo(
+  const sessions = useMemo(
     () => (enabled
       ? agentTaskHomes(
         devices.map((device) => ({ deviceId: device.device_id, ...deviceSessionsOf(device, directory) })),
@@ -225,14 +225,14 @@ export function useAgentHomes(
     [enabled, devices, directory, accountList, firstRead],
   )
   return useMemo(
-    () => tasks && {
-      inProjects: tasks.inProjects,
-      withTopLevelTask: tasks.withTopLevelTask,
-      onlyForks: tasks.onlyForks,
-      inGroups: agentsInGroups(chats, tasks.bornIn, archivedGroups),
+    () => sessions && {
+      inProjects: sessions.inProjects,
+      withTopLevelSession: sessions.withTopLevelSession,
+      onlyForks: sessions.onlyForks,
+      inGroups: agentsInGroups(chats, sessions.bornIn, archivedGroups),
       pinned: new Set(pins.map((pin) => pin.agentUserId)),
     },
-    [tasks, chats, archivedGroups, pins],
+    [sessions, chats, archivedGroups, pins],
   )
 }
 
@@ -327,11 +327,11 @@ type OneListTailRow =
   | { readonly kind: 'sample' }
 
 export function oneListTail(
-  tasksWithoutAgent: readonly { readonly projectId: string; readonly sessionId: string }[],
+  sessionsWithoutAgent: readonly { readonly projectId: string; readonly sessionId: string }[],
   sampleShown: boolean,
 ): OneListTailRow[] {
   return [
-    ...tasksWithoutAgent.map(({ projectId, sessionId }) => ({ kind: 'task' as const, projectId, sessionId })),
+    ...sessionsWithoutAgent.map(({ projectId, sessionId }) => ({ kind: 'task' as const, projectId, sessionId })),
     ...(sampleShown ? [{ kind: 'sample' as const }] : []),
   ]
 }

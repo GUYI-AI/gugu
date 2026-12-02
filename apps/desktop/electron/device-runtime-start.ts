@@ -63,7 +63,7 @@ export interface DeviceRuntimeStartDeps {
   desktopClosureBootReady: () => boolean
   desktopClosureHost: () => { isPaused: (owner: string) => Promise<boolean> }
   /** main.ts `let adoptCloudTaskNames`: read each time the owned agents change. */
-  adoptCloudTaskNames: () => (() => Promise<void>) | null
+  adoptCloudSessionNames: () => (() => Promise<void>) | null
   createPrimaryDeviceRpcHandlers: NonNullable<DeviceRpcSubscriptionOptions['createHandlers']>
   drainProjectFiles: () => void
   /** main.ts declares `const heartbeatRowSources` after this function: read where the spread stood. */
@@ -86,7 +86,7 @@ export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   const {
     SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
     integrationMcpServersFor, integrationMcpLogger, loadEmdashBridge, deviceRuntimeHost, setDeviceRuntimeHost,
-    ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost, adoptCloudTaskNames,
+    ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost, adoptCloudSessionNames,
     createPrimaryDeviceRpcHandlers, drainProjectFiles, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
     showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler,
@@ -129,7 +129,7 @@ export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
       warn: message => createLogger('device-runtime').warn({}, message),
     }),
     onOwnedAgentsChanged: async () => {
-      void adoptCloudTaskNames()?.()
+      void adoptCloudSessionNames()?.()
       try {
         const auth = await hostAuthProvider.getAuth()
         if (auth?.accessToken && auth.userId) refreshAgentNamingFacts(auth)

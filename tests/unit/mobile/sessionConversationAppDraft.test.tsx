@@ -137,9 +137,9 @@ it('rechecks the current send guard for the same task after its attachment finis
   Object.assign(state(), { accountId: 'owner', valid: () => true })
   vi.spyOn(sessionPublication, 'getRendererSession').mockReturnValue({ user: { id: 'owner' } } as NonNullable<ReturnType<typeof sessionPublication.getRendererSession>>)
   vi.spyOn(chatService, 'getOrCreateDM').mockResolvedValue('agent-dm')
-  vi.spyOn(attachmentEndpoint, 'prepareTaskAttachment').mockResolvedValue(null)
+  vi.spyOn(attachmentEndpoint, 'prepareSessionAttachment').mockResolvedValue(null)
   const upload = Promise.withResolvers<void>()
-  const place = vi.spyOn(attachmentEndpoint, 'placeTaskAttachment').mockImplementation(async file => {
+  const place = vi.spyOn(attachmentEndpoint, 'placeSessionAttachment').mockImplementation(async file => {
     await upload.promise
     return { itemId: 'uploaded', version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size }
   })
@@ -272,8 +272,8 @@ it('adding a file creates a new submission without settling the earlier text-onl
   Object.assign(state(), { accountId: 'owner', valid: () => true })
   vi.spyOn(sessionPublication, 'getRendererSession').mockReturnValue({ user: { id: 'owner' } } as NonNullable<ReturnType<typeof sessionPublication.getRendererSession>>)
   vi.spyOn(chatService, 'getOrCreateDM').mockResolvedValue('agent-dm')
-  vi.spyOn(attachmentEndpoint, 'prepareTaskAttachment').mockResolvedValue(null)
-  vi.spyOn(attachmentEndpoint, 'placeTaskAttachment').mockImplementation(async file => ({ itemId: 'uploaded', version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size }))
+  vi.spyOn(attachmentEndpoint, 'prepareSessionAttachment').mockResolvedValue(null)
+  vi.spyOn(attachmentEndpoint, 'placeSessionAttachment').mockImplementation(async file => ({ itemId: 'uploaded', version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size }))
   const onSend = vi.fn<(text: string, files?: import('@gugu/session-core/session-record/contract').TurnFileRef[]) => Promise<void>>()
     .mockRejectedValueOnce(new Error('first refused')).mockResolvedValue(undefined)
   await renderWithAppProviders(harness, createNode(SessionConversation, {

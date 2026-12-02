@@ -17,7 +17,7 @@ vi.mock('@main/db/client', () => ({
 import { migrateProjectKind, rollbackProjectKindMigration } from './migrate-project-kind';
 import { recordProjectRegistration } from './project-registration-origin';
 
-const dirs = { home: '/home/ada', guguHome: '/home/ada/.gugu', taskHome: '/data/gugu/task-home' };
+const dirs = { home: '/home/ada', guguHome: '/home/ada/.gugu', sessionHome: '/data/gugu/task-home' };
 
 describe('migrateProjectKind', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;

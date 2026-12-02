@@ -232,8 +232,8 @@ function hasRestorablePrompt(data: TurnOutcomeItem): boolean {
 }
 
 function canRetryPhoneOutcome(outcome: TranscriptTurnOutcome, commands: ChatCommands | undefined) {
-  return outcome.kind === 'error' && outcome.phoneInterruption?.retryable && commands?.onRetryPhoneTask
-    && commands.canRetryPhoneTask?.(outcome.phoneInterruption.jobId) !== false;
+  return outcome.kind === 'error' && outcome.phoneInterruption?.retryable && commands?.onRetryPhoneSession
+    && commands.canRetryPhoneSession?.(outcome.phoneInterruption.jobId) !== false;
 }
 
 function measureOutcomeActions(
@@ -343,9 +343,9 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
     const detail = () => lane().detail;
     const [retryingJob, setRetryingJob] = createSignal<string | null>(null);
     const retryablePhone = () => {
-      const outcome = props.data.outcome, go = commands().onRetryPhoneTask;
+      const outcome = props.data.outcome, go = commands().onRetryPhoneSession;
       const target = outcome.kind === 'error' ? outcome.phoneInterruption : null;
-      return target?.retryable && go && commands().canRetryPhoneTask?.(target.jobId) !== false ? { jobId: target.jobId, go } : null;
+      return target?.retryable && go && commands().canRetryPhoneSession?.(target.jobId) !== false ? { jobId: target.jobId, go } : null;
     };
 
     /**

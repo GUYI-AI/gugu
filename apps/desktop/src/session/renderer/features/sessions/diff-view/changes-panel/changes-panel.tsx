@@ -104,7 +104,7 @@ const ChangesPanelState = observer(function ChangesPanelState() {
   }
   return (
     <div className="flex h-full items-center justify-center">
-      <LoadingIndicator ariaLabel={translate('task.loading')} label={translate('task.loading')} />
+      <LoadingIndicator ariaLabel={translate('session.loading')} label={translate('session.loading')} />
     </div>
   );
 });
