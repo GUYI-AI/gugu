@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  AgentHomeSensitiveLinkError, checkAgentHomeImportSpace, resolveAgentHomeImportLink,
+  AgentHomeSensitiveLinkError, checkAgentHomeImportSpace, directoryLinkType, resolveAgentHomeImportLink,
   snapshotAgentHomeDirectory, streamImportFile, type AgentHomeDirectorySnapshot,
 } from '@gugu/session-core/agents/plugins/helpers';
 
@@ -295,7 +295,9 @@ async function publish(home: ResolvedAgentHome, candidate: Candidate, signal?: A
     if (issueReason(copied) || issueReason(verified) || issueReason(current)
       || [copied, verified, current].some((snapshot) => fingerprint(snapshot) !== item.fingerprint)) throw stale();
     signal?.throwIfAborted();
-    await disk.symlink(basename(temporary), item.target, 'dir');
+    // Windows: a junction (no privilege needed) and it must be absolute; elsewhere the relative link keeps the library movable.
+    const linkTarget = process.platform === 'win32' ? temporary : basename(temporary);
+    await disk.symlink(linkTarget, item.target, directoryLinkType(linkTarget));
     published = true;
   } finally {
     if (!published) await removeStaging(temporary);

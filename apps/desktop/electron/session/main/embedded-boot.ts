@@ -97,7 +97,7 @@ import { rpcRouter } from '@main/rpc' // ← the complete router, every controll
 import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
 import '@main/db/maintenance-activity' // load order only: used by ./boot-services
-import '@main/core/search/task-turn-search' // load order only: used by ./boot-shutdown
+import '@main/core/search/session-turn-search' // load order only: used by ./boot-shutdown
 import { indexSessionsInBackground, type SessionIndexLogger } from '@main/core/session-index/background'
 import '@main/core/session-index/session-index' // load order only: used by ./boot-shutdown
 import '@main/core/projects/operations/migrate-project-kind' // load order only: used by ./boot-database
@@ -130,7 +130,7 @@ import '@main/core/projects/settings/project-settings-service' // load order onl
 import { getProjectById, getProjects } from '@main/core/projects/operations/getProjects'
 import { machineLocalProjectsOf } from '@main/core/projects/project-public-id'
 import '@main/core/projects/operations/resolve-agent-session-project' // load order only: used by ./agent-session-start
-import '@main/core/projects/operations/task-directory-workspace' // load order only: used by ./agent-session-start
+import '@main/core/projects/operations/session-directory-workspace' // load order only: used by ./agent-session-start
 import '@main/core/projects/operations/assistant-project-cleanup' // load order only: used by ./boot-database
 export { setAssistantProjectCleanupOwner, runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
 import '@main/core/projects/utils' // load order only: used by ./agent-session-start
@@ -166,7 +166,7 @@ import {
   runSessionAction,
   sessionCallerFacts,
   setRemotePaneOpener,
-  setRemoteTaskViewers,
+  setRemoteSessionViewers,
   type SessionAction,
   type SessionCallerContext,
 } from '@main/core/sessions/session-orchestration'
@@ -201,8 +201,8 @@ import './core/sessions/subscription-migration' // load order only: used by ./bo
 import '@main/core/session-timeline/write-bridge' // load order only: used by ./boot-services
 import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
-import { hasPendingTaskNames, loadTaskNames, setTaskNamer, setTaskNameOwner } from '@main/core/sessions/task-name'
-import { adoptLegacyTaskNames } from '@main/core/sessions/renameSession'
+import { hasPendingSessionNames, loadSessionNames, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
+import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppMessage } from '@main/core/extensions/extension-send'
 import { answerAppCall } from '@main/core/extensions/app-call-from-machine'
@@ -224,10 +224,10 @@ export {
 export {
   localSessionIds,
   setOtherMachines,
-  setTaskNamer,
-  setTaskNameOwner,
-  hasPendingTaskNames,
-  adoptLegacyTaskNames,
+  setSessionNamer,
+  setSessionNameOwner,
+  hasPendingSessionNames,
+  adoptLegacySessionNames,
   runRemoteSessionAction,
   runSessionAction,
   assertOutboundProjectIds,
@@ -392,7 +392,7 @@ export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
   // #6264 没有窗口:会话里的 open_in_tab 送到正看着这条会话的桌面,❌ 问一个不存在的渲染层干等超时(remote-pane.ts)。
   if (HEADLESS_SERVER) setRemotePaneOpener(sharedRemotePaneRoute())
   // #1607 桌面:别的电脑正看着这台机器上的任务时,App 的任务页签也推给它们(本机面板照开)。
-  else setRemoteTaskViewers(sharedRemotePaneRoute())
+  else setRemoteSessionViewers(sharedRemotePaneRoute())
   const electronIpc = createElectronHostIpc({ ipcMain, BrowserWindow, MessageChannelMain })
   // @@@task-web-host 方案 A:桌面 app 额外对浏览器开一个 WebSocket 口。owner 09-03 硬约束——这个口等于
   // 「操纵本机 agent 与 shell」,**对安装用户必须不可用**:打包版永远不起;dev 也要显式开关。
@@ -438,9 +438,9 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
 
   await initializeSessionHostDatabase()
   installSessionHostLifecycle(publishSessionLifeView, migrateAgentHomes, priorProfile)
-  // Task names: a bound task is named by its roster identity (task-name.ts). The roster keys were just
+  // Task names: a bound task is named by its roster identity (session-name.ts). The roster keys were just
   // renamed above, and every reader of a name below (search backfill first) needs the projection.
-  await loadTaskNames()
+  await loadSessionNames()
   await loadAcpForkHandshakes()
   await initializeSessionHostProxy()
 

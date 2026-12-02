@@ -17,6 +17,7 @@ import {
 } from './agent-home-migration';
 export * from './agent-home-migration';
 export * from './agent-home-history';
+import { directoryLinkType } from './directory-link';
 import {
   AGENT_HOME_NOT_IMPORTED, AGENT_HOME_IMPORT_REQUIRED } from '../../../workspace-server/agent-config/homes';
 
@@ -195,7 +196,9 @@ async function snapshot(root: string, path: string, limit = FILE_LIMIT, signal?:
 }
 function issue(path: string, error: unknown): AgentHomeImportIssue {
   if (error instanceof AgentHomeSensitiveLinkError) return { path, reason: 'sensitive' };
-  const code = (error as NodeJS.ErrnoException).code;
+  const { code, syscall } = error as NodeJS.ErrnoException;
+  // A link the OS refused to make (EPERM without the privilege, a network target) is a link skipped, not an unreadable file.
+  if (syscall === 'symlink') return { path, reason: 'symlink' };
   return { path, reason: code === 'ELOOP' ? 'symlink' : code === 'EFBIG' ? 'tooLarge' : code === 'ESTALE' ? 'sourceChanged' : 'unreadable' };
 }
 
@@ -515,7 +518,7 @@ async function writeItem(
           first.linkTarget,
           temporary,
           await disk.stat(resolve(home.userConfigRoot, first.path)).then(
-            (stat) => (stat.isDirectory() ? 'dir' : 'file'),
+            (stat) => (stat.isDirectory() ? directoryLinkType(first.linkTarget!) : 'file'),
             () => 'file'
           )
         );
@@ -800,10 +803,15 @@ async function applyAgentHomeImport(
   }
   await makeDirectory(target, target.configRoot);
   const root = options.groups.size || options.historyPaths?.length ? await realSource(home.userConfigRoot) : home.userConfigRoot;
-  const { items, issues } = options.groups.size ? await collect(target, {
+  const linkIssues: AgentHomeImportIssue[] = [];
+  const collected = options.groups.size ? await collect(target, {
     root, groups: options.groups, strict: () => true,
-    consume: (snapshots) => importSnapshotItems(target, snapshots, options, existing),
+    consume: (snapshots) => importSnapshotItems(target, snapshots, options, existing, linkIssues),
   }) : { items: [] as Item[], issues: [] as AgentHomeImportIssue[] };
+  // A link that was not made is not imported: the marker records only what landed.
+  const notLinked = new Set(linkIssues.map((entry) => entry.path));
+  const items = collected.items.filter((item) => !notLinked.has(item.path));
+  const issues = [...collected.issues, ...linkIssues];
   setStage('history');
   if (options.historyPaths?.length) issues.push(...(await copyAgentHomeHistory(target, options.historyPaths, root)));
   issues.push(...options.historyIssues ?? []);
@@ -818,10 +826,18 @@ async function applyAgentHomeImport(
 
 async function importSnapshotItems(
   target: ResolvedAgentHome, snapshots: SnapshotItem[], options: AgentHomeImportOptions, existing: AgentHomeMarker | null,
+  linkIssues: AgentHomeImportIssue[],
 ): Promise<void> {
   for (const entries of byTarget(snapshots)) {
     const mode = existing?.skipped ? 'repair' : options.migratedFrom === 'shared' ? 'upgrade' : 'import';
-    await writeItem(target, entries, mode);
+    try {
+      await writeItem(target, entries, mode);
+    } catch (error) {
+      // A link the OS will not make here (a network-path junction target, a relative symlink without the privilege)
+      // is that one item's issue, not the import's failure: everything else still lands.
+      if ((error as NodeJS.ErrnoException).syscall !== 'symlink') throw error;
+      linkIssues.push({ path: entries[0]!.path, reason: 'symlink' });
+    }
   }
 }
 
@@ -857,7 +873,7 @@ export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: reado
             link,
             target,
             await disk.stat(source).then(
-              (stat) => (stat.isDirectory() ? 'dir' : 'file'),
+              (stat) => (stat.isDirectory() ? directoryLinkType(link) : 'file'),
               () => 'file'
             )
           );

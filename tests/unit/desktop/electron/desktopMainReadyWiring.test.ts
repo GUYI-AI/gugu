@@ -6,11 +6,11 @@ import { describe, expect, it, vi } from 'vitest'
 function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boolean } = {}) {
   const calls: string[] = []
   const record = (name: string) => { calls.push(name) }
-  const taskOwner = Promise.withResolvers<void>()
+  const sessionOwner = Promise.withResolvers<void>()
   const boot = Promise.withResolvers<void>()
   const bridge = {
     setSessionMessageRouter: () => record('message-router'),
-    setTaskNameOwner: (owner: string) => { record('task-owner:' + owner); return taskOwner.promise },
+    setSessionNameOwner: (owner: string) => { record('task-owner:' + owner); return sessionOwner.promise },
     connectionLocal: { setOwnerConnectionControl: () => record('owner-connections') },
     bootEmdashModule: () => { record('boot-session'); return boot.promise },
     startSessionpageSearchBackfill: () => record('backfill'),
@@ -71,7 +71,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     getSessionpageAuth: noop, localDeviceId: noop, appPresence: {}, notifyPasswordVault: noop,
     startSessionpageAgentArchivalSync: () => ({ stop: noop }), installDesktopSessionIdentity: () => ({ provisionDeps: {} }),
     tellRenamedAgentsSession: noop, accountId: () => 'owner',
-    startSessionIdentityPublication: () => { record('publish-identity'); return { adoptTaskNames: noop, nativeInbox: { dispose: noop } } },
+    startSessionIdentityPublication: () => { record('publish-identity'); return { adoptSessionNames: noop, nativeInbox: { dispose: noop } } },
     createDesktopOwnerConnectionRuntime: () => ({ watch: noop, dispose: noop }),
     createDesktopSessionAdmission: () => noop, desktopClosureHost: noop, revokeAgentCards: noop,
     installSessionpagePlatformRecovery: () => ({ sessionpagePlatformHooks: {}, reconcile: noop }),
@@ -91,7 +91,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     updateChecks: { startAutomatic: () => record('auto-update') }, signalExit: { stopping: noop }, killEnginesOnCrash: noop,
     trayHost: { startTray: () => record('start-tray') },
     mainWindow: null, crossMachineRequester: null, primaryGuguMcpHost: null, integrationMcp: { ensureHost: noop },
-    emdashBridge: null, desktopClosureBootReady: false, adoptCloudTaskNames: null, reconcileSessionpagePlatformOnResume: null,
+    emdashBridge: null, desktopClosureBootReady: false, adoptCloudSessionNames: null, reconcileSessionpagePlatformOnResume: null,
     sessionpageArchival: undefined, watchOwnerConnections: null, sessionpageLocalSessionSource: null, serverAuth: null,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
@@ -115,7 +115,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
   const body = source.slice(start + marker.length, end)
   const { outputText } = ts.transpileModule(`${source.slice(wiringStart, start)}\n;(async () => {${body}})\n`, config)
   const run = runInNewContext(outputText, Object.assign(context, { createDesktopReadyStages, createSessionpageReadyStages })) as () => Promise<void>
-  return { run, calls, context, handlers, windows, taskOwner, boot }
+  return { run, calls, context, handlers, windows, sessionOwner, boot }
 }
 
 function expectOrder(calls: string[], expected: string[]) {
@@ -139,7 +139,7 @@ describe('desktop main ready lifecycle', () => {
     const finished = f.run()
     await vi.waitFor(() => expect(f.calls).toContain('task-owner:owner'))
     expect(f.calls).not.toContain('boot-session')
-    f.taskOwner.resolve()
+    f.sessionOwner.resolve()
     await vi.waitFor(() => expect(f.calls).toContain('register-roster'))
     expect(f.calls).not.toContain('loadMainWindowContents')
     f.boot.resolve()

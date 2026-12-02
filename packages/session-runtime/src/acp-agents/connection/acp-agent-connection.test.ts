@@ -4,14 +4,14 @@ import { expect, it, vi } from 'vitest';
 import { FakeAcpAgent, FakeAcpProcessHost } from '../acp-test-support';
 import { createAcpAgentConnection } from './acp-agent-connection';
 
-function connectionFixture() {
+function connectionFixture(explainError?: (cause: { message?: string; data?: unknown }) => string | undefined) {
   const host = new FakeAcpProcessHost();
   const agent = new FakeAcpAgent();
   const scope = createScope({ label: 'acp-connection-test' });
   const reported = Promise.withResolvers<AdapterExit>();
   const onClosed = vi.fn((exit: AdapterExit) => reported.resolve(exit));
   const onStderrLine = vi.fn<(line: string) => void>();
-  const start = () => createAcpAgentConnection({ host, behavior: { ...agent.behavior, buildSpawn: vi.fn() } }, {
+  const start = () => createAcpAgentConnection({ host, behavior: { ...agent.behavior, buildSpawn: vi.fn(), ...(explainError ? { explainError } : {}) } }, {
     providerId: 'claude',
     connectionKey: 'acp-connection-test',
     scope,
@@ -94,6 +94,29 @@ it.each([false, true])('reports the ready adapter exit only after child cleanup 
     expect(onClosed).toHaveBeenCalledTimes(1);
   } finally {
     reaped.resolve({ reaped: 0, pids: [] });
+    await scope.dispose();
+  }
+}, 5_000);
+
+it('says what an exit before initialize means when the harness knows (OpenCode 1.x on a 2.x database)', async () => {
+  const explain = vi.fn((cause: { data?: unknown }) => (/no session table/.test(String((cause.data as { stderrTail?: string } | undefined)?.stderrTail)) ? 'Use OpenCode 2.x, or move the database aside.' : undefined));
+  const { start, scope, agent, host } = connectionFixture(explain);
+  agent.initialize.mockRejectedValueOnce(Object.assign(new Error('broken pipe'), { code: 'EPIPE' }));
+  try {
+    const starting = start();
+    await agent.called('initialize');
+    const handle = host.lastHandle;
+    handle.stderr.emit('data', Buffer.from('Error: Database is not empty and has no session table\n'));
+    handle.emitExit(1, null);
+    await expect(starting).resolves.toMatchObject({
+      success: false,
+      error: {
+        type: 'initialize_failed',
+        cause: { message: 'broken pipe Use OpenCode 2.x, or move the database aside.', data: { exitCode: 1, stderrTail: 'Error: Database is not empty and has no session table' } },
+      },
+    });
+    expect(explain).toHaveBeenCalledOnce();
+  } finally {
     await scope.dispose();
   }
 }, 5_000);

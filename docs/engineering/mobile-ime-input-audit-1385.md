@@ -56,7 +56,7 @@
 | `packages/session-ui/src/react/primitives/input-group/index.tsx:79` | `Input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/components/AgentPresetsPanel.tsx:219` | `SearchField` / `"search"` | 单行：公共机制 |
 | `apps/desktop/src/components/ContactsPanel.tsx:175` | `input` / `"text"` | 单行：公共机制 |
-| `apps/desktop/src/mobile/local-agent/PhoneTaskSkillsButton.tsx:107` | `input` / `"file"` | 非文本控件：过滤 |
+| `apps/desktop/src/mobile/local-agent/PhoneSessionSkillsButton.tsx:107` | `input` / `"file"` | 非文本控件：过滤 |
 | `apps/desktop/src/mobile/local-agent/PhoneSkillFields.tsx:11` | `Field.Input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/mobile/local-agent/PhoneSkillFields.tsx:15` | `Field.Input` / `"text"` | 单行：公共机制 |
 | `packages/session-ui/src/react/primitives/input/input.stories.tsx:23` | `Input` / `"text"` | 单行：公共机制 |

@@ -89,8 +89,8 @@ export function buildActiveLayout(reads: ActiveTierReads): { units: Units; backg
   const pendingMessages = projectedInputs().waiting;
   // The current condition is still drawn even without an active turn or a pending prompt.
   const condition = state().session.state.condition;
-  const tasks = state().session.state.backgroundTasks;
-  const background = tasks.commands.length > 0 || tasks.subagents.length > 0;
+  const sessions = state().session.state.backgroundTasks;
+  const background = sessions.commands.length > 0 || sessions.subagents.length > 0;
   const prevKind = committedUnits().length > 0 ? committedUnits()[committedUnits().length - 1].kind : undefined;
   const input = { at, pendingPrompt, pendingMessages, condition, prevKind };
   const units = buildActiveRows(reads, input, false);
@@ -107,7 +107,7 @@ export function buildActiveLayout(reads: ActiveTierReads): { units: Units; backg
 export function measureBackgroundAttachment(owner: string | null, state: () => ChatState,
   viewState: () => ChatState['viewState']): MeasureCtx['background'] {
   if (!owner || owner === BACKGROUND_TASKS_ID) return null;
-  const tasks = state().session.state.backgroundTasks;
-  const view = backgroundTasksView(tasks, (id) => viewState().isCollapsed(id));
+  const sessions = state().session.state.backgroundTasks;
+  const view = backgroundTasksView(sessions, (id) => viewState().isCollapsed(id));
   return { ownerId: owner, commands: view.commands, subagents: view.subagents, expanded: view.expanded };
 }

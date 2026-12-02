@@ -127,7 +127,7 @@ function settleModelChange(
     if (!result.success) {
       store.modelSettingError = failureReason(displayReason ?? '')
         ? failureText(displayReason ?? '', translateSessionMessage)
-        : translateSessionMessage('taskError.settingFailedRetry');
+        : translateSessionMessage('sessionError.settingFailedRetry');
     } else if (result.data.status === 'applied') {
       store.modelSettingError = null;
     }
@@ -157,7 +157,7 @@ export async function setModel(store: SettingsHost, model: string): Promise<Live
     runInAction(() => {
       store.modelSettingError = failureReason(displayReason ?? '')
           ? failureText(displayReason ?? '', translateSessionMessage)
-          : translateSessionMessage('taskError.settingFailedRetry');
+          : translateSessionMessage('sessionError.settingFailedRetry');
     });
     store._toastError('acpFailure.changeModel', error, displayReason);
     return rejection;

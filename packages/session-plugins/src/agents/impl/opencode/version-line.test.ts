@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IExecutionContext } from '@gugu/session-core/exec';
 import { resolveSessionRuntimeCompatible } from '@gugu/session-core/agents/plugins';
-import { plugin } from './index';
+import { plugin, provider } from './index';
 
 /**
  * opencode 的 acp 版本闸,走真实的 descriptor 和真实的 versionLine。
@@ -47,7 +47,7 @@ describe('opencode --version', () => {
     await expect(probe(stdout)).resolves.toMatchObject({ harnessVersion: version });
   });
 
-  it('the terminal leg refuses v2, pointing to the chat mode', async () => {
+  it('the terminal leg refuses v2, pointing to General mode', async () => {
     const refused = resolveSessionRuntimeCompatible({
       providerId: 'opencode',
       surface: 'tui',
@@ -57,7 +57,7 @@ describe('opencode --version', () => {
       executionContext: contextPrinting('opencode v2.4.3\n'),
     });
     await expect(refused).rejects.toMatchObject({ code: 'runtime-version-unsupported', installedVersion: '2.4.3' });
-    await expect(refused).rejects.toThrow(/does not support harness runtime 2\.0\.0 or newer; found .*Use the chat mode/);
+    await expect(refused).rejects.toThrow(/does not support harness runtime 2\.0\.0 or newer; found .*General mode/);
   });
 
   it('a readable version below the floor is still refused', async () => {
@@ -76,5 +76,12 @@ describe('opencode --version', () => {
     const auth = plugin.capabilities.auth;
     const login = auth.kind === 'supported' ? auth.methods.find((method) => method.kind === 'cli-login') : undefined;
     expect(login).toMatchObject({ unsupportedFrom: '2.0.0', manualArgs: ['auth', 'login'] });
+  });
+
+  it('explains 1.x refusing a database 2.x created, and nothing else', () => {
+    const explain = provider.behavior.acp!.explainError!;
+    const exited = (stderrTail: string) => ({ name: 'Error', message: 'ACP agent process exited before initialize completed', data: { exitCode: 1, stderrTail } });
+    expect(explain(exited('Error: Database is not empty and has no session table'))).toMatch(/OpenCode 2\.x created it.*move that file/);
+    expect(explain(exited('some other failure'))).toBeUndefined();
   });
 });

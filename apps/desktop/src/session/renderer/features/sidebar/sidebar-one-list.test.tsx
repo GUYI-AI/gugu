@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   /** The shell slots: the places the chat list left for project rows, under oneListProjectSlotKey. */
   slots: new Map<string, HTMLElement>(),
   /** Top-level standalone tasks whose session has no 咕咕 identity (sidebarStore.tasksWithoutAgent). */
-  tasks: [] as { projectId: string; sessionId: string }[],
+  sessions: [] as { projectId: string; sessionId: string }[],
   sampleShown: false,
   accountStatus: 'ready' as 'loading' | 'ready' | 'error',
   leftOpen: true,
@@ -33,7 +33,7 @@ vi.mock('@renderer/features/sample-project/use-sample-project', () => ({
 vi.mock('@renderer/lib/stores/app-state', () => ({
   sidebarStore: {
     get sidebarProjects() { return state.projects; },
-    get tasksWithoutAgent() { return state.tasks; },
+    get sessionsWithoutAgent() { return state.sessions; },
   },
 }));
 // Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
@@ -54,9 +54,9 @@ vi.mock('./sample-project-row', () => ({
 }));
 vi.mock('@renderer/features/sample-project/sample-project-view', () => ({ sampleProjectInView: () => walked.lit === 'sample' }));
 vi.mock('./sidebar-session-item', () => ({ openSidebarSession: (_projectId: string, sessionId: string) => walked.opened.push(`task:${sessionId}`) }));
-vi.mock('./one-list-task-row', () => ({
-  OneListTaskRow: ({ sessionId }: { sessionId: string }) => <div data-row={`task:${sessionId}`} />,
-  oneListTaskLit: (sessionId: string) => walked.lit === `task:${sessionId}`,
+vi.mock('./one-list-session-row', () => ({
+  OneListSessionRow: ({ sessionId }: { sessionId: string }) => <div data-row={`task:${sessionId}`} />,
+  oneListSessionLit: (sessionId: string) => walked.lit === `task:${sessionId}`,
 }));
 
 const { SidebarOneList } = await import('./sidebar-one-list');
@@ -67,7 +67,7 @@ let root: Root;
 beforeEach(() => {
   state.projects = [{ id: 'with-group', chatId: 'chat-1' }, { id: 'no-group-b', chatId: 'chat-b' }, { id: 'no-group-a', chatId: 'chat-a' }];
   state.slots = new Map();
-  state.tasks = [];
+  state.sessions = [];
   state.sampleShown = true;
   state.accountStatus = 'ready';
   state.leftOpen = true;
@@ -121,7 +121,7 @@ describe('rows that are not a conversation yet', () => {
 
   // A standalone task is its agent's conversation row; one whose session has no identity has no conversation to be.
   it('a top-level task with no agent identity is a row of its own, after the conversations and before the sample', async () => {
-    state.tasks = [{ projectId: 'workspace', sessionId: 'pty-new' }, { projectId: 'workspace', sessionId: 'pty-old' }];
+    state.sessions = [{ projectId: 'workspace', sessionId: 'pty-new' }, { projectId: 'workspace', sessionId: 'pty-old' }];
     await render();
     expect(order()).toEqual(['conversations', 'task:pty-new', 'task:pty-old', 'sample']);
     // ⌘↑/⌘↓ walk the order drawn: these rows go after the chat list's, each opening and lighting itself as its click does.

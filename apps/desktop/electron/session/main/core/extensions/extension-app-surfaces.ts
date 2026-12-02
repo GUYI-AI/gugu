@@ -20,7 +20,7 @@ type Surface = { id: string; caller: BridgeCaller; sessionId: string; projectId?
 /** Presentation only. Creation replies before native loading; no action can depend on a shown window. */
 export class ExtensionAppSurfaces {
   private readonly surfaces = new Map<string, Surface>();
-  private readonly tasks = new Map<string, number>();
+  private readonly sessions = new Map<string, number>();
   private readonly deletedProjects = new Set<string>();
   constructor(private readonly authorize: (extensionId: string) => void,
     private readonly projectOf: (sessionId: string) => Promise<string>,
@@ -51,7 +51,7 @@ export class ExtensionAppSurfaces {
     if ([...this.surfaces.values()].filter(surface => surface.caller.pageId === caller.pageId).length >= 16) throw new Error('Too many App surfaces');
     const access = openExtensionProgramAccess(caller.extensionId), controller = new AbortController();
     const surface: Surface = { id: randomUUID(), caller, sessionId, options, access, controller, closed: false, preparing: true, release: () => {}, off: () => {} };
-    const epoch = this.tasks.get(sessionId) ?? 0;
+    const epoch = this.sessions.get(sessionId) ?? 0;
     this.surfaces.set(surface.id, surface);
     surface.release = ownProgramResource(caller.pageId, () => {
       this.close(surface, 'App program closed'); return surface.opening;
@@ -64,7 +64,7 @@ export class ExtensionAppSurfaces {
     const signal = anySignal([caller.interruption, access.signal, controller.signal]);
     surface.opening = Promise.resolve().then(() => this.projectOf(sessionId)).then(async projectId => {
       signal.throwIfAborted();
-      if (surface.closed || (this.tasks.get(sessionId) ?? 0) !== epoch || this.deletedProjects.has(projectId)) throw new Error('App surface task ended');
+      if (surface.closed || (this.sessions.get(sessionId) ?? 0) !== epoch || this.deletedProjects.has(projectId)) throw new Error('App surface task ended');
       surface.projectId = projectId;
       const native = await this.create({ id: surface.id, extensionId: caller.extensionId, sessionId, options: surface.options,
         signal, closed: reason => this.end(surface, reason) });
@@ -113,7 +113,7 @@ export class ExtensionAppSurfaces {
   }
   private end(surface: Surface, reason: string): void { try { this.close(surface, reason); } catch (error) { this.report(error); } }
   closeScope(scope: { sessionId: string } | { projectId: string }): void {
-    if ('sessionId' in scope) this.tasks.set(scope.sessionId, (this.tasks.get(scope.sessionId) ?? 0) + 1);
+    if ('sessionId' in scope) this.sessions.set(scope.sessionId, (this.sessions.get(scope.sessionId) ?? 0) + 1);
     else this.deletedProjects.add(scope.projectId);
     for (const surface of this.surfaces.values()) if ('sessionId' in scope ? surface.sessionId === scope.sessionId : surface.projectId === scope.projectId) this.end(surface, 'App surface task ended');
   }

@@ -59,21 +59,21 @@ function Tree({ layout }: { layout: PaneLayoutStore }) {
 
 it('a hidden page with its tools as cards leaves the surface around the chat on screen rounded', async () => {
   await page.viewport(1400, 800);
-  const task = workspace('task');
+  const session = workspace('task');
   const chat = workspace('chat');
   const view = harness = createReactHarness();
   view.container.classList.add('emlight', 'gugu-skin');
   view.container.style.cssText = 'position:fixed;inset:0;display:flex';
-  const draw = (taskShown: boolean) => view.render(
+  const draw = (sessionShown: boolean) => view.render(
     <div data-workspace-content-surface="" style={{ position: 'relative', flex: 1, display: 'flex' }}>
-      <RetainedTabContent visible={taskShown} style={{ position: 'absolute', inset: 0 }}><Tree layout={task} /></RetainedTabContent>
-      <RetainedTabContent visible={!taskShown} style={{ position: 'absolute', inset: 0 }}><Tree layout={chat} /></RetainedTabContent>
+      <RetainedTabContent visible={sessionShown} style={{ position: 'absolute', inset: 0 }}><Tree layout={session} /></RetainedTabContent>
+      <RetainedTabContent visible={!sessionShown} style={{ position: 'absolute', inset: 0 }}><Tree layout={chat} /></RetainedTabContent>
     </div>,
   );
   const surface = () => getComputedStyle(view.container.querySelector('[data-workspace-content-surface]')!);
   // The task on screen with a tool beside it: its tools are cards, the surface gives way to them (the positive control).
   await act(() => draw(true));
-  act(() => task.open('tool', { id: 'file' }, { from: null, intent: 'newTab' }));
+  act(() => session.open('tool', { id: 'file' }, { from: null, intent: 'newTab' }));
   await until('the task shows its tools as cards', () => !!view.container.querySelector('[data-chat-tool-cards]'));
   expect(surface().borderTopLeftRadius).toBe('0px');
   // Left with its tools open (still mounted, hidden): the chat on screen has no tools beside it.

@@ -44,7 +44,7 @@ const io = vi.hoisted(() => ({
 vi.mock('@renderer/features/sessions/new-session-page', () => ({
   NewSessionComposer: (props: ComposerProps) => {
     io.composer = props;
-    return <div data-testid="new-task-composer" />;
+    return <div data-testid="new-session-composer" />;
   },
 }));
 vi.mock('@renderer/features/sessions/composer-verb-tag', () => ({ composerVerbLook: (tone: string) => ({ tone, tag: () => null }) }));
@@ -77,9 +77,9 @@ vi.mock('@/lib/sidebarChatsBridge', () => ({ readSidebarChatSignals: () => ({ li
 vi.mock('@renderer/features/chats/open-chat', () => ({ openChatOnScreen: io.openChat }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: io.toast }));
 vi.mock('@renderer/app/screen-layout-actions', () => ({ forgetSampleProjectOnScreen: io.forget }));
-vi.mock('@renderer/features/projects/project-task-entry', async () => {
+vi.mock('@renderer/features/projects/project-session-entry', async () => {
   const { composerDrafts, projectDraftKey } = await import('@renderer/features/sessions/composer-drafts');
-  return { prepareProjectTask: (projectId: string, from: string) => composerDrafts.moveToEmpty(from, projectDraftKey(projectId)) };
+  return { prepareProjectSession: (projectId: string, from: string) => composerDrafts.moveToEmpty(from, projectDraftKey(projectId)) };
 });
 vi.mock('@renderer/features/projects/stores/account-projects-store', () => ({
   accountProjectsStore: {
@@ -174,7 +174,7 @@ afterEach(() => {
 describe('the sample project\'s composer (#2569)', () => {
   it('is the new-task composer with no project yet, its draft kept under the sample, nothing in its way', async () => {
     await render();
-    expect(host.querySelector('[data-testid="new-task-composer"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="new-session-composer"]')).not.toBeNull();
     expect(io.composer).toMatchObject({ projectId: undefined, draftKey: SAMPLE_DRAFT_KEY, blocked: false, blockReason: null });
     expect(io.composer?.sendWithoutProject).toBeTypeOf('function');
     expect(text()).not.toContain('projects.sample.note');
