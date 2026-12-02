@@ -176,22 +176,21 @@ export function UnitRow(props: UnitRowProps) {
   const self = useSelfIdentity();
   const chatName = useChatName();
   const appName = useAppName();
-  let rowEl: HTMLElement | undefined;
+  let rowEl: HTMLDivElement | undefined;
 
   const { def, renderUnit, renderDef, insetX, latestConversationMessageId, finalReplyId } = createRowContent(props, shown);
 
   // ── LOGICAL ctx — the true committed collapse state ─────────────────────────
   // This is what measure() always reads. The tween target comes from here.
 
-  const logicalMeasureCtx = (): MeasureCtx => ({
+  const measureContext = (isCollapsed: MeasureCtx['isCollapsed'], expandedId = props.expandedId): MeasureCtx => ({
     theme: props.theme,
     translate, commands: commands(), selfIdentity: self(), chatName, appName,
     width: Math.max(0, props.rowWidth - 2 * insetX()),
-    isCollapsed: (id) => props.viewState.isCollapsed(id),
-    expanded: (id) => props.viewState.isCollapsed(id),
+    isCollapsed, expanded: isCollapsed,
     caches: props.caches,
     measureEpoch: props.measureEpoch,
-    expandedId: props.expandedId,
+    expandedId,
     bodySize: props.bodySize,
     editingMessage: props.editingMessage,
     finalReplyId: finalReplyId(),
@@ -204,7 +203,7 @@ export function UnitRow(props: UnitRowProps) {
     // Stop tracking changing row data while hidden; showing reads the latest inputs once.
     if (!shown()) return lastContentH;
     const d = def();
-    lastContentH = d ? d.measure(props.unit.data, logicalMeasureCtx(), d.vars ?? {}) : 0;
+    lastContentH = d.measure(props.unit.data, measureContext(id => props.viewState.isCollapsed(id)), d.vars ?? {});
     return lastContentH;
   });
 
@@ -227,51 +226,23 @@ export function UnitRow(props: UnitRowProps) {
     if (unit && shownFromFold(unit, props.viewState)) commands().onHeldShown?.(unit.itemId);
   });
 
-  watchTweenClip(animating, setClipReleased);
-
-  // ── DISPLAY state — lags logical while collapsing ──────────────────────────
-  // While the animated height is larger than the logical target (shrinking),
-  // we are collapsing. Keep the expanded DOM mounted during this window so the
-  // content can be clipped-and-revealed rather than popped out immediately.
-  //
-  // `itemId` is the id used by viewState and expandedId; the unit's data object
-  // carries it as `id` for composite rows (thinking/execute/plan/file-op).
-  // For user-message rows, collapse comes from expandedId, not viewState.
-
-  const rowItemId = () => props.unit.itemId;
-  const collapsing = () => animating() && animatedReserved() > logicalReserved();
-
-  // Display viewState: override isCollapsed for this row's id while collapsing
-  // so def.Render keeps rendering the expanded state.
-  const displayViewState = {
-    isCollapsed: (id: string): boolean => {
-      if (collapsing() && id === rowItemId()) {
-        // Inverted semantics in use throughout: "collapsed" flag = "expanded"
-        // So returning true = "expanded" = keep the expanded content mounted.
-        return true;
-      }
-      return props.viewState.isCollapsed(id);
-    },
-  };
-
-  // Display measureCtx: also holds the expanded user-card open during collapse.
-  const readDisplayMeasureCtx = (): MeasureCtx => ({
-    theme: props.theme,
-    translate, commands: commands(), selfIdentity: self(), chatName, appName,
-    width: Math.max(0, props.rowWidth - 2 * insetX()),
-    isCollapsed: displayViewState.isCollapsed,
-    expanded: displayViewState.isCollapsed,
-    caches: props.caches,
-    measureEpoch: props.measureEpoch,
-    // While collapsing a user-message card: hold expandedId so the expanded
-    // render is kept alive during the tween.
-    expandedId: collapsing() ? rowItemId() : props.expandedId,
-    bodySize: props.bodySize,
-    editingMessage: props.editingMessage,
-    finalReplyId: finalReplyId(),
-    latestConversationMessageId: latestConversationMessageId(),
-    background: props.background,
+  createEffect(() => {
+    if (animating()) {
+      // Clip immediately when a tween starts (no lag on entering clipped state).
+      setClipReleased(false);
+    } else {
+      // Tween settled — keep the clip for one more frame, then release.
+      const rafId = requestAnimationFrame(() => setClipReleased(true));
+      onCleanup(() => cancelAnimationFrame(rafId));
+    }
   });
+
+  // Keep expanded content mounted while a closing tween clips it.
+  const collapsing = () => animating() && animatedReserved() > logicalReserved();
+  const displayViewState = {
+    isCollapsed: (id: string) => (collapsing() && id === props.unit.itemId) || props.viewState.isCollapsed(id),
+  };
+  const readDisplayMeasureCtx = () => measureContext(displayViewState.isCollapsed, collapsing() ? props.unit.itemId : props.expandedId);
 
   let lastDisplayMeasureCtx = untrack(readDisplayMeasureCtx);
   const displayMeasureCtx = createMemo(() => {
@@ -294,21 +265,63 @@ export function UnitRow(props: UnitRowProps) {
     clipHeight: () => tweenHandle.clipHeight(props.unit.activityFold ? Math.min(props.unit.gapBefore, animatedReserved()) : props.unit.gapBefore),
   };
 
-  return renderRow(props, {
-    rowElement: () => rowEl,
-    setRowElement: (element) => { rowEl = element; },
-    debug,
-    commands,
-    insetX,
-    renderUnit,
-    renderDef,
-    activityOpen,
-    animating,
-    animatedReserved,
-    clipReleased,
-    contentH,
-    renderCtx,
-  });
+  return (
+    <div
+      ref={rowEl}
+      style={{ position: 'relative' }}
+    >
+      <Show when={(activityOpen() || animating()) && renderDef()}>
+        {(d) => {
+          // Read `insetX()` inside the style object, not once up here: a row
+          // component lives per *index*, and a structural change above it (a
+          // settled turn folding / unfolding, #4874; loadOlder) can hand it a
+          // unit with different chrome. A captured value would keep painting
+          // the previous unit's inset.
+          return (
+            <div
+              data-row-kind={props.unit.kind}
+              data-item-id={props.unit.itemId}
+              classList={{ 'msg-src-flash': commands().flashMessageId === props.unit.itemId }}
+              data-row-inset={insetX()}
+              data-conversation-utterance={props.unit.conversationUtterance}
+              data-utterance-hovered={props.utteranceHovered || undefined}
+              style={{
+                'padding-top': `${props.unit.activityFold ? Math.min(props.unit.gapBefore, animatedReserved()) : props.unit.gapBefore}px`,
+                'padding-bottom': '0px',
+                'padding-left': `${insetX()}px`,
+                'padding-right': `${insetX()}px`,
+              }}
+            >
+              {/* Clip wrapper — active while animating or during one-frame hold */}
+              <div
+                style={{
+                  opacity: props.unit.activityFold ? Math.min(1, animatedReserved() / Math.max(1, unitReservedHeight(props.unit, contentH()))) : undefined,
+                  height: !clipReleased()
+                    ? `${Math.max(0, animatedReserved() - props.unit.gapBefore)}px`
+                    : 'auto',
+                  overflow: !clipReleased() ? 'hidden' : 'visible',
+                }}
+              >
+                <Dynamic
+                  component={d().Render}
+                  data={renderUnit()!.data}
+                  ctx={renderCtx}
+                  vars={d().vars ?? {}}
+                />
+              </div>
+            </div>
+          );
+        }}
+      </Show>
+      <Show when={debug()}>
+        <UnitDebugOverlay
+          reserved={animatedReserved()}
+          animating={animating()}
+          rowEl={() => rowEl}
+        />
+      </Show>
+    </div>
+  );
 }
 
 function createRowContent(props: UnitRowProps, shown: Accessor<boolean>) {
@@ -473,91 +486,4 @@ function createRowTween(
   }
 
   return tweenHandle;
-}
-
-function watchTweenClip(animating: Accessor<boolean>, setClipReleased: (released: boolean) => void): void {
-  createEffect(() => {
-    if (animating()) {
-      // Clip immediately when a tween starts (no lag on entering clipped state).
-      setClipReleased(false);
-    } else {
-      // Tween settled — keep the clip for one more frame, then release.
-      const rafId = requestAnimationFrame(() => setClipReleased(true));
-      onCleanup(() => cancelAnimationFrame(rafId));
-    }
-  });
-}
-
-function renderRow(props: UnitRowProps, state: {
-  rowElement: Accessor<HTMLElement | undefined>;
-  setRowElement: (element: HTMLElement) => void;
-  debug: ReturnType<typeof useDebug>;
-  commands: ReturnType<typeof useCommands>;
-  insetX: Accessor<number>;
-  renderUnit: Accessor<RenderUnit | undefined>;
-  renderDef: Accessor<(typeof UNIT_REGISTRY)[RenderUnit['kind']] | undefined>;
-  activityOpen: Accessor<boolean>;
-  animating: Accessor<boolean>;
-  animatedReserved: Accessor<number>;
-  clipReleased: Accessor<boolean>;
-  contentH: Accessor<number>;
-  renderCtx: RenderCtx;
-}) {
-  return (
-    <div
-      ref={state.setRowElement}
-      style={{ position: 'relative' }}
-    >
-      <Show when={(state.activityOpen() || state.animating()) && state.renderDef()}>
-        {(d) => {
-          // Read `state.insetX()` inside the style object, not once up here: a row
-          // component lives per *index*, and a structural change above it (a
-          // settled turn folding / unfolding, #4874; loadOlder) can hand it a
-          // unit with different chrome. A captured value would keep painting
-          // the previous unit's inset.
-          return (
-            <div
-              data-row-kind={props.unit.kind}
-              data-item-id={props.unit.itemId}
-              classList={{ 'msg-src-flash': state.commands().flashMessageId === props.unit.itemId }}
-              data-row-inset={state.insetX()}
-              data-conversation-utterance={props.unit.conversationUtterance}
-              data-utterance-hovered={props.utteranceHovered || undefined}
-              style={{
-                'padding-top': `${props.unit.activityFold ? Math.min(props.unit.gapBefore, state.animatedReserved()) : props.unit.gapBefore}px`,
-                'padding-bottom': '0px',
-                'padding-left': `${state.insetX()}px`,
-                'padding-right': `${state.insetX()}px`,
-              }}
-            >
-              {/* Clip wrapper — active while animating or during one-frame hold */}
-              <div
-                style={{
-                  opacity: props.unit.activityFold ? Math.min(1, state.animatedReserved() / Math.max(1, unitReservedHeight(props.unit, state.contentH()))) : undefined,
-                  height: !state.clipReleased()
-                    ? `${Math.max(0, state.animatedReserved() - props.unit.gapBefore)}px`
-                    : 'auto',
-                  overflow: !state.clipReleased() ? 'hidden' : 'visible',
-                }}
-              >
-                <Dynamic
-                  component={d().Render}
-                  data={state.renderUnit()!.data}
-                  ctx={state.renderCtx}
-                  vars={d().vars ?? {}}
-                />
-              </div>
-            </div>
-          );
-        }}
-      </Show>
-      <Show when={state.debug()}>
-        <UnitDebugOverlay
-          reserved={state.animatedReserved()}
-          animating={state.animating()}
-          rowEl={state.rowElement}
-        />
-      </Show>
-    </div>
-  );
 }
