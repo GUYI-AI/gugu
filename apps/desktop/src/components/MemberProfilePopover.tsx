@@ -1,6 +1,6 @@
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../lib/automationDom'
-import { MemberProfileCard, type MemberProfileChatTarget, type MemberProfileEditControls } from './MemberProfileCard'
+import { MemberProfileCard, type MemberProfileCardModel, type MemberProfileChatTarget, type MemberProfileEditControls } from './MemberProfileCard'
 import type { ActiveMemberProfile, MemberProfileHandle } from './memberProfileModels'
 import { useContactsStore } from '../store/contactsContext'
 import { useAuth } from '../store/auth'
@@ -62,6 +62,20 @@ export function MemberProfileRoot({ handle, onOpenChange, children }: {
   )
 }
 
+function enrichedProfileMember(
+  member: MemberProfileCardModel,
+  displayName: string,
+  user: ReturnType<typeof useAuth>['user'],
+  contact: ReturnType<typeof useContactsStore>['contacts'][number] | undefined,
+): MemberProfileCardModel {
+  const isSelf = user?.id === member.id
+  const bio = member.bio ?? (isSelf ? user.bio : contact?.bio) ?? null
+  const email = member.email ?? (isSelf ? user.email : null)
+  return bio !== member.bio || email !== member.email || displayName !== member.displayName
+    ? { ...member, displayName, bio, email }
+    : member
+}
+
 /** The card layer inside a `MemberProfileRoot` (a bottom sheet on the phone). */
 export function MemberProfilePopover({
   profile,
@@ -92,13 +106,8 @@ export function MemberProfilePopover({
   const aliasControls = contact
     ? { alias: contact.alias ?? null, onSave: (alias: string) => updateContactAlias(contact.id, alias) }
     : undefined
-  const isSelf = user?.id === profile.member.id
-  const bio = profile.member.bio ?? (isSelf ? user.bio : contact?.bio) ?? null
-  const email = profile.member.email ?? (isSelf ? user.email : null)
   const displayName = identitiesById[profile.member.id]?.display_name ?? profile.member.displayName
-  const enrichedMember = bio !== profile.member.bio || email !== profile.member.email || displayName !== profile.member.displayName
-    ? { ...profile.member, displayName, bio, email }
-    : profile.member
+  const enrichedMember = enrichedProfileMember(profile.member, displayName, user, contact)
   const shownName = useShownAgentName({ name: displayName, createdAt: profile.member.type === 'agent' ? identitiesById[profile.member.id]?.created_at ?? undefined : undefined })
   const side = profile.preferredSide ?? 'left'
   const mobile = useMobileShell()
