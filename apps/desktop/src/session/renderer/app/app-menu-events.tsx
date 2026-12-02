@@ -69,16 +69,7 @@ export function AppMenuEvents() {
   // 应用菜单「关闭」(⌘W,mac 上菜单先于页面拿到它):同一份登记里 ⌘W 的两条,窄的先答 —— 拿着焦点的那块有页签就关页签,
   // 否则关窗。和在页面里直接按 ⌘W 走的是同一个结果。
   // 认领「关闭」:主进程只在有人认领时才把 ⌘W 交过来,否则自己关窗(登录页、崩溃、重载时 ⌘W 照样能关)。
-  useEffect(() => {
-    const stop = events.on(menuCloseChannel, tabFirst => {
-      if (!tabFirst || !commandRegistry.dispatch('session.tabClose')) commandRegistry.dispatch('app.closeWindow');
-    });
-    events.emit(menuCloseHandlerChannel, true);
-    return () => {
-      stop();
-      events.emit(menuCloseHandlerChannel, false);
-    };
-  }, []);
+  useEffect(() => bindNativeCloseMenu(), []);
 
   useEffect(() => {
     return events.on(menuQuitRequestedChannel, () => {
@@ -105,38 +96,7 @@ export function AppMenuEvents() {
     });
   }, []);
 
-  useEffect(() => {
-    const disposers = new Set<() => void>();
-
-    const unlisten = events.on(
-      notificationFocusSessionChannel,
-      ({ projectId, sessionId, beside, groupParticipantRequestId }) => {
-        const groupEntry = sessionId ? openRequestedGroupParticipant({ projectId, sessionId }, groupParticipantRequestId) : undefined;
-        if (groupEntry) {
-          disposers.add(groupEntry);
-          return;
-        }
-        // A task card on the screen view: beside what is there, the layout kept.
-        if (beside && sessionId && isScreenView(appState.navigation.currentViewId)) {
-          disposers.add(openSessionInSessionWhenReady({ projectId, sessionId, onReady: () => showSessionBeside({ projectId, sessionId }) }));
-          return;
-        }
-        navigate('session', { projectId, sessionId: sessionId });
-        revealSessionpage(); // a banner's click, or a composer an App named: the session in front, from any page
-        if (!sessionId) return;
-
-        const dispose = openSessionInSessionWhenReady({ projectId, sessionId });
-
-        disposers.add(dispose);
-      }
-    );
-
-    return () => {
-      unlisten();
-      disposers.forEach((dispose) => dispose());
-      disposers.clear();
-    };
-  }, [navigate]);
+  useEffect(() => bindSessionFocusRequests(navigate), [navigate]);
 
   useEffect(
     () =>
@@ -242,56 +202,7 @@ export function AppMenuEvents() {
     []
   );
 
-  useEffect(() => {
-    const disposers = new Set<() => void>();
-    const acquisitions = new Map<string, () => void>();
-    const cancel = events.on(sessionCancelBrowserAcquireChannel, ({ requestId }) => {
-      acquisitions.get(requestId)?.();
-      acquisitions.delete(requestId);
-    });
-    const unlisten = events.on(sessionOpenBrowserInPaneChannel, (request) => {
-      // A group's file (session_open_in_tab with a gugu-file link, 摩擦单 F10): opened in its group, as a chat link is.
-      const groupFileOpened = openLink(request.linkTarget ?? request.url);
-      if (groupFileOpened !== null) {
-        void groupFileOpened.then(
-          (opened) =>
-            events.emit(
-              sessionOpenBrowserInPaneResultChannel,
-              opened
-                ? { requestId: request.requestId, success: true }
-                : { requestId: request.requestId, success: false, error: GROUP_FILE_NOT_OPENED },
-            ),
-          (error: unknown) =>
-            events.emit(sessionOpenBrowserInPaneResultChannel, {
-              requestId: request.requestId,
-              success: false,
-              error: error instanceof Error ? error.message : String(error),
-            }),
-        );
-        return;
-      }
-      const dispose = openHostRequestedBrowserInSessionWhenReady({
-        ...request,
-        intent: request.intent === 'pinned' ? 'newTab' : 'navigate',
-        onResult: (result) => {
-          acquisitions.delete(request.requestId);
-          events.emit(sessionOpenBrowserInPaneResultChannel, {
-            requestId: request.requestId,
-            ...result,
-            ...(result.success ? { tabs: readSessionPaneTabs(request.projectId, request.sessionId) } : {}),
-          });
-        },
-      });
-      disposers.add(dispose);
-      if (request.acquire) acquisitions.set(request.requestId, dispose);
-    });
-    return () => {
-      unlisten();
-      cancel();
-      disposers.forEach((dispose) => dispose());
-      disposers.clear();
-    };
-  }, []);
+  useEffect(() => bindBrowserPaneRequests(), []);
 
   useEffect(() => {
     const disposers = new Set<() => void>();
@@ -332,4 +243,99 @@ export function AppMenuEvents() {
   }, []);
 
   return null;
+}
+
+function bindNativeCloseMenu(): () => void {
+  const stop = events.on(menuCloseChannel, tabFirst => {
+    if (!tabFirst || !commandRegistry.dispatch('session.tabClose')) commandRegistry.dispatch('app.closeWindow');
+  });
+  events.emit(menuCloseHandlerChannel, true);
+  return () => {
+    stop();
+    events.emit(menuCloseHandlerChannel, false);
+  };
+}
+
+function bindSessionFocusRequests(navigate: ReturnType<typeof useNavigate>['navigate']): () => void {
+  const disposers = new Set<() => void>();
+
+  const unlisten = events.on(
+    notificationFocusSessionChannel,
+    ({ projectId, sessionId, beside, groupParticipantRequestId }) => {
+      const groupEntry = sessionId ? openRequestedGroupParticipant({ projectId, sessionId }, groupParticipantRequestId) : undefined;
+      if (groupEntry) {
+        disposers.add(groupEntry);
+        return;
+      }
+      // A task card on the screen view: beside what is there, the layout kept.
+      if (beside && sessionId && isScreenView(appState.navigation.currentViewId)) {
+        disposers.add(openSessionInSessionWhenReady({ projectId, sessionId, onReady: () => showSessionBeside({ projectId, sessionId }) }));
+        return;
+      }
+      navigate('session', { projectId, sessionId: sessionId });
+      revealSessionpage(); // a banner's click, or a composer an App named: the session in front, from any page
+      if (!sessionId) return;
+
+      const dispose = openSessionInSessionWhenReady({ projectId, sessionId });
+
+      disposers.add(dispose);
+    }
+  );
+
+  return () => {
+    unlisten();
+    disposers.forEach((dispose) => dispose());
+    disposers.clear();
+  };
+}
+
+function bindBrowserPaneRequests(): () => void {
+  const disposers = new Set<() => void>();
+  const acquisitions = new Map<string, () => void>();
+  const cancel = events.on(sessionCancelBrowserAcquireChannel, ({ requestId }) => {
+    acquisitions.get(requestId)?.();
+    acquisitions.delete(requestId);
+  });
+  const unlisten = events.on(sessionOpenBrowserInPaneChannel, (request) => {
+    // A group's file (session_open_in_tab with a gugu-file link, 摩擦单 F10): opened in its group, as a chat link is.
+    const groupFileOpened = openLink(request.linkTarget ?? request.url);
+    if (groupFileOpened !== null) {
+      void groupFileOpened.then(
+        (opened) =>
+          events.emit(
+            sessionOpenBrowserInPaneResultChannel,
+            opened
+              ? { requestId: request.requestId, success: true }
+              : { requestId: request.requestId, success: false, error: GROUP_FILE_NOT_OPENED },
+          ),
+        (error: unknown) =>
+          events.emit(sessionOpenBrowserInPaneResultChannel, {
+            requestId: request.requestId,
+            success: false,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      );
+      return;
+    }
+    const dispose = openHostRequestedBrowserInSessionWhenReady({
+      ...request,
+      intent: request.intent === 'pinned' ? 'newTab' : 'navigate',
+      onResult: (result) => {
+        acquisitions.delete(request.requestId);
+        events.emit(sessionOpenBrowserInPaneResultChannel, {
+          requestId: request.requestId,
+          ...result,
+          ...(result.success ? { tabs: readSessionPaneTabs(request.projectId, request.sessionId) } : {}),
+        });
+      },
+    });
+    disposers.add(dispose);
+    if (request.acquire) acquisitions.set(request.requestId, dispose);
+  });
+  return () => {
+    unlisten();
+    cancel();
+    disposers.forEach((dispose) => dispose());
+    disposers.clear();
+  };
 }
