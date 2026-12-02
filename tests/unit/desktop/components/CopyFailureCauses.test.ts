@@ -35,6 +35,22 @@ describe('copy actions preserve the refusal', () => {
     expect(writeText).toHaveBeenCalledWith('https://gugu.nextmind.space/j/?5551234')
     expect(harness.container.textContent).toContain(reason)
   })
+  it('renders the current public number from contacts before the supplied agent snapshot', async () => {
+    const agent = contact({ id: 'agent', type: 'agent', agent_public: true, gugu_number: 5551234 })
+    const current = { ...agent, gugu_number: 5555678 }
+    await renderWithAppProviders(harness, createNode(ExtPanel, { agent }), { contacts: { contacts: [current] } })
+    expect(harness.container.querySelector('[data-testid="agent-share-link"]')?.textContent)
+      .toBe('https://gugu.nextmind.space/j/?5555678')
+  })
+
+  it('withholds a public link when the current contact has an invalid number', async () => {
+    const agent = contact({ id: 'agent', type: 'agent', agent_public: true, gugu_number: 5551234 })
+    const current = { ...agent, gugu_number: 0 }
+    await renderWithAppProviders(harness, createNode(ExtPanel, { agent }), { contacts: { contacts: [current] } })
+    expect(harness.container.querySelector('[data-testid="agent-share-link"]')).toBeNull()
+    expect(writeText).not.toHaveBeenCalled()
+  })
+
   it('shows the cause when copying the group invite link', async () => {
     const toast = vi.fn()
     await renderWithAppProviders(harness, createNode(GroupInviteActions, { inviteLink: 'https://gugu.test/j/?123.abc', groupName: 'Group', snapshot: { humans: [], agents: [] } as never }), { toast })
