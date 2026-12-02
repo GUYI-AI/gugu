@@ -6,7 +6,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "./ui/tooltip";
-import { Button } from "./ui/button";
+import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 
 // Radix 的 Slot.Slottable 去掉了:咕咕不装 radix-ui,而这里它只是给 asChild 组合用的透传壳,
