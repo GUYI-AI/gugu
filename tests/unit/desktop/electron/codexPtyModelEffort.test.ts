@@ -22,9 +22,9 @@ function codexAppServerCapabilities(bundle: SessionCapabilityBundle) {
       ...bundle,
       env: { GUGU_HOME: '/tmp/gugu-codex-test', ...bundle.env },
       packages: PRODUCT_CAPABILITY_PACKAGES,
-      extensionSkills: [],
-      extensionApps: [],
-      extensionServerOrigins: [],
+      appSkills: [],
+      apps: [],
+      appServerOrigins: [],
     },
     { cwd: '/tmp/worktree', lifecycle: 'fresh' },
   )
@@ -241,9 +241,9 @@ const deps = {
     autonomy,
     promptBlocks: includePromptBlocks ? { platform: PLATFORM, identity: IDENTITY } : {},
     packages: [],
-    extensionSkills: [],
-    extensionApps: [],
-    extensionServerOrigins: [],
+    appSkills: [],
+    apps: [],
+    appServerOrigins: [],
   })),
 } as unknown as Parameters<typeof provisionAndOverride>[1]
 describe('codex-app-server loader 的 model 单元', () => {
@@ -254,9 +254,9 @@ describe('codex-app-server loader 的 model 单元', () => {
     autonomy: null,
     promptBlocks: {},
     packages: [],
-    extensionSkills: [],
-    extensionApps: [],
-    extensionServerOrigins: [],
+    appSkills: [],
+    apps: [],
+    appServerOrigins: [],
   }
   it.each<readonly [string, SessionModelCapability, string[]]>([
     ['两项都选', { dialect: 'codex-config-flags', model: 'gpt-5.6-sol', reasoningEffort: 'xhigh' }, [
@@ -424,9 +424,9 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
         autonomy,
         promptBlocks: includePromptBlocks ? { platform: PLATFORM, identity: IDENTITY } : {},
         packages: [],
-        extensionSkills: [],
-        extensionApps: [],
-        extensionServerOrigins: [],
+        appSkills: [],
+        apps: [],
+        appServerOrigins: [],
       })),
     } as unknown as Parameters<typeof provisionAndOverride>[1]
     const out = await provisionAndOverride(

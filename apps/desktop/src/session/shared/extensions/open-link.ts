@@ -6,7 +6,7 @@ import { extensionTabKind, type ExtensionManifest } from './manifest';
 export interface LinkOpenDeps {
   supabaseUrl?: string;
   installed(): readonly { manifest: ExtensionManifest }[];
-  isEnabled(extensionId: string): boolean;
+  isEnabled(appId: string): boolean;
   /** The interface language: a failure names the App as its manifest says it there. */
   locale(): string;
   /**
@@ -18,13 +18,13 @@ export interface LinkOpenDeps {
   agentSession(agentId: string, deviceId?: string): Promise<{ sessionId: string; deviceId?: string } | null>;
   reveal(target: { projectId: string; sessionId: string; tabKind: string }): Promise<void>;
   /** The App in a chat's panel, or on its own page (no chat). */
-  openApp(extensionId: string, tab: string, chatId: string | null): Promise<LinkPlace | 'own'>;
+  openApp(appId: string, tab: string, chatId: string | null): Promise<LinkPlace | 'own'>;
   resourceChat(chatId: string): Promise<string>;
   /** The window opens what it can; for a session only the personal assistant's own task, nothing (undefined) otherwise. */
   openResource(target: Exclude<GuguLinkTarget, { kind: 'app' }>): Promise<LinkPlace | 'own' | void>;
   /** A session brought up the way a click on its row in the task list brings it (found by `sessionProject`); `beside` keeps the screen view's layout. */
   bringUp(session: { projectId: string; sessionId: string; beside?: true }): Promise<void>;
-  deliver(extensionId: string, event: ExtensionHostEvent, opened: LinkPlace | 'own'): void;
+  deliver(appId: string, event: ExtensionHostEvent, opened: LinkPlace | 'own'): void;
 }
 
 /**

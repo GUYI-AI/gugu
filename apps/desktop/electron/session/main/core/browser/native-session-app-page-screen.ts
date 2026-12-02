@@ -7,7 +7,7 @@ import type { SessionAppPageScreenTarget, SessionAppPageScreenFrame } from './se
 import { acquireBrowserPage, type BrowserPageLease } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
-import { extensionPresentation } from '../extensions/extension-bridge-host';
+import { appPresentation } from '../apps/app-bridge-host';
 
 /** A person's existing desktop tab watched from their phone; its native layout and owner stay in place. */
 class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageScreenTarget {
@@ -18,7 +18,7 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
   private readonly changed = () => this.emit('state');
   private readonly destroyed = () => this.emit('destroyed');
 
-  constructor(private readonly page: WebContents) { super(); this.feedback = browserPageFeedback(page, () => extensionPresentation().locale); }
+  constructor(private readonly page: WebContents) { super(); this.feedback = browserPageFeedback(page, () => appPresentation().locale); }
 
   async startScreen(publish: (frame: SessionAppPageScreenFrame) => void): Promise<void> {
     await this.stopScreen();

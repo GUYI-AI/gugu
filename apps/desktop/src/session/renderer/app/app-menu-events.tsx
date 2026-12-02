@@ -12,7 +12,7 @@ import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-
 import { isScreenView, showSessionBeside } from './screen-layout-actions';
 import { appState } from '@renderer/lib/stores/app-state';
 import { answerMachinePreviewReads } from '@renderer/features/sessions/workspace-backend/machine-preview-reads';
-import { answerAppFileWatches } from '@renderer/features/extensions/app-file-watches-elsewhere';
+import { answerAppFileWatches } from '@renderer/features/apps/app-file-watches-elsewhere';
 import { notify } from '@/lib/notices';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { machineOfProject } from '@renderer/features/remote-hosts/workspace/machine-workspace-backend';
@@ -28,7 +28,7 @@ import {
   openHostRequestedBrowserInSessionWhenReady,
   openHostRequestedFileInSessionWhenReady,
 } from '@renderer/features/sessions/stores/open-file-in-file-editor';
-import { openHostRequestedExtensionInSessionWhenReady } from '@renderer/features/extensions/open-session-tab';
+import { openHostRequestedAppInSessionWhenReady } from '@renderer/features/apps/open-session-tab';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { events, rpc } from '@renderer/lib/ipc';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
@@ -54,8 +54,8 @@ import {
   sessionOpenBrowserInPaneChannel,
   sessionCancelBrowserAcquireChannel,
   sessionOpenBrowserInPaneResultChannel,
-  sessionOpenExtensionInPaneChannel,
-  sessionOpenExtensionInPaneResultChannel,
+  sessionOpenAppInPaneChannel,
+  sessionOpenAppInPaneResultChannel,
 } from '@shared/events/appEvents';
 import { browserLinkCopiedChannel } from '@shared/events/browserEvents';
 
@@ -206,17 +206,17 @@ export function AppMenuEvents() {
 
   useEffect(() => {
     const disposers = new Set<() => void>();
-    const unlisten = events.on(sessionOpenExtensionInPaneChannel, (request) => {
+    const unlisten = events.on(sessionOpenAppInPaneChannel, (request) => {
       // 从会话页外面来的(扩展横幅、gugu://ext 链接):先把那个任务带到屏幕上。
       if (request.reveal) {
         navigate('session', { projectId: request.projectId, sessionId: request.sessionId });
         revealSessionpage();
       }
-      const dispose = openHostRequestedExtensionInSessionWhenReady({
+      const dispose = openHostRequestedAppInSessionWhenReady({
         ...request,
         intent: request.intent === 'pinned' ? 'newTab' : 'navigate',
         onResult: (result) => {
-          events.emit(sessionOpenExtensionInPaneResultChannel, {
+          events.emit(sessionOpenAppInPaneResultChannel, {
             requestId: request.requestId,
             ...result,
             ...(result.success ? { tabs: readSessionPaneTabs(request.projectId, request.sessionId) } : {}),

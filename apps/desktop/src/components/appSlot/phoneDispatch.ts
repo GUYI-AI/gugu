@@ -113,14 +113,14 @@ async function locatePhoneDispatchAgent(agent: string) {
   throw new AppSendError(unread.length ? 'failed' : 'not-found', `${agent} is not in your computers' current agent lists${unread.length ? ` (not read: ${unread.join(', ')})` : ''}`)
 }
 
-function viewsOf(rows: ListedSession[], extensionId: string, capabilities: readonly ExtensionCapability[]) {
-  const visible = rows.filter(({ session }) => grantedReach(capabilities, 'agents:read') === 'all-machines' || session.spawnedByExtensionId === extensionId)
+function viewsOf(rows: ListedSession[], appId: string, capabilities: readonly ExtensionCapability[]) {
+  const visible = rows.filter(({ session }) => grantedReach(capabilities, 'agents:read') === 'all-machines' || session.spawnedByExtensionId === appId)
   const ids = new Map(visible.flatMap(({ session }) => session.agent ? [[session.conversationId, `user:${session.agent.userId}`] as const] : []))
-  return visible.flatMap((row) => agentViewOf(row, ids, extensionId, null, accountProjectsStore.projectOfLocal(row.session.projectId, row.deviceId)?.chatId ?? null) ?? [])
+  return visible.flatMap((row) => agentViewOf(row, ids, appId, null, accountProjectsStore.projectOfLocal(row.session.projectId, row.deviceId)?.chatId ?? null) ?? [])
 }
 
 /** Events observe the shell's existing directory, without opening another computer subscription. */
-export function cachedPhoneAgents(extensionId: string, capabilities: readonly ExtensionCapability[]) {
+export function cachedPhoneAgents(appId: string, capabilities: readonly ExtensionCapability[]) {
   const devices = workspaceDevices(readCachedDevices())
-  return viewsOf(directoryRows(devices, liveDeviceSessions()).map((row) => ({ ...row, deviceLabel: devices.find((device) => device.device_id === row.deviceId)?.label ?? null })), extensionId, capabilities)
+  return viewsOf(directoryRows(devices, liveDeviceSessions()).map((row) => ({ ...row, deviceLabel: devices.find((device) => device.device_id === row.deviceId)?.label ?? null })), appId, capabilities)
 }

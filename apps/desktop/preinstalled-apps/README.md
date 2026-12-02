@@ -3,7 +3,7 @@
 Apps that ship inside gugu. Each subdirectory is an ordinary App bundle (`manifest.json` + its
 pages) written against the public `window.gugu` API only — no host back doors (真源 原则 1).
 
-- **Installed by gugu at every start** (`electron/session/main/core/extensions/preinstalled-apps.ts`),
+- **Installed by gugu at every start** (`electron/session/main/core/apps/preinstalled-apps.ts`),
   origin `preinstalled`, from `Resources/preinstalled-apps/` in a package (electron-builder.cjs) or this
   directory in dev. `GUGU_PREINSTALLED_APPS_DIR` overrides the location.
 - **Never uninstalled or switched off**, and no other package may take a preinstalled App's id. The only

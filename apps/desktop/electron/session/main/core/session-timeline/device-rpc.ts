@@ -2,9 +2,9 @@ import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder';
 import { SUBSCRIPTION_IDLE_MS } from '@gugu/session-core/session-record';
 import { createSessionHostDeviceRpcHandlers } from '../../host-ws/device-session-host';
 import { createMessagePreviewHost, type MessagePreviewHostDeps } from './preview-rpc';
-import { createSessionpageProjectionDeviceHost, type ProjectionDeviceFactoryOptions } from '../extensions/projection-device-factory';
-import { observeLiveWindowSources } from '../extensions/live-window-source-changes';
-import { createProjectionRemoteHost } from '../extensions/projection-remote-host';
+import { createSessionpageProjectionDeviceHost, type ProjectionDeviceFactoryOptions } from '../apps/projection-device-factory';
+import { observeLiveWindowSources } from '../apps/live-window-source-changes';
+import { createProjectionRemoteHost } from '../apps/projection-remote-host';
 
 /**
  * 这台机器在设备 RPC 上应答的会话页动词。
@@ -43,12 +43,12 @@ export function createSessionpageSessionDeviceRpcHandlers(options?: {
   const projection = options?.projection ? createSessionpageProjectionDeviceHost(options.projection) : null;
   // #1607 node 5: an App's projection watched from another of the person's computers, on cloud and SSH alike.
   const appProjections = createProjectionRemoteHost(() => ({
-    list: async sessionId => (await import('../extensions/live-window-sources')).readLiveWindowSources(sessionId),
+    list: async sessionId => (await import('../apps/live-window-sources')).readLiveWindowSources(sessionId),
     observe: (sessionId, changed) => observeLiveWindowSources(sessionId, changed),
-    connect: async (input, send) => (await import('../extensions/projection-remote-admit')).admitRemoteProjection(input, send),
+    connect: async (input, send) => (await import('../apps/projection-remote-admit')).admitRemoteProjection(input, send),
     page: async (session, send, state, presentation) => {
       const [{ connectSessionAppPageScreen }, { sessionAppPageForScreen }] = await Promise.all([
-        import('../browser/session-app-page-screen'), import('../extensions/session-app-page-host')]);
+        import('../browser/session-app-page-screen'), import('../apps/session-app-page-host')]);
       return connectSessionAppPageScreen(session, () => sessionAppPageForScreen(session), send, state, presentation);
     },
   }));

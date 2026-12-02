@@ -30,7 +30,7 @@ vi.mock('@/platform', async importOriginal => {
 })
 vi.mock('@/components/appSlot/appsHere', () => ({ appsHere: {} }))
 vi.mock('@/components/chat/useMessageReference', () => ({ useWidgetOriginal: fixture.readOriginal }))
-vi.mock('@/session/renderer/features/extensions/installed-extensions', async importOriginal => ({
+vi.mock('@/session/renderer/features/apps/installed-apps', async importOriginal => ({
   ...(await importOriginal<object>()),
   useInstalledApps: () => fixture.reading,
 }))

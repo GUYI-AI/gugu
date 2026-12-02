@@ -1,17 +1,17 @@
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ExtensionViewLayer } from '@renderer/features/extensions/extension-view-layer'
-import { extensionViewStore } from '@renderer/features/extensions/extension-view-store'
+import { AppViewLayer } from '@renderer/features/apps/app-view-layer'
+import { appViewStore } from '@renderer/features/apps/app-view-store'
 import { setAuxLayer } from '@renderer/app/aux-layers'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 
-// An App page is drawn in the window of the slot that claims it (extension-view-layer @@@page-window). A pop-out is another
+// An App page is drawn in the window of the slot that claims it (app-view-layer @@@page-window). A pop-out is another
 // document of this renderer (here an iframe's); a page placed in the main window's layer at that slot's box would be drawn
 // over the main window, the pop-out showing an empty tab.
 vi.mock('@/components/preview/file-content-zoom', async original => ({ ...(await original<object>()), bindAppPageZoom: () => () => {} }))
 vi.mock('@/store/theme', async original => ({ ...(await original<object>()), useTheme: () => ({ theme: 'light' }) }))
-vi.mock('@renderer/features/extensions/installed-extensions', async original => {
+vi.mock('@renderer/features/apps/installed-apps', async original => {
   const installed = { state: 'value', value: { residentTabContributions: [{ kind: 'win.main', extensionId: 'win', hostSettings: false }], manifestFor: () => undefined } }
   return { ...(await original<object>()), useInstalledApps: () => installed, peekInstalledAppsTracked: () => installed.value }
 })
@@ -19,7 +19,7 @@ vi.mock('@renderer/features/extensions/installed-extensions', async original => 
 let harness: ReturnType<typeof createReactHarness>, frame: HTMLIFrameElement
 afterEach(() => {
   harness?.cleanup()
-  act(() => extensionViewStore.forgetOpened('win.main'))
+  act(() => appViewStore.forgetOpened('win.main'))
   frame?.remove()
   vi.unstubAllGlobals()
 })
@@ -42,20 +42,20 @@ it('a page claimed from a pop-out is drawn in that window, stays there while rel
   act(() => { closeWindow = setAuxLayer(doc, layer, pages) })
 
   harness = createReactHarness()
-  await harness.render(<ExtensionViewLayer />)
+  await harness.render(<AppViewLayer />)
   const mainLayer = harness.container.querySelector<HTMLElement>('[data-slot="extension-view-layer"]')!
   let token = 0
-  act(() => { token = extensionViewStore.claim('win.main', { chatId: 'chat', tabId: 'tab', element: slot }) })
+  act(() => { token = appViewStore.claim('win.main', { chatId: 'chat', tabId: 'tab', element: slot }) })
   await until('the page is built in the pop-out', () => !!pages.querySelector('webview'))
   const guest = pages.querySelector('webview')!
   expect(mainLayer.querySelector('webview'), 'nothing drawn over the main window').toBeNull()
   // Bound once (a page never bound is not kept while nobody looks).
   Object.assign(guest, { getWebContentsId: () => 777 })
   act(() => guest.dispatchEvent(new Event('dom-ready')))
-  await until('the page is bound', () => extensionViewStore.surfaceFor(token) !== null)
+  await until('the page is bound', () => appViewStore.surfaceFor(token) !== null)
 
   // Another tab in that window: the slot lets go; the page stays there, not rebuilt.
-  act(() => extensionViewStore.release('win.main', token))
+  act(() => appViewStore.release('win.main', token))
   expect(pages.querySelector('webview')).toBe(guest)
 
   // The window closes: the page comes back to the main window's layer.

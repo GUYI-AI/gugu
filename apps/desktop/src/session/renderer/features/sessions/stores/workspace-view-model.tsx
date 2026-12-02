@@ -6,11 +6,11 @@ import { messageForUser } from '@/lib/userFacingError';
 import type { ILifecycle } from '@gugu/session-shared';
 import { makeAutoObservable, observable, reaction, runInAction, when } from 'mobx';
 import { DefaultSessionSeeder } from '@renderer/features/sessions/default-session-seeder';
-import { startAppPlacementSync } from '@renderer/features/extensions/app-placement-sync';
+import { startAppPlacementSync } from '@renderer/features/apps/app-placement-sync';
 import {
-  clearExtensionAppStateSource,
-  setExtensionAppStateSource,
-} from '@renderer/features/extensions/app-state-reporter';
+  clearInstalledAppStateSource,
+  setInstalledAppStateSource,
+} from '@renderer/features/apps/app-state-reporter';
 import { browserControlsRegistry } from '@renderer/features/browser/browser-controls-registry';
 import type { BrowserTabResource } from '@renderer/features/browser/browser-tab-resource';
 import type { SessionTabContext } from '@renderer/features/tabs/core/session-tab-context';
@@ -154,15 +154,15 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
       reaction(
         () => _sessionPageStore.state === 'provisioned' && routed(),
         (isShown) => {
-          if (isShown) setExtensionAppStateSource(this.sessionId, projectId, this.paneLayout);
-          else clearExtensionAppStateSource(this.sessionId);
+          if (isShown) setInstalledAppStateSource(this.sessionId, projectId, this.paneLayout);
+          else clearInstalledAppStateSource(this.sessionId);
         },
         { fireImmediately: true }
       )
     );
     // A task view torn down while it was the one on screen must stop being the
     // source, or the app state would keep describing panes that are gone.
-    this._disposers.push(() => clearExtensionAppStateSource(this.sessionId));
+    this._disposers.push(() => clearInstalledAppStateSource(this.sessionId));
 
     // Archiving removes the task from the active list; retire its tabs through the same local cleanup.
     this._disposers.push(
