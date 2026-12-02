@@ -10,15 +10,15 @@ const raw = "EPERM: operation not permitted, symlink 'C:\\Users\\a\\.copilot\\sk
 describe('the line a failed start shows', () => {
   it('says the stage and the error exactly as raised', () => {
     expect(sessionStartFailureLine({ message: raw }, 'capabilities', translate))
-      .toBe(`taskError.startFailedAtError${JSON.stringify({ stage: 'capabilities', error: raw })}`);
+      .toBe(`sessionError.startFailedAtError${JSON.stringify({ stage: 'capabilities', error: raw })}`);
   });
 
   it('says the error alone when no stage is known', () => {
-    expect(sessionStartFailureLine({ message: raw }, null, translate)).toBe(`taskError.startFailedError${JSON.stringify({ error: raw })}`);
+    expect(sessionStartFailureLine({ message: raw }, null, translate)).toBe(`sessionError.startFailedError${JSON.stringify({ error: raw })}`);
   });
 
   it('keeps the plain retry line only when the error has no words', () => {
-    expect(sessionStartFailureLine({ message: '  ' }, 'workspace', translate)).toBe('taskError.startFailedRetry');
+    expect(sessionStartFailureLine({ message: '  ' }, 'workspace', translate)).toBe('sessionError.startFailedRetry');
   });
 
   it('shows a session that could not start its error as is on the start page too', () => {

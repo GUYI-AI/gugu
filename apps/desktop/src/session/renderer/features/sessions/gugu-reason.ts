@@ -92,7 +92,7 @@ export function reasonActions(kind: GuguCatalogReason, handlers: GuguReasonHandl
   switch (GUGU_REASONS[kind].action) {
     case 'join-membership':
       if (!billingLinksAvailable()) {
-        return retry ? [{ kind: 'retry', label: translate('taskError.sessionStartRetry'), run: retry }] : [];
+        return retry ? [{ kind: 'retry', label: translate('sessionError.sessionStartRetry'), run: retry }] : [];
       }
       return [
         ...(joinMembership ? [{ kind: 'join-membership' as const, label: translate('chat.membershipJoin'), run: joinMembership }] : []),
@@ -105,7 +105,7 @@ export function reasonActions(kind: GuguCatalogReason, handlers: GuguReasonHandl
     case 'sign-in':
       return retry ? [{ kind: 'signed-in', label: translate('chat.signInDone'), run: retry }] : [];
     case 'retry':
-      return retry ? [{ kind: 'retry', label: translate('taskError.sessionStartRetry'), run: retry }] : [];
+      return retry ? [{ kind: 'retry', label: translate('sessionError.sessionStartRetry'), run: retry }] : [];
     default:
       return [];
   }
@@ -120,7 +120,7 @@ export function safeFailureLine(message: string): string {
   const said = message
     .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
     .replace(/^Error:\s*/, '');
-  if (said.startsWith('[session] host bridge unavailable:')) return translateSessionMessage('taskError.hostUnavailable');
+  if (said.startsWith('[session] host bridge unavailable:')) return translateSessionMessage('sessionError.hostUnavailable');
   // A structured payload (a ZodError's issues JSON) opens with a bare `[`: say its first issue, not the bracket.
   const firstLine = errorSentence(said)
     .split(/\r?\n/, 1)[0]!
@@ -129,7 +129,7 @@ export function safeFailureLine(message: string): string {
     // 宿主的错误多以「session <uuid>」开头(说的是哪一条):读的人就在这条会话里,id 对他是噪音。
     .replace(/^session [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:?(?=\s)/i, 'This session')
     .trim();
-  if (firstLine === 'Wire transport disconnected') return translateSessionMessage('taskError.connectionLost');
+  if (firstLine === 'Wire transport disconnected') return translateSessionMessage('sessionError.connectionLost');
   return firstLine.slice(0, MAX_FAILURE_LINE_LENGTH);
 }
 
@@ -147,8 +147,8 @@ export function failureText(message: string, translate: Translate, modelName?: s
   const file = assistantFileFailure(message);
   if (file) {
     const copy: Record<AssistantFileOperation, SessionMessageKey> = {
-      invalid: 'taskError.assistantFileInvalid', read: 'taskError.assistantFileRead',
-      backup: 'taskError.assistantFileBackup', write: 'taskError.assistantFileWrite',
+      invalid: 'sessionError.assistantFileInvalid', read: 'sessionError.assistantFileRead',
+      backup: 'sessionError.assistantFileBackup', write: 'sessionError.assistantFileWrite',
     };
     return translate(copy[file.operation], { path: file.path });
   }

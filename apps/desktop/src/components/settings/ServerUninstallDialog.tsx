@@ -43,13 +43,13 @@ function reasonKey(reason: NonNullable<ServerUninstallState['failure']>['reason'
   }
 }
 
-async function archiveServerTasks(deviceId: string, listBoundAgents: DevicesContextValue['listBoundAgents']): Promise<void> {
+async function archiveServerSessions(deviceId: string, listBoundAgents: DevicesContextValue['listBoundAgents']): Promise<void> {
   const host = rpcOn(deviceId)
   const agents = await listBoundAgents(deviceId)
   await archiveInBatches(agents, (agent) => archiveOwnedAgent(agent.id, { removeSocialIdentity: true }))
   // The host still knows its active tasks when identity archival committed but the host action did not.
-  await archiveInBatches(await host.sessions.getSessions(), async (task) => {
-    const outcome = await host.sessions.archiveSession(task.projectId, task.id, { removeSocialIdentity: true })
+  await archiveInBatches(await host.sessions.getSessions(), async (session) => {
+    const outcome = await host.sessions.archiveSession(session.projectId, session.id, { removeSocialIdentity: true })
     if (outcome.unreached.length) throw new Error('The task host could not be reached')
   })
   if ((await listBoundAgents(deviceId)).length) throw new Error('Some agents still need to be archived')
@@ -165,7 +165,7 @@ function useUninstallConfirmation({ deviceId, runId, inspection, agentCount, can
     setArchiving(true)
     setArchiveError(false)
     try {
-      if (!inspection.archiveReady) await archiveServerTasks(deviceId, listBoundAgents)
+      if (!inspection.archiveReady) await archiveServerSessions(deviceId, listBoundAgents)
       else if (!inspection.cleanupPending && (agentCount ?? 0) > 0) throw new Error(t('devices.uninstall.signInRequired'))
       if (!(await electron.invoke(SERVER_SSH_MACHINES_CHANNELS.uninstallConfirm, runId))) {
         throw new Error('Uninstall confirmation expired')

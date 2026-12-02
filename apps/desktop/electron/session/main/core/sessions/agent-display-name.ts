@@ -7,7 +7,7 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { knownTaskName } from './task-name';
+import { knownSessionName } from './session-name';
 
 /** 这条会话此刻的名字(绑了身份 = 身份名,否则待绑定记录);没有就是 undefined。 */
 export async function sessionAgentDisplayName(
@@ -18,5 +18,5 @@ export async function sessionAgentDisplayName(
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
-  return row ? knownTaskName({ id: sessionId, config: row.config }) : undefined;
+  return row ? knownSessionName({ id: sessionId, config: row.config }) : undefined;
 }

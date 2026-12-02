@@ -76,7 +76,7 @@ const PINNED_SECTION_KEY = '\u0000pinned'
 // The value predates the name (a kept collapsed state is keyed by it).
 export const CLOUD_COMPUTER_SECTION_KEY = '\u0000assistant'
 // 哨兵键用转义写法,❌ 把裸 NUL 字节敲进源码:git 会判整个文件是二进制。
-const TASKS_SECTION_KEY = '\u0000tasks'
+const SESSIONS_SECTION_KEY = '\u0000tasks'
 
 /**
  * 一个项目的格键:绑了项目群 = 项目群(各台机器上的并成一格);没绑 = 那台机器上的那个本地项目
@@ -135,7 +135,7 @@ export function sessionSections(
   const cellOf = (root: SessionNode['item']): string =>
     group.has(root.id)
       ? CLOUD_COMPUTER_SECTION_KEY
-      : known.get(root.deviceId)?.get(root.session.projectId) ?? TASKS_SECTION_KEY
+      : known.get(root.deviceId)?.get(root.session.projectId) ?? SESSIONS_SECTION_KEY
   const families = familiesByRoot(withoutPinnedSubtrees(roots), cellOf)
   const isIdle = (item: SessionNode['item']): boolean =>
     sidebarStateGroup(sessionPresentation(item.session, fold.online(item.deviceId))) === null
@@ -173,9 +173,9 @@ export function sessionSections(
   // 最近有动静的在前;同一刻的保持机器 / 宿主给的次序(Array.sort 稳定)。
   const ordered = present([...projectCells, cloudComputerCell]).sort((a, b) => b.latest - a.latest)
   // 「任务」排最后,与桌面侧栏「项目」之后的「任务」同序;一格,❌ 按机器分。
-  const tasks = present([cell(TASKS_SECTION_KEY, { cloudComputer: false, project: null, projectIds: [], deviceId: null })])
+  const sessions = present([cell(SESSIONS_SECTION_KEY, { cloudComputer: false, project: null, projectIds: [], deviceId: null })])
 
-  const groups = [...ordered, ...tasks].map(({ section }) => section)
+  const groups = [...ordered, ...sessions].map(({ section }) => section)
   pinned.sort((a, b) => lastActive(b.item.session) - lastActive(a.item.session))
   return pinned.length > 0
     ? [{ pinned: true, cloudComputer: false, project: null, projectIds: [], deviceId: null, key: PINNED_SECTION_KEY, roots: pinned, folded: 0, count: countSessions(pinned) }, ...groups]

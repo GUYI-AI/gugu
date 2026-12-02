@@ -168,7 +168,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
   const { translate, locale } = useSessionMessages();
   useEffect(() => remoteHostsStore.start(), []);
   const choices = importDeviceChoices(
-    translate('task.deviceLocal'),
+    translate('session.deviceLocal'),
     [...remoteHostsStore.hosts.values()].map(({ device }) => device),
     (id) => remoteHostsStore.connectionState(id) === 'reconnecting'
   );

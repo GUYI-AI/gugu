@@ -229,7 +229,7 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
       {home ? (
         <PanelSlot track={track} id="inner" edge={shown ? (
           <PanelResizeHandle
-            ariaLabel={translate('task.resizeInnerSidebar')}
+            ariaLabel={translate('session.resizeInnerSidebar')}
             anchor={`${edges}-inner`}
             getSize={() => width}
             minSize={INNER_SIDEBAR_MIN_WIDTH_PX}

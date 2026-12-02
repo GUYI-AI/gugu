@@ -102,7 +102,7 @@ export interface MemberProfileCardModel {
   /** listen_mode from GroupAgentItem (agent-only, group scope). */
   listenMode?: ListenMode
   agentMeta?: {
-    currentTaskTitle?: string | null
+    currentSessionTitle?: string | null
     lastAction?: string | null
   }
 }
@@ -461,8 +461,8 @@ function profileDataFields(
           <DataRow field="id" label={t('common.guguNumber')} value={member.guguNumber == null ? t('common.unassigned') : member.guguNumber} />
           {isAgent ? (
             <>
-              {member.agentMeta?.currentTaskTitle ? (
-                <DataRow field="current-task" label={t('profile.currentTask')} value={member.agentMeta.currentTaskTitle} />
+              {member.agentMeta?.currentSessionTitle ? (
+                <DataRow field="current-task" label={t('profile.currentTask')} value={member.agentMeta.currentSessionTitle} />
               ) : null}
               {member.agentMeta?.lastAction ? (
                 <DataRow field="last-action" label={t('profile.lastAction')} value={resolveMessagingValue(member.agentMeta.lastAction)} />

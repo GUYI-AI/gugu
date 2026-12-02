@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // Auto-update in the bell (owner 11-30): the Apps a pass updated as one notice; each update that asks for more, a card that
 // opens the App's page, put back by no later pass once closed, and taken away once that version is in.
 const h = vi.hoisted(() => ({
-  notices: [] as { key?: string; title?: string; ongoing?: boolean; action?: { onClick: () => void }; onDismiss?: () => void }[],
+  notices: [] as { key?: string; title?: () => string; ongoing?: boolean; action?: { onClick: () => void }; onDismiss?: () => void }[],
   dismissed: [] as string[],
   links: [] as unknown[],
 }));
@@ -41,7 +41,7 @@ describe('noticeAppsAutoUpdated', () => {
     noticeAppsAutoUpdated('local', { updated: [{ id: 'radar', from: '0.3.0', version: '0.4.0' }], asks: [] });
     h.notices[1]!.onDismiss!();
     noticeAppsAutoUpdated('local', { updated: [{ id: 'radar', from: '0.4.0', version: '0.5.0' }], asks: [] });
-    expect(h.notices.map(({ key, ongoing, title }) => ({ key, ongoing, title }))).toEqual([
+    expect(h.notices.map(({ key, ongoing, title }) => ({ key, ongoing, title: title?.() }))).toEqual([
       { key: 'apps-auto-updated:local', ongoing: true, title: 'extensions.autoUpdatedOne {"name":"Kanban","version":"2.1.0"}' },
       { key: 'apps-auto-updated:local', ongoing: true, title: 'extensions.autoUpdatedMany {"count":2,"names":"Kanban and Radar"}' },
       { key: 'apps-auto-updated:local', ongoing: true, title: 'extensions.autoUpdatedOne {"name":"Radar","version":"0.5.0"}' },

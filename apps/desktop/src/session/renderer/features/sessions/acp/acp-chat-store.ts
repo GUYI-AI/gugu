@@ -2651,7 +2651,7 @@ export class AcpChatStore {
       ? translateSessionMessage('acpFailure.sessionUnavailable')
       : !inputAction || failureReason(displayReason ?? cause ?? '')
         ? failureText(displayReason ?? cause ?? '', translateSessionMessage)
-        : translateSessionMessage('taskError.settingFailedRetry');
+        : translateSessionMessage('sessionError.settingFailedRetry');
     const notice = { title: translateSessionMessage(title), description, variant: 'destructive' as const };
     if (attempt) attempt.failed(notice);
     else toast({ ...notice, key: inputAction ? `session-action:${this.sessionId}:${title}` : undefined });

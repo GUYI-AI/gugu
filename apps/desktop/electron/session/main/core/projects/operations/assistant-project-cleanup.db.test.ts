@@ -16,7 +16,7 @@ vi.mock('../project-events', () => ({ projectEvents: { _emit: state.emit } }));
 import { getAssistantProjectCleanupReport, migrateAssistantProject, noteAssistantProjectCandidate, runPendingAssistantProjectCleanup, setAssistantProjectCleanupOwner } from './assistant-project-cleanup';
 import { recordProjectRegistration } from './project-registration-origin';
 import { readProjects } from './getProjects';
-import { resolveAssistantSessionWorkspace } from './task-directory-workspace';
+import { resolveAssistantSessionWorkspace } from './session-directory-workspace';
 import { sessionHere } from '../../extensions/extension-show-session';
 import { viewStateService } from '../../view-state/view-state-service';
 
