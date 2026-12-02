@@ -842,23 +842,22 @@ function onAutoUpdated(listener: (pass: AppsAutoUpdated) => void): () => void {
 }
 
 let autoUpdating: Promise<void> | null = null
-let autoUpdateAgain = false
+let latestAutoUpdate: symbol
 
 /** A pass, never two at once: asked while one runs, one more runs after it. */
 function autoUpdate(): Promise<void> {
-  if (autoUpdating) {
-    autoUpdateAgain = true
-    return autoUpdating
-  }
+  latestAutoUpdate = Symbol()
+  if (autoUpdating) return autoUpdating
   autoUpdating = (async () => {
+    let requested: symbol
     do {
-      autoUpdateAgain = false
+      requested = latestAutoUpdate
       const pass = await autoUpdateOnce().catch((error: unknown) => {
         log.warn({ error: error instanceof Error ? error.message : String(error) }, 'auto-update: the pass stopped')
         return null
       })
       if (pass && (pass.updated.length > 0 || pass.asks.length > 0)) for (const listener of autoUpdatedListeners) listener(pass)
-    } while (autoUpdateAgain)
+    } while (requested !== latestAutoUpdate)
   })().finally(() => {
     autoUpdating = null
   })
