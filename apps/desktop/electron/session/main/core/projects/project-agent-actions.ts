@@ -62,11 +62,15 @@ async function localOps(): Promise<ProjectAgentOps> {
 
 const row = (project: LocalProject, projectId: string | null) => ({ project_id: projectId, name: project.name, path: project.path })
 const notice = (chatId: string | null | undefined, text: string) => chatId ? { chat_id: chatId, text } : null
+type ProjectActionBindings = {
+  bindings(): Promise<ProjectGroupBinding[]>
+  get: ProjectAgentOps['get']
+}
 
 async function listProjectRows(
   onlyMounted: boolean | undefined,
   api: ProjectAgentOps,
-  deps: { bindings(): Promise<ProjectGroupBinding[]>; get: ProjectAgentOps['get'] },
+  deps: ProjectActionBindings,
 ): Promise<Array<ReturnType<typeof row>>> {
   // #609 workspace(任务工作区、~、助理与 App 的目录)不是项目,不列。A local project in no project group is no project either.
   const bindings = await deps.bindings()
@@ -100,6 +104,21 @@ async function restoreProjectDevice(
   return { ...row(source, chatId), restored: true, group_notice: notice(chatId, '恢复了一个文件夹的挂载。'), undo: { tool: 'project_remove_device', project_id: chatId, path: source.path } }
 }
 
+async function readProjectOnDevice(
+  projectId: string | undefined,
+  sessionProjectId: string | undefined,
+  deps: ProjectActionBindings,
+) {
+  // The project: named, or the calling session's own (which may be in no project group: then it has no outward id).
+  // Bindings are read once: an undo checkpoint must be the state before this call's own change.
+  if (!projectId && !sessionProjectId) throw new Error('project_id is required when operating on another device')
+  const all = await deps.bindings()
+  const here = { bindings: async () => all, get: deps.get }
+  const chatId = projectId ?? outwardProjectIds(all)(sessionProjectId!)
+  const locals = chatId ? await localProjectsOf(chatId, here) : [sessionProjectId!]
+  return { all, chatId, locals }
+}
+
 /**
  * Outward, a project is its project group (`project_id` = chat id, project-public-id.ts); local project ids never appear
  * in a result. Inward, `project_id` resolves here, on the device that owns the folders.
@@ -116,13 +135,7 @@ export async function runProjectAgentAction(context: { projectId?: string }, act
   if (action.action === 'project_bind_folder') return bindFolder(action, api)
   if (action.action === 'project_add_device') throw new Error('project_add_device must be routed through the device host')
 
-  // The project: named, or the calling session's own (which may be in no project group: then it has no outward id).
-  // Bindings are read once: an undo checkpoint must be the state before this call's own change.
-  if (!action.project_id && !context.projectId) throw new Error('project_id is required when operating on another device')
-  const all = await deps.bindings()
-  const here = { bindings: async () => all, get: api.get }
-  const chatId = action.project_id ?? outwardProjectIds(all)(context.projectId!)
-  const locals = chatId ? await localProjectsOf(chatId, here) : [context.projectId!]
+  const { all, chatId, locals } = await readProjectOnDevice(action.project_id, context.projectId, deps)
   if (action.action === 'project_restore_device') return restoreProjectDevice(action, chatId, api)
   if (!locals.length && chatId && action.action === 'project_add_folder') {
     return bindFolder({ action: 'project_bind_folder', chat_id: chatId, name: action.path.split(/[\\/]/).filter(Boolean).at(-1) ?? chatId, path: action.path, merge_existing: action.merge_existing }, api)
@@ -139,13 +152,21 @@ export async function runProjectAgentAction(context: { projectId?: string }, act
   const foldersOf = async () => (await Promise.all(locals.map(async (local) => value(await api.folders(local)).map((folder) => ({ ...folder, owner: local }))))).flat()
   if (action.action === 'project_get') return { ...row(project, chatId), folders: (await foldersOf()).map((f) => ({ folder_id: f.workspaceId, path: f.path, kind: f.kind, branch: f.branch, sessions: f.sessionIds.map((session_id) => ({ session_id })) })) }
   if (action.action === 'project_add_folder') return addProjectFolder(action, project, id, chatId, all, foldersOf, api)
-  if (action.action === 'project_remove_folder') {
-    const folder = (await foldersOf()).find((f) => f.workspaceId === action.folder_id)
-    if (!folder) throw new Error(`Folder not found in project: ${action.folder_id}`)
-    value(await api.detach(folder.owner, action.folder_id))
-    return { ...row(project, chatId), detached: folder.path, group_notice: notice(chatId, '移除了一个文件夹的挂载。'), undo: { tool: 'project_add_folder', ...(chatId ? { project_id: chatId } : {}), path: folder.path } }
-  }
+  if (action.action === 'project_remove_folder') return removeProjectFolder(action.folder_id, project, chatId, foldersOf, api)
   return removeProjectDevice(action.path, project, chatId, locals, api)
+}
+
+async function removeProjectFolder(
+  folderId: string,
+  project: LocalProject,
+  chatId: string | null,
+  foldersOf: () => Promise<Array<ProjectFolder & { owner: string }>>,
+  api: ProjectAgentOps,
+): Promise<unknown> {
+  const folder = (await foldersOf()).find((f) => f.workspaceId === folderId)
+  if (!folder) throw new Error(`Folder not found in project: ${folderId}`)
+  value(await api.detach(folder.owner, folderId))
+  return { ...row(project, chatId), detached: folder.path, group_notice: notice(chatId, '移除了一个文件夹的挂载。'), undo: { tool: 'project_add_folder', ...(chatId ? { project_id: chatId } : {}), path: folder.path } }
 }
 
 async function addProjectFolder(
