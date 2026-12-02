@@ -16,6 +16,10 @@ export async function value<T>(result: Promise<{ ok: true; value: T } | { ok: fa
 const OLDER_PAGE = 100;
 const FIRST_PAGE = 50;
 
+function canLearnLocation(error: unknown): boolean {
+  return ['record_not_found', 'record_unreadable'].includes((error as { code?: string })?.code ?? '');
+}
+
 /**
  * A session page's history: the session's timeline, the one fold of its record (with the Gugu journal and the running
  * turn of its runtime) that every reader of a session uses. Nothing here knows whether the session runs: the timeline
@@ -116,7 +120,7 @@ export class AcpTimelineFeed implements TimelineFeed {
     } catch (error) {
       if (generation === this.generation) {
         this.restart();
-        this.watchReportedLocation();
+        if (canLearnLocation(error)) this.watchReportedLocation();
         throw error;
       }
     } finally { if (generation === this.generation) this.abandon = null; }

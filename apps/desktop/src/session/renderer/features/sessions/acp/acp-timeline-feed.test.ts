@@ -76,7 +76,7 @@ describe('local session history', () => {
     expect(host.snapshot).not.toHaveBeenCalled();
     feed.close();
   });
-  it('exposes the host deadline failure without another read or subscription', async () => {
+  it('exposes a missing record without another read, retaining only the native-location listener', async () => {
     const feed = new AcpTimelineFeed('S', vi.fn(), vi.fn(), () => true);
     const opening = feed.open();
     const failed = expect(opening).rejects.toMatchObject({ code: 'record_not_found' });
@@ -84,6 +84,9 @@ describe('local session history', () => {
     await failed;
     expect(host.subscribe).toHaveBeenCalledOnce();
     expect(host.snapshot).not.toHaveBeenCalled();
+    expect([...host.listeners.keys()]).toEqual(['session:changed']);
+    expect(vi.getTimerCount()).toBe(0);
+    feed.close();
     expect(host.listeners.size).toBe(0);
   });
   it('close settles an outstanding open and ignores a late snapshot', async () => {
