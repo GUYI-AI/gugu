@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { CodeBlock, defaultComponents, defaultRemarkPlugins, Streamdown, type CustomRendererProps, type PluginConfig } from 'streamdown'
 import 'katex/dist/katex.min.css'
 import '@gugu/session-shared/markdown.css'
+import './markdownPicture.css'
 import {
   markdownRehypePlugins,
   markdownRemarkPlugins,
@@ -31,6 +32,7 @@ import { MermaidDiagram } from '@renderer/lib/ui/mermaid-diagram'
 import { svgFigure, svgPalette } from '@gugu/session-chat-ui/svg'
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
+import { filePictureKey, pictureBox, webPictureKey } from './pictureBox'
 import { displayAgentReferences, isMentionMarkerUrl } from '../../lib/mentionMdast'
 import { markdownCodeHighlighter } from './codeHighlight'
 import { PlatformCodeBlock } from './PlatformCodeBlock'
@@ -292,9 +294,13 @@ export const Markdown = memo(function Markdown({
         // A picture in someone's words: a group's file or a web address (the dialect keeps only these images in `chat`).
         if (trust === 'chat' && typeof src === 'string') {
           const groupFile = parseGroupFileLink(src)
-          const waiting = <span className="gg-md-picture" data-picture="waiting" style={{ display: 'block', width: 200, height: 150, maxWidth: '100%' }} />
-          if (groupFile) return <Suspense fallback={waiting}><FilePicture link={groupFile} alt={alt ?? ''} message={messageRef.current} /></Suspense>
-          if (publicWebUrl(src)) return <Suspense fallback={waiting}><WebPicture url={src} alt={alt ?? ''} /></Suspense>
+          // While its code loads, the box the picture will have (pictureBox): the same answer, so nothing moves.
+          const waiting = (key: string) => {
+            const box = pictureBox(key)
+            return <span className={box ? 'gg-md-picture' : 'gg-md-picture gg-md-picture--waiting'} data-picture="waiting" style={box} />
+          }
+          if (groupFile) return <Suspense fallback={waiting(filePictureKey(groupFile))}><FilePicture link={groupFile} alt={alt ?? ''} message={messageRef.current} /></Suspense>
+          if (publicWebUrl(src)) return <Suspense fallback={waiting(webPictureKey(src))}><WebPicture url={src} alt={alt ?? ''} /></Suspense>
         }
         return <DefaultImage {...rest} node={node as never} src={src} alt={alt} />
       },
