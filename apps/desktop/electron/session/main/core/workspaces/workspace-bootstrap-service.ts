@@ -31,7 +31,7 @@ export type WorkspaceBootstrapResult = {
  * 项目还没在这个进程里打开时,当场打开(与渲染层 / 启动时 `openAllEmdashProjects` 同一个入口,并发打开同一个项目只开一次)。
  * 返回 null = 打不开(库里没有、目录没了)。
  */
-export type OpenProjectOnDemand = (projectId: string) => Promise<ProjectProvider | null>;
+type OpenProjectOnDemand = (projectId: string) => Promise<ProjectProvider | null>;
 
 async function openProjectOnDemand(projectId: string): Promise<ProjectProvider | null> {
   const { openProject } = await import('@main/core/projects/operations/openProject');

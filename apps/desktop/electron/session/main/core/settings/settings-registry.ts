@@ -20,7 +20,7 @@ type SettingsDefaultsMap = {
   [K in AppSettingsKey]: AppSettings[K] | (() => AppSettings[K])
 }
 
-export const SETTINGS_DEFAULTS = {
+const SETTINGS_DEFAULTS = {
   autoReviewModel: null,
   contextThresholds: {},
   project: {

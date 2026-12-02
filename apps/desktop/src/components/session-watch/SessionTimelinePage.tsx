@@ -1,6 +1,6 @@
 import { PhoneSessionSidebarControls } from '../../mobile/chat/PhoneSessionSidebarControls'
 import { usePhoneSessionSidebar } from '../../mobile/chat/usePhoneSessionSidebar'
-import { PhoneSessionBrowser, PHONE_SESSION_BROWSER } from './PhoneSessionBrowser'
+import { PhoneTaskBrowser, PHONE_TASK_BROWSER } from './PhoneTaskBrowser'
 import { PhoneLiveWindowConversation, PhoneLiveWindowSurface } from './PhoneLiveWindowConversation'
 import { PhoneLiveWindowTitle } from './PhoneLiveWindowTitle'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
@@ -13,7 +13,7 @@ import { useTimelineFailureNotice } from './useTimelineFailureNotice'
 import { useEffect, useMemo, useState } from 'react'
 import { showPhoneAppView } from '@/components/appSlot/phoneAppState'
 import { useTranslation } from 'react-i18next'
-import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsButton'
+import { PhoneTaskSkills } from '../../mobile/local-agent/PhoneTaskSkillsButton'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { remoteFailureKind, type SessionpageSessionSummary, type TurnFileRef } from '@gugu/session-core/session-record/contract'
@@ -52,6 +52,7 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { hostedInputIds } from './local-queued-inputs'
 import { canResumePhoneInput, phoneInputQueueIntent } from './phone-input-queue'
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
+import { registerSessionTimelinePage } from './sessionTimelinePageRegistry'
 
 /**
  * owner 10-16 The App tabs a session offers on the phone: installed, switched on, opening no file — the session page's 「+」
@@ -78,7 +79,6 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   initialAppKind,
   innerSidebarEntry,
   local = false,
-  appPanel = false,
   onBack,
 }: {
   device: Device
@@ -88,13 +88,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   draft?: { text: string }
   initialAppKind?: string
   innerSidebarEntry?: string
-  /** The session is on this computer (desktop assistant task pane): read it over IPC, also without a network. */
+  /** The session is on this computer: read it over IPC, also without a network. */
   local?: boolean
-  /**
-   * owner 11-12 Over an App's panel (AssistantTaskChatWindow): the panel's top row and the assistant chat's composer. The
-   * view switcher is not offered there — the panel is the task's conversation, nothing else.
-   */
-  appPanel?: boolean
   onBack: () => void
 }) {
   const { t } = useTranslation('main')
@@ -126,7 +121,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   // A draft brought to this session (a cite from its Files App) is the person's next words here: its conversation comes up.
   useEffect(() => { if (draft) setAppKind(null) }, [draft])
   const apps = useSessionApps()
-  const browserApp = { kind: PHONE_SESSION_BROWSER, name: translateSessionMessage('workspace.browser') }
+  const browserApp = { kind: PHONE_TASK_BROWSER, name: translateSessionMessage('workspace.browser') }
   const native = !phoneHost && session.runtime === 'acp' && (session.nativeInputVersion === 1 || session.nativeInputVersion === 2)
   const {
     timeline, phase, error, actionError, dismissActionError, waitingForRecord,
@@ -194,7 +189,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const entryGroupId = innerSidebarEntry?.startsWith('chat:') ? innerSidebarEntry.slice(5) : null
   const sourceGroup = chatSummaries.get(entryGroupId ?? sidebar.source ?? session.bornInChatId ?? '')
   const sourceGroupName = sourceGroup?.kind === 'group' ? sourceGroup.name : null
-  const sessionHeader = {
+  const taskHeader = {
     title: shownName,
     titleLeading: (
       <span className="gg-aw-title-avatar">
@@ -213,8 +208,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   }
   const headerSubtitle = mobile && sourceGroupName ? <span className="gg-aw-header-context flex min-w-0 items-center gap-2">
     <span data-phone-header-source="" className="truncate">{sourceGroupName}</span>
-    {sessionHeader.subtitle}
-  </span> : sessionHeader.subtitle
+    {taskHeader.subtitle}
+  </span> : taskHeader.subtitle
   // Keep the same task composer even before a cold offline phone has any timeline.
   // Its durable input queue waits for the host's stable acknowledgement contract.
   // 动作失败贴着**动作发生的地方**显示(输入框正上方),❌ 不跑到页顶去冒充「打不开时间线」——
@@ -244,8 +239,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     </div>
   ) : null
 
-  const centeredHeader = mobile && !appPanel && appKind === null
-  const appNavigation = !phoneHost && !appPanel ? {
+  const centeredHeader = mobile && appKind === null
+  const appNavigation = !phoneHost ? {
     appKind,
     onConversation: () => setAppKind(null),
     apps: apps.state === 'value' ? [browserApp, ...apps.value] : [browserApp],
@@ -269,9 +264,9 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     </>
   )
 
-  if (appKind && appKind !== PHONE_SESSION_BROWSER) {
+  if (appKind && appKind !== PHONE_TASK_BROWSER) {
     return (
-      <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} bodyFill>
+      <AgentWatchScreen {...taskHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} bodyFill>
         <SessionAppFrame kind={appKind} device={device} session={{ id: session.conversationId, ...(session.projectId ? { projectId: session.projectId } : {}) }} />
       </AgentWatchScreen>
     )
@@ -283,16 +278,15 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       connected={connection === 'online'} operating={online && (attention === 'running' || attention === 'waiting')}>
     {live => (
     <AgentWatchScreen
-      {...sessionHeader}
+      {...taskHeader}
       centeredHeader={centeredHeader}
-      titleLeading={centeredHeader ? undefined : sessionHeader.titleLeading}
+      titleLeading={centeredHeader ? undefined : taskHeader.titleLeading}
       title={<PhoneLiveWindowTitle name={shownName} live={live} />}
       subtitle={headerSubtitle}
-      onBack={appKind === PHONE_SESSION_BROWSER ? () => setAppKind(null) : onBack}
+      onBack={appKind === PHONE_TASK_BROWSER ? () => setAppKind(null) : onBack}
       testId="agent-watch-timeline-page"
       actions={headerActions}
       bodyFill
-      panelLayer={appPanel}
     >
       {connection === 'device_offline' && <DeviceOfflineHelp name={machineLabel(device)} />}
       {recovery.canStartFresh ? <Button variant="secondary" onClick={() => { void recovery.startFresh() }} disabled={recovery.busy}>
@@ -302,11 +296,11 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       {/* ⚠️ 此前是 `phase !== 'error'`:首次拉取失败就把时间线**和输入框**一起藏掉。
           缓存里有东西时那是白藏；重试耗尽走统一出口，内容照常给。 */}
       <PhoneLiveWindowSurface live={live}>
-      <div className={appKind === PHONE_SESSION_BROWSER ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
+      <div className={appKind === PHONE_TASK_BROWSER ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
       {(
         <SessionConversation
-          permissionsInWork={mobile && !appPanel}
-          composerControls={mobile && !appPanel ? (modelControl, model, skillDraft) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} skillDraft={skillDraft} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || sending || pendingSends.length > 0 || cancelling} /> : undefined} /> : undefined}
+          permissionsInWork={mobile}
+          composerControls={mobile ? (modelControl, model, skillDraft) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} skillDraft={skillDraft} nativeSkills={phoneHost ? <PhoneTaskSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || sending || pendingSends.length > 0 || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}
           harness={session.harness}
@@ -315,7 +309,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           sessionId={session.conversationId}
           draft={draft === appliedDraft ? undefined : draft}
           onDraftApplied={() => setAppliedDraft(draft)}
-          phoneHost={phoneHost} local={local} nativeRecord={native} hostReachable={answering} appPanel={appPanel}
+          phoneHost={phoneHost} local={local} nativeRecord={native} hostReachable={answering}
           unseen={session.unseen === true}
           queueReady={queueReady}
           machineLabel={machineLabel(device)}
@@ -348,10 +342,12 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 
       </div>
       </PhoneLiveWindowSurface>
-      {appKind === PHONE_SESSION_BROWSER && <PhoneSessionBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
+      {appKind === PHONE_TASK_BROWSER && <PhoneTaskBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
       <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} />
     </AgentWatchScreen>
     )}
     </PhoneLiveWindowConversation>
   )
 })
+// PeekSessionTimeline draws this page through the registry: importing it there would close a cycle back through SessionAppFrame.
+registerSessionTimelinePage(SessionTimelinePage)

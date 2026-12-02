@@ -38,7 +38,7 @@ export function chatPickRow(chat: ChatItem, name: string, identitiesById: Identi
   }
 }
 
-export interface SendableQuery {
+interface SendableQuery {
   /** The signed-in account: whose agents are «own». */
   ownerId: string | undefined
   /** Left out: the chat a forward comes from. */
@@ -53,7 +53,7 @@ export interface SendableQuery {
   drafts?: Readonly<Record<string, string>>
 }
 
-export interface Sendable {
+interface Sendable {
   /** Top-level conversations, pinned first, then the latest first; a topic stands here only when its group is not offered. */
   chats: ChatItem[]
   /** Each group's topics offered under it, the latest first. */
@@ -87,7 +87,7 @@ export function sendableConversations(chats: readonly ChatItem[], q: SendableQue
 export function sendablePeople(contacts: readonly ContactUser[], shown: readonly ChatItem[], q: Pick<SendableQuery, 'ownerId' | 'query'> & { source?: ChatItem }): ContactUser[] {
   const needle = q.query.trim().toLocaleLowerCase()
   // The source's peer is no one to forward to: their private chat is where the words come from.
-  const inList = new Set([...shown, ...(q.source ? [q.source] : [])].flatMap((chat) => (chat.kind === 'dm' || chat.kind === 'ai') && chat.peer_user_id ? [chat.peer_user_id] : []))
+  const inList = new Set([...shown, ...(q.source ? [q.source] : [])].flatMap((chat) => chat.kind === 'dm' && chat.peer_user_id ? [chat.peer_user_id] : []))
   return contacts.filter((contact) => contact.id !== q.ownerId && !contact.removed_at && !inList.has(contact.id)
     && (contact.type !== 'agent' || (!!q.ownerId && contact.owner_user_id === q.ownerId))
     && (!needle || `${contact.alias ?? ''} ${contact.display_name}`.toLocaleLowerCase().includes(needle)))

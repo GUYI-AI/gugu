@@ -33,7 +33,7 @@ export interface GroupRulesLedger {
   write(agentUserId: string, chatId: string, entry: DeliveredGroupRules): Promise<void>
 }
 
-export interface GroupRulesDecision {
+interface GroupRulesDecision {
   version: string
   /** 要随这一批附上的原文;`''` = 群规已被清空(要告诉它一声);null = 不附。 */
   text: string | null
@@ -112,7 +112,7 @@ class FileGroupRulesLedger implements GroupRulesLedger {
   }
 }
 
-export function groupRulesLedgerPath(env: NodeJS.ProcessEnv = process.env): string {
+function groupRulesLedgerPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(resolveGuguHome(env), 'delivery', 'group-rules-delivered.json')
 }
 
@@ -139,10 +139,6 @@ export function memoryGroupRulesLedger(): GroupRulesLedger {
   }
 }
 
-export function resetGroupRulesLedgersForTests(): void {
-  ledgers.clear()
-}
-
 // ── 群规现取 ────────────────────────────────────────────────────────────────────
 export interface ChatFactsRow {
   kind: string | null
@@ -151,7 +147,7 @@ export interface ChatFactsRow {
 }
 
 /**
- * 一条线此刻生效的群规:话题自己没立规矩时沿用来源群的(与 hide_history 跟着来源线走同一个道理)。
+ * 一条线此刻生效的群规:话题自己没立规矩时沿用来源群的。
  * 读的是 chat.chat_facts(按 agent 身份判可见),群规每次现读,❌ 不缓存(群主随时能改)。
  */
 export async function effectiveGroupRules(

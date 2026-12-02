@@ -31,13 +31,13 @@ export const SESSION_SHELL_CHANNELS = {
   retryBirthGroupJoin: 'sessionpage:retry-birth-group-join',
 } as const
 
-export type SessionShellChannel = (typeof SESSION_SHELL_CHANNELS)[keyof typeof SESSION_SHELL_CHANNELS]
+type SessionShellChannel = (typeof SESSION_SHELL_CHANNELS)[keyof typeof SESSION_SHELL_CHANNELS]
 
 export const SESSION_PRIVATE_AGENT_ERROR = 'SESSION_PRIVATE_EXTERNAL_AGENT'
 
 const SHELL_CHANNEL_SET: ReadonlySet<string> = new Set(Object.values(SESSION_SHELL_CHANNELS))
 
-export function isSessionShellChannel(channel: string): channel is SessionShellChannel {
+function isSessionShellChannel(channel: string): channel is SessionShellChannel {
   return SHELL_CHANNEL_SET.has(channel)
 }
 

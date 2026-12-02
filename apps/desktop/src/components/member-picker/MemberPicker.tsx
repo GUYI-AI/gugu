@@ -3,11 +3,12 @@ import { metadataSeparator } from '@/i18n/format'
 import { useCallback, useDeferredValue, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { GrowingList, type GrowingListWindow } from '@gugu/session-ui/react/growing-list'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { cn } from '@/lib/cn'
 import { X } from '@/lib/icons'
-import { useDisplayDevices } from '@/hooks/useAssistantHomeLabel'
-import { useLiveDeviceSessions,usePhoneSessionDirectory } from '@/session/shared/remote-sessions/session-directory'
+import { useDisplayDevices } from '@/hooks/useCloudComputerName'
+import { useLiveDeviceSessions,usePhoneTaskDirectory } from '@/session/shared/remote-sessions/session-directory'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
@@ -48,7 +49,7 @@ type PickerSelection = {
   onConfirm: (ids: string[]) => Promise<readonly string[] | void> | void
 }
 
-export type MemberPickerProps = PickerSelection & {
+type MemberPickerProps = PickerSelection & {
   title: string
   confirmLabel: (count: number) => string
   onClose: () => void
@@ -70,8 +71,30 @@ export type MemberPickerProps = PickerSelection & {
   underlineMobileSources?: boolean
 }
 
-export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, underlineMobileSources = false }: MemberPickerProps) {
-  usePhoneSessionDirectory()
+export function MemberPicker(props: MemberPickerProps) {
+  const { lockedIds, peopleDenied, busy = false, initialSelectedIds } = props
+  const catalog = useMemberPickerCatalog(peopleDenied)
+  const { t, mobile, model, contactsStatus, loadingContacts } = catalog
+  const { labelOf, deviceLabelOf } = memberPickerSourceLabels(t, model)
+  const state = useMemberPickerState(initialSelectedIds, lockedIds)
+  const { selected } = state
+  const search = useMemberPickerSearch(state.deferredQuery, model)
+  const view = memberPickerRows(model, state, search, peopleDenied)
+  const { entryOf } = search
+  const unavailableSelection = selected.some((id) => !entryOf.has(id))
+  const canConfirm = !busy && !loadingContacts && contactsStatus === 'ready' && selected.length > 0 && !unavailableSelection
+  const actions = memberPickerActions(props, state, search, view, canConfirm)
+  const { lines, lineOfRow } = memberPickerLines(view.visibleRows, view.letters)
+  const { bring, jump } = memberPickerLineNavigation(state, lines, lineOfRow)
+  const onSearchKeyDown = memberPickerSearchKeys(state, view, actions, bring)
+  const onRowKeyDown = memberPickerRowKeys(state, view.visibleRows.length, actions.activate, bring)
+  const sourceControls = renderMemberPickerSources({ props, state, view, search, model, mobile, t, labelOf, pickSource: actions.pickSource })
+  const list = renderMemberPickerList({ props, state, view, actions, lines, mobile, deviceLabelOf, onRowKeyDown })
+  return renderMemberPicker({ props, catalog, state, view, search, actions, canConfirm, unavailableSelection, onSearchKeyDown, sourceControls, list, jump })
+}
+
+function useMemberPickerCatalog(peopleDenied: MemberPickerProps['peopleDenied']) {
+  usePhoneTaskDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
   const { contacts, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
@@ -89,6 +112,13 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     () => pickerModel({ contacts, currentUserId, devices, live, recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied }),
     [contacts, currentUserId, devices, live, chats, openedAt, peopleDenied],
   )
+  return { t, mobile, contacts, contactsStatus, loadingContacts, reload, model }
+}
+
+type MemberPickerCatalog = ReturnType<typeof useMemberPickerCatalog>
+type MemberPickerModel = MemberPickerCatalog['model']
+
+function memberPickerSourceLabels(t: TFunction<'contacts'>, model: MemberPickerModel) {
   const { sources } = model
   const labelOf = (source: PickerSource): string => {
     if (source.kind === 'recent') return t('memberPicker.recent')
@@ -103,7 +133,10 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     const source = key ? sources.find((s) => s.key === key) : undefined
     return source ? labelOf(source) : null
   }
+  return { labelOf, deviceLabelOf }
+}
 
+function useMemberPickerState(initialSelectedIds: readonly string[] = [], lockedIds?: ReadonlySet<string>) {
   const [selected, setSelected] = useState<string[]>(() => initialSelectedIds.filter((id) => !lockedIds?.has(id)))
   const [query, setQuery] = useState('')
   const [chosenSource, setChosenSource] = useState<string | null>(null)
@@ -113,10 +146,13 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null)
   const lineWindowRef = useRef<GrowingListWindow | null>(null)
   const deferredQuery = useDeferredValue(query)
+  return { selected, setSelected, query, setQuery, chosenSource, setChosenSource, searchScope, setSearchScope,
+    project, setProject, active, setActive, listEl, setListEl, lineWindowRef, deferredQuery }
+}
 
-  const defaultSource = sources.find((source) => source.entries.length > 0 && !(source.kind === 'people' && peopleDenied))?.key ?? 'recent'
-  const sourceKey = sources.some((source) => source.key === chosenSource) ? chosenSource! : defaultSource
-  const source = sources.find((s) => s.key === sourceKey)!
+type MemberPickerState = ReturnType<typeof useMemberPickerState>
+
+function useMemberPickerSearch(deferredQuery: string, model: MemberPickerModel) {
   const result = useMemo(() => searchContacts(deferredQuery, {
     people: model.people.map((entry) => entry.contact),
     agents: model.agents.map((entry) => entry.contact),
@@ -126,11 +162,24 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   }), [deferredQuery, model])
 
   const entryOf = useMemo(() => new Map([...model.people, ...model.agents].map((entry) => [entry.contact.id, entry])), [model])
-  const unavailableSelection = selected.some((id) => !entryOf.has(id))
-  const canConfirm = !busy && !loadingContacts && contactsStatus === 'ready' && selected.length > 0 && !unavailableSelection
   const searchRows: Row[] = result ? [...result.people, ...result.agents].map((hit) => ({ entry: entryOf.get(hit.item.id)!, hit })) : []
   const scopeCounts = new Map<string, number>()
   for (const row of searchRows) for (const key of model.sourcesOf(row.entry.contact.id)) scopeCounts.set(key, (scopeCounts.get(key) ?? 0) + 1)
+  return { result, entryOf, searchRows, scopeCounts }
+}
+
+type MemberPickerSearch = ReturnType<typeof useMemberPickerSearch>
+
+function memberPickerRows(
+  model: MemberPickerModel,
+  { chosenSource, project, searchScope, active }: MemberPickerState,
+  { result, searchRows }: MemberPickerSearch,
+  peopleDenied: MemberPickerProps['peopleDenied'],
+) {
+  const { sources } = model
+  const defaultSource = sources.find((source) => source.entries.length > 0 && !(source.kind === 'people' && peopleDenied))?.key ?? 'recent'
+  const sourceKey = sources.some((source) => source.key === chosenSource) ? chosenSource! : defaultSource
+  const source = sources.find((s) => s.key === sourceKey)!
   const projects = !result && source.kind === 'device' ? projectsOf(source.entries) : []
   const rows: Row[] = result
     ? searchRows.filter((row) => searchScope === 'all' || model.sourcesOf(row.entry.contact.id).includes(searchScope))
@@ -140,7 +189,18 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   const letters = !result && source.kind === 'people' && visibleRows.length >= 12
   const activeIndex = Math.min(active, Math.max(0, visibleRows.length - 1))
   const showWhere = Boolean(result) || source.kind === 'recent'
+  return { sourceKey, source, projects, visibleRows, showPeopleDenied, letters, activeIndex, showWhere }
+}
 
+type MemberPickerRows = ReturnType<typeof memberPickerRows>
+
+function memberPickerActions(
+  { onPick, onConfirm, lockedIds }: MemberPickerProps,
+  { selected, setSelected, query, setQuery, setSearchScope, setChosenSource, setProject, setActive, listEl }: MemberPickerState,
+  { entryOf, result }: MemberPickerSearch,
+  { visibleRows }: MemberPickerRows,
+  canConfirm: boolean,
+) {
   const isLocked = (id: string) => lockedIds?.has(id) ?? false
   const toggle = (id: string) => {
     if (isLocked(id)) return
@@ -173,7 +233,19 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     toggle(row.entry.contact.id)
     if (query.trim()) changeQuery('')
   }
-  const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  return { isLocked, toggle, confirm, pickSource, changeQuery, activate }
+}
+
+type MemberPickerActions = ReturnType<typeof memberPickerActions>
+type BringPickerRow = (index: number, focus?: boolean) => void
+
+function memberPickerSearchKeys(
+  { query, selected, setActive, setSelected }: MemberPickerState,
+  { activeIndex, visibleRows }: MemberPickerRows,
+  { confirm, activate }: MemberPickerActions,
+  bring: BringPickerRow,
+) {
+  return (event: KeyboardEvent<HTMLInputElement>) => {
     if (isImeComposing(event)) return
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void confirm() }
     else if (event.key === 'Enter') { event.preventDefault(); activate(activeIndex) }
@@ -184,34 +256,27 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
       bring(next)
     } else if (event.key === 'Backspace' && !query && selected.length > 0) { event.preventDefault(); setSelected((prev) => prev.slice(0, -1)) }
   }
-  const onRowKeyDown = (index: number) => (event: KeyboardEvent<HTMLDivElement>) => {
+}
+
+function memberPickerRowKeys(
+  { setActive }: MemberPickerState,
+  visibleRowCount: number,
+  activate: MemberPickerActions['activate'],
+  bring: BringPickerRow,
+) {
+  return (index: number) => (event: KeyboardEvent<HTMLDivElement>) => {
     if (isImeComposing(event)) return
     if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); activate(index) }
     else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      const next = Math.max(0, Math.min(visibleRows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))
+      const next = Math.max(0, Math.min(visibleRowCount - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))
       setActive(next)
       bring(next, true)
     }
   }
-  const jump = (letter: string) => {
-    const line = lines.findIndex((one) => one.kind === 'head' && one.letter === letter)
-    if (line >= 0) lineWindowRef.current?.scrollToIndex(line, { align: 'start' })
-  }
+}
 
-  const sourceControls = <MemberPickerSources mobile={mobile} underline={underlineMobileSources} searching={Boolean(result)}
-    value={result ? searchScope : sourceKey} onChange={pickSource} items={[
-      ...(result ? [{ key: 'all', label: t('memberPicker.allResults'), count: searchRows.length, picked: 0 }] : []),
-      ...sources.map(source => ({ key: source.key, label: labelOf(source),
-        count: result ? scopeCounts.get(source.key) ?? 0 : source.entries.length,
-        picked: selected.filter(id => model.sourcesOf(id).includes(source.key)).length })),
-    ]} />
-  const confirmButton = (
-    <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!canConfirm} onClick={() => void confirm()}>
-      {busy && busyLabel ? busyLabel : confirmLabel(selected.length)}
-    </Button>
-  )
-
+function memberPickerLines(visibleRows: Row[], letters: boolean) {
   // @@@growing-list: the candidates mount around the visible part of the list; a letter's head stays stuck at the top.
   const lines: ({ kind: 'head'; letter: string } | { kind: 'option'; index: number })[] = []
   const lineOfRow: number[] = []
@@ -223,12 +288,66 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     lineOfRow.push(lines.length)
     lines.push({ kind: 'option', index })
   })
+  return { lines, lineOfRow }
+}
+
+type MemberPickerLines = ReturnType<typeof memberPickerLines>['lines']
+
+function memberPickerLineNavigation(
+  { lineWindowRef, listEl }: MemberPickerState,
+  lines: MemberPickerLines,
+  lineOfRow: number[],
+) {
+  const jump = (letter: string) => {
+    const line = lines.findIndex((one) => one.kind === 'head' && one.letter === letter)
+    if (line >= 0) lineWindowRef.current?.scrollToIndex(line, { align: 'start' })
+  }
   /** Scroll a candidate into the window (it may not be mounted), then focus it once it is drawn. */
   function bring(index: number, focus = false) {
     lineWindowRef.current?.scrollToIndex(lineOfRow[index]!, { align: 'auto' })
     if (focus) requestAnimationFrame(() => listEl?.querySelector<HTMLElement>(`[data-option-index="${index}"]`)?.focus())
   }
-  const list = (
+  return { bring, jump }
+}
+
+function renderMemberPickerSources({
+  props: { underlineMobileSources = false }, state: { selected, searchScope }, view: { sourceKey },
+  search: { result, searchRows, scopeCounts }, model, mobile, t, labelOf, pickSource,
+}: {
+  props: MemberPickerProps
+  state: MemberPickerState
+  view: MemberPickerRows
+  search: MemberPickerSearch
+  model: MemberPickerModel
+  mobile: boolean
+  t: TFunction<'contacts'>
+  labelOf: (source: PickerSource) => string
+  pickSource: MemberPickerActions['pickSource']
+}) {
+  const { sources } = model
+  return <MemberPickerSources mobile={mobile} underline={underlineMobileSources} searching={Boolean(result)}
+    value={result ? searchScope : sourceKey} onChange={pickSource} items={[
+      ...(result ? [{ key: 'all', label: t('memberPicker.allResults'), count: searchRows.length, picked: 0 }] : []),
+      ...sources.map(source => ({ key: source.key, label: labelOf(source),
+        count: result ? scopeCounts.get(source.key) ?? 0 : source.entries.length,
+        picked: selected.filter(id => model.sourcesOf(id).includes(source.key)).length })),
+    ]} />
+}
+
+function renderMemberPickerList({
+  props: { agentNote }, state: { listEl, lineWindowRef, selected, setActive }, view: { visibleRows, activeIndex, showWhere },
+  actions: { isLocked, activate }, lines, mobile, deviceLabelOf, onRowKeyDown,
+}: {
+  props: MemberPickerProps
+  state: MemberPickerState
+  view: MemberPickerRows
+  actions: MemberPickerActions
+  lines: MemberPickerLines
+  mobile: boolean
+  deviceLabelOf: (id: string) => string | null
+  onRowKeyDown: ReturnType<typeof memberPickerRowKeys>
+}) {
+  return (
     <GrowingList
       scroller={listEl}
       count={lines.length}
@@ -249,12 +368,40 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
       }}
     />
   )
-  const loading = contacts.length === 0 && (loadingContacts || contactsStatus === 'loading')
-  const failed = contacts.length === 0 && !loadingContacts && contactsStatus === 'error'
-  const emptyText = contacts.length === 0 ? t('createGroup.emptyContacts') : t('createGroup.noResults')
+}
 
+function renderMemberPicker({
+  props: { title, confirmLabel, onClose, busy = false, busyLabel, footer, actions: extraActions, empty, underlineMobileSources = false, peopleDenied },
+  catalog, state, view, search, actions, canConfirm, unavailableSelection, onSearchKeyDown, sourceControls, list, jump,
+}: {
+  props: MemberPickerProps
+  catalog: MemberPickerCatalog
+  state: MemberPickerState
+  view: MemberPickerRows
+  search: MemberPickerSearch
+  actions: MemberPickerActions
+  canConfirm: boolean
+  unavailableSelection: boolean
+  onSearchKeyDown: ReturnType<typeof memberPickerSearchKeys>
+  sourceControls: ReactNode
+  list: ReactNode
+  jump: (letter: string) => void
+}) {
+  const { t, mobile, loadingContacts, contactsStatus, model } = catalog
+  const { selected, query } = state
+  const { sources } = model
+  const { confirm } = actions
+  const confirmButton = (
+    <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!canConfirm} onClick={() => void confirm()}>
+      {busy && busyLabel ? busyLabel : confirmLabel(selected.length)}
+    </Button>
+  )
   const closeButton = <IconButton aria-label={t('common.close')} onClick={onClose}><X size={18} /></IconButton>
   const showEmpty = empty != null && !loadingContacts && contactsStatus === 'ready' && !query && selected.length === 0 && sources.every((s) => s.entries.length === 0)
+  const body = !showEmpty && renderMemberPickerBody({
+    catalog, state, view, search, actions, peopleDenied, extraActions, underlineMobileSources,
+    unavailableSelection, onSearchKeyDown, sourceControls, list, jump,
+  })
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="member-picker" data-picker-empty={showEmpty ? '' : undefined}>
@@ -263,52 +410,111 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
         <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--text-primary)]', mobile && 'text-center')}>{title}</h3>
         {mobile ? <span aria-hidden className="w-[var(--control-h-touch)]" /> : closeButton}
       </div>
-      {showEmpty ? <div className="flex min-h-0 flex-1 items-center justify-center !p-6">{empty}</div> : <>
-      {mobile && actions ? <div className="flex shrink-0 !px-3 !pb-2">{actions}</div> : null}
-      <div className={mobile ? '!px-3 !pb-2' : '!px-5 !pb-2'}>
-        <SearchField value={query} onChange={(event) => changeQuery(event.target.value)} onKeyDown={onSearchKeyDown} placeholder={t('createGroup.searchPlaceholder')}
-          clearLabel={t('friendSearch.clearSearch')} onClear={() => changeQuery('')} autoFocus={!mobile}
-          role="combobox" aria-expanded aria-controls="member-picker-list" aria-activedescendant={visibleRows[activeIndex] ? `member-option-${visibleRows[activeIndex].entry.contact.id}` : undefined} />
-      </div>
-      {selected.length > 0 ? (
-        <div className={cn('flex shrink-0 gap-2 overflow-x-auto !pb-2', mobile ? '!px-3' : '!px-5')}>
-          {selected.map((id) => { const contact = entryOf.get(id)?.contact; if (!contact) return null; return (
-            <Button key={id} variant="secondary" size="sm" onClick={() => toggle(id)} aria-label={t('createGroup.removeMember', { name: displayName(contact) })} className="shrink-0 gap-2 !rounded-[var(--radius-capsule)] !pl-1">
-              <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="xs" isAgent={contact.type === 'agent'} />
-              <span className="max-w-[160px] truncate">{displayName(contact)}</span><X size={12} />
-            </Button>
-          ) })}
-        </div>
-      ) : null}
-      {mobile ? sourceControls : null}
-      <div className={cn('flex min-h-0 flex-1', !(mobile && underlineMobileSources) && 'border-t border-[var(--border-subtle)]')}>
-        {!mobile ? sourceControls : null}
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          {projects.length > 0 ? (
-            <div role="radiogroup" className="flex shrink-0 flex-wrap gap-2 !px-3 !pt-2">
-              {[{ name: null, count: source.entries.length }, ...projects].map((p) => (
-                <Button key={p.name ?? ''} variant="option" size="sm" role="radio" aria-checked={project === p.name} onClick={() => { setProject(p.name); setActive(0) }} className="!rounded-[var(--radius-capsule)]">
-                  {p.name ?? t('memberPicker.allProjects')} <span className="tabular-nums text-[var(--muted-fg)]">{p.count}</span>
-                </Button>
-              ))}
-            </div>
-          ) : null}
-          <div ref={setListEl} data-growing-list="" id="member-picker-list" role="listbox" aria-multiselectable="true" className={cn('min-h-0 flex-1 overflow-y-auto !px-2 !pb-3', letters && !mobile && '!pr-6')}>
-            {loading ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loading')}</p>
-              : failed ? <div className="!p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loadFailed')} <Button variant="ghost" size="sm" onClick={() => void reload()}>{t('common.retry')}</Button></div>
-              : showPeopleDenied ? <p data-testid={AUTOMATION_TEST_IDS.groupMembersPickerHumanDenied} className="!m-0 !p-6 text-center text-[length:var(--font-body)] leading-relaxed text-[var(--muted-fg)]">{peopleDenied}</p>
-              : visibleRows.length === 0 ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{emptyText}</p>
-              : list}
-          </div>
-          {letters ? <ContactsAzIndex mobile={mobile} present={new Set(visibleRows.map((row) => getPinyinInitial(displayName(row.entry.contact))))} onPick={jump} /> : null}
-        </div>
-      </div>
-      {!loadingContacts && contactsStatus === 'ready' && unavailableSelection ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('memberPicker.selectionUnavailable')}</p> : null}
-      </>}
+      {showEmpty ? <div className="flex min-h-0 flex-1 items-center justify-center !p-6">{empty}</div> : body}
       {footer}
       {showEmpty ? null : mobile ? <div className="flex shrink-0 flex-col border-t border-[var(--border-subtle)] !px-3 !py-2">{confirmButton}</div>
-        : <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] !px-5 !py-3">{actions ? <div className="me-auto min-w-0">{actions}</div> : null}{confirmButton}</div>}
+        : <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] !px-5 !py-3">{extraActions ? <div className="me-auto min-w-0">{extraActions}</div> : null}{confirmButton}</div>}
     </div>
+  )
+}
+
+function renderMemberPickerBody({
+  catalog, state, view, search, actions, peopleDenied, extraActions, underlineMobileSources,
+  unavailableSelection, onSearchKeyDown, sourceControls, list, jump,
+}: {
+  catalog: MemberPickerCatalog
+  state: MemberPickerState
+  view: MemberPickerRows
+  search: MemberPickerSearch
+  actions: MemberPickerActions
+  peopleDenied: MemberPickerProps['peopleDenied']
+  extraActions: ReactNode
+  underlineMobileSources: boolean
+  unavailableSelection: boolean
+  onSearchKeyDown: ReturnType<typeof memberPickerSearchKeys>
+  sourceControls: ReactNode
+  list: ReactNode
+  jump: (letter: string) => void
+}) {
+  const { t, mobile, loadingContacts, contactsStatus } = catalog
+  const { selected, query } = state
+  const { visibleRows, activeIndex } = view
+  const { entryOf } = search
+  const { toggle, changeQuery } = actions
+  const resultsPanel = renderMemberPickerResults({ catalog, state, view, peopleDenied, list, jump })
+  return <>
+    {mobile && extraActions ? <div className="flex shrink-0 !px-3 !pb-2">{extraActions}</div> : null}
+    <div className={mobile ? '!px-3 !pb-2' : '!px-5 !pb-2'}>
+      <SearchField value={query} onChange={(event) => changeQuery(event.target.value)} onKeyDown={onSearchKeyDown} placeholder={t('createGroup.searchPlaceholder')}
+        clearLabel={t('friendSearch.clearSearch')} onClear={() => changeQuery('')} autoFocus={!mobile}
+        role="combobox" aria-expanded aria-controls="member-picker-list" aria-activedescendant={visibleRows[activeIndex] ? `member-option-${visibleRows[activeIndex].entry.contact.id}` : undefined} />
+    </div>
+    {renderSelectedMembers(selected, entryOf, toggle, mobile, t)}
+    {mobile ? sourceControls : null}
+    <div className={cn('flex min-h-0 flex-1', !(mobile && underlineMobileSources) && 'border-t border-[var(--border-subtle)]')}>
+      {!mobile ? sourceControls : null}
+      {resultsPanel}
+    </div>
+    {!loadingContacts && contactsStatus === 'ready' && unavailableSelection ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('memberPicker.selectionUnavailable')}</p> : null}
+  </>
+}
+
+function renderMemberPickerResults({
+  catalog: { t, mobile, contacts, loadingContacts, contactsStatus, reload },
+  state: { project, setProject, setActive, setListEl },
+  view: { source, projects, visibleRows, showPeopleDenied, letters }, peopleDenied, list, jump,
+}: {
+  catalog: MemberPickerCatalog
+  state: MemberPickerState
+  view: MemberPickerRows
+  peopleDenied: MemberPickerProps['peopleDenied']
+  list: ReactNode
+  jump: (letter: string) => void
+}) {
+  const loading = contacts.length === 0 && (loadingContacts || contactsStatus === 'loading')
+  const failed = contacts.length === 0 && !loadingContacts && contactsStatus === 'error'
+  const emptyText = contacts.length === 0 ? t('createGroup.emptyContacts') : t('createGroup.noResults')
+  return (
+    <div className="relative flex min-w-0 flex-1 flex-col">
+      {projects.length > 0 ? (
+        <div role="radiogroup" className="flex shrink-0 flex-wrap gap-2 !px-3 !pt-2">
+          {[{ name: null, count: source.entries.length }, ...projects].map((p) => (
+            <Button key={p.name ?? ''} variant="option" size="sm" role="radio" aria-checked={project === p.name} onClick={() => { setProject(p.name); setActive(0) }} className="!rounded-[var(--radius-capsule)]">
+              {p.name ?? t('memberPicker.allProjects')} <span className="tabular-nums text-[var(--muted-fg)]">{p.count}</span>
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      <div ref={setListEl} data-growing-list="" id="member-picker-list" role="listbox" aria-multiselectable="true" className={cn('min-h-0 flex-1 overflow-y-auto !px-2 !pb-3', letters && !mobile && '!pr-6')}>
+        {loading ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loading')}</p>
+          : failed ? <div className="!p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loadFailed')} <Button variant="ghost" size="sm" onClick={() => void reload()}>{t('common.retry')}</Button></div>
+          : showPeopleDenied ? <p data-testid={AUTOMATION_TEST_IDS.groupMembersPickerHumanDenied} className="!m-0 !p-6 text-center text-[length:var(--font-body)] leading-relaxed text-[var(--muted-fg)]">{peopleDenied}</p>
+          : visibleRows.length === 0 ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{emptyText}</p>
+          : list}
+      </div>
+      {letters ? <ContactsAzIndex mobile={mobile} present={new Set(visibleRows.map((row) => getPinyinInitial(displayName(row.entry.contact))))} onPick={jump} /> : null}
+    </div>
+  )
+}
+
+function renderSelectedMembers(
+  selected: string[],
+  entryOf: MemberPickerSearch['entryOf'],
+  toggle: MemberPickerActions['toggle'],
+  mobile: boolean,
+  t: TFunction<'contacts'>,
+) {
+  return (
+    selected.length > 0 ? (
+      <div className={cn('flex shrink-0 gap-2 overflow-x-auto !pb-2', mobile ? '!px-3' : '!px-5')}>
+        {selected.map((id) => { const contact = entryOf.get(id)?.contact; if (!contact) return null; return (
+          <Button key={id} variant="secondary" size="sm" onClick={() => toggle(id)} aria-label={t('createGroup.removeMember', { name: displayName(contact) })} className="shrink-0 gap-2 !rounded-[var(--radius-capsule)] !pl-1">
+            <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="xs" isAgent={contact.type === 'agent'} />
+            <span className="max-w-[160px] truncate">{displayName(contact)}</span><X size={12} />
+          </Button>
+        ) })}
+      </div>
+    ) : null
   )
 }
 
@@ -333,9 +539,7 @@ function PickerOption({ row, index, mobile, active, checked, locked, where, note
   const { tone, label } = useShownAgentContactStatus(contact.id, status, presence.presentation)
   const name = displayName(contact)
   const nameText = hit?.field === 'title' ? <Marked text={name} hits={hit.hits} /> : name
-  const faint = note
-    ?? (hit && hit.field !== 'title' && hit.field !== 'device' && hit.field !== 'type' ? <Marked text={hit.text} hits={hit.hits} /> : null) // 设备在行尾、类型就是图标,❌ 再说一遍
-    ?? (isAgent ? entry.session ?? entry.project : contact.gugu_number == null ? null : `${t('common.guguNumber')} ${contact.gugu_number}`)
+  const faint = pickerOptionHint(row, note, t)
   const time = entry.lastAt ? formatCalendarDay(new Date(entry.lastAt).toISOString()) : ''
   const marks = isAgent ? (
     <span className="inline-flex shrink-0 items-center gap-1" title={label} aria-label={label}>
@@ -367,4 +571,12 @@ function PickerOption({ row, index, mobile, active, checked, locked, where, note
       onKeyDown={onKeyDown}
     />
   )
+}
+
+function pickerOptionHint({ entry, hit }: Row, note: ReactNode, t: TFunction<'contacts'>): ReactNode {
+  const { contact } = entry
+  const isAgent = contact.type === 'agent'
+  return note
+    ?? (hit && hit.field !== 'title' && hit.field !== 'device' && hit.field !== 'type' ? <Marked text={hit.text} hits={hit.hits} /> : null) // 设备在行尾、类型就是图标,❌ 再说一遍
+    ?? (isAgent ? entry.task ?? entry.project : contact.gugu_number == null ? null : `${t('common.guguNumber')} ${contact.gugu_number}`)
 }

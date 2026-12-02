@@ -54,7 +54,7 @@ type PreviewSource =
  *  · `browser` 「浏览器」页签(#6264 别的机器上的网页):整页导航归浏览器自己,❌ 注入拦截脚本。
  * 两处的登记互不相通:浏览器分区里的 handler 只认 `browser` 登记,反之亦然。
  */
-export type PreviewSurface = 'pane' | 'browser';
+type PreviewSurface = 'pane' | 'browser';
 
 interface PreviewAsset {
   fingerprint?: string;
@@ -124,7 +124,7 @@ type BytesPreviewRegistration = {
 };
 
 /** What a bytes registration serves: a size and reads within it. */
-export interface ServedBytes {
+interface ServedBytes {
   size: number;
   read(offset: number, length: number): Promise<Uint8Array>;
 }
@@ -139,7 +139,7 @@ export function createBytesPreview(sha256: string, contentType: string, file: Se
 }
 
 /** The renderer's own origin, as main loads it (main.ts: the dev server, or `gugu-app://app`); never a request's Origin. */
-export function rendererOrigin(): string {
+function rendererOrigin(): string {
   const dev = process.env.VITE_DEV_SERVER_URL;
   return dev ? new URL(dev).origin : 'gugu-app://app';
 }
@@ -252,7 +252,7 @@ export async function createPreview(
  *  · `browser`:「浏览器」页签,不带文档 —— 页签按 `remote-page-url.ts` 自己把 `file:` 地址排进来。
  */
 /** The machine a remote preview's files are on, and its workspace as that machine names it (`@@@machine-file-stream`). */
-export type StreamMachine = { deviceId: string; projectId: string; workspaceId: string };
+type StreamMachine = { deviceId: string; projectId: string; workspaceId: string };
 
 export function createRemotePreview(input: {
   /** 那台机器上的项目与工作区(渲染层按项目所在机器把读块请求路由过去)。 */
@@ -348,7 +348,7 @@ async function comparePreviewAssets(previewId: string, changedPaths: readonly st
       registration.assets.delete(path);
       continue;
     }
-    const current = read.ok ? assetHash(read.bytes) : `error:${read.response.status}`;
+    const current = previewReadFingerprint(read);
     if (current !== fingerprint) return true;
   }
   return false;
@@ -356,6 +356,10 @@ async function comparePreviewAssets(previewId: string, changedPaths: readonly st
 
 function assetHash(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
+}
+
+function previewReadFingerprint(read: Awaited<ReturnType<typeof readPreviewBytes>>): string {
+  return read.ok ? assetHash(read.bytes) : `error:${read.response.status}`;
 }
 
 /**
@@ -517,12 +521,7 @@ async function servePreviewRequest(url: URL, surface: PreviewSurface, range: str
 
   if (registration.source.kind === 'chat') return serveBesideDocument(url.hostname, registration, registration.source.chatId, resolved, range);
 
-  const assets = (registration.assets ??= new Map());
-  // A new request owns its eventual response, but does not erase bytes already supplied.
-  const asset: PreviewAsset = assets.get(resolved) ?? {};
-  const request = {};
-  asset.request = request;
-  assets.set(resolved, asset);
+  const recordAsset = trackServedAsset(url, registration, resolved, generation);
   const operation = new AbortController();
   const read = await withDeadline(readPreviewBytes(registration, resolved, operation.signal), PREVIEW_REQUEST_DEADLINE_MS, () => {
     operation.abort();
@@ -531,10 +530,7 @@ async function servePreviewRequest(url: URL, surface: PreviewSurface, range: str
     log.error('Preview resource read failed', { path: resolved, error: String(error) });
     return { ok: false as const, response: failurePage(registration.failureCopy, 'unavailable', 500, 'error') };
   });
-  if (registration.generation === generation && registry.get(url.hostname) === registration && assets.get(resolved) === asset && asset.request === request) {
-    if (!read.ok && read.response.status === 403) assets.delete(resolved);
-    else asset.fingerprint = read.ok ? assetHash(read.bytes) : `error:${read.response.status}`;
-  }
+  recordAsset(read);
   if (!read.ok) return read.response;
 
   const mimeType = mimeTypeFor(resolved);
@@ -553,6 +549,21 @@ async function servePreviewRequest(url: URL, surface: PreviewSurface, range: str
       'Cache-Control': 'no-store',
     },
   });
+}
+
+function trackServedAsset(url: URL, registration: PreviewRegistration, resolved: string, generation: number | undefined) {
+  const assets = (registration.assets ??= new Map());
+  // A new request owns its eventual response, but does not erase bytes already supplied.
+  const asset: PreviewAsset = assets.get(resolved) ?? {};
+  const request = {};
+  asset.request = request;
+  assets.set(resolved, asset);
+  return (read: Awaited<ReturnType<typeof readPreviewBytes>>): void => {
+    if (registration.generation === generation && registry.get(url.hostname) === registration && assets.get(resolved) === asset && asset.request === request) {
+      if (!read.ok && read.response.status === 403) assets.delete(resolved);
+      else asset.fingerprint = previewReadFingerprint(read);
+    }
+  };
 }
 
 /** 取一份资源的字节:本机读盘,别的机器经渲染层按块取。失败时直接给出该答的那个响应。 */
@@ -608,7 +619,7 @@ async function serveBesideDocument(previewId: string, registration: PreviewRegis
   const path = resolved.replace(/^\/+/, '');
   const copy = chatFolderCopy(registration.failureCopy);
   const csp = chatFolderPreviewCsp(`${PREVIEW_SCHEME}:`);
-  const beside = (registration.beside ??= new Map());
+  const beside = (registration.beside ??= new Map<string, Promise<BesideFile | null>>());
   let pending = beside.get(path);
   if (!pending) {
     pending = import('@main/core/extensions/app-files').then(({ besideChatDocument }) => besideChatDocument(chatId, path));
@@ -731,7 +742,7 @@ function htmlResponse(html: string, registration: PreviewRegistration | Document
  * `http://localhost:8000` 请求会打到这台电脑自己的端口(不是那台机器)。这里没有浏览器页签那条转发,
  * 所以明文 http / ws 一律不许(localhost 只可能走这两种);要跑那台机器上的服务,在浏览器页签里开(那边经 SSH 转)。
  */
-export const REMOTE_PANE_PREVIEW_CSP = [
+const REMOTE_PANE_PREVIEW_CSP = [
   `default-src 'self' ${PREVIEW_SCHEME}: data: blob: https: 'unsafe-inline' 'unsafe-eval'`,
   `connect-src 'self' ${PREVIEW_SCHEME}: data: blob: https: wss:`,
   `form-action 'none'`,

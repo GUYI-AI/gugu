@@ -4,7 +4,7 @@ import { assertCreationAttachmentReceipt, type SessionCreateAttachmentDraftReque
 import type { SessionAttachmentTarget } from '@/lib/sessionAttachmentTarget'
 import type { SessionAttachmentPlacement } from '@/lib/attachmentsEndpoint'
 
-export type CreationFile = { id: string; file: File }
+type CreationFile = { id: string; file: File }
 export type CreationAttachmentPorts = {
   assertAccount(): Promise<void>
   describe(file: File): Promise<{ name: string; mimeType: string; sizeBytes: number; sha256: string }>

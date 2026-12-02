@@ -110,24 +110,8 @@ export function mapSessionRowToSession(
     //    「这条会话本来就只有布尔」。⇒ 写入端写了什么,读取端就必须读回什么。
     permissionMode: config?.permissionMode,
     providerSessionId: row.providerSessionId ?? undefined,
-    providerSessionState: config?.providerSessionState,
-    pendingRestart: config?.pendingRestart,
-    model: runtimeModelId(config?.model),
-    customModel: customModelRefFromOption(config?.model) ?? undefined,
-    effort: config?.effort,
-    fastMode: config?.fastMode,
-    contextChoice: config?.contextChoice,
-    // MCP 会话级开关**只在 ACP 那一支上有**:pty 会话不经 ACP 拿 MCP,
-    // 所以那两个键没有加到 pty 配置里 —— 这里按 `type` 收窄,而不是给 pty 也补两个恒空的字段。
-    // ⚠️ 原样摊出来,❌ 不在这里把 `[]` 归一成 undefined:
-    //    `[]` = 用户决定过一台没关(会话仍要独占适配器),缺席 = 从没碰过。
-    mcpDisabledServers: config?.type === 'acp' ? config.mcpDisabledServers : undefined,
-    mcpToggleDecided: config?.type === 'acp' ? config.mcpToggleDecided : undefined,
-    mcpSessionServers: config?.type === 'acp' ? config.mcpSessionServers : undefined,
-    mcpSessionExtensions: config?.type === 'acp' ? config.mcpSessionExtensions : undefined,
-    contextUsage: config?.type === 'acp' ? config.contextUsage : undefined,
-    libraryMcp: config?.libraryMcp,
-    mcpSessionLibrary: config?.mcpSessionLibrary,
+    ...sessionModelFields(config),
+    ...sessionMcpFields(config),
     initialQueue: initialQueueFromRow(row),
     messageOutbox: row.providerSessionId === null ? config?.messageOutbox : undefined,
     resume: resume,
@@ -140,6 +124,40 @@ export function mapSessionRowToSession(
     isPinned: row.isPinned === 1,
     isPinnedToSidebar: row.isPinnedToSidebar === 1,
     archivedAt: row.archivedAt ?? null,
+    ...sessionLineageFields(row, config),
+  };
+}
+
+function sessionModelFields(config: SessionRow['config']) {
+  return {
+    providerSessionState: config?.providerSessionState,
+    pendingRestart: config?.pendingRestart,
+    model: runtimeModelId(config?.model),
+    customModel: customModelRefFromOption(config?.model) ?? undefined,
+    effort: config?.effort,
+    fastMode: config?.fastMode,
+    contextChoice: config?.contextChoice,
+  };
+}
+
+function sessionMcpFields(config: SessionRow['config']) {
+  return {
+    // MCP 会话级开关**只在 ACP 那一支上有**:pty 会话不经 ACP 拿 MCP,
+    // 所以那两个键没有加到 pty 配置里 —— 这里按 `type` 收窄,而不是给 pty 也补两个恒空的字段。
+    // ⚠️ 原样摊出来,❌ 不在这里把 `[]` 归一成 undefined:
+    //    `[]` = 用户决定过一台没关(会话仍要独占适配器),缺席 = 从没碰过。
+    mcpDisabledServers: config?.type === 'acp' ? config.mcpDisabledServers : undefined,
+    mcpToggleDecided: config?.type === 'acp' ? config.mcpToggleDecided : undefined,
+    mcpSessionServers: config?.type === 'acp' ? config.mcpSessionServers : undefined,
+    mcpSessionExtensions: config?.type === 'acp' ? config.mcpSessionExtensions : undefined,
+    contextUsage: config?.type === 'acp' ? config.contextUsage : undefined,
+    libraryMcp: config?.libraryMcp,
+    mcpSessionLibrary: config?.mcpSessionLibrary,
+  };
+}
+
+function sessionLineageFields(row: SessionRow, config: SessionRow['config']) {
+  return {
     parentSessionId: sessionParentId(row),
     spawnedBySessionId: sessionSpawnerId(row),
     spawnedByExtensionId: row.spawnedByExtensionId,

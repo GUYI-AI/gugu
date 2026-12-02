@@ -30,7 +30,7 @@ import { publishProjectVisibility } from './project-visibility';
  */
 
 /** 新建会话 / 拿草稿工作区时,这个工作区算不算这个项目的文件夹。 */
-export type ProjectFolderTarget =
+type ProjectFolderTarget =
   | { kind: 'root' }
   | { kind: 'attached'; path: CanonicalPath; workspaceKind: WorkspaceKind | null };
 

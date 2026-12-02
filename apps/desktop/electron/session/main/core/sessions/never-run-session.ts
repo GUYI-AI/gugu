@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { sessionHasRecordedTurn } from '../session-timeline/service';
+import { sessionHasRecordedTurn } from '../session-timeline/recorded-turn';
 
 /**
  * 云端 `agent.create` 不带首句建出来的常驻 agent,从前行上记的首轮就是这一句占位(新建会话必须带首轮,

@@ -149,11 +149,6 @@ export function isMember(spending: SpendingSnapshot): boolean | null {
   return spending.state === 'value' && spending.membership ? spending.membership.tier !== 'free' : null
 }
 
-/** Why the plan cannot be said: the read failed, or the plan's did while the balance's did not (a value without membership). */
-export function membershipFailure(spending: SpendingSnapshot): string | null {
-  return spending.state !== 'unknown' && !spending.membership ? spending.membershipError ?? spending.balanceError : null
-}
-
 export function useSpendingPower(user: { id: string } | null): SpendingSnapshot {
   const userId = officialServicesEnabled() ? user?.id ?? null : null
   const reading = useReplica(creditAccount, userId ? [] : null)

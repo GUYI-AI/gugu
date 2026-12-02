@@ -1,6 +1,7 @@
 import type { AppFileEntry, AppFileRef, AppPlace } from './app-runtime-protocol';
 import { dispatchNeeds, dispatchNeedsGesture } from './app-dispatch-core';
 import type { ExtensionCapability } from './manifest';
+import type { AppSurfaceEvent } from './app-surface';
 
 /**
  * The host↔extension bridge — the whole vocabulary an extension has. Its one version
@@ -650,8 +651,8 @@ export interface ExtensionAgentHistoryPage {
 
 /** Events the host pushes to a surface. Each is a fact, never a command. */
 export type ExtensionHostEvent =
-  | { type: 'appSurface'; event: import('./app-surface').AppSurfaceEvent }
-  | { type: 'taskPage'; event: import('./session-app-page-protocol').SessionAppPageEvent }
+  | { type: 'appSurface'; event: AppSurfaceEvent }
+  | { type: 'taskPage'; event: import('./task-page-protocol').TaskPageEvent }
   | { type: 'projection'; watchId: string; packet: import('./projection-protocol').ProjectionHostPacket }
   | { type: 'projectionSource'; event: import('./projection-protocol').ProjectionSourceEvent }
   | { type: 'context'; context: ExtensionHostContext }

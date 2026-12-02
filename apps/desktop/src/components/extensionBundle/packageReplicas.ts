@@ -10,7 +10,7 @@ import type { ExtensionBundleSummary } from './summarizeExtensionBundle'
 // ── how far a package's bytes have come (④, transient, account-owned) ────────────────────────────────────────────────
 
 /** A key absent = its read reported nothing yet (not "none read"). */
-export type PackageProgress = Readonly<Record<string, { done: number; total: number }>>
+type PackageProgress = Readonly<Record<string, { done: number; total: number }>>
 
 /** Byte progress of package reads in flight (owner 11-08). Account-owned: cleared on sign-out and account switch. */
 export const packageProgress = createSelectStore<PackageProgress>({}, { scope: 'account' })
@@ -44,7 +44,7 @@ export const extensionPackageSummary = replica({
 
 type SharedAppPackage = { appId: string; manifest: ExtensionManifest; card: PackageCard }
 
-/** The newest package of each App shared in a chat (摩擦单 F15); refreshed by `message_created` (ExtensionForwardHost.tsx). */
+/** The newest package of each App shared in a chat (摩擦单 F15); refreshed when one arrives (ExtensionForwardHost.tsx, @@@message-arrivals). */
 export const sharedAppPackages = replica({
   name: 'sharedAppPackages',
   scope: 'account',

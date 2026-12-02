@@ -57,4 +57,34 @@ describe('ExtensionSharedSlot: the App page goes where the page on screen asks',
     expect(store.claim).toHaveBeenLastCalledWith('omnisearch.settings', expect.objectContaining({ conversation: 'private-chat' }));
     expect(store.claim).toHaveBeenLastCalledWith('omnisearch.settings', expect.not.objectContaining({ resourceChat: 'project-group' }));
   });
+
+  it('keeps a file slot in its explicit chat without inheriting the task conversation or project group', () => {
+    const viewState = { folder: 'inbox' };
+    const navigation = { canBack: false, canForward: true };
+    act(() => root.render(
+      <ExtensionSharedSlot tabKind="workspace.main" sessionId="s" chatId="chat" itemId="file"
+        tabId="t" perSession viewState={viewState} navigation={navigation} />,
+    ));
+    expect(store.claim).toHaveBeenLastCalledWith('workspace.main', expect.objectContaining({
+      sessionId: 's', chatId: 'chat', itemId: 'file', tabId: 't', perSession: true, viewState, navigation,
+    }));
+    expect(store.claim).toHaveBeenLastCalledWith('workspace.main', expect.not.objectContaining({ conversation: 'private-chat' }));
+    expect(store.claim).toHaveBeenLastCalledWith('workspace.main', expect.not.objectContaining({ resourceChat: 'project-group' }));
+  });
+
+  it('releases and claims again only when the navigation flags change', () => {
+    const render = (canBack: boolean) => act(() => root.render(
+      <ExtensionSharedSlot tabKind="omnisearch.settings" sessionId="s" tabId="t" navigation={{ canBack, canForward: false }} />,
+    ));
+    render(false);
+    render(false);
+    expect(store.claim).toHaveBeenCalledTimes(1);
+    expect(store.release).not.toHaveBeenCalled();
+
+    render(true);
+    expect(store.release).toHaveBeenCalledExactlyOnceWith('omnisearch.settings', 'token');
+    expect(store.claim).toHaveBeenCalledTimes(2);
+    expect(store.claim).toHaveBeenLastCalledWith('omnisearch.settings',
+      expect.objectContaining({ navigation: { canBack: true, canForward: false } }));
+  });
 });

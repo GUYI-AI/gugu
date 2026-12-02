@@ -29,7 +29,7 @@ export function decodeConfigOptions(options: readonly unknown[]): SessionConfigO
     if (typeof option.configId !== 'string') return option as SessionConfigOption;
     const { configId, ...rest } = option;
     return { ...rest, id: configId,
-      ...(Array.isArray(rest.options) ? { options: rest.options.map((entry) => {
+      ...(Array.isArray(rest.options) ? { options: rest.options.map((entry: unknown) => {
         const { groupId, ...group } = entry as Record<string, unknown>;
         return groupId === undefined ? entry : { ...group, group: groupId };
       }) } : {}) } as SessionConfigOption;
@@ -97,12 +97,12 @@ function extractRawInput(update: SessionUpdate): string | undefined {
  * 不取（❌ 按键的先后挑一个）。
  */
 function extractVendorToolName(update: unknown): string | undefined {
-  const meta = (update as unknown as { _meta?: unknown })._meta;
+  const meta = (update as unknown as { _meta?: Record<string, unknown> })._meta;
   if (!meta || typeof meta !== 'object') return undefined;
   const direct = (meta as { toolName?: unknown }).toolName;
   if (typeof direct === 'string' && direct) return direct;
   const nested = new Set<string>();
-  for (const value of Object.values(meta)) {
+  for (const value of Object.values<unknown>(meta)) {
     const name = value && typeof value === 'object' ? (value as { toolName?: unknown }).toolName : undefined;
     if (typeof name === 'string' && name) nested.add(name);
   }
@@ -335,7 +335,7 @@ function decodeAsyncTaskUpdate(update: SessionUpdate, prefix: 'async_task_' | '_
 function compactionSummaryText(blocks: unknown): string | undefined {
   if (!Array.isArray(blocks)) return undefined;
   const text = blocks
-    .filter((b): b is { type: string; text: string } =>
+    .filter((b: unknown): b is { type: string; text: string } =>
       typeof b === 'object' && b !== null
       && (b as { type?: unknown }).type === 'text'
       && typeof (b as { text?: unknown }).text === 'string')

@@ -46,6 +46,9 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
 vi.mock('../projects/utils', () => ({
   resolveSession: () => ({ sessions: { detachSession: mocks.detachSession } }),
 }));
+vi.mock('../projects/resolve-session', () => ({
+  resolveSession: () => ({ sessions: { detachSession: mocks.detachSession } }),
+}));
 
 import { switchSessionRuntime } from './switch-session-runtime';
 

@@ -13,7 +13,7 @@ import { usePhoneWatchZoom } from './phone-watch-zoom'
 import { usePhoneWatchSmallAction } from './phone-watch-small-action'
 import './phone-watch-window.css'
 
-export interface PhoneWatchSource extends LiveWindowSource {
+interface PhoneWatchSource extends LiveWindowSource {
   picture: ReactNode
 }
 
@@ -94,19 +94,19 @@ export function PhoneWatchWindow({ children, sources, selectedId, presentation, 
     if (large) {
       if (phoneWatchCanOrient() && (presentation.orientation === 'landscape' || orientation.current)) {
         orientation.current ??= createPhoneWatchOrientation()
-        void orientation.current.set(presentation.orientation ?? 'portrait').catch(error => lastError.current(error))
+        void orientation.current.set(presentation.orientation ?? 'portrait').catch((error: unknown) => lastError.current(error))
       }
       return
     }
     const lease = orientation.current
     orientation.current = null
-    if (lease) void lease.release().catch(error => lastError.current(error))
+    if (lease) void lease.release().catch((error: unknown) => lastError.current(error))
   }, [large, presentation.orientation])
   useEffect(() => () => {
     if (revealTimer.current) clearTimeout(revealTimer.current)
     const lease = orientation.current
     orientation.current = null
-    if (lease) void lease.release().catch(error => lastError.current(error))
+    if (lease) void lease.release().catch((error: unknown) => lastError.current(error))
   }, [])
   useBackLayer(() => { dispatch({ type: 'set-orientation', orientation: 'portrait' }); dispatch({ type: 'minimize' }) }, large)
 

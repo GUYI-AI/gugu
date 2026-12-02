@@ -20,7 +20,7 @@ import type { OpenedOutput } from '@gugu/session-core/acp/client';
  * A row whose canonical spelling another row already holds is left as it is and said (`conflicts`): two records of one
  * folder are a merge, never decided here.
  */
-export type CanonicalPathMigrationRecord = {
+type CanonicalPathMigrationRecord = {
   version: 1;
   moved: { table: 'projects' | 'workspaces'; id: string; from: string; to: string; at: string }[];
 };
@@ -42,7 +42,7 @@ const canonicalOrNull = (value: string): CanonicalPath | null => {
   try { return canonicalPath(value); } catch { return null; }
 };
 
-export type CanonicalPathMigration = {
+type CanonicalPathMigration = {
   moved: CanonicalPathMigrationRecord['moved'];
   conflicts: { table: 'projects' | 'workspaces'; id: string; path: string }[];
 };

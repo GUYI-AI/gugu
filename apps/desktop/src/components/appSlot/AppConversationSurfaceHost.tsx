@@ -1,15 +1,17 @@
 import { memo, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { ChatAreaPanel } from '../ChatAreaPanel'
-import type { AssistantChatHandlers } from '../assistant/AssistantChatSlot'
+import type { ChatSlotHandlers } from '@/components/chat/chatSlotHandlers'
 import { useReportChatOnScreen } from '../../lib/onScreenChat'
 import { installShellSlots, readShellSlots } from '../../lib/shellSlots'
 import { APP_CONVERSATION_SLOT_PREFIX, installAppConversationSurfaceBridge, noteAppConversationDrawn, publishAppConversationSurfaces } from '../../lib/appConversationSurfaceBridge'
 import { useAuth } from '../../store/auth'
 import { portalToPaneSlot } from './paneSlotPortal'
 import { useStoreValueBy } from '../../store/chatContext'
-import { LOCAL_HOST, useInstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
+import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
 import { useReplica } from '../../lib/replica'
 import { appSurfaceBindings, installedAs } from './appBindingReplicas'
+import type { ExtensionManifest } from '@/session/shared/extensions/manifest'
+import type { GrantedSurfaceBinding } from '@/session/shared/extensions/unread-binding'
 
 installShellSlots()
 installAppConversationSurfaceBridge()
@@ -31,22 +33,21 @@ const EMPTY: ReadonlyMap<string, HTMLElement> = new Map()
 export function AppConversationSurfaceHost({ visible, ...handlers }: {
   /** 会话页那一屏此刻摆在眼前(MainLayout 的 tab 在「任务」):与「助理」App 的聊天同一条判据。 */
   visible: boolean
-} & AssistantChatHandlers) {
+} & ChatSlotHandlers) {
   const { user } = useAuth()
   const ownerId = user?.id ?? null
   const installedReading = useInstalledApps(LOCAL_HOST)
   const installed = installedReading.state === 'value' ? installedReading.value : null
   const inventory = installed?.manifests
   // Unknown: no column is placed yet (it comes with the list), and `lapsed` below keeps what was verified meanwhile.
-  const placing = installed ? installed.manifests.filter((manifest) => manifest.contributes.conversationSurface && installed.isEnabled(manifest.id)) : []
+  const placing = placeableAppSurfaces(installed)
   const wanted = placing.length > 0
   // main's verified bindings (`appSurfaceBindings`), followed for the account even while no App places a column, so an App
   // reinstalled is drawn only after a new read; asked of main only while one does.
   const reading = useReplica(appSurfaceBindings, ownerId ? [] : null, { read: wanted })
   // Not read yet, or unreadable: no column (an authority not verified draws nothing).
   const current = reading.state === 'value' ? reading.value : null
-  // An App switched off, uninstalled, or not as it was installed when read: not drawn — only a new read brings it back.
-  const lapsed = current && installed ? Object.keys(current.bindings).filter((id) => !placing.some((manifest) => manifest.id === id && current.installed[id] === installedAs(installed, manifest))) : []
+  const lapsed = lapsedAppSurfaces(current, installed, placing)
   // What is installed changed and a column lapsed for it: read again, once per list.
   const lapsedOn = useRef<object | null>(null)
   useEffect(() => {
@@ -54,11 +55,7 @@ export function AppConversationSurfaceHost({ visible, ...handlers }: {
     lapsedOn.current = inventory
     void appSurfaceBindings.refresh()
   }, [lapsed.length, inventory])
-  const candidates = placing.flatMap((manifest) => {
-    const binding = current?.bindings[manifest.id]
-    if (!binding || lapsed.includes(manifest.id)) return []
-    return binding.ownerId === ownerId && binding.name === manifest.contributes.conversationSurface?.binding ? [[manifest.id, binding.chatId, binding.authority] as const] : []
-  })
+  const candidates = appSurfaceCandidates(ownerId, placing, current?.bindings, lapsed)
   // Still in it: the chat list is the account's own membership, as the rail's unread source reads it.
   const wantedChats = candidates.map(([, chatId]) => chatId)
   const present = useStoreValueBy((store) => store.chats.filter((chat) => wantedChats.includes(chat.id)).map((chat) => chat.id),
@@ -88,13 +85,39 @@ export function AppConversationSurfaceHost({ visible, ...handlers }: {
   )
 }
 
+function placeableAppSurfaces(installed: InstalledApps | null) {
+  return installed ? installed.manifests.filter((manifest) => manifest.contributes.conversationSurface && installed.isEnabled(manifest.id)) : []
+}
+
+function lapsedAppSurfaces(
+  current: { bindings: Record<string, GrantedSurfaceBinding>; installed: Record<string, string> } | null,
+  installed: InstalledApps | null,
+  placing: ExtensionManifest[],
+) {
+  // An App switched off, uninstalled, or not as it was installed when read: not drawn — only a new read brings it back.
+  return current && installed ? Object.keys(current.bindings).filter((id) => !placing.some((manifest) => manifest.id === id && current.installed[id] === installedAs(installed, manifest))) : []
+}
+
+function appSurfaceCandidates(
+  ownerId: string | null,
+  placing: ExtensionManifest[],
+  bindings: Record<string, GrantedSurfaceBinding> | undefined,
+  lapsed: string[],
+) {
+  return placing.flatMap((manifest) => {
+    const binding = bindings?.[manifest.id]
+    if (!binding || lapsed.includes(manifest.id)) return []
+    return binding.ownerId === ownerId && binding.name === manifest.contributes.conversationSurface?.binding ? [[manifest.id, binding.chatId, binding.authority] as const] : []
+  })
+}
+
 /**
  * The native conversation in the column: seen only while the slot is up and the session page is on screen — the one rule
  * read confirmation follows there. Opening the App does not confirm anything.
  */
 const AppConversationColumn = memo(function AppConversationColumn({ chatId, viewportKey, visible, ...handlers }: {
   chatId: string; viewportKey: string; visible: boolean
-} & AssistantChatHandlers) {
+} & ChatSlotHandlers) {
   useReportChatOnScreen(visible ? chatId : null)
   // A draft for this chat (`gugu.dispatch`) lands in this composer while it is drawn: the chat need not come up (MainLayout).
   useEffect(() => noteAppConversationDrawn(chatId), [chatId])

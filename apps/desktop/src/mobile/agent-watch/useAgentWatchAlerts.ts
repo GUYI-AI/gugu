@@ -1,6 +1,6 @@
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useAndroidPushConfirmed } from '../android-push/androidPushState'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { platform } from '@/platform'
@@ -43,7 +43,7 @@ import { announceAgentWait } from '@/lib/agent-wait/agent-wait-banner'
  */
 /** 人此刻正盯着的那条会话:它的「在等你」页头已经写着,再弹提示条就是同一件事报两遍。 */
 
-export type AgentWatchFocus = { deviceId: string; sessionId: string } | null
+type AgentWatchFocus = { deviceId: string; sessionId: string } | null
 
 let watchFocus: AgentWatchFocus = null
 
@@ -54,6 +54,35 @@ export function useAgentWatchFocus(focus: AgentWatchFocus): void {
     watchFocus = deviceId && sessionId ? { deviceId, sessionId } : null
     return () => { watchFocus = null }
   }, [deviceId, sessionId])
+}
+
+function startWatchedDeviceSync(
+  deviceId: string,
+  ownerId: string | null,
+  { retryScope, statusRef, deliver, watching, stops }: {
+    retryScope: RefObject<{ ownerId: string | null; onlineIds: readonly string[] }>
+    statusRef: RefObject<Record<string, AgentWatchStatusMap>>
+    deliver: (alerts: readonly AgentWatchAlert[]) => void
+    watching: (deviceId: string) => (sessionId: string) => boolean
+    stops: Array<() => void>
+  },
+) {
+  const sync = startSessionListSync(sessionpageRpc, deviceId, {
+    onList: (result) => {
+      if (retryScope.current.ownerId !== ownerId) return
+      updateDeviceSessions(deviceId, { projects: result.projects, sessions: result.sessions, cached: false, connected: true })
+      deliver(diffAlerts(statusRef.current[deviceId] ?? {}, result.sessions, watching(deviceId)))
+      statusRef.current[deviceId] = statusMapOf(result.sessions)
+    },
+    onLoading: (loading) => { if (retryScope.current.ownerId === ownerId) updateDeviceSessions(deviceId, { loading }) },
+    onLink: (connected) => { if (retryScope.current.ownerId === ownerId) updateDeviceSessions(deviceId, { connected }) },
+    onError: (error) => { if (retryScope.current.ownerId === ownerId) updateDeviceSessions(deviceId, { error, ...(error ? { connected: false } : {}) }) },
+  })
+  if (ownerId) stops.push(registerDeviceSessionsRetry(ownerId, deviceId, () => {
+    if (retryScope.current.ownerId !== ownerId || !retryScope.current.onlineIds.includes(deviceId)) throw new Error(mobileWorkspaceText('directory.deviceChanged'))
+    sync.reconnect()
+  }))
+  return sync
 }
 
 export function useAgentWatchAlerts(devices: readonly Device[]): void {
@@ -134,24 +163,9 @@ export function useAgentWatchAlerts(devices: readonly Device[]): void {
      * 每一份列表都与上一份比:第一份没有「上一份」,`diffAlerts` 对第一次见到的会话不报,它就是基线;
      * 断线重连 / 重订之后那一份比的是断开前后两个端点,断开期间落定的终态照样补报,每条会话最多一条。
      */
-    const syncs = onlineIds.map((deviceId) => {
-      const sync = startSessionListSync(sessionpageRpc, deviceId, {
-        onList: (result) => {
-          if (retryScope.current.ownerId !== ownerId) return
-          updateDeviceSessions(deviceId, { projects: result.projects, sessions: result.sessions, cached: false, connected: true })
-          deliver(diffAlerts(statusRef.current[deviceId] ?? {}, result.sessions, watching(deviceId)))
-          statusRef.current[deviceId] = statusMapOf(result.sessions)
-        },
-        onLoading: (loading) => { if (retryScope.current.ownerId === ownerId) updateDeviceSessions(deviceId, { loading }) },
-        onLink: (connected) => { if (retryScope.current.ownerId === ownerId) updateDeviceSessions(deviceId, { connected }) },
-        onError: (error) => { if (retryScope.current.ownerId === ownerId) updateDeviceSessions(deviceId, { error, ...(error ? { connected: false } : {}) }) },
-      })
-      if (ownerId) stops.push(registerDeviceSessionsRetry(ownerId, deviceId, () => {
-        if (retryScope.current.ownerId !== ownerId || !retryScope.current.onlineIds.includes(deviceId)) throw new Error(mobileWorkspaceText('directory.deviceChanged'))
-        sync.reconnect()
-      }))
-      return sync
-    })
+    const syncs = onlineIds.map((deviceId) => startWatchedDeviceSync(deviceId, ownerId, {
+      retryScope, statusRef, deliver, watching, stops,
+    }))
     for (const sync of syncs) stops.push(() => sync.stop())
 
     /*

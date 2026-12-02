@@ -8,9 +8,25 @@ export interface LiveWindowTransport {
   picture(source: LiveWindowResourceDescriptor, page: (state: SessionAppPageState) => void): ProjectionHost;
 }
 
+/**
+ * One host-returned source before validation: only the fields the checks below read.
+ * `type`, `activity` and `size` carry the types those checks already rely on
+ * (`string[].includes`, `< 0`, `<= 0`); everything else stays `unknown`.
+ */
+interface UncheckedLiveWindowSource {
+  id?: unknown;
+  sessionId?: unknown;
+  title?: unknown;
+  type: string;
+  activity?: number;
+  size?: { width: number; height: number } | null;
+  appId?: unknown;
+  appVersion?: unknown;
+}
+
 export function liveWindowDescriptors(value: unknown, sessionId: string): LiveWindowResourceDescriptor[] {
   if (!Array.isArray(value)) throw new Error('The host did not return live picture sources');
-  return value.map(source => {
+  return value.map((source: UncheckedLiveWindowSource | null | undefined) => {
     if (!source || typeof source !== 'object' || typeof source.id !== 'string' || !source.id
       || source.sessionId !== sessionId || typeof source.title !== 'string'
       || !['task-page', 'app-projection'].includes(source.type)

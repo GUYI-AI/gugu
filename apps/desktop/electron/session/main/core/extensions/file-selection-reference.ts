@@ -19,13 +19,13 @@ export async function fileReferenceOf(ref: AppFileRef, version: number | undefin
   if (!('workspace' in ref)) {
     const chat = ref.chat ?? here.chat;
     if (!chat) return null;
-    const { chatSelectionPillsForApp } = await import('./extension-send');
+    const { chatSelectionPillsForApp } = await import('./app-account');
     // The version the place was picked on, when the page said it; else the file as it is now.
     const [pill] = await chatSelectionPillsForApp(chat, [{ file: ref, ...(version === undefined ? {} : { version }) }]);
     return pill ? { name: pill.label, target: pill.target } : null;
   }
   const name = ref.id.replace(/\\/g, '/').split('/').pop() || ref.id;
-  const { localRootOf } = await import('./app-files');
+  const { localRootOf } = await import('./app-workspace-location');
   const local = await localRootOf({ workspace: ref.workspace }).catch(() => null);
   if (local) return { name, target: joined(local.workspaceRoot, ref.id) };
   const folder = here.folders.find((one) => one.workspace === ref.workspace);

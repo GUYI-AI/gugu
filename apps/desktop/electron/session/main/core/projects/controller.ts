@@ -37,11 +37,11 @@ export const projectController = createRPCController({
   migrateAssistantProject,
   getProjectSettingsPage: (projectId: string) =>
     projectSettingsService.getProjectSettingsPage(projectId),
-  updateProjectSettings: (projectId, settings) =>
+  updateProjectSettings: (projectId: string, settings: Parameters<typeof projectSettingsService.updateProjectSettings>[1]) =>
     projectSettingsService.updateProjectSettings(projectId, settings),
-  patchProjectSettings: (projectId, patch) =>
+  patchProjectSettings: (projectId: string, patch: Parameters<typeof projectSettingsService.patchProjectSettings>[1]) =>
     projectSettingsService.patchProjectSettings(projectId, patch),
-  shareProjectSettingsToConfig: (projectId, request) =>
+  shareProjectSettingsToConfig: (projectId: string, request: Parameters<typeof projectSettingsService.shareProjectSettingsToConfig>[1]) =>
     projectSettingsService.shareProjectSettingsToConfig(projectId, request),
   countProjectsUsingGithubAccount,
   openProject,

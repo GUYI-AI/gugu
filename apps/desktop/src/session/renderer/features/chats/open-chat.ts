@@ -1,5 +1,5 @@
 import { isScreenView, navigateToGroupRoot, showBesideOnScreen, showOnScreen } from '@renderer/app/screen-layout-actions';
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { contentKey, screenLayout, type ScreenBlockContent } from '@renderer/app/screen-layout';
 import { openOwnedAgentEntry } from '@/lib/ownedAgentConversation';
 import { requestComposerEntryFocus } from '@/lib/composerEntryFocus';
@@ -11,7 +11,7 @@ import { requestComposerEntryFocus } from '@/lib/composerEntryFocus';
 export function openChatOnScreen(chatId: string, beside: boolean, purpose?: 'resource', within = false): void {
   // `within`: opened from inside the screen (a profile card's 「发消息」): it stays that screen's entry's (screen-layout `entry`).
   if (within) return screenLayout.withinEntry(() => openChatOnScreen(chatId, beside, purpose));
-  if (openOwnedAgentEntry(chatId, undefined, undefined, undefined, purpose, beside)) return;
+  if (openOwnedAgentEntry(chatId, undefined, undefined, undefined, purpose, beside ? 'beside' : undefined)) return;
   const content: ScreenBlockContent = { kind: 'chat', chatId };
   (beside && isScreenView(appState.navigation.currentViewId) ? showBesideOnScreen : showOnScreen)(content);
   requestComposerEntryFocus(purpose ? null : 'chat:' + chatId);

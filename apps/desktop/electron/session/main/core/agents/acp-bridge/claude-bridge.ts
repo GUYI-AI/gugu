@@ -18,7 +18,7 @@
  * 前置读取失败保持原有随包策略;一旦选定需下载的配对桥,下载失败沿现有错误边界报告,由用户重试。
  */
 import { join } from 'node:path';
-import { createLogger } from '../../../../../lib/logger';
+import { createLogger } from '../../../../../foundation/lib/logger';
 import {
   newerCompat,
   pickRelease,
@@ -52,7 +52,7 @@ export type ClaudeBridgeDeps = {
 };
 
 /** 缓存里某个桥接版本的入口。 */
-export function cachedBridgeEntry(cacheDir: string, packageName: string, version: string): string {
+function cachedBridgeEntry(cacheDir: string, packageName: string, version: string): string {
   return join(cacheDir, `${CLAUDE_BRIDGE_KEY}@${version}`, 'node_modules', ...packageName.split('/'), 'dist', 'index.js');
 }
 

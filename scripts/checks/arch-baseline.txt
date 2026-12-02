@@ -1,0 +1,2 @@
+# Wrong-layer imports and import cycles that exist today: lines may be removed, never added.
+# Rules and definitions: scripts/checks/arch-ratchet.mts. After a fix: node scripts/checks/arch-ratchet.mts prune

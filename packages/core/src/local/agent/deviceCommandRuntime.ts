@@ -61,7 +61,7 @@ import type { ChatKind } from '../../shared/types/chat'
 // @@@logging (#2382) - core 侧注入式 logger:宿主(主进程)注入 pino,没人注入就退化 console。
 const log = coreLogger('device-command-runtime')
 
-export interface AgentCreateDevicePayload {
+interface AgentCreateDevicePayload {
   agent_user_id?: unknown
   display_name?: unknown
   agent_type?: unknown
@@ -130,7 +130,7 @@ export interface AgentStopDevicePayload {
  * 停会话、删会话行、撤它排的已安排、清本机花名册与缓存。❌ 删文件(工作目录、记忆都留着:搬坏了还有退路,「清除旧家」另做)。
  * 由云端在目标设备的 agent.create 落定(settle)的同一事务里发给旧设备。
  */
-export interface AgentRetireDevicePayload {
+interface AgentRetireDevicePayload {
   agent_user_id?: unknown
   /** 搬去了哪台(日志与回显用,不参与判断)。 */
   moved_to_device_id?: unknown
@@ -300,7 +300,7 @@ export interface AgentRuntimeBridgeOptions {
   onRuntimeStateReportError?: (error: unknown) => void
 }
 
-export type AgentCreateStage =
+type AgentCreateStage =
   | 'received'
   | 'installing-agent'
   | 'starting-session'
@@ -308,7 +308,7 @@ export type AgentCreateStage =
   | 'runtime-state-reported'
   | 'failed'
 
-export interface HandleAgentCreateDeviceCommandOptions extends AgentRuntimeBridgeOptions {
+interface HandleAgentCreateDeviceCommandOptions extends AgentRuntimeBridgeOptions {
   ownerUserId?: string
   deviceId?: string
   /** Owner access token — the first-turn envelope resolves the owner's 昵称/咕咕号 with it (#5048). */
@@ -380,11 +380,11 @@ export interface HandleAgentSetModelDeviceCommandOptions {
   }) => Promise<void> | void
 }
 
-export interface HandleAgentRetireDeviceCommandOptions {
+interface HandleAgentRetireDeviceCommandOptions {
   runtimeBridge?: AgentRuntimeBridge
 }
 
-export interface AgentRetireDeviceCommandResult {
+interface AgentRetireDeviceCommandResult {
   retired: true
   gugu_user_id: string
   /** 这台机器上本来就没有它(重放 / 已经拆过)= false。 */
@@ -400,7 +400,7 @@ export interface HandleAgentStopDeviceCommandOptions {
   onRuntimeStateReportError?: (error: unknown) => void
 }
 
-export interface AgentCreateDeviceCommandResult {
+interface AgentCreateDeviceCommandResult {
   gugu_user_id: string
   chat_id: string
   agent_type: AgentType
@@ -424,13 +424,13 @@ export interface AgentDeliverDeviceCommandResult {
 // @@@held-requeue - the handler returns this (instead of completing) when the command should be retried
 // on a later tick: a transient infrastructure failure within the bounded window. The dispatcher resets
 // the command to 'pending' so it re-fetches next tick; 重派 = 重拉 = 幂等。
-export interface AgentDeliverCommandHeldResult {
+interface AgentDeliverCommandHeldResult {
   delivered: false
   held: true
   reason: string
 }
 
-export interface AgentDeliverCommandSkippedResult {
+interface AgentDeliverCommandSkippedResult {
   delivered: false
   held: false
   skipped: true
@@ -480,10 +480,10 @@ async function firstTurnSenderIdentity(
  * message_send 的 chat_id)与主人本人(message_send 的收件人);任务正文只写做什么,❌ 让 agent 自己去 message_conversations 里翻。
  * 云上开通(agent.create 的 first_task)与本机开通共用这一个函数。
  */
-export function buildFirstTaskPrompt(input: { session: string; chatId: string; ownerUserId: string; now?: Date }): string {
+function buildFirstTaskPrompt(input: { task: string; chatId: string; ownerUserId: string; now?: Date }): string {
   return buildSystemTaskEnvelope({
     messageId: randomUUID(),
-    content: input.session,
+    content: input.task,
     context: `Your private chat with your owner: chat_id ${input.chatId}. Your owner: ${encodeTypedId('user', input.ownerUserId)}.`,
     at: formatDeliveryTimestamp((input.now ?? new Date()).toISOString()),
   })
@@ -495,11 +495,8 @@ export async function handleAgentCreateDeviceCommand(
   _env: NodeJS.ProcessEnv = process.env,
 ): Promise<AgentCreateDeviceCommandResult> {
   options.onAgentCreateStage?.('received')
-  const agentUserId = requiredText(payload.agent_user_id, 'agent_user_id')
-  const displayName = requiredText(payload.display_name, 'display_name')
-  const agentType = normalizeAgentType(requiredText(payload.agent_type, 'agent_type'))
-  const projectPath = text(payload.project_path)
-  const chatId = requiredText(payload.greeting_chat_id, 'greeting_chat_id')
+  const request = readAgentCreateRequest(payload)
+  const { agentUserId, agentType, projectPath, chatId } = request
   const startAgentSession = options.runtimeBridge?.startAgentSession
   if (!startAgentSession) {
     throw new Error(`agent.create requires session-page session provisioning for ${agentUserId}`)
@@ -507,14 +504,9 @@ export async function handleAgentCreateDeviceCommand(
   if (!options.ownerUserId?.trim()) throw new Error(`agent.create ${agentUserId} is missing its owner binding`)
   if (!options.deviceId?.trim()) throw new Error(`agent.create ${agentUserId} is missing its device binding`)
 
-  const timeoutMs = options.agentCreateTimeoutMs ?? AGENT_INIT_HELD_TIMEOUT_MS
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    throw new Error(`agent.create startup timeout must be a positive finite number, got ${timeoutMs}`)
-  }
+  const timeoutMs = agentCreateTimeout(options)
   const controller = new AbortController()
-  const forwardParentAbort = () => controller.abort(options.signal?.reason)
-  if (options.signal?.aborted) forwardParentAbort()
-  else options.signal?.addEventListener('abort', forwardParentAbort, { once: true })
+  const forwardParentAbort = forwardAgentCreateAbort(options, controller)
   let timer: ReturnType<typeof setTimeout> | undefined
 
   try {
@@ -528,19 +520,11 @@ export async function handleAgentCreateDeviceCommand(
       timeoutMs,
     )
     options.onAgentCreateStage?.('starting-session')
-    const initialText = text(payload.initial_prompt)
-    const initialMessageId = text(payload.initial_message_id)
-    if ((initialText && !initialMessageId) || (!initialText && initialMessageId)) {
-      throw new Error('agent.create initial prompt requires both initial_prompt and initial_message_id')
-    }
-    const firstTask = text(payload.first_task)
-    if (firstTask && initialText) {
-      throw new Error('agent.create first_task and initial_prompt are mutually exclusive: one agent.create carries one startup input')
-    }
+    const { initialText, initialMessageId, firstTask, hasInitialMessage } = readAgentStartupInput(payload)
     const initialPrompt = firstTask
-      ? buildFirstTaskPrompt({ session: firstTask, chatId, ownerUserId: options.ownerUserId! })
-      : initialText && initialMessageId
-      ? buildAgentDeliveryEnvelope(
+      ? buildFirstTaskPrompt({ task: firstTask, chatId, ownerUserId: options.ownerUserId! })
+      : hasInitialMessage
+      ? buildAgentCreateMessagePrompt(
           {
             guguUserId: agentUserId,
             chatId,
@@ -551,38 +535,20 @@ export async function handleAgentCreateDeviceCommand(
             threadRootId: null,
           },
           await firstTurnSenderIdentity(options),
-          {
-            publicId: payload.initial_chat_public_id == null ? null : Number(payload.initial_chat_public_id),
-            name: null,
-            kind: (text(payload.initial_chat_kind) || 'dm') as ChatKind,
-          },
-          formatDeliveryTimestamp(new Date().toISOString()),
+          payload,
         )
       : undefined
-    const provisioned = await startAgentSession({
+    const provisioned = await startAgentSession(agentSessionProvisioningInput({
       ownerUserId: options.ownerUserId,
       deviceId: options.deviceId,
-      agentUserId,
-      displayName,
-      agentType,
-      projectPath,
-      chatId,
-      // first_task 只进启动队列,不当首句记:没有首句 = 常驻出生(idle),首轮没跑成时下次醒来照常自愈(#7223),
-      // ❌ 记成首句会让它变成「首轮没跑完的会话」,既不自愈也只能靠界面「重来」。
-      initialText: initialText || undefined,
+      payload,
+      options,
+      request,
+      initialText,
       initialPrompt,
-      initialMessageId: initialMessageId || undefined,
-      initialChatPublicId: payload.initial_chat_public_id == null ? null : Number(payload.initial_chat_public_id),
-      initialChatKind: text(payload.initial_chat_kind) || null,
-      senderUserId: options.ownerUserId,
-      specialFocus: text(payload.special_focus) || null,
-      avatar: text(payload.avatar) || null,
-      model: text(payload.model) || null,
-      effort: text(payload.effort) || null,
-      permissionMode: text(payload.permission_mode) || null,
-      childHarness: text(payload.child_harness) || null,
+      initialMessageId,
       signal: controller.signal,
-    })
+    }))
     options.onAgentCreateStage?.('session-started')
     await reportAgentRuntimeState(
       {
@@ -621,6 +587,94 @@ export async function handleAgentCreateDeviceCommand(
   }
 }
 
+function readAgentCreateRequest(payload: AgentCreateDevicePayload) {
+  const agentUserId = requiredText(payload.agent_user_id, 'agent_user_id')
+  const displayName = requiredText(payload.display_name, 'display_name')
+  const agentType = normalizeAgentType(requiredText(payload.agent_type, 'agent_type'))
+  const projectPath = text(payload.project_path)
+  const chatId = requiredText(payload.greeting_chat_id, 'greeting_chat_id')
+  return { agentUserId, displayName, agentType, projectPath, chatId }
+}
+
+function agentCreateTimeout(options: HandleAgentCreateDeviceCommandOptions): number {
+  const timeoutMs = options.agentCreateTimeoutMs ?? AGENT_INIT_HELD_TIMEOUT_MS
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new Error(`agent.create startup timeout must be a positive finite number, got ${timeoutMs}`)
+  }
+  return timeoutMs
+}
+
+function forwardAgentCreateAbort(options: HandleAgentCreateDeviceCommandOptions, controller: AbortController): () => void {
+  const forwardParentAbort = () => controller.abort(options.signal?.reason)
+  if (options.signal?.aborted) forwardParentAbort()
+  else options.signal?.addEventListener('abort', forwardParentAbort, { once: true })
+  return forwardParentAbort
+}
+
+function readAgentStartupInput(payload: AgentCreateDevicePayload) {
+  const initialText = text(payload.initial_prompt)
+  const initialMessageId = text(payload.initial_message_id)
+  if ((initialText && !initialMessageId) || (!initialText && initialMessageId)) {
+    throw new Error('agent.create initial prompt requires both initial_prompt and initial_message_id')
+  }
+  const firstTask = text(payload.first_task)
+  if (firstTask && initialText) {
+    throw new Error('agent.create first_task and initial_prompt are mutually exclusive: one agent.create carries one startup input')
+  }
+  return { initialText, initialMessageId, firstTask, hasInitialMessage: initialText !== '' }
+}
+
+function buildAgentCreateMessagePrompt(
+  message: Parameters<typeof buildAgentDeliveryEnvelope>[0],
+  identities: Map<string, GuguIdentity>,
+  payload: AgentCreateDevicePayload,
+): string {
+  return buildAgentDeliveryEnvelope(
+    message,
+    identities,
+    {
+      publicId: payload.initial_chat_public_id == null ? null : Number(payload.initial_chat_public_id),
+      name: null,
+      kind: (text(payload.initial_chat_kind) || 'dm') as ChatKind,
+    },
+    formatDeliveryTimestamp(new Date().toISOString()),
+  )
+}
+
+function agentSessionProvisioningInput(input: {
+  ownerUserId: string
+  deviceId: string
+  payload: AgentCreateDevicePayload
+  options: HandleAgentCreateDeviceCommandOptions
+  request: ReturnType<typeof readAgentCreateRequest>
+  initialText: string
+  initialPrompt: string | undefined
+  initialMessageId: string
+  signal: AbortSignal
+}): Parameters<NonNullable<AgentRuntimeBridge['startAgentSession']>>[0] {
+  const { ownerUserId, deviceId, payload, options, request, initialText, initialPrompt, initialMessageId, signal } = input
+  return {
+    ownerUserId,
+    deviceId,
+    ...request,
+    // first_task 只进启动队列,不当首句记:没有首句 = 常驻出生(idle),首轮没跑成时下次醒来照常自愈(#7223),
+    // ❌ 记成首句会让它变成「首轮没跑完的会话」,既不自愈也只能靠界面「重来」。
+    initialText: initialText || undefined,
+    initialPrompt,
+    initialMessageId: initialMessageId || undefined,
+    initialChatPublicId: payload.initial_chat_public_id == null ? null : Number(payload.initial_chat_public_id),
+    initialChatKind: text(payload.initial_chat_kind) || null,
+    senderUserId: options.ownerUserId,
+    specialFocus: text(payload.special_focus) || null,
+    avatar: text(payload.avatar) || null,
+    model: text(payload.model) || null,
+    effort: text(payload.effort) || null,
+    permissionMode: text(payload.permission_mode) || null,
+    childHarness: text(payload.child_harness) || null,
+    signal,
+  }
+}
+
 // 自命令创建起是否仍在「容许重试」窗口内(held 把命令 requeue 到 pending,created_at 不变 → now-created
 // 随重试增长,超时即不再 held、落终态)。无 created_at 时保守允许重试(由 orphan 回收 + tick 节流兜底)。
 function withinAgentInitHeldWindow(commandCreatedAt: string | undefined, now: number): boolean {
@@ -652,12 +706,7 @@ export async function handleAgentDeliverDeviceCommand(
     // #5041 — 队列按持有判据只把本实例持有、或没有任何活着的实例持有(持有预算已尽)的命令交到这里;拿到一条名册里没有的
     // agent = 这台设备上没有运行中的实例持有它(典型:它所在的咕咕窗口已关闭)。终态必须对用户显形——先向来源 chat 落一条
     // 稳定 id 的 system 披露,再 fail loud 落 error,并在错误上标记「已显形」,宿主据此不再叠第二层通用失败提示。
-    const disclosed = text(payload.source)
-      ? await discloseAppUndeliverable(text(payload.source), guguUserId, payload as Record<string, unknown>, options)
-      : await discloseUndeliverable(
-        { agentUserId: guguUserId, chatId, messageId, threadRootId: text(payload.thread_root_id) || null, isWhisper: payload.is_whisper === true },
-        options,
-      )
+    const disclosed = await discloseMissingAgent(payload, guguUserId, chatId, messageId, options)
     throw new UndeliverableAgentCommandError(guguUserId, disclosed)
   }
   const runtimeBridge = options.runtimeBridge
@@ -713,6 +762,21 @@ export async function handleAgentDeliverDeviceCommand(
   }
 }
 
+function discloseMissingAgent(
+  payload: AgentDeliverDevicePayload,
+  guguUserId: string,
+  chatId: string,
+  messageId: string,
+  options: HandleAgentDeliverDeviceCommandOptions,
+): Promise<boolean> {
+  return text(payload.source)
+    ? discloseAppUndeliverable(text(payload.source), guguUserId, payload as Record<string, unknown>, options)
+    : discloseUndeliverable(
+      { agentUserId: guguUserId, chatId, messageId, threadRootId: text(payload.thread_root_id) || null, isWhisper: payload.is_whisper === true },
+      options,
+    )
+}
+
 /** 把 host bridge + tick 材料装配成读者 deps(nudge 与 main 的触发③④共用同一装配)。 */
 export function agentInboxDepsFromBridge(input: {
   accessToken: string
@@ -750,15 +814,7 @@ export function agentInboxDepsFromBridge(input: {
       ackApp: (ack: Parameters<AppInboxPort['ack']>[0]) => bridge.appInbox!.ack(ack),
       recordAppFailure: (failure: Parameters<AppInboxPort['recordFailure']>[0]) => bridge.appInbox!.recordFailure(failure),
     } : {}),
-    ...(bridge.fetchLocalSessionDirectInbox
-      ? { fetchLocalUnread: (agentUserId: string) => bridge.fetchLocalSessionDirectInbox!(agentUserId) }
-      : {}),
-    ...(bridge.claimedInboxSources
-      ? { claimedSources: (agentUserId: string, ids: readonly string[]) => bridge.claimedInboxSources!(agentUserId, ids) }
-      : {}),
-    ...(bridge.markLocalSessionDirectRead
-      ? { markLocalRead: (input: { agentUserId: string; sessionId: string; messageId: string }) => bridge.markLocalSessionDirectRead!(input) }
-      : {}),
+    ...localSessionDirectInboxDeps(bridge),
     ...(bridge.wakeAgentSession ? { wake: (agentUserId: string) => bridge.wakeAgentSession!(agentUserId) } : {}),
     ...(bridge.deliveryToolNames
       ? { deliveryToolNames: (agentUserId: string) => bridge.deliveryToolNames!(agentUserId) }
@@ -776,6 +832,22 @@ export function agentInboxDepsFromBridge(input: {
       : {}),
     ...(input.recordDeliverOutcome ? { onOutcome: input.recordDeliverOutcome } : {}),
     ...input.overrides,
+  }
+}
+
+function localSessionDirectInboxDeps(bridge: AgentRuntimeBridge): Pick<
+  AgentInboxReaderDeps, 'fetchLocalUnread' | 'claimedSources' | 'markLocalRead'
+> {
+  return {
+    ...(bridge.fetchLocalSessionDirectInbox
+      ? { fetchLocalUnread: (agentUserId: string) => bridge.fetchLocalSessionDirectInbox!(agentUserId) }
+      : {}),
+    ...(bridge.claimedInboxSources
+      ? { claimedSources: (agentUserId: string, ids: readonly string[]) => bridge.claimedInboxSources!(agentUserId, ids) }
+      : {}),
+    ...(bridge.markLocalSessionDirectRead
+      ? { markLocalRead: (input: { agentUserId: string; sessionId: string; messageId: string }) => bridge.markLocalSessionDirectRead!(input) }
+      : {}),
   }
 }
 
@@ -1008,7 +1080,7 @@ export async function syncAgentRuntimeSessions(
  * #5041 — 无人持有的 agent 的 deliver 终态。`disclosed` = 来源 chat 已落 system 披露(用户已看见),宿主不再叠通用失败条 /
  * Retry(Retry 只会把同一条再送回同一个「无人持有」)。消息文本保持 `Local agent not found for <id>`(日志与命令 error 列的既有形状)。
  */
-export class UndeliverableAgentCommandError extends Error {
+class UndeliverableAgentCommandError extends Error {
   readonly reason = 'undelivered' as const
   readonly disclosed: boolean
   get disclosedInChat(): boolean { return this.disclosed }
@@ -1020,7 +1092,7 @@ export class UndeliverableAgentCommandError extends Error {
 }
 
 /** The App an `agent.deliver` names cannot take it on this host: not there, off, or without its tools. Nothing was read; it can be retried once it is. */
-export class AppUnavailableForDeliveryError extends Error {
+class AppUnavailableForDeliveryError extends Error {
   readonly reason = 'appUnavailable' as const
   constructor(source: string, refusal: string) {
     super(`App ${source} cannot take this delivery: ${refusal}`)
@@ -1032,7 +1104,7 @@ export function isDisclosedUndeliverableAgentCommand(failure: unknown): boolean 
   return failure instanceof UndeliverableAgentCommandError && failure.disclosed
 }
 
-export interface DeviceCommandHoldingResolverInput {
+interface DeviceCommandHoldingResolverInput {
   client: DeviceCommandTableClient
   deviceId: string
   /** This runtime process (`claimed_by` of the rows it executes). */

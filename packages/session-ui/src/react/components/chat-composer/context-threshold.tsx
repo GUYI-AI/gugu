@@ -20,7 +20,7 @@ export type ComposerContextThresholds = (
   window: number | undefined
 ) => ContextThreshold | undefined;
 
-export interface AutoCompactLimits {
+interface AutoCompactLimits {
   defaultTokens: number;
   ceiling: number;
 }
@@ -117,7 +117,7 @@ export function formatModelContextLength(value: number): string {
   return formatTokenCount(value).replace(/k$/, 'K').replace(/\.0M$/, 'M');
 }
 
-export function formatExactThreshold(value: number): string {
+function formatExactThreshold(value: number): string {
   return value % 1000 === 0 ? formatModelContextLength(value) : String(value);
 }
 

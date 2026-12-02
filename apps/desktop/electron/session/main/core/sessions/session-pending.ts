@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Receipt, Seq, SerializedError } from '@gugu/core/local/session-life/types';
-import { db } from '@main/db/client';
+import { db, type DrizzleTx } from '@main/db/client';
 import { messages, sessionPending, sessionPendingSource, sessions } from '@main/db/schema';
 import type { LifeStore } from './session-life';
 import type { PendingRow, PendingSource, PendingTurn } from './session-life-adapter';
@@ -43,7 +43,7 @@ function pendingRow(row: { pending: typeof sessionPending.$inferSelect; message:
       ...(meta.delivery ? { delivery: meta.delivery } : {}) }, sources: meta.sources ?? [], turn: meta.turn ?? { kind: 'prompt' } };
 }
 
-export function readPending(sessionId: string, seq: Seq): PendingRow {
+function readPending(sessionId: string, seq: Seq): PendingRow {
   const row = db.select({ pending: sessionPending, message: messages }).from(sessionPending)
     .innerJoin(messages, eq(messages.id, sessionPending.messageId))
     .where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.seq, seq))).get();
@@ -51,49 +51,59 @@ export function readPending(sessionId: string, seq: Seq): PendingRow {
   return pendingRow(row);
 }
 
+type EnqueueReceipt = { inserted: boolean; seq: Seq; state: Receipt['state'] };
+
+function findPendingLocalMessage(tx: DrizzleTx, input: EnqueuePending): EnqueueReceipt | null {
+  if (input.kind === 'inbox-batch') return null;
+  const existing = tx.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
+    .where(and(eq(sessionPending.sessionId, input.sessionId), eq(sessionPending.messageId, input.messageId))).get();
+  if (!existing) return null;
+  if (existing.message.content !== input.text || existing.message.sender !== 'user') throw new Error(`Message ${input.messageId} conflicts with its persisted content`);
+  return { inserted: false, seq: existing.pending.seq as Seq, state: existing.pending.state };
+}
+
+function findPendingSourceBatch(tx: DrizzleTx, input: EnqueuePending): EnqueueReceipt | null {
+  const ids = input.sources?.map(source => source.row.id) ?? [];
+  if (ids.length !== new Set(ids).size) throw new Error('An inbox batch repeats a source message');
+  if (!ids.length) return null;
+  const claimed = tx.select({ seq: sessionPendingSource.seq }).from(sessionPendingSource)
+    .where(and(eq(sessionPendingSource.sessionId, input.sessionId), inArray(sessionPendingSource.sourceMessageId, ids))).all();
+  if (!claimed.length) return null;
+  // A batch is frozen at enqueue: only the exact same member set is a duplicate (the reader's refetch).
+  // Any other overlap, a subset included, is a caller bug: the reader must leave claimed sources out.
+  const seqs = new Set(claimed.map(row => row.seq));
+  const members = seqs.size === 1 ? tx.select({ id: sessionPendingSource.sourceMessageId }).from(sessionPendingSource)
+    .where(eq(sessionPendingSource.seq, claimed[0]!.seq)).all().length : -1;
+  if (claimed.length !== ids.length || members !== ids.length) throw new Error(`Inbox batch overlaps claimed sources for session ${input.sessionId}`);
+  const owner = tx.select().from(sessionPending).where(eq(sessionPending.seq, claimed[0]!.seq)).get();
+  if (!owner) throw new Error('Source membership has no pending owner');
+  const body = tx.select().from(messages).where(eq(messages.id, owner.messageId)).get();
+  const frozen = metadata(body?.metadata ?? null).sources ?? [];
+  if ((input.sources ?? []).some(source => frozen.find(member => member.row.id === source.row.id)?.row.content !== source.row.content)) {
+    throw new Error(`Inbox source for session ${input.sessionId} conflicts with its persisted content`);
+  }
+  return { inserted: false, seq: owner.seq as Seq, state: owner.state };
+}
+
+function ensurePendingMessage(tx: DrizzleTx, messageId: string, input: EnqueuePending): void {
+  const existingMessage = tx.select().from(messages).where(eq(messages.id, messageId)).get();
+  if (existingMessage && (existingMessage.sessionId !== input.sessionId || existingMessage.content !== input.text || existingMessage.sender !== 'user')) {
+    throw new Error(`Message ${input.messageId} conflicts with its persisted content`);
+  }
+  if (!existingMessage) tx.insert(messages).values({ id: messageId, sessionId: input.sessionId, content: input.text, sender: 'user',
+    metadata: JSON.stringify({ kind: input.kind === 'ordinary' ? 'ordinary-message' : input.kind,
+      ...(input.delivery ? { delivery: input.delivery } : {}), ...(input.sources ? { sources: input.sources } : {}),
+      ...(input.turn ? { turn: input.turn } : {}) }) }).run();
+}
+
 /** Insert the body, queue row and frozen source membership in one transaction. */
-export function enqueuePending(input: EnqueuePending): { inserted: boolean; seq: Seq; state: Receipt['state'] } {
+export function enqueuePending(input: EnqueuePending): EnqueueReceipt {
   return db.transaction(tx => {
-    if (input.kind !== 'inbox-batch') {
-      const existing = tx.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
-        .where(and(eq(sessionPending.sessionId, input.sessionId), eq(sessionPending.messageId, input.messageId))).get();
-      if (existing) {
-        if (existing.message.content !== input.text || existing.message.sender !== 'user') throw new Error(`Message ${input.messageId} conflicts with its persisted content`);
-        return { inserted: false, seq: existing.pending.seq as Seq, state: existing.pending.state };
-      }
-    }
-    const ids = input.sources?.map(source => source.row.id) ?? [];
-    if (ids.length !== new Set(ids).size) throw new Error('An inbox batch repeats a source message');
-    if (ids.length) {
-      const claimed = tx.select({ seq: sessionPendingSource.seq }).from(sessionPendingSource)
-        .where(and(eq(sessionPendingSource.sessionId, input.sessionId), inArray(sessionPendingSource.sourceMessageId, ids))).all();
-      if (claimed.length) {
-        // A batch is frozen at enqueue: only the exact same member set is a duplicate (the reader's refetch).
-        // Any other overlap, a subset included, is a caller bug: the reader must leave claimed sources out.
-        const seqs = new Set(claimed.map(row => row.seq));
-        const members = seqs.size === 1 ? tx.select({ id: sessionPendingSource.sourceMessageId }).from(sessionPendingSource)
-          .where(eq(sessionPendingSource.seq, claimed[0]!.seq)).all().length : -1;
-        if (claimed.length !== ids.length || members !== ids.length) throw new Error(`Inbox batch overlaps claimed sources for session ${input.sessionId}`);
-        const owner = tx.select().from(sessionPending).where(eq(sessionPending.seq, claimed[0]!.seq)).get();
-        if (!owner) throw new Error('Source membership has no pending owner');
-        const body = tx.select().from(messages).where(eq(messages.id, owner.messageId)).get();
-        const frozen = metadata(body?.metadata ?? null).sources ?? [];
-        if ((input.sources ?? []).some(source => frozen.find(member => member.row.id === source.row.id)?.row.content !== source.row.content)) {
-          throw new Error(`Inbox source for session ${input.sessionId} conflicts with its persisted content`);
-        }
-        return { inserted: false, seq: owner.seq as Seq, state: owner.state };
-      }
-    }
+    const existing = findPendingLocalMessage(tx, input) ?? findPendingSourceBatch(tx, input);
+    if (existing) return existing;
     // Inbox identity belongs to (recipient session, source messages), above. A cloud ID is never a local row ID.
     const messageId = input.kind === 'inbox-batch' ? randomUUID() : input.messageId;
-    const existingMessage = tx.select().from(messages).where(eq(messages.id, messageId)).get();
-    if (existingMessage && (existingMessage.sessionId !== input.sessionId || existingMessage.content !== input.text || existingMessage.sender !== 'user')) {
-      throw new Error(`Message ${input.messageId} conflicts with its persisted content`);
-    }
-    if (!existingMessage) tx.insert(messages).values({ id: messageId, sessionId: input.sessionId, content: input.text, sender: 'user',
-      metadata: JSON.stringify({ kind: input.kind === 'ordinary' ? 'ordinary-message' : input.kind,
-        ...(input.delivery ? { delivery: input.delivery } : {}), ...(input.sources ? { sources: input.sources } : {}),
-        ...(input.turn ? { turn: input.turn } : {}) }) }).run();
+    ensurePendingMessage(tx, messageId, input);
     const pending = tx.insert(sessionPending).values({ sessionId: input.sessionId, messageId, kind: input.kind,
       state: input.failure ? 'failed' : 'queued', failure: input.failure ? JSON.stringify(input.failure) : null,
       settledAt: input.failure ? new Date().toISOString() : null, enqueuedAt: new Date().toISOString() }).returning().get();

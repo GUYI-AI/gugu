@@ -9,7 +9,7 @@ import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { chatDb } from '@/lib/supabase'
 import { rpc } from '@renderer/lib/ipc'
-import { excerpt, type SessionTurnHit, type SessionTurnIndexStatus } from '@shared/core/search'
+import { excerpt, type TaskTurnHit, type TaskTurnIndexStatus } from '@shared/core/search'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
@@ -43,7 +43,7 @@ export interface SearchView {
   elsewhere: { count: number; capped: boolean } | null
   loading: boolean
   error: Error | null
-  sessionIndex?: SessionTurnIndexStatus
+  taskIndex?: TaskTurnIndexStatus
   /** Hits and counts are the previous words' while these words' are on their way. */
   stale: boolean
 }
@@ -61,12 +61,12 @@ const messageSearch = replica({
   keep: 30_000,
 })
 
-const sessionTurnSearch = replica({
+const taskTurnSearch = replica({
   name: 'taskTurnSearch',
   scope: 'account',
   // This computer's own index: answers offline.
   networkMode: 'always',
-  read: async (_owner, query: string, _clears: string): Promise<{ hits: SessionTurnHit[]; index: SessionTurnIndexStatus }> => {
+  read: async (_owner, query: string, _clears: string): Promise<{ hits: TaskTurnHit[]; index: TaskTurnIndexStatus }> => {
     const [index, hits] = await Promise.all([
       rpc.search.taskTurnIndexStatus(),
       rpc.search.taskTurns({ query, limit: SEARCH_LIMIT }),
@@ -121,12 +121,23 @@ export function useIdentities() {
  * what was said in local tasks (search.taskTurns, only where this device has tasks). Both come newest first, so the
  * merged list is newest first too; there is no other order.
  */
-export function useGlobalSearch(text: string, chips: readonly SearchChip[], facet: SearchFacet, sessions: boolean): SearchView {
+export function useGlobalSearch(text: string, chips: readonly SearchChip[], facet: SearchFacet, tasks: boolean): SearchView {
   const summaries = useChatSummaries()
   const identities = useIdentities()
   const me = useSelfId()
   const online = useNetworkOnline()
+  const search = resolveSearchText(text, chips, summaries, identities)
+  const sources = useSearchSources(search, summaries, tasks, online)
+  const matches = collectSearchMatches(search, sources, me)
+  return searchView(search, sources, matches, facet)
+}
 
+function resolveSearchText(
+  text: string,
+  chips: readonly SearchChip[],
+  summaries: ReturnType<typeof useChatSummaries>,
+  identities: ReturnType<typeof useIdentities>,
+) {
   const scopes: SearchChip[] = [...chips]
   let unresolved: string | null = null
   const words: string[] = []
@@ -146,86 +157,151 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   }
   const query = words.join(' ')
   const inChat = scopes.find((chip) => chip.kind === 'in')
-  const inSession = scopes.find((chip) => chip.kind === 'in-task')
+  const inTask = scopes.find((chip) => chip.kind === 'in-task')
   const from = scopes.find((chip) => chip.kind === 'from')
   const kinds = scopes.flatMap((chip) => chip.kind === 'type' ? [chip.type] : [])
   // A quick filter (a sender or a kind of message) is a search on its own: no words means every message, newest first.
   const runnable = (!!query || !!from || kinds.length > 0) && !unresolved
+  return { query, scopes, unresolved, inChat, inTask, from, kinds, runnable }
+}
+
+type SearchRequest = ReturnType<typeof resolveSearchText>
+
+function useSearchSources(
+  { query, inChat, inTask, from, kinds, runnable }: SearchRequest,
+  summaries: ReturnType<typeof useChatSummaries>,
+  tasks: boolean,
+  online: boolean,
+) {
   const boundaries = useMemo(() => [...summaries].flatMap(([id, chat]) => chat.historyClearedAt
     ? [[id, chat.historyClearedAt] as const] : []).sort(([left], [right]) => left.localeCompare(right)), [summaries])
   // Part of every search's arguments: a clear (here, another window, another device) is a new search, ❌ the cached
   // answer or one already on its way. Hiding a chat keeps the same history and the same search.
   const clears = JSON.stringify(boundaries)
 
-  const messagesApply = runnable && !inSession
+  const messagesApply = runnable && !inTask
   // Task turns answer words alone (no sender, no kind of message). An in: chip leaves them out of the list, but they
   // are still read: dropping the chip lists them, so the line counting what the chip hides counts them too.
-  const turnsAnswer = runnable && !!query && sessions && !from && kinds.length === 0
+  const turnsAnswer = runnable && !!query && tasks && !from && kinds.length === 0
   const turnsApply = turnsAnswer && !inChat
   const messages = useReplica(messageSearch, messagesApply ? [query, inChat ? inChat.chatId : null, clears] : null, { keepPrevious: true })
   // The same words everywhere, for the line that says how many more the in: chip is hiding (the unscoped search).
   const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, clears] : null, { keepPrevious: true })
-  const turns = useReplica(sessionTurnSearch, turnsAnswer ? [query, clears] : null, { keepPrevious: true })
+  const turns = useReplica(taskTurnSearch, turnsAnswer ? [query, clears] : null, { keepPrevious: true })
+  return { messages, everywhere, turns, messagesApply, turnsApply, turnsAnswer, unasked: messageSearchUnavailable(messagesApply, query, clears, online, messages) }
+}
+
+function messageSearchUnavailable(messagesApply: boolean, query: string, clears: string, online: boolean, messages: Reading<MessageRow[]>) {
+  // Messages that cannot be asked now are said (❌ placeholders for ever): no account to search for, or the cloud offline.
+  return !messagesApply ? null : messageSearch.key(query, null, clears) === null ? 'globalSearch.signedOut' as const
+    : !online && messages.state === 'unknown' ? 'globalSearch.offline' as const : null
+}
+
+type SearchSources = ReturnType<typeof useSearchSources>
+
+function collectSearchMatches({ query, from, kinds, inTask }: SearchRequest, { messages, turns, messagesApply, turnsApply }: SearchSources, me: string | null) {
   const shownRow = (row: MessageRow) => row.content_type !== 'system' && (!from || row.sender_user_id === from.userId)
     && (kinds.length === 0 || kinds.every((kind) => messageKinds(row, me).has(kind)))
-
-  // Messages that cannot be asked now are said (❌ placeholders for ever): no account to search for, or the cloud offline.
-  const unasked = !messagesApply ? null : messageSearch.key(query, null, clears) === null ? 'globalSearch.signedOut' as const
-    : !online && messages.state === 'unknown' ? 'globalSearch.offline' as const : null
   const applied = [...(messagesApply ? [messages] : []), ...(turnsApply ? [turns] : [])]
   const pending = applied.some((reading) => reading.state === 'unknown')
   // A reading held from the previous words while these words' are on their way (`keepPrevious`).
   const stale = applied.some((reading) => reading.state === 'value' && reading.previous)
   const messageRows = (messagesApply ? valueOf(messages) : undefined) ?? []
   const turnHits = (turnsApply ? valueOf(turns)?.hits : undefined) ?? []
-  const messageHits: SearchHit[] = messageRows
-    .filter(shownRow)
-    .map((row) => { const fileName = parseAttachmentContent(row.content)?.fileName ?? null; return { kind: 'message', id: `m:${row.id}`, group: row.chat_id, chatId: row.chat_id, messageId: row.id, senderId: row.sender_user_id,
-      sender: row.sender_user_id === null ? null : row.sender_name,
-      text: excerpt(fileName ?? markdownPlainText(renderMentionTokens(composerCardLine(row.content ?? ''))), query), at: row.created_at, file: row.file_item_id !== null, fileName } })
-  const sessionHits: SearchHit[] = turnHits
-    .filter((hit) => !inSession || hit.sessionId === inSession.taskId)
-    .map((hit) => {
-      const activity = activityPreviewLabel(hit.activity, { actor: chatActor, viewerId: me ?? undefined, chatName: chatDisplayName,
-      chatKind: id => readChatSummary(resolveChatId(id) ?? id)?.kind ?? null, translate: translateSessionMessage });
-      return { kind: 'task', id: `t:${hit.sessionId}:${hit.itemId}`, group: `task:${hit.sessionId}`, taskId: hit.sessionId, projectId: hit.projectId,
-      title: hit.title, itemId: hit.itemId, role: hit.role, text: activity ?? hit.excerpt, activity: activity !== null, at: hit.at } })
+  const messageHits = messageRows.filter(shownRow).map((row) => toMessageHit(row, query))
+  const taskHits = turnHits
+    .filter((hit) => !inTask || hit.sessionId === inTask.taskId)
+    .map((hit) => toTaskHit(hit, me))
   // `instant` 是正则 + Date.parse:放进比较器里等于每次排序都付 O(n log n) 遍解析的费用。
-  const all = [...messageHits, ...sessionHits]
+  const all = [...messageHits, ...taskHits]
     .map((hit) => ({ hit, at: instant(hit.at) }))
     .sort((a, b) => b.at - a.at)
     .map((entry) => entry.hit)
   const counts: Record<SearchFacet, number> = {
     all: all.length,
     message: messageHits.length,
-    task: sessionHits.length,
-    file: messageHits.filter((hit) => hit.kind === 'message' && hit.file).length,
+    task: taskHits.length,
+    file: countFileHits(messageHits),
   }
-  const inFacet = (kind: SearchHit['kind'], file: boolean) => facet === 'all' || (facet === 'task' ? kind === 'task' : kind === 'message' && (facet === 'message' || file))
-  const shown = facet === 'all' ? all : all.filter((hit) => inFacet(hit.kind, hit.kind === 'message' && hit.file))
-  // Only results with rows are held: an empty one held would say 「nothing found」 for words not searched yet.
-  const known = !runnable || (!pending && !(stale && all.length === 0))
+  return { all, counts, pending, stale, shownRow, capped: hasFullPage(messageRows, turnHits) }
+}
+
+function countFileHits(hits: SearchHit[]): number {
+  return hits.filter((hit) => hit.kind === 'message' && hit.file).length
+}
+
+function toMessageHit(row: MessageRow, query: string): SearchHit {
+  const fileName = parseAttachmentContent(row.content)?.fileName ?? null
+  return { kind: 'message', id: `m:${row.id}`, group: row.chat_id, chatId: row.chat_id, messageId: row.id, senderId: row.sender_user_id,
+    sender: row.sender_user_id === null ? null : row.sender_name,
+    text: excerpt(fileName ?? markdownPlainText(renderMentionTokens(composerCardLine(row.content ?? ''))), query), at: row.created_at, file: row.file_item_id !== null, fileName }
+}
+
+function toTaskHit(hit: TaskTurnHit, me: string | null): SearchHit {
+  const activity = activityPreviewLabel(hit.activity, { actor: chatActor, viewerId: me ?? undefined, chatName: chatDisplayName,
+    chatKind: id => readChatSummary(resolveChatId(id) ?? id)?.kind ?? null, translate: translateSessionMessage })
+  return { kind: 'task', id: `t:${hit.sessionId}:${hit.itemId}`, group: `task:${hit.sessionId}`, taskId: hit.sessionId, projectId: hit.projectId,
+    title: hit.title, itemId: hit.itemId, role: hit.role, text: activity ?? hit.excerpt, activity: activity !== null, at: hit.at }
+}
+
+function hasFullPage(messages: readonly MessageRow[], turns: readonly TaskTurnHit[]): boolean {
+  return messages.length >= SEARCH_LIMIT || turns.length >= SEARCH_LIMIT
+}
+
+function matchesFacet(facet: SearchFacet, kind: SearchHit['kind'], file: boolean): boolean {
+  return facet === 'all' || (facet === 'task' ? kind === 'task' : kind === 'message' && (facet === 'message' || file))
+}
+
+function currentAnswer<V>(reading: Reading<V>) {
+  return reading.state === 'value' && !reading.previous ? reading.value : null
+}
+
+function hiddenSearchMatches(
+  { runnable, query, inChat, inTask }: SearchRequest,
+  { messagesApply, everywhere, turnsAnswer, turns }: SearchSources,
+  shownRow: (row: MessageRow) => boolean,
+  facet: SearchFacet,
+): SearchView['elsewhere'] {
   // What the in: chip hides is what dropping it adds, in the facet that stays: the other conversations' messages and the
   // task turns. Counted from these words' own answers only (❌ the previous words' while these are on their way).
-  const answered = <V>(reading: Reading<V>) => reading.state === 'value' && !reading.previous ? reading.value : null
-  const everywhereRows = messagesApply ? answered(everywhere) : []
-  const everywhereTurns = turnsAnswer && inFacet('task', false) ? answered(turns)?.hits ?? null : []
-  const hidden = everywhereRows && everywhereTurns ? [
-    ...everywhereRows.filter((row) => row.chat_id !== inChat?.chatId && shownRow(row) && inFacet('message', row.file_item_id !== null)),
-    ...everywhereTurns.filter((hit) => !inSession || hit.sessionId === inSession.taskId),
-  ] : null
+  const everywhereRows = messagesApply ? currentAnswer(everywhere) : []
+  const everywhereTurns = turnsAnswer && matchesFacet(facet, 'task', false) ? currentAnswer(turns)?.hits ?? null : []
+  if (!everywhereRows || !everywhereTurns) return null
+  const hidden = [
+    ...everywhereRows.filter((row) => row.chat_id !== inChat?.chatId && shownRow(row) && matchesFacet(facet, 'message', row.file_item_id !== null)),
+    ...everywhereTurns.filter((hit) => !inTask || hit.sessionId === inTask.taskId),
+  ]
+  return runnable && query && inChat ? { count: hidden.length, capped: hasFullPage(everywhereRows, everywhereTurns) } : null
+}
+
+function searchFailure({ unasked, messagesApply, messages, everywhere, turnsApply, turns }: SearchSources): Error | null {
+  return unasked ? new Error(translateSessionMessage(unasked)) : (messagesApply ? refreshFailure(messages) : null) ?? refreshFailure(everywhere) ?? (turnsApply ? refreshFailure(turns) : null)
+}
+
+function visibleHits({ runnable }: SearchRequest, all: SearchHit[], known: boolean, facet: SearchFacet): SearchView['hits'] {
+  const shown = facet === 'all' ? all : all.filter((hit) => matchesFacet(facet, hit.kind, hit.kind === 'message' && hit.file))
+  return !runnable ? [] : known ? shown : null
+}
+
+function searchView(
+  search: SearchRequest,
+  sources: SearchSources,
+  { all, counts, pending, stale, shownRow, capped }: ReturnType<typeof collectSearchMatches>,
+  facet: SearchFacet,
+): SearchView {
+  const { runnable, query, scopes, unresolved } = search
+  const { turnsApply, turns } = sources
+  // Only results with rows are held: an empty one held would say 「nothing found」 for words not searched yet.
+  const known = !runnable || (!pending && !(stale && all.length === 0))
   return {
     query, scopes, unresolved,
-    hits: !runnable ? [] : known ? shown : null,
+    hits: visibleHits(search, all, known, facet),
     counts: !runnable ? { all: 0, message: 0, task: 0, file: 0 } : known ? counts : null,
-    capped: messageRows.length >= SEARCH_LIMIT || turnHits.length >= SEARCH_LIMIT,
-    elsewhere: runnable && query && inChat && hidden ? {
-      count: hidden.length,
-      capped: everywhereRows!.length >= SEARCH_LIMIT || everywhereTurns!.length >= SEARCH_LIMIT,
-    } : null,
+    capped,
+    elsewhere: hiddenSearchMatches(search, sources, shownRow, facet),
     loading: runnable && (pending || stale),
-    error: unasked ? new Error(translateSessionMessage(unasked)) : (messagesApply ? refreshFailure(messages) : null) ?? refreshFailure(everywhere) ?? (turnsApply ? refreshFailure(turns) : null),
-    sessionIndex: turnsApply && turns.state === 'value' ? turns.value.index : undefined,
+    error: searchFailure(sources),
+    taskIndex: turnsApply && turns.state === 'value' ? turns.value.index : undefined,
     stale: runnable && known && stale,
   }
 }

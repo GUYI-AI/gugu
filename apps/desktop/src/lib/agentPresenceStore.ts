@@ -140,11 +140,7 @@ export function setPresenceBusContext(ctx: { currentUserId: string | null }): vo
   }
 }
 
-// The durable journal retains every changed agent id; only its realtime wake is throttled.
-// Apply carried facts through the same projection as snapshots. Old journal rows
-// and identity lifecycle notifications still use the existing batched read.
-export async function refreshObservedAgentPresenceFromRevision(payloads: readonly unknown[]): Promise<void> {
-  const owner = accountContext.currentUserId
+function readPresenceRevisions(payloads: readonly unknown[]): Map<string, AgentPresencePayload | null> {
   const latest = new Map<string, AgentPresencePayload | null>()
   for (const payload of payloads) {
     const raw = payload && typeof payload === 'object' && !Array.isArray(payload)
@@ -156,6 +152,15 @@ export async function refreshObservedAgentPresenceFromRevision(payloads: readonl
     if (supplied && (!presence || presence.agentUserId !== id)) throw new Error('presence_changed revision has malformed presence')
     latest.set(id, presence)
   }
+  return latest
+}
+
+// The durable journal retains every changed agent id; only its realtime wake is throttled.
+// Apply carried facts through the same projection as snapshots. Old journal rows
+// and identity lifecycle notifications still use the existing batched read.
+export async function refreshObservedAgentPresenceFromRevision(payloads: readonly unknown[]): Promise<void> {
+  const owner = accountContext.currentUserId
+  const latest = readPresenceRevisions(payloads)
   const carried: Array<{ entry: Entry; payload: AgentPresencePayload }> = []
   await Promise.all([...latest].map(async ([id, payload]) => {
     const entry = entries.get(id)
@@ -182,7 +187,7 @@ export async function refreshObservedAgentPresenceFromRevision(payloads: readonl
  * 它刚进了我在的群(审批过后才进群的 agent,卡上早已画着它)。服务端说「看不到」只是**那一刻**的事实,❌ 当成这个 agent
  * 的终态一直留着;但这条修订连每一次读水位都发,所以只重问上次没问到的(gugu-dev#181 80e)。
  */
-export async function recheckUnseenAgentPresence(memberIds: readonly string[]): Promise<void> {
+async function recheckUnseenAgentPresence(memberIds: readonly string[]): Promise<void> {
   await Promise.all([...new Set(memberIds)].map(async (id) => {
     const entry = entries.get(id)
     if (!entry || !entry.state.error) return
@@ -519,6 +524,41 @@ function settleWaiter(waiter: BatchWaiter, message: string | null): void {
   else waiter.resolve()
 }
 
+function readSnapshotPayload(waiter: BatchWaiter, results: Record<string, unknown>): AgentPresencePayload | null {
+  const agentUserId = waiter.entry.agentUserId
+  // 身份校验:批次在飞的时候 entry 可能已被换号清空或淘汰,那份答案不再属于任何人。
+  if (entries.get(agentUserId) !== waiter.entry) {
+    waiter.resolve()
+    return null
+  }
+  const result = results[agentUserId]
+  // 服务端契约要求「问了的每个 id 都有一条结果」。少了 key 不是 not_found —— 那是契约被破坏,
+  // ❌ 不许猜成任何一种结局,fail loud。
+  if (!result || typeof result !== 'object') {
+    settleWaiter(waiter, `Agent presence batch omitted ${agentUserId}`)
+    return null
+  }
+  const status = (result as { status?: unknown }).status
+  if (status === 'unauthorized') {
+    settleWaiter(waiter, 'Agent presence is not viewable by current user')
+    return null
+  }
+  if (status === 'not_found') {
+    settleWaiter(waiter, `Agent presence not found: ${agentUserId}`)
+    return null
+  }
+  if (status !== 'presence') {
+    settleWaiter(waiter, `Unknown agent presence batch status for ${agentUserId}`)
+    return null
+  }
+  const payload = parseAgentPresencePayload({ presence: (result as { presence?: unknown }).presence })
+  if (!payload) {
+    settleWaiter(waiter, 'Invalid agent presence snapshot')
+    return null
+  }
+  return payload
+}
+
 async function runSnapshotBatch(waiters: BatchWaiter[]): Promise<void> {
   if (waiters.length === 0) return
   const ids = waiters.map((waiter) => waiter.entry.agentUserId)
@@ -540,38 +580,8 @@ async function runSnapshotBatch(waiters: BatchWaiter[]): Promise<void> {
     }
     const ready: Array<{ waiter: BatchWaiter; payload: AgentPresencePayload }> = []
     for (const waiter of waiters) {
-      const agentUserId = waiter.entry.agentUserId
-      // 身份校验:批次在飞的时候 entry 可能已被换号清空或淘汰,那份答案不再属于任何人。
-      if (entries.get(agentUserId) !== waiter.entry) {
-        waiter.resolve()
-        continue
-      }
-      const result = results[agentUserId]
-      // 服务端契约要求「问了的每个 id 都有一条结果」。少了 key 不是 not_found —— 那是契约被破坏,
-      // ❌ 不许猜成任何一种结局,fail loud。
-      if (!result || typeof result !== 'object') {
-        settleWaiter(waiter, `Agent presence batch omitted ${agentUserId}`)
-        continue
-      }
-      const status = (result as { status?: unknown }).status
-      if (status === 'unauthorized') {
-        settleWaiter(waiter, 'Agent presence is not viewable by current user')
-        continue
-      }
-      if (status === 'not_found') {
-        settleWaiter(waiter, `Agent presence not found: ${agentUserId}`)
-        continue
-      }
-      if (status !== 'presence') {
-        settleWaiter(waiter, `Unknown agent presence batch status for ${agentUserId}`)
-        continue
-      }
-      const payload = parseAgentPresencePayload({ presence: (result as { presence?: unknown }).presence })
-      if (!payload) {
-        settleWaiter(waiter, 'Invalid agent presence snapshot')
-        continue
-      }
-      ready.push({ waiter, payload })
+      const payload = readSnapshotPayload(waiter, results)
+      if (payload) ready.push({ waiter, payload })
     }
     const holdings = await readAgentHoldings(ready.map(({ payload }) => payload))
     for (const { waiter, payload } of ready) {
@@ -652,7 +662,7 @@ function applyPayload(
   if (changed) notify(entry)
 }
 
-export function shouldApplyAgentPresencePayload(
+function shouldApplyAgentPresencePayload(
   current: AgentPresencePayload | null,
   incoming: AgentPresencePayload,
 ): boolean {

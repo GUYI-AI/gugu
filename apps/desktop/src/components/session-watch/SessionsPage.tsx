@@ -42,7 +42,7 @@ import './session-flow-catalog'
  * 等于按那一行的 ⋯(owner 11-09:手机上「点一下再点一下,它不会消失」)。
  */
 export interface SessionMenuTarget { deviceId: string; session: SessionpageSessionSummary; phoneHost: boolean }
-export type SessionMenuHandle = ReturnType<typeof DropdownMenu.createHandle<SessionMenuTarget>>
+type SessionMenuHandle = ReturnType<typeof DropdownMenu.createHandle<SessionMenuTarget>>
 
 /** 一颗会话 ⋯:`SessionActions` 那个菜单的 Trigger。 */
 export function SessionMenuButton({ menu, target, id, size, className, testId }: { menu: SessionMenuHandle; target: SessionMenuTarget; id?: string; size: 'md' | 'lg'; className?: string; testId: string }) {

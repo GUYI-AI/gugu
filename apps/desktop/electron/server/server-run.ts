@@ -13,21 +13,7 @@ import { rotateByCopyTruncate, SERVICE_LOG_CHECK_MS } from './server-log-rotate'
 import { SUPERVISOR_HEALTH_MS, writeSupervisorHealth } from './server-health'
 import { killServerDescendantsSync } from './server-processes'
 
-export async function runSingleServer(prepare: () => void, runAccount: (userId: string, directory: string) => Promise<void>): Promise<void> {
-  const home = serverHome()
-  const warn = (message: string): void => { process.stderr.write(`[server] ${message}\n`) }
-  const exitServer = (code: number): never => {
-    try { killServerDescendantsSync() }
-    catch (error) { warn(`Could not reap server subprocesses: ${String(error)}`) }
-    process.exit(code)
-  }
-  const exitConfig = (message: string): never => {
-    warn(message)
-    // The deployed guard must still be able to restore the old multi-account server.
-    if (legacyGuardActive(home)) exitServer(1)
-    if (process.env.GUGU_SERVER_SUPERVISED !== 'systemd') markStopped(home)
-    return exitServer(EXIT_CONFIG)
-  }
+function prepareServerInstallation(home: string, prepare: () => void, warn: (message: string) => void, exitServer: (code: number) => never) {
   const release = claimHomeLock(home)
   if (!release) {
     let holder: number | null = null
@@ -52,6 +38,10 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
     setInterval(rotateLog, SERVICE_LOG_CHECK_MS).unref()
   }
   applyLoginShell(home)
+  return layout
+}
+
+function startSupervisorHealth(home: string, warn: (message: string) => void, exitServer: (code: number) => never): void {
   const startedAt = Date.now()
   const health = () => {
     if (ownsHomeLock(home) === false) {
@@ -62,13 +52,9 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
   }
   health()
   setInterval(health, SUPERVISOR_HEALTH_MS).unref()
-  const readCurrent = () => {
-    try { return readServerAccount() }
-    catch (error) { return exitConfig(error instanceof Error ? error.message : String(error)) }
-  }
-  const currentAccount = readCurrent()
-  if (currentAccount) removeLegacyBrowserLogins(currentAccount.dataDir, { info: warn, warn })
+}
 
+function registerWaitingHandlers(home: string, warn: (message: string) => void, exitServer: (code: number) => never) {
   const stopWhileWaiting = (): void => {
     if (!['systemd', 'launchd'].includes(process.env.GUGU_SERVER_SUPERVISED ?? '')) markStopped(home)
     exitServer(143)
@@ -82,8 +68,44 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
   process.on('SIGINT', stopWhileWaiting)
   const restartWhileWaiting = (): void => { exitServer(75) }
   process.on('SIGUSR2', restartWhileWaiting)
+  const clearWaitingHandlers = () => {
+    process.removeListener('SIGTERM', stopWhileWaiting)
+    process.removeListener('SIGINT', stopWhileWaiting)
+    process.removeListener('SIGUSR2', restartWhileWaiting)
+    process.removeListener('uncaughtException', crashWhileWaiting)
+  }
+  return { restartWhileWaiting, clearWaitingHandlers }
+}
+
+function exitInvalidConfiguration(home: string, message: string, warn: (message: string) => void, exitServer: (code: number) => never): never {
+  warn(message)
+  // The deployed guard must still be able to restore the old multi-account server.
+  if (legacyGuardActive(home)) exitServer(1)
+  if (process.env.GUGU_SERVER_SUPERVISED !== 'systemd') markStopped(home)
+  return exitServer(EXIT_CONFIG)
+}
+
+export async function runSingleServer(prepare: () => void, runAccount: (userId: string, directory: string) => Promise<void>): Promise<void> {
+  const home = serverHome()
+  const warn = (message: string): void => { process.stderr.write(`[server] ${message}\n`) }
+  const exitServer = (code: number): never => {
+    try { killServerDescendantsSync() }
+    catch (error) { warn(`Could not reap server subprocesses: ${String(error)}`) }
+    process.exit(code)
+  }
+  const exitConfig = (message: string): never => exitInvalidConfiguration(home, message, warn, exitServer)
+  const layout = prepareServerInstallation(home, prepare, warn, exitServer)
+  startSupervisorHealth(home, warn, exitServer)
+  const readCurrent = () => {
+    try { return readServerAccount() }
+    catch (error) { return exitConfig(error instanceof Error ? error.message : String(error)) }
+  }
+  const currentAccount = readCurrent()
+  if (currentAccount) removeLegacyBrowserLogins(currentAccount.dataDir, { info: warn, warn })
+
+  const { restartWhileWaiting, clearWaitingHandlers } = registerWaitingHandlers(home, warn, exitServer)
   const signedInAccount = () => { const current = readCurrent(); return current?.signedIn ? current : null }
-  let account
+  let account: ReturnType<typeof signedInAccount>
   try { account = signedInAccount() }
   catch (error) { return exitConfig(error instanceof Error ? error.message : String(error)) }
   if (!process.env.GUGU_SERVER_SUPERVISED && layout && liveKeeperPid(home) === null) {
@@ -106,10 +128,7 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
       catch (error) { return exitConfig(error instanceof Error ? error.message : String(error)) }
     }
   }
-  process.removeListener('SIGTERM', stopWhileWaiting)
-  process.removeListener('SIGINT', stopWhileWaiting)
-  process.removeListener('SIGUSR2', restartWhileWaiting)
-  process.removeListener('uncaughtException', crashWhileWaiting)
+  clearWaitingHandlers()
   bootingAccount = true
   await runAccount(account.userId, account.dir)
 }

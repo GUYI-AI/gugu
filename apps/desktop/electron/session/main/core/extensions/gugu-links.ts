@@ -4,7 +4,7 @@ import type { ExtensionHostAction, ExtensionHostActionResult } from '@shared/ext
 import { openLinkWith, type LinkOpenOutcome } from '@shared/extensions/open-link';
 import { sessionHostLocale } from '@main/core/host-locale';
 
-export function currentLinkScheme(): string {
+function currentLinkScheme(): string {
   return guguLinkScheme({ tier: process.env.GUGU_TIER, devLaunch: Boolean(process.defaultApp) });
 }
 
@@ -16,7 +16,7 @@ export const linkTo = (target: Exclude<GuguLinkTarget, { kind: 'server-login' }>
  * What only the app's main process knows when a session is opened (set at boot): the session an agent runs (its mapping on
  * this computer, else its machine's session list) and the platform recovery a session here gets before it is shown.
  */
-export type SessionOpening = {
+type SessionOpening = {
   agentSession(agentId: string, deviceId?: string): Promise<{ sessionId: string; deviceId?: string } | null>;
   ensureReady(sessionId: string): Promise<void>;
 };
@@ -30,9 +30,9 @@ export function setSessionOpening(next: SessionOpening | null): void {
  * `asker`: an App page's link goes to that page's window as its own action, so it opens where the page is.
  */
 export async function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: { message?: MessageItem }, asker?: (action: ExtensionHostAction) => Promise<ExtensionHostActionResult>): Promise<LinkOpenOutcome> {
-  const [{ extensionsService }, bridge, { sessionHere }, { actInWindow, listedSessionProject }] = await Promise.all([
+  const [{ extensionsService }, surfaceEvents, { sessionHere }, { actInWindow, listedSessionProject }] = await Promise.all([
     import('./extensions-root'),
-    import('./extension-bridge'),
+    import('./extension-surface-events'),
     import('./extension-show-session'),
     import('./extension-bridge-relay'),
   ]);
@@ -47,7 +47,7 @@ export async function openLink(raw: string | OpenTarget, groupParticipantRequest
       agentSession: async (agentId, deviceId) => (opening ? opening.agentSession(agentId, deviceId) : null),
       // App 面上那一格仍叫 sessionId(App 层那一刀改名);它的值就是那条会话的 id。
       reveal: async ({ sessionId, ...target }) =>
-        (await import('@main/core/sessions/session-orchestration')).revealExtensionTabInSession({ ...target, sessionId: sessionId }),
+        (await import('@main/core/sessions/session-pane-open')).revealExtensionTabInSession({ ...target, sessionId: sessionId }),
       openApp: async (extensionId, tab, chatId) => {
         const opened = await actInWindow({ kind: 'openApp', extensionId, tab, ...(chatId ? { chatId } : {}) });
         if (!opened || (typeof opened === 'object' && 'navigated' in opened)) throw new Error('The window did not return where the App opened');
@@ -63,10 +63,10 @@ export async function openLink(raw: string | OpenTarget, groupParticipantRequest
       },
       bringUp: async (session) => {
         if (await sessionHere(session.sessionId)) await opening?.ensureReady(session.sessionId);
-        await bridge.bringSessionUp({ ...session, ...(groupParticipantRequestId ? { groupParticipantRequestId } : {}) });
+        await surfaceEvents.bringSessionUp({ ...session, ...(groupParticipantRequestId ? { groupParticipantRequestId } : {}) });
       },
       deliver: (id, event, opened) => {
-        bridge.deliverToExtension(id, event, opened);
+        surfaceEvents.deliverToExtension(id, event, opened);
       },
     },
     raw,

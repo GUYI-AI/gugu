@@ -12,7 +12,7 @@
  * 输出给程序与人看:一句话、中英各一,❌ 堆原因码。
  * ⚠️ 只在 CLI 里跑:不碰 electron、不加载主进程,起得快。
  */
-import { ATTACH_EXIT, OPEN_EXTERNAL_CALL } from '../session/main/core/pty/attach/attach-protocol'
+import { ATTACH_EXIT, OPEN_EXTERNAL_CALL } from '../foundation/server/attach-protocol'
 import { callAccountProcess, accountRequestError } from './account-call'
 import { readServerAccount } from './server-layout'
 

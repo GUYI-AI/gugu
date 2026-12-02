@@ -139,14 +139,14 @@ vi.mock('@main/core/acp/controller', () => ({
   }),
 }));
 
-vi.mock('@main/core/sessions/session-orchestration', () => ({
+vi.mock('@main/core/sessions/spawn-model-selection', () => ({
   resolveCreateModelChoice: async (_provider: string, _runtime: string, model: string) =>
     model.startsWith('platform:')
       ? { model: null, platformModel: { modelId: model.slice('platform:'.length) } }
       : { model, platformModel: null },
 }));
 
-vi.mock('@main/embedded-boot', () => ({ acpStartInputFor: () => ({}) }));
+vi.mock('@main/core/acp/acp-start-input', () => ({ acpStartInputFor: () => ({}) }));
 
 // The row maps back to a session carrying the creation facts createSession wrote (initialSession config).
 vi.mock('@main/core/sessions/getSessions', () => ({

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { clampZoom, DOCUMENT_MAX_ZOOM, DOCUMENT_MIN_ZOOM, isPinchWheel, pinchZoom } from '@/session/shared/preview/pinch-zoom';
+import { clampZoom, DOCUMENT_MAX_ZOOM, DOCUMENT_MIN_ZOOM } from '@/session/shared/preview/pinch-zoom';
 import { platform } from '@/platform';
 import { readInterface, takeLegacyLocalStorage, writeInterface } from '@/lib/viewStateTable';
 import { FILE_ZOOM_ATTRIBUTE, FILE_ZOOM_EVENT, isFileZoomCommand, type FileZoomCommand } from '@/session/shared/preview/file-zoom';
@@ -31,7 +31,7 @@ export function readFileZoom(kind: FileZoomKind): number {
  * an App's page). A view that can sit beside another of its type keeps its own (`createFileZoomView`).
  * `shownOn`: the view the person zoomed — the new ratio floats over it for a moment (zoom B: no lasting control).
  */
-export function writeFileZoom(kind: FileZoomKind, value: number, shownOn?: Element | null): void {
+function writeFileZoom(kind: FileZoomKind, value: number, shownOn?: Element | null): void {
   if (!remembers(kind) || !Number.isFinite(value) || value <= 0 || value === readFileZoom(kind)) return;
   writeInterface(keyOf(kind), value);
   window.dispatchEvent(new Event(CHANGED));
@@ -63,7 +63,7 @@ export function showZoomRatio(on: Element, value: number) {
   view.clearTimeout(shown.timer);
   shown.timer = view.setTimeout(() => { element.dataset.shown = 'false'; }, 900);
 }
-export const subscribeFileZoom = (listener: () => void) => {
+const subscribeFileZoom = (listener: () => void) => {
   window.addEventListener(CHANGED, listener);
   window.addEventListener('storage', listener);
   return () => { window.removeEventListener(CHANGED, listener); window.removeEventListener('storage', listener); };
@@ -105,18 +105,28 @@ export function createFileZoomView(): FileZoomView {
 /** A view made of parts (a preview panel's ⋯ menu row and the document under it) shares one zoom through this. */
 export const FileZoomViewContext = createContext<FileZoomView | null>(null);
 
+/** bindFileZoom's key guard: keys it leaves alone (already handled, mid-composition, no Cmd/Ctrl, or with Alt). */
+function ignoresZoomKey(event: KeyboardEvent): boolean {
+  return event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey;
+}
+
+/** bindFileZoom's key map: the zoom command a key stands for, or null. */
+function zoomCommandForKey(event: KeyboardEvent): FileZoomCommand | null {
+  return event.key === '0' ? 'resetZoom' : event.key === '+' || event.key === '=' ? 'zoomIn' : event.key === '-' ? 'zoomOut' : null;
+}
+
 /** Native menus and page keys share the same viewer command, owned by actual focus. `apply` returning false leaves it to the window. */
 export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomCommand) => boolean | void): () => void {
   element.setAttribute(FILE_ZOOM_ATTRIBUTE, '');
   const command = (event: Event) => {
-    const detail = (event as CustomEvent).detail;
+    const detail = (event as CustomEvent<{ command?: unknown; handled?: boolean } | null>).detail;
     if (!isFileZoomCommand(detail?.command)) return;
     detail.handled = apply(detail.command) !== false;
   };
   const key = (event: KeyboardEvent) => {
     if (!(event.target instanceof Node) || !element.contains(event.target)) return;
-    if (event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey) return;
-    const command = event.key === '0' ? 'resetZoom' : event.key === '+' || event.key === '=' ? 'zoomIn' : event.key === '-' ? 'zoomOut' : null;
+    if (ignoresZoomKey(event)) return;
+    const command = zoomCommandForKey(event);
     if (!command || apply(command) === false) return;
     event.preventDefault();
     event.stopPropagation();
@@ -143,38 +153,6 @@ export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomComm
 
 export function zoomForCommand(current: number, command: FileZoomCommand): number {
   return command === 'resetZoom' ? 1 : current * (command === 'zoomIn' ? 1.2 : 1 / 1.2);
-}
-
-/**
- * Code editor: font size follows the text/code preference, and a pinch over the editor steps that preference
- * (one write per frame) instead of zooming the whole window.
- */
-export function bindEditorFileZoom(container: HTMLElement, setFontSize: (px: number) => void, baseFontSize: number): () => void {
-  const apply = () => setFontSize(baseFontSize * readFileZoom('text-code'));
-  const offPreference = subscribeFileZoom(apply);
-  const offCommand = bindFileZoom(container, command => writeFileZoom('text-code', clampZoom(zoomForCommand(readFileZoom('text-code'), command), DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM), container));
-  let pendingDeltaY = 0;
-  let frame = 0;
-  const flush = () => {
-    frame = 0;
-    writeFileZoom('text-code', pinchZoom(readFileZoom('text-code'), pendingDeltaY, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM), container);
-    pendingDeltaY = 0;
-  };
-  const wheel = (event: WheelEvent) => {
-    if (!isPinchWheel(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    pendingDeltaY += event.deltaY;
-    if (!frame) frame = requestAnimationFrame(flush);
-  };
-  container.addEventListener('wheel', wheel, { capture: true, passive: false });
-  apply();
-  return () => {
-    offPreference();
-    offCommand();
-    container.removeEventListener('wheel', wheel, { capture: true });
-    if (frame) cancelAnimationFrame(frame);
-  };
 }
 
 /** `view`: the zoom this view keeps; by default the enclosing `FileZoomViewContext`'s, else one of its own. */

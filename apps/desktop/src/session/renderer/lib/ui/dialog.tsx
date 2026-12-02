@@ -8,7 +8,7 @@ import { cn } from '@renderer/utils/utils';
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
 import { useOverlayOcclusionProbe } from '@/lib/overlayOcclusion';
 import { DIALOG_SCROLL_BODY } from '@renderer/lib/modal/modal-chrome';
-import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface';
+import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface-context';
 
 function Dialog({ onOpenChange, ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} onOpenChange={(next, details) => {

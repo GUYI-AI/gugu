@@ -15,7 +15,7 @@ export const RENDERER_CRASH_WINDOW_MS = 5 * 60_000
 /** 这段时间里第几次崩溃时不再自动重新载入 */
 export const RENDERER_CRASH_LIMIT = 3
 
-export type RendererGoneDecision = 'ignore' | 'reload' | 'give-up'
+type RendererGoneDecision = 'ignore' | 'reload' | 'give-up'
 
 /**
  * @param reason Electron `render-process-gone` 的 details.reason
@@ -37,7 +37,7 @@ export function decideRendererGone(
 /** 连着崩到上限时当面问的结果;no-window = 窗口已经没了,问不了 */
 export type CrashDialogChoice = 'reload' | 'quit' | 'no-window'
 
-export interface MainRendererGoneDeps {
+interface MainRendererGoneDeps {
   /** 应用正在退出:这时没了的渲染进程是被收掉的 */
   isQuitting: () => boolean
   now: () => number
@@ -93,7 +93,7 @@ export function createMainRendererGoneHandler(deps: MainRendererGoneDeps) {
  * 界面那一侧一个字都没有 —— 事后分不出是界面卡住、主进程卡住还是 GPU 出事。所以只记下来:什么时候开始、
  * 卡了多久、当时是哪个渲染进程、GPU 进程在不在。❌ 不替人做决定(不重载、不弹窗):卡住的页面多半自己会回来。
  */
-export interface MainRendererResponsivenessDeps {
+interface MainRendererResponsivenessDeps {
   now: () => number
   /** 主窗口渲染进程的 pid(`webContents.getOSProcessId()`) */
   rendererPid: () => number

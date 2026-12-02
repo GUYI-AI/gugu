@@ -1,12 +1,12 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { StateAddress } from 'libsodium-wrappers'
-import { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRevision, type FileBytes, type FileRevision } from './fileResolver'
+import { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRevision, type FileBytes, type FileRevision } from './fileRevision'
 
 // Versioned framing, not a cipher: libsodium supplies the nonce, authentication and stream state.
 const MAGIC = new TextEncoder().encode('GGFILE01')
 const HEADER_BYTES = 24
 const AUTH_BYTES = 17
-export const FILE_FRAME_BYTES = 256 * 1024
+const FILE_FRAME_BYTES = 256 * 1024
 export interface FileSink {
   /** Private staging only; commit atomically publishes the authenticated result. */
   write(bytes: Uint8Array): Promise<void>
@@ -33,7 +33,7 @@ const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).p
  * against ~220 ms in noble), so a kept copy checked before it is shown costs nothing visible. A larger one streams through
  * noble, never held whole in memory.
  */
-export const ONE_SHOT_DIGEST_BYTES = 64 * 1024 ** 2
+const ONE_SHOT_DIGEST_BYTES = 64 * 1024 ** 2
 /** A whole Blob's sha256 (hex), the fastest way this runtime has (@@@native-file-sha256). */
 export async function blobSha256(blob: Blob): Promise<string> {
   const subtle = globalThis.crypto?.subtle
@@ -89,6 +89,19 @@ export async function copyVerifiedFile(revision: FileRevision, source: FileBytes
   } catch (error) { await sink.abort(); throw error } finally { hash.destroy() }
 }
 
+function decryptFrame(
+  sodium: Awaited<ReturnType<typeof loadSodium>>,
+  state: StateAddress,
+  cipher: Uint8Array,
+  aad: Uint8Array,
+  tag: number,
+  length: number,
+): Uint8Array {
+  const pulled = sodium.crypto_secretstream_xchacha20poly1305_pull(state, cipher, aad)
+  if (!pulled || pulled.tag !== tag || pulled.message.byteLength !== length) throw new Error('File authentication failed')
+  return pulled.message
+}
+
 /** Plaintext/ciphertext are bounded reads; neither a whole file nor secret stream state crosses IPC. */
 export async function transformFile(input: {
   direction: 'encrypt' | 'decrypt'; revision: FileRevision; source: FileBytes; sink: FileSink
@@ -130,9 +143,7 @@ export async function transformFile(input: {
         await sink.write(cipher)
       } else {
         cipher = await exact(source, encryptedOffset, length + AUTH_BYTES)
-        const pulled = sodium.crypto_secretstream_xchacha20poly1305_pull(state, cipher, aad)
-        if (!pulled || pulled.tag !== tag || pulled.message.byteLength !== length) throw new Error('File authentication failed')
-        plain = pulled.message
+        plain = decryptFrame(sodium, state, cipher, aad, tag, length)
         await sink.write(plain)
       }
       plainHash.update(plain); cipherHash.update(cipher)

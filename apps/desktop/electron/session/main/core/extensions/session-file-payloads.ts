@@ -1,12 +1,12 @@
 import { APP_FILE_MAX_BYTES, type AppFileVersionContent } from '@shared/extensions/app-runtime-protocol';
-import { sessionAppPageFileRefs, type SessionAppPageFilePayload } from '@shared/extensions/session-app-page-files';
+import { taskPageFileRefs, type TaskPageFilePayload } from '@shared/extensions/task-page-files';
 import type { BridgeCaller } from './extension-bridge';
 import type { DesktopFilePage } from './app-files';
 
 /** `live`: a live text file, whose content now is its text (no version holds it; gugu-dev#1865). */
-export type SessionFileMetadata = { id: string; chat: string; name: string; contentType: string; version: number; size: number | null; live?: boolean };
-export type SessionFileSource = {
-  metadata(page: DesktopFilePage, ref: { id: string; chat: string }): Promise<SessionFileMetadata>;
+type TaskFileMetadata = { id: string; chat: string; name: string; contentType: string; version: number; size: number | null; live?: boolean };
+type TaskFileSource = {
+  metadata(page: DesktopFilePage, ref: { id: string; chat: string }): Promise<TaskFileMetadata>;
   version(page: DesktopFilePage, ref: { id: string; chat: string }, version: number): Promise<AppFileVersionContent>;
   /** A live text file's text now (`live` in its metadata). */
   text(page: DesktopFilePage, ref: { id: string; chat: string }): Promise<string>;
@@ -19,19 +19,19 @@ function cancellable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
     const abort = () => { signal.removeEventListener('abort', abort); reject(signal.reason); };
     signal.addEventListener('abort', abort, { once: true });
     work.then(value => { signal.removeEventListener('abort', abort); if (signal.aborted) reject(signal.reason); else resolve(value); },
-      error => { signal.removeEventListener('abort', abort); reject(error); });
+      (error: unknown) => { signal.removeEventListener('abort', abort); reject(error); });
     if (signal.aborted) abort();
   });
 }
 
 /** Reads only files the host handed this exact live call. Broader App file grants never substitute for that proof. */
-export async function readSessionFilePayloads(caller: BridgeCaller, refs: unknown, signal: AbortSignal,
-  source: SessionFileSource): Promise<SessionAppPageFilePayload[]> {
+export async function readTaskFilePayloads(caller: BridgeCaller, refs: unknown, signal: AbortSignal,
+  source: TaskFileSource): Promise<TaskPageFilePayload[]> {
   signal.throwIfAborted();
   if (caller.kind !== 'program' || !caller.callingSession || !caller.callingAgent || !caller.signal) {
     throw refuse('denied', 'File payloads need a current agent task call and its handed file cards');
   }
-  const given = sessionAppPageFileRefs(refs);
+  const given = taskPageFileRefs(refs);
   const authorized: { page: DesktopFilePage; ref: { id: string; chat: string }; expectedVersion?: number }[] = [];
   for (const file of given) {
     signal.throwIfAborted();
@@ -49,7 +49,7 @@ export async function readSessionFilePayloads(caller: BridgeCaller, refs: unknow
     authorized.push({ page: { ...page, signal }, ref: { id: handed.id, chat: handed.chat }, expectedVersion: file.expectedVersion ?? versions?.[0] });
   }
   // All per-call grants pass before the first metadata/content request. All sizes pass before any content read.
-  const ready: { page: DesktopFilePage; ref: { id: string; chat: string }; expectedVersion?: number; metadata: SessionFileMetadata }[] = [];
+  const ready: { page: DesktopFilePage; ref: { id: string; chat: string }; expectedVersion?: number; metadata: TaskFileMetadata }[] = [];
   let total = 0;
   for (const file of authorized) {
     signal.throwIfAborted();
@@ -62,7 +62,7 @@ export async function readSessionFilePayloads(caller: BridgeCaller, refs: unknow
     if (total > APP_FILE_MAX_BYTES) throw refuse('too-large', 'File payloads exceed the 25 MiB combined limit');
     ready.push({ ...file, metadata });
   }
-  const payloads: SessionAppPageFilePayload[] = [];
+  const payloads: TaskPageFilePayload[] = [];
   let actual = 0;
   for (const file of ready) {
     signal.throwIfAborted();
@@ -91,7 +91,7 @@ export async function readSessionFilePayloads(caller: BridgeCaller, refs: unknow
 }
 
 /** Existing file authority and verified snapshot transport; no filesystem path or driver in this adapter. */
-export async function sessionFilePayloadSource(): Promise<SessionFileSource> {
+export async function taskFilePayloadSource(): Promise<TaskFileSource> {
   const files = await import('./app-files');
   return {
     metadata: (page, ref) => files.appFilePayloadMetadata(page, { ref }),

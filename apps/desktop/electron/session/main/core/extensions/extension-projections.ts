@@ -10,7 +10,7 @@ import { anySignal } from '@gugu/core/shared/anySignal';
 import { projectionPresentation, sameProjectionPicture, type ProjectionPresentation } from '@shared/extensions/projection-presentation';
 
 /** Supplied by the invoking tool/page's host binding, never by an App's parameters. */
-export interface ProjectionPrincipal { extensionId: string; sessionId: string; projectId?: string }
+interface ProjectionPrincipal { extensionId: string; sessionId: string; projectId?: string }
 export interface ProjectionSource {
   input(input: ProjectionInput, context: { frame: ProjectionFrame; signal: AbortSignal; viewer: string }): Promise<ProjectionInputOutcome | void>;
   /** Release this viewer's held keys/buttons before another viewer's next input. */

@@ -43,7 +43,7 @@ function isPack(value: unknown): value is ThemePack {
     && packModes(pack).every((mode) => typeof pack.modes[mode]?.bg === 'string' && typeof pack.modes[mode]?.fg === 'string');
 }
 
-export function readImportedThemePacks(): ThemePack[] {
+function readImportedThemePacks(): ThemePack[] {
   const list = readJson<unknown>(IMPORTED_KEY, []);
   return Array.isArray(list) ? list.filter(isPack) : [];
 }
@@ -52,7 +52,7 @@ export function allThemePacks(): ThemePack[] {
   return [...BUILTIN_THEME_PACKS, ...readImportedThemePacks()];
 }
 
-export function findThemePack(id: string | undefined): ThemePack | undefined {
+function findThemePack(id: string | undefined): ThemePack | undefined {
   return id ? allThemePacks().find((pack) => pack.id === id) : undefined;
 }
 

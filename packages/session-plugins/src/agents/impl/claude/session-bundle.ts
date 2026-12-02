@@ -17,7 +17,6 @@ import type {
   SessionMaterialization,
   SessionMaterializationContext,
   SessionMcpServer,
-  SessionPromptBlocks,
 } from '@gugu/session-core/agents/plugins';
 import { extensionSkillFolderName } from '@gugu/session-core/agents/plugins';
 import { stripManagedJsonHooks } from '@gugu/session-core/agents/plugins/helpers';
@@ -27,16 +26,17 @@ import {
   assertSessionMcpStdioEnv,
   sessionMcpAuthorization,
 } from '../../helpers/session-mcp';
+import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 
-export const CLAUDE_GUGU_PACKAGE_ID = 'gugu-product';
-export const CLAUDE_GUGU_PACKAGE_VERSION = '1.0.0';
+const CLAUDE_GUGU_PACKAGE_ID = 'gugu-product';
+const CLAUDE_GUGU_PACKAGE_VERSION = '1.0.0';
 /**
  * 资源库 → MCP 带上的那几台(用户自己的 server,经咕咕送)单独装进这个插件,❌ 装进 `gugu-product`。
  * 工具名于是是 `mcp__plugin_mcp-library_<server>__<tool>`,和用户自己装的插件同形;装在咕咕品牌的插件里时,
  * GLM-5.3 在 Claude 终端腿上每次都把 `gugu-product_` 那一段「纠正」掉,调不到(10-18 mac1 抓包)。
  * 名字取中性的一个;用户自己装了一个同名插件的话,两份会在 Claude 里撞 —— 实测前没见过,记在这里。
  */
-export const CLAUDE_LIBRARY_PLUGIN_ID = 'mcp-library';
+const CLAUDE_LIBRARY_PLUGIN_ID = 'mcp-library';
 
 /** 这一台在 Claude 里装在哪个插件里(工具名的前缀跟着它)。 */
 const pluginIdOf = (server: SessionMcpServer): string => (server.library ? CLAUDE_LIBRARY_PLUGIN_ID : CLAUDE_GUGU_PACKAGE_ID);
@@ -385,14 +385,6 @@ export const claudeSessionBundleDescriptor = {
   },
 } satisfies SessionBundleDescriptor;
 
-function renderPromptBlocks(blocks: SessionPromptBlocks): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
-
-function deliveredPromptBlocks(blocks: SessionPromptBlocks): (keyof SessionPromptBlocks)[] {
-  return (['platform', 'identity'] as const).filter((key) => Boolean(blocks[key]));
-}
-
 /**
  * 终端腿的系统提示载体 —— 正文落盘,argv 上**只有一条路径**。
  *
@@ -606,7 +598,7 @@ function materializeMcpEnv(bundle: SessionCapabilityBundle, env: Record<string, 
  * 调用方没给 `GUGU_HOME`(只有不经宿主的单测会这样)就不给这个变量 —— 桥接那一侧的语义是
  * 「不记跨进程」,与没有这个补丁时一样,不是换一个猜法。
  */
-export const CLAUDE_ACP_BRIDGE_STATE_DIR_ENV = 'CLAUDE_AGENT_ACP_STATE_DIR';
+const CLAUDE_ACP_BRIDGE_STATE_DIR_ENV = 'CLAUDE_AGENT_ACP_STATE_DIR';
 
 function claudeAcpBridgeStateEnv(bundle: SessionCapabilityBundle): Record<string, string> {
   const guguHome = bundle.env.GUGU_HOME?.trim();
@@ -687,21 +679,7 @@ export function materializeClaudeSessionBundle(
   const promptValue = renderPromptBlocks(bundle.promptBlocks);
   const delivered = deliveredPromptBlocks(bundle.promptBlocks);
   const appendTuiPrompt = ctx.lifecycle !== 'resume' && promptValue.length > 0;
-  const artifacts = plugin
-    ? [
-        ...plugin.entry.artifacts.map((artifact) => ({
-          ...artifact,
-          path: join(plugin.root, artifact.path),
-        })),
-        // 这一份是**按会话生成**的(见 pluginMcpConfigFor);静态包里没有它,所以在这里补。
-        {
-          path: join(plugin.root, '.mcp.json'),
-          content: pluginMcpConfigContent(bundle),
-          mode: 0o644 as const,
-        },
-        ...(library?.artifacts ?? []),
-      ]
-    : [];
+  const artifacts = claudePluginArtifacts(bundle, plugin, library?.artifacts);
 
   const common = {
     env,
@@ -712,105 +690,16 @@ export function materializeClaudeSessionBundle(
     report: report(ctx, bundle),
   };
 
+  const paths = { plugin: plugin?.root, library: library?.root };
+  const prompt = { value: promptValue, delivered };
   if (ctx.surface === 'tui') {
-    const promptFile = appendTuiPrompt ? tuiPromptFile(bundle, promptValue) : null;
-    const allowed = plugin ? guguMcpAllowRules(bundle) : [];
-    return {
-      ...common,
-      artifacts: [...artifacts, ...(promptFile ? [promptFile] : [])],
-      argsAppend: [
-        // `--allowedTools` takes every argument up to the next flag: `--plugin-dir` must follow it.
-        ...(allowed.length > 0 ? ['--allowedTools', ...allowed] : []),
-        ...(plugin ? ['--plugin-dir', plugin.root] : []),
-        ...(library ? ['--plugin-dir', library.root] : []),
-        ...(promptFile ? ['--append-system-prompt-file', promptFile.path] : []),
-      ],
-      ...(appendTuiPrompt ? { prompt: { value: promptValue, delivered } } : {}),
-      acp: undefined,
-      configMerges: [],
-    };
+    return materializeClaudeTui(common, bundle, paths, appendTuiPrompt ? prompt : undefined);
   }
 
-  const settingsHome = bundle.env.GUGU_HOME?.trim();
-  if (!settingsHome && reviewer) {
-    throw new Error('Claude AI review requires a host-owned settings directory');
-  }
-  const reviewerSettings = settingsHome && reviewer ? {
-    path: join(settingsHome, 'capability-packages', 'claude', 'reviewer-settings', `${createHash('sha256').update(reviewer).digest('hex')}.json`),
-    content: `${JSON.stringify(claudeReviewSettings({}, reviewer))}\n`,
-    mode: 0o600 as const,
-  } : null;
-  const options = {
-    ...(reviewerSettings ? { settings: reviewerSettings.path } : {}),
-    // ACP `options.settings` names a host-owned file, never an inline object. The apply layer
-    // writes the reviewer artifact; a protected platform document can replace its path.
-    // A native session's Fast reaches Claude through the ACP `fast` config option at startup
-    // (SessionManager.applyInitialFastMode), so an inline copy would be a second path that the
-    // wire rejects before the adapter is ever spawned.
-    ...(plugin ? { plugins: [{ type: 'local', path: plugin.root }, ...(library ? [{ type: 'local', path: library.root }] : [])] } : {}),
-    // #5117 咕咕在子智能体卡上有「停止」按钮(适配器 `_session/async_task/stop` → SDK `stop_task`)。
-    // 向 SDK 声明这一点(0.3.257 起认):按「停止」中断这一轮时**放过**还在跑的后台子智能体,
-    // 由用户一个个停;不声明的话 SDK 会在中断时把后台任务全杀掉(它的 fail-closed 默认)。
-    perSessionStopAffordance: true,
-    // The adapter turns this on by default: after every turn the CLI sends one more full request to predict
-    // the next prompt. Gugu never shows that prediction, and a reply arriving before its first byte cancels it.
-    promptSuggestions: false,
-  };
+  const reviewerSettings = claudeReviewerSettings(bundle, reviewer);
+  const options = claudeAcpOptions(paths, reviewerSettings);
   if (ctx.surface === 'acp') {
-    // spec `mcp-session-toggle`:用户在 `/mcp` 里关掉的那几台,交给 claude 自己的 `disallowedTools`
-    // (`mcp__<server>` 摘掉那一台的全部工具)。claude 照常自己解析它的每一层配置 —— 用户级、本地级、
-    // 项目级、插件 —— 只少被关的那几台。归属来自能力包里的 owner 标记，❌ 不比名字常量。
-    const disabled = new Set(bundle.mcpDisabled ?? []);
-    const toggleServers: McpToggleServer[] = [
-      ...bundle.mcpServers.map((server) => ({
-        name: server.name,
-        enabled: !disabled.has(server.name),
-        // Legacy callers predate the owner marker and only ever supplied Gugu's bridge.
-        // New user-config entries are marked explicitly by the Electron conversion boundary.
-        owner: server.owner ?? 'gugu',
-      })),
-      ...[...disabled]
-        .filter((name) => !bundle.mcpServers.some((server) => server.name === name))
-        .map((name) => ({ name, enabled: false, owner: 'user' as const })),
-    ];
-    const directive = mcpToggleDirective('disallowed-tools', toggleServers, {
-      granularity: 'per-server',
-    });
-    // 用户自己的那几台在 claude 眼里叫 `mcp__<名>`;咕咕经插件投递的(集成)叫 `mcp__plugin_<包>_<名>` ——
-    // 与下面 `allowedTools` 同一个前缀。用户自己装的插件带的 server,读侧按 claude 的列法叫
-    // `plugin:<插件>:<名>`(mcp-scopes.ts),工具前缀同样是 `mcp__plugin_<插件>_<名>`。
-    const pluginOf = new Map(bundle.mcpServers.filter((server) => server.owner !== 'user').map((server) => [server.name, pluginIdOf(server)]));
-    const disallowed = directive.kind === 'disallowed-tools'
-      ? directive.disabled.map((name) => {
-          const pluginId = pluginOf.get(name);
-          return pluginId ? `mcp__plugin_${pluginId}_${name}` : claudeUserServerToolPrefix(name);
-        })
-      : [];
-    const allowed = guguMcpAllowRules(bundle);
-    return {
-      ...common,
-      artifacts: [...artifacts, ...(reviewerSettings ? [reviewerSettings] : [])],
-      // 桥接自己的状态目录只进**适配器进程**的 env(物化结果的 env 叠在它的 spawn env 最上面);
-      // 下面 `claudeCode.options.env` 那一份是给 claude 的,仍是原来的 `env`。
-      env: { ...env, ...claudeAcpBridgeStateEnv(bundle) },
-      argsAppend: [],
-      acp: {
-        mcpServers: [],
-        meta: {
-          claudeCode: {
-            options: {
-              ...options,
-              ...(allowed.length > 0 ? { allowedTools: allowed } : {}),
-              // 适配器把它与自己的那份合并(`[...userProvidedOptions.disallowedTools, ...自己的]`),❌ 不覆盖。
-              ...(disallowed.length > 0 ? { disallowedTools: disallowed } : {}),
-              env,
-            },
-          },
-        },
-      },
-      ...(promptValue ? { prompt: { value: promptValue, delivered } } : {}),
-      configMerges: [],
-    };
+    return materializeClaudeAcp(common, bundle, options, reviewerSettings, prompt);
   }
 
   return {
@@ -829,6 +718,157 @@ export function materializeClaudeSessionBundle(
     ...(bundle.promptBlocks.platform
       ? { prompt: { value: bundle.promptBlocks.platform, delivered: ['platform'] } }
       : {}),
+    configMerges: [],
+  };
+}
+
+type ClaudeMaterializationBase = Pick<
+  SessionMaterialization,
+  'env' | 'artifacts' | 'tomlOverlays' | 'symlinks' | 'directorySymlinkOverlays' | 'report'
+>;
+type ClaudePluginPaths = { plugin?: string; library?: string };
+type ClaudePrompt = NonNullable<SessionMaterialization['prompt']>;
+
+function claudePluginArtifacts(
+  bundle: SessionCapabilityBundle,
+  plugin: { entry: CapabilityPackage; root: string } | null,
+  libraryArtifacts: readonly GeneratedArtifact[] | undefined
+): GeneratedArtifact[] {
+  return plugin
+    ? [
+        ...plugin.entry.artifacts.map((artifact) => ({
+          ...artifact,
+          path: join(plugin.root, artifact.path),
+        })),
+        // 这一份是**按会话生成**的(见 pluginMcpConfigFor);静态包里没有它,所以在这里补。
+        {
+          path: join(plugin.root, '.mcp.json'),
+          content: pluginMcpConfigContent(bundle),
+          mode: 0o644 as const,
+        },
+        ...(libraryArtifacts ?? []),
+      ]
+    : [];
+}
+
+function materializeClaudeTui(
+  common: ClaudeMaterializationBase,
+  bundle: SessionCapabilityBundle,
+  paths: ClaudePluginPaths,
+  prompt: ClaudePrompt | undefined
+): SessionMaterialization {
+  const promptFile = prompt ? tuiPromptFile(bundle, prompt.value) : null;
+  const allowed = paths.plugin ? guguMcpAllowRules(bundle) : [];
+  return {
+    ...common,
+    artifacts: [...common.artifacts, ...(promptFile ? [promptFile] : [])],
+    argsAppend: [
+      // `--allowedTools` takes every argument up to the next flag: `--plugin-dir` must follow it.
+      ...(allowed.length > 0 ? ['--allowedTools', ...allowed] : []),
+      ...(paths.plugin ? ['--plugin-dir', paths.plugin] : []),
+      ...(paths.library ? ['--plugin-dir', paths.library] : []),
+      ...(promptFile ? ['--append-system-prompt-file', promptFile.path] : []),
+    ],
+    ...(prompt ? { prompt } : {}),
+    acp: undefined,
+    configMerges: [],
+  };
+}
+
+function claudeReviewerSettings(bundle: SessionCapabilityBundle, reviewer: string | undefined): GeneratedArtifact | null {
+  const settingsHome = bundle.env.GUGU_HOME?.trim();
+  if (!settingsHome && reviewer) {
+    throw new Error('Claude AI review requires a host-owned settings directory');
+  }
+  return settingsHome && reviewer ? {
+    path: join(settingsHome, 'capability-packages', 'claude', 'reviewer-settings', `${createHash('sha256').update(reviewer).digest('hex')}.json`),
+    content: `${JSON.stringify(claudeReviewSettings({}, reviewer))}\n`,
+    mode: 0o600 as const,
+  } : null;
+}
+
+function claudeAcpOptions(paths: ClaudePluginPaths, reviewerSettings: GeneratedArtifact | null) {
+  return {
+    ...(reviewerSettings ? { settings: reviewerSettings.path } : {}),
+    // ACP `options.settings` names a host-owned file, never an inline object. The apply layer
+    // writes the reviewer artifact; a protected platform document can replace its path.
+    // A native session's Fast reaches Claude through the ACP `fast` config option at startup
+    // (SessionManager.applyInitialFastMode), so an inline copy would be a second path that the
+    // wire rejects before the adapter is ever spawned.
+    ...(paths.plugin ? { plugins: [{ type: 'local', path: paths.plugin }, ...(paths.library ? [{ type: 'local', path: paths.library }] : [])] } : {}),
+    // #5117 咕咕在子智能体卡上有「停止」按钮(适配器 `_session/async_task/stop` → SDK `stop_task`)。
+    // 向 SDK 声明这一点(0.3.257 起认):按「停止」中断这一轮时**放过**还在跑的后台子智能体,
+    // 由用户一个个停;不声明的话 SDK 会在中断时把后台任务全杀掉(它的 fail-closed 默认)。
+    perTaskStopAffordance: true,
+    // The adapter turns this on by default: after every turn the CLI sends one more full request to predict
+    // the next prompt. Gugu never shows that prediction, and a reply arriving before its first byte cancels it.
+    promptSuggestions: false,
+  };
+}
+
+function claudeAcpDisallowedTools(bundle: SessionCapabilityBundle): string[] {
+  // spec `mcp-session-toggle`:用户在 `/mcp` 里关掉的那几台,交给 claude 自己的 `disallowedTools`
+  // (`mcp__<server>` 摘掉那一台的全部工具)。claude 照常自己解析它的每一层配置 —— 用户级、本地级、
+  // 项目级、插件 —— 只少被关的那几台。归属来自能力包里的 owner 标记，❌ 不比名字常量。
+  const disabled = new Set(bundle.mcpDisabled ?? []);
+  const toggleServers: McpToggleServer[] = [
+    ...bundle.mcpServers.map((server) => ({
+      name: server.name,
+      enabled: !disabled.has(server.name),
+      // Legacy callers predate the owner marker and only ever supplied Gugu's bridge.
+      // New user-config entries are marked explicitly by the Electron conversion boundary.
+      owner: server.owner ?? 'gugu',
+    })),
+    ...[...disabled]
+      .filter((name) => !bundle.mcpServers.some((server) => server.name === name))
+      .map((name) => ({ name, enabled: false, owner: 'user' as const })),
+  ];
+  const directive = mcpToggleDirective('disallowed-tools', toggleServers, {
+    granularity: 'per-server',
+  });
+  // 用户自己的那几台在 claude 眼里叫 `mcp__<名>`;咕咕经插件投递的(集成)叫 `mcp__plugin_<包>_<名>` ——
+  // 与下面 `allowedTools` 同一个前缀。用户自己装的插件带的 server,读侧按 claude 的列法叫
+  // `plugin:<插件>:<名>`(mcp-scopes.ts),工具前缀同样是 `mcp__plugin_<插件>_<名>`。
+  const pluginOf = new Map(bundle.mcpServers.filter((server) => server.owner !== 'user').map((server) => [server.name, pluginIdOf(server)]));
+  return directive.kind === 'disallowed-tools'
+    ? directive.disabled.map((name) => {
+        const pluginId = pluginOf.get(name);
+        return pluginId ? `mcp__plugin_${pluginId}_${name}` : claudeUserServerToolPrefix(name);
+      })
+    : [];
+}
+
+function materializeClaudeAcp(
+  common: ClaudeMaterializationBase,
+  bundle: SessionCapabilityBundle,
+  options: ReturnType<typeof claudeAcpOptions>,
+  reviewerSettings: GeneratedArtifact | null,
+  prompt: ClaudePrompt
+): SessionMaterialization {
+  const disallowed = claudeAcpDisallowedTools(bundle);
+  const allowed = guguMcpAllowRules(bundle);
+  return {
+    ...common,
+    artifacts: [...common.artifacts, ...(reviewerSettings ? [reviewerSettings] : [])],
+    // 桥接自己的状态目录只进**适配器进程**的 env(物化结果的 env 叠在它的 spawn env 最上面);
+    // 下面 `claudeCode.options.env` 那一份是给 claude 的,仍是原来的 `env`。
+    env: { ...common.env, ...claudeAcpBridgeStateEnv(bundle) },
+    argsAppend: [],
+    acp: {
+      mcpServers: [],
+      meta: {
+        claudeCode: {
+          options: {
+            ...options,
+            ...(allowed.length > 0 ? { allowedTools: allowed } : {}),
+            // 适配器把它与自己的那份合并(`[...userProvidedOptions.disallowedTools, ...自己的]`),❌ 不覆盖。
+            ...(disallowed.length > 0 ? { disallowedTools: disallowed } : {}),
+            env: common.env,
+          },
+        },
+      },
+    },
+    ...(prompt.value ? { prompt } : {}),
     configMerges: [],
   };
 }

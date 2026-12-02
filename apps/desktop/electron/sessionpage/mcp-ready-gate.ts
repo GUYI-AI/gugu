@@ -12,9 +12,9 @@ import { createLogger } from '../lib/logger'
  *    到点仍没来 ⇒ 记一条警告、照样开门 —— 消息照送(那一轮没有咕咕工具),❌ 不让用户的消息卡死在门外。
  *    MCP 起不来本身另有报告(能力加载报告里的 mcp 单元)。
  */
-export const MCP_READY_GATE_BUDGET_MS = 60_000
+const MCP_READY_GATE_BUDGET_MS = 60_000
 
-export interface ToolsListedSource {
+interface ToolsListedSource {
   onToolsListed(key: string, listener: () => void): () => void
 }
 
@@ -56,9 +56,9 @@ function watchToolsListed(host: ToolsListedSource, grantKey: string, sessionId: 
 }
 
 /** 咕咕自己那台之外的托管 server(集成、App)等这么久:它们起不来时,首句不该陪着等满一分钟。 */
-export const HOSTED_MCP_READY_GATE_BUDGET_MS = 15_000
+const HOSTED_MCP_READY_GATE_BUDGET_MS = 15_000
 
-export interface HostedToolsListedSource extends ToolsListedSource {
+interface HostedToolsListedSource extends ToolsListedSource {
   grantKeyFor(url: string): string | undefined
 }
 
@@ -84,4 +84,14 @@ export function hostedMcpToolsListedGate(
     return []
   })
   return async () => { await Promise.all(watched.map((wait) => wait())) }
+}
+
+export function createSessionMcpStartupHooks(readHosts: () => Parameters<typeof hostedMcpToolsListedGate>[0]) {
+  /** The native conversation an ACP start opens: fork source first, resumed session second, otherwise a new session. */
+  const openedProviderSession = (info: { forkFromProviderSessionId?: string; providerSessionId?: string | null }): string | undefined =>
+    info.forkFromProviderSessionId ?? info.providerSessionId ?? undefined
+  // Subscribe before the engine starts. Only the returned wait starts the channel's deadline.
+  const sessionToolsListed = (servers: Parameters<typeof hostedMcpToolsListedGate>[1], sessionId: string): (() => Promise<void>) =>
+    hostedMcpToolsListedGate(readHosts(), servers, sessionId)
+  return { openedProviderSession, sessionToolsListed }
 }

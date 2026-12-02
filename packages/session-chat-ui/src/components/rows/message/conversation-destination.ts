@@ -3,7 +3,7 @@ import type { MeasureCtx } from '@session-chat/core/define';
 import { agentSendLabel } from '@session-chat/state/agent-send';
 import { readableLabel, rowTranslator } from '../readable-label';
 
-export const DESTINATION_HEIGHT = 22;
+const DESTINATION_HEIGHT = 22;
 export function conversationDestinationLayout(item: ChatMessage, ctx: MeasureCtx, width = ctx.width - 120) {
   if (!item.sentTo || (!ctx.theme.layout.agentConversation && !item.sentAttachment && !item.sentAttachments)) return null;
   const text = agentSendLabel(item.sentTo, rowTranslator(ctx), ctx.chatName ?? (() => null), ctx.selfIdentity);

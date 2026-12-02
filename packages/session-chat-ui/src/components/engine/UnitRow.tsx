@@ -57,6 +57,7 @@ import {
   onCleanup,
   onMount,
   untrack,
+  type Accessor,
 } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import { createHeightTween } from './create-height-tween';
@@ -116,7 +117,7 @@ function UnitDebugOverlay(props: {
 
 // ── UnitRowProps ──────────────────────────────────────────────────────────────
 
-export type UnitRowProps = {
+type UnitRowProps = {
   unit: RenderUnit;
   /** Absolute unit index in the flat units array (used by virt.setSize). */
   index: number;
@@ -177,33 +178,7 @@ export function UnitRow(props: UnitRowProps) {
   const appName = useAppName();
   let rowEl: HTMLElement | undefined;
 
-  const def = createMemo(() => UNIT_REGISTRY[props.unit.kind]);
-  // Keep mounted leaf renderers on their last inputs while hidden. Their own
-  // Markdown/process/tool layout memos must not bypass the row measure guard.
-  // A row first created while hidden waits until shown before mounting its leaf.
-  let lastRenderUnit: UnitRowProps['unit'] | undefined;
-  const renderUnit = createMemo(() => {
-    if (shown()) lastRenderUnit = props.unit;
-    return lastRenderUnit;
-  });
-  const renderDef = createMemo(() => {
-    const unit = renderUnit();
-    return unit ? UNIT_REGISTRY[unit.kind] : undefined;
-  });
-
-  const chrome = createMemo(() => props.unit.chrome);
-  const insetX = createMemo(() => chrome()?.insetX ?? 0);
-  // Only the previous/new latest bubble changes its expansion policy. Publishing
-  // another input must not remeasure every historical row's names and labels.
-  const latestConversationMessageId = createMemo(() => {
-    const id = props.latestConversationMessageId;
-    const replyId = props.unit.kind === 'turn-completion' ? (props.unit.data as { reply?: { id: string } }).reply?.id : undefined;
-    return id && (id === replyId || unitContainsItem(props.unit, id.replace(/:batch-\d+$/, ''))) ? id : null;
-  });
-  const finalReplyId = createMemo(() => {
-    const id = props.finalReplyId;
-    return id && unitContainsItem(props.unit, id) ? id : null;
-  });
+  const { def, renderUnit, renderDef, insetX, latestConversationMessageId, finalReplyId } = createRowContent(props, shown);
 
   // ── LOGICAL ctx — the true committed collapse state ─────────────────────────
   // This is what measure() always reads. The tween target comes from here.
@@ -236,6 +211,144 @@ export function UnitRow(props: UnitRowProps) {
   const activityOpen = () => !props.unit.activityFold || props.viewState.isCollapsed(props.unit.activityFold);
   const logicalReserved = createMemo(() => activityOpen() ? unitReservedHeight(props.unit, contentH()) : 0);
 
+  const tweenHandle = createRowTween(props, activityOpen, logicalReserved);
+  const animatedReserved = () => tweenHandle.height();
+  const animating = () => tweenHandle.animating();
+
+  // ── Deferred clip release ─────────────────────────────────────────────────
+  // When the tween finishes, hold overflow:hidden + the settled height for one
+  // rAF before releasing to height:auto / overflow:visible. This prevents a
+  // one-frame pop where the DOM and displayViewState swap content in the same
+  // frame that the compositor lays out the last animation position.
+  const [clipReleased, setClipReleased] = createSignal(!untrack(animating));
+
+  createEffect(() => {
+    const unit = renderUnit();
+    if (unit && shownFromFold(unit, props.viewState)) commands().onHeldShown?.(unit.itemId);
+  });
+
+  watchTweenClip(animating, setClipReleased);
+
+  // ── DISPLAY state — lags logical while collapsing ──────────────────────────
+  // While the animated height is larger than the logical target (shrinking),
+  // we are collapsing. Keep the expanded DOM mounted during this window so the
+  // content can be clipped-and-revealed rather than popped out immediately.
+  //
+  // `itemId` is the id used by viewState and expandedId; the unit's data object
+  // carries it as `id` for composite rows (thinking/execute/plan/file-op).
+  // For user-message rows, collapse comes from expandedId, not viewState.
+
+  const rowItemId = () => props.unit.itemId;
+  const collapsing = () => animating() && animatedReserved() > logicalReserved();
+
+  // Display viewState: override isCollapsed for this row's id while collapsing
+  // so def.Render keeps rendering the expanded state.
+  const displayViewState = {
+    isCollapsed: (id: string): boolean => {
+      if (collapsing() && id === rowItemId()) {
+        // Inverted semantics in use throughout: "collapsed" flag = "expanded"
+        // So returning true = "expanded" = keep the expanded content mounted.
+        return true;
+      }
+      return props.viewState.isCollapsed(id);
+    },
+  };
+
+  // Display measureCtx: also holds the expanded user-card open during collapse.
+  const readDisplayMeasureCtx = (): MeasureCtx => ({
+    theme: props.theme,
+    translate, commands: commands(), selfIdentity: self(), chatName, appName,
+    width: Math.max(0, props.rowWidth - 2 * insetX()),
+    isCollapsed: displayViewState.isCollapsed,
+    expanded: displayViewState.isCollapsed,
+    caches: props.caches,
+    measureEpoch: props.measureEpoch,
+    // While collapsing a user-message card: hold expandedId so the expanded
+    // render is kept alive during the tween.
+    expandedId: collapsing() ? rowItemId() : props.expandedId,
+    bodySize: props.bodySize,
+    editingMessage: props.editingMessage,
+    finalReplyId: finalReplyId(),
+    latestConversationMessageId: latestConversationMessageId(),
+    background: props.background,
+  });
+
+  let lastDisplayMeasureCtx = untrack(readDisplayMeasureCtx);
+  const displayMeasureCtx = createMemo(() => {
+    if (shown()) lastDisplayMeasureCtx = readDisplayMeasureCtx();
+    return lastDisplayMeasureCtx;
+  });
+
+  // ── Animated clip ─────────────────────────────────────────────────────────
+  // While animating, clamp the content container to the animated content height
+  // (= animatedReserved - gapBefore) and hide overflow so the reveal is smooth.
+  // At rest (animating === false), use `auto` / `visible` so steady-state
+  // rendering is exactly as before — no clip, no overflow truncation.
+
+  // clipHeight is threaded into RenderCtx so card-style rows (plan, execute)
+  // can track their root height to the animated value and keep the bottom
+  // border visible throughout the tween.
+  const renderCtx: RenderCtx = {
+    viewState: displayViewState,
+    measureCtx: displayMeasureCtx,
+    clipHeight: () => tweenHandle.clipHeight(props.unit.activityFold ? Math.min(props.unit.gapBefore, animatedReserved()) : props.unit.gapBefore),
+  };
+
+  return renderRow(props, {
+    rowElement: () => rowEl,
+    setRowElement: (element) => { rowEl = element; },
+    debug,
+    commands,
+    insetX,
+    renderUnit,
+    renderDef,
+    activityOpen,
+    animating,
+    animatedReserved,
+    clipReleased,
+    contentH,
+    renderCtx,
+  });
+}
+
+function createRowContent(props: UnitRowProps, shown: Accessor<boolean>) {
+  const def = createMemo(() => UNIT_REGISTRY[props.unit.kind]);
+  // Keep mounted leaf renderers on their last inputs while hidden. Their own
+  // Markdown/process/tool layout memos must not bypass the row measure guard.
+  // A row first created while hidden waits until shown before mounting its leaf.
+  let lastRenderUnit: UnitRowProps['unit'] | undefined;
+  const renderUnit = createMemo(() => {
+    if (shown()) lastRenderUnit = props.unit;
+    return lastRenderUnit;
+  });
+  const renderDef = createMemo(() => {
+    const unit = renderUnit();
+    return unit ? UNIT_REGISTRY[unit.kind] : undefined;
+  });
+
+  const chrome = createMemo(() => props.unit.chrome);
+  const insetX = createMemo(() => chrome()?.insetX ?? 0);
+  // Only the previous/new latest bubble changes its expansion policy. Publishing
+  // another input must not remeasure every historical row's names and labels.
+  const latestConversationMessageId = createMemo(() => {
+    const id = props.latestConversationMessageId;
+    const replyId = props.unit.kind === 'turn-completion' ? (props.unit.data as { reply?: { id: string } }).reply?.id : undefined;
+    return id && (id === replyId || unitContainsItem(props.unit, id.replace(/:batch-\d+$/, ''))) ? id : null;
+  });
+  const finalReplyId = createMemo(() => {
+    const id = props.finalReplyId;
+    return id && unitContainsItem(props.unit, id) ? id : null;
+  });
+
+  return { def, renderUnit, renderDef, insetX, latestConversationMessageId, finalReplyId };
+}
+
+
+function createRowTween(
+  props: UnitRowProps,
+  activityOpen: Accessor<boolean>,
+  logicalReserved: Accessor<number>,
+): TweenHandle {
   // ── Height tween ───────────────────────────────────────────────────────────
   //
   // Only genuine collapse/expand toggles should animate. Layout settling on
@@ -359,21 +472,10 @@ export function UnitRow(props: UnitRowProps) {
     };
   }
 
-  const animatedReserved = () => tweenHandle.height();
-  const animating = () => tweenHandle.animating();
+  return tweenHandle;
+}
 
-  // ── Deferred clip release ─────────────────────────────────────────────────
-  // When the tween finishes, hold overflow:hidden + the settled height for one
-  // rAF before releasing to height:auto / overflow:visible. This prevents a
-  // one-frame pop where the DOM and displayViewState swap content in the same
-  // frame that the compositor lays out the last animation position.
-  const [clipReleased, setClipReleased] = createSignal(!untrack(animating));
-
-  createEffect(() => {
-    const unit = renderUnit();
-    if (unit && shownFromFold(unit, props.viewState)) commands().onHeldShown?.(unit.itemId);
-  });
-
+function watchTweenClip(animating: Accessor<boolean>, setClipReleased: (released: boolean) => void): void {
   createEffect(() => {
     if (animating()) {
       // Clip immediately when a tween starts (no lag on entering clipped state).
@@ -384,82 +486,31 @@ export function UnitRow(props: UnitRowProps) {
       onCleanup(() => cancelAnimationFrame(rafId));
     }
   });
+}
 
-  // ── DISPLAY state — lags logical while collapsing ──────────────────────────
-  // While the animated height is larger than the logical target (shrinking),
-  // we are collapsing. Keep the expanded DOM mounted during this window so the
-  // content can be clipped-and-revealed rather than popped out immediately.
-  //
-  // `itemId` is the id used by viewState and expandedId; the unit's data object
-  // carries it as `id` for composite rows (thinking/execute/plan/file-op).
-  // For user-message rows, collapse comes from expandedId, not viewState.
-
-  const rowItemId = () => props.unit.itemId;
-  const collapsing = () => animating() && animatedReserved() > logicalReserved();
-
-  // Display viewState: override isCollapsed for this row's id while collapsing
-  // so def.Render keeps rendering the expanded state.
-  const displayViewState = {
-    isCollapsed: (id: string): boolean => {
-      if (collapsing() && id === rowItemId()) {
-        // Inverted semantics in use throughout: "collapsed" flag = "expanded"
-        // So returning true = "expanded" = keep the expanded content mounted.
-        return true;
-      }
-      return props.viewState.isCollapsed(id);
-    },
-  };
-
-  // Display measureCtx: also holds the expanded user-card open during collapse.
-  const readDisplayMeasureCtx = (): MeasureCtx => ({
-    theme: props.theme,
-    translate, commands: commands(), selfIdentity: self(), chatName, appName,
-    width: Math.max(0, props.rowWidth - 2 * insetX()),
-    isCollapsed: displayViewState.isCollapsed,
-    expanded: displayViewState.isCollapsed,
-    caches: props.caches,
-    measureEpoch: props.measureEpoch,
-    // While collapsing a user-message card: hold expandedId so the expanded
-    // render is kept alive during the tween.
-    expandedId: collapsing() ? rowItemId() : props.expandedId,
-    bodySize: props.bodySize,
-    editingMessage: props.editingMessage,
-    finalReplyId: finalReplyId(),
-    latestConversationMessageId: latestConversationMessageId(),
-    background: props.background,
-  });
-
-  let lastDisplayMeasureCtx = untrack(readDisplayMeasureCtx);
-  const displayMeasureCtx = createMemo(() => {
-    if (shown()) lastDisplayMeasureCtx = readDisplayMeasureCtx();
-    return lastDisplayMeasureCtx;
-  });
-
-  // ── Animated clip ─────────────────────────────────────────────────────────
-  // While animating, clamp the content container to the animated content height
-  // (= animatedReserved - gapBefore) and hide overflow so the reveal is smooth.
-  // At rest (animating === false), use `auto` / `visible` so steady-state
-  // rendering is exactly as before — no clip, no overflow truncation.
-
-  // clipHeight is threaded into RenderCtx so card-style rows (plan, execute)
-  // can track their root height to the animated value and keep the bottom
-  // border visible throughout the tween.
-  const renderCtx: RenderCtx = {
-    viewState: displayViewState,
-    measureCtx: displayMeasureCtx,
-    clipHeight: () => tweenHandle.clipHeight(props.unit.activityFold ? Math.min(props.unit.gapBefore, animatedReserved()) : props.unit.gapBefore),
-  };
-
+function renderRow(props: UnitRowProps, state: {
+  rowElement: Accessor<HTMLElement | undefined>;
+  setRowElement: (element: HTMLElement) => void;
+  debug: ReturnType<typeof useDebug>;
+  commands: ReturnType<typeof useCommands>;
+  insetX: Accessor<number>;
+  renderUnit: Accessor<RenderUnit | undefined>;
+  renderDef: Accessor<(typeof UNIT_REGISTRY)[RenderUnit['kind']] | undefined>;
+  activityOpen: Accessor<boolean>;
+  animating: Accessor<boolean>;
+  animatedReserved: Accessor<number>;
+  clipReleased: Accessor<boolean>;
+  contentH: Accessor<number>;
+  renderCtx: RenderCtx;
+}) {
   return (
     <div
-      ref={(e) => {
-        rowEl = e;
-      }}
+      ref={state.setRowElement}
       style={{ position: 'relative' }}
     >
-      <Show when={(activityOpen() || animating()) && renderDef()}>
+      <Show when={(state.activityOpen() || state.animating()) && state.renderDef()}>
         {(d) => {
-          // Read `insetX()` inside the style object, not once up here: a row
+          // Read `state.insetX()` inside the style object, not once up here: a row
           // component lives per *index*, and a structural change above it (a
           // settled turn folding / unfolding, #4874; loadOlder) can hand it a
           // unit with different chrome. A captured value would keep painting
@@ -468,31 +519,31 @@ export function UnitRow(props: UnitRowProps) {
             <div
               data-row-kind={props.unit.kind}
               data-item-id={props.unit.itemId}
-              classList={{ 'msg-src-flash': commands().flashMessageId === props.unit.itemId }}
-              data-row-inset={insetX()}
+              classList={{ 'msg-src-flash': state.commands().flashMessageId === props.unit.itemId }}
+              data-row-inset={state.insetX()}
               data-conversation-utterance={props.unit.conversationUtterance}
               data-utterance-hovered={props.utteranceHovered || undefined}
               style={{
-                'padding-top': `${props.unit.activityFold ? Math.min(props.unit.gapBefore, animatedReserved()) : props.unit.gapBefore}px`,
+                'padding-top': `${props.unit.activityFold ? Math.min(props.unit.gapBefore, state.animatedReserved()) : props.unit.gapBefore}px`,
                 'padding-bottom': '0px',
-                'padding-left': `${insetX()}px`,
-                'padding-right': `${insetX()}px`,
+                'padding-left': `${state.insetX()}px`,
+                'padding-right': `${state.insetX()}px`,
               }}
             >
               {/* Clip wrapper — active while animating or during one-frame hold */}
               <div
                 style={{
-                  opacity: props.unit.activityFold ? Math.min(1, animatedReserved() / Math.max(1, unitReservedHeight(props.unit, contentH()))) : undefined,
-                  height: !clipReleased()
-                    ? `${Math.max(0, animatedReserved() - props.unit.gapBefore)}px`
+                  opacity: props.unit.activityFold ? Math.min(1, state.animatedReserved() / Math.max(1, unitReservedHeight(props.unit, state.contentH()))) : undefined,
+                  height: !state.clipReleased()
+                    ? `${Math.max(0, state.animatedReserved() - props.unit.gapBefore)}px`
                     : 'auto',
-                  overflow: !clipReleased() ? 'hidden' : 'visible',
+                  overflow: !state.clipReleased() ? 'hidden' : 'visible',
                 }}
               >
                 <Dynamic
                   component={d().Render}
-                  data={renderUnit()!.data}
-                  ctx={renderCtx}
+                  data={state.renderUnit()!.data}
+                  ctx={state.renderCtx}
                   vars={d().vars ?? {}}
                 />
               </div>
@@ -500,11 +551,11 @@ export function UnitRow(props: UnitRowProps) {
           );
         }}
       </Show>
-      <Show when={debug()}>
+      <Show when={state.debug()}>
         <UnitDebugOverlay
-          reserved={animatedReserved()}
-          animating={animating()}
-          rowEl={() => rowEl}
+          reserved={state.animatedReserved()}
+          animating={state.animating()}
+          rowEl={state.rowElement}
         />
       </Show>
     </div>

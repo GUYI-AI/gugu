@@ -5,30 +5,30 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { WebContents } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
-import { createServerSessionBrowser, sessionBrowserArguments, sessionBrowserUserAgent } from '../../../../apps/desktop/electron/server/server-session-browser'
+import { createServerTaskBrowser, taskBrowserArguments, taskBrowserUserAgent } from '../../../../apps/desktop/electron/session/main/core/browser/server-task-browser'
 
 vi.mock('@gugu/core/local/state/agentFileBoundary', () => ({ requireAgentFileTreeAccess: async () => {} }))
 
 describe('a Gugu server task browser (#1607 4b)', () => {
   it('announces Chrome, not HeadlessChrome, in the reduced user-agent form', () => {
-    expect(sessionBrowserUserAgent('Google Chrome for Testing 155.0.8059.12 \n', 'linux'))
+    expect(taskBrowserUserAgent('Google Chrome for Testing 155.0.8059.12 \n', 'linux'))
       .toBe('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36')
-    expect(() => sessionBrowserUserAgent('not a browser')).toThrow('Cannot read the task browser version')
+    expect(() => taskBrowserUserAgent('not a browser')).toThrow('Cannot read the task browser version')
   })
 
   it('runs new headless over a pipe, in the account profile, never on a display or a debugging port', () => {
-    const args = sessionBrowserArguments('/profile', 'UA', false)
+    const args = taskBrowserArguments('/profile', 'UA', false)
     expect(args).toContain('--headless=new')
     expect(args).toContain('--remote-debugging-pipe')
     expect(args).toContain('--user-data-dir=/profile')
     expect(args).toContain('--user-agent=UA')
     expect(args.some(arg => arg.startsWith('--remote-debugging-port'))).toBe(false)
     expect(args).not.toContain('--no-sandbox')
-    expect(sessionBrowserArguments('/profile', 'UA', true)).toContain('--no-sandbox')
+    expect(taskBrowserArguments('/profile', 'UA', true)).toContain('--no-sandbox')
   })
 
   it('without a browser binary, a lease says what the server is missing', async () => {
-    const browser = createServerSessionBrowser({ binary: () => null, profile: '/unused', log: { info: vi.fn(), warn: vi.fn() } })
+    const browser = createServerTaskBrowser({ binary: () => null, profile: '/unused', log: { info: vi.fn(), warn: vi.fn() } })
     await expect(browser.pageFor('task', undefined, new AbortController().signal)).rejects.toThrow('needs Chrome or Chromium')
   })
 
@@ -47,7 +47,7 @@ describe('a Gugu server task browser (#1607 4b)', () => {
     const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     // A cross-site frame runs out of process: it is its own target, which the lease must attach.
     pages['/form'] = `<title>Form</title><iframe src="http://localhost:${(server.address() as AddressInfo).port}/inner"></iframe>`
-    const browser = createServerSessionBrowser({ binary: () => process.env.GUGU_TEST_CHROME!, profile, log: { info: vi.fn(), warn: vi.fn() } })
+    const browser = createServerTaskBrowser({ binary: () => process.env.GUGU_TEST_CHROME!, profile, log: { info: vi.fn(), warn: vi.fn() } })
     try {
       const signal = new AbortController().signal
       const page = await browser.pageFor('task-1', `${site}/first`, signal)
@@ -91,10 +91,10 @@ describe('a Gugu server task browser (#1607 4b)', () => {
       await screen.input('Input.insertText', { text: 'typed there' });
       expect((await other.send('Runtime.evaluate', { expression: 'document.getElementById("f").value', returnByValue: true }) as { result: { value: string } }).result.value).toBe('typed there');
       // Enter, as the person presses it there, submits the form.
-      const { sessionAppPageInput } = await import('../../../../apps/desktop/electron/session/main/core/browser/session-app-page-screen');
+      const { taskPageInput } = await import('../../../../apps/desktop/electron/session/main/core/browser/task-page-screen');
       const keys = { buttons: new Set<'left' | 'middle' | 'right'>(), keys: new Set<string>() };
       for (const action of ['down', 'up'] as const) {
-        for (const command of sessionAppPageInput({ kind: 'key', action, key: 'Enter' }, frames[0]!, keys)) await screen.input(command.method, command.params);
+        for (const command of taskPageInput({ kind: 'key', action, key: 'Enter' }, frames[0]!, keys)) await screen.input(command.method, command.params);
       }
       await vi.waitFor(async () => expect((await other.send('Runtime.evaluate', { expression: 'document.title', returnByValue: true }) as { result: { value: string } }).result.value).toBe('Sent'), { timeout: 10_000 });
       // The toolbar there: where the page is now, and back / the tab's size applied to it.
@@ -109,7 +109,7 @@ describe('a Gugu server task browser (#1607 4b)', () => {
       await screen.stopScreen();
       expect(await browser.existingPage('task-without-page')).toBeNull();
 
-      await browser.closeSession('task-1')
+      await browser.closeTask('task-1')
       expect(page.isDestroyed()).toBe(true)
     } finally {
       await browser.dispose()
@@ -131,7 +131,7 @@ it.skipIf(!process.env.GUGU_TEST_CHROME)('real static-page capture feedback belo
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const browser = createServerSessionBrowser({ binary: () => process.env.GUGU_TEST_CHROME!, profile, log: { info: vi.fn(), warn: vi.fn() } })
+  const browser = createServerTaskBrowser({ binary: () => process.env.GUGU_TEST_CHROME!, profile, log: { info: vi.fn(), warn: vi.fn() } })
   let lease: ReturnType<typeof leasePageProtocol> | undefined
   let screen: Awaited<ReturnType<typeof browser.existingPage>> | undefined
   try {
@@ -142,7 +142,7 @@ it.skipIf(!process.env.GUGU_TEST_CHROME)('real static-page capture feedback belo
     const call = new AbortController()
     const feedback = browserPageFeedback(page, () => 'zh-CN')
     screen = (await browser.existingPage('feedback-task'))!
-    const frames: import('../../../../apps/desktop/electron/server/server-session-browser').SessionAppPageScreenFrame[] = []
+    const frames: import('../../../../apps/desktop/electron/session/main/core/browser/server-task-browser').TaskPageScreenFrame[] = []
     await screen.startScreen(frame => frames.push(frame))
     await lease.protocol.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 24, y: 36 }, undefined, call.signal)
     await vi.waitFor(() => expect(feedback.snapshot()).toMatchObject({ cursor: { x: 24, y: 36 }, action: { phase: 'running' } }))

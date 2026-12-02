@@ -167,7 +167,7 @@ let lookPicture: Promise<ExtensionPicture> | null = null;
  * The gallery is shown whole (it is 1424 px at 440 wide): its point is every piece, and an agent got only the top
  * 900 — no table, tabs, icons, time or empty state (acceptance, 10-05). One picture: ~60 KB, read once.
  */
-export const LOOK_PICTURE_MAX_HEIGHT = 1600;
+const LOOK_PICTURE_MAX_HEIGHT = 1600;
 
 /**
  * The picture of gugu's look (`gallery.html` of this build's runtime: every element, class and component, captioned

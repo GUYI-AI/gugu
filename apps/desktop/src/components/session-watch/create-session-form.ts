@@ -211,7 +211,7 @@ export function createPillLabel(
   return parts.length > 0 ? parts.join(metadataSeparator()) : null
 }
 
-export type CreateBlocker = 'no_usable_harness' | 'pick_harness'
+type CreateBlocker = 'no_usable_harness' | 'pick_harness'
 
 /**
  * 为什么现在还不能发。null = 能发。

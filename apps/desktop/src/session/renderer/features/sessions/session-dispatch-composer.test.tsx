@@ -62,6 +62,8 @@ const messageHost = vi.hoisted(() => ({ rememberedSessionProject: vi.fn(async ()
 vi.mock('@renderer/lib/sessionpage-message-host', () => ({ sessionpageMessageHost: () => messageHost }));
 vi.mock('@renderer/lib/components/agent-icon', () => ({ AgentIcon: () => null }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ sidebarStore: { orderedProjects: [] } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ sidebarStore: (await import('@renderer/lib/stores/app-state')).sidebarStore, bindAppState: () => {} }));
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => null } }));
 
 const { SessionDispatchComposer } = await import('./session-dispatch-composer');

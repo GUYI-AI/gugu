@@ -22,7 +22,7 @@ import { customModelRefFromOption } from '@gugu/session-core/models/custom-model
  * - 模型不在这里:它有计费路那一半要一起写,归 `recordLiveModelSwitch`(#6182)。
  * - `effort`:原样存。
  */
-export type LiveSessionSetting =
+type LiveSessionSetting =
   | { dimension: 'permission'; modeId: string }
   | { dimension: 'effort'; value: string }
   | { dimension: 'fast'; value: boolean };
@@ -123,7 +123,7 @@ export async function recordLiveSessionSetting(
 
 /** provider 原生档 id → 咕咕四档;该 id 代表不了它归到的那一档时返回 null。 */
 function permissionModeForProviderMode(provider: string | null, modeId: string): GuguPermissionMode | null {
-  let modeMap;
+  let modeMap: Parameters<typeof classifyProviderPermissionMode>[1];
   try {
     // provider 缺席/未知 ⇒ 没有声明表,退回按名字归类(与运行时同一条回落)。
     const autoApprove = provider ? getPlugin(provider).capabilities.autoApprove : undefined;

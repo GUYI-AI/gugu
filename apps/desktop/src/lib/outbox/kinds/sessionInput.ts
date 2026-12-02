@@ -34,7 +34,7 @@ const sendOf = (input: SessionInput): SessionSend => {
   return send
 }
 
-export function inputOf(item: OutboxItem<SessionSend>): SessionInput {
+function inputOf(item: OutboxItem<SessionSend>): SessionInput {
   const { sendQueue, ...send } = item.payload
   const held = item.state === 'held'
   return {
@@ -196,14 +196,22 @@ export function reorderQueuedSessionInputs(sessionId: string, ids: readonly stri
   })
 }
 
-/** Call only with an authoritative foreground-idle snapshot, or the person's explicit send-now action. */
-export async function releaseQueuedSessionInput(sessionId: string, turns: readonly TranscriptTurn[], nowId?: string, steers = false, canRelease: () => boolean = () => true): Promise<SessionInput | null> {
-  if (steers && !sessionInputSteeringAvailable(sessionId)) throw new Error(translateSessionMessage('composer.steeringHostUpdateRequired'))
+function completedUserMessageIds(turns: readonly TranscriptTurn[]): Set<string> {
   const completed = new Set<string>()
   for (const turn of turns) if (turn.outcome) for (const item of turn.items) if (item.kind === 'message' && item.role === 'user') {
     completed.add(nativeMessageKey(item.id))
     if (typeof item._meta?.guguClientMessageId === 'string') completed.add(item._meta.guguClientMessageId)
   }
+  return completed
+}
+
+const waitsForPredecessor = (rows: readonly SessionInput[], completed: ReadonlySet<string>, predecessor: string | undefined) =>
+  predecessor && !completed.has(predecessor) && !rows.some(row => row.id === predecessor && row.admission === 'rejected')
+
+/** Call only with an authoritative foreground-idle snapshot, or the person's explicit send-now action. */
+export async function releaseQueuedSessionInput(sessionId: string, turns: readonly TranscriptTurn[], nowId?: string, steers = false, canRelease: () => boolean = () => true): Promise<SessionInput | null> {
+  if (steers && !sessionInputSteeringAvailable(sessionId)) throw new Error(translateSessionMessage('composer.steeringHostUpdateRequired'))
+  const completed = completedUserMessageIds(turns)
   return write(async () => {
     const rows = sessionRows(sessionId)
     // One foreground completion releases one input, never all of a session's queue.
@@ -211,8 +219,7 @@ export async function releaseQueuedSessionInput(sessionId: string, turns: readon
     const queued = rows.filter(row => row.sendQueue).sort((a, b) => a.sendQueue!.order - b.sendQueue!.order)
     const input = nowId ? queued.find(row => row.id === nowId) : queued[0]
     const predecessor = input?.sendQueue?.afterInputId
-    if (!input || input.sendQueue!.edit || (!nowId && predecessor && !completed.has(predecessor)
-      && !rows.some(row => row.id === predecessor && row.admission === 'rejected'))) return null
+    if (!input || input.sendQueue!.edit || (!nowId && waitsForPredecessor(rows, completed, predecessor))) return null
     // Remaining entries wait for this exact input to finish, including across a restart.
     for (const row of queued.filter(row => row.id !== input.id)) await outbox().edit(row.id, { ...sendOf(row), sendQueue: { ...row.sendQueue!, afterInputId: input.id } })
     const { sendQueue: _queue, ...released } = sendOf(input)

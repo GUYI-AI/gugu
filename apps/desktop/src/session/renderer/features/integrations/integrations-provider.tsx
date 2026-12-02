@@ -1,14 +1,13 @@
-import { useConnectionReadNotice } from '@/components/connections/useConnectionReadNotice';
+import { useConnectionReadNotice } from '@/lib/useConnectionReadNotice';
 import { ownerConnectionMetadataView } from '@/components/connections/owner-connection-metadata';
 import { builtinConnectionCatalog } from '@/components/connections/builtin-connection-catalog';
-import type { ConnectionMetadataSnapshot } from '@/components/connections/connection-metadata';
+import type { ConnectionMetadataSnapshot } from '@/lib/connection-metadata';
 import { chatChannels, configuredConnections, CONNECTIONS_ON_HOST, integrationsCatalog, integrationStatuses, useOwnerConnectionsReading } from '@/components/connections/connection-replicas';
-import { EMPTY_INTEGRATION_SUMMARIES,useAssistantIntegrationSummaries } from '@/components/assistant/useAssistantIntegrationSummaries';
-import { connectionList, registerConnectionStore, useConnectionList } from '@/components/assistant/assistant-panel-reads';
-import { isAssistantPanelReadRetryable } from '@gugu/core/cloud/assistantPanelRead';
-import { refreshFailure, refreshTag, useReplica, type Reading } from '@/lib/replica';
+import { EMPTY_INTEGRATION_SUMMARIES,useConnectionSummaries } from '@/components/connections/useConnectionSummaries';
+import { isConnectionReadRetryable } from '@gugu/core/cloud/connectionRead';
+import { refreshFailure, refreshTag, useReplica } from '@/lib/replica';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { keepLibraryHost, useLibraryHost } from '@renderer/features/library/library-host';
+import { keepLibraryHost, useLibraryHost, type LibraryHost, type LibraryIntegrationsRpc } from '@renderer/features/library/library-host';
 import { registerIssueMentionIcons } from '@renderer/lib/chat/chat-mention-provider';
 import type { rpc } from '@renderer/lib/ipc';
 import type { ConnectionStatus } from '@shared/issue-providers';
@@ -67,49 +66,34 @@ type IntegrationsContextValue = {
 
 const IntegrationsContext = createContext<IntegrationsContextValue | null>(null);
 
-/**
- * 集成是**这台机器上**连的(凭据存在这台机器的库里,#6264 整个资源库都分机器)。应用根上那一份问本机
- * (聊天里的 @issue 用它);资源库选了别的机器时,资源库里另挂一份,问的是那台机器(`useLibraryHost`)。
- * 缓存键带机器,两份互不覆盖。
- */
-export function IntegrationsProvider({ children }: { children: React.ReactNode }) {
-  const host = keepLibraryHost(useLibraryHost());
-  const api = host.integrations;
-  const metadata = host.connectionMetadata ?? host.assistantPanel;
-  const metadataExpected = host.connectionMetadataExpected ?? host.assistantPanelExpected;
+function useIntegrationReadings(host: LibraryHost) {
+  const metadata = host.connectionMetadata;
+  const metadataExpected = host.connectionMetadataExpected;
   const ownerMode = !!host.connectionMetadataExpected;
-  useEffect(() => chatChannels.hold(), []);
-  const remote = !!host.remote;
-  const [mutatingIntegrationIds, setMutatingIntegrationIds] = useState<Set<string>>(
-    () => new Set()
-  );
-
   // 那台机器离线就不问(问不到,只会挂满超时)。
-  const enabled = metadataExpected ? !!metadata || !!host.connectionMetadataError || !!host.assistantPanelError : host.remote?.online !== false;
+  const enabled = metadataExpected ? !!metadata || !!host.connectionMetadataError : host.remote?.online !== false;
   // 插件的中英两份由那台机器的主进程按这台桌面的界面语言解析成字符串;换语言重取。
   const locale = useSyncExternalStore(subscribeSessionLocale, () => getSessionLocaleSnapshot().resolvedLocale);
   // Owner mode: one snapshot (the owner's connections) is the whole answer.
   const ownerReading = useOwnerConnectionsReading(ownerMode ? host.connectionMetadata : undefined);
   useConnectionReadNotice(`snapshot:${host.key}`, ownerReading.state === 'value', ownerMode && ownerReading.state === 'error' ? Infinity : 0);
   const ownerView = useMemo(() => ownerReading.state === 'value' ? ownerConnectionMetadataView(ownerReading.value, locale) : null, [ownerReading, locale]);
-  // An assistant's panel: its list is the one `connectionList` reading (the App counts read the same entry), ❌ three
-  // host readings of the same rows. A panel that failed to load is that failure.
-  const panelHost = !ownerMode && !!host.assistantPanelExpected;
-  const panelKey = panelHost && metadata ? registerConnectionStore(metadata) : null;
-  const panelList = useConnectionList(panelHost ? metadata : undefined, false, locale, enabled);
-  const panelReading: typeof panelList = panelHost && !metadata && host.assistantPanelError
-    ? { state: 'error', error: host.assistantPanelError as Error } : panelList;
-  const hostKey = ownerMode || panelHost ? null : host.key;
-  const catalogReading = useReplica(integrationsCatalog, hostKey ? [hostKey, locale] : null, { read: enabled });
-  const hostStatusReading = useReplica(integrationStatuses, hostKey ? [hostKey] : null, { read: enabled });
-  const hostConfiguredReading = useReplica(configuredConnections, hostKey ? [hostKey] : null, { read: enabled });
-  const listReading = panelHost ? partOf(panelReading, 'items') : catalogReading;
-  const statusReading = panelHost ? partOf(panelReading, 'statuses') : hostStatusReading;
-  const configuredReading = panelHost ? partOf(panelReading, 'configured') : hostConfiguredReading;
+  const hostKey = ownerMode ? null : host.key;
+  const listReading = useReplica(integrationsCatalog, hostKey ? [hostKey, locale] : null, { read: enabled });
+  const statusReading = useReplica(integrationStatuses, hostKey ? [hostKey] : null, { read: enabled });
+  const configuredReading = useReplica(configuredConnections, hostKey ? [hostKey] : null, { read: enabled });
 
+  return { metadata, metadataExpected, ownerMode, enabled, locale, ownerReading, ownerView, listReading, statusReading, configuredReading };
+}
+
+function useListedIntegrations(
+  host: LibraryHost,
+  { metadata, ownerMode, ownerView, listReading, locale }: ReturnType<typeof useIntegrationReadings>,
+) {
+  const remote = !!host.remote;
   const listData: IntegrationMetadata[] | null = ownerMode ? ownerView?.items ?? builtinConnectionCatalog(locale)
     : listReading.state === 'value' ? listReading.value : null;
-  const summaries = useAssistantIntegrationSummaries(metadata, listData ?? EMPTY_INTEGRATION_SUMMARIES, locale);
+  const summaries = useConnectionSummaries(metadata, listData ?? EMPTY_INTEGRATION_SUMMARIES, locale);
   // Includes cached/generated metadata and the first render. A saved row or
   // an older host publication must not restore an unsupported setup entry.
   const integrations = useMemo(() => listData === null ? null : supportedCliIntegrations(summaries, host.executionHost), [listData, summaries, host.executionHost]);
@@ -119,19 +103,47 @@ export function IntegrationsProvider({ children }: { children: React.ReactNode }
     if (!remote && integrations) registerIssueMentionIcons(integrations);
   }, [integrations, remote]);
 
+  const integrationById = useMemo(
+    () =>
+      Object.fromEntries(
+        (integrations ?? []).map((integration: IntegrationMetadata) => [integration.id, integration])
+      ),
+    [integrations]
+  );
+
+  return { integrations, integrationById, hasList: listData !== null };
+}
+
+function displayConnectionReadError(metadataExpected: boolean | undefined, data: unknown, error: unknown): unknown {
+  return metadataExpected && data !== null && isConnectionReadRetryable(error) ? null : error;
+}
+
+function connectionReadingView({
+  metadataExpected, ownerMode, enabled, ownerReading, ownerView, statusReading, configuredReading, listReading,
+}: ReturnType<typeof useIntegrationReadings>) {
   const statusData = ownerMode ? ownerView?.statuses ?? null : statusReading.state === 'value' ? statusReading.value : null;
   const configuredData = ownerMode ? ownerView?.configured ?? null : configuredReading.state === 'value' ? configuredReading.value : null;
   const connectionReadError = refreshFailure(ownerMode ? ownerReading : statusReading);
   const configuredConnectionsError = refreshFailure(ownerMode ? ownerReading : configuredReading);
   const listError = ownerMode ? null : refreshFailure(listReading);
 
-  const invalidateStatuses = useCallback(() => {
-    // A completed authorization invalidates both the file snapshot and all visible consumers.
-    // The host's subsequent publication uses the same event when authorization finishes elsewhere.
-    metadata?.invalidate();
-    if (panelKey) void connectionList.refresh(panelKey);
-    void refreshTag(CONNECTIONS_ON_HOST, host.key);
-  }, [host.key, metadata, panelKey]);
+  return {
+    connectionOperations: ownerReading.state === 'value' ? ownerReading.value.application : null,
+    connectionStatus: statusData,
+    connectionCheckError: displayConnectionReadError(metadataExpected, statusData, connectionReadError),
+    configuredConnectionsError: displayConnectionReadError(metadataExpected, configuredData, configuredConnectionsError),
+    configuredConnections: configuredData,
+    // Checking = a read on its way or due: ❌ for a host not asked now (offline), whose answer never comes.
+    isCheckingConfiguredConnections: configuredData === null && !configuredConnectionsError && (ownerMode || enabled),
+    isCheckingConnections: statusData === null && !connectionReadError && (ownerMode || enabled),
+    listError,
+  };
+}
+
+function useIntegrationMutationTracker() {
+  const [mutatingIntegrationIds, setMutatingIntegrationIds] = useState<Set<string>>(
+    () => new Set()
+  );
 
   const setIntegrationMutating = useCallback((integrationId: string, isMutating: boolean) => {
     setMutatingIntegrationIds((current) => {
@@ -147,6 +159,20 @@ export function IntegrationsProvider({ children }: { children: React.ReactNode }
     });
   }, []);
 
+  const isIntegrationMutating = useCallback(
+    (integrationId: string) => mutatingIntegrationIds.has(integrationId),
+    [mutatingIntegrationIds]
+  );
+
+  return { setIntegrationMutating, isIntegrationMutating };
+}
+
+function useIntegrationActions(
+  api: LibraryIntegrationsRpc,
+  integrations: IntegrationMetadata[] | null,
+  setIntegrationMutating: (integrationId: string, isMutating: boolean) => void,
+  invalidateStatuses: () => void,
+) {
   const runConnectionMutation = useCallback(
     async (
       integrationId: string,
@@ -240,54 +266,58 @@ export function IntegrationsProvider({ children }: { children: React.ReactNode }
 
   const readCliProgress = useCallback((integrationId: string) => api.cliLoginProgress(integrationId), [api]);
 
-  const isIntegrationMutating = useCallback(
-    (integrationId: string) => mutatingIntegrationIds.has(integrationId),
-    [mutatingIntegrationIds]
-  );
+  return {
+    connectIntegration, disconnectIntegration, authorizeIntegration, cancelIntegrationAuthorization,
+    startCliLogin, waitCliLogin, readCliProgress,
+  };
+}
 
-  const integrationById = useMemo(
-    () =>
-      Object.fromEntries(
-        (integrations ?? []).map((integration: IntegrationMetadata) => [integration.id, integration])
-      ),
-    [integrations]
-  );
+/**
+ * 集成是**这台机器上**连的(凭据存在这台机器的库里,#6264 整个资源库都分机器)。应用根上那一份问本机
+ * (聊天里的 @issue 用它);资源库选了别的机器时,资源库里另挂一份,问的是那台机器(`useLibraryHost`)。
+ * 缓存键带机器,两份互不覆盖。
+ */
+export function IntegrationsProvider({ children }: { children: React.ReactNode }) {
+  const host = keepLibraryHost(useLibraryHost());
+  useEffect(() => chatChannels.hold(), []);
+  const { setIntegrationMutating, isIntegrationMutating } = useIntegrationMutationTracker();
+  const readings = useIntegrationReadings(host);
+  const { metadata } = readings;
+  const { integrations, integrationById, hasList } = useListedIntegrations(host, readings);
+  const connection = connectionReadingView(readings);
+
+  const invalidateStatuses = useCallback(() => {
+    // A completed authorization invalidates both the file snapshot and all visible consumers.
+    // The host's subsequent publication uses the same event when authorization finishes elsewhere.
+    metadata?.invalidate();
+    void refreshTag(CONNECTIONS_ON_HOST, host.key);
+  }, [host.key, metadata]);
+
+  const actions = useIntegrationActions(host.integrations, integrations, setIntegrationMutating, invalidateStatuses);
 
   return (
     <IntegrationsContext.Provider
       value={{
         integrations,
-        connectionOperations: ownerReading.state === 'value' ? ownerReading.value.application : null,
+        connectionOperations: connection.connectionOperations,
         integrationById,
-        connectionStatus: statusData,
-        connectionCheckError: metadataExpected && statusData !== null && isAssistantPanelReadRetryable(connectionReadError) ? null : connectionReadError,
-        configuredConnectionsError: metadataExpected && configuredData !== null && isAssistantPanelReadRetryable(configuredConnectionsError) ? null : configuredConnectionsError,
-        configuredConnections: configuredData,
-        // Checking = a read on its way or due: ❌ for a host not asked now (offline), whose answer never comes.
-        isCheckingConfiguredConnections: configuredData === null && !configuredConnectionsError && (ownerMode || enabled),
-        isCheckingConnections: statusData === null && !connectionReadError && (ownerMode || enabled),
+        connectionStatus: connection.connectionStatus,
+        connectionCheckError: connection.connectionCheckError,
+        configuredConnectionsError: connection.configuredConnectionsError,
+        configuredConnections: connection.configuredConnections,
+        isCheckingConfiguredConnections: connection.isCheckingConfiguredConnections,
+        isCheckingConnections: connection.isCheckingConnections,
         reloadConnections: invalidateStatuses,
-        connectIntegration,
-        disconnectIntegration,
-        authorizeIntegration,
-        cancelIntegrationAuthorization,
-        startCliLogin,
-        waitCliLogin,
-        readCliProgress,
+        ...actions,
         isIntegrationMutating,
-        listError,
-        hasList: listData !== null,
-        reloadList: () => { void (panelKey ? connectionList.refresh(panelKey) : integrationsCatalog.refresh(host.key)); },
+        listError: connection.listError,
+        hasList,
+        reloadList: () => { void integrationsCatalog.refresh(host.key); },
       }}
     >
       {children}
     </IntegrationsContext.Provider>
   );
-}
-
-/** One part of a reading's value; its state (stale, failure, retry) as it is. */
-function partOf<V, K extends keyof V>(reading: Reading<V>, part: K): Reading<V[K]> {
-  return reading.state === 'value' ? { ...reading, value: reading.value[part] } : reading;
 }
 
 export function useIntegrationsContext() {

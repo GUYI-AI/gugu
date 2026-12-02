@@ -20,11 +20,12 @@ import { resetSearchSession, updateSearchSession, useSearchSession, type SearchS
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '@/lib/identityDirectoryBridge'
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
 import { faceImageUrl, identityFace } from '@/lib/identityFace'
-import { displayIdentity } from '../../../../../../../tests/support/testHarness'
+import { displayIdentity, unread } from '../../../../../../../tests/support/testHarness'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { installPhoneImeDismiss } from '@/mobile/usePhoneImeDismiss'
 import { viewStateCache } from '@renderer/lib/stores/view-state-cache'
 import { rankMentionCandidates } from '@/lib/mentionRanking'
+import { AVATAR_PX } from '@/components/Avatar'
 
 const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), signals: [] as AbortSignal[], firstOfDay: vi.fn(), viewFilters: [] as unknown[][] }))
 vi.mock('@/lib/guguLinks', () => ({
@@ -96,8 +97,8 @@ beforeEach(() => {
   publishIdentityDirectory({}, ensureIdentity.mockReset())
   runInAction(() => sessionAgentBindings.bindings.clear())
   publishChatSummaries([
-    { id: GROUP, kind: 'group', unread_count: 0, name: '搜索测试群甲', last_message_at: '2026-10-31T00:00:00Z' },
-    { id: OTHER, kind: 'group', unread_count: 0, name: '设计组', last_message_at: '2026-10-31T00:00:00Z' },
+    { id: GROUP, kind: 'group', ...unread(0), name: '搜索测试群甲', last_message_at: '2026-10-31T00:00:00Z' },
+    { id: OTHER, kind: 'group', ...unread(0), name: '设计组', last_message_at: '2026-10-31T00:00:00Z' },
   ])
   resetSearchSession()
   host = document.createElement('div')
@@ -151,8 +152,8 @@ it('drops a freshly cached message search after personal deletion while retainin
   const calls = remote.messages.mock.calls.length
   remote.messages.mockResolvedValue({ data: [rows[1]], error: null })
   await act(async () => publishChatSummaries([
-    { id: GROUP, kind: 'group', name: '搜索测试群甲', unread_count: 0, conversation_cleared_at: '2026-11-14T00:00:00.000501Z' },
-    { id: OTHER, kind: 'group', name: '设计组', unread_count: 0 },
+    { id: GROUP, kind: 'group', name: '搜索测试群甲', ...unread(0), conversation_cleared_at: '2026-11-14T00:00:00.000501Z' },
+    { id: OTHER, kind: 'group', name: '设计组', ...unread(0) },
   ]))
   await settle()
   expect(host.textContent).not.toContain(rows[0].content)
@@ -623,8 +624,8 @@ describe('names in global search', () => {
 
   it('finds a topic outside the sidebar message scope and opens it from the input', async () => {
     publishChatSummaries([
-      { id: GROUP, kind: 'group', unread_count: 0, name: '当前群' },
-      { id: OTHER, kind: 'topic', unread_count: 0, name: '设计定稿' },
+      { id: GROUP, kind: 'group', first_unread: null, calls: 0, name: '当前群' },
+      { id: OTHER, kind: 'topic', first_unread: null, calls: 0, name: '设计定稿' },
     ])
     resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP, contentOnly: true }] })
     await render('设计')
@@ -727,6 +728,8 @@ describe('picking a sender or a conversation', () => {
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
     await render('from:阿')
     expect(names()).toEqual(['阿威'])
+    // A candidate is a member row: the member list's face, not the sidebar's.
+    expect(candidates()[0]!.querySelector<HTMLElement>('.gg-list-row-leading [style*=width]')!.style.width).toBe(`${AVATAR_PX.sm}px`)
     await act(async () => candidates()[0]!.click())
     await settle()
     expect(sessionSnapshot()?.text).toBe('')

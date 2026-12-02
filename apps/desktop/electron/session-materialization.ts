@@ -14,7 +14,7 @@ import type {
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
 import { parseJsoncObject } from '@gugu/session-core/agents/plugins/helpers'
 
-export interface ApplicableSessionMaterialization {
+interface ApplicableSessionMaterialization {
   artifacts?: readonly GeneratedArtifact[]
   configMerges?: readonly JsonMerge[]
   tomlOverlays?: readonly TomlOverlay[]

@@ -8,7 +8,7 @@
 import { createContext } from 'react';
 import type { EffectiveTheme, ThemePreference } from '@renderer/lib/theme/host-theme';
 
-export interface ThemeContextType {
+interface ThemeContextType {
   theme: EffectiveTheme;
   setTheme: (theme: EffectiveTheme) => void;
   toggleTheme: () => void;

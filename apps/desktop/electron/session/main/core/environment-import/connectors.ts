@@ -7,8 +7,8 @@ import type { PluginFs, ResolvedAgentHome } from '@gugu/session-core/agents/plug
 import { AgentHomeSensitiveLinkError, createLocalPluginFs, createMcpAdapter, initializeManagedAgentHome, resolveAgentHomeImportLink } from '@gugu/session-core/agents/plugins/helpers';
 import { KeyedMutex } from '@gugu/session-core/lib';
 
-export type CodexConnectorSelection = { localSourceId: string; fingerprint: string };
-export type CodexConnectorItem = CodexConnectorSelection & {
+type CodexConnectorSelection = { localSourceId: string; fingerprint: string };
+type CodexConnectorItem = CodexConnectorSelection & {
   kind: 'connector';
   scope: 'global';
   name: string;
@@ -18,13 +18,13 @@ export type CodexConnectorItem = CodexConnectorSelection & {
   status: 'ready' | 'imported' | 'already-exists' | 'conflict' | 'invalid' | 'source-changed' | 'failed';
   reason?: 'invalid-config' | 'invalid-name' | 'different-config' | 'source-changed' | 'source-missing' | 'source-unreadable' | 'target-changed' | 'target-unreadable' | 'unsafe-target' | 'write-failed';
 };
-export type CodexConnectorScan = {
+type CodexConnectorScan = {
   count: number;
   items: CodexConnectorItem[];
   status: 'ok' | 'missing' | 'unreadable' | 'invalid' | 'source-changed' | 'sensitive';
   sourceFingerprint?: string;
 };
-export type CodexConnectorOptions = { home: ResolvedAgentHome; signal?: AbortSignal };
+type CodexConnectorOptions = { home: ResolvedAgentHome; signal?: AbortSignal };
 
 const disk: typeof fs = process.versions.electron
   ? (createRequire(import.meta.url)('original-fs') as typeof import('node:fs')).promises : fs;
@@ -204,21 +204,30 @@ export async function scanCodexConnectors(options: CodexConnectorOptions): Promi
   }
 }
 
+function unreadSourceItems(error: unknown, options: CodexConnectorOptions & { selection: readonly CodexConnectorSelection[] }): { items: CodexConnectorItem[] } {
+  options.signal?.throwIfAborted();
+  if (!(error instanceof ConnectorReadError)) throw error;
+  const reason = error.status === 'missing' ? 'source-missing' : error.status === 'source-changed' ? 'source-changed' : 'source-unreadable';
+  return { items: options.selection.map((selection): CodexConnectorItem => ({
+    ...selection, kind: 'connector', scope: 'global', name: '', target: { providerId: 'codex', path: 'config.toml', name: '' },
+    status: error.status === 'missing' || error.status === 'source-changed' ? 'source-changed' : 'failed', reason,
+  })) };
+}
+
+function connectorWriteFailure(item: CodexConnectorItem, error: unknown): CodexConnectorItem {
+  // Adapter/parser error strings can include source data. Only enumerated metadata crosses this boundary.
+  const message = (error as Error).message;
+  const reason = message === 'CODEX_CONNECTOR_UNSAFE_TARGET' ? 'unsafe-target' : message === 'CODEX_CONNECTOR_TARGET_CHANGED' ? 'target-changed' : 'write-failed';
+  return { ...item, status: reason === 'target-changed' ? 'conflict' : 'failed', reason };
+}
+
 export async function importCodexConnectors(options: CodexConnectorOptions & { selection: readonly CodexConnectorSelection[] }): Promise<{ items: CodexConnectorItem[] }> {
   const release = await writes.acquire(resolve(options.home.configRoot), options.signal);
   try {
     options.signal?.throwIfAborted();
     let source: Source;
     try { source = await readSource(options); }
-    catch (error) {
-      options.signal?.throwIfAborted();
-      if (!(error instanceof ConnectorReadError)) throw error;
-      const reason = error.status === 'missing' ? 'source-missing' : error.status === 'source-changed' ? 'source-changed' : 'source-unreadable';
-      return { items: options.selection.map((selection): CodexConnectorItem => ({
-        ...selection, kind: 'connector', scope: 'global', name: '', target: { providerId: 'codex', path: 'config.toml', name: '' },
-        status: error.status === 'missing' || error.status === 'source-changed' ? 'source-changed' : 'failed', reason,
-      })) };
-    }
+    catch (error) { return unreadSourceItems(error, options); }
     const byId = new Map(source.scan.items.map((item) => [item.localSourceId, item]));
     const items: CodexConnectorItem[] = [];
     for (const selection of new Map(options.selection.map((entry) => [entry.localSourceId, entry])).values()) {
@@ -245,10 +254,7 @@ export async function importCodexConnectors(options: CodexConnectorOptions & { s
         items.push({ ...item, status: 'imported' });
       } catch (error) {
         options.signal?.throwIfAborted();
-        // Adapter/parser error strings can include source data. Only enumerated metadata crosses this boundary.
-        const message = (error as Error).message;
-        const reason = message === 'CODEX_CONNECTOR_UNSAFE_TARGET' ? 'unsafe-target' : message === 'CODEX_CONNECTOR_TARGET_CHANGED' ? 'target-changed' : 'write-failed';
-        items.push({ ...item, status: reason === 'target-changed' ? 'conflict' : 'failed', reason });
+        items.push(connectorWriteFailure(item, error));
       }
     }
     return { items };

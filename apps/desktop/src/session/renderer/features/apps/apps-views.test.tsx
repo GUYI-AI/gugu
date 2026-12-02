@@ -62,6 +62,8 @@ vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: vi.fn() }
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { navigation: { viewParamsStore: { get session() { return mocks.lastSession; } } } },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   getSessionPageStore: (projectId: string, sessionId: string) =>
     projectId === 'project-1' && sessionId === 'task-1' ? { workspaceId: 'workspace-1', viewModel: { paneLayout: {} } } : undefined,

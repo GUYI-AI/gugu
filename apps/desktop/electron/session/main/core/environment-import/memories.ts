@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { constants, promises as fs } from 'node:fs';
+import { constants, promises as fs, type Stats } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
@@ -16,9 +16,9 @@ const missing = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as Nod
 const claims = new KeyedMutex();
 const FILE_LIMIT = 50 * 1024 * 1024;
 
-export type CodexMemoryReason = 'unreadable' | 'too-large' | 'sensitive-link' | 'invalid-cwd'
+type CodexMemoryReason = 'unreadable' | 'too-large' | 'sensitive-link' | 'invalid-cwd'
   | 'missing-directory' | 'target-differs' | 'source-changed' | 'unknown-source' | 'write-failed';
-export type CodexMemoryItem = {
+type CodexMemoryItem = {
   localSourceId: string;
   fingerprint: string | null;
   kind: 'memory';
@@ -33,7 +33,7 @@ export type CodexMemoryItem = {
   sourcePaths: string[];
   importedPaths?: string[];
 };
-export type CodexMemorySelection = { localSourceId: string; fingerprint: string };
+type CodexMemorySelection = { localSourceId: string; fingerprint: string };
 type Options = { home: ResolvedAgentHome; signal?: AbortSignal };
 type FileState = { path: string; hash: string; contentHash: string; targetHash?: string };
 type Candidate = { item: CodexMemoryItem; files: FileState[] };
@@ -116,15 +116,53 @@ function reason(error: unknown): CodexMemoryReason {
     : code === 'EFBIG' ? 'too-large' : code === 'ESTALE' ? 'source-changed' : 'unreadable';
 }
 
+type MemoryDiff = Awaited<ReturnType<typeof diffAgentHome>>;
+
+function describeMemoryFiles(item: CodexMemoryItem, files: FileState[], diff: MemoryDiff | undefined, hasMarker: boolean): void {
+  const states = files.map(file => diff?.entries.find(entry => entry.id === file.path));
+  const issue = diff?.issues.find(issue => item.sourcePaths.some(path => path === issue.path || path.startsWith(`${issue.path}/`)));
+  item.fingerprint = hash(JSON.stringify([files.map(({ path, hash, contentHash }) => ({ path, hash, contentHash })),
+    item.cwd, item.updatedAt]));
+  if (item.status === 'ready') {
+    if (issue) { item.status = 'skipped'; item.reason = 'unreadable'; }
+    else if (states.some(state => state?.state === 'guguChanged' || state?.state === 'bothChanged')
+      || files.some(file => !hasMarker && file.targetHash !== undefined && file.targetHash !== file.hash)) {
+      item.status = 'conflict'; item.reason = 'target-differs';
+    } else if (files.every(file => file.targetHash === file.hash)) item.status = 'exists';
+  }
+}
+
+function validMemoryCwd(cwd: string | undefined): cwd is string {
+  return Boolean(cwd && isAbsolute(cwd) && !cwd.includes('\0'));
+}
+
+function assertUnlinkedMemoryDirectory(stat: Stats): void {
+  if (stat.isSymbolicLink()) throw new Error('Linked memory directory is not imported');
+}
+
+function ignoreMissing(error: unknown): void {
+  if (!missing(error)) throw error;
+}
+
+function nullIfMissing(error: unknown): null {
+  ignoreMissing(error);
+  return null;
+}
+
+function checkMemoryProjectDirectory(item: CodexMemoryItem, stat: Stats | null): void {
+  if (!stat?.isDirectory()) {
+    item.status = 'skipped';
+    item.reason = 'missing-directory';
+  }
+}
+
 async function candidates(options: Options): Promise<{ home: ResolvedAgentHome; paths: string[]; entries: Candidate[] }> {
   options.signal?.throwIfAborted();
   const home = await managedHome(options.home);
   const personal: string[] = [];
   try {
-    if ((await disk.lstat(join(home.userConfigRoot, 'memories'))).isSymbolicLink()) {
-      throw new Error('Linked memory directory is not imported');
-    }
-  } catch (error) { if (!missing(error)) throw error; }
+    assertUnlinkedMemoryDirectory(await disk.lstat(join(home.userConfigRoot, 'memories')));
+  } catch (error) { ignoreMissing(error); }
   if (await exists(join(home.userConfigRoot, 'AGENTS.md'))) personal.push('AGENTS.md');
   const summary = 'memories/memory_summary.md';
   const fallback = 'memories/MEMORY.md';
@@ -134,10 +172,10 @@ async function candidates(options: Options): Promise<{ home: ResolvedAgentHome; 
   let summaries: string[];
   try {
     // Do not traverse a substituted directory link, .git, or unrelated memory trees.
-    if ((await disk.lstat(directory)).isSymbolicLink()) throw new Error('Linked memory directory is not imported');
+    assertUnlinkedMemoryDirectory(await disk.lstat(directory));
     summaries = (await disk.readdir(directory)).filter(name => name.endsWith('.md')).sort()
       .map(name => `memories/rollout_summaries/${name}`);
-  } catch (error) { if (missing(error)) summaries = []; else throw error; }
+  } catch (error) { ignoreMissing(error); summaries = []; }
   const groups = [...(personal.length ? [{ paths: personal, scope: 'global' as const, key: 'personal', name: 'Personal memory' }] : []),
     ...summaries.map(path => ({ paths: [path], scope: 'project' as const, key: path, name: basename(path, '.md') }))];
   const paths = groups.flatMap(group => group.paths);
@@ -158,7 +196,7 @@ async function candidates(options: Options): Promise<{ home: ResolvedAgentHome; 
       if (group.scope === 'project') {
         const metadata = await header(home, group.paths[0], options.signal);
         item.updatedAt = metadata.updatedAt;
-        if (!metadata.cwd || !isAbsolute(metadata.cwd) || metadata.cwd.includes('\0')) {
+        if (!validMemoryCwd(metadata.cwd)) {
           item.status = 'skipped'; item.reason = 'invalid-cwd';
         } else {
           item.cwd = await disk.realpath(metadata.cwd).catch((error: unknown) => {
@@ -166,22 +204,10 @@ async function candidates(options: Options): Promise<{ home: ResolvedAgentHome; 
             throw error;
           });
           item.target.cwd = item.cwd;
-          if (!(await disk.stat(item.cwd).catch((error: unknown) => { if (missing(error)) return null; throw error; }))?.isDirectory()) {
-            item.status = 'skipped'; item.reason = 'missing-directory';
-          }
+          checkMemoryProjectDirectory(item, await disk.stat(item.cwd).catch(nullIfMissing));
         }
       }
-      const states = files.map(file => diff?.entries.find(entry => entry.id === file.path));
-      const issue = diff?.issues.find(issue => group.paths.some(path => path === issue.path || path.startsWith(`${issue.path}/`)));
-      item.fingerprint = hash(JSON.stringify([files.map(({ path, hash, contentHash }) => ({ path, hash, contentHash })),
-        item.cwd, item.updatedAt]));
-      if (item.status === 'ready') {
-        if (issue) { item.status = 'skipped'; item.reason = 'unreadable'; }
-        else if (states.some(state => state?.state === 'guguChanged' || state?.state === 'bothChanged')
-          || files.some(file => !marker && file.targetHash !== undefined && file.targetHash !== file.hash)) {
-          item.status = 'conflict'; item.reason = 'target-differs';
-        } else if (files.every(file => file.targetHash === file.hash)) item.status = 'exists';
-      }
+      describeMemoryFiles(item, files, diff, Boolean(marker));
     } catch (error) { options.signal?.throwIfAborted(); item.status = 'skipped'; item.reason = reason(error); }
     entries.push({ item, files });
   }
@@ -192,6 +218,13 @@ async function candidates(options: Options): Promise<{ home: ResolvedAgentHome; 
 export async function scanCodexMemories(options: Options): Promise<{ count: number; items: CodexMemoryItem[] }> {
   const { entries } = await candidates(options);
   return { count: entries.length, items: entries.map(entry => entry.item) };
+}
+
+type MemoryRevision = MemoryDiff['entries'][number];
+
+function canImportMemoryRevision(revision: MemoryRevision | undefined, current: FileState, scanned: FileState): revision is MemoryRevision {
+  return Boolean(revision && revision.state !== 'bothChanged' && revision.state !== 'guguChanged'
+    && JSON.stringify(current) === JSON.stringify(scanned));
 }
 
 /** Reuses the native rules importer and its existing optimistic target guards. */
@@ -232,8 +265,7 @@ export async function importCodexMemories(options: Options & {
           const diff = await diffAgentHome(scoped, options.signal);
           const revision = diff.entries.find(item => item.id === file.path);
           const current = await sourceFile(home, file.path, scan.paths, options.signal);
-          if (!revision || revision.state === 'bothChanged' || revision.state === 'guguChanged'
-            || JSON.stringify(current) !== JSON.stringify(file)) {
+          if (!canImportMemoryRevision(revision, current, file)) {
             result.status = 'conflict'; result.reason = 'source-changed'; break;
           }
           // One native file at a time: after publication its marker commits

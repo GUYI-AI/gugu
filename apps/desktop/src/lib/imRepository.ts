@@ -353,17 +353,18 @@ function createAccountRepository(
   return repository
 }
 
+function readTransactionView(key: string, operations: readonly LocalImDbOperation[], stored: ImRepositorySnapshot): unknown {
+  for (let index = operations.length - 1; index >= 0; index -= 1) {
+    const operation = operations[index]!
+    if (operation.type === 'clearAccount') return undefined
+    if (operation.type === 'put' && operation.store === 'view' && operation.value.key === key) return operation.value.value
+    if (operation.type === 'delete' && operation.store === 'view' && Array.isArray(operation.key) && operation.key[1] === key) return undefined
+  }
+  return imSelectors.view(key)(stored)
+}
+
 function createTransaction(accountId: string, operations: LocalImDbOperation[], stored: ImRepositorySnapshot): ImRepositoryTransaction {
   const put = (store: ImStoreName, value: LocalImRow) => operations.push({ type: 'put', store, value })
-  const readView = (key: string): unknown => {
-    for (let index = operations.length - 1; index >= 0; index -= 1) {
-      const operation = operations[index]!
-      if (operation.type === 'clearAccount') return undefined
-      if (operation.type === 'put' && operation.store === 'view' && operation.value.key === key) return operation.value.value
-      if (operation.type === 'delete' && operation.store === 'view' && Array.isArray(operation.key) && operation.key[1] === key) return undefined
-    }
-    return imSelectors.view(key)(stored)
-  }
   const removed = new Set<string>()
   const identityWrites = new Set<string>()
   let cleared = false
@@ -396,7 +397,7 @@ function createTransaction(accountId: string, operations: LocalImDbOperation[], 
       identityId: nonEmpty(identityId, 'membership.identityId'),
       value,
     }),
-    readView,
+    readView: (key) => readTransactionView(key, operations, stored),
     putPresence: (identityId, value) => put('presence', {
       accountId,
       identityId: nonEmpty(identityId, 'presence.identityId'),

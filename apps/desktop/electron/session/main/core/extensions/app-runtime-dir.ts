@@ -13,7 +13,7 @@ import { APP_RUNTIME_VERSION } from '@shared/extensions/app-runtime-protocol';
  * Missing is a build fault; the protocol handler answers it with a 500 rather than serve
  * an App page whose `window.gugu` silently never appears.
  */
-export function appRuntimeDirCandidates(moduleDir: string): string[] {
+function appRuntimeDirCandidates(moduleDir: string): string[] {
   return [join(moduleDir, 'app-runtime'), join(moduleDir, '..', 'app-runtime')];
 }
 

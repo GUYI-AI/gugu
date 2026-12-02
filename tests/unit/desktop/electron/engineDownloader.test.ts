@@ -10,7 +10,7 @@ import {
   DOWNLOAD_STALL_TIMEOUT_MS,
   STALL_KILL_ESCALATE_MS,
   type StallWatchDeps,
-} from '../../../../apps/desktop/electron/engine-downloader'
+} from '../../../../apps/desktop/electron/foundation/engine-downloader'
 const createdDirs: string[] = []
 function freshDir(tag: string): string {
   const raw = join(tmpdir(), `gugu-dl-${tag}-${Date.now()}-${Math.random().toString(16).slice(2)}`)
@@ -26,7 +26,7 @@ afterEach(() => {
 })
 describe('bundled npm invocation (#2459)', () => {
   test('uses the app-shipped npm CLI through the embedded Node runtime', async () => {
-    const invocation = await resolveBundledNpmInvocation({ HTTPS_PROXY: 'http://proxy.invalid' })
+    const invocation = await resolveBundledNpmInvocation({ HTTPS_PROXY: 'http://proxy.invalid' }, join(__dirname, '../../../..'))
     expect(invocation.command).toBe(process.execPath)
     expect(invocation.args).toHaveLength(1)
     expect(invocation.args[0]).toMatch(/node_modules[/\\]npm[/\\]bin[/\\]npm-cli\.js$/)

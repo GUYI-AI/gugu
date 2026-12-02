@@ -50,17 +50,9 @@ export type MessageActionItem = {
   fold?: true
 }
 
-/** 一条消息能做的事。右键 / ⋯ / 长按 / 文件预览共用,按提供的 handler 取适合当前场景的动作。 */
-export function messageActionItems(input: MessageActionTarget, t: TFunction<'messaging'>): MessageActionItem[] {
-  // A selection is copied, quoted (only the words picked) or commented on: 复制 · 引用 · 评论.
-  const target: MessageActionTarget = input.hasSelection ? {
-    isRetracted: input.isRetracted, content: input.content,
-    onCopy: input.onCopy, onQuoteSelection: input.onQuoteSelection, onQuoteToComposer: input.onQuoteToComposer, onCommentSelection: input.onCommentSelection,
-    onCopyLink: input.onCopyLink, onOpenLink: input.onOpenLink, onOpenLinkSystem: input.onOpenLinkSystem,
-  } : input
-  const hasContent = !!target.content && !target.isRetracted
-  // Ordered by session/shared/menu-table.ts @@@menu-order. No click data exists; each row says why it sits where it does.
-  const items: (MessageActionItem | false)[] = [
+/** messageActionItems' rows from reply through the link rows, in menu order. */
+function messageActionItemsBeforeForward(target: MessageActionTarget, hasContent: boolean, t: TFunction<'messaging'>): (MessageActionItem | false)[] {
+  return [
     // Reply: many times a day in any group.
     !!target.onReply && { key: 'reply', icon: Reply, label: t('message.actions.reply'), onSelect: target.onReply, disabled: target.isRetracted },
     // Copy: many times a day, mostly to paste into another app.
@@ -78,6 +70,12 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
     !!target.onOpenLink && { key: 'openLink', icon: Globe, label: t('message.actions.openLink'), onSelect: target.onOpenLink, disabled: target.isRetracted },
     !!target.onOpenLinkSystem && { key: 'openLinkSystem', icon: ExternalLink, label: t('message.actions.openLinkSystem'), onSelect: target.onOpenLinkSystem, disabled: target.isRetracted },
     !!target.onCopyLink && { key: 'copyLink', icon: Copy, label: t('message.actions.copyLink'), onSelect: target.onCopyLink, disabled: target.isRetracted },
+  ]
+}
+
+/** messageActionItems' rows from forward through delete, in menu order. */
+function messageActionItemsFromForward(target: MessageActionTarget, hasContent: boolean, t: TFunction<'messaging'>): (MessageActionItem | false)[] {
+  return [
     // Forward: daily, sharing a message with another chat.
     !!target.onForward && { key: 'forward', icon: Share, label: t('message.actions.forward'), onSelect: target.onForward, disabled: !hasContent },
     // Open a topic: a few times a week, splitting a thread off a busy group.
@@ -100,6 +98,22 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
       void confirmDanger({ title: t('message.actions.deleteTitle'), description: t('message.actions.deleteConfirm'), confirmLabel: t('message.actions.delete') })
         .then((ok) => { if (ok) target.onDelete!() })
     } },
+  ]
+}
+
+/** 一条消息能做的事。右键 / ⋯ / 长按 / 文件预览共用,按提供的 handler 取适合当前场景的动作。 */
+export function messageActionItems(input: MessageActionTarget, t: TFunction<'messaging'>): MessageActionItem[] {
+  // A selection is copied, quoted (only the words picked) or commented on: 复制 · 引用 · 评论.
+  const target: MessageActionTarget = input.hasSelection ? {
+    isRetracted: input.isRetracted, content: input.content,
+    onCopy: input.onCopy, onQuoteSelection: input.onQuoteSelection, onQuoteToComposer: input.onQuoteToComposer, onCommentSelection: input.onCommentSelection,
+    onCopyLink: input.onCopyLink, onOpenLink: input.onOpenLink, onOpenLinkSystem: input.onOpenLinkSystem,
+  } : input
+  const hasContent = !!target.content && !target.isRetracted
+  // Ordered by session/shared/menu-table.ts @@@menu-order. No click data exists; each row says why it sits where it does.
+  const items: (MessageActionItem | false)[] = [
+    ...messageActionItemsBeforeForward(target, hasContent, t),
+    ...messageActionItemsFromForward(target, hasContent, t),
   ]
   return items.filter((item): item is MessageActionItem => item !== false)
 }

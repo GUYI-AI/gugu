@@ -1,6 +1,6 @@
-export type GuguQrPayload = GuguGroupInviteQrPayload | GuguContactQrPayload
+type GuguQrPayload = GuguGroupInviteQrPayload | GuguContactQrPayload
 
-export type GuguGroupInviteQrPayload = {
+type GuguGroupInviteQrPayload = {
   version: 1
   kind: 'group_invite'
   group_public_id: number
@@ -10,7 +10,7 @@ export type GuguGroupInviteQrPayload = {
 
 // @@@contact-qr (#537) - a personal "add me" QR: encodes the owner's 咕咕号 (gugu_number) so a scan/paste
 // resolves straight to that user in the add-friend search. Same envelope as the group invite payload.
-export type GuguContactQrPayload = {
+type GuguContactQrPayload = {
   version: 1
   kind: 'contact'
   gugu_number: number
@@ -24,7 +24,7 @@ export type GuguContactQrPayload = {
  * App (`gugu://…/j/?<code>`) or to the download for that platform. The site is static, so the code rides in the
  * query, not the path. The in-app scanner reads the code directly and never opens the page.
  */
-export const GUGU_SHORT_LINK_BASE = 'https://gugu.nextmind.space/j/'
+const GUGU_SHORT_LINK_BASE = 'https://gugu.nextmind.space/j/'
 
 // Codes printed before the short link (posters, README) were `<any url>?gugu_qr=<JSON>`. Read-only.
 const LEGACY_QR_PARAM = 'gugu_qr'
@@ -119,12 +119,12 @@ function unwrapQrPayload(value: unknown): Record<string, unknown> | null {
     }
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const prototype = Object.getPrototypeOf(value)
+  const prototype: unknown = Object.getPrototypeOf(value)
   if (prototype !== Object.prototype && prototype !== null) return null
   const record = value as Record<string, unknown>
   if (record.payload && typeof record.payload === 'object') {
     if (Array.isArray(record.payload)) return null
-    const wrappedPrototype = Object.getPrototypeOf(record.payload)
+    const wrappedPrototype: unknown = Object.getPrototypeOf(record.payload)
     if (wrappedPrototype !== Object.prototype && wrappedPrototype !== null) return null
     return record.payload as Record<string, unknown>
   }

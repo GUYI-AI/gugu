@@ -2,13 +2,13 @@ import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary
 import { createHash, randomUUID } from 'node:crypto'
 import { openAsBlob } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { inferDroppedBlobExtension, normalizeDroppedImageBytes } from './session/main/core/pty/persist-dropped-blob'
+import { inferDroppedBlobExtension, normalizeDroppedImageBytes } from './sessionpage/host-api/project-files'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { DEVICE_STORE, FILE_CHUNK_BYTES, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { canonicalPath } from '@gugu/session-core/files'
 import { imagePixelSize } from '@gugu/core/shared/imagePixelSize'
-import { readWorkspaceChunk } from './session/main/core/files/workspace-transfer'
+import { readWorkspaceChunk } from './sessionpage/host-api/project-files'
 import { rememberProjectFile } from './sessionpage/sessionpage-project-groups'
 import { importProjectFile } from './projectFileImport'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
@@ -34,6 +34,38 @@ export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: P
 type Publisher = NonNullable<FilesPlatform['publishFile']>
 type AppUpload = Parameters<Publisher>[1]
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>
+/**
+ * Reads the imported copy chunk by chunk as it hashes it: its first read (size, etag), sha256 and, for an image, the
+ * pixel size its first chunk names. A copy that changes while it is read is refused.
+ */
+async function hashImportedCopy(root: string, path: string, file: SelectedProjectFile) {
+  const first = await readWorkspaceChunk(root, { path, offset: 0, length: 0 }), hash = createHash('sha256')
+  if (first.size !== file.size) throw new Error('Selected file changed before it was sent')
+  let pixels: { width: number; height: number } | null = null
+  for (let offset = 0; offset < first.size; offset += FILE_CHUNK_BYTES) {
+    const length = Math.min(FILE_CHUNK_BYTES, first.size - offset), part = await readWorkspaceChunk(root, { path, offset, length })
+    const bytes = Buffer.from(part.data, 'base64')
+    if (part.etag !== first.etag || bytes.length !== length) throw new Error('Project file changed during publication')
+    if (offset === 0 && file.contentType.startsWith('image/')) pixels = imagePixelSize(bytes)
+    hash.update(bytes)
+  }
+  const sha256 = hash.digest('hex')
+  return { first, pixels, sha256 }
+}
+
+/** `file_device_publish`'s arguments for a hashed copy in the device store; a new item takes a fresh id here. */
+function devicePublishArgs({ chatId, file, parentId, identity, path, sha256, first, pixels, message, next, itemId }: {
+  chatId: string; file: SelectedProjectFile; parentId: string | null; identity: { deviceId: string }; path: string; sha256: string
+  first: { size: number }; pixels: { width: number; height: number } | null
+  message: ProjectFileMessage | undefined; next: ProjectFileNextVersion | undefined; itemId: string | undefined
+}): Record<string, unknown> {
+  return { p_item: next?.itemId ?? itemId ?? randomUUID(), p_chat: chatId, p_device: identity.deviceId,
+    p_project: DEVICE_STORE, p_path: path, p_sha: sha256, p_size: first.size, p_filename: file.name.split('/').at(-1), p_type: file.contentType, p_parent: parentId,
+    ...(pixels ? { p_width: pixels.width, p_height: pixels.height } : {}),
+    ...(next?.expectedAt ? { p_expected_at: next.expectedAt } : {}), ...(next?.expectedVersion !== undefined ? { p_expected: next.expectedVersion } : {}),
+    ...(message ? { p_message: message } : {}) }
+}
+
 /** Task input attachments may stay on their host. Every group file goes through the ordinary uploader. */
 export function createProjectFilePublisher(deps: {
   identity(): Promise<{ accountId: string; deviceId: string }>
@@ -52,22 +84,8 @@ export function createProjectFilePublisher(deps: {
     if (!isAbsolute(file.path)) throw new Error('Choose an original file on this computer')
     file = { ...file, path: await importProjectFile(root, file) }
     const path = relative(root, file.path).split(sep).join('/')
-    const first = await readWorkspaceChunk(root, { path, offset: 0, length: 0 }), hash = createHash('sha256')
-    if (first.size !== file.size) throw new Error('Selected file changed before it was sent')
-    let pixels: { width: number; height: number } | null = null
-    for (let offset = 0; offset < first.size; offset += FILE_CHUNK_BYTES) {
-      const length = Math.min(FILE_CHUNK_BYTES, first.size - offset), part = await readWorkspaceChunk(root, { path, offset, length })
-      const bytes = Buffer.from(part.data, 'base64')
-      if (part.etag !== first.etag || bytes.length !== length) throw new Error('Project file changed during publication')
-      if (offset === 0 && file.contentType.startsWith('image/')) pixels = imagePixelSize(bytes)
-      hash.update(bytes)
-    }
-    const sha256 = hash.digest('hex')
-    const receipt = await deps.rpc('file_device_publish', { p_item: next?.itemId ?? itemId ?? randomUUID(), p_chat: chatId, p_device: identity.deviceId,
-      p_project: DEVICE_STORE, p_path: path, p_sha: sha256, p_size: first.size, p_filename: file.name.split('/').at(-1), p_type: file.contentType, p_parent: parentId,
-      ...(pixels ? { p_width: pixels.width, p_height: pixels.height } : {}),
-      ...(next?.expectedAt ? { p_expected_at: next.expectedAt } : {}), ...(next?.expectedVersion !== undefined ? { p_expected: next.expectedVersion } : {}),
-      ...(message ? { p_message: message } : {}) }) as { item_id: string; message?: Record<string, unknown> }
+    const { first, pixels, sha256 } = await hashImportedCopy(root, path, file)
+    const receipt = await deps.rpc('file_device_publish', devicePublishArgs({ chatId, file, parentId, identity, path, sha256, first, pixels, message, next, itemId })) as { item_id: string; message?: Record<string, unknown> }
     const sent = receipt.message
     if (message && !sent) throw new Error('Project attachment was not committed')
     const result = await deps.rpc('workspace_get_as', { p_item_id: receipt.item_id, p_as_user_id: actor })

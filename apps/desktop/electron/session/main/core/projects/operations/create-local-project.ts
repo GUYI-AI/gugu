@@ -21,7 +21,7 @@ import { getLocalProjectByPath } from './getProjects';
 import { attachProjectFolder, getProjectOwningAttachedFolder } from './project-folders';
 import { recordProjectRegistration } from './project-registration-origin';
 
-export type CreateLocalProjectParams = {
+type CreateLocalProjectParams = {
   id?: string;
   path: string;
   name: string;
@@ -53,21 +53,41 @@ export type CreateLocalProjectParams = {
   automatic?: boolean;
 };
 
-export async function createLocalProject(
-  input: CreateLocalProjectParams
-): Promise<CreateProjectResult> {
-  const params = { ...input, path: canonicalPath(input.path) };
-  // #609 人亲手加的目录原来是替人登记的 workspace(~ 上的,或迁移降下来的)⇒ 从此是项目(owner 10-28)。
-  if (!params.automatic) {
-    const kept = await getLocalProjectByPath(params.path);
-    if (kept) recordProjectRegistration({ projectId: kept.id, path: kept.path, createdAt: kept.createdAt, source: 'person' });
-    if (kept?.kind === 'workspace' && !isImplicitSessionHomeProjectId(kept.id)) {
-      db.update(projects).set({ kind: 'project', archivedAt: null, updatedAt: sql`CURRENT_TIMESTAMP` }).where(eq(projects.id, kept.id)).run();
-      const { kind: _workspace, archivedAt: _archived, ...claimed } = kept;
-      projectEvents._emit('project:created', claimed);
-      return ok(claimed);
-    }
+type LocalProjectGitInfo = { rootPath: CanonicalPath; baseRef: string | null };
+
+function recordManualProjectRegistration(project: LocalProject | undefined, automatic?: boolean): void {
+  if (project && !automatic) {
+    recordProjectRegistration({ projectId: project.id, path: project.path, createdAt: project.createdAt, source: 'person' });
   }
+}
+
+function shouldRestoreProject(project: LocalProject | undefined, automatic?: boolean): project is LocalProject & { archivedAt: NonNullable<LocalProject['archivedAt']> } {
+  return Boolean(project?.archivedAt && !automatic);
+}
+
+function shouldReattachProjectRoot(project: LocalProject | undefined): project is LocalProject & { rootFolderDetached: true } {
+  return Boolean(project?.rootFolderDetached && !project.archivedAt);
+}
+
+function claimExistingWorkspace(kept: LocalProject | undefined): CreateProjectResult | undefined {
+  recordManualProjectRegistration(kept);
+  if (kept?.kind === 'workspace' && !isImplicitSessionHomeProjectId(kept.id)) {
+    db.update(projects).set({ kind: 'project', archivedAt: null, updatedAt: sql`CURRENT_TIMESTAMP` }).where(eq(projects.id, kept.id)).run();
+    const { kind: _workspace, archivedAt: _archived, ...claimed } = kept;
+    projectEvents._emit('project:created', claimed);
+    return ok(claimed);
+  }
+}
+
+function restoreLocalProject(existing: LocalProject, hasAttachedOwner: boolean): CreateProjectResult {
+  db.update(projects).set({ archivedAt: null, updatedAt: sql`CURRENT_TIMESTAMP` }).where(eq(projects.id, existing.id)).run();
+  const { archivedAt: _archived, ...restored } = existing;
+  if (!hasAttachedOwner) delete restored.rootFolderDetached;
+  projectEvents._emit('project:created', restored);
+  return ok(restored);
+}
+
+function prepareLocalProjectDirectory(params: CreateLocalProjectParams): CreateProjectResult | undefined {
   if ((params.createDirectory || params.initGitRepository) && !fs.existsSync(params.path)) {
     try {
       fs.mkdirSync(params.path, { recursive: true });
@@ -94,62 +114,17 @@ export async function createLocalProject(
       message: 'Invalid directory',
     });
   }
+}
 
-  let gitInfo: { rootPath: CanonicalPath; baseRef: string | null };
-  // Blank and app-owned task directories keep their exact path and do not
-  // inspect, initialize or rewrite Git, including an enclosing repository.
-  if (
+function keepsExactProjectPath(params: CreateLocalProjectParams): boolean {
+  return (
     params.exactPath ||
     (params.createDirectory && !params.initGitRepository) ||
     isImplicitSessionHomeProjectId(params.id)
-  ) {
-    gitInfo = { rootPath: params.path, baseRef: null };
-  } else {
-    const repositoryResult = await withLease(runtimeManager.acquire(), (runtime) =>
-      ensureProjectRepository(
-        runtime.git,
-        params.path,
-        params.initGitRepository,
-        params.allowNonGit
-      )
-    );
-    if (!repositoryResult.success) return repositoryResult;
-    gitInfo = { ...repositoryResult.data, rootPath: canonicalPath(repositoryResult.data.rootPath) };
-  }
+  );
+}
 
-  // #7341 一个文件夹只属于一个项目:它已经挂在某个项目下 ⇒ 打开的就是那个项目,❌ 再建一个让它同属两个项目。
-  const attachedOwner = await getProjectOwningAttachedFolder(gitInfo.rootPath);
-  const detachedRoot = await getLocalProjectByPath(gitInfo.rootPath);
-  const existing = attachedOwner ?? detachedRoot;
-  if (existing && !params.automatic) {
-    recordProjectRegistration({ projectId: existing.id, path: existing.path, createdAt: existing.createdAt, source: 'person' });
-  }
-  if (existing?.archivedAt && !params.automatic) {
-    if (!attachedOwner && existing.rootFolderDetached) {
-      const attached = await attachProjectFolder(existing.id, gitInfo.rootPath);
-      if (!attached.success) return err({ type: 'init-failed', path: params.path, message: attached.error.message });
-    }
-    db.update(projects).set({ archivedAt: null, updatedAt: sql`CURRENT_TIMESTAMP` }).where(eq(projects.id, existing.id)).run();
-    const { archivedAt: _archived, ...restored } = existing;
-    if (!attachedOwner) delete restored.rootFolderDetached;
-    projectEvents._emit('project:created', restored);
-    return ok(restored);
-  }
-  if (attachedOwner) return ok(attachedOwner);
-
-  if (detachedRoot?.rootFolderDetached && !detachedRoot.archivedAt) {
-    const attached = await attachProjectFolder(detachedRoot.id, gitInfo.rootPath);
-    if (!attached.success) return err({ type: 'init-failed', path: params.path, message: attached.error.message });
-    const { rootFolderDetached: _detached, ...restored } = detachedRoot;
-    return ok(restored);
-  }
-
-  if (params.reuseExisting) {
-    // 路径可能落在某个已存在项目的仓库根上（会话 cwd 在仓库子目录里时尤其常见）。
-    const existing = await getLocalProjectByPath(gitInfo.rootPath);
-    if (existing) return ok(existing);
-  }
-
+function registerLocalProject(params: CreateLocalProjectParams, gitInfo: LocalProjectGitInfo): CreateProjectResult {
   // A successful project always includes its real root folder. Register both
   // records atomically, before opening or publishing the project; a failed root
   // registration must not leave an empty project behind. Files stay untouched.
@@ -187,10 +162,75 @@ export async function createLocalProject(
     return err({ type: 'init-failed', path: gitInfo.rootPath, message });
   }
 
+  return ok(project);
+}
+
+export async function createLocalProject(
+  input: CreateLocalProjectParams
+): Promise<CreateProjectResult> {
+  const params = { ...input, path: canonicalPath(input.path) };
+  // #609 人亲手加的目录原来是替人登记的 workspace(~ 上的,或迁移降下来的)⇒ 从此是项目(owner 10-28)。
+  if (!params.automatic) {
+    const kept = await getLocalProjectByPath(params.path);
+    const claimed = claimExistingWorkspace(kept);
+    if (claimed) return claimed;
+  }
+  const directoryError = prepareLocalProjectDirectory(params);
+  if (directoryError) return directoryError;
+
+  let gitInfo: LocalProjectGitInfo;
+  // Blank and app-owned task directories keep their exact path and do not
+  // inspect, initialize or rewrite Git, including an enclosing repository.
+  if (keepsExactProjectPath(params)) {
+    gitInfo = { rootPath: params.path, baseRef: null };
+  } else {
+    const repositoryResult = await withLease(runtimeManager.acquire(), (runtime) =>
+      ensureProjectRepository(
+        runtime.git,
+        params.path,
+        params.initGitRepository,
+        params.allowNonGit
+      )
+    );
+    if (!repositoryResult.success) return repositoryResult;
+    gitInfo = { ...repositoryResult.data, rootPath: canonicalPath(repositoryResult.data.rootPath) };
+  }
+
+  // #7341 一个文件夹只属于一个项目:它已经挂在某个项目下 ⇒ 打开的就是那个项目,❌ 再建一个让它同属两个项目。
+  const attachedOwner = await getProjectOwningAttachedFolder(gitInfo.rootPath);
+  const detachedRoot = await getLocalProjectByPath(gitInfo.rootPath);
+  const existing = attachedOwner ?? detachedRoot;
+  recordManualProjectRegistration(existing, params.automatic);
+  if (shouldRestoreProject(existing, params.automatic)) {
+    if (!attachedOwner && existing.rootFolderDetached) {
+      const attached = await attachProjectFolder(existing.id, gitInfo.rootPath);
+      if (!attached.success) return err({ type: 'init-failed', path: params.path, message: attached.error.message });
+    }
+    return restoreLocalProject(existing, Boolean(attachedOwner));
+  }
+  if (attachedOwner) return ok(attachedOwner);
+
+  if (shouldReattachProjectRoot(detachedRoot)) {
+    const attached = await attachProjectFolder(detachedRoot.id, gitInfo.rootPath);
+    if (!attached.success) return err({ type: 'init-failed', path: params.path, message: attached.error.message });
+    const { rootFolderDetached: _detached, ...restored } = detachedRoot;
+    return ok(restored);
+  }
+
+  if (params.reuseExisting) {
+    // 路径可能落在某个已存在项目的仓库根上（会话 cwd 在仓库子目录里时尤其常见）。
+    const existing = await getLocalProjectByPath(gitInfo.rootPath);
+    if (existing) return ok(existing);
+  }
+
+  const registration = registerLocalProject(params, gitInfo);
+  if (!registration.success) return registration;
+  const project = registration.data;
+
   await projectManager.openProject(project);
   projectEvents._emit('project:created', project);
 
-  return ok(project);
+  return registration;
 }
 
 export async function getLocalProjectPathStatus(path: string): Promise<ProjectPathStatus> {

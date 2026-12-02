@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import { log } from '@main/lib/logger';
-import { encodeResult, withPictures } from '../../../../mcp/sessionpage-tool-result';
+import { encodeResult, withPictures } from '../../../../../shared/mcp/sessionpage-tool-result';
 import { stringifyMention } from '@gugu/session-shared/markdown';
 
 export type HumanToolKind = `app_${string}`;

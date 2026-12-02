@@ -28,7 +28,7 @@ import type { TranscriptSessionNotice } from '@gugu/session-core/acp';
 import { boundaryAction, boundaryLabel, boundaryLabelShrinkable, boundaryRow, boundaryRule } from './boundary.css';
 
 /** 行高（px）。与 `compaction` / `context-reset` / 日界行同一个解剖。 */
-export const SESSION_NOTICE_ROW_H = 24;
+const SESSION_NOTICE_ROW_H = 24;
 
 function noticeLabel(data: TranscriptSessionNotice, translate: import('@session-chat/localization').ChatTranslator): string {
       // 供应商提示:它说什么行上就写什么(title 原文),description 在悬停提示里。

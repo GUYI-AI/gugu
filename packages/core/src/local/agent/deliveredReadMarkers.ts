@@ -1,4 +1,4 @@
-import { createGuguSupabaseClient } from '../../cloud/supabase'
+import { createBearerSupabaseClient } from '../../cloud/bearerSupabaseClient'
 
 /**
  * The identifiers of one delivered message that an agent has just received into its terminal.
@@ -39,10 +39,7 @@ export async function markAgentDeliveredMessageRead(
 function defaultMarkRead(
   accessToken: string,
 ): (input: AgentDeliveredMessageRead) => Promise<void> {
-  const client = createGuguSupabaseClient({
-    schema: 'identity',
-    headers: { Authorization: `Bearer ${accessToken}` }
-  }) as unknown as {
+  const client = createBearerSupabaseClient(accessToken, 'identity') as unknown as {
     rpc(
       fn: 'mark_read_on_deliver',
       args: Record<string, unknown>

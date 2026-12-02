@@ -134,7 +134,7 @@ export interface CodexPtyOverride {
 }
 
 /** 身份供给那一半就是宿主那份 SessionpageProvisionDeps,原样递给供给链(与其余各条腿同一份)。 */
-export interface CodexPtyProvisionDeps extends SessionpageProvisionDeps {
+interface CodexPtyProvisionDeps extends SessionpageProvisionDeps {
   /** Materialize the session bundle for this app-server. */
   loadCapabilities: (
     agentUserId: string,
@@ -152,11 +152,13 @@ export interface CodexPtyProvisionDeps extends SessionpageProvisionDeps {
   onTurnLifecycle?: (info: CodexPtyStartInfo, lifecycle: CodexTurnLifecycle) => void
 }
 
+type CodexPtyDeliveryBlocker = { guguAgentUserId: string; sessionId: string }
+
 /** conversationId → 该会话的 app-server 投递会话(reopen/respawn 复用,保 thread 历史;stop 时 teardown)。 */
 const sessions = new Map<string, {
   session: CodexAppServerSession
   guguAgentUserId: string
-  deliveryBlocker: { guguAgentUserId: string; sessionId: string }
+  deliveryBlocker: CodexPtyDeliveryBlocker
   env?: NodeJS.ProcessEnv
   rolloutReady: Promise<void>
 }>()
@@ -209,6 +211,176 @@ export function provisionAndOverride(
   return tracked
 }
 
+function codexPtyThreads(info: CodexPtyStartInfo) {
+  const forkThreadId = info.forkFromProviderSessionId?.trim() || undefined
+  const resumeThreadId = info.resumeProviderSessionId?.trim() || undefined
+  if (forkThreadId && resumeThreadId) {
+    throw new Error(
+      '[sessionpage] codex pty divert received both fork and resume thread ids (choose one)',
+    )
+  }
+  // A billing-route switch: codex refuses to resume this thread under the new route's provider (0.166+, the TUI's
+  // `thread/resume` included), so it is forked onto this route and the TUI resumes the fork. Same agent: no handoff.
+  if (info.forkKeepsAgent && !resumeThreadId) {
+    throw new Error('[sessionpage] codex pty route-switch fork has no thread to fork')
+  }
+  const routeSwitchThreadId = info.forkKeepsAgent ? resumeThreadId : undefined
+  const isFresh = !forkThreadId && !resumeThreadId
+  return { forkThreadId, resumeThreadId, routeSwitchThreadId, isFresh }
+}
+
+async function loadPtyEngineOptions(
+  info: CodexPtyStartInfo,
+  deps: CodexPtyProvisionDeps,
+  provisioned: ProvisionedSessionpageAgent,
+  resumeThreadId: string | undefined,
+  signal: AbortSignal,
+  codexSteps: Record<string, number>,
+) {
+  const capabilities = await awaitStartupPhase(deps.loadCapabilities(
+    provisioned.guguAgentUserId,
+    provisioned.chatId,
+    {
+      dialect: 'codex-config-flags',
+      model: info.model ?? undefined,
+      reasoningEffort: info.effort ?? undefined,
+      serviceTier: info.serviceTier ?? 'default',
+    },
+    { permissionMode: resolveSessionPermissionMode(info) },
+    !resumeThreadId,
+    provisioned.projectContext,
+    provisioned.agentIdentityFacts,
+  ), signal, (ms) => { codexSteps['capabilities-loaded'] = ms })
+  // gugu MCP、模型/推理强度/权限模式、身份 prompt 与 agent 事件 hook 的 `notify` 回调
+    // 都由同一个 app-server loader 物化。
+  //
+  // @@@5380 notify 在 `threadConfig` 里(见 codex/session-bundle.ts),**不在 argv**:
+  // #5301 起初用 `-c notify=…`,而 #5363 已把 MCP 迁到原生 thread-open `config` map ——
+  // 两条并存就是同一个进程两扇门。物化器是唯一产出这份配置的地方。
+  // 引擎进程(app-server sidecar)与这一家其余各条腿**同一份环境**(#5702)。
+  // ❌ 从前它在 `codex-app-server-delivery.ts` 里铺 `{ ...process.env, ... }`:既拿不到用户
+  //    在 Agents 设置里为 codex 填的环境变量,自己又比别的腿多带了一整个 process.env ——
+  //    同一家 agent、同一台机器,编程腿的引擎和它的 TUI 跑在两个不同的环境里,并且不报错。
+  //    实测读数(2026-09-16):TUI 进程拿得到设置里的变量,这条 sidecar 拿不到。
+  // 编程腿(tui)的引擎 —— 与这条腿的 TUI 同一个程序(#6335 起按腿取程序)。
+  // The sidecar owns the thread store as well as authentication. Resolve it exactly as the TUI does,
+  // including runtime-only forks: on the user's own CODEX_HOME with the default subscription (#26).
+  const runContext = await resolveLocalAgentRunContext(info.providerId, {
+    role: 'tui',
+    sessionId: info.sessionId,
+    sourceSessionId: info.sourceSessionId,
+  })
+  // #2507 平台额度的会话:物化器已把平台的 provider 写进这条 argv(codex 会话包的 modelArgs,`model_provider` 只有它产出)。
+  // 所选连接的 provider ❌ 再跟上去 —— codex 的 `-c` 后者盖前者,平台模型名会带着平台令牌发去连接的地址。
+  const platformQuota = (capabilities.extraArgs ?? []).includes(`model_provider=${CODEX_PLATFORM_PROVIDER_ID}`)
+  const engineOptions = {
+    // 同一格的另一半:用户填的额外参数,补在物化器那几个之后;所选连接的 provider 只在不跑平台额度时跟上。
+    extraArgs: [...(capabilities.extraArgs ?? []), ...runContextLaunchArgs(runContext, { platformQuota })],
+    threadConfig: capabilities.threadConfig,
+    threadStart: capabilities.threadStart,
+    skillRoots: capabilities.skillRoots,
+    // #6264 引擎跑这条会话的工具:咕咕 server 上它打开的网页推给正看着这条会话的桌面(server-browser-env.ts)。
+    env: composeAgentSpawnEnv(runContext, { providerEnv: definedEnv(capabilities.spawnEnv), hostInjections: [sessionBrowserEnv(info.sessionId)] }),
+    developerInstructions: capabilities.developerInstructions,
+  }
+  return { capabilities, engineOptions }
+}
+
+type PtyEngineOptions = Awaited<ReturnType<typeof loadPtyEngineOptions>>['engineOptions']
+
+// @@@6112 fork:新会话是**新 agent**,它的 developerInstructions(身份)官方只认 start/fork 时给,
+// resume 时给会被忽略 —— 所以只能由咕咕带着新指令 fork。但咕咕若在**这台** app-server 上 fork,
+// thread 就是咕咕载入的,排队的消息会立刻起轮、TUI 又成了「中途加入」。于是在一台**临时**
+// app-server 上 fork(fork 出来的 thread 当场落盘,codex 的设计如此),拆掉它,再把这条已在盘上的
+// thread 当成 resume 交给 TUI 载入 —— 与「重新打开」走同一条路。代价:fork 时多起一次 app-server。
+// 换计费路(`routeSwitchThreadId`)也在同一台临时 app-server 上做:它带着新路的 provider,新 thread 就落在新路上;
+// 同一个 agent 接着干,❌ 补交接。
+async function forkOnScratchAppServer(
+  info: CodexPtyStartInfo,
+  agentUserId: string,
+  codexBin: string,
+  engineOptions: PtyEngineOptions,
+  source: string,
+  routeSwitch: boolean,
+): Promise<string> {
+  const scratch = new CodexAppServerSession(`${agentUserId}:fork-scratch`, codexBin)
+  try {
+    // 换计费路:❌ `thread/fork`(它把旧路的加密推理原样带过来,见 @@@route-switch-history)—— 新线程 + 注入
+    // 去掉封存内容的历史,与 ACP 桥同一个 helper。新线程注入后即落盘,TUI 照常 resume 它。
+    const forked = await scratch.start(info.cwd, routeSwitch ? { ...engineOptions } : { ...engineOptions, forkFromThreadId: source })
+    if (!forked) throw new Error('codex scratch app-server fork returned no thread id')
+    if (routeSwitch) {
+      const { sealedSummaryDropped } = await scratch.inheritRouteSwitchHistory(source)
+      // 终端腿没有会话内的提示行可写:agent 那边已在历史最前收到说明(它会在被问到时如实说),这里留一条日志。
+      if (sealedSummaryDropped) {
+        createLogger('sessionpage/pty-start').warn(
+          { sessionId: info.sessionId, sourceThreadId: source },
+          'codex route switch: the compacted summary is sealed to the previous route and was not carried over',
+        )
+      }
+    }
+    // @@@fork-identity 新 agent 的身份指令 codex 不认(openai/codex#19045)⇒ 趁还在临时 app-server 上,
+    // 往历史末尾补一条只含身份差异与交接说明的开发者消息;它随 thread 落盘,TUI 载入后照样生效。
+    else await scratch.injectItems(codexForkHandoffItems(engineOptions.developerInstructions))
+    return forked
+  } finally {
+    await scratch.dispose()
+  }
+}
+
+async function deliverFirstCodexPtyTurn(info: CodexPtyStartInfo, session: CodexAppServerSession) {
+  const tuiThreadId = await session.waitForTuiThread()
+  await info.onProviderSessionId?.(tuiThreadId)
+  if (!info.initialPrompt?.trim()) return
+  // Fresh session-page Codex turns are declared delivery-bridge inputs: the composer bytes go
+  // to the registered app-server, never into the pty.
+  const receipt = await codexAppServerRegistry.tryInjectMessage(tuiThreadId, info.initialPrompt)
+  if (!receipt) {
+    throw new Error(`codex app-server session ${tuiThreadId} rejected its startup delivery`)
+  }
+  // 投进去了就算首轮投递成功;这一轮自己失败(如要会员被拒,#7092)由 TUI 当场显示,会话照常在。
+  // 结局只记一笔 —— 没人接它就成了主进程的「未处理的 Promise 拒绝」。
+  receipt.completion.catch((error: unknown) => {
+    createLogger('sessionpage/pty-start').info(
+      { sessionId: info.sessionId, err: String(error) },
+      'codex 首轮没跑成(结局已显示在终端里)',
+    )
+  })
+}
+
+async function recoverCodexPtyFirstTurn(
+  info: CodexPtyStartInfo,
+  session: CodexAppServerSession,
+  deliveryBlocker: CodexPtyDeliveryBlocker,
+  error: unknown,
+) {
+  // 会话是被关掉的(停止 / 归档 / 退出):善后由关它的那一方(teardown)负责,❌ 这里不再注销一遍、
+  // 也不记成「首轮投递失败」。
+  if (error instanceof CodexSessionClosedError) return
+  createLogger('sessionpage/pty-start').error(
+    { sessionId: info.sessionId, err: String(error) },
+    'codex 首轮投递失败(TUI 建出 thread 之后)—— 拆掉这条 app-server 会话',
+  )
+  if (sessions.get(info.sessionId)?.session === session) {
+    sessions.delete(info.sessionId)
+  }
+  try {
+    await demoteSessionpageDeliveryOwner(
+      deliveryBlocker,
+      'codex',
+      (replaceAfterRelease) => codexAppServerRegistry.unregister(
+        deliveryBlocker.guguAgentUserId,
+        replaceAfterRelease,
+      ),
+    )
+  } catch (demoteError) {
+    createLogger('sessionpage/pty-start').error(
+      { sessionId: info.sessionId, err: String(demoteError) },
+      'codex 首轮失败后的 delivery owner 善后也失败了',
+    )
+  }
+}
+
 async function provisionAndOverrideOnce(
   info: CodexPtyStartInfo,
   deps: CodexPtyProvisionDeps,
@@ -257,20 +429,7 @@ async function provisionAndOverrideOnce(
     }
   }
 
-  const forkThreadId = info.forkFromProviderSessionId?.trim() || undefined
-  const resumeThreadId = info.resumeProviderSessionId?.trim() || undefined
-  if (forkThreadId && resumeThreadId) {
-    throw new Error(
-      '[sessionpage] codex pty divert received both fork and resume thread ids (choose one)',
-    )
-  }
-  // A billing-route switch: codex refuses to resume this thread under the new route's provider (0.166+, the TUI's
-  // `thread/resume` included), so it is forked onto this route and the TUI resumes the fork. Same agent: no handoff.
-  if (info.forkKeepsAgent && !resumeThreadId) {
-    throw new Error('[sessionpage] codex pty route-switch fork has no thread to fork')
-  }
-  const routeSwitchThreadId = info.forkKeepsAgent ? resumeThreadId : undefined
-  const isFresh = !forkThreadId && !resumeThreadId
+  const threads = codexPtyThreads(info)
   // #5331 台账:codex 这条腿 spawn 前的三大发 —— 身份供给 / 能力包物化 / app-server 起 thread。
   const codexSteps: Record<string, number> = {}
 
@@ -290,11 +449,21 @@ async function provisionAndOverrideOnce(
 
   const tmuxBackendName = backendSessionNameFor(info.tmuxSessionName) ?? undefined
   // #6264 上一个宿主进程留下的那台(TUI 一直连着它)。fork 永远是新会话,不接。
-  const survivor = tmuxBackendName && !forkThreadId && !routeSwitchThreadId
+  const survivor = tmuxBackendName && !threads.forkThreadId && !threads.routeSwitchThreadId
     ? await awaitStartupPhase(survivingCodexBackend(tmuxBackendName), signal, (ms) => { codexSteps['tmux-survivor'] = ms })
     : null
-  const makeSession = () => new CodexAppServerSession(
-    provisioned.guguAgentUserId,
+  return launchCodexPty(info, deps, provisioned, codexBin, tmuxBackendName, survivor, threads, signal, codexSteps)
+}
+
+function createCodexPtySession(
+  info: CodexPtyStartInfo,
+  deps: CodexPtyProvisionDeps,
+  agentUserId: string,
+  codexBin: string,
+  tmuxBackendName: string | undefined,
+) {
+  return new CodexAppServerSession(
+    agentUserId,
     codexBin,
     (lifecycle) => deps.onTurnLifecycle?.(info, lifecycle),
     {
@@ -305,6 +474,21 @@ async function provisionAndOverrideOnce(
       onThreadName: info.onHarnessTitle,
     },
   )
+}
+
+async function launchCodexPty(
+  info: CodexPtyStartInfo,
+  deps: CodexPtyProvisionDeps,
+  provisioned: ProvisionedSessionpageAgent,
+  codexBin: string,
+  tmuxBackendName: string | undefined,
+  survivor: TmuxBackend | null,
+  threads: ReturnType<typeof codexPtyThreads>,
+  signal: AbortSignal,
+  codexSteps: Record<string, number>,
+): Promise<CodexPtyOverride> {
+  const { forkThreadId, resumeThreadId, routeSwitchThreadId, isFresh } = threads
+  const makeSession = () => createCodexPtySession(info, deps, provisioned.guguAgentUserId, codexBin, tmuxBackendName)
   let session = makeSession()
   const deliveryBlocker = {
     guguAgentUserId: provisioned.guguAgentUserId,
@@ -312,87 +496,13 @@ async function provisionAndOverrideOnce(
   }
   let registered = false
   try {
-    const capabilities = await awaitStartupPhase(deps.loadCapabilities(
-      provisioned.guguAgentUserId,
-      provisioned.chatId,
-      {
-        dialect: 'codex-config-flags',
-        model: info.model ?? undefined,
-        reasoningEffort: info.effort ?? undefined,
-        serviceTier: info.serviceTier ?? 'default',
-      },
-      { permissionMode: resolveSessionPermissionMode(info) },
-      !resumeThreadId,
-      provisioned.projectContext,
-      provisioned.agentIdentityFacts,
-    ), signal, (ms) => { codexSteps['capabilities-loaded'] = ms })
-    // gugu MCP、模型/推理强度/权限模式、身份 prompt 与 agent 事件 hook 的 `notify` 回调
-      // 都由同一个 app-server loader 物化。
-    //
-    // @@@5380 notify 在 `threadConfig` 里(见 codex/session-bundle.ts),**不在 argv**:
-    // #5301 起初用 `-c notify=…`,而 #5363 已把 MCP 迁到原生 thread-open `config` map ——
-    // 两条并存就是同一个进程两扇门。物化器是唯一产出这份配置的地方。
-    // 引擎进程(app-server sidecar)与这一家其余各条腿**同一份环境**(#5702)。
-    // ❌ 从前它在 `codex-app-server-delivery.ts` 里铺 `{ ...process.env, ... }`:既拿不到用户
-    //    在 Agents 设置里为 codex 填的环境变量,自己又比别的腿多带了一整个 process.env ——
-    //    同一家 agent、同一台机器,编程腿的引擎和它的 TUI 跑在两个不同的环境里,并且不报错。
-    //    实测读数(2026-09-16):TUI 进程拿得到设置里的变量,这条 sidecar 拿不到。
-    // 编程腿(tui)的引擎 —— 与这条腿的 TUI 同一个程序(#6335 起按腿取程序)。
-    // The sidecar owns the thread store as well as authentication. Resolve it exactly as the TUI does,
-    // including runtime-only forks: on the user's own CODEX_HOME with the default subscription (#26).
-    const runContext = await resolveLocalAgentRunContext(info.providerId, {
-      role: 'tui',
-      sessionId: info.sessionId,
-      sourceSessionId: info.sourceSessionId,
-    })
-    // #2507 平台额度的会话:物化器已把平台的 provider 写进这条 argv(codex 会话包的 modelArgs,`model_provider` 只有它产出)。
-    // 所选连接的 provider ❌ 再跟上去 —— codex 的 `-c` 后者盖前者,平台模型名会带着平台令牌发去连接的地址。
-    const platformQuota = (capabilities.extraArgs ?? []).includes(`model_provider=${CODEX_PLATFORM_PROVIDER_ID}`)
-    const engineOptions = {
-      // 同一格的另一半:用户填的额外参数,补在物化器那几个之后;所选连接的 provider 只在不跑平台额度时跟上。
-      extraArgs: [...(capabilities.extraArgs ?? []), ...runContextLaunchArgs(runContext, { platformQuota })],
-      threadConfig: capabilities.threadConfig,
-      threadStart: capabilities.threadStart,
-      skillRoots: capabilities.skillRoots,
-      // #6264 引擎跑这条会话的工具:咕咕 server 上它打开的网页推给正看着这条会话的桌面(server-browser-env.ts)。
-      env: composeAgentSpawnEnv(runContext, { providerEnv: definedEnv(capabilities.spawnEnv), hostInjections: [sessionBrowserEnv(info.sessionId)] }),
-      developerInstructions: capabilities.developerInstructions,
-    }
-    // @@@6112 fork:新会话是**新 agent**,它的 developerInstructions(身份)官方只认 start/fork 时给,
-    // resume 时给会被忽略 —— 所以只能由咕咕带着新指令 fork。但咕咕若在**这台** app-server 上 fork,
-    // thread 就是咕咕载入的,排队的消息会立刻起轮、TUI 又成了「中途加入」。于是在一台**临时**
-    // app-server 上 fork(fork 出来的 thread 当场落盘,codex 的设计如此),拆掉它,再把这条已在盘上的
-    // thread 当成 resume 交给 TUI 载入 —— 与「重新打开」走同一条路。代价:fork 时多起一次 app-server。
-    // 换计费路(`routeSwitchThreadId`)也在同一台临时 app-server 上做:它带着新路的 provider,新 thread 就落在新路上;
-    // 同一个 agent 接着干,❌ 补交接。
-    const forkOnScratchAppServer = async (source: string, routeSwitch: boolean): Promise<string> => {
-      const scratch = new CodexAppServerSession(`${provisioned!.guguAgentUserId}:fork-scratch`, codexBin!)
-      try {
-        // 换计费路:❌ `thread/fork`(它把旧路的加密推理原样带过来,见 @@@route-switch-history)—— 新线程 + 注入
-        // 去掉封存内容的历史,与 ACP 桥同一个 helper。新线程注入后即落盘,TUI 照常 resume 它。
-        const forked = await scratch.start(info.cwd, routeSwitch ? { ...engineOptions } : { ...engineOptions, forkFromThreadId: source })
-        if (!forked) throw new Error('codex scratch app-server fork returned no thread id')
-        if (routeSwitch) {
-          const { sealedSummaryDropped } = await scratch.inheritRouteSwitchHistory(source)
-          // 终端腿没有会话内的提示行可写:agent 那边已在历史最前收到说明(它会在被问到时如实说),这里留一条日志。
-          if (sealedSummaryDropped) {
-            createLogger('sessionpage/pty-start').warn(
-              { sessionId: info.sessionId, sourceThreadId: source },
-              'codex route switch: the compacted summary is sealed to the previous route and was not carried over',
-            )
-          }
-        }
-        // @@@fork-identity 新 agent 的身份指令 codex 不认(openai/codex#19045)⇒ 趁还在临时 app-server 上,
-        // 往历史末尾补一条只含身份差异与交接说明的开发者消息;它随 thread 落盘,TUI 载入后照样生效。
-        else await scratch.injectItems(codexForkHandoffItems(engineOptions.developerInstructions))
-        return forked
-      } finally {
-        await scratch.dispose()
-      }
-    }
+    const { capabilities, engineOptions } = await loadPtyEngineOptions(info, deps, provisioned, resumeThreadId, signal, codexSteps)
     const tuiResumeThreadId = forkThreadId || routeSwitchThreadId
       ? await awaitStartupPhase(
-        forkOnScratchAppServer((forkThreadId ?? routeSwitchThreadId)!, Boolean(routeSwitchThreadId)),
+        forkOnScratchAppServer(
+          info, provisioned.guguAgentUserId, codexBin, engineOptions,
+          (forkThreadId ?? routeSwitchThreadId)!, Boolean(routeSwitchThreadId),
+        ),
         signal,
         (ms) => { codexSteps['scratch-fork'] = ms },
       )
@@ -462,58 +572,12 @@ async function provisionAndOverrideOnce(
     // (adoptTuiThread → attachToAdoptedThread;waitForTuiThread 等的是接入完成)→ 才投第一轮。
     // 每一步都以上一步的返回为闸,第一轮的开始/结束通知必然送达。「中途加入」整件事消失,
     // 终端也不再等第一轮开始才出现。
-    const firstTurnDelivered = isFresh
-      ? (async () => {
-        const tuiThreadId = await session.waitForTuiThread()
-        await info.onProviderSessionId?.(tuiThreadId)
-        if (!info.initialPrompt?.trim()) return
-        // Fresh session-page Codex turns are declared delivery-bridge inputs: the composer bytes go
-        // to the registered app-server, never into the pty.
-        const receipt = await codexAppServerRegistry.tryInjectMessage(tuiThreadId, info.initialPrompt)
-        if (!receipt) {
-          throw new Error(`codex app-server session ${tuiThreadId} rejected its startup delivery`)
-        }
-        // 投进去了就算首轮投递成功;这一轮自己失败(如要会员被拒,#7092)由 TUI 当场显示,会话照常在。
-        // 结局只记一笔 —— 没人接它就成了主进程的「未处理的 Promise 拒绝」。
-        receipt.completion.catch((error: unknown) => {
-          createLogger('sessionpage/pty-start').info(
-            { sessionId: info.sessionId, err: String(error) },
-            'codex 首轮没跑成(结局已显示在终端里)',
-          )
-        })
-      })()
-      : Promise.resolve()
+    const firstTurnDelivered = isFresh ? deliverFirstCodexPtyTurn(info, session) : Promise.resolve()
     // 首轮失败不再能由 provisionAndOverride 抛出来(它已经返回了),但**善后一格都不能少**:
     // 老路上首轮失败会 THROW → 下面那圈 catch 摘掉 registry 并把 delivery blocker 放回离线态。
     // 少了它,这条会话会以「已注册、却永远收不到第一句」的样子挂在那儿 —— 投给它的消息静默
     // 排队,用户看到的是一个什么都没发生的终端。所以把同一套善后接到这条后台 promise 上。
-    firstTurnDelivered.catch(async (error: unknown) => {
-      // 会话是被关掉的(停止 / 归档 / 退出):善后由关它的那一方(teardown)负责,❌ 这里不再注销一遍、
-      // 也不记成「首轮投递失败」。
-      if (error instanceof CodexSessionClosedError) return
-      createLogger('sessionpage/pty-start').error(
-        { sessionId: info.sessionId, err: String(error) },
-        'codex 首轮投递失败(TUI 建出 thread 之后)—— 拆掉这条 app-server 会话',
-      )
-      if (sessions.get(info.sessionId)?.session === session) {
-        sessions.delete(info.sessionId)
-      }
-      try {
-        await demoteSessionpageDeliveryOwner(
-          deliveryBlocker,
-          'codex',
-          (replaceAfterRelease) => codexAppServerRegistry.unregister(
-            provisioned.guguAgentUserId,
-            replaceAfterRelease,
-          ),
-        )
-      } catch (demoteError) {
-        createLogger('sessionpage/pty-start').error(
-          { sessionId: info.sessionId, err: String(demoteError) },
-          'codex 首轮失败后的 delivery owner 善后也失败了',
-        )
-      }
-    })
+    firstTurnDelivered.catch(error => recoverCodexPtyFirstTurn(info, session, deliveryBlocker, error))
     sessions.set(info.sessionId, {
       session,
       guguAgentUserId: provisioned.guguAgentUserId,

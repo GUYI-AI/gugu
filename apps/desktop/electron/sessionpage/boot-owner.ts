@@ -19,7 +19,7 @@ const ASK_CHUNK_MS = 20_000
 
 export type BootOwnerAnswer = { decided?: boolean; userId?: string | null } | null
 
-export type BootOwnerAsk = (waitMs: number) => Promise<BootOwnerAnswer>
+type BootOwnerAsk = (waitMs: number) => Promise<BootOwnerAnswer>
 
 /**
  * 在 `budgetMs` 内拿一个**定了的**归属答案。
@@ -47,4 +47,16 @@ export async function resolveBootOwner(ask: BootOwnerAsk, budgetMs: number): Pro
   let timer: ReturnType<typeof setTimeout> | undefined
   const budget = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), budgetMs) })
   return Promise.race([poll(), budget]).finally(() => { if (timer !== undefined) clearTimeout(timer) })
+}
+
+export function createBootOwnerReader(
+  readServerAuth: () => { signedInUserId(): string | null } | null,
+  invokeRendererAuth: (method: string, params: unknown) => Promise<unknown>,
+): (budgetMs: number) => Promise<string | null> {
+  return budgetMs => resolveBootOwner(waitMs => {
+    const serverAuth = readServerAuth()
+    return serverAuth
+      ? Promise.resolve<BootOwnerAnswer>({ decided: true, userId: serverAuth.signedInUserId() })
+      : (invokeRendererAuth('getSessionOwner', { waitMs }) as Promise<BootOwnerAnswer>)
+  }, budgetMs)
 }

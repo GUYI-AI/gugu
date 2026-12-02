@@ -23,7 +23,7 @@ import { LOCAL_SETTINGS_HOST_KEY, appSettingsModel } from '@/session/renderer/fe
 import { readInterface, takeLegacyInterface, writeInterface } from '@/lib/viewStateTable'
 import { isImeComposing } from '@/lib/ime'
 
-export type CreatedProject = { chatId: string | null; deviceId: string; localProjectId: string; name: string; createdAt: string }
+type CreatedProject = { chatId: string | null; deviceId: string; localProjectId: string; name: string; createdAt: string }
 
 const LAST_MACHINE_KEY = 'gugu.partners.newProjectMachine'
 const log = rendererLogger('partners/new-project')

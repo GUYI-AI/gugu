@@ -17,7 +17,7 @@ export type ShellListGeometry = {
   listPane: ElementGeometry | null; list: ElementGeometry | null; me: ElementGeometry | null
   scrollLeft: number | null; scrollWidth: number | null
 }
-export type ListRowFacts = {
+type ListRowFacts = {
   kind: ChatKind | 'unknown'; listed: boolean; rendered: boolean; searchMatch: boolean; owned: boolean
   imActivity: boolean; projectedActivity: boolean; selected: boolean; draft: boolean
 }
@@ -32,7 +32,7 @@ type Diagnostic = { sequence: number; at: number; suppressed: number } & Observa
 /** Local, bounded metadata only. Raw IDs are used solely as in-memory correlation keys.
  * Nothing is persisted or sent over the network; feedback submission takes a copy.
  */
-export function createMobileListDiagnostics(output: (entry: Diagnostic) => void = () => {}, now = Date.now) {
+function createMobileListDiagnostics(output: (entry: Diagnostic) => void = () => {}, now = Date.now) {
   let entries: Diagnostic[] = [], sequence = 0, windowAt = now(), emitted = 0, suppressed = 0
   let previous = new Map<string, ListRowFacts>(), lastCounts = '', shellSignature = ''
   let generation = 0, queued = 0, pending = Promise.resolve(), key: Promise<CryptoKey> | undefined
@@ -84,7 +84,7 @@ export function createMobileListDiagnostics(output: (entry: Diagnostic) => void 
     },
     rows(rows: ReadonlyArray<{ id: string; facts: ListRowFacts }>, loading: boolean) {
       const next = new Map<string, ListRowFacts>(rows.map(({ id, facts: f }) => [id, {
-        kind: f.kind === 'dm' || f.kind === 'ai' || f.kind === 'group' || f.kind === 'topic' ? f.kind : 'unknown',
+        kind: f.kind === 'dm' || f.kind === 'group' || f.kind === 'topic' ? f.kind : 'unknown',
         listed: !!f.listed, rendered: !!f.rendered, searchMatch: !!f.searchMatch, owned: !!f.owned,
         imActivity: !!f.imActivity, projectedActivity: !!f.projectedActivity, selected: !!f.selected, draft: !!f.draft,
       }]))

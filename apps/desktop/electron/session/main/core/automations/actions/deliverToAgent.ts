@@ -12,7 +12,7 @@ import type { Automation } from '@shared/core/automations/automation';
 import type { AutomationRun } from '@shared/core/automations/automation-run';
 import { markRunDone, markRunFailed, updateRunOrThrow, type OnStepCompleted } from '../run-transitions';
 import { describeScheduleTime } from '../schedule-time';
-import type { HostSessionDeliveryReceipt } from '../../sessions/session-orchestration';
+import type { HostSessionDeliveryReceipt, messageSessionDeliveryFrom } from '../../sessions/session-orchestration';
 
 /** Additional startup reservations for one stable input; busy/dispatching waits do not spend this budget. */
 export const MAX_SCHEDULE_DELIVERY_RECOVERIES = 3;
@@ -38,6 +38,12 @@ export type AgentScheduleDeliveryDeps = {
   ): Promise<HostSessionDeliveryReceipt>;
 };
 
+let deliverScheduledSessionMessage: typeof messageSessionDeliveryFrom | undefined;
+
+export function setAgentScheduleDelivery(deliver: typeof messageSessionDeliveryFrom): void {
+  deliverScheduledSessionMessage = deliver;
+}
+
 const defaultDeps: AgentScheduleDeliveryDeps = {
   async sessionPresent(sessionId) {
     const [row] = await db
@@ -48,14 +54,13 @@ const defaultDeps: AgentScheduleDeliveryDeps = {
     return !!row && row.archivedAt == null;
   },
   async deliver(sessionId, envelope, text, keyScope, receipt, reserveRecovery) {
-    // 动态取:会话编排拖着整套会话页运行时,调度器的单测不该为它付代价。
-    const { messageSessionDeliveryFrom } = await import('@main/core/sessions/session-orchestration');
-    return messageSessionDeliveryFrom(envelope, sessionId, text, { keyScope, receipt, recoverPending: reserveRecovery });
+    if (!deliverScheduledSessionMessage) throw new Error('Scheduled session delivery is not wired');
+    return deliverScheduledSessionMessage(envelope, sessionId, text, { keyScope, receipt, recoverPending: reserveRecovery });
   },
 };
 
 /** 投递信封里那一格「原定几点、重不重复、要取消用哪个 id」(标题在信封自己那一格 `schedule`):agent 据此知道是自己排的。 */
-export function agentScheduleContext(automation: Automation, run: AutomationRun): string {
+function agentScheduleContext(automation: Automation, run: AutomationRun): string {
   const trigger = run.triggerConfigSnapshot;
   const when = run.scheduledAt != null ? describeScheduleTime(run.scheduledAt, trigger.tz) : 'now';
   const repeat = trigger.at != null ? 'one-time' : `repeats on cron "${trigger.expr}"`;

@@ -22,6 +22,7 @@ vi.mock('@gugu/session-plugins/agents', () => ({
   resolveSessionpageSessionIntegration: () => ({ identity: 'addressable', messageTransport: 'router' }),
 }));
 vi.mock('@main/core/projects/utils', () => ({ resolveSession: () => null }));
+vi.mock('@main/core/projects/resolve-session', () => ({ resolveSession: () => null }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('./session-life', () => ({ sessionLife: () => ({ enqueue: mocks.enqueue }) }));
@@ -170,6 +171,53 @@ describe('conversation message SQLite outbox', () => {
     expect(fixture.sqlite
       .prepare('SELECT id FROM messages WHERE id IN (?, ?) ORDER BY id')
       .all('direct-1', 'direct-2')).toHaveLength(2);
+  });
+
+  it('refuses to route a replay of a session-direct message already kept in the outbox', async () => {
+    const router = vi.fn(async () => ({ status: 'not-ready' as const, preserve: true }));
+    setSessionMessageRouter(router);
+    const input = { ...target, clientMessageId: 'already-kept', text: 'keep this', kind: 'session-direct' as const };
+
+    await expect(sendMessage(input)).rejects.toThrow('the message is kept');
+    await expect(sendMessage(input)).rejects.toMatchObject({
+      code: 'SESSION_DIRECT_NOT_LIVE',
+      message: expect.stringContaining('message already has a durable pending receipt'),
+    });
+    expect(router).toHaveBeenCalledOnce();
+    expect(listPendingSessionDirectMessages(target.sessionId)).toEqual([
+      { id: input.clientMessageId, text: input.text, seq: 1 },
+    ]);
+  });
+
+  it.each(['dispatching', 'outcome-unknown'])('keeps a persisted %s receipt out of the live router', async (state) => {
+    const router = vi.fn(async () => ({ status: 'not-ready' as const }));
+    setSessionMessageRouter(router);
+    const input = { ...target, clientMessageId: 'persisted-direct', text: 'previous input', kind: 'session-direct' as const };
+    const metadata = JSON.stringify({ kind: input.kind, state });
+    fixture.sqlite.prepare('INSERT INTO messages (id, session_id, content, sender, metadata) VALUES (?, ?, ?, ?, ?)')
+      .run(input.clientMessageId, input.sessionId, input.text, 'user', metadata);
+
+    await expect(sendMessage(input)).resolves.toEqual({ id: input.clientMessageId, status: 'outcome-unknown' });
+    expect(router).not.toHaveBeenCalled();
+    expect(fixture.sqlite.prepare('SELECT metadata FROM messages WHERE id = ?').get(input.clientMessageId)).toEqual({ metadata });
+  });
+
+  it('reports a missing live router without reserving the message id', async () => {
+    const input = { ...target, clientMessageId: 'no-router', text: 'an input', kind: 'session-direct' as const };
+
+    await expect(sendMessage(input)).rejects.toMatchObject({
+      code: 'SESSION_DIRECT_NOT_LIVE',
+      message: expect.stringContaining('no session message router is installed'),
+    });
+    expect(fixture.sqlite.prepare('SELECT id FROM messages WHERE id = ?').get(input.clientMessageId)).toBeUndefined();
+  });
+
+  it('refuses a router receipt for a different message id without writing either receipt', async () => {
+    setSessionMessageRouter(async () => ({ status: 'accepted', messageId: 'unrelated-id' }));
+
+    await expect(sendMessage({ ...target, clientMessageId: 'expected-id', text: 'an input', kind: 'session-direct' }))
+      .rejects.toThrow('session message acceptance id unrelated-id does not match expected-id for conversation-1');
+    expect(fixture.sqlite.prepare('SELECT id FROM messages').all()).toEqual([]);
   });
 });
 

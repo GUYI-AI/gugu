@@ -29,7 +29,7 @@ export function passwordGrantSubjects(ownerId: string, agentId: string, sessionI
   return [`agent:${agentId}`, ...(row.projectId ? [`project:${row.projectId}`] : [])]
 }
 
-export interface PasswordGrantCandidate { subject: string; name: string; kind: 'agent' | 'project'; project?: string }
+interface PasswordGrantCandidate { subject: string; name: string; kind: 'agent' | 'project'; project?: string }
 /** Who the person can authorize on a credential: their bound task Agents and their projects. Presentation only. */
 export function passwordGrantCandidates(ownerId: string): PasswordGrantCandidate[] {
   const names = new Map(db.select({ id: projects.id, name: projects.name }).from(projects).all().map(row => [row.id, row.name]))

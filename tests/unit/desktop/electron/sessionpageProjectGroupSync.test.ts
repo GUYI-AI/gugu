@@ -123,7 +123,7 @@ function makeFakeChat() {
           }
         }
         if (table === 'chats' && ctx.ids) {
-          const wantsDm = !ctx.kinds || ctx.kinds.includes('dm') || ctx.kinds.includes('ai')
+          const wantsDm = !ctx.kinds || ctx.kinds.includes('dm')
           const pool = wantsDm ? dms.map((d) => d.chatId) : groups.map((g) => g.chatId)
           return { data: ctx.ids.filter((id) => pool.includes(id)).map((id) => ({ id })), error: null }
         }
@@ -148,6 +148,7 @@ function makeFakeChat() {
         eq(col: string, val: string) {
           if (col === 'id') ctx.id = val
           if (col === 'user_id') ctx.userId = val
+          if (col === 'kind') ctx.kinds = [val]
           if (ctx.patch && table === 'chats' && ctx.id) {
             chatUpdates.push({ table, patch: ctx.patch, id: ctx.id })
             ctx.patch = undefined
@@ -156,7 +157,6 @@ function makeFakeChat() {
         },
         in(col: string, values: string[]) {
           if (col === 'id') ctx.ids = values
-          if (col === 'kind') ctx.kinds = values
           return chain
         },
         limit: () => chain,
@@ -764,6 +764,87 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
     expect(seen[0].sessionId, '按会话寻址').toBe('conv-ann')
     expect(seen[0].displayName, '播的名字 = 通讯录里的寻址名').toBe('Claude 1')
     expect(seen[0].agentUserId).toBe(p?.guguAgentUserId)
+  })
+  it('adopts an explicitly named identity and keeps its supplied direct chat without minting', async () => {
+    const provisionOneTrip = vi.fn(deps.provisionOneTrip)
+    const withDeps = { ...deps, provisionOneTrip }
+    const adopted = await provisionCreated({
+      sessionId: 'adopted-task', providerId: 'codex', surface: 'tui', cwd: '/adopted', projectId: '',
+      agentUserId: 'adopted-agent', displayName: 'Named Contact', chatId: ' existing-chat ',
+    }, withDeps)
+    await settleCloud()
+
+    expect(adopted).toEqual({
+      guguAgentUserId: 'adopted-agent', chatId: 'existing-chat',
+      event: { sessionId: 'adopted-task', agentUserId: 'adopted-agent', displayName: 'Named Contact', chatId: 'existing-chat' },
+    })
+    expect(provisionOneTrip).not.toHaveBeenCalled()
+    expect(roster).toHaveLength(1)
+    expect(roster[0]?.cache).toMatchObject({
+      emdash_session_id: 'adopted-task', sessionpage_direct_chat_id: 'existing-chat', sessionpage_cloud_identity_state: 'ready',
+    })
+  })
+
+  it('reuses a legacy projectless chat while leaving a deferred event for the caller', async () => {
+    const { onSessionpageAgentProvisioned, emitSessionpageAgentProvisioned } = await import(SUT)
+    const event = vi.fn()
+    const off = onSessionpageAgentProvisioned(event)
+    const provisionOneTrip = vi.fn(deps.provisionOneTrip)
+    const withDeps = { ...deps, provisionOneTrip }
+    roster.push({
+      id: 'legacy-row', name: 'Codex 4', agent_type: 'codex', gugu_user_id: 'legacy-agent', status: 'archived',
+      cache: { emdash_session_id: 'legacy-task', sessionpage_group_chat_id: 'legacy-chat', sessionpage_owner_user_id: 'owner-1' },
+    })
+    try {
+      const reused = await provisionCreated({
+        sessionId: 'legacy-task', providerId: 'codex', surface: 'tui', cwd: '/legacy', projectId: '',
+        deferProvisionedEvent: true,
+      }, withDeps)
+      await settleCloud()
+      expect(reused?.chatId).toBe('legacy-chat')
+      expect(roster[0]).toMatchObject({
+        status: 'idle', cache: { sessionpage_direct_chat_id: 'legacy-chat', sessionpage_group_chat_id: '' },
+      })
+      expect(event).not.toHaveBeenCalled()
+      expect(provisionOneTrip).not.toHaveBeenCalled()
+      emitSessionpageAgentProvisioned(reused!.event)
+      expect(event).toHaveBeenCalledExactlyOnceWith(reused!.event)
+    } finally {
+      off()
+    }
+  })
+
+  it('retains an existing identity when a cloud retry fails and retries the same identity on reopen', async () => {
+    const { awaitSessionpageCloudIdentity, setCloudProvisionRetryDelaysForTests } = await import(SUT)
+    const task = { sessionId: 'retry-task', providerId: 'codex', surface: 'tui', cwd: '/retry', projectId: '' }
+    const provisionOneTrip = vi.fn(deps.provisionOneTrip).mockRejectedValueOnce(new Error('temporary mint failure'))
+    const withDeps = { ...deps, provisionOneTrip }
+    roster.push({
+      id: 'pending-row', name: 'Codex 7', agent_type: 'codex', gugu_user_id: 'pending-agent',
+      cache: { emdash_session_id: task.sessionId, sessionpage_owner_user_id: 'owner-1', sessionpage_cloud_identity_state: 'pending' },
+    })
+    setCloudProvisionRetryDelaysForTests([])
+    try {
+      const first = await provisionCreated(task, withDeps)
+      await settleCloud()
+      expect(first?.guguAgentUserId).toBe('pending-agent')
+      await expect(awaitSessionpageCloudIdentity('pending-agent')).rejects.toThrow('cloud identity provisioning failed')
+      expect(roster[0]?.cache?.sessionpage_cloud_identity_state).toBe('failed')
+      expect(removedRuntimeSessions).toEqual([])
+
+      const reopened = await provisionCreated(task, withDeps)
+      await settleCloud()
+      expect(reopened?.guguAgentUserId).toBe('pending-agent')
+      await expect(awaitSessionpageCloudIdentity('pending-agent')).resolves.toBeUndefined()
+      expect(roster).toHaveLength(1)
+      expect(roster[0]?.cache?.sessionpage_cloud_identity_state).toBe('ready')
+      expect(provisionOneTrip).toHaveBeenCalledTimes(2)
+      const retryInput = expect.objectContaining({ agentId: 'pending-agent', nameMode: 'explicit' })
+      expect(provisionOneTrip).toHaveBeenNthCalledWith(1, retryInput)
+      expect(provisionOneTrip).toHaveBeenNthCalledWith(2, retryInput)
+    } finally {
+      setCloudProvisionRetryDelaysForTests([2_000, 8_000])
+    }
   })
   it('重开同一会话(幂等复用)也照播 —— 否则重开后入口又是死的', async () => {
     const { onSessionpageAgentProvisioned } = await import(SUT)

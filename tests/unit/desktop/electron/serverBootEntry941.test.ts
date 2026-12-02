@@ -17,12 +17,20 @@ import { busyForVersionSwitch, parseAgentStatusView } from '../../../../packages
 import type { Hold } from '../../../../packages/core/src/local/session-life/types'
 import type { EditorBufferService } from '../../../../apps/desktop/electron/session/main/core/editor/editor-buffer-service'
 import * as installs from '../../../../apps/desktop/electron/session/main/core/agents/install-progress-ledger'
+import type { emdashSessionpageSessionFacts, onSessionsGone, sessionpageSessionDigest } from '../../../../apps/desktop/electron/session/main/embedded-boot'
 
 vi.mock('../../../../packages/core/src/cloud/remoteTunnel', () => ({ tunnelRelayUp: () => false, tunnelActiveAt: () => null }))
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }))
 
 const requireBuiltin = createRequire(import.meta.url)
 const entry = path.resolve(__dirname, '../../../../apps/desktop/electron/session/main/embedded-boot.ts')
+
+interface SessionProjectionSources {
+  getSessions: (options?: { includeArchived?: boolean }) => Promise<unknown[]>
+  getProjects: () => Promise<unknown[]>
+  listSessionStates: (limit: number, options: { schedules: boolean }) => { projects: unknown[]; sessions: unknown[] }
+  agentIdsBySession: () => Promise<Map<string, string>>
+}
 
 /** Execute the real composition root; unrelated service boundaries are inert, not a copied boot sequence. */
 async function boot(fail: string, fatal = false, presenceProbe?: {
@@ -35,13 +43,20 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   registered?: () => void
   deliveryReady?: () => void
   globalVersionProcessSweep?: () => Promise<void>
-}, viaModule = false, database?: { initialize: () => Promise<Database.Database>; migrate: () => void; editorBufferService?: EditorBufferService }) {
+  lifecycle?: { record: (stage: string) => void; discover: () => Promise<void>; resume: () => Promise<void> }
+}, viaModule = false, database?: { initialize: () => Promise<Database.Database>; migrate: () => void; editorBufferService?: EditorBufferService }, projection?: SessionProjectionSources) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-boot-entry941-'))
-  const sessions = sessionBootTasks
-  for (const failure of sessions.snapshot()) sessions.clearTask(failure.taskId)
+  const tasks = sessionBootTasks
+  for (const failure of tasks.snapshot()) tasks.clearTask(failure.taskId)
   const registered = vi.fn(() => presenceProbe?.registered?.())
   const delivery = vi.fn(() => presenceProbe?.deliveryReady?.())
   const paneRelay = vi.fn()
+  const closeCheckPages = vi.fn()
+  const forgetSessionStatus = vi.fn()
+  const noteAgentEvent = vi.fn()
+  const notifyExtensionAgentsChanged = vi.fn()
+  const checkpoint = vi.fn(async () => {})
+  const agentHooks: Array<(event: { type: string; sessionId: string }) => void> = []
   const statusHooks: Array<(event: unknown) => void> = []
   const sessionHooks = new Map<string, (id: string) => void>()
   const rows: Record<string, Array<{ id: string }>> = { sessions: [], projects: [] }
@@ -59,8 +74,8 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   const fault = (operation: string) => () => { if (fail === operation) throw new Error(`refused ${operation}`) }
   const overrides: Record<string, Record<string, unknown>> = {
     './core/agents/install-progress-ledger': installs,
-    './core/boot-tasks': { sessionBootTasks: sessions },
-    '@main/core/session-timeline/service': { listSessionStates: () => ({ projects: [], sessions: states }), activeSessionStates: () => states },
+    './core/boot-tasks': { sessionBootTasks: tasks },
+    '@main/core/session-timeline/service': { listSessionStates: projection?.listSessionStates ?? (() => ({ projects: [], sessions: states })), activeSessionStates: () => states },
     '@gugu/core/shared/agentStatus': { busyForVersionSwitch, parseAgentStatusView },
     '@main/core/sessions/session-pending': { lifeSessions: () => [...pending.keys()],
       lifePending: () => new Map([...pending].filter(([, rows]) => rows.queued.length > 0 || rows.dispatching.length > 0)), lifeStore: {
@@ -79,8 +94,8 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     } },
     './core/agents/custom-models': { migrateCustomModelConnections: () => database?.migrate() },
     '@main/core/editor/editor-buffer-service': { editorBufferService: database?.editorBufferService ?? stub },
-    '../../migrations/task-to-session': { runTaskToSessionOnce: async () => null },
-    '../../migrations/session-naming': { runSessionNamingOnce: async () => null },
+    './migrations/task-to-session': { runTaskToSessionOnce: async () => null },
+    './migrations/session-naming': { runSessionNamingOnce: async () => null },
     '@main/core/sessions/attachments/session-attachment-store': { sweepOrphanSessionAttachmentDirectories: async () => 0 },
     '@main/core/data-dir-occupancy': { dataDirHeldByAnotherHost: () => ({ held: false }) },
     '@main/core/pty/tmux-session-name': { listTmuxSessionNames: async () => {
@@ -98,8 +113,18 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     '@main/core/sessions/session-deferred-messages': { claimInterruptedDeferredMessages: fault('deferred'), installDeferredMessageDelivery: delivery },
     '@main/core/agent-hooks/presence-interrupt': { reconcileSurvivorsWithPresence: (names: ReadonlySet<string>) => presenceProbe?.reconciliation(names) ?? Promise.resolve() },
     '@main/core/agent-status/agent-status-writer': { agentStatusWriter: {
-      initialize: noop, forget: noop, settleAfterRestart: presenceProbe?.settleAfterRestart ?? fault('status'),
+      initialize: noop, forget: forgetSessionStatus, settleAfterRestart: presenceProbe?.settleAfterRestart ?? fault('status'),
       on: (_name: string, callback: (event: unknown) => void) => { statusHooks.push(callback); return () => {} },
+    } },
+    '@main/core/acp/emdash-platform-injector': { checkpointEmdashPlatformSession: checkpoint },
+    '@main/core/extensions/extension-check': { closeCheckPages },
+    '@main/core/extensions/extension-agents': { heardAgentEvent: noteAgentEvent },
+    '@main/core/extensions/extension-bridge': { notifyExtensionAgentsChanged },
+    '@main/core/agent-hooks/agent-hook-service': { agentHookService: new Proxy({
+      on: (_name: string, callback: (event: { type: string; sessionId: string }) => void) => { agentHooks.push(callback); return () => {} },
+    }, { get: (target, key) => key === 'on' ? target.on : stub[key as string] }) },
+    '@main/core/projects/project-events': { projectEvents: {
+      on: (name: string, callback: (id: string) => void) => { sessionHooks.set(name, callback); return () => {} },
     } },
     '@main/core/sessions/session-events': { sessionEvents: {
       on: (name: string, callback: (id: string) => void) => { sessionHooks.set(name, callback); return () => {} },
@@ -107,20 +132,64 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     '@shared/lib/ipc/rpc': { registerRPCRouter: registered },
     './host-ws/device-pane-relay': { installDevicePaneRelay: paneRelay },
   }
-  const load = (id: string) => {
+  if (presenceProbe?.lifecycle) {
+    const { record, discover, resume } = presenceProbe.lifecycle
+    overrides['@main/core/sessions/session-life'] = { installSessionLife: () => record('life') }
+    overrides['@main/core/sessions/task-name'] = { loadTaskNames: async () => record('names') }
+    overrides['@main/core/agents/fork-legs'] = { loadAcpForkHandshakes: async () => record('forks') }
+    overrides['../../foundation/egress/harness-proxy'] = { resolveSystemProxy: async () => record('proxy') }
+    overrides['@main/core/resource-monitor/resource-sampler'] = { reconcileResourceSampler: async () => record('sampler') }
+    overrides['@main/core/dependencies/mise-installer'] = { warmBundledMise: async () => record('warm') }
+    overrides['@main/core/dependencies/dependency-managers'] = { ensureAgentDependenciesProbed: discover }
+    overrides['./core/agent-status/resume-host-update'] = { resumeHostUpdate: resume }
+    overrides['@main/core/install-database-maintenance'] = {
+      installDatabaseMaintenance: (browserFeatures: boolean) => {
+        record(`maintenance:${browserFeatures}`)
+        return async () => {}
+      },
+    }
+  }
+  if (projection) {
+    overrides['@main/core/sessions/getSessions'] = { getSessions: projection.getSessions }
+    overrides['@main/core/projects/operations/getProjects'] = { getProjects: projection.getProjects }
+    overrides['@main/core/sessionpage/sessionpage-session-agent'] = { agentIdsBySession: projection.agentIdsBySession }
+  }
+  overrides['@main/core/agents/install-progress-ledger'] = installs
+  overrides['@main/core/boot-tasks'] = overrides['./core/boot-tasks']
+  overrides['@main/core/integrations/integration-connection-service'] = overrides['./core/integrations/integration-connection-service']
+  overrides['./session-pending'] = overrides['@main/core/sessions/session-pending']
+  overrides['./session-events'] = overrides['@main/core/sessions/session-events']
+  overrides['./session-life'] = overrides['@main/core/sessions/session-life']
+  const bootModules = new Set(['./core/sessions/host-activity', './core/sessions/session-bridge-facts', './boot-recovery', './boot-database', './boot-prepare', './boot-services', './boot-shutdown', './boot-lifecycle', './agent-session-start', './core/extensions/host-extension-apps', './core/sessions/host-session-feeds'])
+  const evaluatedModules = new Map<string, object>()
+  const load = (id: string): unknown => {
     if (id.startsWith('node:')) return requireBuiltin(id)
+    if (bootModules.has(id)) {
+      const cached = evaluatedModules.get(id)
+      if (cached) return cached
+      const exports = {}
+      evaluatedModules.set(id, exports)
+      evaluateSource(path.resolve(path.dirname(entry), `${id}.ts`), exports)
+      return exports
+    }
     return new Proxy(overrides[id] ?? {}, { get: (target, key) => key in target ? target[key as string] : stub[key as string] })
   }
-  const compiled = ts.transpileModule(fs.readFileSync(entry, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  })
+  function evaluateSource(file: string, exports: object): void {
+    const compiled = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    })
+    runInNewContext(compiled.outputText, { require: load, module: { exports }, exports, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, __dirname: path.dirname(file) })
+  }
   const module = { exports: {} as {
     bootSessionHostCore: (options: unknown) => Promise<void>
     bootEmdashModule: (ipcMain: unknown, discovery?: unknown) => Promise<void>
+    onSessionsGone: typeof onSessionsGone
     sessionpageBootFailures: () => unknown[]
     sessionpageVersionSwitchActivity: () => { busy: boolean; busyAgents: number }
+    emdashSessionpageSessionFacts: typeof emdashSessionpageSessionFacts
+    sessionpageSessionDigest: typeof sessionpageSessionDigest
   } }
-  runInNewContext(compiled.outputText, { require: load, module, exports: module.exports, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, __dirname: path.dirname(entry) })
+  evaluateSource(entry, module.exports)
   presenceProbe?.started?.()
   const booting = viaModule
     ? module.exports.bootEmdashModule({}, { scheduleDiscovery: async () => {} })
@@ -128,7 +197,13 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   try {
     await presenceProbe?.inspect?.(registered, delivery)
     await booting
-    return { paneRelay, sessions, registered, statusHooks, sessionHooks, rows, states, pending, lifeRows, activity: module.exports.sessionpageVersionSwitchActivity, readFailures: module.exports.sessionpageBootFailures, failures: module.exports.sessionpageBootFailures() }
+    return { paneRelay, tasks, registered, statusHooks, sessionHooks, rows, states, pending, lifeRows,
+      closeCheckPages, forgetSessionStatus, noteAgentEvent, notifyExtensionAgentsChanged, checkpoint, agentHooks,
+      onSessionsGone: module.exports.onSessionsGone,
+      activity: module.exports.sessionpageVersionSwitchActivity, readFailures: module.exports.sessionpageBootFailures,
+      failures: module.exports.sessionpageBootFailures(), readFacts: module.exports.emdashSessionpageSessionFacts,
+      digest: module.exports.sessionpageSessionDigest,
+    }
   } finally {
     await booting.catch(() => {})
     fs.rmSync(home, { recursive: true, force: true })
@@ -224,6 +299,54 @@ describe('real session host boot entry', () => {
       },
     })
   })
+  it('loads lifecycle state before registration and waits for update recovery only before arming maintenance', async () => {
+    const order: string[] = []
+    const discovery = Promise.withResolvers<void>()
+    const update = Promise.withResolvers<void>()
+    const updateStarted = Promise.withResolvers<void>()
+    try {
+      await boot('', false, {
+        reconciliation: async () => {},
+        registered: () => order.push('rpc'),
+        lifecycle: {
+          record: stage => order.push(stage),
+          discover: () => { order.push('discover'); return discovery.promise },
+          resume: () => { order.push('resume'); updateStarted.resolve(); return update.promise },
+        },
+        inspect: async () => {
+          try {
+            await updateStarted.promise
+            expect(order).toEqual(['life', 'names', 'forks', 'proxy', 'rpc', 'sampler', 'warm', 'discover', 'resume'])
+          } finally { update.resolve() }
+        },
+      })
+      expect(order.at(-1)).toBe('maintenance:false')
+    } finally { discovery.resolve() }
+  })
+  it('publishes archive and project removal even when a host subscriber throws', async () => {
+    const f = await boot('')
+    f.onSessionsGone(() => { throw new Error('subscriber failed') })
+    const notified = vi.fn()
+    const unsubscribe = f.onSessionsGone(notified)
+    f.sessionHooks.get('session:archived')!('archived-task')
+    expect(notified).toHaveBeenCalledExactlyOnceWith({ sessionId: 'archived-task' })
+    unsubscribe()
+    f.sessionHooks.get('project:deleted')!('removed-project')
+    expect(notified).toHaveBeenCalledOnce()
+    expect(f.closeCheckPages.mock.calls).toEqual([[{ sessionId: 'archived-task' }], [{ projectId: 'removed-project' }]])
+    expect(f.forgetSessionStatus.mock.calls).toEqual(f.closeCheckPages.mock.calls)
+  })
+
+  it('checkpoints stop and error on headless hosts and also forwards all agent events to desktop apps', async () => {
+    for (const desktop of [false, true]) {
+      const f = await boot('', false, undefined, desktop)
+      const events = [{ type: 'start', sessionId: 'started' }, { type: 'stop', sessionId: 'stopped' }, { type: 'error', sessionId: 'failed' }]
+      for (const event of events) for (const tap of f.agentHooks) tap(event)
+      expect(f.checkpoint.mock.calls).toEqual([['stopped'], ['failed']])
+      expect(f.noteAgentEvent.mock.calls).toEqual(desktop ? events.map(event => [event]) : [])
+      expect(f.notifyExtensionAgentsChanged.mock.calls).toEqual(desktop ? events.map(event => [event.sessionId]) : [])
+    }
+  })
   it('keeps a new host busy during runtime installation before any session exists', async () => {
     const result = await boot('')
     expect(result.activity()).toEqual({ busy: false, busyAgents: 0 })
@@ -300,21 +423,66 @@ describe('real session host boot entry', () => {
   it('wires archive (the one gone event, deletion included) and successful task completion to the same ledger cleanup', async () => {
     const result = await boot('')
     for (const event of ['session:archived']) {
-      result.sessions.record('outbox-drain', 'task', 'refused')
+      result.tasks.record('outbox-drain', 'task', 'refused')
       result.sessionHooks.get(event)!('task')
-      expect(result.sessions.snapshot()).toEqual([])
+      expect(result.tasks.snapshot()).toEqual([])
     }
-    result.sessions.record('outbox-drain', 'task', 'refused')
+    result.tasks.record('outbox-drain', 'task', 'refused')
     for (const callback of result.statusHooks) callback({ sessionId: 'task', reading: { status: 'idle', detail: 'done' } })
-    expect(result.sessions.snapshot()).toEqual([])
+    expect(result.tasks.snapshot()).toEqual([])
   })
   it('clears disappeared tasks without discarding a still-existing project recovery failure', async () => {
     const result = await boot('')
-    result.sessions.record('outbox-drain', 'deleted-task', 'refused')
-    result.sessions.record('project-open', 'existing-project', 'project refused')
+    result.tasks.record('outbox-drain', 'deleted-task', 'refused')
+    result.tasks.record('project-open', 'existing-project', 'project refused')
     result.rows.projects.push({ id: 'existing-project' })
     expect(result.readFailures()).toEqual([{ operation: 'project-open', taskId: 'existing-project', message: 'project refused' }])
     result.rows.projects.length = 0
     expect(result.readFailures()).toEqual([])
+  })
+
+  it('reads archived sidebar facts and omits workspace names', async () => {
+    const getSessions = vi.fn(async () => [
+      { id: 'pinned', projectId: 'project', title: 'Project task', agentStatus: 'idle', isPinned: true },
+      { id: 'archived', projectId: 'workspace', title: 'Archived task', lastInteractedAt: '2026-12-01T00:00:00Z' },
+    ])
+    const result = await boot('', false, undefined, false, undefined, {
+      getSessions,
+      getProjects: async () => [
+        { id: 'project', name: 'Project', kind: 'project' },
+        { id: 'workspace', name: 'Home folder', kind: 'workspace' },
+      ],
+      listSessionStates: () => ({ projects: [], sessions: [] }),
+      agentIdsBySession: async () => new Map(),
+    })
+    expect(await result.readFacts()).toEqual([
+      { sessionId: 'pinned', projectId: 'project', title: 'Project task', projectName: 'Project', status: { status: 'idle', detail: null }, isPinned: true, lastInteractedAt: null },
+      { sessionId: 'archived', projectId: 'workspace', title: 'Archived task', projectName: '', status: null, isPinned: false, lastInteractedAt: '2026-12-01T00:00:00Z' },
+    ])
+    expect(getSessions).toHaveBeenLastCalledWith({ includeArchived: true })
+  })
+
+  it('reads a bounded digest and uses the last completed roster read without waiting for it', async () => {
+    const roster = Promise.withResolvers<Map<string, string>>()
+    const agentIdsBySession = vi.fn(() => roster.promise)
+    const listSessionStates = vi.fn(() => ({ projects: [{ id: 'w', kind: 'workspace', name: 'Home' }], sessions: [{
+      nativeInputIdentity: true, projectId: 'w', conversationId: 'task', title: 'Task', harness: 'codex',
+      status: { status: 'working', detail: 'running' }, isPinned: true, isPinnedToSidebar: false, unseen: true,
+    }] }))
+    const result = await boot('', false, undefined, false, undefined, {
+      getSessions: async () => [], getProjects: async () => [], listSessionStates, agentIdsBySession,
+    })
+    const [initial] = result.digest(2)
+    expect(initial).toMatchObject({ conversationId: 'task', projectName: '', status: { status: 'working', detail: 'running' },
+      nativeInputIdentity: true, isPinned: true, isPinnedToSidebar: false, unseen: true, parentConversationId: null,
+    })
+    expect(initial).not.toHaveProperty('agentUserId')
+    expect(result.digest(2)).toEqual([initial])
+    expect(listSessionStates).toHaveBeenLastCalledWith(2, { schedules: false })
+    expect(agentIdsBySession).toHaveBeenCalledOnce()
+    roster.resolve(new Map([['task', 'user:agent-1']]))
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(result.digest(2)).toEqual([{ ...initial, agentUserId: 'agent-1' }])
+    expect(agentIdsBySession).toHaveBeenCalledTimes(2)
   })
 })

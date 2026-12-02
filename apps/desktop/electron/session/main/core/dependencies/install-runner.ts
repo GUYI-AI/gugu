@@ -3,7 +3,7 @@ import { err, type Result } from '@gugu/session-shared';
 import { ensureUserBinDirsInPath } from '@main/utils/userEnv';
 import { runMiseOperation } from './mise-installer';
 
-export type InstallCommandRunner<TData = InstallCommandOutcome, TError = InstallCommandError> = (
+type InstallCommandRunner<TData = InstallCommandOutcome, TError = InstallCommandError> = (
   command: string,
   context?: InstallCommandContext,
 ) => Promise<Result<TData, TError>>;

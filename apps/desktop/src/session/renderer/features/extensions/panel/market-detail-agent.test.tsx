@@ -10,8 +10,12 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { until } from '../../../../../../../../tests/support/awaitCondition';
 import { typeInto } from '../../../../../../../../tests/support/testHarness';
 import { toast } from '@renderer/lib/hooks/use-toast';
+import { openWebLink } from '@renderer/lib/open-web-link';
 import { agentSettings } from '@renderer/lib/stores/agent-replicas';
 import { AgentAppDetailDialog } from '@renderer/features/apps/agent-app-detail-dialog';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 const f = vi.hoisted(() => ({ install: vi.fn(), update: vi.fn(), cancelInstall: vi.fn(async () => true), progress: new Set<(progress: unknown) => void>(), override: null as AgentPayload | null, installed: false, config: { extraArgs: '--search' } as { extraArgs: string; env?: Record<string, string> } }));
 const codex = { id: 'codex', name: 'Codex', status: 'missing', reading: 'not-detected', command: 'codex',
@@ -41,6 +45,7 @@ vi.mock('@renderer/lib/ipc', async original => {
   } } };
 });
 vi.mock('@renderer/lib/hooks/use-toast', async original => ({ ...await original<typeof import('@renderer/lib/hooks/use-toast')>(), toast: vi.fn() }));
+vi.mock('@renderer/lib/open-web-link', async original => ({ ...await original<typeof import('@renderer/lib/open-web-link')>(), openWebLink: vi.fn() }));
 vi.mock('./market-detail-agent-devices', () => ({ MarketAgentDevices: () => null }));
 
 let root: Root;
@@ -117,6 +122,21 @@ it('offers no 高级设置 before the agent is installed', async () => {
   await until('the Install button is offered', () => [...document.querySelectorAll('button')].some(b => b.textContent === translateSessionMessage('extensions.installAction')));
   expect(document.querySelector('[data-testid=agent-advanced-settings]')).toBeNull();
   expect(document.querySelector('[data-testid=agent-advanced-panel]')).toBeNull();
+});
+
+it('opens the documented setup when there is no managed installation action', async () => {
+  const installDocs = 'https://example.test/agent-setup';
+  f.override = { ...codex, installDocs, installOptions: [], installations: [], used: { kind: 'auto' } };
+  await act(async () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
+    <AgentAppDetailDialog agentId='codex' onClose={() => {}} onCreate={() => {}} />
+  </SessionLocalizationProvider></QueryClientProvider>));
+
+  const dialogButtons = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid=market-detail-dialog] button')];
+  const docs = () => dialogButtons().find(button => button.textContent === translateSessionMessage('agentsPage.installDocsLink'));
+  await until('the setup documentation action is available', () => !!docs());
+  expect(dialogButtons().some(button => button.textContent === translateSessionMessage('extensions.installAction'))).toBe(false);
+  await act(async () => docs()?.click());
+  expect(openWebLink).toHaveBeenCalledExactlyOnceWith(installDocs, 'app');
 });
 
 

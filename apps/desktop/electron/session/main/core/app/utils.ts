@@ -8,7 +8,7 @@ import { log } from '@main/lib/logger';
 
 const UNKNOWN_VERSION = 'unknown';
 
-export const execCommand = (
+const execCommand = (
   command: string,
   opts?: { maxBuffer?: number; timeout?: number }
 ): Promise<string> =>
@@ -168,7 +168,7 @@ export const listInstalledFontsAll = async (): Promise<string[]> => {
 
 const readPackageVersion = async (packageJsonPath: string): Promise<string | null> => {
   try {
-    const packageJson = JSON.parse(await readFile(packageJsonPath, 'utf-8'));
+    const packageJson: { name?: string; version?: string } = JSON.parse(await readFile(packageJsonPath, 'utf-8'));
     if (packageJson.name === '@gugu/desktop' && packageJson.version) {
       return packageJson.version as string;
     }

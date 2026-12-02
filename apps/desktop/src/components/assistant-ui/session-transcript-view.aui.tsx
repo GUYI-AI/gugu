@@ -10,7 +10,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { batch } from 'solid-js'
 import { queryClient } from '@/lib/replica'
 
-export type SessionBackgroundTasks = Parameters<ChatState['session']['setBackgroundTasks']>[0]
+type SessionBackgroundTasks = Parameters<ChatState['session']['setBackgroundTasks']>[0]
 
 const NO_BACKGROUND_TASKS: SessionBackgroundTasks = { commands: [], subagents: [] }
 
@@ -106,8 +106,7 @@ function SessionTranscriptContent({
     const fresh = last.model !== model
     batch(() => {
       if (fresh || last.turns !== turns || last.activeTurnId !== activeTurnId) {
-        const { settled, active } = activeTurnId === undefined ? splitActiveTurn(turns)
-          : { settled: turns.filter(turn => turn.id !== activeTurnId), active: turns.find(turn => turn.id === activeTurnId) ?? null }
+        const { settled, active } = transcriptTurnsForActiveId(turns, activeTurnId)
         const plan = planHistorySync(written.current, settled)
         applyTranscriptSnapshot(model.state.transcript, plan, active)
         written.current = settled
@@ -142,4 +141,11 @@ function SessionTranscriptContent({
       style={style}
     />
   )
+}
+
+function transcriptTurnsForActiveId(turns: readonly TranscriptTurn[], activeTurnId: string | null | undefined) {
+  return activeTurnId === undefined ? splitActiveTurn(turns) : {
+    settled: turns.filter(turn => turn.id !== activeTurnId),
+    active: turns.find(turn => turn.id === activeTurnId) ?? null,
+  }
 }

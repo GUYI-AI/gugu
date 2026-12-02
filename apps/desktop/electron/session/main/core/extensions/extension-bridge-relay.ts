@@ -1,9 +1,4 @@
-import {
-  pushAppStateToAllSurfaces,
-  pushContextToAllSurfaces,
-  setExtensionBridgeHost,
-  type ExtensionBridgeHost,
-} from '@main/core/extensions/extension-bridge';
+import { setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
 import { setProjectionViewerOpener, type ProjectionViewerClient } from './projection-viewer-provider';
 import { setProjectionRemoteCaller, type ProjectionRemoteCaller } from './projection-remote-viewer';
 import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';
@@ -105,7 +100,8 @@ let unsubscribePresentation: (() => void) | null = null;
  * leave an old channel still broadcasting.
  */
 export function setExtensionHostWindowChannel(
-  channel: ExtensionHostWindowChannel | null
+  channel: ExtensionHostWindowChannel | null,
+  surfaces: { pushAppState(): void; pushContext(): void },
 ): void {
   unsubscribeFullScreen?.();
   unsubscribeFullScreen = null;
@@ -119,17 +115,17 @@ export function setExtensionHostWindowChannel(
   if (!channel) return;
   // Fullscreen is read from the window, so nothing else would notice it moved.
   unsubscribeFullScreen = channel.onHostWindowFullScreenChange(() => {
-    pushContextToAllSurfaces();
+    surfaces.pushContext();
   });
   // Focus lives in the app state, not the context — pushing the context here
   // instead would wake every surface for a fact that is not in the payload.
   unsubscribeFocus = channel.onHostWindowFocusChange(() => {
-    pushAppStateToAllSurfaces();
+    surfaces.pushAppState();
   });
   // Open surfaces are told rather than left to ask again: an extension that read its context once would otherwise
   // keep rendering in the previous language.
   unsubscribePresentation = channel.onHostPresentationChange(() => {
-    pushContextToAllSurfaces();
+    surfaces.pushContext();
   });
 }
 

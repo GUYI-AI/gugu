@@ -1,11 +1,10 @@
 import * as fs from 'node:fs/promises';
-import { canonicalPath, placeUnder, type CanonicalPath } from '@gugu/session-core/files';
+import { canonicalPath, placeUnder } from '@gugu/session-core/files';
 import * as path from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { attachmentFileRef } from '@gugu/core/shared/ui/attachmentModels';
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { writeFileHandle } from '@gugu/core/local/files/fileSnapshots';
 import { editorBufferService } from '@main/core/editor/editor-buffer-service';
@@ -31,7 +30,6 @@ import {
   folderOf,
   isWorkspace,
   workspaceFolder, workspaceSession,
-  workspaceTarget,
   placeKey,
   placeOf,
   type AppFileEntry,
@@ -64,12 +62,13 @@ import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { events } from '@main/lib/events';
-import { appFileHeardElsewhereChannel, appFileWatchElsewhereChannel, workingCopyMovedChannel } from '@shared/events/appEvents';
+import { workingCopyMovedChannel } from '@shared/events/appEvents';
 import type { ExtensionFileChangeBatch, PlaceVerb } from '@shared/extensions/bridge-protocol';
 import { folderElsewhereRefusal } from '@shared/extensions/machine-call';
 import { readOneVersion, uploadInParts } from '@shared/extensions/working-copy-upload';
 import { log } from '@main/lib/logger';
 import type { HandedFile } from '@main/core/extensions/working-copy-files';
+import { hearElsewhere, localRootOf } from './app-workspace-location';
 import { changedOnItsMachine, machineFileStreams, openStreamVersion, streamedRange, streamGoesOn } from '@main/core/files/machine-file-streams';
 import { isValidOpenInAppId } from '@shared/openInApps';
 
@@ -117,7 +116,7 @@ async function claimant(typedName: string) {
  * one the host handed it (`ctx.file`). Plus what only a desktop has: the system's open and save dialogs.
  */
 
-export { AppFileError, type FileSurface };
+export { AppFileError };
 
 /**
  * Who asks, on the desktop: a page (or an App's program), and the one file the host handed it — the file a page was
@@ -157,7 +156,7 @@ async function signedIn(): Promise<{ token: string; userId: string } | null> {
  * (`fetchInChunks`, @@@1666): past ~88 ids one `.in()` answers 502, so a group that big had no members at all.
  */
 async function accounts(token: string, ids: readonly string[]) {
-  const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
+  const client = createBearerSupabaseClient(token, 'identity');
   return fetchInChunks([...new Set(ids)], async (chunk) => {
     const { data, error, status } = await client.from('users').select('id, display_name, avatar, type, owner_user_id').in('id', chunk);
     if (error) throw dbFailure({ error, status });
@@ -225,7 +224,7 @@ export const packageReads: PackageReads = {
   async message(messageId, reader) {
     const me = await signedIn();
     if (!me) throw new AppFileError('failed', 'Not signed in');
-    const client = createGuguSupabaseClient({ schema: 'chat', headers: { Authorization: `Bearer ${me.token}` } });
+    const client = createBearerSupabaseClient(me.token, 'chat');
     const { data, error } = await client.rpc('messages_by_id_as', { p_as: reader ?? me.userId, p_id: messageId });
     if (error) throw new AppFileError('failed', error.message);
     return ((data as unknown as PackageMessageRow[] | null) ?? [])[0] ?? null;
@@ -264,40 +263,6 @@ function chatSurface(page: DesktopFilePage): FileSurface {
     ...(page.callId ? { callId: page.callId } : {}),
     ...(page.signal ? { signal: page.signal } : {}),
   };
-}
-
-/**
- * The folder on this computer a call names: a session's working copy, found the one way main finds a session's
- * (`agentSessionContext`, as an App tool call's `_meta` does); a project's root folder, the one its sessions run in
- * (`listProjectFolders`). A session not on this computer or with no such folder here, a project not on this computer,
- * is `not-found`; whether anything has opened it since this computer started does not matter. The same files, gates and
- * watch either way: a folder is a folder.
- */
-/** A working copy's folder on this computer, as its record has it: canonical (`@@@canonical-path`), and there. */
-export async function localRootOf(place: WorkspacePlace): Promise<{ workspaceRoot: CanonicalPath; projectId: string; workspaceId: string | null }> {
-  const there = async (root: CanonicalPath) => {
-    await fs.stat(root).catch(() => { throw new AppFileError('not-found', `${root} is no longer on this computer`); });
-    return root;
-  };
-  const target = workspaceTarget(place);
-  if ('folder' in target) {
-    const { otherMachines } = await import('@main/core/sessions/session-family');
-    if (!(await otherMachines().isThisDevice(target.folder.deviceId))) throw new AppFileError('not-found', 'This folder is on another computer');
-    const { projectFolderOfWorkspace } = await import('@main/core/projects/operations/project-folders');
-    const folder = await projectFolderOfWorkspace(target.folder.workspaceId);
-    if (!folder) throw new AppFileError('not-found', 'This folder is no longer in a project on this computer');
-    return { workspaceRoot: await there(folder.path), projectId: folder.projectId, workspaceId: folder.workspaceId };
-  }
-  if ('project' in target) {
-    const { projectRootFolder } = await import('@main/core/projects/operations/project-folders');
-    const root = await projectRootFolder(target.project);
-    if (!root) throw new AppFileError('not-found', `Project ${target.project} is not a project on this computer`);
-    return { workspaceRoot: await there(root.path), projectId: target.project, workspaceId: root.workspaceId };
-  }
-  const { agentSessionContext } = await import('@main/core/extensions/extension-agent-context');
-  const session = await agentSessionContext(target.session);
-  if (!session?.workspaceRoot) throw new AppFileError('not-found', 'This task has no working folder on this computer');
-  return { workspaceRoot: await there(session.workspaceRoot), projectId: session.projectId, workspaceId: session.workspaceId ?? null };
 }
 
 async function localFolder(page: DesktopFilePage, place: WorkspacePlace): Promise<LocalSurface & { projectId: string; workspaceId: string | null }> {
@@ -558,9 +523,6 @@ export async function writeAppFileText(page: DesktopFilePage, args: { ref?: unkn
   return { entry: entry! };
 }
 
-const watchesElsewhere = new Map<string, (change: ExtensionFileChangeBatch) => void>();
-let hearingElsewhere = false;
-
 /**
  * `files.onChanged({ workspace, id }, fn)`: one file. On its own computer from the change feed; on another, from the event
  * that machine's file changes already reach the window as (`app-file-watches-elsewhere`).
@@ -581,21 +543,6 @@ export async function watchAppFolder(page: DesktopFilePage, place: WorkspacePlac
   await elsewhereGated(page, place);
   const { watchWorkingCopy } = await import('./working-copy-files');
   return watchWorkingCopy(place, folder, hear);
-}
-
-/** A file or folder of a session on another machine: its changes reach the window only, so main asks the window to tell it. */
-export function hearElsewhere(sessionId: string, what: { file: string } | { folder: string }, hear: (change: ExtensionFileChangeBatch) => void): () => void {
-  if (!hearingElsewhere) {
-    hearingElsewhere = true;
-    events.on(appFileHeardElsewhereChannel, ({ key, change }) => watchesElsewhere.get(key)?.(change));
-  }
-  const key = randomUUID();
-  watchesElsewhere.set(key, hear);
-  events.emit(appFileWatchElsewhereChannel, { key, sessionId, ...what, on: true });
-  return () => {
-    watchesElsewhere.delete(key);
-    events.emit(appFileWatchElsewhereChannel, { key, sessionId, ...what, on: false });
-  };
 }
 
 /** `files.exists(file)`: whether a working copy's file is there now, on the machine it is on. */
@@ -739,7 +686,7 @@ export async function renameAppFile(page: DesktopFilePage, args: { ref?: unknown
 
 /** 「设为临时 / 一直保留」: a chat file's cloud copy (a working copy's file has none). */
 export async function keepAppFile(page: DesktopFilePage, args: { refs?: unknown; how?: unknown }): Promise<{ changed: number }> {
-  const refs = (Array.isArray(args.refs) ? args.refs : []).map((ref) => fileRefOf(ref));
+  const refs = (Array.isArray(args.refs) ? args.refs : []).map((ref: unknown) => fileRefOf(ref));
   if (refs.some((ref) => !isChat(ref))) throw new AppFileError('invalid', "A working copy's file has no cloud copy to keep");
   return files.keep(chatSurface(page), { refs: refs as ChatFileRef[], how: args.how });
 }
@@ -830,7 +777,7 @@ export async function replaceAppFile(page: DesktopFilePage, args: { ref?: unknow
  * rule); a working copy's is what the App may do: `files:write`, wherever the working copy is.
  */
 export async function appFilesCanDelete(page: DesktopFilePage, args: { refs?: unknown }): Promise<boolean[]> {
-  const refs = (Array.isArray(args.refs) ? args.refs : []).map((ref) => fileRefOf(ref));
+  const refs = (Array.isArray(args.refs) ? args.refs : []).map((ref: unknown) => fileRefOf(ref));
   const chat = await files.canDelete(chatSurface(page), { refs: refs.filter(isChat) });
   let next = 0;
   const mayWrite = extensionsService().hasCapability(page.extensionId, 'files:write');

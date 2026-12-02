@@ -13,7 +13,7 @@ interface StartupChrome {
   startupTiming(options: { timing: Record<string, unknown> }): Promise<void>
 }
 interface MotionHandle { frameReady: Promise<void>; reveal(): void }
-export interface AndroidStartupMotionApi {
+interface AndroidStartupMotionApi {
   defer(): void
   start(options: {
     initialPhase: 'assemble'; hold: boolean; attemptId: string
@@ -43,6 +43,24 @@ function context(): Promise<StartupContext> {
   return contextPromise
 }
 
+const startupSettled = (alive: boolean, failed: boolean, contentReady: boolean) => !alive || failed || contentReady
+
+function reportScriptError(event: Event, fail: (reason: string, error: unknown) => Promise<void>): void {
+  // Resource failures identify the main document's module script. Ordinary business errors and
+  // rejected auth/network requests are not evidence that the main module failed to start.
+  const script = event.target as HTMLScriptElement | null
+  if (!rootCommitted && script?.tagName === 'SCRIPT' && script.type === 'module')
+    void fail('main_module_load_failed', new Error(script.src))
+}
+
+const startupPalette = (tone: Tone) => tone === 'dark'
+  ? { background: '#0f0f0f', foregroundRgb: '255,255,255' }
+  : { background: '#FFFFFF', foregroundRgb: '24,24,24' }
+
+function revealWhileOpen(alive: boolean, failed: boolean, contentReady: boolean, handle: MotionHandle): void {
+  if (alive && !failed && !contentReady) { handle.reveal(); traceStartup('motion_revealed') }
+}
+
 async function runBootstrap(api: AndroidStartupMotionApi): Promise<void> {
   // These must run before the first native await. React may already be committing by its return.
   api.defer()
@@ -60,7 +78,7 @@ async function runBootstrap(api: AndroidStartupMotionApi): Promise<void> {
   }
   const pageHide = () => { alive = false; cleanup() }
   const fail = async (reason: string, error: unknown) => {
-    if (!alive || failed || contentReady) return
+    if (startupSettled(alive, failed, contentReady)) return
     failed = true
     failureReason = reason
     cleanup()
@@ -70,13 +88,7 @@ async function runBootstrap(api: AndroidStartupMotionApi): Promise<void> {
       log.error({ error: String(failure) }, 'Android did not receive the startup failure')
     })
   }
-  const scriptError = (event: Event) => {
-    // Resource failures identify the main document's module script. Ordinary business errors and
-    // rejected auth/network requests are not evidence that the main module failed to start.
-    const script = event.target as HTMLScriptElement | null
-    if (!rootCommitted && script?.tagName === 'SCRIPT' && script.type === 'module')
-      void fail('main_module_load_failed', new Error(script.src))
-  }
+  const scriptError = (event: Event) => { reportScriptError(event, fail) }
   const reportContent = () => {
     if (!alive || failed || !native?.enabled || contentReported) return
     contentReported = true
@@ -113,17 +125,15 @@ async function runBootstrap(api: AndroidStartupMotionApi): Promise<void> {
   try {
     const handle = api.start({
       initialPhase: 'assemble', hold: true, attemptId: native.attemptId,
-      palette: native.tone === 'dark'
-        ? { background: '#0f0f0f', foregroundRgb: '255,255,255' }
-        : { background: '#FFFFFF', foregroundRgb: '24,24,24' },
+      palette: startupPalette(native.tone),
     })
     if (!handle) { contentReady = true; reportContent(); return }
     await handle.frameReady
     traceStartup('motion_frame_ready')
-    if (!alive || failed || contentReady) return
+    if (startupSettled(alive, failed, contentReady)) return
     await chrome.startupFrame({ attemptId: native.attemptId, kind: 'motion' })
     traceStartup('native_remove_acknowledged')
-    if (alive && !failed && !contentReady) { handle.reveal(); traceStartup('motion_revealed') }
+    revealWhileOpen(alive, failed, contentReady, handle)
   } catch (error) { await fail('brand_frame_failed', error) }
 }
 

@@ -15,7 +15,7 @@ const managementLog = rendererLogger('chat/management-actions')
 
 // @@@6418 会话管理动作(通知 / 置顶 / 清空;查找聊天记录只在页头「…」里,❌ 这里再放一份)。单聊和群聊的设置抽屉共用这一份 ——
 // 从 ChatAreaPanel 搬出来,群设置不再是「单聊有、群聊没有」。
-export interface ChatManagementActionsProps {
+interface ChatManagementActionsProps {
   activeChat: ChatItem
   onClose: () => void
   onClearMessages: () => Promise<void>
@@ -102,7 +102,7 @@ export function ChatManagementActions({ activeChat, onClose, onClearMessages, on
     setSettingNotificationLevel(true)
     setActionError(null)
     onSetNotificationLevel(level)
-      .catch((err) => {
+      .catch((err: unknown) => {
         const message = String((err as Error)?.message ?? err)
         setActionError(t('chatArea.management.notificationFailed', { reason: message }))
         managementLog.error({ error: err, chatId: activeChat.id, level }, 'set notification level failed')
@@ -113,7 +113,7 @@ export function ChatManagementActions({ activeChat, onClose, onClearMessages, on
     setPinning(true)
     setActionError(null)
     onTogglePinned(next)
-      .catch((err) => {
+      .catch((err: unknown) => {
         const message = String((err as Error)?.message ?? err)
         setActionError(t('chatArea.management.pinFailed', { reason: message }))
         managementLog.error({ error: err, chatId: activeChat.id, pinned: next }, 'pin chat failed')
@@ -126,7 +126,7 @@ export function ChatManagementActions({ activeChat, onClose, onClearMessages, on
         setConfirmClear(false)
         onClose()
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         const message = String((err as Error)?.message ?? err)
         setActionError(t('chatArea.management.actionFailed', { action: t('chatArea.management.clearHistory'), reason: message }))
         managementLog.error({ error: err, chatId: activeChat.id }, 'clear messages failed')

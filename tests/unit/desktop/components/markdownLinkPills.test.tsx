@@ -9,6 +9,7 @@ import { pillCite } from '@gugu/session-shared/markdown'
 import { Markdown } from '../../../../apps/desktop/src/components/markdown/Markdown'
 import { AuthContext } from '../../../../apps/desktop/src/store/auth'
 import { ChatStoreProvider } from '../../../../apps/desktop/src/store/chatContext'
+import { setPhoneHostLoader } from '../../../../apps/desktop/src/lib/phoneHost'
 import { queryClient as attachmentQueryClient } from '../../../../apps/desktop/src/lib/replica'
 import { publishDirectoryDevices, removeDeviceSessions, updateDeviceSessions } from '../../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
 
@@ -44,6 +45,8 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: { getMess
 
 // Markdown loads the pill on first use; load it once here so a busy run does not spend a case's wait on compiling it.
 beforeAll(async () => { await import('../../../../apps/desktop/src/components/markdown/LinkPill') }, 120000)
+// The renderer entry registers this in the app (main.tsx); the mock above stands in for the host.
+setPhoneHostLoader(() => import('../../../../apps/desktop/src/components/appSlot/phoneAppHost'))
 
 let container: HTMLDivElement
 let root: Root
@@ -62,7 +65,7 @@ afterEach(async () => {
 
 async function render(content: string, trust: 'chat' | 'document' = 'chat', surface: 'chat' | 'bare' = 'chat', mentionMarker?: string, messageChat?: string) {
   const store = { chatsRead: true,
-    chats: [{ id: CHAT, name: 'Design review', kind: 'group' }, { id: TOPIC, name: 'Launch', kind: 'topic' }, { id: AGENT_CHAT, name: '', kind: 'ai', peer_user_id: AGENT }],
+    chats: [{ id: CHAT, name: 'Design review', kind: 'group' }, { id: TOPIC, name: 'Launch', kind: 'topic' }, { id: AGENT_CHAT, name: '', kind: 'dm', peer_user_id: AGENT }],
     identitiesById: { [ALICE]: { id: ALICE, display_name: 'Alice', type: 'human' }, [AGENT]: { id: AGENT, display_name: 'Helper', type: 'agent' } } }
   const markdown = createElement(Markdown, { trust, content, mentionMarker, messageChat })
   await act(async () => {

@@ -16,7 +16,7 @@ import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatMo
 import type { AgentStatusView } from '@gugu/core/shared/agentStatus'
 import { DisclosedFailure, type AgentInboxSource } from '@gugu/core/local/agent/agentInboxReader'
 
-export interface SessionpageDeliveryReceipt {
+interface SessionpageDeliveryReceipt {
   turnId: string
   completion: Promise<void>
   queued?: boolean
@@ -24,7 +24,7 @@ export interface SessionpageDeliveryReceipt {
 
 
 /** The session-backend module-boundary surface this registry needs (injected by main.ts from the loaded .cjs). */
-export interface EmdashDeliveryBridge {
+interface EmdashDeliveryBridge {
   /** The host's session lifecycle owner: its one queue entry. */
   sessionLife(): {
     enqueue(input: { sessionId: string; text: string; kind: 'inbox-batch'; sources: readonly (AgentInboxSource & { agentUserId: string })[] }): { seq: number; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown' }
@@ -100,32 +100,10 @@ export function resolveLocalSessionPeers(
   identities: readonly LocalSessionPeerIdentity[],
   sessions: readonly LocalSessionFacts[],
 ): LocalSessionPeer[] {
-  const byId = new Map<string, LocalSessionPeerIdentity>()
-  for (const row of identities) {
-    if (!SESSION_IDENTITY_UUID_RE.test(row.id)) {
-      throw new Error(`local peers identity lookup: invalid identity.users.id ${JSON.stringify(row.id)}`)
-    }
-    if (byId.has(row.id)) throw new Error(`local peers identity lookup: ambiguous identity.users.id ${row.id}`)
-    byId.set(row.id, row)
-  }
+  const byId = indexLocalPeerIdentities(identities)
   const missing = bindings.map((binding) => binding.guguAgentUserId).filter((id) => !byId.has(id))
   if (missing.length) throw new Error(`local peers identity lookup: no identity for mapped session(s): ${missing.join(', ')}`)
-  const identityBySession = new Map<string, string>()
-  const sessionByIdentity = new Map<string, string>()
-  for (const binding of bindings) {
-    const prior = identityBySession.get(binding.sessionId)
-    if (prior && prior !== binding.guguAgentUserId) {
-      throw new Error(`local peers identity lookup: ambiguous sessionId ${binding.sessionId} maps to ${prior} and ${binding.guguAgentUserId}`)
-    }
-    identityBySession.set(binding.sessionId, binding.guguAgentUserId)
-    const priorSession = sessionByIdentity.get(binding.guguAgentUserId)
-    if (priorSession && priorSession !== binding.sessionId) {
-      throw new Error(
-        `local peers identity lookup: identity ${binding.guguAgentUserId} maps to ${priorSession} and ${binding.sessionId}`,
-      )
-    }
-    sessionByIdentity.set(binding.guguAgentUserId, binding.sessionId)
-  }
+  validateLocalPeerBindings(bindings)
   const sessionBySession = new Map<string, LocalSessionFacts>()
   for (const entry of sessions) {
     if (!entry.title.trim()) {
@@ -166,6 +144,37 @@ export function resolveLocalSessionPeers(
   // 侧栏那一种次序(compareByRecentActivity):最后交互新的在前,从没交互过的排最后,同一刻按会话 id ⇒ 次序稳定。
   const stamp = (peer: (typeof peers)[number]) => ({ id: peer.sessionId, activityMs: activityMs(peer.last_active_at, null) })
   return peers.sort((a, b) => compareByRecentActivity(stamp(a), stamp(b)))
+}
+
+function indexLocalPeerIdentities(identities: readonly LocalSessionPeerIdentity[]): Map<string, LocalSessionPeerIdentity> {
+  const byId = new Map<string, LocalSessionPeerIdentity>()
+  for (const row of identities) {
+    if (!SESSION_IDENTITY_UUID_RE.test(row.id)) {
+      throw new Error(`local peers identity lookup: invalid identity.users.id ${JSON.stringify(row.id)}`)
+    }
+    if (byId.has(row.id)) throw new Error(`local peers identity lookup: ambiguous identity.users.id ${row.id}`)
+    byId.set(row.id, row)
+  }
+  return byId
+}
+
+function validateLocalPeerBindings(bindings: readonly EmdashAgentRegistration[]): void {
+  const identityBySession = new Map<string, string>()
+  const sessionByIdentity = new Map<string, string>()
+  for (const binding of bindings) {
+    const prior = identityBySession.get(binding.sessionId)
+    if (prior && prior !== binding.guguAgentUserId) {
+      throw new Error(`local peers identity lookup: ambiguous sessionId ${binding.sessionId} maps to ${prior} and ${binding.guguAgentUserId}`)
+    }
+    identityBySession.set(binding.sessionId, binding.guguAgentUserId)
+    const priorSession = sessionByIdentity.get(binding.guguAgentUserId)
+    if (priorSession && priorSession !== binding.sessionId) {
+      throw new Error(
+        `local peers identity lookup: identity ${binding.guguAgentUserId} maps to ${priorSession} and ${binding.sessionId}`,
+      )
+    }
+    sessionByIdentity.set(binding.guguAgentUserId, binding.sessionId)
+  }
 }
 
 /**

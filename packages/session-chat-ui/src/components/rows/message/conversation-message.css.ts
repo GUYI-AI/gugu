@@ -4,7 +4,6 @@ import { summaryChip } from '@session-chat/components/primitives/summary-chip.cs
 import { toolName } from '../tools/tool/tool.css';
 import { cardFadeOverlay, userMessageExpandRow } from './user-message.css';
 import { vars } from '@session-chat/styles/theme.css';
-import { CONVERSATION_FOOTER_H } from './conversation-body';
 
 export const conversationRoot = style({ position: 'relative', color: vars.fgBody });
 export const conversationHeader = style({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', alignContent: 'flex-start', columnGap: 8, rowGap: 0, paddingBottom: 6, boxSizing: 'border-box', minWidth: 0, overflow: 'hidden', fontFamily: vars.fontSans, fontSize: vars.typeChromeTinyFontSize, lineHeight: '18px' });
@@ -31,6 +30,8 @@ globalStyle(`${conversationRoot} [data-user-card]`, { background: MINE_BG, color
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card]`, { colorScheme: MINE_SCHEME, vars: { [vars.fgBody]: MINE_FG, [vars.link]: MINE_FG, [vars.mentionChipBg]: `color-mix(in srgb, ${MINE_FG} 16%, transparent)`, [vars.mentionChipFg]: MINE_FG } });
 // A cite in my own bubble is tinted from the bubble's text colour, not a light chip pasted on a dark bubble.
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] .gg-md-mention`, { boxShadow: 'none' });
+// The reply mark in a person's bubble is the bubble's own muted ink, as a chat bubble's time and reply mark are.
+globalStyle(`${conversationRoot}[data-side="right"] [data-bubble-reply-mark] ${conversationReference}`, { color: `color-mix(in srgb, ${MINE_FG} 60%, transparent)` });
 globalStyle(`${conversationRoot}[data-side="left"] [data-user-card]`, { background: 'var(--bubble-other, var(--chat-bg-2))', colorScheme: 'inherit' });
 
 
@@ -56,14 +57,11 @@ for (const label of [collapseHeader, toolName, summaryChip]) {
 // 那一行本身常亮(原气泡的 hover 规则会把整行藏起来),藏的是里面的时间、复制、编辑;「发到」常驻(管家 10-28)。
 globalStyle(`${conversationRoot} [data-user-message-actions]`, { opacity: 1, pointerEvents: 'auto' });
 // Exempt persistent controls without making the hidden state outrank hover/focus.
-globalStyle(`${conversationRoot} [data-user-message-actions] > :where(:not([data-slot="sent-to"]):not([data-slot="conversation-reference"]):not([data-collapse-id]))`, {
+globalStyle(`${conversationRoot} [data-user-message-actions] > :where(:not([data-slot="sent-to"]):not([data-collapse-id]))`, {
   '@media': { '(hover: hover)': { opacity: 0, pointerEvents: 'none', transition: 'opacity 120ms ease' } },
 });
-globalStyle(`${conversationRoot} [data-conversation-reference-footer] time`, { order: 2 });
-globalStyle(`${conversationRoot} [data-conversation-reference-footer] ${conversationReference}`, { order: 1, height: CONVERSATION_FOOTER_H });
 globalStyle(`${conversationRoot} [data-user-message-actions] [data-slot="message-copy"]`, { order: 3 });
 globalStyle(`${conversationRoot} [data-user-message-actions] [data-slot="message-edit"]`, { order: 4 });
-globalStyle(`${conversationRoot} [data-conversation-reference-footer] [data-slot="conversation-quote"]`, { height: CONVERSATION_FOOTER_H });
 globalStyle(`${conversationRoot}:hover [data-user-message-actions] > *, [data-utterance-hovered] ${conversationRoot} [data-user-message-actions] > *, ${conversationRoot} [data-user-message-actions]:focus-within > *`, { opacity: 1, pointerEvents: 'auto' });
 globalStyle(`[data-phone-shell] ${conversationRoot} [data-user-message-actions] > *`, {
   opacity: 1, pointerEvents: 'auto',

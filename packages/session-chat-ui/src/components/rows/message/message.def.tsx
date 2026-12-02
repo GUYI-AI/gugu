@@ -18,7 +18,7 @@ import { defineUnit } from '@session-chat/core/units';
 import { useChatTranslator } from '@session-chat/localization';
 import { For, Show, createMemo } from 'solid-js';
 import { ScheduledPrompt, isScheduledPrompt, scheduledPromptHeight, scheduledPromptParts } from './ScheduledPrompt';
-import type { ChatMessage } from '@session-chat/model';
+import type { ChatAttachment, ChatMessage } from '@session-chat/model';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels';
 import { sentChatMessage } from '@gugu/session-core/session-record/sent-message';
@@ -67,13 +67,10 @@ import {
 /** 主人的回答一行:高度是常量,不换行(长了截断)。 */
 const QUESTION_ANSWER_H = 24;
 
-export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: string) => DeliveryMessagePresentation | undefined): ChatMessage {
-  // A message the agent sent to people is drawn by the host's MessageBody (its own text and files go with it).
-  const sentMessages = item.sentMessages ?? ownerNotificationMessages(item);
-  if (sentMessages?.length) return { ...item, sentMessages, attachments: undefined };
-  const sentFiles = item.sentAttachments ?? (item.sentAttachment ? [item.sentAttachment] : undefined);
-  const ownerFiles: ChatMessage['attachments'] = item.ownerNotification?.files?.map(file => ({ id: `path:${file.path}`, name: file.name,
-    kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }) }));
+function messageDeliveryPresentation(
+  item: ChatMessage,
+  deliveredMessage?: (id: string) => DeliveryMessagePresentation | undefined,
+) {
   const originalDelivery = item.guguDelivery ?? readDeliveryEnvelope(item.text);
   const originalAttachments = originalDelivery?.segments.flatMap(segment => deliveredMessage?.(segment.facts?.messageId?.replace(/^msg:/, '') ?? '')?.attachments ?? []);
   const segments = originalDelivery?.segments.map(segment => ({ ...segment, body: sessionProtocolText(deliveredMessage?.(segment.facts?.messageId?.replace(/^msg:/, '') ?? '')?.text ?? safeDeliveredBody(segment.body)) }));
@@ -82,30 +79,44 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
     body: segments!.map(segment => segment.body).join('\n\n'),
     segments: segments!,
   } : null;
-  // 只有 agent 那一路会带 hook 通知：桥把它当助手消息发过来。用户自己打的字里出现同样的
-  // 形状是他引用的原文，❌ 不能拿它当钩子说话。
-  const hookNotice =
-    item.hookNotice ?? (item.role === 'assistant' ? (parseHookNotice(item.text) ?? undefined) : undefined);
-  const questionAnswer = messageQuestionAnswer(item);
-  if (questionAnswer) return { ...item, questionAnswer };
-  const normalized = {
-    ...item,
-    ...(guguDelivery ? { text: guguDelivery.body, guguDelivery } : {}),
-    ...(hookNotice ? { text: hookNotice.body, hookNotice } : {}),
-    ...(sentFiles ? { text: sentFiles.flatMap(file => file.caption ? [file.caption] : []).join('\n\n') } : {}),
-    ...(ownerFiles?.length ? { text: '' } : {}),
-    attachments: sentFiles ? sentFiles.map(file => ({ id: file.href.startsWith('gugu-message-file://') ? file.href : `gugu-message-file://${file.messageId}`, name: file.name, kind: file.kind ?? 'file' as const, href: file.href })) : (ownerFiles?.length ? ownerFiles : originalAttachments?.length ? originalAttachments : item.attachments)?.map((attachment) => ({
-      id: attachment.id,
-      name: attachment.name,
-      ...(attachment.kind ? { kind: attachment.kind } : {}),
-      ...(attachment.href ? { href: attachment.href } : {}),
-      ...(attachment.dataUrl ? { dataUrl: attachment.dataUrl } : {}),
-      ...(attachment.imageDimensions ? { imageDimensions: attachment.imageDimensions } : {}),
-    })),
+  return { guguDelivery, originalAttachments };
+}
+
+function attachmentDisplayFields(attachment: ChatAttachment): ChatAttachment {
+  return {
+    id: attachment.id,
+    name: attachment.name,
+    ...(attachment.kind ? { kind: attachment.kind } : {}),
+    ...(attachment.href ? { href: attachment.href } : {}),
+    ...(attachment.dataUrl ? { dataUrl: attachment.dataUrl } : {}),
+    ...(attachment.imageDimensions ? { imageDimensions: attachment.imageDimensions } : {}),
   };
-  // 用户消息上的附件条只画结构化附件(上传的、发出的文件)。正文里的 `@[name](path)` 是引用,
-  // 不论路径是不是绝对的,都留在正文里画成胶囊 —— 引用不是「我附了它」。
-  if (normalized.role !== 'user') return normalized;
+}
+
+function messageAttachments(
+  item: ChatMessage,
+  sentFiles: ChatMessage['sentAttachments'],
+  ownerFiles: ChatMessage['attachments'],
+  originalAttachments: ChatMessage['attachments'],
+): ChatMessage['attachments'] {
+  return sentFiles
+    ? sentFiles.map(file => ({
+      id: file.href.startsWith('gugu-message-file://') ? file.href : `gugu-message-file://${file.messageId}`,
+      name: file.name,
+      kind: file.kind ?? 'file',
+      href: file.href,
+    }))
+    : (ownerFiles?.length ? ownerFiles : originalAttachments?.length ? originalAttachments : item.attachments)?.map(attachmentDisplayFields);
+}
+
+function restoreAttachmentDimensions(file: ChatAttachment, unmatched: NonNullable<ChatMessage['files']>): ChatAttachment {
+  const at = unmatched.findIndex(each => each.name === file.name);
+  if (at < 0) return file;
+  const [match] = unmatched.splice(at, 1);
+  return (file.kind ?? 'image') === 'image' && match.imageDimensions ? { ...file, imageDimensions: match.imageDimensions } : file;
+}
+
+function normalizeUserMessageAttachments(item: ChatMessage, normalized: ChatMessage): void {
   // A picture placed in the words (`![Image 1](gugu-file://<id>…)`) is drawn above them on the strip, the way a chat draws
   // a picture with its caption (owner 11-26): the words leave its place out. Each picture keeps the size it was sent with.
   const sent = item.files ?? [];
@@ -114,12 +125,7 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
   // An attachment the agent echoes back (a replayed turn) names no folder file, only the file's name: it is the first sent
   // file of that name not taken yet. Echoes come in the turn's order, so two pastes both called `image.png` keep their own.
   const unmatched = [...sent];
-  normalized.attachments = normalized.attachments?.map(file => {
-    const at = unmatched.findIndex(each => each.name === file.name);
-    if (at < 0) return file;
-    const [match] = unmatched.splice(at, 1);
-    return (file.kind ?? 'image') === 'image' && match.imageDimensions ? { ...file, imageDimensions: match.imageDimensions } : file;
-  });
+  normalized.attachments = normalized.attachments?.map(file => restoreAttachmentDimensions(file, unmatched));
   const files = unmatched.map(file => {
     const href = `gugu-file://${file.itemId}?v=${file.version}`;
     return { id: href, href, name: file.name, kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }),
@@ -129,6 +135,33 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
   const annotations = (item.annotations ?? []).map(annotation => ({ id: `annotation:${annotation.number}`, kind: 'annotation' as const,
     name: `${annotation.number} · ${annotationTargetName(annotation.target)}`, title: annotation.target, detail: annotation.comment }));
   if (files.length || annotations.length) normalized.attachments = [...(normalized.attachments ?? []), ...files, ...annotations];
+}
+
+export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: string) => DeliveryMessagePresentation | undefined): ChatMessage {
+  // A message the agent sent to people is drawn by the host's MessageBody (its own text and files go with it).
+  const sentMessages = item.sentMessages ?? ownerNotificationMessages(item);
+  if (sentMessages?.length) return { ...item, sentMessages, attachments: undefined };
+  const sentFiles = item.sentAttachments ?? (item.sentAttachment ? [item.sentAttachment] : undefined);
+  const ownerFiles: ChatMessage['attachments'] = item.ownerNotification?.files?.map(file => ({ id: `path:${file.path}`, name: file.name,
+    kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }) }));
+  const { guguDelivery, originalAttachments } = messageDeliveryPresentation(item, deliveredMessage);
+  // 只有 agent 那一路会带 hook 通知：桥把它当助手消息发过来。用户自己打的字里出现同样的
+  // 形状是他引用的原文，❌ 不能拿它当钩子说话。
+  const hookNotice =
+    item.hookNotice ?? (item.role === 'assistant' ? (parseHookNotice(item.text) ?? undefined) : undefined);
+  const questionAnswer = messageQuestionAnswer(item);
+  if (questionAnswer) return { ...item, questionAnswer };
+  const normalized: ChatMessage = {
+    ...item,
+    ...(guguDelivery ? { text: guguDelivery.body, guguDelivery } : {}),
+    ...(hookNotice ? { text: hookNotice.body, hookNotice } : {}),
+    ...(sentFiles ? { text: sentFiles.flatMap(file => file.caption ? [file.caption] : []).join('\n\n') } : {}),
+    ...(ownerFiles?.length ? { text: '' } : {}),
+    attachments: messageAttachments(item, sentFiles, ownerFiles, originalAttachments),
+  };
+  // 用户消息上的附件条只画结构化附件(上传的、发出的文件)。正文里的 `@[name](path)` 是引用,
+  // 不论路径是不是绝对的,都留在正文里画成胶囊 —— 引用不是「我附了它」。
+  if (normalized.role === 'user') normalizeUserMessageAttachments(item, normalized);
   return normalized;
 }
 
@@ -140,6 +173,10 @@ export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage
 }
 
 // ── Measure ───────────────────────────────────────────────────────────────────
+
+function usesUserMessageMeasurement(item: ChatMessage): boolean {
+  return Boolean(item.role === 'user' || item.sentMessages?.length || item.sentAttachment || item.sentAttachments || item.ownerNotification?.files?.length);
+}
 
 export function measureMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: MessageVars): number {
   const scheduled = ctx.theme.layout.agentConversation ? scheduledPromptParts(item) : [];
@@ -164,7 +201,7 @@ export function measureMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: Mes
     return measureHookNotice(item, ctx, HOOK_NOTICE_VARS, { label: rowTranslator(ctx)('transcript.hookNoticeFrom', { hook: item.hookNotice.hookName }) });
   }
 
-  if (item.role === 'user' || item.sentMessages?.length || item.sentAttachment || item.sentAttachments || item.ownerNotification?.files?.length) return measureUserMessage(item, ctx, baseVars);
+  if (usesUserMessageMeasurement(item)) return measureUserMessage(item, ctx, baseVars);
 
   // assistant / thought
   const footer = isFinalReply(item, ctx) ? vars.footerH : 0;
@@ -266,7 +303,7 @@ function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Messa
  * User-role dispatch shared by the virtualized row and the pinned overlay:
  * delivered and typed inputs share UserMessageCard; deliveries add their source metadata.
  */
-export function UserMessageRender(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
+function UserMessageRender(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
   return (
     <Show
       when={props.data.guguDelivery}

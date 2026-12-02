@@ -8,7 +8,7 @@ import {
 import { openCodeFamilyProvider, openCodeFamilyReasoningEntry } from './opencode-family-model-config';
 
 /** The id Gugu gives the provider block it injects into an opencode session. */
-export const OPENCODE_PLATFORM_PROVIDER_ID = 'gugu-platform'
+const OPENCODE_PLATFORM_PROVIDER_ID = 'gugu-platform'
 
 // OpenCode validates custom model entries against its current models.dev shape. The
 // served GLM-5.2 catalog entry is context=1,000,000 and output=131,072; keep the
@@ -56,24 +56,7 @@ export function openCodeFamilyConfigContent(
   // ⚠️ 窗口未知(一把 API Key 连接说不出窗口,#2507)就**整个不写 `limit`**:opencode 1.18.28 的 schema 里
   //    `limit` 一出现就要 `context`(实测「Missing key provider.gugu-platform.models.<m>.limit.context」,
   //    session/new 起不来);不写 `limit` 它用自己的默认、照常起会话。平台会话的窗口恒已知(平台那条路缺窗口先抛),不受影响。
-  const modelEntry = (id: string, window: number | null | undefined) => {
-    const custom = model.customModels?.entries.find((entry) => entry.id === id)
-    const context = custom?.contextWindow ?? window
-    const reasoningEntry = !model.customModels ? openCodeFamilyReasoningEntry(reasoning, model.reasoningEffort) : {};
-    const catalog = custom?.effortCatalog;
-    const variants = reasoning.reasoningVariants;
-    const armed = model.reasoningEffort;
-    if (catalog?.kind === 'found' && variants && armed && catalog.efforts.includes(armed) && Object.hasOwn(variants, armed)) {
-      const supported = Object.fromEntries(catalog.efforts.filter(effort => effort !== 'default' && Object.hasOwn(variants, effort))
-        .map(effort => [effort, variants[effort]]));
-      Object.assign(reasoningEntry, openCodeFamilyReasoningEntry({ ...reasoning, reasoningVariants: supported }, armed));
-    }
-    return {
-      ...(positiveWindow(context) ? { limit: { output: custom?.maxOutput ?? OPENCODE_PLATFORM_OUTPUT_LIMIT, context } } : {}),
-      // 自定义模型在「默认」档整个不声明 variants:opencode 的 ACP 腿会把第一个 variant(low)当成当前档送出去。
-      ...reasoningEntry,
-    }
-  }
+  const modelEntry = (id: string, window: number | null | undefined) => openCodeFamilyModelEntry(model, reasoning, id, window)
   /**
    * 这个 provider 下声明**整组**可切模型,而不只是选中的那一个。
    *
@@ -122,5 +105,29 @@ export function openCodeFamilyConfigContent(
         model: `${provider.id}/${selectedModel}`,
       }),
     },
+  }
+}
+
+function openCodeFamilyModelEntry(
+  model: SessionModelCapability,
+  reasoning: Parameters<typeof openCodeFamilyReasoningEntry>[0],
+  id: string,
+  window: number | null | undefined,
+) {
+  const custom = model.customModels?.entries.find((entry) => entry.id === id)
+  const context = custom?.contextWindow ?? window
+  const reasoningEntry = !model.customModels ? openCodeFamilyReasoningEntry(reasoning, model.reasoningEffort) : {};
+  const catalog = custom?.effortCatalog;
+  const variants = reasoning.reasoningVariants;
+  const armed = model.reasoningEffort;
+  if (catalog?.kind === 'found' && variants && armed && catalog.efforts.includes(armed) && Object.hasOwn(variants, armed)) {
+    const supported = Object.fromEntries(catalog.efforts.filter(effort => effort !== 'default' && Object.hasOwn(variants, effort))
+      .map(effort => [effort, variants[effort]]));
+    Object.assign(reasoningEntry, openCodeFamilyReasoningEntry({ ...reasoning, reasoningVariants: supported }, armed));
+  }
+  return {
+    ...(positiveWindow(context) ? { limit: { output: custom?.maxOutput ?? OPENCODE_PLATFORM_OUTPUT_LIMIT, context } } : {}),
+    // 自定义模型在「默认」档整个不声明 variants:opencode 的 ACP 腿会把第一个 variant(low)当成当前档送出去。
+    ...reasoningEntry,
   }
 }

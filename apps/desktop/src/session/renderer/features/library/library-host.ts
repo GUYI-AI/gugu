@@ -22,8 +22,7 @@ import type {
   InstallMethod,
 } from '@shared/core/agents/agent-payload';
 import type { ProviderCustomConfig } from '@shared/core/app-settings';
-import type { AssistantPanelFiles } from '@gugu/core/cloud/assistantPanelFiles';
-import type { ConnectionMetadataStore } from '@/components/connections/connection-metadata';
+import type { ConnectionMetadataStore } from '@/lib/connection-metadata';
 
 /** 与本机 `rpc.agents.*` 同名同参的那几个(资源库「智能体」一页用到的全部)。 */
 export type LibraryAgentsRpc = {
@@ -100,10 +99,7 @@ export type LibraryHost = {
   connectionMetadata?: ConnectionMetadataStore;
   connectionMetadataExpected?: boolean;
   connectionMetadataError?: unknown;
-  assistantPanel?: AssistantPanelFiles;
-  assistantPanelExpected?: boolean;
-  assistantPanelError?: unknown;
-  prepareAssistantAction?: () => Promise<void>;
+  prepareConnectionAction?: () => Promise<void>;
   /** 缓存键里区分机器的那一段:本机 `local`,别的机器 `remote:<deviceId>`。 */
   key: string;
   agents: LibraryAgentsRpc;

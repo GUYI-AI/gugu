@@ -37,6 +37,8 @@ type StoreModule = typeof import('./acp-chat-store');
 type StoreCtor = StoreModule['AcpChatStore'];
 installAcpChatStoreHost();
 const { AcpChatStore, isVisibleQueuedPrompt }: StoreModule = await import('./acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 
 let seq = 0;
 function makeStore(): InstanceType<StoreCtor> {

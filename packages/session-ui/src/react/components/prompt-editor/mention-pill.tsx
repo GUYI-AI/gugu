@@ -20,21 +20,21 @@ import { cx } from '@session-ui/styles/utilities/cx';
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import { X, Sparkles } from '../../../icons'
 import { FileMark } from '../../../file-mark';
-import type { MentionKind, MentionRole } from './types';
+import type { MentionAttrs } from './serialize';
+import type { MentionKind } from './types';
 import * as styles from './mention-pill.css';
 
-// ── Component ─────────────────────────────────────────────────────────────────
+type MentionViewProps = Omit<NodeViewProps, 'node'> & {
+  node: Omit<NodeViewProps['node'], 'attrs'> & { attrs: Partial<MentionAttrs> };
+};
 
-export function MentionPill({
-  node,
-  deleteNode,
-}: NodeViewProps) {
-  const label = (node.attrs.label as string | null) ?? (node.attrs.id as string | null) ?? '';
-  const rawName = (node.attrs.name as string | null) ?? null;
+function mentionDisplayOf(node: MentionViewProps['node']) {
+  const label = (node.attrs as MentionAttrs).label ?? (node.attrs as MentionAttrs).id ?? '';
+  const rawName = (node.attrs as MentionAttrs).name ?? null;
   const name = rawName ?? label;
-  const kind = ((node.attrs.kind as string | null) ?? 'custom') as MentionKind;
-  const role = (node.attrs.role as MentionRole | null) ?? null;
-  const engine = (node.attrs.engine as string | null)?.trim() || null;
+  const kind = ((node.attrs as MentionAttrs).kind ?? 'custom') as MentionKind;
+  const role = (node.attrs as MentionAttrs).role ?? null;
+  const engine = (node.attrs as MentionAttrs).engine?.trim() || null;
   const isParticipant = role !== null;
   const isAgent = role === 'agent';
   // file 引用 = 斜杠命令 pill 同款:真 pill + 文件图标。旧的 bare-文本处理里 ✕ 覆盖层
@@ -44,8 +44,18 @@ export function MentionPill({
   const isFile = !isParticipant && kind === 'file';
   const isSkill = isFile && /[\\/]SKILL\.md$/.test(label);
   const title = isAgent || isFile
-    ? ((node.attrs.title as string | null)?.trim() || name)
+    ? ((node.attrs as MentionAttrs).title?.trim() || name)
     : null;
+  return { label, name, kind, role, engine, isParticipant, isFile, isSkill, title };
+}
+
+// ── Component ─────────────────────────────────────────────────────────────────
+
+export function MentionPill({
+  node,
+  deleteNode,
+}: MentionViewProps) {
+  const { label, name, kind, role, engine, isParticipant, isFile, isSkill, title } = mentionDisplayOf(node);
   const pending = node.attrs.pending === true;
   // A file's place stays whole and the name gives way, as in the sent message (`fileLabelParts`).
   const { name: pillName, place } = isFile ? fileLabelParts(name) : { name, place: '' };
@@ -77,7 +87,7 @@ export function MentionPill({
           pending && styles.pillPending,
         )}
         data-skill-reference={isSkill ? label : undefined}
-        data-mention-id={node.attrs.id as string}
+        data-mention-id={(node.attrs as MentionAttrs).id}
         data-mention-kind={kind}
         data-mention-role={role ?? undefined}
         data-mention-engine={engine ?? undefined}

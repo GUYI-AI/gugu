@@ -35,6 +35,7 @@ import { unit, unitReservedHeight } from '@session-chat/core/units';
 import type { RenderUnit } from '@session-chat/core/units';
 import type { ChatMessage } from '@session-chat/model';
 import { createViewState } from '@session-chat/state/view-state';
+import { ViewShownContext } from '@session-chat/view-visibility';
 import { For, batch, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { describe, expect, it } from 'vitest';
@@ -208,4 +209,71 @@ describe('UnitRow tween key (#5332)', () => {
       caches.clearAll();
     }
   });
+
+  it('waits to mount a hidden row and keeps the last shown content and height until it returns', async () => {
+    const theme = buildChatTheme(DEFAULT_CONFIG, LAYOUT);
+    const caches = createChatCaches();
+    const viewState = createViewState();
+    const virt = new Virtualizer();
+    const [shown, setShown] = createSignal(false);
+    const [currentUnit, setCurrentUnit] = createSignal(messageUnit('m0', 'Initial reply'));
+    virt.setCount(1, () => 0);
+
+    const host = document.createElement('div');
+    host.style.width = `${WIDTH}px`;
+    document.body.appendChild(host);
+    const dispose = render(
+      () => (
+        <ViewShownContext.Provider value={shown}>
+          <ThemeContext.Provider value={() => theme}>
+            <CachesContext.Provider value={caches}>
+              <CommandsContext.Provider value={() => ({})}>
+                <UnitRow
+                  unit={currentUnit()}
+                  index={0}
+                  rowWidth={WIDTH}
+                  theme={theme}
+                  viewState={viewState}
+                  virt={virt}
+                  onHeightChanged={() => {}}
+                  caches={caches}
+                />
+              </CommandsContext.Provider>
+            </CachesContext.Provider>
+          </ThemeContext.Provider>
+        </ViewShownContext.Provider>
+      ),
+      host,
+    );
+
+    try {
+      await nextPaint();
+      expect(host.querySelector('[data-item-id="m0"]')).toBeNull();
+      expect(virt.size(0)).toBe(0);
+
+      setShown(true);
+      await nextPaint();
+      expect(host.textContent).toContain('Initial reply');
+      const firstHeight = virt.size(0);
+      expect(firstHeight).toBeGreaterThan(0);
+
+      setShown(false);
+      setCurrentUnit(messageUnit('m0', 'Updated reply\n\nAnother paragraph\n\nA third paragraph'));
+      await nextPaint();
+      expect(host.textContent).toContain('Initial reply');
+      expect(host.textContent).not.toContain('Updated reply');
+      expect(virt.size(0)).toBe(firstHeight);
+
+      setShown(true);
+      await nextPaint();
+      expect(host.textContent).toContain('Updated reply');
+      expect(host.textContent).not.toContain('Initial reply');
+      expect(virt.size(0)).toBeGreaterThan(firstHeight);
+    } finally {
+      dispose();
+      host.remove();
+      caches.clearAll();
+    }
+  });
+
 });

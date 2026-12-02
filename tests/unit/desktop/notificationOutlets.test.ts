@@ -8,11 +8,12 @@ const guide = 'Use the existing decision and outlets documented in notificationM
 const outlets: Record<string, string> = {
   'apps/desktop/electron/session/main/core/agent-hooks/notification.ts': 'Agent waits, decided by shouldNotify; banner owns sound.',
   'apps/desktop/electron/session/main/core/extensions/extension-notifications.ts': 'Explicit App/device banners obey grants, preferences and the shared limiter.',
-  'apps/desktop/electron/main.ts': 'Platform banner/badge implementation; documented auth-expiry and first close-to-tray hints.',
+  'apps/desktop/electron/main.ts': 'Desktop platform badge and taskbar overlay.',
+  'apps/desktop/electron/app-notification-host.ts': 'Desktop banners use the notification gate, including tray, auth expiry and password vault notices.',
   'apps/desktop/src/store/chatListProjection.ts': 'Chat banners decided by shouldNotify.',
   'apps/desktop/src/store/chat.tsx': 'Badge counts chatAttention().askingYou.',
   'apps/desktop/src/lib/agent-wait/agent-wait-banner.ts': 'Agent waits seen through session lists (the phone watcher; the desktop for other machines), decided by agent-watch-alerts.',
-  'apps/desktop/src/lib/notificationDiagnostics.ts': 'Exception: person pressed the test-notification button.',
+  'apps/desktop/src/lib/diagnostics/notificationDiagnostics.ts': 'Exception: person pressed the test-notification button.',
   'apps/desktop/src/platform/electron.ts': 'Platform bridge implementation.',
   'apps/desktop/src/platform/phoneNotificationOutlet.ts': 'Shared Android/iOS OS outlet; existing decisions retain platform permission and sound policy.',
 };

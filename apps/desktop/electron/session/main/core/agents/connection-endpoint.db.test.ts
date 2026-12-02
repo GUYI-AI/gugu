@@ -7,7 +7,7 @@ import { automations, kv, providerAccounts, sessions, appSettings } from '@main/
 import { customModelOptionId, customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { saveCustomModelSchema } from '@gugu/session-core/workspace-server/agent-config';
 import { installEnvironmentFetch } from '@gugu/core/shared/egress';
-import { createEnvironmentFetch } from '../../../../egress/environment';
+import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
 import { releaseCustomModelForwarders } from './custom-model-forwarder';
 import { migrateCustomModels } from './custom-model-migration';
 const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null }));
@@ -15,7 +15,7 @@ vi.mock('@main/db/client', () => ({ get db() { return state.fixture!.db; } }));
 vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () => ({ get providerAccountRegistry() { return state.fixture!.registry; } }));
 // Recording a live setting broadcasts the changed row to windows; there are none here.
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
-const { saveCustomModel, listCustomModels, resolveCustomModel, testCustomModel, removeCustomModel, validateCustomModelSelection, customModelFastAllowed } = await import('./custom-models');
+const { saveCustomModel, listCustomModels, resolveCustomModel, resolveCustomModelLaunch, testCustomModel, removeCustomModel, validateCustomModelSelection, customModelFastAllowed } = await import('./custom-models');
 const { recordLiveSessionSetting } = await import('@main/core/sessions/record-live-session-setting');
 const { recordSessionPlatformModel } = await import('@main/core/sessions/platform-model-selection');
 const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
@@ -65,6 +65,62 @@ it('keeps what the model dialog declares through the IPC contract and the stored
   const [listed] = await listCustomModels();
   expect(listed?.id).toBe(id);
   expect(listed?.models).toMatchObject([declared, off]);
+});
+
+it('keeps a previous verification result on metadata edits and clears it when the address answers', async () => {
+  const input = {
+    name: 'Provider', preset: null, endpoints, models: [{ id: 'restored' }],
+    disabledModels: [{ id: 'restored', image: true }, { id: 'still-disabled' }],
+  };
+  const reason = { reason: 'unauthorized' as const, modelId: 'restored' };
+  const saved = await saveCustomModel({ ...input, apiKey: 'fixture-secret', unverified: true, unverifiedReason: reason });
+  const edited = await saveCustomModel({ id: saved.id, name: 'Renamed', preset: null, endpoints, models: input.models });
+  expect(edited).toMatchObject({
+    id: saved.id, name: 'Renamed', keySaved: true, unverified: true, unverifiedReason: reason,
+    disabledModels: [{ id: 'still-disabled' }],
+  });
+  const checked = await saveCustomModel({ ...input, id: saved.id, unverified: false });
+  expect(checked.unverified).toBeUndefined();
+  expect(checked.unverifiedReason).toBeUndefined();
+  expect(state.fixture!.secretStore.secrets.size).toBe(1);
+});
+
+it('rejects a new provider without a device key before storing an account', async () => {
+  await expect(saveCustomModel({ name: 'No key', preset: null, endpoints, models: [{ id: 'm' }] }))
+    .rejects.toThrow('An API key is required on this device');
+  expect(state.fixture!.db.select().from(providerAccounts).all()).toEqual([]);
+  expect(state.fixture!.secretStore.secrets.size).toBe(0);
+});
+
+it('groups Pi providers by route and keeps model IDs bound to older sessions', async () => {
+  const chatRoute = 'd8c173c7-66d7-43bd-adc1-8a98039b725c';
+  const responsesRoute = '888530ea-5095-457d-9b21-4df7f49eaf80';
+  const connection = await saveCustomModel({
+    name: 'Pi provider', apiKey: 'fixture-secret', preset: null,
+    endpoints: [
+      { protocol: 'openai-chat-completions', baseUrl: 'https://provider.test/chat' },
+      { protocol: 'openai-responses', baseUrl: 'https://provider.test/v1' },
+    ],
+    routes: [
+      { id: chatRoute, incoming: 'any', outgoing: 'openai-chat-completions', modelId: 'chat' },
+      { id: responsesRoute, incoming: 'any', outgoing: 'openai-responses' },
+    ],
+    models: [{ id: 'chat' }, { id: 'responses' }],
+  });
+  session('selected', 'pi', customModelOptionId({ connectionId: connection.id, modelId: 'responses' }));
+  session('older', 'pi', customModelOptionId({ connectionId: connection.id, modelId: 'older-model' }));
+  const launch = await resolveCustomModelLaunch('pi', 'selected');
+  expect(launch?.models).toEqual(['responses']);
+  expect(launch).toMatchObject({
+    routeId: responsesRoute,
+    piProviders: [
+      { connectionId: connection.id, routeId: chatRoute, protocol: 'openai-chat-completions', models: [{ id: 'chat' }] },
+      {
+        connectionId: connection.id, routeId: responsesRoute, protocol: 'openai-responses',
+        models: [{ id: 'responses' }, { id: 'older-model' }],
+      },
+    ],
+  });
 });
 it('Fast reaches the upstream as the priority tier only for the session that turned it on, and stops on the next request', async () => {
   // A real upstream on loopback: what it receives is what the provider would see on the wire.

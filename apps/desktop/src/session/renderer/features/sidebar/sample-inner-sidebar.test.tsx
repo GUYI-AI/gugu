@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { observable, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { InitialResizeObserver } from '../../../../../../../tests/support/initialResizeObserver';
+import { unread } from '../../../../../../../tests/support/testHarness';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -23,7 +24,7 @@ vi.mock('@/lib/supabase', async () => {
   const { versionedSettingsClient } = await import('../../../../../../../tests/support/versionedSettingsTestDouble');
   return { identityDb: versionedSettingsClient(io) };
 });
-vi.mock('@renderer/features/assistant/assistant-shell', () => ({ useAssistantShell: () => ({ ownerId: 'u', ownerName: 'Ana', ownerAvatar: null }) }));
+vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => ({ ownerId: 'u', ownerName: 'Ana', ownerAvatar: null }) }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: io.toast }));
 vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({
@@ -47,6 +48,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     idleExpandedProjectIds: new Set<string>(),
   },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state');
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
+});
 vi.mock('@renderer/app/screen-layout', () => ({
   screenLayout: {
     get focusedBlockId() { return state.live.screen.focusedBlockId; },
@@ -147,7 +153,7 @@ beforeEach(async () => {
   io.failWrite = false;
   io.toast.mockReset();
   io.rows.set('u/user', { user_id: 'u', scope: 'user', config: { sampleProject: { version: 1, dismissed: false } }, updated_at: '2026-11-12T00:00:00.000Z' });
-  publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', unread_count: 0, member_user_ids: ['human'] }]);
+  publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0), member_user_ids: ['human'] }]);
   await lookAtSample();
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);

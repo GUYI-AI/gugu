@@ -24,12 +24,24 @@ vi.mock('@renderer/features/projects/project-presence', () => ({ projectPresence
 vi.mock('@/components/chat/ProjectRowContextMenu', () => ({ ProjectRowContextMenu: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 // The chat list's signals and the chat opener: a topic calling you is reached through its project row (below).
-const chats = vi.hoisted(() => ({ openChat: vi.fn(), rows: null as unknown[] | null, signals: null as null | { groupUnread: Map<string, number>; groupCallingTopic: Map<string, { chatId: string; name: string }> } }));
+const chats = vi.hoisted(() => ({ openChat: vi.fn(), rows: null as unknown[] | null, signals: null as null | { groupCallingTopic: Map<string, { chatId: string; name: string }> } }));
 // The account's project rows, when a case names them; else the real store's.
 vi.mock('@renderer/lib/stores/app-state', async (original) => {
   const real = await original<typeof import('@renderer/lib/stores/app-state')>();
   const sidebarStore = new Proxy(real.sidebarStore, { get: (target, key) => key === 'sidebarProjects' && chats.rows ? chats.rows : Reflect.get(target, key, target) });
   return { ...real, sidebarStore };
+});
+// Modules app-state's construction loads read the singleton through app-state-ref. The stand-in above loads the real
+// app-state, which binds the real ref, so read that with the same sidebarProjects override (importing app-state here
+// would re-enter the stand-in's factory while it is still loading).
+vi.mock('@renderer/lib/stores/app-state-ref', async (original) => {
+  const real = await original<typeof import('@renderer/lib/stores/app-state-ref')>();
+  let sidebarStore: typeof real.sidebarStore | undefined;
+  return {
+    ...real,
+    get appState() { return real.appState; },
+    get sidebarStore() { return (sidebarStore ??= new Proxy(real.sidebarStore, { get: (target, key) => key === 'sidebarProjects' && chats.rows ? chats.rows : Reflect.get(target, key, target) })); },
+  };
 });
 vi.mock('@/lib/sidebarChatsBridge', async (original) => ({ ...(await original<object>()), useSidebarChatSignals: () => chats.signals }));
 vi.mock('@renderer/features/chats/open-chat', async (original) => ({ ...(await original<object>()), openChatOnScreen: chats.openChat }));
@@ -75,11 +87,11 @@ it('a project row whose count comes from a topic calling you opens that topic as
   const root = createRoot(host);
   try {
     // Control: the count is the group's own main line — the project opens, no chat.
-    chats.signals = { groupUnread: new Map([['trial-group', 2]]), groupCallingTopic: new Map() };
+    chats.signals = { groupCallingTopic: new Map() };
     await act(async () => root.render(<SidebarProjectItem projectId="trial" />));
     await act(async () => (host.querySelector('[data-project-row="trial"]') as HTMLElement).click());
     expect(chats.openChat).not.toHaveBeenCalled();
-    chats.signals = { groupUnread: new Map([['trial-group', 1]]), groupCallingTopic: new Map([['trial-group', { chatId: 'topic-1', name: 'Release' }]]) };
+    chats.signals = { groupCallingTopic: new Map([['trial-group', { chatId: 'topic-1', name: 'Release' }]]) };
     // The row is an observer (memoized): remount so it reads the new signals.
     await act(async () => root.render(<SidebarProjectItem key="calling" projectId="trial" />));
     await act(async () => (host.querySelector('[data-project-row="trial"]') as HTMLElement).click());

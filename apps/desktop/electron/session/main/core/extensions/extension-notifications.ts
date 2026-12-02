@@ -5,7 +5,7 @@ import { sessionHostLocale } from '@main/core/host-locale';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { extensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest';
 
-export interface ExtensionNotifierDeps {
+interface ExtensionNotifierDeps {
   manifestOf(extensionId: string): ExtensionManifest;
   /** The interface language: the App's name in the title is the one its manifest gives there. */
   locale(): string;
@@ -39,11 +39,11 @@ export interface ExtensionNotifierDeps {
 /** A file a banner's click opens: a chat's, or a session's working copy's (a project's has no place a banner opens it). */
 type BannerFile = AppFileRef & { id: string };
 
-export const EXTENSION_NOTIFICATIONS_PER_MINUTE = 10;
+const EXTENSION_NOTIFICATIONS_PER_MINUTE = 10;
 const recent = new Map<string, number[]>();
 
 /** One sliding window for each App or the agent device-action source. */
-export function admitBanner(source: string, now: number): void {
+function admitBanner(source: string, now: number): void {
   const window = (recent.get(source) ?? []).filter((at) => now - at < 60_000);
   if (window.length >= EXTENSION_NOTIFICATIONS_PER_MINUTE) {
     recent.set(source, window);
@@ -97,7 +97,7 @@ function parseOpen(manifest: ExtensionManifest, raw: unknown): BannerOpen | null
   return { session: id, tab };
 }
 
-export function createExtensionNotifier(deps: ExtensionNotifierDeps) {
+function createExtensionNotifier(deps: ExtensionNotifierDeps) {
   const byTag = new Map<string, { close(): void }>();
 
   function parse(manifest: ExtensionManifest, raw: Record<string, unknown>) {
@@ -194,7 +194,7 @@ export function createExtensionNotifier(deps: ExtensionNotifierDeps) {
  * The system's refusal, in words the extension can pass on. macOS answers
  * UNErrorDomain 1 (UNErrorCodeNotificationsNotAllowed) when gugu has no permission to notify.
  */
-export function refusalReason(systemError: string): string {
+function refusalReason(systemError: string): string {
   if (/UNErrorDomain[^0-9]*1\b/.test(systemError)) {
     return 'the system does not allow gugu to show notifications (System Settings → Notifications)';
   }
@@ -236,14 +236,16 @@ function showSystemBanner(
 let notifier: ReturnType<typeof createExtensionNotifier> | null = null;
 
 /** The live path: the bridge's `notify` verb lands here. */
-export async function showExtensionNotification(input: { extensionId: string; request: Record<string, unknown> }): Promise<{ shown: true }> {
+export async function showExtensionNotification(
+  input: { extensionId: string; request: Record<string, unknown> },
+  deliver: ExtensionNotifierDeps['deliver'],
+): Promise<{ shown: true }> {
   if (!notifier) {
-    const [{ extensionsService }, { appSettingsService }, { focusAppFromNotification }, bridge, orchestration, { log }, { agentSessionContext }, { actInWindow }, files, { systemNotificationsUsable }] =
+    const [{ extensionsService }, { appSettingsService }, { focusAppFromNotification }, orchestration, { log }, { agentSessionContext }, { actInWindow }, files, { systemNotificationsUsable }] =
       await Promise.all([
         import('./extensions-root'),
         import('@main/core/settings/settings-service'),
         import('@main/core/agent-hooks/notification'),
-        import('./extension-bridge'),
         import('@main/core/sessions/session-orchestration'),
         import('@main/lib/logger'),
         import('./extension-agent-context'),
@@ -282,9 +284,7 @@ export async function showExtensionNotification(input: { extensionId: string; re
           await actInWindow({ kind: 'openChatFile', chatId: target.file.chat ?? (await files.chatOfItem(target.file.id)), itemId: target.file.id });
         }
       },
-      deliver: (id, event, opened) => {
-        bridge.deliverToExtension(id, event, opened);
-      },
+      deliver,
       onError: (message, error) => log.warn(`extension banner: ${message}`, { error: String(error) }),
       now: () => Date.now(),
     });

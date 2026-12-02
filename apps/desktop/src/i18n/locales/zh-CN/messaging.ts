@@ -1,3 +1,5 @@
+import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
+
 export default {
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
   "fileCite": { "selectLine": "选择第 {{line}} 行", "line": "第 {{first}} 行", "lines": "第 {{first}}–{{last}} 行" },
@@ -164,9 +166,7 @@ export default {
     "newMessages": "{{count}} 条新消息 ↓",
     "newMessages_one": "{{count}} 条新消息 ↓",
     "newMessages_other": "{{count}} 条新消息 ↓",
-    "unreadAbove": "↑ {{count}} 条新消息",
-    "unreadAbove_one": "↑ {{count}} 条新消息",
-    "unreadAbove_other": "↑ {{count}} 条新消息",
+    "unreadAbove": "↑ 新消息",
     "noMessages": "暂无消息，发送一条消息开始聊天",
     "mobileEmpty": { "title": "暂无消息", "hint": "发出的消息会显示在这里" },
     "notificationLevel": {
@@ -316,7 +316,6 @@ export default {
     "markAllReadPartial": "有 {{count}} 个会话未能标为已读，请重试",
     "markAllReadPartial_one": "有 {{count}} 个会话未能标为已读，请重试",
     "markAllReadPartial_other": "有 {{count}} 个会话未能标为已读，请重试",
-    "markUnreadFailed": "标记未读失败，请重试",
     "muted": "消息免打扰",
     "newMessage": "收到一条新消息",
     "newsNotCallingYou": "有新消息，未提及你",
@@ -810,9 +809,6 @@ export default {
       "dissolveConfirm": "解散后所有成员将退出，确认解散群聊？",
       "emptyMembers": "暂无群成员",
       "groupFallback": "群",
-      "hideHistory": "隐藏聊天记录",
-      "hideHistoryAria": "对新成员隐藏历史聊天记录",
-      "hideHistoryDescription": "新成员看不到加入前的消息",
       "imageRequired": "请选择图片文件",
       "imageTooLarge": "文件大小不能超过 5MB",
       "inviteCopied": "邀请链接已复制",
@@ -1053,7 +1049,7 @@ export default {
     "whisperTo": "给 {{name}} 的悄悄话，仅你与对方可见。",
     "widget": "[Widget]",
     "reference": { "loading": "正在读取…", "unreadable": "一条你看不到的消息", "widgetUnreadable": "一个你看不到的 widget", "widgetRetracted": "这个 widget 已撤回", "widgetElsewhere": "这个 widget 在别的会话中", "locate": "定位原消息", "locateActive": "定位当前 widget", "previewQuote": "[引用]", "previewMessage": "[引用消息]" },
-    "widgetUnavailable": { "missing": "尚未安装应用。", "disabled": "应用已关闭。", "view": "此应用视图不可用。", "platform": "此设备无法运行此应用。" }
+    "widgetUnavailable": zhCNWidgetUnavailable
   },
   "outbox": {
     "selectFileAgain": "上传已中断，请重新选择文件。",

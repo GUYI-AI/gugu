@@ -6,7 +6,7 @@ import type { BridgeCaller } from './extension-bridge';
 import { openExtensionProgramAccess } from './extension-program-access';
 import { ownProgramResource } from './program-resource-lifetime';
 
-export interface AppSurfaceNative {
+interface AppSurfaceNative {
   pageId: number;
   shown(): boolean;
   reason?(): string | undefined;

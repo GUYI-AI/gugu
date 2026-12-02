@@ -74,7 +74,7 @@ function credentialCount(output: string): number | null {
  *
  * 三关都过、该 provider 无凭据可寻 ⇒ `'uncredentialed'`。
  */
-export type OpencodeFamilyBrand = {
+type OpencodeFamilyBrand = {
   /** `~/.local/share/<x>/auth.json` 与 `~/.cache/<x>/models.json` 的目录名。 */
   dataDirName: string;
   /** `~/.config/<x>/<configFileBase>.json[c]` —— 全局配置文件的主名。 */
@@ -137,15 +137,9 @@ export function opencodeFamilyModelCredential(
       envNames = brand.builtinProvider.envVars;
     } else {
       const models = await readJson(ctx, `.cache/${brand.dataDirName}/models.json`);
-      if (models.kind !== 'ok' || !isRecord(models.value)) return 'unknown';
-      // 同样 Object.hasOwn:方括号取值也会摸到原型(`['constructor']`)。
-      const providerEntry = Object.hasOwn(models.value, providerId)
-        ? models.value[providerId]
-        : undefined;
-      if (!isRecord(providerEntry)) return 'unknown';
-      envNames = Array.isArray(providerEntry.env)
-        ? providerEntry.env.filter((name): name is string => typeof name === 'string')
-        : [];
+      const names = modelsDevEnvNames(models, providerId);
+      if (names === null) return 'unknown';
+      envNames = names;
     }
     if (envNames.some((name) => Boolean(ctx.env?.[name]?.trim()))) return 'credentialed';
 
@@ -157,13 +151,32 @@ export function opencodeFamilyModelCredential(
     //    落到平台(可见、可当场改回),❌ 不是死路。
     for (const ext of ['json', 'jsonc']) {
       const config = await readJson(ctx, `.config/${brand.dataDirName}/${brand.configFileBase}.${ext}`);
-      if (config.kind === 'unreadable') return 'unknown';
-      if (config.kind === 'ok' && isRecord(config.value)) {
-        const providers = config.value.provider;
-        if (isRecord(providers) && Object.hasOwn(providers, providerId)) return 'unknown';
-      }
+      if (configLeavesUnknown(config, providerId)) return 'unknown';
     }
 
     return 'uncredentialed';
   };
+}
+
+/** The provider's credential variables from the engine's models.dev snapshot; `null` when the snapshot cannot say. */
+function modelsDevEnvNames(models: Awaited<ReturnType<typeof readJson>>, providerId: string): readonly string[] | null {
+  if (models.kind !== 'ok' || !isRecord(models.value)) return null;
+  // 同样 Object.hasOwn:方括号取值也会摸到原型(`['constructor']`)。
+  const providerEntry = Object.hasOwn(models.value, providerId)
+    ? models.value[providerId]
+    : undefined;
+  if (!isRecord(providerEntry)) return null;
+  return Array.isArray(providerEntry.env)
+    ? providerEntry.env.filter((name): name is string => typeof name === 'string')
+    : [];
+}
+
+/** One global config file: unreadable, or the user defined this provider there, leaves the verdict `'unknown'`. */
+function configLeavesUnknown(config: Awaited<ReturnType<typeof readJson>>, providerId: string): boolean {
+  if (config.kind === 'unreadable') return true;
+  if (config.kind === 'ok' && isRecord(config.value)) {
+    const providers = config.value.provider;
+    if (isRecord(providers) && Object.hasOwn(providers, providerId)) return true;
+  }
+  return false;
 }

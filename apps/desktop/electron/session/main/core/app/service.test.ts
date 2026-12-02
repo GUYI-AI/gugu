@@ -14,6 +14,12 @@ const mocks = vi.hoisted(() => ({
   showItemInFolder: vi.fn(),
   showMenu: vi.fn<(items: ContentMenuEntry[], position: unknown) => void>(),
   eventEmit: vi.fn(),
+  checkBundle: vi.fn<(id: string) => Promise<boolean>>(),
+  checkAppName: vi.fn<(name: string) => Promise<boolean>>(),
+  checkCommand: vi.fn<(command: string) => Promise<boolean>>(),
+  checkMdfind: vi.fn<(query: string) => Promise<boolean>>(),
+  checkVisualStudio: vi.fn<() => Promise<boolean>>(),
+  logError: vi.fn(),
   // @@@electron44-clipboard (#4394) — 必须 resolve 一个 Promise:electron 44 起 clipboard.writeText
   // 是异步的,产品码会 await / .catch 它。mock 返回 undefined 就是拿旧同步 API 的口径当真值,
   // 会把「产品码正确处理了异步」判成失败。
@@ -43,7 +49,7 @@ vi.mock('electron', () => ({
   },
 }));
 
-vi.mock('../../../../content-context-menu', () => ({ showContentContextMenu: mocks.showMenu }));
+vi.mock('../context-menu/content-context-menu', () => ({ showContentContextMenu: mocks.showMenu }));
 
 vi.mock('@main/app/window', () => ({
   getMainWindow: vi.fn(),
@@ -66,12 +72,21 @@ vi.mock('@main/lib/events', () => ({
 
 vi.mock('@main/lib/logger', () => ({
   log: {
-    error: vi.fn(),
+    error: mocks.logError,
   },
 }));
 
 vi.mock('@main/utils/childProcessEnv', () => ({
   buildExternalToolEnv: () => ({}),
+}));
+
+vi.mock('./utils', async importOriginal => ({
+  ...(await importOriginal<typeof import('./utils')>()),
+  checkMacApp: mocks.checkBundle,
+  checkMacAppByName: mocks.checkAppName,
+  checkCommand: mocks.checkCommand,
+  checkMacMdfindQuery: mocks.checkMdfind,
+  checkWindowsVisualStudio: mocks.checkVisualStudio,
 }));
 
 const { appService } = await import('./service');
@@ -311,4 +326,49 @@ describe('AppService.showTerminalContextMenu', () => {
     ]);
     expect(mocks.showMenu.mock.calls[0]![1]).toEqual({ window: undefined, x: 10, y: 21 });
   });
+});
+
+it('checks installed apps in probe order and shares a scan until the cache expires', async () => {
+  const startedAt = new Date('2026-01-01T00:00:00Z');
+  const rejectedProbe = new Error('fixture Xcode lookup failed');
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(startedAt);
+  setPlatform('darwin');
+  mocks.checkBundle.mockImplementation(async id => {
+    if (id === 'com.apple.dt.Xcode') throw rejectedProbe;
+    return id === 'com.microsoft.VSCodeInsiders';
+  });
+  mocks.checkAppName.mockImplementation(async name => name === 'Ghostty');
+  mocks.checkCommand.mockImplementation(async command => command === 'cursor');
+  mocks.checkMdfind.mockImplementation(async query => query.includes('*Canary*'));
+  mocks.checkVisualStudio.mockResolvedValue(true);
+
+  try {
+    const scan = appService.checkInstalledApps();
+    expect(appService.checkInstalledApps()).toBe(scan);
+    expect(await scan).toMatchObject({
+      finder: true, vscode: true, ghostty: true, cursor: true,
+      'android-studio-canary': true, xcode: false, 'visual-studio': false,
+    });
+    const bundles = mocks.checkBundle.mock.calls.map(([id]) => id);
+    expect(bundles.indexOf('com.microsoft.VSCode')).toBeLessThan(bundles.indexOf('com.microsoft.VSCodeInsiders'));
+    expect(mocks.checkAppName).not.toHaveBeenCalledWith('Visual Studio Code');
+    expect(mocks.checkCommand).not.toHaveBeenCalledWith('code');
+    expect(mocks.checkAppName).toHaveBeenCalledWith('Ghostty');
+    expect(mocks.checkCommand).toHaveBeenCalledWith('cursor');
+    expect(mocks.checkMdfind).toHaveBeenCalledWith(expect.stringContaining('*Canary*'));
+    expect(mocks.checkVisualStudio).not.toHaveBeenCalled();
+    expect(mocks.logError).toHaveBeenCalledWith('Error checking installed app xcode:', rejectedProbe);
+
+    setPlatform('win32');
+    vi.setSystemTime(startedAt.getTime() + 5 * 60 * 1000);
+    const next = appService.checkInstalledApps();
+    expect(next).not.toBe(scan);
+    expect(await next).toMatchObject({ finder: true, xcode: false, 'visual-studio': true });
+    expect(mocks.checkCommand).toHaveBeenCalledWith('devenv');
+    expect(mocks.checkVisualStudio).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+    if (originalPlatform) Object.defineProperty(process, 'platform', originalPlatform);
+  }
 });

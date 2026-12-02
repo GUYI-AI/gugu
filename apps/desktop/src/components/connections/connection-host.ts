@@ -4,7 +4,7 @@ import { identityDb } from '@/lib/supabase'
 import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from '@/lib/realtimeChannel'
 import { routeCache, type ConnectionBridge, type ConnectionWindow } from '@/lib/connectionBridge'
 import { createOwnerConnectionStore } from './owner-connection-store'
-import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from './connection-metadata'
+import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { ownerConnections,prefetchConnections } from './connection-replicas'
 import { valueOf } from '@/lib/replica'
 import { CONNECTIONS_CHANGED } from './owner-connection-metadata'
@@ -18,7 +18,7 @@ const accountId = () => getRendererSession()?.user.id ?? null
  * that listens emits. Other windows and devices hear the backend's own change hint (`subscribeChanges`).
  */
 const announce = (ownerId: string | null) => window.dispatchEvent(new CustomEvent(CONNECTIONS_CHANGED,{ detail: { ownerId } }))
-export const ownerConnectionClient = createConnectionClient(async (name,args) => {
+const ownerConnectionClient = createConnectionClient(async (name,args) => {
   const { data,error,status } = await identityDb.rpc(name,args).abortSignal(AbortSignal.timeout(10_000))
   return { data,error,status }
 },accountId)

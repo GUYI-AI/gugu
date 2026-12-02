@@ -15,10 +15,11 @@ import { createPortal } from 'react-dom';
 import { useUiPopupZIndex, useUiPortalContainerOrBody } from '@session-ui/react/lib/portal-container';
 import { useMessages } from '../../localization/message-provider';
 import { ImageIcon } from '../../../icons';
+import type { InlineImageAttrs } from './serialize';
 import * as styles from './inline-image-pill.css';
 
 /** `cell`: the chip clicked, so the picture opens out of the thumbnail it already shows. */
-export type InlineImageOptions = { onView?: (id: string, cell: HTMLElement) => void };
+type InlineImageOptions = { onView?: (id: string, cell: HTMLElement) => void };
 
 /**
  * The chip itself, wherever words that hold a picture are shown: the composer's node, and the queued-prompt band. Its
@@ -34,7 +35,11 @@ export function InlineImageChip({ src, className, ...props }: { src?: string | n
   );
 }
 
-export function InlineImagePill({ node, selected, extension }: NodeViewProps) {
+type InlineImageViewProps = Omit<NodeViewProps, 'node'> & {
+  node: Omit<NodeViewProps['node'], 'attrs'> & { attrs: Partial<InlineImageAttrs> };
+};
+
+export function InlineImagePill({ node, selected, extension }: InlineImageViewProps) {
   const id = node.attrs.id as string;
   const src = node.attrs.src as string | null;
   const name = (node.attrs.name as string | null) ?? '';

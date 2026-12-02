@@ -10,7 +10,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { cn } from '@renderer/utils/utils';
 import type { AgentStatus, AgentStatusDetail } from '@shared/core/agents/agentEvents';
 
-export type AgentIndicatorStatus = AgentStatus | null;
+type AgentIndicatorStatus = AgentStatus | null;
 
 interface AgentStatusIndicatorProps {
   status: AgentIndicatorStatus;

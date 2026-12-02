@@ -65,7 +65,7 @@ function endpoint(): Promise<{ server: Server; endpoint: string }> {
         } catch { response.writeHead(400).end('{}'); return; }
         const access = await route.read(options);
         response.end(JSON.stringify(access));
-      })().catch(error => {
+      })().catch((error: unknown) => {
         // Neither the source document nor CLI stderr goes to an HTTP error/log/renderer.
         const revoked = /refresh token.*(?:revoked|reused)|refresh_token_(?:revoked|reused)/i.test(error instanceof Error ? error.message : '');
         if (!response.headersSent) response.writeHead(503);
@@ -128,7 +128,7 @@ export async function nativeCodexAuthEnvironment(root: string, userEnv: Record<s
       },
       refresh: async ({ accessToken }) => {
         if (!admitted) throw new Error('Native Codex refresh has no process admission');
-        const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-acp-process-host');
+        const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-agent-cli');
         const cli = await resolveLocalAgentCli('codex', 'primary');
         let revoked = false;
         let failed = false;

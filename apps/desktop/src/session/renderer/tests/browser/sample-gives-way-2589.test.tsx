@@ -10,14 +10,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 
 const chatStore = vi.hoisted(() => {
-  type Chat = { id: string; kind: 'group'; name: string; unread_count: number; is_muted: boolean };
+  type Chat = { id: string; kind: 'group'; name: string; first_unread: null; calls: number; first_call: null; is_muted: boolean };
   let snapshot = { chats: [] as Chat[], loadingChats: false };
   const listeners = new Set<() => void>();
   return {
     get: () => snapshot,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     set: (chats: Chat[]) => { snapshot = { chats, loadingChats: false }; for (const listener of listeners) listener(); },
-    group: (id: string): Chat => ({ id, kind: 'group', name: id, unread_count: 0, is_muted: false }),
+    group: (id: string): Chat => ({ id, kind: 'group', name: id, first_unread: null, calls: 0, first_call: null, is_muted: false }),
   };
 });
 const OWNER = vi.hoisted(() => ({ ownerId: 'u1', ownerName: 'Ana', ownerAvatar: null }));
@@ -61,7 +61,7 @@ vi.mock('@/components/chat/InnerSidebarTopics', () => ({ InnerSidebarTopics: () 
 vi.mock('@/hooks/useNativeAgentChats', () => ({ useNativeAgentChats: <T,>(chats: T) => chats }));
 vi.mock('@/hooks/useMarkChatsRead', () => ({ useMarkChatsRead: () => () => {} }));
 vi.mock('@/lib/projectGroupChatsBridge', () => ({ useProjectGroupChats: () => NO_GROUPS }));
-vi.mock('@renderer/features/assistant/assistant-shell', () => ({ useAssistantShell: () => OWNER }));
+vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => OWNER }));
 // 会话页这棵树:真的 SidebarOneList 与 useSampleProject;行本身用替身(这里只数行)。
 vi.mock('@/lib/sampleProject', () => ({
   readSampleProject: async () => ({ version: 1, dismissed: false }),
@@ -88,6 +88,11 @@ vi.mock('@renderer/lib/stores/app-state', async () => {
       sessionsWithoutAgent: [],
     },
   };
+});
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state');
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
 });
 
 const { ChatListSlotHost } = await import('@/components/ChatListSlotHost');

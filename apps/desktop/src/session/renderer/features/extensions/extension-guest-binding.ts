@@ -46,7 +46,7 @@ export class ExtensionGuestBinding {
     const work = guest.tail.then(async () => {
       if (this.guest !== guest) return null;
       const previous = guest.target;
-      if (previous && previous.tabId === target.tabId && previous.workspace === target.workspace && previous.conversation === target.conversation && previous.itemId === target.itemId && previous.snapshot === target.snapshot && previous.filePath === target.filePath && previous.viewState === target.viewState && previous.navigation?.canBack === target.navigation?.canBack && previous.navigation?.canForward === target.navigation?.canForward && previous.navigation?.backToConversation === target.navigation?.backToConversation && JSON.stringify(previous.widget) === JSON.stringify(target.widget)) {
+      if (previous && sameTarget(previous, target)) {
         return { success: true, webContentsId: guest.webContentsId };
       }
       const reply = await (previous ? this.dispatch.retarget : this.dispatch.bind)(guest.webContentsId, target);
@@ -57,4 +57,9 @@ export class ExtensionGuestBinding {
     guest.tail = work.catch(() => undefined);
     return work;
   }
+}
+
+/** The guest already shows this target: nothing to send. */
+function sameTarget(previous: ExtensionGuestTarget, target: ExtensionGuestTarget): boolean {
+  return previous.tabId === target.tabId && previous.workspace === target.workspace && previous.conversation === target.conversation && previous.itemId === target.itemId && previous.snapshot === target.snapshot && previous.filePath === target.filePath && previous.viewState === target.viewState && previous.navigation?.canBack === target.navigation?.canBack && previous.navigation?.canForward === target.navigation?.canForward && previous.navigation?.backToConversation === target.navigation?.backToConversation && JSON.stringify(previous.widget) === JSON.stringify(target.widget);
 }

@@ -1,6 +1,11 @@
 [
   {
     "rule": "copy-leaks-internal-detail",
+    "file": "apps/desktop/shared/host-localization.ts",
+    "count": 6
+  },
+  {
+    "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/en-US/contacts.ts",
     "count": 3
   },
@@ -66,11 +71,6 @@
   },
   {
     "rule": "copy-leaks-raw-error-field",
-    "file": "apps/desktop/electron/main.ts",
-    "count": 1
-  },
-  {
-    "rule": "copy-leaks-raw-error-field",
     "file": "apps/desktop/electron/model-access.ts",
     "count": 1
   },
@@ -87,6 +87,11 @@
   {
     "rule": "copy-leaks-raw-error-field",
     "file": "apps/desktop/electron/session/main/core/sessions/impl/local-session.ts",
+    "count": 1
+  },
+  {
+    "rule": "copy-leaks-raw-error-field",
+    "file": "apps/desktop/electron/sessionpage-shell-ipc.ts",
     "count": 1
   },
   {
@@ -126,7 +131,7 @@
   },
   {
     "rule": "copy-leaks-raw-error-field",
-    "file": "packages/session-runtime/src/acp-agents/runtime/session-manager.ts",
+    "file": "packages/session-runtime/src/acp-agents/runtime/start-failure-message.ts",
     "count": 1
   },
   {

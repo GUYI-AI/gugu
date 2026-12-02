@@ -112,7 +112,7 @@ export function resolveGitBin(
 }
 
 /** Initial fallback path for Git before the host dependency probe completes. */
-export const GIT_EXECUTABLE = resolveGitBin();
+const GIT_EXECUTABLE = resolveGitBin();
 
 let localGitExecutableOverride: string | null = null;
 const remoteGitExecutableOverrides = new Map<string, string>();

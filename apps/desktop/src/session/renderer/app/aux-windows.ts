@@ -6,7 +6,7 @@ import { contentKey, type ScreenBlockContent, type WindowableContent } from './s
 /** 一条会话的页签存储里管单独成窗那几格的部分(PaneLayoutStore)。 */
 export interface TabWindowHome {
   readonly windowPanes: ReadonlyMap<string, unknown>;
-  returnFromWindow(windowPaneId: string, opts?: { activate?: boolean }): void;
+  returnFromWindow(windowPaneId: string): void;
 }
 
 /** 单独成窗的一枚页签:哪条会话的、装在那条会话页签存储(`home`)里哪一格。 */
@@ -25,8 +25,6 @@ export type AuxWindow = {
   handle: Window | null;
   /** 拖到窗口外松手的那一点(屏幕坐标):窗开在那里。 */
   at?: { screenX: number; screenY: number };
-  /** 开窗之前它在这屏的哪儿(挨着哪块、哪一边):「放回咕咕」回到这里。 */
-  origin?: { neighborId: string; edge: 'left' | 'right' | 'top' | 'bottom' };
 };
 
 let nextWindow = 1;
@@ -37,7 +35,7 @@ let nextWindow = 1;
  * 一样东西只在一处:在窗里 = 不在这屏的任何一块里,也不在别的窗里。窗里那块的界面由 AuxWindowHost 画进那扇窗,
  * 用的是同一份数据;这里只记有哪几扇、各装着什么、此刻焦点在哪扇(快捷键只给焦点所在的那一处)。
  */
-export class AuxWindowStore {
+class AuxWindowStore {
   readonly windows = observable.map<string, AuxWindow>({}, { deep: false });
   /** 系统焦点此刻在哪扇子窗;在主窗 = null。 */
   focusedWindowId: string | null = null;
@@ -52,9 +50,9 @@ export class AuxWindowStore {
     });
   }
 
-  add(content: AuxWindowContent, at?: AuxWindow['at'], origin?: AuxWindow['origin'] | null): string {
+  add(content: AuxWindowContent, at?: AuxWindow['at']): string {
     const id = `w${nextWindow++}`;
-    this.windows.set(id, { id, content, handle: null, ...(at ? { at } : {}), ...(origin ? { origin } : {}) });
+    this.windows.set(id, { id, content, handle: null, ...(at ? { at } : {}) });
     return id;
   }
 

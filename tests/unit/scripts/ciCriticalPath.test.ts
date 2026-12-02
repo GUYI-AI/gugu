@@ -150,6 +150,13 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
       const build = previous.jobs.build
       delete build.env
       build.steps[build.steps.findIndex((step: Step) => step.run === 'pnpm build:app:ci')] = { run: 'pnpm build:vendor' }
+      // Last, and only when native code changed (or on a manual run), it compiles the Swift mac helper once.
+      previous.on.workflow_call.inputs['native-required'] = {
+        description: 'Original changes decision for native code; never grants runner access.', required: true, type: 'string',
+      }
+      build.steps.push({
+        name: 'Compile the Swift mac helper', if: "${{ inputs.native-required == 'true' }}", run: 'node scripts/build/build-mac-native.mjs',
+      })
     }
     expect(current).toEqual(previous)
   }

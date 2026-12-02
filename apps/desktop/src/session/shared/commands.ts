@@ -737,7 +737,7 @@ export type MenuNamedCommandId = {
   [K in CommandId]: (typeof COMMANDS)[K] extends { labelKey: string } ? K : never;
 }[CommandId];
 
-export const CONFIGURABLE_SHORTCUTS = (
+const CONFIGURABLE_SHORTCUTS = (
   Object.entries(COMMANDS) as [
     CommandId,
     (typeof COMMANDS)[CommandId],

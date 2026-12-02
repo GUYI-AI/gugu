@@ -12,9 +12,9 @@ import {
   type BrowserPageState,
 } from '@shared/events/browserEvents';
 import { BROWSER_PINCH_MAX_LEVEL } from '@shared/preview/pinch-zoom';
-import { hardenWebPreferences } from '../../../../devtools-lock';
-import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../page-fullscreen';
-import { raiseWindowLayers } from '../../../../window-layers';
+import { hardenWebPreferences } from '../../../../foundation/devtools-lock';
+import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../foundation/page-fullscreen';
+import { raiseWindowLayers } from '../../../../foundation/window-layers';
 import { wirePageDialogs, type PageDialogs } from './browser-page-dialogs';
 import { BrowserPageRuntime } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
@@ -169,7 +169,7 @@ function onScreen(page: BrowserPage): boolean {
   return pageIsShown(page) && !!host && !host.isDestroyed() && host.isVisible() && !host.isMinimized();
 }
 
-export type MountBrowserPageResult =
+type MountBrowserPageResult =
   | { success: true; reused: boolean; ready: boolean; state: BrowserPageState }
   | { success: false; error: string };
 
@@ -477,7 +477,7 @@ function navigationFailed(page: BrowserPage, url: string, error: unknown): void 
 }
 
 function navigatePage(page: BrowserPage, url: string): void {
-  void page.runtime.navigate(url).catch(error => navigationFailed(page, url, error));
+  void page.runtime.navigate(url).catch((error: unknown) => navigationFailed(page, url, error));
 }
 
 export type BrowserPageCommand = 'goBack' | 'goForward' | 'reload' | 'reloadIgnoringCache' | 'stop' | 'focus';
@@ -494,10 +494,10 @@ export function runBrowserPageCommand(browserId: string, command: BrowserPageCom
       page.runtime.goForward();
       return true;
     case 'reload':
-      void page.runtime.reload().catch(error => navigationFailed(page, page.runtime.requestedUrl, error));
+      void page.runtime.reload().catch((error: unknown) => navigationFailed(page, page.runtime.requestedUrl, error));
       return true;
     case 'reloadIgnoringCache':
-      void page.runtime.reload(true).catch(error => navigationFailed(page, page.runtime.requestedUrl, error));
+      void page.runtime.reload(true).catch((error: unknown) => navigationFailed(page, page.runtime.requestedUrl, error));
       return true;
     case 'stop':
       page.runtime.stop();

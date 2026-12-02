@@ -128,4 +128,4 @@ export const fileSync = {
   openCount: (id: number) => relay.page(id)?.grants.size ?? 0,
 };
 
-export type { Grant, PageSync };
+export type { Grant };

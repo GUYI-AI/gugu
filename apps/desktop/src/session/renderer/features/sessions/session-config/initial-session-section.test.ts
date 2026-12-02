@@ -73,6 +73,7 @@ import {
   type InitialSessionState,
 } from './initial-session-section';
 import { effortSourceFor, platformEffortFacts, resolveCreateEfforts, resolveEffortCatalog, resolveInitialEffort } from '@shared/core/agents/create-efforts';
+import { SessionViewControl } from './session-view-control';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -103,6 +104,10 @@ const mocks = vi.hoisted(() => ({
     setMentionPending: vi.fn(),
   },
   lastChatComposerProps: null as unknown,
+  /** What the field last handed the attachment preview dialog. */
+  lastViewerProps: null as unknown,
+  /** The person's own prompts, as the prompt library hook reads them. */
+  promptLibrary: [] as Array<{ id: string; title: string; prompt: string }>,
   navigate: vi.fn(),
   hostInstallNavigation: vi.fn(),
   toast: vi.fn(),
@@ -127,7 +132,10 @@ vi.mock('@gugu/session-ui/react/components', () => ({
   // ⚠️ 这份 mock **整体替换**了那个入口,所以被测组件用到的每一个具名导出都得在这儿列出来 ——
   // 少一个不会让哪条断言变红,而是 render 期抛一条 unhandled error,整个文件的用例一起挂
   // (#5269 两次都撞在这儿:先是 formatAttachmentSize,后是附件预览这一格)。
-  AttachmentViewerDialog: () => null,
+  AttachmentViewerDialog: (props: unknown) => {
+    mocks.lastViewerProps = props;
+    return null;
+  },
   readAttachmentPreviewText: async () => undefined,
 }));
 
@@ -165,6 +173,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { navigation: { viewParamsStore: {} } },
   sidebarStore: {},
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state');
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
+});
 
 vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
   getProjectManagerStore: vi.fn(() => ({ projects: new Map() })),
@@ -187,7 +200,7 @@ vi.mock('@renderer/features/integrations/use-connected-issue-providers', () => (
 }));
 
 vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({
-  usePromptLibrary: () => ({ value: [] }),
+  usePromptLibrary: () => ({ value: mocks.promptLibrary }),
 }));
 
 vi.mock('@renderer/features/integrations/provider-logo', () => ({
@@ -676,6 +689,8 @@ function FieldProbe({
   placeholder,
   enableMentions,
   provider,
+  fieldProps,
+  stateOverrides,
 }: {
   linkedIssue?: LinkedIssue;
   includeIssueContextByDefault?: boolean;
@@ -683,6 +698,10 @@ function FieldProbe({
   enableMentions?: boolean;
   /** 换一家 harness 来渲染 —— 登录那条链只在具体某一家身上才成立。 */
   provider?: string;
+  /** The field's other props (verb, inline send, attachments, the permission toggle), passed as given. */
+  fieldProps?: Partial<Omit<React.ComponentProps<typeof InitialSessionField>, 'state'>>;
+  /** Replaces part of what the field reads from the state, for a field branch the hook reaches only through a heavy setup. */
+  stateOverrides?: Partial<InitialSessionState>;
 }) {
   const state = useInitialSessionState(
     'project-1',
@@ -690,11 +709,12 @@ function FieldProbe({
   );
   latestState = state;
   return React.createElement(InitialSessionField, {
-    state,
+    state: stateOverrides ? { ...state, ...stateOverrides } : state,
     linkedIssue,
     includeIssueContextByDefault,
     enableMentions,
     placeholder,
+    ...fieldProps,
   });
 }
 
@@ -1316,6 +1336,48 @@ describe('useInitialSessionState', () => {
   });
 
   // 终端开关默认关:新会话走通用视角。
+  it('clears project-specific issue and permission choices while preserving the draft prompt', async () => {
+    const options = { resetPromptOnProjectChange: false };
+    await renderProbe('project-1', options);
+    const defaultPermission = latestState?.permissionMode;
+
+    await act(async () => {
+      latestState?.setPrompt('Preserve this draft');
+      latestState?.setIssueContext('Issue context for project one');
+      latestState?.setIssueContextEditorOpen(true);
+      latestState?.setIssueMentionContext('ENG-42', 'Details for ENG-42');
+      latestState?.setPermissionMode('full-access');
+    });
+    expect(latestState?.permissionMode).toBe('full-access');
+    expect(latestState?.issueContextEditorOpen).toBe(true);
+    expect(latestState?.issueMentionContexts).toEqual({ 'ENG-42': 'Details for ENG-42' });
+
+    await renderProbe('project-2', options);
+
+    expect(latestState?.prompt).toBe('Preserve this draft');
+    expect(latestState?.issueContext).toBeNull();
+    expect(latestState?.issueContextEditorOpen).toBe(false);
+    expect(latestState?.issueMentionContexts).toEqual({});
+    expect(latestState?.permissionMode).toBe(defaultPermission);
+  });
+
+  it('removes one issue mention context without removing other issues', async () => {
+    await renderProbe('project-1');
+
+    await act(async () => {
+      latestState?.setIssueMentionContext('ENG-42', 'Details for ENG-42');
+      latestState?.setIssueMentionContext('ENG-43', 'Details for ENG-43');
+    });
+    expect(latestState?.issueMentionContexts).toEqual({
+      'ENG-42': 'Details for ENG-42',
+      'ENG-43': 'Details for ENG-43',
+    });
+
+    await act(async () => latestState?.setIssueMentionContext('ENG-42', null));
+
+    expect(latestState?.issueMentionContexts).toEqual({ 'ENG-43': 'Details for ENG-43' });
+  });
+
   it('defaults to the general view when the provider supports ACP', async () => {
     await renderProbe('project-1');
 
@@ -2649,6 +2711,442 @@ describe('InitialSessionField', () => {
     await renderField();
 
     expect(latestState?.platformModel).toBe('glm-5.2');
+  });
+
+  // What the field itself hands the composer (a stand-in here: these read its props and call its callbacks) for the
+  // controls the cases above leave alone.
+  describe('composer controls', () => {
+    /** The agent list before a case added to it, put back after the case. */
+    let agentsBefore: unknown[] | undefined;
+
+    afterEach(() => {
+      if (agentsBefore) agentFixtureRef.current = agentsBefore;
+      agentsBefore = undefined;
+      agentFixtureRef.installing.clear();
+      mocks.promptLibrary = [];
+      mocks.droppedPath = '';
+      mocks.lastViewerProps = null;
+    });
+
+    /** Adds agents to the list for this case (the default list exists once something has read it), then clears the box. */
+    async function addAgents(...extra: object[]) {
+      await renderField();
+      agentsBefore = agentFixtureRef.current;
+      agentFixtureRef.current = [...(agentsBefore ?? []), ...extra];
+      await act(async () => root.render(null));
+    }
+
+    /** An installed agent with a chat (ACP) leg only; `capabilities` replaces any of its fields. */
+    function acpAgent(id: string, name: string, capabilities: object) {
+      return {
+        id,
+        name,
+        status: 'available',
+        reading: 'installed',
+        capabilities: {
+          acp: { kind: 'supported' },
+          autoApprove: { kind: 'none' },
+          models: { kind: 'none' },
+          effort: { kind: 'none' },
+          sessionpage: { acp: { identity: 'addressable', messageTransport: 'router' } },
+          ...capabilities,
+        },
+      };
+    }
+
+    async function flush() {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    }
+
+    /** The Terminal / General control the field puts in the composer's toolbar, as it hands it over (null = none). */
+    function sessionViewControlProps(): React.ComponentProps<typeof SessionViewControl> | null {
+      const extra = chatComposerProps().toolbarExtra;
+      if (!React.isValidElement<{ children?: React.ReactNode }>(extra)) return null;
+      const control = React.Children.toArray(extra.props.children)
+        .find((child) => React.isValidElement(child) && child.type === SessionViewControl);
+      return control ? (control as React.ReactElement<React.ComponentProps<typeof SessionViewControl>>).props : null;
+    }
+
+    it('frames the composer: the placeholder names the agent, the verb tag is drawn for it, the inline send forwards', async () => {
+      await renderField();
+      expect(chatComposerProps().placeholder).toBe('Describe what the agent should do, or use / to select a prompt...');
+      expect(chatComposerProps().showSubmitButton).toBe(false);
+      expect(chatComposerProps().canSubmit).toBe(false);
+      // No send of its own: submitting does nothing.
+      expect(() => chatComposerProps().onSubmit('typed text')).not.toThrow();
+
+      const tag = vi.fn((agentId: string | undefined) => `tag:${agentId}`);
+      const onSubmit = vi.fn();
+      await renderField({ fieldProps: {
+        placeholder: (name: string) => `What should ${name} do?`,
+        verb: { tone: 'task', tag },
+        onSubmit,
+        canSubmit: true,
+        textareaClassName: 'fixture-textarea',
+      } });
+      const props = chatComposerProps();
+      expect(props.placeholder).toBe('What should Claude Code do?');
+      expect(props.tone).toBe('task');
+      expect(tag).toHaveBeenLastCalledWith('claude');
+      expect(props.leading).toBe('tag:claude');
+      expect(props.className).toBe('fixture-textarea');
+      expect(props.showSubmitButton).toBe(true);
+      expect(props.canSubmit).toBe(true);
+      void props.onSubmit('typed text');
+      expect(onSubmit).toHaveBeenCalledOnce();
+      expect(onSubmit).toHaveBeenCalledWith();
+
+      // No agent chosen yet: the tag is drawn for none.
+      effectiveProviderRef.noProviderSelected = true;
+      await renderField({ fieldProps: { verb: { tone: 'task', tag } } });
+      expect(tag).toHaveBeenLastCalledWith(undefined);
+      expect(chatComposerProps().selectedAgent).toBeUndefined();
+    });
+
+    it('lists the agents that have a session-page leg, offers to install a missing one, and a pick is the provider override', async () => {
+      await addAgents({
+        id: 'aider',
+        name: 'Aider',
+        status: 'missing',
+        reading: 'not-detected',
+        capabilities: {
+          acp: { kind: 'none' },
+          autoApprove: { kind: 'none' },
+          models: { kind: 'none' },
+          effort: { kind: 'none' },
+          sessionpage: { tui: { identity: 'addressable', messageTransport: 'local-session' } },
+        },
+      });
+      agentFixtureRef.installing.add('aider');
+      await renderField();
+
+      const options = chatComposerProps().agentOptions ?? [];
+      // Qoder and No Login CLI have no usable leg: not offered. The missing one sorts after the installed ones.
+      expect(options.map(({ id, groupLabel, disabled }) => [id, groupLabel, disabled])).toEqual([
+        ['claude', 'agentsPage.installed', false],
+        ['cursor', 'agentsPage.installed', false],
+        ['kimi', 'agentsPage.installed', false],
+        ['droid', 'agentsPage.installed', false],
+        ['opencode', 'agentsPage.installed', false],
+        ['aider', 'agentsPage.notInstalled', false],
+      ]);
+      expect(options.filter((option) => option.action).map(({ id, action }) => [id, action])).toEqual([
+        ['aider', { label: 'composer.agentInstall', busy: true, busyLabel: 'composer.agentInstalling' }],
+      ]);
+      expect(chatComposerProps().agentOptionsLoading).toBe(false);
+      expect(chatComposerProps().selectedAgent).toBe('claude');
+
+      await act(async () => chatComposerProps().onAgentChange?.('kimi'));
+      expect(mocks.setProviderOverride).toHaveBeenLastCalledWith('kimi');
+      expect(remembered()?.lastPicked).toBe('kimi');
+    });
+
+    it('offers the permission levels by their Gugu names, selects the draft level, and takes back only Gugu levels', async () => {
+      await renderField();
+      const options = chatComposerProps().permissionModeOptions ?? {};
+      // Claude's own ids (default / acceptEdits / bypassPermissions) are keyed by the level each stands for.
+      expect(Object.keys(options)).toEqual(['read-only', 'edit', 'full-access']);
+      expect(options['read-only']).toMatchObject({
+        name: 'taskConfig.permissionReadOnly',
+        description: 'taskConfig.permissionReadOnlyHint|Claude Code',
+      });
+      expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
+
+      await act(async () => chatComposerProps().onPermissionModeChange?.('read-only'));
+      expect(latestState?.permissionMode).toBe('read-only');
+      expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+      // A provider's own id is not a level of the draft.
+      await act(async () => chatComposerProps().onPermissionModeChange?.('bypassPermissions'));
+      expect(latestState?.permissionMode).toBe('read-only');
+
+      // The toggle off (the scheduled surface), or an agent without auto-approve: no menu, nothing selected.
+      await renderField({ fieldProps: { showAutoApproveToggle: false } });
+      expect(chatComposerProps().permissionModeOptions).toBeNull();
+      expect(chatComposerProps().selectedPermissionMode).toBeUndefined();
+      await renderField({ provider: 'cursor' });
+      expect(chatComposerProps().permissionModeOptions).toBeNull();
+      expect(chatComposerProps().selectedPermissionMode).toBeUndefined();
+    });
+
+    it('Grok always runs with full access: the toolbar says so and a pick does not change it', async () => {
+      await addAgents(acpAgent('grok', 'Grok', { autoApprove: { kind: 'supported' } }));
+      await renderField({ provider: 'grok' });
+
+      expect(toolbarText()).toContain('taskConfig.grokPermissionWarning');
+      expect(latestState?.permissionMode).toBe('full-access');
+      expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
+      await act(async () => chatComposerProps().onPermissionModeChange?.('read-only'));
+      expect(latestState?.permissionMode).toBe('full-access');
+      expect(latestState?.autoApprove).toBe(true);
+    });
+
+    it('an exhaustive level table moves a level it lacks to the nearest declared one that is not looser', async () => {
+      await addAgents(acpAgent('strict', 'Strict CLI', {
+        autoApprove: { kind: 'supported', modesExhaustive: true, modes: { 'read-only': { id: 'ask' }, 'full-access': { id: 'yolo' } } },
+      }));
+      // Remembered at Edit, which this agent lacks: the next stricter level it declares.
+      remember({ provider: 'strict', permissionMode: 'edit' });
+      await renderField({ provider: 'strict' });
+
+      expect(latestState?.permissionMode).toBe('read-only');
+      expect(latestState?.autoApprove).toBe(false);
+      expect(Object.keys(chatComposerProps().permissionModeOptions ?? {})).toEqual(['read-only', 'full-access']);
+      expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+
+      await act(async () => chatComposerProps().onPermissionModeChange?.('full-access'));
+      expect(latestState?.permissionMode).toBe('full-access');
+      expect(latestState?.autoApprove).toBe(true);
+      // Nothing declared at or below Plan: the strictest level it declares.
+      await act(async () => chatComposerProps().onPermissionModeChange?.('plan'));
+      expect(latestState?.permissionMode).toBe('read-only');
+    });
+
+    it('puts the Terminal / General control in the toolbar only when offered, showing the view the agent will run', async () => {
+      // Says it speaks ACP but declares no general leg: only the terminal runs.
+      await addAgents(acpAgent('halfwired', 'Half Wired', {
+        sessionpage: { tui: { identity: 'addressable', messageTransport: 'router' } },
+      }));
+      await renderField();
+      expect(chatComposerProps().toolbarExtra).toBeUndefined();
+
+      await act(async () => settingsStore.set('terminal', { enabled: true }));
+      await renderField();
+      expect(sessionViewControlProps()).toMatchObject({ value: 'general', lock: null, agentName: 'Claude Code', disabled: false });
+      await act(async () => sessionViewControlProps()?.onChange('code'));
+      expect(latestState?.sessionView).toBe('code');
+      expect(sessionViewControlProps()?.value).toBe('code');
+
+      // A chat leg only: General and locked there, whatever the box prefers.
+      await renderField({ provider: 'opencode' });
+      expect(sessionViewControlProps()).toMatchObject({
+        value: 'general', lock: { view: 'general', reason: 'general-only' }, agentName: 'OpenCode',
+      });
+      // A general leg it cannot reach: Terminal and locked there.
+      await renderField({ provider: 'halfwired' });
+      expect(sessionViewControlProps()).toMatchObject({
+        value: 'code', lock: { view: 'code', reason: 'code-only' }, agentName: 'Half Wired',
+      });
+    });
+
+    it('says "sign in again" in the model list when the sign-in expired, and that row opens the sign-in', async () => {
+      harnessCatalog({
+        kind: 'auth-required',
+        authMethods: [{ id: 'login', name: 'Login with Kimi account', kind: 'agent' }],
+        efforts: [],
+        selectedEffort: null,
+        expired: true,
+      });
+      platformCatalog({ models: [GLM], agentDefault: null });
+
+      await renderField({ provider: 'kimi' });
+
+      expect(latestState?.harnessModelUnlock).toEqual({
+        groupLabel: 'harnessCatalog.ownModelsGroup|Kimi',
+        label: 'harnessCatalog.signInAgain|Kimi',
+        title: 'harnessCatalog.signInAgainHint|Kimi',
+      });
+      expect(chatComposerProps().modelUnlock).toBe(latestState?.harnessModelUnlock);
+      expect(chatComposerProps().onModelUnlock).toBeTypeOf('function');
+      expect(chatComposerProps().onModelUnlock).toBe(latestState?.harnessSignIn);
+    });
+
+    it('typing writes the prompt and the agents it mentions; removing the issue pill detaches the issue', async () => {
+      const linkedIssue: LinkedIssue = {
+        provider: 'linear',
+        identifier: 'ENG-123',
+        displayIdentifier: 'ENG-123',
+        title: 'Fix flaky tests',
+        url: 'https://linear.app/acme/issue/ENG-123/fix-flaky-tests',
+      };
+      const userId = '33333333-3333-4333-8333-333333333333';
+      mocks.invoke.mockImplementation((channel: string) => channel === 'sessionpage:session-peers'
+        ? Promise.resolve([{
+          sessionId: 'codex-conversation',
+          engine: 'codex',
+          title: 'Codex 1',
+          identity: { users: { id: userId, display_name: 'Codex 1', gugu_number: null } },
+        }])
+        : Promise.reject(new Error(`unexpected channel ${channel}`)));
+      Object.defineProperty(dom.window, 'electronAPI', { configurable: true, value: { invoke: mocks.invoke } });
+
+      await renderField({ linkedIssue, includeIssueContextByDefault: true });
+      expect(latestState?.issueContext).not.toBeNull();
+      // The @ popup has shown this agent, so its pill can be resolved from the text.
+      await chatComposerProps().mentionProvider!.search('codex');
+      mocks.editorApi.removeMention.mockClear();
+      mocks.editorApi.setText.mockClear();
+
+      const withIssue = `@[ENG-123](issue:linear:ENG-123) @[Codex 1](aid:${userId}) look again`;
+      mocks.editorText = withIssue;
+      await act(async () => chatComposerProps().onInputChange?.(withIssue));
+      expect(latestState?.prompt).toBe(withIssue);
+      expect(latestState?.mentionContext).toBe(`"@Codex 1" = aid:${userId} (agent)`);
+      expect(latestState?.issueContext).not.toBeNull();
+      expect(mocks.editorApi.removeMention).not.toHaveBeenCalled();
+
+      const withoutIssue = `@[Codex 1](aid:${userId}) look again`;
+      mocks.editorText = withoutIssue;
+      await act(async () => chatComposerProps().onInputChange?.(withoutIssue));
+      expect(latestState?.issueContext).toBeNull();
+      expect(mocks.editorApi.removeMention).toHaveBeenCalledWith('issue:linear:ENG-123');
+      // Typing is not written back into the editor; a prompt set from outside it (a draft, a reset) is.
+      expect(mocks.editorApi.setText).not.toHaveBeenCalled();
+      await act(async () => latestState?.setPrompt('from the draft'));
+      expect(mocks.editorApi.setText).toHaveBeenCalledWith('from the draft');
+    });
+
+    it('draws an issue pill with its provider icon and nothing for other pills; mentions off means no @ popup', async () => {
+      await renderField();
+      const renderIcon = chatComposerProps().renderMentionIcon!;
+      const icon = renderIcon({ id: 'issue:linear:ENG-123', label: 'issue:linear:ENG-123', kind: 'issue' });
+      expect(React.isValidElement<{ provider?: string }>(icon) ? icon.props.provider : null).toBe('linear');
+      expect(renderIcon({ id: 'issue:', label: 'issue:', kind: 'issue' })).toBeNull();
+      expect(renderIcon({ id: '/tmp/notes.txt', label: '/tmp/notes.txt', kind: 'file' })).toBeNull();
+      expect(chatComposerProps().mentionProvider).toBeDefined();
+
+      // Automation prompts are plain text.
+      await renderField({ enableMentions: false });
+      expect(chatComposerProps().mentionProvider).toBeUndefined();
+    });
+
+    it("the / menu offers the harness's own commands first, then the person's prompts, both narrowed by the query", async () => {
+      harnessCatalog({
+        ...READY_CATALOG,
+        commands: [
+          { name: 'review', description: 'Review the diff', input: { hint: '<path>' } },
+          { name: 'init', description: 'Write AGENTS.md' },
+        ],
+      });
+      mocks.promptLibrary = [
+        { id: 'p1', title: 'Review checklist', prompt: 'Check the tests\nthen the docs' },
+        { id: 'p2', title: 'Release notes', prompt: 'Draft the notes' },
+      ];
+      await renderField();
+
+      expect(await chatComposerProps().queryCommands!(' REV ')).toEqual([
+        { id: 'review', name: 'review', token: '/review', description: 'Review the diff', behavior: 'insert', inputHint: '<path>', section: 'chat.commands' },
+        {
+          id: 'prompt:p1', name: 'Review checklist', label: 'Review checklist', description: 'Check the tests', behavior: 'insert',
+          kind: 'prompt', token: 'Check the tests\nthen the docs', section: 'chat.prompts',
+        },
+      ]);
+    });
+
+    it('the thinking control writes the level picked, and an empty pick resets it', async () => {
+      await renderField();
+      expect(Object.keys(chatComposerProps().effortOptions ?? {})).toEqual(['low', 'high']);
+
+      await act(async () => chatComposerProps().onEffortChange?.('low'));
+      expect(latestState?.effort).toBe('low');
+      expect(latestState?.pickedEffort).toBe('low');
+      expect(chatComposerProps().selectedEffort).toBe('low');
+      expect(chatComposerProps().pickedEffort).toBe('low');
+
+      await act(async () => chatComposerProps().onEffortChange?.(''));
+      expect(latestState?.effort).toBeNull();
+      expect(latestState?.pickedEffort).toBeUndefined();
+      expect(chatComposerProps().selectedEffort).toBeUndefined();
+    });
+
+    it('files dropped or picked become chips, images only where the model takes them, and a file chip opens its preview', async () => {
+      await renderField();
+      const picker = container.querySelector('input[type="file"]') as HTMLInputElement;
+      const click = vi.spyOn(picker, 'click').mockImplementation(() => {});
+      chatComposerProps().onAttach?.();
+      expect(click).toHaveBeenCalledOnce();
+
+      await act(async () => chatComposerProps().onFilesDropped?.([new File(['a'], 'notes.txt', { type: 'text/plain' })]));
+      await flush();
+      expect(latestState?.attachments.map((chip) => chip.name)).toEqual(['notes.txt']);
+      expect(chatComposerProps().attachments?.map((chip) => chip.name)).toEqual(['notes.txt']);
+
+      // The picker hands over its files and is emptied, so picking the same file again fires again.
+      let pickerValue = 'C:\\fakepath\\plan.md';
+      Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['b'], 'plan.md', { type: 'text/markdown' })] });
+      Object.defineProperty(picker, 'value', { configurable: true, get: () => pickerValue, set: (next: string) => { pickerValue = next; } });
+      await act(async () => { picker.dispatchEvent(new dom.window.Event('change', { bubbles: true })); });
+      await flush();
+      expect(latestState?.attachments.map((chip) => chip.name)).toEqual(['notes.txt', 'plan.md']);
+      expect(pickerValue).toBe('');
+
+      // A model that takes no images: the images are refused out loud, the rest still queue.
+      await renderField({ stateOverrides: { acceptsImageAttachments: false } });
+      await act(async () => chatComposerProps().onImageFilesDropped?.([
+        new File(['i'], 'shot.png', { type: 'image/png' }),
+        new File(['c'], 'log.txt', { type: 'text/plain' }),
+      ]));
+      await flush();
+      expect(mocks.toast).toHaveBeenCalledWith({ title: 'customModels.imagesUnsupported', variant: 'destructive' });
+      expect(latestState?.attachments.map((chip) => chip.name)).toEqual(['notes.txt', 'plan.md', 'log.txt']);
+
+      // A file chip opens in the preview dialog (an image would open in the image viewer instead).
+      const notes = latestState!.attachments[0]!;
+      act(() => chatComposerProps().onViewAttachment?.(notes, document.createElement('div')));
+      expect(mocks.lastViewerProps).toMatchObject({ open: true, name: 'notes.txt' });
+      act(() => (mocks.lastViewerProps as { onOpenChange: (open: boolean) => void }).onOpenChange(false));
+      expect(mocks.lastViewerProps).toMatchObject({ open: false });
+
+      // The chip's × hands back the chips kept.
+      await act(async () => chatComposerProps().onAttachmentsChange?.(latestState!.attachments.filter((chip) => chip.name !== 'plan.md')));
+      expect(latestState?.attachments.map((chip) => chip.name)).toEqual(['notes.txt', 'log.txt']);
+
+      // Attachments off (the scheduled surface): no way to add, drop or remove files.
+      await renderField({ fieldProps: { enableAttachments: false } });
+      const props = chatComposerProps();
+      expect([props.onAttach, props.onImageFilesDropped, props.onFilesDropped, props.onDirectoriesDropped, props.onAttachmentsChange])
+        .toEqual([undefined, undefined, undefined, undefined, undefined]);
+    });
+
+    it('keeps a dropped file out of the chips if the attachment queue rejects it', async () => {
+      const enqueueAttachments = vi.fn<InitialSessionState['enqueueAttachments']>();
+      enqueueAttachments.mockRejectedValueOnce(new Error('queue unavailable'));
+      await renderField({ stateOverrides: { enqueueAttachments } });
+      const note = new File(['notes'], 'notes.txt', { type: 'text/plain' });
+
+      await act(async () => chatComposerProps().onFilesDropped?.([note]));
+      await flush();
+
+      expect(enqueueAttachments).toHaveBeenCalledExactlyOnceWith([note]);
+      expect(chatComposerProps().attachments).toEqual([]);
+    });
+
+    it('reports an image-only drop without enqueueing when the selected model cannot read images', async () => {
+      const enqueueAttachments = vi.fn<InitialSessionState['enqueueAttachments']>();
+      await renderField({ stateOverrides: { acceptsImageAttachments: false, enqueueAttachments } });
+      mocks.toast.mockClear();
+
+      await act(async () => chatComposerProps().onImageFilesDropped?.([
+        new File(['image'], 'shot.png', { type: 'image/png' }),
+      ]));
+
+      expect(enqueueAttachments).not.toHaveBeenCalled();
+      expect(mocks.toast).toHaveBeenCalledExactlyOnceWith({
+        title: 'customModels.imagesUnsupported',
+        variant: 'destructive',
+      });
+      expect(chatComposerProps().attachments).toEqual([]);
+    });
+
+    it('a folder dropped becomes a path pill on this computer; a machine reached without SSH refuses it out loud', async () => {
+      await renderField();
+      mocks.droppedPath = '/Users/me/notes';
+      act(() => chatComposerProps().onDirectoriesDropped?.([new File([], 'notes')], []));
+      expect(mocks.editorApi.insertMention).toHaveBeenCalledWith({ id: '/Users/me/notes', label: '/Users/me/notes', kind: 'file', name: 'notes' });
+
+      // No path for it (pasted, not dropped from the file manager): nothing is inserted.
+      mocks.editorApi.insertMention.mockClear();
+      mocks.droppedPath = '';
+      act(() => chatComposerProps().onDirectoriesDropped?.([new File([], 'pasted')], []));
+      expect(mocks.editorApi.insertMention).not.toHaveBeenCalled();
+
+      await renderField({ stateOverrides: { machine: 'dev-cloud' } });
+      mocks.droppedPath = '/Users/me/notes';
+      act(() => chatComposerProps().onDirectoriesDropped?.([new File([], 'notes')], []));
+      expect(mocks.toast).toHaveBeenCalledWith({
+        title: 'chat.folderDropUnsupportedTitle', description: 'chat.folderDropUnsupportedDescription', variant: 'destructive',
+      });
+      expect(mocks.editorApi.insertMention).not.toHaveBeenCalled();
+    });
   });
 });
 

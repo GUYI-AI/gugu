@@ -17,7 +17,7 @@ import { CLAUDE_TUI_BASE_SETTINGS } from './claude-tui-settings'
 
 import type { Server } from 'node:http'
 import { randomUUID } from 'node:crypto'
-import { access, readdir, rm, writeFile } from 'node:fs/promises'
+import { readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RuntimeAuthError, type AgentModelSelection, type RuntimeAuthProvider } from '@gugu/core'
@@ -71,8 +71,10 @@ import { hostCopy } from '../host-locale-store'
 import { quoteShellArg } from '../session/main/utils/shellEscape'
 import { serverNow } from '@gugu/core/shared/serverClock'
 
-import { proxyPlatformCredentialRequest, withinCredentialDeadline } from './platform-credential-proxy'
+import { proxyPlatformCredentialRequest, withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/review-routes'
+import { releaseCustomModelForwarders } from '../session/main/core/agents/custom-model-forwarder'
+import { releaseConversionRouters } from '../session/main/core/agents/conversion-routers'
 import {
   armReviewer, claudeReviewRunContext, platformReviewCandidates, readUserModelAllowlist, resolveHostClaudeReviewer,
   type ClaudeReviewRunContext,
@@ -141,7 +143,7 @@ export function clearPlatformClosureProofsForTest(): void { platformClosureRelea
  *    以同一条会话的身份重签一张(keepFromSessionId,旧票随即撤销结清)—— 计费仍归这条会话,不重不漏。
  * 没配置(测试、没有数据目录)时一切照旧。
  */
-export type PersistedRelaySession = {
+type PersistedRelaySession = {
   teamTask?: TeamTaskIdentity
   /** conversation id */
   key: string
@@ -225,7 +227,7 @@ function persistedRelayFiles(): Set<string> {
   return files
 }
 
-export type RelayRestoreResult = { restored: string[]; dropped: string[] }
+type RelayRestoreResult = { restored: string[]; dropped: string[] }
 
 type RelayRestoreInput = {
   bootTasks?: SessionBootTasks
@@ -357,7 +359,7 @@ const MAX_RENEWED_LIFETIME_MS = 8 * 60 * 60 * 1000
  * @@@test-seam 缩短盲续上限,只给实机验证「跨过上限后会话照常继续」用(真实上限是 8 小时,没法等)。
  * 不设 = 真实值;设了非正整数 = 忽略。
  */
-export const RENEW_LIFETIME_TEST_ENV = 'GUGU_TEST_PLATFORM_RENEW_LIFETIME_MS'
+const RENEW_LIFETIME_TEST_ENV = 'GUGU_TEST_PLATFORM_RENEW_LIFETIME_MS'
 
 export function renewedLifetimeMs(env: NodeJS.ProcessEnv = process.env): number {
   const override = Number(env[RENEW_LIFETIME_TEST_ENV])
@@ -788,7 +790,7 @@ async function credentialForHelperRequest(sessionId: string): Promise<string> {
 }
 
 /** 按需签发签不出来时,agent 那一侧看到的原因(文案随宿主语言,见 host-localization credentialUnavailable)。 */
-export type PlatformCredentialUnavailableKind = keyof HostCatalog['sessionPlatform']['credentialUnavailable']
+type PlatformCredentialUnavailableKind = keyof HostCatalog['sessionPlatform']['credentialUnavailable']
 
 /** 原因(`modelAccessFailureReason`)→ agent 界面上那一句的键。积分用完不在签发时拒(网关自己说),所以没有那一句。 */
 const CREDENTIAL_UNAVAILABLE_COPY: Record<ModelAccessFailureReason, PlatformCredentialUnavailableKind> = {
@@ -801,7 +803,7 @@ const CREDENTIAL_UNAVAILABLE_COPY: Record<ModelAccessFailureReason, PlatformCred
   'team-credits-exhausted': 'teamCredits',
 }
 
-export class PlatformCredentialUnavailableError extends Error {
+class PlatformCredentialUnavailableError extends Error {
   readonly kind: PlatformCredentialUnavailableKind
   readonly code?: 'credits_exhausted'
   readonly reason_code?: import('@gugu/session-core/session-record/team-credits').TeamCreditStopReason
@@ -897,7 +899,7 @@ export function clearPlatformIssueBackoff(sessionId: string): void {
 }
 
 /** 给 agent 界面看的那一句;认不出的失败(会话已结束之类)返回 null,由调用方按内部错误处理。 */
-export function credentialUnavailableMessage(error: unknown): string | null {
+function credentialUnavailableMessage(error: unknown): string | null {
   const team = teamModelStopReason(error)
   if (team) return hostCopy().sessionPlatform.credentialUnavailable[team === 'team_credits_exhausted' ? 'teamCredits' : 'teamMonthlyCap']
   return error instanceof PlatformCredentialUnavailableError ? hostCopy().sessionPlatform.credentialUnavailable[error.kind] : null
@@ -956,38 +958,18 @@ export async function credentialForRuntimeRequest(sessionId: string): Promise<st
   // must never turn into a stale token: a lease about to expire and an observed renewal failure both
   // rotate it before the token is returned to the harness; the 401 replay is left for a lease the
   // gateway voided early.
-  if (!held.token || platformModelIsExpired(held.launch, serverNow() + CREDENTIAL_EXPIRY_MARGIN_MS)
-    || held.renewalFailedAt !== undefined) {
-    const usable = () => Boolean(held.token) && !platformModelIsExpired(held.launch)
+  if (requestCredentialNeedsRotation(held)) {
     const backoff = activeIssueBackoff(sessionId, held.agentUserId, held.modelId ?? null)
     if (backoff) {
       // 退避窗口内:还有没过期的令牌就先用着,没有就当场给出同一个原因 —— ❌ 不打控制面。
-      if (!usable() || held.teamTask) throw backoff.error
+      if (!hasUsableRuntimeCredential(held) || held.teamTask) throw backoff.error
     } else {
       try {
         if (!await rotatePlatformLease(sessionId)) {
           throw new Error('platform runtime credential session cannot rotate in place')
         }
       } catch (error) {
-        if (activeAccessSessions.get(sessionId) !== held) throw error
-        const { error: unavailable, attempts, retryAt } = recordIssueFailure(sessionId, held.agentUserId, held.modelId ?? null, error)
-        held.observationSink?.({
-          generation: held.accessSessionId,
-          source: 'lease',
-          observedAt: new Date().toISOString(),
-          leaseExpiresAt: held.launch.expiresAt,
-          operation: 'issue',
-          outcome: 'failure',
-          classification: unavailable.kind,
-        })
-        // A failed renewal does not necessarily mean the current token has expired. Keep that
-        // still-valid token usable while surfacing the replacement failure. Once wall-clock
-        // expiry is reached, fail loud — fast, with a reason the harness shows the user.
-        log.error(
-          { sessionId, kind: unavailable.kind, attempts, retryAt: new Date(retryAt).toISOString(), err: error },
-          usable() ? '平台运行时令牌重新签发失败，暂继续使用当前未过期令牌' : '平台运行时令牌重新签发失败，退避后再试',
-        )
-        if (!usable() || held.teamTask) throw unavailable
+        handleRequestCredentialRotationFailure(sessionId, held, error)
       }
     }
   }
@@ -999,6 +981,39 @@ export async function credentialForRuntimeRequest(sessionId: string): Promise<st
     catch (cause) { throw new PlatformCredentialUnavailableError(modelAccessFailureReason(cause), cause) }
   }
   return token
+}
+
+type ActiveRuntimeAccess = NonNullable<ReturnType<typeof activeAccessSessions.get>>
+
+function requestCredentialNeedsRotation(held: ActiveRuntimeAccess): boolean {
+  return !held.token || platformModelIsExpired(held.launch, serverNow() + CREDENTIAL_EXPIRY_MARGIN_MS)
+    || held.renewalFailedAt !== undefined
+}
+
+function hasUsableRuntimeCredential(held: ActiveRuntimeAccess): boolean {
+  return Boolean(held.token) && !platformModelIsExpired(held.launch)
+}
+
+function handleRequestCredentialRotationFailure(sessionId: string, held: ActiveRuntimeAccess, error: unknown): void {
+  if (activeAccessSessions.get(sessionId) !== held) throw error
+  const { error: unavailable, attempts, retryAt } = recordIssueFailure(sessionId, held.agentUserId, held.modelId ?? null, error)
+  held.observationSink?.({
+    generation: held.accessSessionId,
+    source: 'lease',
+    observedAt: new Date().toISOString(),
+    leaseExpiresAt: held.launch.expiresAt,
+    operation: 'issue',
+    outcome: 'failure',
+    classification: unavailable.kind,
+  })
+  // A failed renewal does not necessarily mean the current token has expired. Keep that
+  // still-valid token usable while surfacing the replacement failure. Once wall-clock
+  // expiry is reached, fail loud — fast, with a reason the harness shows the user.
+  log.error(
+    { sessionId, kind: unavailable.kind, attempts, retryAt: new Date(retryAt).toISOString(), err: error },
+    hasUsableRuntimeCredential(held) ? '平台运行时令牌重新签发失败，暂继续使用当前未过期令牌' : '平台运行时令牌重新签发失败，退避后再试',
+  )
+  if (!hasUsableRuntimeCredential(held) || held.teamTask) throw unavailable
 }
 
 /** Check a plugin-declared user model allowlist before minting platform quota. */
@@ -1015,49 +1030,6 @@ export async function assertUserModelAllowed(
     `你的 ~/${allowlist.file} ${allowlist.pointer} 排除了该模型 '${model}'。`
     + '请移除该限制或在引擎设置中加入该模型。',
   )
-}
-/**
- * 会话页 claude **TUI** 会话的 settings 基线:关掉 agent view。
- *
- * pty 里跑的就是 claude 本体,它的 agent view 快捷键会截住会话页自己的键位(owner 2026-08-10
- * 拍板启动即禁用,#3323)。走 `--settings` 而不是 spawn env,理由与中转键相同:用户
- * `~/.claude/settings.json` 压得住进程环境,只有这一层压不掉。
- *
- * 只给 TUI:Chat UI 那条路是 headless claude,没有 TUI 快捷键可冲突,而 `disableAgentView`
- * 顺带关闭后台 agent 功能 —— 加给聊天会话是无缘由的能力削减。
- */
-let claudeTuiBaseSettingsPromise: Promise<string> | undefined
-
-/**
- * BYOK claude TUI 会话没有平台 settings 文档,agent view 的禁用仍要有 `--settings` 可挂 ——
- * 这份是**无密钥**的进程级静态文档,一个进程写一次、所有 BYOK 会话共用。
- *
- * 命名沿用平台文档的前缀 + 本进程 pid:开机收尸(sweepStalePlatformSettingsFiles)按 pid 判活,
- * 进程死后由下次启动收走,不需要自己的清理路径。写失败不兜底(fail loud),但清掉 memo 并收走
- * 可能的半截文件,下一条会话可以重试而不是永远复用一个 rejected promise。
- *
- * 每次取用都**复查文件还在**:electron 一跑就是几天,而 tmpdir 归 OS 清扫(macOS 按最近访问
- * 约 3 天收,Linux systemd-tmpfiles 同类)。memo 终身握着一条被收走的路径,就是把之后每条
- * BYOK 会话都送进 `claude --settings <missing>` 的启动即死(claude 对缺失文档 fail loud)。
- * 文件没了不是错误,是 tmp 文件的正常一生 —— 重写一份即自愈。
- */
-export function claudeTuiBaseSettingsFile(): Promise<string> {
-  claudeTuiBaseSettingsPromise = (claudeTuiBaseSettingsPromise ?? Promise.resolve(''))
-    .then(async (path) => {
-      if (path) {
-        try {
-          await access(path)
-          return path
-        } catch { /* OS 清扫收走了 —— 重写自愈 */ }
-      }
-      try {
-        return await writeSessionSettingsFile({ ...CLAUDE_TUI_BASE_SETTINGS })
-      } catch (error) {
-        claudeTuiBaseSettingsPromise = undefined
-        throw error
-      }
-    })
-  return claudeTuiBaseSettingsPromise
 }
 
 /**
@@ -2266,6 +2238,9 @@ function canOutliveHost(sessionId: string, held: { credentialRoute?: string; set
 }
 
 export async function releasePlatformModelsAtExit(liveDetachedSessions: ReadonlySet<string> | null): Promise<void> {
+  // The local custom-model forwarders and conversion routers go with the host (a second call finds nothing to stop).
+  releaseCustomModelForwarders()
+  releaseConversionRouters()
   // 只有终端会话能活在 tmux 里;凭据或文件由宿主供给(取票 route / 回环代理 / 宿主写的 0600 文件)的会话,
   // 宿主一走就断粮,而那些文件下次启动会被收尸 ⇒ 不保留。
   // `liveDetachedSessions` 为 null = 读不出 tmux:候选全部保留、标 detached,交给下次启动判定 ——

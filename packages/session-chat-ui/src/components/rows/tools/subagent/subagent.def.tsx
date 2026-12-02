@@ -15,7 +15,7 @@ import { subagentRoot } from './subagent.css';
 
 type SpawnSubagentToolNode = Extract<ToolNode, { kind: 'spawn-subagent-tool-call' }>;
 
-export function subagentPhase(
+function subagentPhase(
   item: Pick<ChatSubagentToolCall, 'status' | 'agentId'>
 ): SubagentPhase {
   if (item.status === 'done') return 'completed';
@@ -71,7 +71,7 @@ export function subagentFromItem(
   };
 }
 
-export type SubagentVars = {
+type SubagentVars = {
   /** Extra vertical space (px) added to the body line-height for the header row. */
   headerExtraH: number;
 };

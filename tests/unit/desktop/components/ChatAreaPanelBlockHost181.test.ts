@@ -6,7 +6,7 @@ import { act } from 'react'
 import { composerSlotClass, composerSlotInnerClass } from '@gugu/session-chat-ui/composer-layout'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
-import { chat, clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
+import { chat, clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders, waitForCondition, unread } from '../../../support/testHarness'
 import { commandRegistry } from '../../../../apps/desktop/src/session/renderer/lib/commands/registry'
 import { openImRepository, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
@@ -77,7 +77,7 @@ afterEach(() => {
   title.remove()
 })
 
-async function renderPanel(blockHost?: { actions: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'ai' = 'group', mobile = false, project = false, hideRunningStatus = false) {
+async function renderPanel(blockHost?: { actions: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'agent' = 'group', mobile = false, project = false, hideRunningStatus = false) {
   shell.mobile = mobile
   const chrome = hideRunningStatus ? { placeholder: 'Chat', attachGlyph: null, hideRunningStatus: true } : undefined
   const panel = createNode(ChatAreaPanel, { openNonce: 0, blockHost, mobile, ...(chrome ? { chrome } : {}) })
@@ -85,7 +85,7 @@ async function renderPanel(blockHost?: { actions: HTMLElement | null; title: HTM
     chat: {
       getImRepository: getImRepositoryMock,
       activeChatId: 'group-1',
-      activeChat: chat({ id: 'group-1', kind, name: '设计评审', ...(kind === 'ai' ? { peer_user_id: 'agent-1' } : {}) }),
+      activeChat: chat({ id: 'group-1', kind: kind === 'agent' ? 'dm' : kind, name: '设计评审', ...(kind === 'agent' ? { peer_user_id: 'agent-1' } : {}) }),
       identitiesById: { 'user-1': displayIdentity('user-1'), 'user-2': displayIdentity('user-2'), 'agent-1': displayIdentity('agent-1', { type: 'agent', display_name: '设计评审' }) },
       messages: [],
     },
@@ -167,7 +167,7 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
   }
 
   it('an empty project keeps its home in the chat column while its info opens beside it', async () => {
-    publishChatSummaries([{ id: 'group-1', kind: 'group', unread_count: 0, name: 'Settings project', last_message_at: null }])
+    publishChatSummaries([{ id: 'group-1', kind: 'group', ...unread(0), name: 'Settings project', last_message_at: null }])
     try {
       await renderPanel({ actions, title, tabs: null }, 'group', false, true)
       const home = harness.container.querySelector('[data-chat-part="empty"]')
@@ -198,7 +198,7 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
 
   // 群信息的成员页由成员入口打开；手机群聊的成员入口在「更多」中。
   for (const layout of ['header', 'block', 'phone'] as const) {
-    for (const kind of ['group', 'dm', 'ai'] as const) {
+    for (const kind of ['group', 'dm', 'agent'] as const) {
       it(`${layout} ${kind}: this conversation's info opens without installed or pinned Apps`, async () => {
         const hosted = layout === 'block'
         try {
@@ -294,7 +294,7 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
   // owner 10-26「这些空白空间」:助理和面板里的任务聊天不显示运行条(assistant-app 10-19),那一行就不该留着 ——
   // 留着就是输入框上面一条 42px 的空带。
   it('reserves no running bar row when the chat hides running status (assistant)', async () => {
-    await renderPanel(undefined, 'ai', false, false, true)
+    await renderPanel(undefined, 'agent', false, false, true)
     expect(harness.container.querySelector('[data-running-bar-slot]')).toBeNull()
   })
 
@@ -304,7 +304,7 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
     installShellSlots()
     let folder: string | undefined
     try {
-      await renderPanel({ actions, title, tabs: null }, 'ai')
+      await renderPanel({ actions, title, tabs: null }, 'agent')
       expect(title.textContent).toBe('设计评审')
       expect(title.querySelector('[data-agent]'), 'the tab keeps the agent avatar').not.toBeNull()
       expect(header(), 'the strip is the only header').toBeNull()

@@ -7,6 +7,7 @@ import { CODEX_NATIVE_AUTH_ENDPOINT, requestNativeCodexAccess } from '@gugu/core
 const state = vi.hoisted(() => ({ home: '', run: vi.fn(), cli: vi.fn(async () => '/fixture/selected-official-codex') }));
 vi.mock('@gugu/session-plugins/agents/codex-auth', () => ({ withCodexAppServer: state.run }));
 vi.mock('@main/core/acp/transport/local-acp-process-host', () => ({ resolveLocalAgentCli: state.cli }));
+vi.mock('@main/core/acp/transport/local-agent-cli', () => ({ resolveLocalAgentCli: state.cli }));
 let source: typeof import('./codex-native-auth-source');
 let native: string;
 function auth(seconds = 30, refresh = 'fixture-source-refresh') {

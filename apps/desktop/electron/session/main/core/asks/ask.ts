@@ -1,11 +1,14 @@
-import type { AskSource, PendingRequest, QuestionAnswer, Settlement, SessionTimeline, SessionpageSessionRespondRequest, SessionpageSessionRespondResult } from '@gugu/session-core/session-record/contract';
+import type { AskSource, Settlement, SessionTimeline, SessionpageSessionRespondRequest, SessionpageSessionRespondResult } from '@gugu/session-core/session-record/contract';
 import { questionAnswerError } from '@gugu/session-core/session-record';
 import { readAgentQuestionRecords, rememberAgentQuestion, settleAgentQuestionRecord } from '../sessions/agent-question-store';
 import { sessionEvents } from '../sessions/session-events';
-import { readSessionRow, syncAsked, type SessionTimelineResult } from '../session-timeline/service';
+import { readSessionRow } from '../session-timeline/session-rows';
+import { syncAsked } from '../session-timeline/asked-sync';
+import type { SessionTimelineResult } from '../session-timeline/timeline-entries';
 import { log } from '@main/lib/logger';
 import { ASK_SOURCE_SPEC, type AskSourceSpec } from './sources';
 import { registerHumanToolAsk } from './human-tool-wait';
+import { hostAsks, type AskAnswer, type AskEntry } from './host-asks';
 const fail = (code: string, message: string) => ({ ok: false as const, error: { code, message } });
 
 /**
@@ -16,16 +19,8 @@ const fail = (code: string, message: string) => ({ ok: false as const, error: { 
  * answer to the host. Nothing here answers for the person: there is no full-access auto-approve at this layer.
  */
 export type AskResult = AskAnswer | 'withdrawn' | 'timeout' | 'unavailable';
-export type AskAnswer = { optionId: string; by: string; answers?: readonly QuestionAnswer[]; digest?: string };
-type AskEntry = {
-  request: PendingRequest & { origin: NonNullable<PendingRequest['origin']> };
-  /** Why this answer cannot be taken (it stays asked), or null. */
-  refuse?: (answer: AskAnswer) => string | null;
-  answered: (answer: AskAnswer) => void;
-  withdraw: () => void;
-  detach: () => void;
-};
-export const hostAsks = new Map<string, Map<string, AskEntry>>();
+export { hostAsks } from './host-asks';
+export type { AskAnswer } from './host-asks';
 let hostAskLifecycle: Array<() => void> | null = null;
 
 /**

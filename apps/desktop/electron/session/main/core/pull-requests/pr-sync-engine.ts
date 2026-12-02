@@ -175,7 +175,7 @@ interface GqlStatusContextNode {
 // PrSyncEngine
 // ---------------------------------------------------------------------------
 
-export class PrSyncEngine {
+class PrSyncEngine {
   private readonly kv = new KV<PrKvSchema>('pr');
 
   // Per-repository in-flight promise + AbortController

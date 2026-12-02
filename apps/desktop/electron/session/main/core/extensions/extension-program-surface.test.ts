@@ -31,8 +31,8 @@ vi.mock('electron', () => ({
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 vi.mock('@main/core/extensions/extension-session', () => ({ extensionIdForSession: () => 'board', isExtensionSessionConfigured: () => true }));
-vi.mock('@main/core/extensions/extension-background', () => ({ extensionBackgroundWebContentsId: () => null, runningExtensionBackgrounds: () => [] }));
-vi.mock('./projection-session', () => ({ projectionSessionProject: async () => 'project-1' }));
+vi.mock('@main/core/extensions/extension-background-registry', () => ({ extensionBackgroundWebContentsId: () => null, runningExtensionBackgrounds: () => [] }));
+vi.mock('./projection-task', () => ({ projectionTaskProject: async () => 'project-1' }));
 vi.mock('@main/core/extensions/extension-programs', () => ({ extensionPrograms: {}, onExtensionProgramNotification: vi.fn() }));
 vi.mock('@main/core/extensions/extensions-root', () => ({
   extensionsService: () => ({
@@ -91,8 +91,9 @@ const dispatchForApp = vi.fn(async (_id: string, args: { to?: unknown }) => ({ t
 const messagesHistory = vi.fn(async () => ({ messages: [], next: null }));
 vi.mock('@main/core/extensions/extension-send', () => ({ dispatchForApp, messagesForApp: { history: messagesHistory, search: vi.fn() } }));
 
-const { attachProgramSurface, endCallsIn } = await import('./extension-program-surface');
-const { notifyGroupWorkspaceChanged, setExtensionBridgeHost } = await import('./extension-bridge');
+const { attachProgramSurface, endCallsIn, setProgramSurfaceBridge } = await import('./extension-program-surface');
+const { answerCall, notifyGroupWorkspaceChanged, setExtensionBridgeHost, stopPageWatches } = await import('./extension-bridge');
+setProgramSurfaceBridge({ answerCall, stopPageWatches });
 const { APP_FRAME_MARKER } = await import('@shared/extensions/app-runtime-protocol');
 
 function fakeChild() {

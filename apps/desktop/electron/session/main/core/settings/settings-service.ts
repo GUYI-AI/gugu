@@ -12,7 +12,7 @@ import { migratedNotificationSettings } from './notification-settings';
 export type { AppSettings, AppSettingsKey } from '@shared/core/app-settings';
 export const AppSettingsKeys = Object.keys(appSettingsSchema.shape) as AppSettingsKey[];
 
-export type SettingsMeta<K extends AppSettingsKey> = {
+type SettingsMeta<K extends AppSettingsKey> = {
   value: AppSettings[K];
   defaults: AppSettings[K];
   overrides: Partial<AppSettings[K]>;

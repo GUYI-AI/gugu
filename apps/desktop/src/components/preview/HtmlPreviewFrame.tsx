@@ -1,5 +1,5 @@
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { readOnce } from '@/lib/replica';
 import { Button } from '@/components/ui/Button';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -35,6 +35,33 @@ interface HtmlPreviewFrameProps {
   /** The element a link named (`#id`): scrolled to instead of the kept position; a new object scrolls again. */
   anchor?: { id: string };
   annotation?: HtmlPreviewAnnotationContext;
+}
+
+function schedulePreviewUpdate(
+  preview: Extract<HtmlPreviewRegistration, { ok: true }> | null,
+  rawContent: string,
+  registeredContentRef: RefObject<string | null>,
+  setUrl: (url: string) => void,
+  setFailed: (message: string | null) => void,
+) {
+  if (!preview) return;
+  // 登记时那一份已经发过去了,这里不重复推一遍 —— 否则每次打开预览都要白加载两次。
+  if (registeredContentRef.current === rawContent) return;
+  let cancelled = false;
+  const timer = setTimeout(() => {
+    void preview.update(rawContent).then((nextUrl) => {
+      if (cancelled) return;
+      registeredContentRef.current = rawContent;
+      setFailed(null);
+      setUrl(nextUrl);
+    }).catch((error: unknown) => {
+      if (!cancelled) setFailed(error instanceof Error ? error.message : 'Preview unavailable');
+    });
+  }, 200);
+  return () => {
+    cancelled = true;
+    clearTimeout(timer);
+  };
 }
 
 /**
@@ -97,26 +124,10 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
     const off = subscribeChanges(queue.changed);
     return () => { off(); queue.dispose(); };
   }, [preview, subscribeChanges, failed]);
-  useEffect(() => {
-    if (!preview) return;
-    // 登记时那一份已经发过去了,这里不重复推一遍 —— 否则每次打开预览都要白加载两次。
-    if (registeredContentRef.current === rawContent) return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      void preview.update(rawContent).then((nextUrl) => {
-        if (cancelled) return;
-        registeredContentRef.current = rawContent;
-        setFailed(null);
-        setUrl(nextUrl);
-      }).catch((error: unknown) => {
-        if (!cancelled) setFailed(error instanceof Error ? error.message : 'Preview unavailable');
-      });
-    }, 200);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [preview, rawContent, revision]);
+  useEffect(
+    () => schedulePreviewUpdate(preview, rawContent, registeredContentRef, setUrl, setFailed),
+    [preview, rawContent, revision],
+  );
 
   const seenReloadKey = useRef(reloadKey);
   useEffect(() => {

@@ -1,41 +1,12 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, lstat, open } from 'node:fs/promises';
+import { mkdir, lstat, open, type FileHandle } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import type { SessionCreateAttachmentDraftRequest, SessionCreateAttachmentDraftResult } from '@gugu/session-core/session-record/creation-attachment-protocol';
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
 import type { WindowsJournalProtection } from './creation-attachment-windows-journal';
-
-export type CreationIntent = {
-  version: 1; ownerId: string; deviceId: string; fingerprint: string;
-  conversationId: string; request: SessionCreateAttachmentDraftRequest;
-};
-export type CreationStages = {
-  intent: CreationIntent;
-  creating: { conversationId: string };
-  created: SessionCreateAttachmentDraftResult;
-  admissionProtocol: { version: 2 };
-  prepared: { placementKey: string; files: TurnFileRef[] };
-  admitting: { initialMessageId: string; placementKey: string };
-  admitted: { initialMessageId: string };
-};
-export type CreationAttachmentJournal = {
-  read<K extends keyof CreationStages>(stage: K): Promise<CreationStages[K] | null>;
-  append<K extends keyof CreationStages>(stage: K, value: CreationStages[K]): Promise<boolean>;
-};
-/** Storage capacity, not truncation: refuse before creating a task or allocating an unbounded read. */
-export const MAX_CREATION_RECORD_BYTES = 64 * 1024 * 1024;
-export function attachmentCreationUnverified(message: string): Error & { code: string } {
-  return Object.assign(new Error(message), { code: 'attachment_creation_unverified' });
-}
-export function creationRecordText(value: unknown): string {
-  const text = JSON.stringify(value);
-  if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_CREATION_RECORD_BYTES) {
-    throw attachmentCreationUnverified('The attachment creation record exceeds its storage capacity');
-  }
-  return text;
-}
+import { attachmentCreationUnverified, creationRecordText, MAX_CREATION_RECORD_BYTES, type CreationAttachmentJournal, type CreationStages } from './creation-attachment-record';
+export { attachmentCreationUnverified, creationRecordText, MAX_CREATION_RECORD_BYTES } from './creation-attachment-record';
+export type { CreationAttachmentJournal, CreationIntent, CreationStages } from './creation-attachment-record';
 
 type DirectoryHandle = Awaited<ReturnType<typeof open>>;
 type DirectoryEntry = { path: string; handle: DirectoryHandle; private: boolean };
@@ -73,7 +44,7 @@ async function preparePosixDirectory(root: string, directory: string, durability
       const parent = held[held.length - 1];
       await verifyDirectory(parent);
       const path = join(parent.path, part);
-      await mkdir(path, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
+      await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
       const child = await holdDirectory(path, path === root || path === directory);
       held.push(child);
       // Repeat both barriers even after EEXIST. A previous failed fsync can
@@ -103,7 +74,7 @@ export async function openCreationAttachmentJournal(root: string, ownerId: strin
   const directory = join(root, key);
   if (platform === 'win32') {
     await mkdir(root, { recursive: true, mode: 0o700 });
-    await mkdir(directory, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
+    await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
   } else {
     await preparePosixDirectory(root, directory, options.durabilityRoot);
   }
@@ -120,7 +91,7 @@ export async function openCreationAttachmentJournal(root: string, ownerId: strin
   }
   async function read<K extends keyof CreationStages>(stage: K): Promise<CreationStages[K] | null> {
     const path = join(directory, `${stage}.json`);
-    let handle;
+    let handle: FileHandle;
     try { handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0)); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
     let value: string;
@@ -154,7 +125,7 @@ export async function openCreationAttachmentJournal(root: string, ownerId: strin
   }
   async function append<K extends keyof CreationStages>(stage: K, value: CreationStages[K]): Promise<boolean> {
     const text = creationRecordText(value), path = join(directory, `${stage}.json`);
-    let handle;
+    let handle: FileHandle;
     try { handle = await open(path, 'wx', 0o600); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;

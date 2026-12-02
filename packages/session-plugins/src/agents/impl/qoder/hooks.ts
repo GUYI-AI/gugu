@@ -1,29 +1,11 @@
 import type { CanonicalHookEvent } from '@gugu/session-core/agents/plugins';
-import {
-  buildNestedJsonHookConfig,
-  defaultHookEventParser,
-  makeStdinHookCommand,
-} from '@gugu/session-core/agents/plugins/helpers';
+import { buildNestedJsonHookConfig, makeStdinHookCommand } from '@gugu/session-core/agents/plugins/helpers';
+import { parsePermissionRequestHookEvent } from '../../helpers/claude-shaped-hook-events';
 
-export const QODER_SETTINGS_PATH = '.qoder/settings.local.json';
+const QODER_SETTINGS_PATH = '.qoder/settings.local.json';
 
 function parseQoderHookEvent(eventType: string, body: Record<string, unknown>): CanonicalHookEvent {
-  if (eventType === 'notification' && body.hook_event_name === 'PermissionRequest') {
-    return {
-      kind: 'status',
-      type: 'notification',
-      notificationType: 'permission_prompt',
-      title: 'Permission Required',
-      message:
-        typeof body.message === 'string'
-          ? body.message
-          : typeof body.tool_name === 'string'
-            ? `Qoder CLI is requesting permission to use ${body.tool_name}.`
-            : undefined,
-    };
-  }
-
-  return defaultHookEventParser(eventType, body);
+  return parsePermissionRequestHookEvent('Qoder CLI', eventType, body);
 }
 
 export function buildQoderHookConfig() {

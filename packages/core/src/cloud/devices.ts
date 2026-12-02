@@ -40,13 +40,6 @@ export interface DeviceRpcClient {
   ): PromiseLike<{ error: { message: string } | null }>
 }
 
-/** 设备删除被绑定 agent 拦住时的哨兵前缀(DB RAISE 'DEVICE_HAS_AGENTS: N agent(s)…')。 */
-export const DEVICE_HAS_AGENTS_PREFIX = 'DEVICE_HAS_AGENTS'
-
-export function isDeviceHasAgentsError(message: string): boolean {
-  return message.includes(DEVICE_HAS_AGENTS_PREFIX)
-}
-
 /**
  * #6264 这台机器已被账号主人移除(DB RAISE 'DEVICE_REMOVED: …',见迁移 *_device_removal_signs_out_server_6264)。
  * 库对被移除的咕咕 server 的心跳一律回这一句,直到这个账号在那台机器上重新登录。
@@ -224,10 +217,7 @@ export function normalizeSessionDigest(value: unknown): DeviceSessionSummary[] {
     const title = typeof row.title === 'string' ? row.title : ''
     if (!sessionId || !title) continue
     out.push({
-      ...((row.nativeInputVersion === 1 || row.nativeInputVersion === 2) ? { nativeInputVersion: row.nativeInputVersion } : {}),
-      ...(row.nativeInputIdentity === true ? { nativeInputIdentity: true as const } : {}),
-      ...(row.nativeInputSteering === true ? { nativeInputSteering: true as const } : {}),
-      ...(row.runtime === 'acp' || row.runtime === 'pty' || row.runtime === 'unknown' ? { runtime: row.runtime } : {}),
+      ...normalizeDigestRuntime(row),
       conversationId: sessionId,
       projectId: typeof row.projectId === 'string' ? row.projectId : '',
       projectName: !isImplicitSessionHomeProjectId(typeof row.projectId === 'string' ? row.projectId : null) && typeof row.projectName === 'string' ? row.projectName : '',
@@ -238,31 +228,70 @@ export function normalizeSessionDigest(value: unknown): DeviceSessionSummary[] {
       ...digestStatusOf(row.status),
       lastInteractedAt: typeof row.lastInteractedAt === 'string' ? row.lastInteractedAt : null,
       supported: row.supported !== false,
-      /*
-       * 这三项**有才带**。老宿主写的摘要里没有这几个键,那时的事实是「不知道」——
-       * 展开成 `false` / `null` 就是在替一台我们读不到的机器打包票(一条置顶的会话
-       * 会被画成没置顶)。与上面 `supported: row.supported !== false` 的宽容不同:
-       * 那一条缺席时的默认「支持」是安全的(点进去自然会报错),这三条缺席时没有安全默认。
-       */
-      ...(typeof row.isPinned === 'boolean' ? { isPinned: row.isPinned } : {}),
-      ...(typeof row.isPinnedToSidebar === 'boolean' ? { isPinnedToSidebar: row.isPinnedToSidebar } : {}),
-      ...(typeof row.unseen === 'boolean' ? { unseen: row.unseen } : {}),
-      ...(typeof row.parentConversationId === 'string'
-        ? { parentConversationId: row.parentConversationId }
-        : {}),
-      // 同一条规矩:有才带。null 是宿主说的「没有 agent」,与缺席(老宿主)不是一回事。
-      ...(typeof row.agentUserId === 'string' || row.agentUserId === null ? { agentUserId: row.agentUserId as string | null } : {}),
+      ...normalizeDigestPresentation(row),
     })
   }
   return out
 }
 
-export function normalizeDeviceCapabilities(value: unknown): DeviceCapabilities {
+function normalizeDigestRuntime(row: Record<string, unknown>): Pick<
+  DeviceSessionSummary, 'nativeInputVersion' | 'nativeInputIdentity' | 'nativeInputSteering' | 'runtime'
+> {
+  return {
+    ...((row.nativeInputVersion === 1 || row.nativeInputVersion === 2) ? { nativeInputVersion: row.nativeInputVersion } : {}),
+    ...(row.nativeInputIdentity === true ? { nativeInputIdentity: true as const } : {}),
+    ...(row.nativeInputSteering === true ? { nativeInputSteering: true as const } : {}),
+    ...(row.runtime === 'acp' || row.runtime === 'pty' || row.runtime === 'unknown' ? { runtime: row.runtime } : {}),
+  }
+}
+
+function normalizeDigestPresentation(row: Record<string, unknown>): Pick<
+  DeviceSessionSummary, 'isPinned' | 'isPinnedToSidebar' | 'unseen' | 'parentConversationId' | 'agentUserId'
+> {
+  return {
+    /*
+     * 这三项**有才带**。老宿主写的摘要里没有这几个键,那时的事实是「不知道」——
+     * 展开成 `false` / `null` 就是在替一台我们读不到的机器打包票(一条置顶的会话
+     * 会被画成没置顶)。与上面 `supported: row.supported !== false` 的宽容不同:
+     * 那一条缺席时的默认「支持」是安全的(点进去自然会报错),这三条缺席时没有安全默认。
+     */
+    ...(typeof row.isPinned === 'boolean' ? { isPinned: row.isPinned } : {}),
+    ...(typeof row.isPinnedToSidebar === 'boolean' ? { isPinnedToSidebar: row.isPinnedToSidebar } : {}),
+    ...(typeof row.unseen === 'boolean' ? { unseen: row.unseen } : {}),
+    ...(typeof row.parentConversationId === 'string'
+      ? { parentConversationId: row.parentConversationId }
+      : {}),
+    // 同一条规矩:有才带。null 是宿主说的「没有 agent」,与缺席(老宿主)不是一回事。
+    ...(typeof row.agentUserId === 'string' || row.agentUserId === null ? { agentUserId: row.agentUserId as string | null } : {}),
+  }
+}
+
+function normalizeDeviceCapabilities(value: unknown): DeviceCapabilities {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return { terminals: [], runtimes: [], host_runtime_capability: 0 }
   }
   const row = value as Record<string, unknown>
   const updateOutcome = parseVersionRequestOutcome(row.server_update_outcome)
+  return {
+    ...normalizeReportedRuntime(row),
+    ...normalizeReportedHostEnvironment(row),
+    ...(row.assistant_home_setup === 1 ? { assistant_home_setup: 1 as const } : {}),
+    ...(row.task_annotations === 1 ? { task_annotations: 1 as const } : {}),
+    ...(row.server_confirmed_restart === true ? { server_confirmed_restart: true as const } : {}),
+    ...(parseSessionBootFailures(row.server_boot_failures).length ? { server_boot_failures: parseSessionBootFailures(row.server_boot_failures) } : {}),
+    ...normalizeServerUpdate(row.server_update),
+    ...(updateOutcome ? { server_update_outcome: updateOutcome } : {}),
+    ...normalizeServerDisk(row.server_disk),
+    ...normalizeServerRollback(row.server_rollback),
+    ...normalizeDeviceConnection(row),
+    // #7199 这台设备能被调用的动作(老设备不登记 ⇒ 缺席)。
+    ...withDeviceActions(row.actions),
+  }
+}
+
+function normalizeReportedRuntime(row: Record<string, unknown>): Pick<
+  DeviceCapabilities, 'terminals' | 'runtimes' | 'host_runtime_capability' | 'app_version' | 'published_desktop_version'
+> {
   return {
     terminals: Array.isArray(row.terminals)
       ? row.terminals.filter((terminal): terminal is string => typeof terminal === 'string' && terminal.length > 0)
@@ -279,6 +308,13 @@ export function normalizeDeviceCapabilities(value: unknown): DeviceCapabilities 
     app_version:
       typeof row.app_version === 'string' && row.app_version.length > 0 ? row.app_version : undefined,
     published_desktop_version: typeof row.published_desktop_version === 'string' ? row.published_desktop_version : undefined,
+  }
+}
+
+function normalizeReportedHostEnvironment(row: Record<string, unknown>): Pick<
+  DeviceCapabilities, 'host_kind' | 'os_name' | 'arch' | 'home_dir' | 'runs_as_root' | 'assistant_home'
+> {
+  return {
     // #6264 老宿主不报这几项 ⇒ 缺席(界面退回平台名、不显示升级状态),❌ 补默认值冒充事实。
     ...(row.host_kind === 'server' || row.host_kind === 'desktop' || row.host_kind === 'phone' ? { host_kind: row.host_kind } : {}),
     ...(typeof row.os_name === 'string' && row.os_name ? { os_name: row.os_name.slice(0, 80) } : {}),
@@ -287,14 +323,13 @@ export function normalizeDeviceCapabilities(value: unknown): DeviceCapabilities 
     ...(typeof row.home_dir === 'string' && row.home_dir && row.home_dir.length <= 4096 ? { home_dir: row.home_dir } : {}),
     ...(row.runs_as_root === true ? { runs_as_root: true } : {}),
     ...(row.assistant_home === true ? { assistant_home: true } : {}),
-    ...(row.assistant_home_setup === 1 ? { assistant_home_setup: 1 as const } : {}),
-    ...(row.task_annotations === 1 ? { task_annotations: 1 as const } : {}),
-    ...(row.server_confirmed_restart === true ? { server_confirmed_restart: true as const } : {}),
-    ...(parseSessionBootFailures(row.server_boot_failures).length ? { server_boot_failures: parseSessionBootFailures(row.server_boot_failures) } : {}),
-    ...normalizeServerUpdate(row.server_update),
-    ...(updateOutcome ? { server_update_outcome: updateOutcome } : {}),
-    ...normalizeServerDisk(row.server_disk),
-    ...normalizeServerRollback(row.server_rollback),
+  }
+}
+
+function normalizeDeviceConnection(row: Record<string, unknown>): Pick<
+  DeviceCapabilities, 'remote_protocol' | 'min_client_protocol' | 'connect_via' | 'tunnel_relay' | 'tunnel_active_at'
+> {
+  return {
     ...(isPositiveInt(row.remote_protocol) ? { remote_protocol: row.remote_protocol } : {}),
     ...(isPositiveInt(row.min_client_protocol) ? { min_client_protocol: row.min_client_protocol } : {}),
     ...(row.connect_via === 'ssh' || row.connect_via === 'tunnel' ? { connect_via: row.connect_via } : {}),
@@ -302,8 +337,6 @@ export function normalizeDeviceCapabilities(value: unknown): DeviceCapabilities 
     ...(typeof row.tunnel_active_at === 'string' && row.tunnel_active_at.length <= 40 && Number.isFinite(Date.parse(row.tunnel_active_at))
       ? { tunnel_active_at: row.tunnel_active_at }
       : {}),
-    // #7199 这台设备能被调用的动作(老设备不登记 ⇒ 缺席)。
-    ...withDeviceActions(row.actions),
   }
 }
 

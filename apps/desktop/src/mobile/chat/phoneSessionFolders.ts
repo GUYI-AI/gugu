@@ -1,15 +1,15 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import { receivedCanonicalPath } from '@gugu/session-shared/canonical-path';
 import type { AccountProject } from '@gugu/core/cloud/deviceProjects'
-import type { AssistantHomeRow } from '@/lib/assistantHome'
+import type { CloudComputerRow } from '@/lib/cloudComputerDevice'
 import type { FolderCardMachine } from '@renderer/features/projects/components/main-panel/project-folder-card'
 import type { ShownFolder } from '@renderer/features/projects/components/main-panel/project-folders'
 import { phoneAccountProjects } from '../phoneAccountProjects'
 
 /** 一张文件夹从哪台机器、哪个本地项目开工(手机派新任务时带给那台机器)。 */
-export type SessionFolderHome = { deviceId: string; localProjectId: string; machine: FolderCardMachine }
+export type TaskFolderHome = { deviceId: string; localProjectId: string; machine: FolderCardMachine }
 
-export type ChatSessionFolders = {
+export type ChatTaskFolders = {
   chatId?: string
   /** 代表这个项目的那一个本地项目(卡片的 projectId,封面颜色按它定)。 */
   rowId: string
@@ -17,7 +17,7 @@ export type ChatSessionFolders = {
   /** 这个项目在各台机器上的本地项目(都绑着这个群)。 */
   memberIds: string[]
   folders: ShownFolder[]
-  homeOf: (localProjectId: string) => SessionFolderHome | undefined
+  homeOf: (localProjectId: string) => TaskFolderHome | undefined
 }
 
 /** 卡上一台机器的样子:名字走 useMachineLabel(手机上说到一台机器只有这一个叫法)。 */
@@ -31,15 +31,15 @@ export function folderCardMachine(device: Device, label: (device: Device) => str
  * 那台离线,纸照列、标离线;那台的项目这一端没读到(projects_error),纸标「上次的」。
  * 不是账号上的项目 / 一台机器都没有 = null。
  */
-export function sessionFoldersOfChat(
+export function taskFoldersOfChat(
   project: AccountProject | undefined,
   devices: readonly Device[],
-  machines: { label: (device: Device) => string; isHome: (device: AssistantHomeRow) => boolean },
-): ChatSessionFolders | null {
+  machines: { label: (device: Device) => string; isHome: (device: CloudComputerRow) => boolean },
+): ChatTaskFolders | null {
   const [entry] = project ? phoneAccountProjects([project], devices, machines.isHome) : []
   const [row] = entry?.members ?? []
   if (!entry || !row) return null
-  const homes = new Map<string, SessionFolderHome>()
+  const homes = new Map<string, TaskFolderHome>()
   const folders: ShownFolder[] = []
   for (const { device, localProjectId, record } of entry.members) {
     homes.set(localProjectId, { deviceId: device.device_id, localProjectId, machine: folderCardMachine(device, machines.label) })

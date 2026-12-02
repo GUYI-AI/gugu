@@ -57,7 +57,7 @@ export function cdpTypingSamples(value: unknown, sessions: readonly Session[], s
   let elapsedUs = 0, nearby = 0
   const samples: Array<{ offsetMs: number; stack: TypingScriptFrame[]; stackTruncated: boolean }> = []
   for (let i = 0; i < Math.min(profile.samples.length, 400); i++) {
-    const delta = profile.timeDeltas[i]
+    const delta: unknown = profile.timeDeltas[i]
     if (typeof delta !== 'number' || !Number.isFinite(delta) || Math.abs(delta) > 60_000_000) return null
     elapsedUs += delta
     if (elapsedUs < 0) continue

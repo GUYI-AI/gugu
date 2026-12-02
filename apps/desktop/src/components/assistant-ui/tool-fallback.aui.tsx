@@ -32,7 +32,7 @@ const ANIMATION_DURATION = 200;
 
 const pressable = "active:scale-[0.98]";
 
-export type ToolFallbackRootProps = Omit<
+type ToolFallbackRootProps = Omit<
   React.ComponentProps<typeof Collapsible>,
   "open" | "onOpenChange"
 > & {
@@ -683,7 +683,7 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
   interrupt,
   approval,
   respondToApproval,
-}) => {
+}: Omit<ToolCallMessagePartProps, "args" | "result"> & { args: unknown; result?: unknown }) => {
   const isCancelled =
     status?.type === "incomplete" && status.reason === "cancelled";
   const isRequiresAction = status?.type === "requires-action";
@@ -757,11 +757,4 @@ ToolFallback.Approval = ToolFallbackApproval;
 
 export {
   ToolFallback,
-  ToolFallbackRoot,
-  ToolFallbackTrigger,
-  ToolFallbackContent,
-  ToolFallbackArgs,
-  ToolFallbackResult,
-  ToolFallbackError,
-  ToolFallbackApproval,
 };

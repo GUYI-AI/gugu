@@ -5,14 +5,18 @@ import { clearChatRemovalFacts, publishChatRemovalFacts, publishChatRemoved } fr
 import { installPhoneScreen, phoneChatUnder, showChatOnPhone } from './screen-layout-actions';
 import { screenLayout } from './screen-layout';
 import { createShellTabStore } from '@/lib/shellTab';
+import { unread } from '../../../../../../tests/support/testHarness';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 vi.mock('@/lib/replica', async (original) => ({ ...(await original<typeof import('@/lib/replica')>()), replicaAccount: () => ({ id: 'me', live: true }) }));
 
 const chats = [
-  { id: 'g1', kind: 'group', unread_count: 0 },
-  { id: 't1', kind: 'topic', unread_count: 0, source_chat_id: 'g1' },
-  { id: 't2', kind: 'topic', unread_count: 0, source_chat_id: 'g1' },
-  { id: 'dm', kind: 'dm', unread_count: 0 },
+  { id: 'g1', kind: 'group', ...unread(0) },
+  { id: 't1', kind: 'topic', ...unread(0), source_chat_id: 'g1' },
+  { id: 't2', kind: 'topic', ...unread(0), source_chat_id: 'g1' },
+  { id: 'dm', kind: 'dm', ...unread(0) },
 ];
 
 /** 手机壳的两条路:列表点一行(ChatListPanel),会话页画着的那条换了(MainLayout 跟着它)。返回会话页画的那条。 */

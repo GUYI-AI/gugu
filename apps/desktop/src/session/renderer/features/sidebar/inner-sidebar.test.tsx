@@ -6,6 +6,7 @@ import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation';
 import { observable, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { InitialResizeObserver } from '../../../../../../../tests/support/initialResizeObserver';
+import { unread } from '../../../../../../../tests/support/testHarness';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -117,6 +118,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     parentOf: (id: string) => state.items.find((entry) => entry.id === id)?.parentSessionId ?? null,
   },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state');
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
+});
 vi.mock('@renderer/lib/drop-highlight', async (original) => ({ ...(await original<object>()), showDropHighlight: (...args: unknown[]) => state.showDropHighlight(...args) }));
 vi.mock('@renderer/features/sessions/set-session-parent-flow', () => ({ moveSessionUnder: (...args: unknown[]) => state.moveSessionUnder(...args) }));
 vi.mock('./sidebar-session-item', () => ({
@@ -226,9 +232,9 @@ beforeEach(() => {
   state.agents = new Map([['mine-in-group', 'agent-a'], ['mine-elsewhere', 'agent-b'], ['member-only', 'agent-m'], ['shop-chat-agent', 'agent-c']]);
   state.projectChats = new Map([['p-shop', 'shop-chat']]);
   publishChatSummaries([
-    { id: 'group', kind: 'group', name: 'Planning', unread_count: 0, member_user_ids: ['agent-a', 'agent-m', 'human', 'someone-elses-agent'] },
-    { id: 'shop-chat', kind: 'group', name: 'Shop', unread_count: 0, member_user_ids: ['agent-a', 'agent-m'] },
-    { id: 'dm', kind: 'dm', unread_count: 0 },
+    { id: 'group', kind: 'group', name: 'Planning', ...unread(0), member_user_ids: ['agent-a', 'agent-m', 'human', 'someone-elses-agent'] },
+    { id: 'shop-chat', kind: 'group', name: 'Shop', ...unread(0), member_user_ids: ['agent-a', 'agent-m'] },
+    { id: 'dm', kind: 'dm', ...unread(0) },
   ]);
   topicsView('group', { total: 2 });
   host = document.body.appendChild(document.createElement('div'));
@@ -330,7 +336,7 @@ describe('inner sidebar', () => {
   });
 
   it('opens the group root and keeps group creation separate; no ⋯ on the head', async () => {
-    publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', unread_count: 5, member_user_ids: ['agent-a'] }, { id: 'shop-chat', kind: 'group', name: 'Shop', unread_count: 0, member_user_ids: ['agent-a'] }]);
+    publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(5), member_user_ids: ['agent-a'] }, { id: 'shop-chat', kind: 'group', name: 'Shop', ...unread(0), member_user_ids: ['agent-a'] }]);
     openChat('group');
     await render();
     const head = () => host.querySelector<HTMLElement>('[data-inner-head="group"] [data-slot="button"]')!;
@@ -374,7 +380,7 @@ describe('inner sidebar', () => {
   });
 
   it.each(['metaKey', 'ctrlKey'])('opens the parent beside a topic when its name is clicked with %s', async modifier => {
-    publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', unread_count: 0 }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', unread_count: 0 }]);
+    publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0) }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', ...unread(0) }]);
     openChat('topic');
     await render();
     const head = host.querySelector<HTMLElement>('[data-inner-head="group"] [data-inner-head-open]')!;
@@ -600,21 +606,34 @@ describe('inner sidebar', () => {
 });
 
 describe('each block folds its own column (@@@block-fold)', () => {
-  const TOPICS = [{ id: 'group', kind: 'group', name: 'Planning', unread_count: 0 }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', unread_count: 0 }] as const;
+  const TOPICS = [{ id: 'group', kind: 'group', name: 'Planning', first_unread: null, calls: 0 }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', first_unread: null, calls: 0 }] as const;
   const Blocks = ({ blocks }: { blocks: ReadonlyArray<[string, string]> }) => (
     <>{blocks.map(([id, chatId]) => <div key={id} data-test-block={id}><BlockHomeColumn blockId={id} content={{ kind: 'chat', chatId }}>{null}</BlockHomeColumn></div>)}</>
   );
   const drawBlocks = (blocks: ReadonlyArray<[string, string]>) => act(async () => root.render(<Blocks blocks={blocks} />));
   const press = (id: string, selector: string) => act(async () => host.querySelector<HTMLElement>(`[data-test-block="${id}"] ${selector}`)!.click());
 
-  it('a group and its topic side by side: the topic starts folded, the group open; folding or opening one leaves the other', async () => {
+  it('a topic clicked in the group\'s column opens with the column as it was', async () => {
+    publishChatSummaries([...TOPICS]);
+    openChat('group');
+    await render();
+    expect(folded()).toBe(false);
+    openChat('topic');
+    await render();
+    expect(innerSidebarChat.get()?.chatId, 'the topic\'s column').toBe('group');
+    expect(folded(), 'opening a topic folded the column').toBe(false);
+  });
+
+  it('a group and its topic side by side: folding or opening one leaves the other', async () => {
     publishChatSummaries([...TOPICS]);
     await drawBlocks([['b-group', 'group'], ['b-topic', 'topic']]);
-    expect(homeColumnAway('b-topic'), 'a topic block starts folded').toBe(true);
+    expect(homeColumnAway('b-topic'), 'a topic block starts as the last group was left: open').toBe(false);
     expect(homeColumnAway('b-group'), 'a group block starts open').toBe(false);
     await press('b-group', '[data-inner-head-fold]');
     expect(homeColumnAway('b-group')).toBe(true);
-    expect(homeColumnAway('b-topic'), 'still its own').toBe(true);
+    expect(homeColumnAway('b-topic'), 'still its own').toBe(false);
+    await press('b-topic', '[data-inner-head-fold]');
+    expect(homeColumnAway('b-topic')).toBe(true);
     await press('b-topic', '[data-shell-restore-lane] button');
     expect(homeColumnAway('b-topic')).toBe(false);
     expect(homeColumnAway('b-group'), 'opening the topic\'s column leaves the group\'s folded').toBe(true);
@@ -623,13 +642,13 @@ describe('each block folds its own column (@@@block-fold)', () => {
   it('a block that goes from a topic to its group and back keeps the fold it chose for each', async () => {
     publishChatSummaries([...TOPICS]);
     await drawBlocks([['b-1', 'topic']]);
-    expect(homeColumnAway('b-1')).toBe(true);
-    await press('b-1', '[data-shell-restore-lane] button');
+    expect(homeColumnAway('b-1')).toBe(false);
+    await press('b-1', '[data-inner-head-fold]');
     await drawBlocks([['b-1', 'group']]);
     expect(homeColumnAway('b-1'), 'the group starts open in it').toBe(false);
     await press('b-1', '[data-inner-head-fold]');
     await drawBlocks([['b-1', 'topic']]);
-    expect(homeColumnAway('b-1'), 'the topic as it was left: open').toBe(false);
+    expect(homeColumnAway('b-1'), 'the topic as it was left: folded').toBe(true);
     await drawBlocks([['b-1', 'group']]);
     expect(homeColumnAway('b-1'), 'the group as it was left: folded').toBe(true);
   });
@@ -645,12 +664,12 @@ describe('each block folds its own column (@@@block-fold)', () => {
   });
 
   it('a new group block starts as the last group block was left; blocks already there keep theirs', async () => {
-    publishChatSummaries([...TOPICS, { id: 'shop-chat', kind: 'group', name: 'Shop', unread_count: 0 }]);
+    publishChatSummaries([...TOPICS, { id: 'shop-chat', kind: 'group', name: 'Shop', first_unread: null, calls: 0 }]);
     await drawBlocks([['b-group', 'group']]);
     await press('b-group', '[data-inner-head-fold]');
     await drawBlocks([['b-group', 'group'], ['b-shop', 'shop-chat'], ['b-topic', 'topic']]);
     expect(homeColumnAway('b-shop'), 'the new group block starts folded, as the last was left').toBe(true);
-    expect(homeColumnAway('b-topic'), 'a topic starts folded whatever groups do').toBe(true);
+    expect(homeColumnAway('b-topic'), 'a new topic block starts folded too, as the last group was left').toBe(true);
     await press('b-shop', '[data-shell-restore-lane] button');
     expect(homeColumnAway('b-shop')).toBe(false);
     expect(homeColumnAway('b-group'), 'the block already there keeps its own').toBe(true);
@@ -685,13 +704,13 @@ describe('a standalone agent with sub-agents', () => {
       state.agents.set(session!, agent!);
     }
     publishChatSummaries([
-      { id: 'group', kind: 'group', name: 'Planning', unread_count: 0, member_user_ids: ['agent-a', 'human'] },
-      { id: 'shop-chat', kind: 'group', name: 'Shop', unread_count: 0, member_user_ids: ['agent-a'] },
-      { id: 'dm-solo', kind: 'dm', name: 'Solo', peer_user_id: 'agent-solo', unread_count: 0 },
+      { id: 'group', kind: 'group', name: 'Planning', ...unread(0), member_user_ids: ['agent-a', 'human'] },
+      { id: 'shop-chat', kind: 'group', name: 'Shop', ...unread(0), member_user_ids: ['agent-a'] },
+      { id: 'dm-solo', kind: 'dm', name: 'Solo', peer_user_id: 'agent-solo', ...unread(0) },
       // A sub-agent can have a DM with me too (it wrote to me); that does not make it a row of the list.
-      { id: 'dm-s1', kind: 'dm', name: 'Sub one', peer_user_id: 'agent-s1', unread_count: 0 },
-      { id: 'dm-b', kind: 'dm', name: 'Bee', peer_user_id: 'agent-b', unread_count: 0 },
-      { id: 'dm-a', kind: 'ai', name: 'Ace', peer_user_id: 'agent-a', unread_count: 0 },
+      { id: 'dm-s1', kind: 'dm', name: 'Sub one', peer_user_id: 'agent-s1', ...unread(0) },
+      { id: 'dm-b', kind: 'dm', name: 'Bee', peer_user_id: 'agent-b', ...unread(0) },
+      { id: 'dm-a', kind: 'dm', name: 'Ace', peer_user_id: 'agent-a', ...unread(0) },
     ]);
   });
 

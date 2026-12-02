@@ -1,14 +1,15 @@
 import type { FirstPrompt } from '../../components/session-watch/use-timeline-session'
 import { messageForUser } from '@/lib/userFacingError';
 import { groupJoinDenialKey } from '@/lib/groupAgentJoin';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
-import { useToast } from '@/components/toastContext'
+import { useToast, type ToastContextValue } from '@/components/toastContext'
 import { useAuth } from '@/store/auth'
 import { rendererLogger } from '@/lib/log'
-import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
+import type { SessionpageSessionCreateResult, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { AppShowSessionDetail } from '@/session/shared/extensions/app-runtime-protocol'
 import { useDevicesStore } from '@/store/devicesContext'
 import { useBackLayer } from '@/components/ui/sheetStack'
@@ -34,7 +35,7 @@ const CreateSessionPage = lazy(() => import('./CreateSessionPage').then((m) => (
  * 不是套在 SettingsPanel 的 PaneHeader 之下 —— 套着会出现两个返回箭头,
  * 而其中一个会把人一路弹回「我的」,和这张页里的层级不是一回事。
  */
-export type AgentWatchRoute =
+type AgentWatchRoute =
   /**
    * 根:账号名下所有机器上的项目与会话,一页(机器是项目分区的属性,#7199)。
    * `reveal` = 点名定位:一条打不开的行被 App 点名(gugu.showSession),落在它所在的分区、滚到它。
@@ -53,15 +54,7 @@ export function AgentWatchRoot() {
   return <><PhoneAgentGrants /><PhoneAgentActions /></>
 }
 
-export function AgentWatchPage({
-  active,
-  onExit,
-  onRouteChange,
-  createRequest,
-  createFromCurrentRoute = false,
-  openRequest,
-  onOpenGroupChat,
-}: {
+type AgentWatchPageProps = {
   /** 「项目」tab 是不是当前 tab。手机壳里这张页常驻在横滑分页器里,切走时也挂着。 */
   active: boolean
   onExit: () => void
@@ -75,47 +68,25 @@ export function AgentWatchPage({
   openRequest?: AppShowSessionDetail | null
   /** 从群里派的任务建好了:回到那个群。 */
   onOpenGroupChat?: (chatId: string) => void
-}) {
+}
+
+export function AgentWatchPage({
+  active,
+  onExit,
+  onRouteChange,
+  createRequest,
+  createFromCurrentRoute = false,
+  openRequest,
+  onOpenGroupChat,
+}: AgentWatchPageProps) {
   const { t: tWorkspace } = useTranslation('mobileWorkspace')
   const { t: tMessaging } = useTranslation('messaging')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones } = useDevicesStore()
   const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
   const { toast } = useToast()
-  // 只记录实际走过的页。外部直达会话时,项目列表没有被访问,不能成为它的父页。
-  const [navigation, setNavigation] = useState(() => ({ routes: [{ name: 'projects' }] as AgentWatchRoute[], request: openRequest }))
-  const { routes, request: seenOpenRequest } = navigation
-  // Consume an external destination before committing the newly visible layer. A passive
-  // navigation would first expose Projects and capture it as the old view-transition page.
-  if (openRequest && openRequest !== seenOpenRequest) {
-    if ('projectId' in openRequest) setNavigation({ request: openRequest, routes: [{ name: 'projects', reveal: openRequest }] })
-    else {
-      const { deviceId, session, tabKind, draft, innerSidebarEntry } = openRequest
-      setNavigation({ request: openRequest, routes: [rowOpens(session)
-        ? { name: 'timeline', deviceId, session, innerSidebarEntry, ...(tabKind ? { appKind: tabKind } : {}), ...(draft ? { draft } : {}) }
-        : { name: 'projects', reveal: { deviceId, sessionId: session.conversationId } }] })
-    }
-  }
-  const route = routes[routes.length - 1]!
-  const presentedRequest = useRef(seenOpenRequest)
-  useLayoutEffect(() => {
-    if (presentedRequest.current === seenOpenRequest) return
-    presentedRequest.current = seenOpenRequest
-    skipMobileTransition()
-  }, [seenOpenRequest])
-  useLayoutEffect(() => { onRouteChange?.(route.name) }, [route.name, onRouteChange])
-  const navigate = useCallback((next: AgentWatchRoute[], direction: 'push' | 'pop' | 'replace') => {
-    // Skipping a View Transition still runs its update callback. A newer external
-    // request must reject route writes queued before that destination was accepted.
-    const update = () => setNavigation(current => current.request === seenOpenRequest ? { ...current, routes: next } : current)
-    if (active) navigateMobile(update, direction)
-    else update()
-  }, [active, seenOpenRequest])
-  const setRoute = useCallback((next: AgentWatchRoute) => navigate([...routes, next], 'push'), [navigate, routes])
-  const goBack = useCallback(() => {
-    if (routes.length > 1) navigate(routes.slice(0, -1), 'pop')
-    else onExit()
-  }, [navigate, routes, onExit])
+  const { routes, route, navigate, setRoute, goBack } =
+    useAgentWatchNavigation({ active, onExit, onRouteChange, openRequest })
   // 项目页的滚动位置:进时间线再回来页面是重新挂的,滚回离开时的地方。
   const projectsScroll = useRef(0)
 
@@ -126,31 +97,7 @@ export function AgentWatchPage({
   // 存下 Device 快照就会停在进页那一帧(离线机器上线了,页面还说它离线)。
   const device: Device | undefined =
     'deviceId' in route ? devices.find((d) => d.device_id === route.deviceId) : undefined
-  useAgentWatchFocus(active && device && route.name === 'timeline' ? { deviceId: route.deviceId, sessionId: route.session.conversationId } : null)
-  // The fallback root must also restore the shell's bottom navigation and back stack.
-  useEffect(() => {
-    if ('deviceId' in route && !device) navigate([{ name: 'projects' }], 'replace')
-  }, [route, device, navigate])
-
-  // 「项目」tab 是手机壳返回栈里的一层(ui/sheetStack.ts):先在这张页的层级里往回退,退到根才离开这个 tab。
-  useBackLayer(goBack, active)
-
-  // 切走「项目」tab ⇒ 回到根页:相邻 tab 横滑过来看到的是这个 tab 的根(#6730),
-  // 会话列表同步、时间线订阅与「正盯着」也不在屏外接着跑。
-  useEffect(() => {
-    if (!active && route.name !== 'projects') navigate([{ name: 'projects' }], 'replace')
-  }, [active, route.name, navigate])
-
-  // 只认「变了」:重挂时带着旧计数不能自己跳进去。
-  const seenCreateRequest = useRef(createRequest)
-  // 这一次新建派到哪个群里:只跟着外面那次请求来,退回项目页就清掉(项目页的 + 是不进群的新建)。
-  useEffect(() => {
-    if (createRequest === seenCreateRequest.current) return
-    seenCreateRequest.current = createRequest
-    // Keep visited pages as the return path. Reopening creation replaces its draft page.
-    const parent = createFromCurrentRoute ? routes.filter((entry) => entry.name !== 'create') : []
-    navigate([...parent, { name: 'create' }], 'push')
-  }, [createRequest, navigate, createFromCurrentRoute, routes])
+  useAgentWatchRouteLifecycle({ active, device, route, routes, goBack, navigate, createRequest, createFromCurrentRoute })
 
   // 机器在名下消失了(被删 / 换账号)⇒ 退回列表。派生而不是在渲染里 setState:
   // 后者会先画出一帧指向不存在机器的页。
@@ -179,24 +126,7 @@ export function AgentWatchPage({
           key={ownerId}
           onBack={goBack}
           // Replace the submitted form so the new conversation returns to the same entry.
-          onCreated={(device, session, firstPrompt, result) => {
-            const phone = isPhoneDevice(device)
-            if (phone && result?.birthGroup?.status === 'failed') {
-              log.error({ deviceId: device.device_id, sessionId: session.conversationId, chatId: result.birthGroup.chatId, reason: result.birthGroup.error ?? null }, 'phone agent created but group join failed')
-              // 认得出的拒绝(群满了、群已解散……)直接说原因;只有说不清的才用「暂时无法加入」。
-              const denial = groupJoinDenialKey(result.birthGroup.error)
-              if (denial) toast(tWorkspace('groupJoinDenied'), 'error', tMessaging(denial))
-              else toast(tWorkspace('groupJoinFailed'), 'error', messageForUser(result.birthGroup.error))
-            }
-            const groupId = phone ? result?.birthGroup?.chatId : undefined
-            if (groupId && onOpenGroupChat && (!phone || result?.birthGroup?.status === 'joined' || result?.birthGroup?.status === 'pending_approval')) {
-              if (phone && result?.birthGroup?.status === 'pending_approval') toast(tWorkspace('groupJoinPending'), 'success')
-              navigate([{ name: 'projects' }], 'replace')
-              onOpenGroupChat(groupId)
-              return
-            }
-            navigate([...routes.slice(0, -1), { name: 'timeline', deviceId: device.device_id, session, firstPrompt }], 'replace')
-          }}
+          onCreated={createdAgentWatchSession({ routes, navigate, onOpenGroupChat, toast, tWorkspace, tMessaging })}
         />
       </Suspense>
     )
@@ -215,4 +145,125 @@ export function AgentWatchPage({
       }}
     />
   )
+}
+
+type NavigateAgentWatch = (next: AgentWatchRoute[], direction: 'push' | 'pop' | 'replace') => void
+
+function agentWatchRequestedRoute(openRequest: AppShowSessionDetail): AgentWatchRoute {
+  if ('projectId' in openRequest) return { name: 'projects', reveal: openRequest }
+  const { deviceId, session, tabKind, draft, innerSidebarEntry } = openRequest
+  return rowOpens(session)
+    ? { name: 'timeline', deviceId, session, innerSidebarEntry, ...(tabKind ? { appKind: tabKind } : {}), ...(draft ? { draft } : {}) }
+    : { name: 'projects', reveal: { deviceId, sessionId: session.conversationId } }
+}
+
+function useAgentWatchNavigation({
+  active, onExit, onRouteChange, openRequest,
+}: Pick<AgentWatchPageProps, 'active' | 'onExit' | 'onRouteChange' | 'openRequest'>) {
+  // 只记录实际走过的页。外部直达会话时,项目列表没有被访问,不能成为它的父页。
+  const [navigation, setNavigation] = useState(() => ({ routes: [{ name: 'projects' }] as AgentWatchRoute[], request: openRequest }))
+  const { routes, request: seenOpenRequest } = navigation
+  // Consume an external destination before committing the newly visible layer. A passive
+  // navigation would first expose Projects and capture it as the old view-transition page.
+  if (openRequest && openRequest !== seenOpenRequest) {
+    setNavigation({ request: openRequest, routes: [agentWatchRequestedRoute(openRequest)] })
+  }
+  const route = routes[routes.length - 1]!
+  const presentedRequest = useRef(seenOpenRequest)
+  useLayoutEffect(() => {
+    if (presentedRequest.current === seenOpenRequest) return
+    presentedRequest.current = seenOpenRequest
+    skipMobileTransition()
+  }, [seenOpenRequest])
+  useLayoutEffect(() => { onRouteChange?.(route.name) }, [route.name, onRouteChange])
+  const navigate = useCallback((next: AgentWatchRoute[], direction: 'push' | 'pop' | 'replace') => {
+    // Skipping a View Transition still runs its update callback. A newer external
+    // request must reject route writes queued before that destination was accepted.
+    const update = () => setNavigation(current => current.request === seenOpenRequest ? { ...current, routes: next } : current)
+    if (active) navigateMobile(update, direction)
+    else update()
+  }, [active, seenOpenRequest])
+  const setRoute = useCallback((next: AgentWatchRoute) => navigate([...routes, next], 'push'), [navigate, routes])
+  const goBack = useCallback(() => {
+    if (routes.length > 1) navigate(routes.slice(0, -1), 'pop')
+    else onExit()
+  }, [navigate, routes, onExit])
+  return { routes, route, navigate, setRoute, goBack }
+}
+
+function useAgentWatchRouteLifecycle({
+  active, device, route, routes, goBack, navigate, createRequest, createFromCurrentRoute,
+}: Pick<AgentWatchPageProps, 'active' | 'createRequest' | 'createFromCurrentRoute'> & {
+  device: Device | undefined
+  route: AgentWatchRoute
+  routes: AgentWatchRoute[]
+  goBack: () => void
+  navigate: NavigateAgentWatch
+}) {
+  useAgentWatchFocus(active && device && route.name === 'timeline' ? { deviceId: route.deviceId, sessionId: route.session.conversationId } : null)
+  // The fallback root must also restore the shell's bottom navigation and back stack.
+  useEffect(() => {
+    if ('deviceId' in route && !device) navigate([{ name: 'projects' }], 'replace')
+  }, [route, device, navigate])
+
+  // 「项目」tab 是手机壳返回栈里的一层(ui/sheetStack.ts):先在这张页的层级里往回退,退到根才离开这个 tab。
+  useBackLayer(goBack, active)
+
+  // 切走「项目」tab ⇒ 回到根页:相邻 tab 横滑过来看到的是这个 tab 的根(#6730),
+  // 会话列表同步、时间线订阅与「正盯着」也不在屏外接着跑。
+  useEffect(() => {
+    if (!active && route.name !== 'projects') navigate([{ name: 'projects' }], 'replace')
+  }, [active, route.name, navigate])
+
+  // 只认「变了」:重挂时带着旧计数不能自己跳进去。
+  const seenCreateRequest = useRef(createRequest)
+  // 这一次新建派到哪个群里:只跟着外面那次请求来,退回项目页就清掉(项目页的 + 是不进群的新建)。
+  useEffect(() => {
+    if (createRequest === seenCreateRequest.current) return
+    seenCreateRequest.current = createRequest
+    // Keep visited pages as the return path. Reopening creation replaces its draft page.
+    const parent = createFromCurrentRoute ? routes.filter((entry) => entry.name !== 'create') : []
+    navigate([...parent, { name: 'create' }], 'push')
+  }, [createRequest, navigate, createFromCurrentRoute, routes])
+}
+
+function createdAgentWatchSession({
+  routes, navigate, onOpenGroupChat, toast, tWorkspace, tMessaging,
+}: Pick<AgentWatchPageProps, 'onOpenGroupChat'> & {
+  routes: AgentWatchRoute[]
+  navigate: NavigateAgentWatch
+  toast: ToastContextValue['toast']
+  tWorkspace: TFunction<'mobileWorkspace'>
+  tMessaging: TFunction<'messaging'>
+}): ComponentProps<typeof CreateSessionPage>['onCreated'] {
+  return (device, session, firstPrompt, result) => {
+    const phone = isPhoneDevice(device)
+    if (phone) reportAgentWatchGroupJoinFailure(device, session, result, { toast, tWorkspace, tMessaging })
+    const groupId = phone ? result?.birthGroup?.chatId : undefined
+    if (groupId && onOpenGroupChat && (!phone || result?.birthGroup?.status === 'joined' || result?.birthGroup?.status === 'pending_approval')) {
+      if (phone && result?.birthGroup?.status === 'pending_approval') toast(tWorkspace('groupJoinPending'), 'success')
+      navigate([{ name: 'projects' }], 'replace')
+      onOpenGroupChat(groupId)
+      return
+    }
+    navigate([...routes.slice(0, -1), { name: 'timeline', deviceId: device.device_id, session, firstPrompt }], 'replace')
+  }
+}
+
+function reportAgentWatchGroupJoinFailure(
+  device: Device,
+  session: SessionpageSessionSummary,
+  result: SessionpageSessionCreateResult | undefined,
+  { toast, tWorkspace, tMessaging }: {
+    toast: ToastContextValue['toast']
+    tWorkspace: TFunction<'mobileWorkspace'>
+    tMessaging: TFunction<'messaging'>
+  },
+) {
+  if (result?.birthGroup?.status !== 'failed') return
+  log.error({ deviceId: device.device_id, sessionId: session.conversationId, chatId: result.birthGroup.chatId, reason: result.birthGroup.error ?? null }, 'phone agent created but group join failed')
+  // 认得出的拒绝(群满了、群已解散……)直接说原因;只有说不清的才用「暂时无法加入」。
+  const denial = groupJoinDenialKey(result.birthGroup.error)
+  if (denial) toast(tWorkspace('groupJoinDenied'), 'error', tMessaging(denial))
+  else toast(tWorkspace('groupJoinFailed'), 'error', messageForUser(result.birthGroup.error))
 }

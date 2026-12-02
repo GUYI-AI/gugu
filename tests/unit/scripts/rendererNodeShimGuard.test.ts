@@ -21,7 +21,12 @@ async function rendererBuild(name: string, source: string): Promise<string[]> {
   writeFileSync(entry, source)
   const output = await build({
     configFile: false, logLevel: 'silent', root: work, cacheDir: join(work, 'node_modules', '.vite'),
-    resolve: { alias: { '@gugu/core': join(repo, 'packages/core/src') } },
+    // The page's release check sits in the session renderer and reaches the shared contract by these two aliases.
+    resolve: { alias: {
+      '@gugu/core': join(repo, 'packages/core/src'),
+      '@shared': join(repo, 'apps/desktop/src/session/shared'),
+      '@renderer': join(repo, 'apps/desktop/src/session/renderer'),
+    } },
     build: { outDir: join(work, 'out', name), write: false, minify: true, rollupOptions: { input: entry, preserveEntrySignatures: 'strict' } },
     plugins: [renderer(), rendererNodeShimGuard(repo)],
   }) as Rollup.RollupOutput

@@ -49,9 +49,8 @@ import { revokedPermissions } from './NotificationSettingsCard';
 import { AgentMarketContent, type AgentMarketFilter } from '@renderer/features/extensions/panel/agent-market-content';
 import { AddConnectorButton, ConnectorMarketPage } from '@renderer/features/extensions/panel/connector-market-page';
 import { AddSkillButton } from '@renderer/features/extensions/installed/InstalledSkills';
-import { DesktopExtensionMarket, type DesktopMarketShelf } from '@renderer/features/extensions/panel/desktop-extension-market';
+import { DesktopExtensionMarket } from '@renderer/features/extensions/panel/desktop-extension-market';
 import { AgentDetailModal } from '@renderer/features/settings/agents-page/AgentDetailModal';
-import { appLifecycle } from '@renderer/features/extensions/panel/app-lifecycle';
 import { MarketDetailConfirmations } from '@renderer/features/extensions/panel/market-detail-dialog';
 import { openAgentDeviceSettings } from '@renderer/features/apps/agent-app-detail-navigation';
 import { AgentAppDetailDialog } from '@renderer/features/apps/agent-app-detail-dialog';
@@ -59,9 +58,8 @@ import { MarketExtensionDevices } from '@renderer/features/extensions/panel/mark
 import { useBrowseList } from '@renderer/features/extensions/panel/use-browse-list';
 import type { AppLifecycle } from '@renderer/features/extensions/panel/app-lifecycle-button';
 import { AppManagePage } from '@renderer/features/extensions/panel/app-manage-page';
-import { AppProductPage, type ExtensionDetailSubject } from '@renderer/features/extensions/panel/app-product-page';
+import { AppProductPage } from '@renderer/features/extensions/panel/app-product-page';
 import { AppPromptsSection } from '@renderer/features/library/prompts/prompt-library-view';
-import type { InstalledRowNotice } from '@renderer/features/extensions/panel/installed-extension-row';
 import { createExtensionOperations, ExtensionOperationsContext, pendingLabel, type ExtensionPendingAction } from '@renderer/features/extensions/panel/extension-pending';
 import { ExtensionMonogram } from '@renderer/features/extensions/panel/extension-monogram';
 import { ShelfSkeleton } from '@renderer/features/extensions/panel/extension-skeletons';
@@ -73,59 +71,44 @@ import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import {
   localizedManifestText,
-  matchesExtensionQuery,
   type MarketCategory,
 } from '@shared/extensions/catalog';
 import type {
-  MarketListItem,
   MarketSourceRef,
 } from '@shared/extensions/market';
 import { marketDownloadProgressChannel, marketRefreshedChannel } from '@shared/extensions/marketEvents';
 import type { MarketRefreshed } from '@shared/extensions/market-snapshot';
-import { compareExtensionVersions, declaredContexts, type ExtensionManifest } from '@shared/extensions/manifest';
-import { readCachedDevices } from '@/store/devicesCache';
+import { declaredContexts, type ExtensionManifest } from '@shared/extensions/manifest';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import {
+  appDetailOf,
+  appResourceOf,
+  canLoadMoreOf,
+  detailIdOf,
+  extensionShelfOf,
+  installedPlaceOf,
+  installedRowsOf,
+  isInMarket,
+  isOnRail,
+  lifecycleFor,
+  MARKET_REOPEN_MIN_MS,
+  marketRowsOf,
+  marketSearchArgs,
+  marketStaleTime,
+  noticeOf,
+  pendingPermissionsIn,
+  productSubjectOf,
+  searchPlaceholderOf,
+  shelfStateOf,
+  subjectIn,
+  takenBack,
+  type AppDetail,
+  type MarketSubject,
+  type ShelfItem,
+  type ShelfState,
+} from './extensions-settings-derive';
 
-/** 清单上的一条:manifest 画卡片,ref 说装的时候装哪一版,cloud 是清单上那一版的其余
- *  (版本、兼容、弃用、图标、更新说明、代码在哪,#5410)。 */
-type ShelfItem = MarketListItem;
-
-/**
- * The shelf, as this screen has read it so far. 一页一页取(#5410):`items` 是已经取到的
- * 那几页拼起来的,`total` 是服务端说的总数,`hasMore` 决定底部要不要再取;换搜索词从第 0 页重来。
- */
-type ShelfState = DesktopMarketShelf | { status: 'loading' | 'error' };
-
-/**
- * 常驻的 App 页(apps-views `retained`)切走再回来不重挂,所以「打开这一页」= 每次重新看见。两次之间至少隔这么久:目录自己
- * `max-age=60`,隔不到一分钟再取,Chromium 的 HTTP 缓存答的还是同一份。
- */
-const MARKET_REOPEN_MIN_MS = 60_000;
-
-/** The permissions taken back from one App, in a list read (an App it names none for has none taken back). */
-function takenBack(byApp: Record<string, string[]>, extensionId: string): string[] {
-  return byApp[extensionId] ?? [];
-}
-
-/** 「上次更新于」的那个时刻:今天的只写几点几分,不是今天的带上日期。 */
-function marketStaleTime(iso: string, locale: string): string {
-  const at = new Date(iso);
-  const today = new Date().toDateString() === at.toDateString();
-  return new Intl.DateTimeFormat(
-    locale,
-    today ? { hour: '2-digit', minute: '2-digit' } : { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }
-  ).format(at);
-}
-
-
-/** Which page of an App is open, and the one the back button returns to. */
-export type MarketSubject = Omit<ExtensionDetailSubject, 'installedVersion'>;
-/** The App page drawn, from the location's `detail` once settled (use-app-detail-request). */
-type AppDetail =
-  | { page: 'market'; subject: MarketSubject }
-  | { page: 'manage'; extensionId: string; fromApp?: boolean };
-
-const appDetailId = (detail: AppDetail) => (detail.page === 'market' ? detail.subject.manifest.id : detail.extensionId);
+export type { MarketSubject } from './extensions-settings-derive';
 
 export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({ onOpenAgentDetail, installedPage, renderInstalledApps, onOpenInstalledApp }: {
   onOpenAgentDetail?: (agentId: string) => void;
@@ -169,7 +152,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
   // Where on the Apps page (apps-location): the tab, the open App page; changes go through apps-location.
   const location = currentAppsLocation();
   const tab = location.tab;
-  const installedPlace = location.installed ?? (location.detail?.page === 'manage' ? { deviceId: location.deviceId } : undefined);
+  const installedPlace = installedPlaceOf(location);
   const lastInstalled = useRef(installedPlace);
   const setTab = (next: AppsTab) => {
     if (next === tab) return;
@@ -221,22 +204,16 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
   // the shelf, and the home waits for it (an unreadable ranking = the catalog's order). ❌ The home drawn without it and
   // re-sorted when it lands: the first open of Apps showed one page, then another.
   const rankingReading = useReplica(marketInstallRanking, machineOffline || inventoryOnly ? null : []);
-  const searchArgs: [string, string, number] | null = machineOffline || inventoryOnly || debouncedQuery === '' ? null : [host.key, debouncedQuery, pages];
+  const searchArgs = marketSearchArgs(machineOffline, inventoryOnly, debouncedQuery, host.key, pages);
   const searchReading = useReplica(marketSearch, searchArgs);
   const searchBefore = useReplica(marketSearch, searchArgs && pages > 1 ? [host.key, debouncedQuery, pages - 1] : null, { read: false });
   const fullShelf = shelfReading.state === 'value' ? shelfReading.value : null;
   // A failed read is said above the market with a retry; what was read stays drawn.
   const shownFailure = debouncedQuery === '' ? refreshFailure(shelfReading) : refreshFailure(searchReading);
-  const shelf: ShelfState = useMemo((): ShelfState => {
-    if (debouncedQuery === '') {
-      if (fullShelf && rankingReading.state !== 'unknown') return { ...fullShelf, status: 'ready', query: '', hasMore: false, loadingMore: false };
-      return shelfReading.state === 'error' ? { status: 'error' } : { status: 'loading' };
-    }
-    const read = searchReading.state === 'value' ? { found: searchReading.value, loadingMore: false }
-      : searchBefore.state === 'value' ? { found: searchBefore.value, loadingMore: searchReading.state === 'unknown' } : null;
-    if (!read) return searchReading.state === 'error' ? { status: 'error' } : { status: 'loading' };
-    return { ...read.found, status: 'ready', query: debouncedQuery, loadingMore: read.loadingMore };
-  }, [debouncedQuery, fullShelf, shelfReading.state, rankingReading.state, searchReading, searchBefore]);
+  const shelf: ShelfState = useMemo(
+    (): ShelfState => shelfStateOf(debouncedQuery, fullShelf, shelfReading.state, rankingReading.state, searchReading, searchBefore),
+    [debouncedQuery, fullShelf, shelfReading.state, rankingReading.state, searchReading, searchBefore]
+  );
   const retryShelf = () => {
     if (debouncedQuery === '') void marketShelf.refresh(host.key);
     else void marketSearch.refresh(host.key, debouncedQuery, pages);
@@ -245,15 +222,11 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
   const [marketStale, setMarketStale] = useState<string | null>(null);
   // Market pages' subjects read for Apps the list has not got (a link, a page of the list not read yet), by id.
   const [subjects, setSubjects] = useState<Record<string, MarketSubject>>({});
-  const subjectOf = (extensionId: string): MarketSubject | undefined => {
-    const listed = shelf.status === 'ready' ? shelf.items.find((row) => row.manifest.id === extensionId) : undefined;
-    return listed ? { manifest: listed.manifest, cloud: listed.cloud, installRef: listed.ref } : subjects[extensionId];
-  };
+  const subjectOf = (extensionId: string): MarketSubject | undefined => subjectIn(shelf, subjects, extensionId);
   const keepSubject = (subject: MarketSubject) => setSubjects((known) => ({ ...known, [subject.manifest.id]: subject }));
   const page = location.detail;
   const marketSubject = page?.page === 'market' ? subjectOf(page.extensionId) : undefined;
-  const detail: AppDetail | null = page?.page === 'manage' ? { page: 'manage', extensionId: page.extensionId, fromApp: page.fromApp }
-    : marketSubject ? { page: 'market', subject: marketSubject } : null;
+  const detail: AppDetail | null = appDetailOf(page, marketSubject);
   // An App page is a step of the back stack (apps-location): leaving the list records how far down it was.
   const openPage = (next: NonNullable<AppsLocation['detail']>) => {
     if (!location.detail) moveAppsLocation((here) => ({ ...here, scroll: scroller()?.scrollTop ?? 0 }));
@@ -328,8 +301,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
     }
   }, []);
 
-  // A page that failed is read again by its retry (❌ the next one asked past it).
-  const canLoadMore = shelf.status === 'ready' && shelf.hasMore && !shelf.loadingMore && shownFailure === null;
+  const canLoadMore = canLoadMoreOf(shelf, shownFailure);
   const loadMore = () => {
     if (!canLoadMore || debouncedQuery === '') return;
     setPaging({ query: debouncedQuery, pages: pages + 1 });
@@ -352,7 +324,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
   // 产品页铺开时整个清单卸掉、页脚那一行跟着没了;回来以后是新的一行,要重新盯上(`detail` 进依赖)。
   }, [canLoadMore, tab, detail]);
 
-  const detailId = detail ? `${detail.page}:${appDetailId(detail)}` : null;
+  const detailId = detailIdOf(detail);
   // An App opened from the market list: its page beside the list (Obsidian's plugin browser); from its settings page it is
   // the whole page, its back button returns there.
   const fromSettings = previousAppsLocation()?.detail?.page === 'manage';
@@ -691,10 +663,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
     }
   };
 
-  // The far-left rail is this machine's: its own Apps that are on and have a page of their own (no file to open).
-  // 「打开」 in an App's details goes by the same rule: it does what the App's icon on the rail does.
-  const onRail = (manifest: ExtensionManifest) =>
-    !remote && apps !== null && apps.isEnabled(manifest.id) && !apps.isPreinstalled(manifest.id) && Boolean(apps.mainTabOf(manifest.id));
+  const onRail = (manifest: ExtensionManifest) => isOnRail(remote, apps, manifest);
   const dockToggle = (manifest: ExtensionManifest) =>
     !onRail(manifest)
       ? undefined
@@ -782,41 +751,8 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
   // ── derived views ───────────────────────────────────────────────────────
   const installedById = useMemo(() => (apps ? new Map(apps.manifests.map((manifest) => [manifest.id, manifest])) : null), [apps]);
 
-  const noticeOf = (manifest: ExtensionManifest): InstalledRowNotice | undefined => {
-    if (!updates) return undefined;
-    const yanked = updates.yanked[manifest.id];
-    if (yanked) return { kind: 'yanked', reason: yanked.reason, installable: yanked.installable };
-    const deprecated = updates.deprecated[manifest.id];
-    if (deprecated) {
-      return { kind: 'deprecated', note: deprecated.note, replacedBy: deprecated.replacedBy };
-    }
-    const behind = updates.forkBehind?.[manifest.id];
-    if (behind) return { kind: 'forkBehind', ...behind };
-    const update = updates.updates[manifest.id];
-    if (update && compareExtensionVersions(update.version, manifest.version) > 0) return { kind: 'update', version: update.version, releaseNotes: update.releaseNotes };
-    // No longer in the market: said on its row, not counted as something to do (there is nothing to do).
-    if (updates.gone?.includes(manifest.id)) return { kind: 'gone' };
-    return undefined;
-  };
-
-  /**
-   * 这一个 App 此刻那颗按钮(一个按钮走完一生):没装 = 安装(装不了就说为什么);装着停用了 = 启用;
-   * 有能装的新版 = 更新;能打开 = 打开;都不是 = 只说「已安装」。`item` 是它在市场上的那一版(没有就只看装着的)。
-   */
-  const lifecycleOf = (extensionId: string, item?: Pick<ShelfItem, 'manifest' | 'cloud'>): AppLifecycle => {
-    // ❌ 「安装」 for an App that may be installed.
-    if (!apps || !installedById) return null;
-    const installed = installedById.get(extensionId);
-    const fork = apps.origins[extensionId] === 'fork';
-    return appLifecycle({
-      installed,
-      enabled: installed ? apps.isEnabled(installed.id) : false,
-      updateVersion: fork ? undefined : updates?.updates[extensionId]?.version,
-      offered: fork ? undefined : item,
-      preinstalled: apps.isPreinstalled(extensionId),
-      canOpen: installed ? onRail(installed) : false,
-    }, translate);
-  };
+  const lifecycleOf = (extensionId: string, item?: Pick<ShelfItem, 'manifest' | 'cloud'>): AppLifecycle =>
+    lifecycleFor({ apps, installedById, updates, onRail, translate }, extensionId, item);
 
   const runLifecycle = (extensionId: string, state: AppLifecycle, item?: ShelfItem) => {
     const installed = installedById?.get(extensionId);
@@ -837,7 +773,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
         navigate('new-session');
       };
 
-  const resourceOf = (extensionId: string) => ({ kind: 'app' as const, target: { kind: 'app-detail' as const, extensionId, deviceId: remote?.deviceId ?? readCachedDevices().find(device => device.is_current_device)?.device_id }, facts: updates?.forkBehind?.[extensionId] ? ['behind' as const] : [] });
+  const resourceOf = (extensionId: string) => appResourceOf(remote, updates, extensionId);
   const menuOf = (manifest: ExtensionManifest) => ({
     resource: resourceOf(manifest.id),
     onSettings: () => openInstalledDetail(manifest),
@@ -863,13 +799,9 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
   const toggleOf = (manifest: ExtensionManifest) =>
     apps!.isPreinstalled(manifest.id) ? undefined : (enabled: boolean) => void switchExtension(manifest, enabled);
 
-  const installedRows = (apps ? apps.manifests : [])
-    .filter((manifest) => matchesExtensionQuery(manifest, query))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const extensionShelf: ShelfState = shelf.status === 'ready' && shelf.query !== debouncedQuery
-    ? { status: 'loading' }
-    : shelf;
-  const marketRows = shelf.status === 'ready' ? shelf.items : [];
+  const installedRows = installedRowsOf(apps, query);
+  const extensionShelf: ShelfState = extensionShelfOf(shelf, debouncedQuery);
+  const marketRows = marketRowsOf(shelf);
 
   const openInstalledDetail = (manifest: ExtensionManifest) => {
     setJustInstalled(null);
@@ -944,12 +876,8 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
     setQuery(replacementId);
   };
 
-  const searchPlaceholder = translate(tab === 'agents' ? 'extensions.searchAgents'
-    : tab === 'connectors' ? 'extensions.searchConnectors' : 'extensions.searchExtensions');
-  const pendingPermissionsOf = (extensionId: string) =>
-    Object.keys(pendingPermissions)
-      .filter((key) => key.startsWith(`${extensionId}\u0000`))
-      .map((key) => key.slice(extensionId.length + 1));
+  const searchPlaceholder = searchPlaceholderOf(tab, translate);
+  const pendingPermissionsOf = (extensionId: string) => pendingPermissionsIn(pendingPermissions, extensionId);
 
   if (renderInstalledApps) {
     const items: InstalledItem[] = installedRows.map((manifest) => {
@@ -1071,9 +999,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
 
   // ── 市场页:在清单旁边(browsing),或就在这一栏里铺开;左上「‹ App」回到清单 ──
   const productPage = (detail: Extract<AppDetail, { page: 'market' }>) => {
-    // The catalog read again while this page is open (a new version listed): the page says the newer one, as the list does.
-    const listed = marketRows.find((row) => row.manifest.id === detail.subject.manifest.id);
-    const subject = listed ? { manifest: listed.manifest, cloud: listed.cloud, installRef: listed.ref } : detail.subject;
+    const subject = productSubjectOf(marketRows, detail);
     const { manifest } = subject;
     const installedHere = installedById?.get(manifest.id);
     const item = { manifest, cloud: subject.cloud, ref: subject.installRef };
@@ -1137,8 +1063,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
   }
   if (detail?.page === 'manage' && managed && apps && revoked) {
     const origin = apps.origins[managed.id];
-    // 「在市场查看」 and the versions: a market App not said to be gone (the market's word not known yet: not gone).
-    const inMarket = (origin === 'market' || origin === 'fork') && !updates?.gone?.includes(managed.id);
+    const inMarket = isInMarket(origin, updates, managed.id);
     const enabled = apps.isEnabled(managed.id);
     const lifecycle = lifecycleOf(managed.id);
     const result = operation(managed.id)?.result;
@@ -1171,7 +1096,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
           api={api}
           readOnly={!!notice?.readOnly}
           backLabel={detail.fromApp ? localizedManifestText(managed, locale).name : translate((previousAppsLocation()?.installed ?? location.installed) ? 'extensions.tabInstalled' : 'extensions.title')}
-          notice={noticeOf(managed)}
+          notice={noticeOf(updates, managed)}
           origin={origin}
           variants={apps.variants[managed.id]}
           revoked={takenBack(revoked, managed.id)}

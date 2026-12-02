@@ -65,6 +65,22 @@ function sidebarUnfolding(): boolean {
 }
 
 type Measurement = { step: TourStepId; target: Target | null; rect: DOMRect | null }
+function tourTargetUnfolding(step: TourStepId, next: Target | null): boolean {
+  return !next && (step === 'tasks' || step === 'chats') && sidebarUnfolding()
+}
+
+function nextTourMeasurement(
+  current: Measurement | null,
+  step: TourStepId,
+  next: Target | null,
+  box: DOMRect | null,
+): Measurement {
+  const sameTarget = current?.target?.element === next?.element && current?.target?.action === next?.action
+  const previous = current?.rect
+  const sameBox = previous === box || (previous && box && previous.x === box.x && previous.y === box.y && previous.width === box.width && previous.height === box.height)
+  return current?.step === step && sameTarget && sameBox ? current : { step, target: next, rect: box }
+}
+
 export function useTourTarget(step: TourStepId): { target: Target | null; rect: DOMRect | null; measured: boolean } {
   const [measurement, setMeasurement] = useState<Measurement | null>(null)
   useLayoutEffect(() => {
@@ -76,7 +92,7 @@ export function useTourTarget(step: TourStepId): { target: Target | null; rect: 
     const measure = () => {
       frame = 0
       const next = findTarget(step)
-      if (!next && (step === 'tasks' || step === 'chats') && sidebarUnfolding()) { schedule(); return }
+      if (tourTargetUnfolding(step, next)) { schedule(); return }
       if (next?.element !== observed) {
         if (observed) resize.unobserve(observed)
         observed = next?.element ?? null
@@ -86,12 +102,7 @@ export function useTourTarget(step: TourStepId): { target: Target | null; rect: 
         }
       }
       const box = next?.element.getBoundingClientRect() ?? null
-      setMeasurement((current) => {
-        const sameTarget = current?.target?.element === next?.element && current?.target?.action === next?.action
-        const previous = current?.rect
-        const sameBox = previous === box || (previous && box && previous.x === box.x && previous.y === box.y && previous.width === box.width && previous.height === box.height)
-        return current?.step === step && sameTarget && sameBox ? current : { step, target: next, rect: box }
-      })
+      setMeasurement((current) => nextTourMeasurement(current, step, next, box))
     }
     const schedule = () => { if (!frame) frame = requestAnimationFrame(measure) }
     const mutations = new MutationObserver(schedule)

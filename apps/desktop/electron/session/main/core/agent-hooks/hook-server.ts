@@ -29,13 +29,13 @@ export type HookSource = { id: string; token: string; dispose(): void; keepAcros
 /** A persisted source (`key` = its token). */
 export type PersistedHookSource = { key: string; id: string; ptyId: string; harnessVersion: string | null; ptySessionId: string };
 
-export type HookServerPersistence = {
+type HookServerPersistence = {
   ports: EndpointPorts;
   sources: PersistedRecords<PersistedHookSource>;
   log: EndpointLog;
 };
 
-export type HookHandler = (raw: RawHookRequest) => Promise<void>;
+type HookHandler = (raw: RawHookRequest) => Promise<void>;
 
 export class HookServer {
   private server: http.Server | null = null;

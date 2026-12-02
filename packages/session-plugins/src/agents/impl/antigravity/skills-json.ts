@@ -89,12 +89,12 @@ function passes(filter: Entry['filters'][number], name: string): boolean {
 function asEntries(value: unknown): RawEntry[] {
   if (!Array.isArray(value)) return [];
   return value.filter(
-    (item): item is RawEntry => typeof item === 'object' && item !== null && typeof (item as RawEntry).path === 'string'
+    (item: unknown): item is RawEntry => typeof item === 'object' && item !== null && typeof (item as RawEntry).path === 'string'
   );
 }
 
 /** 绝对路径与 `~/` 路径;相对路径(相对工作区)一律不接,理由见抬头。 */
-export function resolveHomePath(path: string, homeDir: string): string | null {
+function resolveHomePath(path: string, homeDir: string): string | null {
   const trimmed = path.trim();
   if (trimmed === '~') return homeDir;
   if (trimmed.startsWith('~/')) return resolve(homeDir, trimmed.slice(2));

@@ -592,7 +592,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
 
   /**
    * 把 `tabId` 从它那一格拿出来,放进一格只属于一扇窗的格子(资源不重建)。返回那一格的 id;找不到这枚 = null。
-   * 原来那一格因此空了就照常收掉(放回时回到焦点那一格)。
+   * 原来那一格因此空了就照常收掉(关窗时回到焦点那一格)。
    */
   detachToWindow(tabId: string): string | null {
     const source = this.groups.find((g) => g.pane.entries.has(tabId));
@@ -629,21 +629,18 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     return paneId;
   }
 
-  /** 窗里的页签回到主格的页签条。`activate`:「放回咕咕」带到前面;关掉窗只是回去,不抢焦点。 */
-  returnFromWindow(windowPaneId: string, opts?: { activate?: boolean }): void {
+  /** 窗里的页签回到主格的页签条(那扇窗关了):只是回去,不抢焦点。 */
+  returnFromWindow(windowPaneId: string): void {
     const windowPane = this.windowPanes.get(windowPaneId);
     if (!windowPane) return;
-    const activate = opts?.activate ?? true;
     const workspace = this.chatWorkspacePanes;
     const target = workspace?.tools ?? this.mainGroup;
     const returned = [...windowPane.pane.tabOrder];
     for (const tabId of returned) {
       const detached = windowPane.pane.detachTab(tabId);
-      if (detached) target.pane.adoptEntry(detached.entry, detached.resource, { activate, shown: detached.shown });
+      if (detached) target.pane.adoptEntry(detached.entry, detached.resource, { activate: false, shown: detached.shown });
     }
-    if (workspace && returned.length && (activate || !workspace.tools)) {
-      this._selectChatWorkspaceTab(returned[returned.length - 1], activate);
-    } else if (activate) this.activePaneId = target.paneId;
+    if (workspace && returned.length && !workspace.tools) this._selectChatWorkspaceTab(returned[returned.length - 1], false);
     this._dropWindowPane(windowPaneId);
   }
 
@@ -732,31 +729,58 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     const displaced = activate ? shown : before;
     const unchanged = before?.pinned === pinned && before.side === side && shown?.pinned === pinned && shown.side === side;
     this._pair = { pinnedTabId: pinned, sideTabId: side };
-    if (activate) {
-      let sideGroup = this.sideGroup;
-      if (this._groupOf(pinned) !== main) this._move(pinned, main);
-      if (!sideGroup) {
-        sideGroup = this._createPane();
-        this.groups.push(sideGroup);
-        this.sidePaneId = sideGroup.paneId;
-      }
-      if (this._groupOf(side) !== sideGroup) this._move(side, sideGroup);
-      const rebuilt = !!opts.edge || this.layout.type === 'pane';
-      if (rebuilt) {
-        const target = currentGroup === main ? sideGroup : main;
-        this.layout = insertBeside(paneLeaf(currentGroup.paneId), currentGroup.paneId, target.paneId, opts.edge ?? 'right');
-        this._syncGroupOrder();
-      }
-      main.pane.activeTabId = pinned;
-      sideGroup.pane.activeTabId = side;
-      if (rebuilt || !unchanged) this._seatSide(pinned, side, extent);
-      if (opts.focus) this.activePaneId = this._groupOf(other)!.paneId;
+    if (activate) this._showPair(currentGroup, main, pinned, side, other, extent, unchanged, opts);
+    this._rememberPairPlacement(pinned, side);
+    this._recordDisplaced(opts.by, pinned, side, before, displaced);
+  }
+
+  /** pairWith's on-screen part: both pages in their panes, in front, seated; the focus moved when asked. */
+  private _showPair(
+    currentGroup: Pane<R>,
+    main: Pane<R>,
+    pinned: string,
+    side: string,
+    other: string,
+    extent: number | null,
+    unchanged: boolean,
+    opts: { edge?: PairEdge; focus?: boolean },
+  ): void {
+    let sideGroup = this.sideGroup;
+    if (this._groupOf(pinned) !== main) this._move(pinned, main);
+    if (!sideGroup) {
+      sideGroup = this._createPane();
+      this.groups.push(sideGroup);
+      this.sidePaneId = sideGroup.paneId;
     }
+    if (this._groupOf(side) !== sideGroup) this._move(side, sideGroup);
+    const rebuilt = !!opts.edge || this.layout.type === 'pane';
+    if (rebuilt) {
+      const target = currentGroup === main ? sideGroup : main;
+      this.layout = insertBeside(paneLeaf(currentGroup.paneId), currentGroup.paneId, target.paneId, opts.edge ?? 'right');
+      this._syncGroupOrder();
+    }
+    main.pane.activeTabId = pinned;
+    sideGroup.pane.activeTabId = side;
+    if (rebuilt || !unchanged) this._seatSide(pinned, side, extent);
+    if (opts.focus) this.activePaneId = this._groupOf(other)!.paneId;
+  }
+
+  private _rememberPairPlacement(pinned: string, side: string): void {
     for (const id of [pinned, side]) {
       const entry = this._groupOf(id)?.pane.entries.get(id);
       if (entry) this._rememberPlacement(entry, 'beside');
     }
-    const by = opts.by ?? 'push';
+  }
+
+  /** pairWith's record of what the pair pushed out (a push), or the user's own pair clearing those records. */
+  private _recordDisplaced(
+    byOption: 'push' | 'user' | 'restore' | undefined,
+    pinned: string,
+    side: string,
+    before: { pinned: string; side: string } | null,
+    displaced: { pinned: string; side: string } | null,
+  ): void {
+    const by = byOption ?? 'push';
     if (by === 'user') {
       for (const id of [pinned, side, before?.pinned, before?.side]) if (id) this._displaced.delete(id);
     } else if (by === 'push' && displaced) {
@@ -782,20 +806,42 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   private _tabRemoved(paneId: string, tabId: string, wasActive: boolean, after: string | null): void {
     const pair = this.pair;
     const member = pair && (tabId === pair.pinned || tabId === pair.side);
-    const displayed = !!pair && wasActive && (paneId === this.sidePaneId
-      ? tabId === pair.side && this.mainGroup.pane.resolvedActiveTabId === pair.pinned
-      : tabId === pair.pinned && this.sideGroup?.pane.resolvedActiveTabId === pair.side);
+    const displayed = this._removedTabDisplayed(pair, paneId, tabId, wasActive);
     if (member) this._pair = null;
     this._sideShares.delete(tabId);
     const workspaceTools = this.chatWorkspacePanes?.tools;
     // The remaining tools already belong to their own pane. The pane is removed only when its last page closes.
     if (workspaceTools?.paneId === paneId) {
-      this._displaced.delete(tabId);
-      this._recordChatWorkspacePair();
-      // The tool behind it comes to the front: a page arriving on the side.
-      if (wasActive) this._seatShown();
+      this._workspaceToolRemoved(tabId, wasActive);
       return;
     }
+    const record = this._handOnDisplaced(tabId);
+    const remaining = member ? tabId === pair.pinned ? pair.side : pair.pinned : undefined;
+    // Valid only while it is still an ordinary tab of this strip: not closed, not in a window, not on screen.
+    const back = record && remaining && record.tabId !== remaining && this._groupOf(record.tabId) ? record : undefined;
+    if (back && remaining) {
+      this._bringBackDisplaced(back, remaining, displayed, paneId, wasActive, after);
+      return;
+    }
+    if (wasActive && this.sidePaneId !== null) this._collapseDisplay(paneId === this.sidePaneId ? 'pinned' : 'side', after);
+  }
+
+  /** The removed tab was one of the pair, in front on its own side, while the pair was on screen. */
+  private _removedTabDisplayed(pair: { pinned: string; side: string } | null, paneId: string, tabId: string, wasActive: boolean): boolean {
+    return !!pair && wasActive && (paneId === this.sidePaneId
+      ? tabId === pair.side && this.mainGroup.pane.resolvedActiveTabId === pair.pinned
+      : tabId === pair.pinned && this.sideGroup?.pane.resolvedActiveTabId === pair.side);
+  }
+
+  private _workspaceToolRemoved(tabId: string, wasActive: boolean): void {
+    this._displaced.delete(tabId);
+    this._recordChatWorkspacePair();
+    // The tool behind it comes to the front: a page arriving on the side.
+    if (wasActive) this._seatShown();
+  }
+
+  /** Drop the removed tab's record; records that pointed at it take its own record over (or go). Returns its record. */
+  private _handOnDisplaced(tabId: string): DisplacedTab | undefined {
     const record = this._displaced.get(tabId);
     this._displaced.delete(tabId);
     for (const [other, pointed] of [...this._displaced]) {
@@ -803,19 +849,17 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
       if (record) this._displaced.set(other, record);
       else this._displaced.delete(other);
     }
-    const remaining = member ? tabId === pair.pinned ? pair.side : pair.pinned : undefined;
-    // Valid only while it is still an ordinary tab of this strip: not closed, not in a window, not on screen.
-    const back = record && remaining && record.tabId !== remaining && this._groupOf(record.tabId) ? record : undefined;
-    if (back && remaining) {
-      const opts = { by: 'restore' as const, activate: displayed };
-      if (back.role === 'pinned') this.pairWith(back.tabId, remaining, opts);
-      else this.pairWith(remaining, back.tabId, opts);
-      // A one-pane host returns to the page that stayed behind when its foreground destination closes.
-      if (displayed && this.narrow && this.activePaneId === paneId) this.activePaneId = this._groupOf(remaining)!.paneId;
-      if (!displayed && wasActive && this.sidePaneId !== null) this._collapseDisplay(paneId === this.sidePaneId ? 'pinned' : 'side', after);
-      return;
-    }
-    if (wasActive && this.sidePaneId !== null) this._collapseDisplay(paneId === this.sidePaneId ? 'pinned' : 'side', after);
+    return record;
+  }
+
+  /** The page the removed one pushed out comes back beside the page that stayed. */
+  private _bringBackDisplaced(back: DisplacedTab, remaining: string, displayed: boolean, paneId: string, wasActive: boolean, after: string | null): void {
+    const opts = { by: 'restore' as const, activate: displayed };
+    if (back.role === 'pinned') this.pairWith(back.tabId, remaining, opts);
+    else this.pairWith(remaining, back.tabId, opts);
+    // A one-pane host returns to the page that stayed behind when its foreground destination closes.
+    if (displayed && this.narrow && this.activePaneId === paneId) this.activePaneId = this._groupOf(remaining)!.paneId;
+    if (!displayed && wasActive && this.sidePaneId !== null) this._collapseDisplay(paneId === this.sidePaneId ? 'pinned' : 'side', after);
   }
 
   /**
@@ -835,6 +879,10 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     if (displayed || !pair || opts.fill) this._collapseDisplay(opts.fill ?? (opts.declined && this.activePaneId !== this.sidePaneId ? 'pinned' : 'side'));
     if (!opts.declined) return;
     this.pairDeclined = true;
+    this._rememberSeparatedPair(pair);
+  }
+
+  private _rememberSeparatedPair(pair: PaneLayoutStore<R>['pair']): void {
     for (const id of [pair?.pinned, pair?.side]) if (id) this._displaced.delete(id);
     for (const id of [pair?.pinned, pair?.side]) {
       const entry = id ? this._groupOf(id)?.pane.entries.get(id) : undefined;
@@ -935,18 +983,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     const dropPane = overId.startsWith('pane-content-') ? overId.slice('pane-content-'.length) : undefined;
     if (dropPane !== undefined) {
       if (isTool) return;
-      const target = this.groups.find((group) => group.paneId === dropPane);
-      if (!target || target.pane.resolvedActiveTabId === draggedTabId) return;
-      const replaced = target.pane.resolvedActiveTabId;
-      if (fromGroup !== target && fromGroup.pane.resolvedActiveTabId === draggedTabId && replaced) {
-        this._move(replaced, fromGroup);
-        fromGroup.pane.activeTabId = replaced;
-      }
-      this._move(draggedTabId, target);
-      target.pane.activeTabId = draggedTabId;
-      const other = this.groups.find((group) => group !== target)?.pane.resolvedActiveTabId;
-      if (other) this.pairWith(other, draggedTabId, { by: 'user' });
-      this.activePaneId = target.paneId;
+      this._dropOnPaneContent(fromGroup, draggedTabId, dropPane);
       return;
     }
     if (isTool) {
@@ -955,6 +992,25 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
       if (to >= 0) tools.pane.reorderTabs(tools.pane.tabOrder.indexOf(draggedTabId), to);
       return;
     }
+    this._orderDroppedTab(fromGroup, draggedTabId, overId);
+  }
+
+  private _dropOnPaneContent(fromGroup: Pane<R>, draggedTabId: string, dropPane: string): void {
+    const target = this.groups.find((group) => group.paneId === dropPane);
+    if (!target || target.pane.resolvedActiveTabId === draggedTabId) return;
+    const replaced = target.pane.resolvedActiveTabId;
+    if (fromGroup !== target && fromGroup.pane.resolvedActiveTabId === draggedTabId && replaced) {
+      this._move(replaced, fromGroup);
+      fromGroup.pane.activeTabId = replaced;
+    }
+    this._move(draggedTabId, target);
+    target.pane.activeTabId = draggedTabId;
+    const other = this.groups.find((group) => group !== target)?.pane.resolvedActiveTabId;
+    if (other) this.pairWith(other, draggedTabId, { by: 'user' });
+    this.activePaneId = target.paneId;
+  }
+
+  private _orderDroppedTab(fromGroup: Pane<R>, draggedTabId: string, overId: string): void {
     const pair = this.pair;
     if (pair && draggedTabId === pair.side) {
       this.unpair();
@@ -1057,7 +1113,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     if (!this._registry.has(kind)) return;
     if (config.from !== null && ![...this.groups, ...this.windowPanes.values()].some(({ pane }) => pane.entries.has(config.from!))) return;
     const def = this._registry.get(kind) as AnyTabProvider;
-    const state = def.onBeforeOpen ? def.onBeforeOpen(args as never, this._ctx) : args;
+    const state: unknown = def.onBeforeOpen ? def.onBeforeOpen(args as never, this._ctx) : args;
     if (state !== null) return this._openFrom(kind, state, config);
   }
 
@@ -1097,19 +1153,47 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
    */
   private _openFrom(kind: string, state: unknown, config: TabOpenOptions): string | undefined {
     this._finishClosing();
-    const panes = [...this.groups, ...this.windowPanes.values()];
-    const source = typeof config.from === 'string'
-      ? panes.find((group) => group.pane.entries.has(config.from!))
-      : undefined;
+    const source = this._sourcePaneForOpen(config.from);
     if (typeof config.from === 'string' && !source) return;
     const from = source && config.from ? source.pane.entries.get(config.from) : undefined;
     const intent = config.intent ?? 'navigate';
     const activate = config.activate ?? true;
+    const { conversation, remembered, open, own, pageRemembered, inLayout, chatWorkspace } =
+      this._resolveOpenPlacement(kind, state, from, source, intent, config.inPlace);
+    if (from && this._canNavigateFromSource(intent, from, conversation, own, pageRemembered, inLayout, open)) {
+      return this._navigateFromSource(source!, from, kind, state, config, activate);
+    }
+
+    const beside = this._opensBesideSource(inLayout, intent, conversation, remembered);
+    this._updateOpenEntry(open, from, conversation, state);
+    // Background results only record their source pair. Revealing one later uses the pane current at that moment.
+    const focused = this.focusedPane.resolvedActiveTabId;
+    const current = !activate && from ? from.tabId : focused;
+    const tabId = open?.tabId || this._openTabForPlacement(kind, state, from, chatWorkspace);
+    if (!tabId) return;
+    this._showOpenedTab(tabId, current, focused, chatWorkspace, from, activate, beside);
+    if (config.viewState) this._groupOf(tabId)?.pane.setPageViewState(tabId, config.viewState);
+    if (activate) this.focusedPane.focusActiveContent();
+    return tabId;
+  }
+
+  private _sourcePaneForOpen(tabId: TabOpenOptions['from']): Pane<R> | WindowPane | undefined {
+    const panes = [...this.groups, ...this.windowPanes.values()];
+    return typeof tabId === 'string'
+      ? panes.find((group) => group.pane.entries.has(tabId))
+      : undefined;
+  }
+
+  private _resolveOpenPlacement(
+    kind: string, state: unknown, from: TabEntry | undefined,
+    source: Pane<R> | WindowPane | undefined,
+    intent: NonNullable<TabOpenOptions['intent']>, inPlace: TabOpenOptions['inPlace'],
+  ) {
     const conversation = from && this._registry.has(from.kind) && this._registry.get(from.kind).conversation === true;
     // How this page was last shown (owner 11-03: separate stays separate, beside stays beside). `inPlace`: a way into this
     // tab's own place, which beside would take the conversation out of the pair for.
     const shownBefore = intent !== 'newTab' ? this._placementMemory.read(this._placementId(kind, state)) : undefined;
-    const remembered = config.inPlace && shownBefore === 'beside' ? undefined : shownBefore;
+    const remembered = inPlace && shownBefore === 'beside' ? undefined : shownBefore;
     // Already open = that tab is shown (spec 「同一页已经开着」, owner 10-24: one resource, one tab); an explicit new tab
     // is a context of its own.
     const key = this._registry.get(kind).resourceKey(state as never);
@@ -1122,33 +1206,56 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     const pageRemembered = this._registry.get(kind).placementKey ? undefined : remembered;
     const inLayout = !source || this.groups.includes(source as Pane<R>);
     const chatWorkspace = inLayout ? this.chatWorkspacePanes : undefined;
-    if (intent === 'navigate' && from && !conversation && (own || !pageRemembered || !inLayout) && (!open || open === from)) {
-      source!.pane.navigate(from.tabId, kind, state, config.viewState);
-      if (activate) {
-        if (this.groups.includes(source as Pane<R>) && this.chatWorkspaceMode !== 'hidden') this.activePaneId = source!.paneId;
-        source!.pane.activeTabId = from.tabId;
-        // A resident source guest lives outside the pane DOM. Hand input to its replacement after navigation, never
-        // while close confirmation is pending.
-        if (source!.pane.entries.get(from.tabId) !== from) source!.pane.focusActiveContent();
-      }
-      return from.tabId;
-    }
+    return { conversation, remembered, open, own, pageRemembered, inLayout, chatWorkspace };
+  }
 
+  private _navigateFromSource(source: Pane<R> | WindowPane, from: TabEntry, kind: string, state: unknown, config: TabOpenOptions, activate: boolean): string {
+    source.pane.navigate(from.tabId, kind, state, config.viewState);
+    if (activate) {
+      if (this.groups.includes(source as Pane<R>) && this.chatWorkspaceMode !== 'hidden') this.activePaneId = source.paneId;
+      source.pane.activeTabId = from.tabId;
+      // A resident source guest lives outside the pane DOM. Hand input to its replacement after navigation, never
+      // while close confirmation is pending.
+      if (source.pane.entries.get(from.tabId) !== from) source.pane.focusActiveContent();
+    }
+    return from.tabId;
+  }
+
+  private _canNavigateFromSource(
+    intent: NonNullable<TabOpenOptions['intent']>, from: TabEntry, conversation: boolean | undefined,
+    own: boolean | undefined, pageRemembered: 'separate' | 'beside' | undefined,
+    inLayout: boolean, open: TabEntry | undefined,
+  ): boolean {
+    return intent === 'navigate' && !conversation && (own || !pageRemembered || !inLayout) && (!open || open === from);
+  }
+
+  private _opensBesideSource(
+    inLayout: boolean, intent: NonNullable<TabOpenOptions['intent']>,
+    conversation: boolean | undefined, remembered: 'separate' | 'beside' | undefined,
+  ): boolean | undefined {
     const separate = this.pairDeclined || remembered === 'separate';
-    const beside = inLayout && !separate && (intent === 'beside' || (intent === 'navigate' && (conversation || remembered === 'beside')));
+    return inLayout && !separate && (intent === 'beside' || (intent === 'navigate' && (conversation || remembered === 'beside')));
+  }
+
+  private _updateOpenEntry(open: TabEntry | undefined, from: TabEntry | undefined, conversation: boolean | undefined, state: unknown): void {
     // Shown again from another page: that page is now its 上一页 (owner 10-24: how it was opened only gives it a Back).
     if (open && from && !conversation && open !== from) open.openerTabId = from.tabId;
     // The same page asked again: the latest ask wins (#7257) — e.g. a newer message carrying the same file.
     if (open && open !== from) open.state = state;
-    // Background results only record their source pair. Revealing one later uses the pane current at that moment.
-    const focused = this.focusedPane.resolvedActiveTabId;
-    const current = !activate && from ? from.tabId : focused;
-    let tabId = open?.tabId;
-    if (!tabId) {
-      const main = (chatWorkspace?.tools ?? this.mainGroup).pane;
-      tabId = main.openWithState(kind, state, { activate: false, after: from && main.entries.has(from.tabId) ? from.tabId : undefined, openerTabId: from?.tabId });
-      if (!tabId) return;
-    }
+  }
+
+  private _openTabForPlacement(
+    kind: string, state: unknown, from: TabEntry | undefined, chatWorkspace: PaneLayoutStore<R>['chatWorkspacePanes'],
+  ): string | undefined {
+    const main = (chatWorkspace?.tools ?? this.mainGroup).pane;
+    return main.openWithState(kind, state, { activate: false, after: from && main.entries.has(from.tabId) ? from.tabId : undefined, openerTabId: from?.tabId });
+  }
+
+  private _showOpenedTab(
+    tabId: string, current: string | undefined, focused: string | undefined,
+    chatWorkspace: PaneLayoutStore<R>['chatWorkspacePanes'],
+    from: TabEntry | undefined, activate: boolean, beside: boolean | undefined,
+  ): void {
     const target = this._groupOf(tabId)!;
     const onScreen = target.pane.resolvedActiveTabId === tabId;
     if (chatWorkspace && tabId !== this.primaryChatTabId) {
@@ -1162,9 +1269,6 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
       // A narrow view draws one pane: an explicit open must reveal its destination there.
       if (activate && beside && this.narrow) this.activePaneId = this._groupOf(tabId)!.paneId;
     }
-    if (config.viewState) this._groupOf(tabId)?.pane.setPageViewState(tabId, config.viewState);
-    if (activate) this.focusedPane.focusActiveContent();
-    return tabId;
   }
 
   isOpen(kind: string, key: string): boolean {
@@ -1182,22 +1286,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   }
 
   get snapshot(): TabGroupsSnapshot {
-    const projected = this.groups.map((group, index) => ({
-      group,
-      index,
-      tabManager: this._projectPaneSnapshot(group),
-    }));
-    // 单独成窗的页签记回原来那一格(那一格没了就记在第一格):窗随主窗重载而关,读回来它在原处。
-    for (const windowPane of this.windowPanes.values()) {
-      const tabs = windowPane.pane.snapshot.tabs;
-      if (tabs.length === 0 || projected.length === 0) continue;
-      const home = projected.find(({ group }) => group === this.mainGroup) ?? projected[0];
-      home.tabManager = { ...home.tabManager, tabs: [...home.tabManager.tabs, ...tabs] };
-    }
-    let retained = projected.filter(
-      ({ group, tabManager }) => tabManager.tabs.length > 0 || group.pane.tabOrder.length === 0
-    );
-    if (retained.length === 0 && projected[0]) retained = [projected[0]];
+    const retained = this._retainedPaneSnapshots();
 
     const activeGroupId = retained.some(
       ({ group }) => group.paneId === this._lastPersistentActivePaneId
@@ -1230,6 +1319,26 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
       ...(this._displaced.size > 0 ? { displaced: Object.fromEntries(this._displaced) } : {}),
       ...(this._sideShares.size > 0 ? { sideShares: Object.fromEntries([...this._sideShares].filter(([tabId]) => retainedTabs.has(tabId))) } : {}),
     };
+  }
+
+  private _retainedPaneSnapshots() {
+    const projected = this.groups.map((group, index) => ({
+      group,
+      index,
+      tabManager: this._projectPaneSnapshot(group),
+    }));
+    // 单独成窗的页签记回原来那一格(那一格没了就记在第一格):窗随主窗重载而关,读回来它在原处。
+    for (const windowPane of this.windowPanes.values()) {
+      const tabs = windowPane.pane.snapshot.tabs;
+      if (tabs.length === 0 || projected.length === 0) continue;
+      const home = projected.find(({ group }) => group === this.mainGroup) ?? projected[0];
+      home.tabManager = { ...home.tabManager, tabs: [...home.tabManager.tabs, ...tabs] };
+    }
+    let retained = projected.filter(
+      ({ group, tabManager }) => tabManager.tabs.length > 0 || group.pane.tabOrder.length === 0
+    );
+    if (retained.length === 0 && projected[0]) retained = [projected[0]];
+    return retained;
   }
 
   restoreSnapshot(input: TabGroupsSnapshot): void {
@@ -1291,19 +1400,11 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     this._pair = null;
     if (this.groups.length < 2) return;
     const order = paneOrder(this.layout);
-    const savedSizes = this.layout.type === 'split' && this.layout.orientation === 'horizontal' && this.layout.children.length === 2 ? this.layout.sizes : null;
-    const primary = this.primaryChatTabId;
-    const main = (primary ? this._groupOf(primary) : undefined)
-      ?? (savedSide !== undefined ? this.groups.find((g) => g.paneId !== savedSide) : undefined)
-      ?? this.groups.find(({ pane }) => [...pane.entries.values()].some((entry) => this._registry.has(entry.kind) && this._registry.get(entry.kind).conversation))
-      ?? this.groups[0];
+    const savedSizes = this._savedPairSizes();
+    const main = this._restoredMainGroup(savedSide);
     const side = this.groups.find((g) => g !== main && g.paneId === this.activePaneId && g.pane.tabOrder.length > 0) ?? this.groups.find((g) => g !== main && g.pane.tabOrder.length > 0);
     const sideTab = side?.pane.resolvedActiveTabId;
-    for (const group of this.groups) {
-      if (group === main || group === side) continue;
-      for (const id of [...group.pane.tabOrder]) this._move(id, main);
-    }
-    for (const group of [...this.groups]) if (group !== main && group !== side) this.closePane(group.paneId);
+    this._mergeIntoMain(main, side);
     if (!side || !sideTab) return;
     this.sidePaneId = side.paneId;
     const pinned = main.pane.resolvedActiveTabId;
@@ -1313,6 +1414,29 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     if (savedSizes && this.layout.type === 'split') this.layout = setSplitSizes(this.layout, this.layout.id, savedSizes);
     this._syncGroupOrder();
     if (this.activePaneId !== side.paneId) this.activePaneId = main.paneId;
+  }
+
+  /** The shares of a saved side-by-side layout of exactly two panes; else none. */
+  private _savedPairSizes() {
+    return this.layout.type === 'split' && this.layout.orientation === 'horizontal' && this.layout.children.length === 2 ? this.layout.sizes : null;
+  }
+
+  /** _restorePair's main pane: the primary chat's, else the one a saved pair did not name as side, else the conversation's, else the first. */
+  private _restoredMainGroup(savedSide: string | undefined): Pane<R> {
+    const primary = this.primaryChatTabId;
+    return (primary ? this._groupOf(primary) : undefined)
+      ?? (savedSide !== undefined ? this.groups.find((g) => g.paneId !== savedSide) : undefined)
+      ?? this.groups.find(({ pane }) => [...pane.entries.values()].some((entry) => this._registry.has(entry.kind) && this._registry.get(entry.kind).conversation))
+      ?? this.groups[0];
+  }
+
+  /** Every tab outside the main and side panes joins the main strip; those panes close. */
+  private _mergeIntoMain(main: Pane<R>, side: Pane<R> | undefined): void {
+    for (const group of this.groups) {
+      if (group === main || group === side) continue;
+      for (const id of [...group.pane.tabOrder]) this._move(id, main);
+    }
+    for (const group of [...this.groups]) if (group !== main && group !== side) this.closePane(group.paneId);
   }
 
   hydrate(fallback?: unknown): boolean {
@@ -1374,26 +1498,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
         tabRemoved: (tabId, wasActive, after) => this._tabRemoved(paneId, tabId, wasActive, after),
         kindChanged: action((tabId: string) => this._kindChanged(tabId)),
         // Selecting a tab is explicit focus movement; opening a page uses _openFrom instead.
-        activating: (tabId) => {
-          if (this._selectChatWorkspaceTab(tabId)) return true;
-          const pair = this.pair;
-          if (pair && (tabId === pair.pinned || tabId === pair.side)) {
-            const current = this.focusedPane.resolvedActiveTabId;
-            if (!this.isPairVisible && current && current !== tabId) this.pairWith(current, tabId);
-            else this.pairWith(pair.pinned, pair.side, { by: 'restore' });
-            this.activePaneId = this._groupOf(tabId)!.paneId;
-            return true;
-          }
-          if (this.sidePaneId !== null) {
-            const current = this.focusedPane.resolvedActiveTabId;
-            if (current && current !== tabId) {
-              this.pairWith(current, tabId, { focus: true });
-              return true;
-            }
-          }
-          this.activePaneId = paneId;
-          return false;
-        },
+        activating: (tabId) => this._activateInPane(paneId, tabId),
         windowOpener: (tabId) => this.windowOpener?.(tabId) ?? null,
         split: (tabId) => { this.splitPane(paneId, 'right', tabId); },
         splitBlocked: (tabId) => this.splitBlocked(paneId, tabId, 'right'),
@@ -1402,11 +1507,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
           const tools = this.chatWorkspacePanes?.tools;
           return tools?.paneId === paneId ? tools.pane.tabOrder : this.stripTabIds;
         },
-        isOnScreen: (tabId) => {
-          if (!this.chatWorkspaceMode) return !this.narrow && (this._shownPair?.pinned === tabId || this._shownPair?.side === tabId);
-          const group = this._groupOf(tabId);
-          return !!group && this.isPaneShown(group.paneId) && group.pane.resolvedActiveTabId === tabId;
-        },
+        isOnScreen: (tabId) => this._isTabOnScreen(tabId),
         revealTab: (tabId) => {
           const group = this._groupOf(tabId);
           if (!group) return false;
@@ -1428,6 +1529,33 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
         separatePair: () => this.unpair({ declined: true }),
       },
     });
+  }
+
+  private _activateInPane(paneId: string, tabId: string): boolean {
+    if (this._selectChatWorkspaceTab(tabId)) return true;
+    const pair = this.pair;
+    if (pair && (tabId === pair.pinned || tabId === pair.side)) {
+      const current = this.focusedPane.resolvedActiveTabId;
+      if (!this.isPairVisible && current && current !== tabId) this.pairWith(current, tabId);
+      else this.pairWith(pair.pinned, pair.side, { by: 'restore' });
+      this.activePaneId = this._groupOf(tabId)!.paneId;
+      return true;
+    }
+    if (this.sidePaneId !== null) {
+      const current = this.focusedPane.resolvedActiveTabId;
+      if (current && current !== tabId) {
+        this.pairWith(current, tabId, { focus: true });
+        return true;
+      }
+    }
+    this.activePaneId = paneId;
+    return false;
+  }
+
+  private _isTabOnScreen(tabId: string): boolean {
+    if (!this.chatWorkspaceMode) return !this.narrow && (this._shownPair?.pinned === tabId || this._shownPair?.side === tabId);
+    const group = this._groupOf(tabId);
+    return !!group && this.isPaneShown(group.paneId) && group.pane.resolvedActiveTabId === tabId;
   }
 
   private _isPersistentTab(pane: PaneStore<R>, tabId: string | undefined): boolean {

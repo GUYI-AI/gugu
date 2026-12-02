@@ -3,6 +3,7 @@ import { availableParallelism, loadavg } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 import solid from 'vite-plugin-solid'
 import { vanillaExtractPlugin } from '@vanilla-extract/vite-plugin'
 import { playwright } from '@vitest/browser-playwright'
@@ -181,6 +182,12 @@ const browserOptions = (name: string) => ({
 
 export default defineConfig({
   resolve: { alias },
+  // Build-time constants vite.config.mts bakes from a file (not from the environment), so tests see the same value.
+  define: {
+    __GUGU_MARKET_URL__: JSON.stringify(
+      (JSON.parse(readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8')) as { market: string }).market,
+    ),
+  },
   // Dependency archives are workspace inputs for installation, not source to watch in every test collector.
   server: { watch: { ignored: ['**/.ci-cache/**'] } },
   // @@@shard-cache-dir — 同一份 checkout 上并发的几个 `--shard` 进程各自一份 vite 缓存。

@@ -13,6 +13,8 @@ let hosts = 0;
 vi.mock('./app-given-section', () => ({ AppGivenSection: () => React.createElement('div', { 'data-testid': 'given' }) }));
 
 const { AppManagePage } = await import('./app-manage-page');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 
 const translate = ((key: string, params?: Record<string, string>) =>
   params ? `${key}(${Object.values(params).join('|')})` : key) as never;
@@ -132,6 +134,16 @@ describe('App 设置页', () => {
     });
   });
 
+  it('keeps the declared tools explanation when the app’s tools permission is withdrawn', async () => {
+    const agentTools = vi.fn(async () => ({ success: true, data: [{ name: 'add', about: 'Add a note' }] }));
+    await render({ api: { ...api, agentTools }, revoked: ['agents:tools'] }, async (document) => {
+      const row = document.querySelector('[data-testid="app-manage-tools"]');
+      expect(row?.textContent).toContain('extensions.addsToolsWhenOn(notes)');
+      expect(row?.textContent).not.toContain('extensions.manageTools(');
+    });
+    expect(agentTools).not.toHaveBeenCalled();
+  });
+
   it('a section it has nothing for is not drawn: an App from a folder has no version history, the phone no agents', async () => {
     await render({ origin: 'folder' }, async (document) => {
       expect(document.querySelector('[data-testid="app-manage-history"]')).toBeNull();
@@ -215,6 +227,19 @@ describe('App 设置页', () => {
       expect(open).toHaveBeenCalledOnce();
       expect(update).toHaveBeenCalledOnce();
     });
+  });
+
+  it('shows the update failure and routes the primary retry to the update action', async () => {
+    const onLifecycle = vi.fn();
+    await render({
+      lifecycle: { kind: 'update', version: '1.1.0' }, updateError: 'Download interrupted', upToDate: true, onLifecycle,
+    }, async (document) => {
+      expect(document.querySelector('[role="alert"]')?.textContent).toBe('Download interrupted');
+      expect(document.body.textContent).not.toContain('extensions.upToDate');
+      expect(document.querySelector('[data-testid="app-manage-action"]')?.textContent).toBe('extensions.retry');
+      await click(document, '[data-testid="app-manage-action"]');
+    });
+    expect(onLifecycle).toHaveBeenCalledOnce();
   });
 
   it('says what the market says of this copy, and does not need the market to draw the rest', async () => {

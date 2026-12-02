@@ -10,7 +10,7 @@ import type { AgentAttention, AgentStatusView, AgentWaitKind } from './agentStat
 /** 可达:只有聊天侧有这一轴(会话页与手机会话行上的会话就在那台机器上)。 */
 export type AgentReachability = 'online' | 'offline' | 'archived' | 'removed' | 'pending'
 
-export const AGENT_STATUS_TONES = [
+const AGENT_STATUS_TONES = [
   'running',
   'parked',
   'needs_user',
@@ -114,6 +114,11 @@ export function presentAgentStatus(input: AgentStatusInput & { hostOnline?: bool
   if (!hostOnline && reading?.status === 'working') return null
   const idle = reachability === 'online' ? still('online') : still('idle')
   if (reading === null) return reachability === 'online' ? idle : still('none')
+  return presentReading(reading, idle, unseen)
+}
+
+/** The reading's own cell, once reachability and lifecycle have had their say. */
+function presentReading(reading: AgentStatusView, idle: AgentStatusPresentation, unseen: boolean): AgentStatusPresentation {
   switch (reading.status) {
     case 'working':
       return reading.detail === 'parked' ? still('parked') : { tone: 'running', label: 'running', animate: true, emphasis: false }

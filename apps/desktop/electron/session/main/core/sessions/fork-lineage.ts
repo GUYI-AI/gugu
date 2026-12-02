@@ -1,4 +1,4 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, type Dirent } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -11,7 +11,7 @@ const SESSION_FILE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 /** Reading a multi-hundred-MB transcript for lineage is wasteful; the copied ancestor
  * prefix sits at the head of the file, so a capped scan still ranks parents correctly.
  * Only used to rank several same-root candidates when a new fork appears — never per sweep. */
-export const TRANSCRIPT_UUID_SCAN_MAX_LINES = 5000;
+const TRANSCRIPT_UUID_SCAN_MAX_LINES = 5000;
 
 /**
  * Claude Code archives transcripts under `<config>/projects/<slug>/<sessionId>.jsonl`,
@@ -31,14 +31,10 @@ export type SessionTranscriptFile = {
   filePath: string;
 };
 
-export type SessionTranscript = SessionTranscriptFile & {
-  mtimeMs: number;
-};
-
 /** List `<uuid>.jsonl` session transcript files in a Claude project dir — names only, no
  * stat. A missing dir means no Claude sessions ran in this workspace yet — normal. */
 export async function listProviderSessionTranscriptFiles(dir: string): Promise<SessionTranscriptFile[]> {
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
   } catch (error) {
@@ -137,7 +133,7 @@ export async function readTranscriptUuids(
   return uuids;
 }
 
-export type ForkParentCandidate = {
+type ForkParentCandidate = {
   sessionId: string;
   uuids: Set<string>;
   lastInteractedAt: string | null;

@@ -7,7 +7,7 @@ export function nativePendingInputLookup(sessionId: string): NativeInputLookup {
   let isCurrent = () => true;
   const lookup: NativeInputLookup = async input => {
     tail ??= (async () => {
-      const { readSessionRow, locateRow } = await import('../session-timeline/service');
+      const { readSessionRow, locateRow } = await import('../session-timeline/session-rows');
       const row = readSessionRow(sessionId, { includeArchived: true });
       if (!row) return { find: () => ({ state: 'incomplete' as const, reason: 'native_session_unavailable' }) };
       const { provider, providerSessionId, runtime } = row;

@@ -8,6 +8,7 @@ import { SessionAvatar } from '@/components/session-watch/StatusGlyph';
 import { sessionMenu, type SessionMenuAction } from '@/session/shared/session-menu';
 import { copySessionId } from '@renderer/features/sessions/copy-session-id';
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow';
+import { openInWindow } from '@renderer/app/screen-layout-actions';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
 import { innerSidebarChat } from './inner-sidebar-anchor';
@@ -42,6 +43,7 @@ export const OneListSessionRow = observer(function OneListSessionRow({ projectId
     rename: () => commandRegistry.dispatch('session.rename', { projectId, sessionId }),
     archive: () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ projectId, sessionId })),
     'copy-id': () => void copySessionId(sessionId),
+    'open-window': () => openInWindow({ kind: 'session', projectId, sessionId }),
     ...(agentId ? { 'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, false) } : {}),
   };
   return (
@@ -52,12 +54,14 @@ export const OneListSessionRow = observer(function OneListSessionRow({ projectId
         preview=""
         selected={open}
         onOpen={() => openSidebarSession(projectId, sessionId)}
+        // 双击 = 单独成窗(同内层侧栏那一行):前两下单击已经照常打开了它,openInWindow 把它从这屏拿走。
+        onDoubleClick={run['open-window']}
         data-task-row={sessionId}
       />
       {menu.menuPos ? (
         <Menu x={menu.menuPos.x} y={menu.menuPos.y} onClose={menu.closeMenu}>
           <MenuTableItems
-            items={sessionMenu('one-list-task', { pinned: entry.isPinned, sidebarPin: agentId ? 'unpin' : null }, new Set(Object.keys(run) as SessionMenuAction[]))}
+            items={sessionMenu('one-list-task', { pinned: entry.isPinned, sidebarPin: agentId ? 'unpin' : null, canOpenWindow: true }, new Set(Object.keys(run) as SessionMenuAction[]))}
             onAction={(id) => { menu.closeMenu(); run[id]!(); }}
             testIdPrefix="one-list-task-menu"
           />

@@ -22,6 +22,7 @@ import { sessionBornInChatId, type Session } from '@shared/core/sessions/session
 import { firstUtteranceOf, initialAgentStatus } from '@shared/core/sessions/initial-agent-status';
 import { gitWorktreeUpdateChannel } from '@shared/core/git/events';
 import { prSyncProgressChannel, prUpdatedChannel } from '@shared/core/pull-requests/prEvents';
+import type { PullRequest } from '@shared/core/pull-requests/pull-requests';
 import {
   lifecycleScriptStatusChannel,
   sessionProvisionProgressChannel,
@@ -142,6 +143,18 @@ export class ProjectSessionsStore {
     // 这个项目在哪台机器上,它的会话事件就在那台机器上订(本机 = null)。
     const machine = machineRegistry.machineOf(projectId);
     this._offs.push(
+      ...this._watchSessionLifecycle(machine),
+      ...this._watchPullRequests(machine)
+    );
+
+    this._disposeRepositoryReaction = reaction(
+      () => this._repository.pullRequestRepositoryUrl,
+      () => this._reloadProvisionedPrs()
+    );
+  }
+
+  private _watchSessionLifecycle(machine: ReturnType<typeof machineRegistry.machineOf>): Array<() => void> {
+    return [
       onMachineEvent(machine, sessionCreatedChannel, ({ session }) => {
         this.acceptCreatedSession(session);
       }),
@@ -198,29 +211,17 @@ export class ProjectSessionsStore {
         if (!session || !isProvisioned(session)) return;
         runInAction(() => session.transitionToUnprovisioned('idle'));
       }),
-      onMachineEvent(machine, prUpdatedChannel, ({ prs }) => {
-        const repoUrl = this._repository.pullRequestRepositoryUrl;
-        if (!repoUrl) return;
-        for (const pr of prs) {
-          if (pr.repositoryUrl !== repoUrl) continue;
-          for (const [, store] of this.sessions) {
-            if (!isRegistered(store)) continue;
-            const branchName = getSessionGitWorktreeStore(this.projectId, store.id)?.branchName;
-            if (branchName !== pr.headRefName) continue;
-            runInAction(() => {
-              const idx = store.prs.findIndex((p) => p.url === pr.url);
-              store.prs = idx >= 0 ? store.prs.map((p, i) => (i === idx ? pr : p)) : [...store.prs, pr];
-            });
-          }
-        }
-      }),
+    ];
+  }
+
+  private _watchPullRequests(machine: ReturnType<typeof machineRegistry.machineOf>): Array<() => void> {
+    return [
+      onMachineEvent(machine, prUpdatedChannel, ({ prs }) => this._applyPullRequestUpdates(prs)),
       onMachineEvent(machine, prSyncProgressChannel, (progress) => {
         if (progress.status !== 'done') return;
         const repoUrl = this._repository.pullRequestRepositoryUrl;
         if (!repoUrl || progress.remoteUrl !== repoUrl) return;
-        for (const [, store] of this.sessions) {
-          if (isProvisioned(store)) void this._reloadPrsForSession(store);
-        }
+        this._reloadProvisionedPrs();
       }),
       workspaceEvents.on(gitWorktreeUpdateChannel, (payload) => {
         if (payload.projectId !== this.projectId || payload.update.kind !== 'head') return;
@@ -230,16 +231,30 @@ export class ProjectSessionsStore {
           }
         }
       })
-    );
+    ];
+  }
 
-    this._disposeRepositoryReaction = reaction(
-      () => this._repository.pullRequestRepositoryUrl,
-      () => {
-        for (const [, store] of this.sessions) {
-          if (isProvisioned(store)) void this._reloadPrsForSession(store);
-        }
+  private _applyPullRequestUpdates(prs: readonly PullRequest[]): void {
+    const repoUrl = this._repository.pullRequestRepositoryUrl;
+    if (!repoUrl) return;
+    for (const pr of prs) {
+      if (pr.repositoryUrl !== repoUrl) continue;
+      for (const [, store] of this.sessions) {
+        if (!isRegistered(store)) continue;
+        const branchName = getSessionGitWorktreeStore(this.projectId, store.id)?.branchName;
+        if (branchName !== pr.headRefName) continue;
+        runInAction(() => {
+          const idx = store.prs.findIndex((p) => p.url === pr.url);
+          store.prs = idx >= 0 ? store.prs.map((p, i) => (i === idx ? pr : p)) : [...store.prs, pr];
+        });
       }
-    );
+    }
+  }
+
+  private _reloadProvisionedPrs(): void {
+    for (const [, store] of this.sessions) {
+      if (isProvisioned(store)) void this._reloadPrsForSession(store);
+    }
   }
 
   acceptCreatedSession(session: Session): void {

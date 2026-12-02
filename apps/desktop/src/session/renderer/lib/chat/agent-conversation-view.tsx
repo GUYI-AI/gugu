@@ -2,7 +2,7 @@ import { connectDeliveredMessagePresentation, openTranscriptImage, resolveDelive
 import { rendererLogger } from '@/lib/log';
 import { nativeChatAppearance } from './native-chat-appearance.css';
 import { ChatComposer } from '@gugu/session-ui/react/components';
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ChatTranscript, type ChatTranscriptProps } from './chat-transcript';
 import { ConversationCreditNotice } from '@/components/chat/ConversationCreditNotice';
@@ -13,7 +13,7 @@ import { useLocale } from '@/i18n';
 import { pendingPasswordReveal, passwordRevealCompleted, watchPasswordReveal } from '@/lib/passwordBetaNotifications';
 
 /** Every agent conversation uses the project page's transcript and composer. Hosts own data and navigation. */
-export type AgentConversationViewProps = ChatTranscriptProps & {
+type AgentConversationViewProps = ChatTranscriptProps & {
   composerContent?: ReactNode;
   shown?: boolean;
   onVisibleItems?: (ids: readonly string[]) => void;
@@ -24,20 +24,18 @@ export type AgentConversationViewProps = ChatTranscriptProps & {
   onReturnToLatest?: () => void;
 };
 
-export function AgentConversationView({ layout, composerContent, shown = true, onVisibleItems, style, className, onReady, onReturnToLatest, ...props }: AgentConversationViewProps) {
-  useLocale(); // Keep the recovery control in the current UI language.
-  const root = useRef<HTMLDivElement>(null);
-  const view = useRef<ChatView | null>(null);
-  const [atBottom, setAtBottom] = useState(true);
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
+type TranscriptCommands = NonNullable<ChatTranscriptProps['commands']>;
+type VisibleItems = NonNullable<AgentConversationViewProps['onVisibleItems']>;
+
+function usePasswordReveal(view: RefObject<ChatView | null>, state: ChatTranscriptProps['state'], commands: ChatTranscriptProps['commands']) {
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
     let tries = 0;
     const reveal = () => {
       const target = pendingPasswordReveal();
       if (!target || ++tries > 40) { if (timer) clearInterval(timer); timer = undefined; return; }
-      if (props.commands?.conversationAgentSession?.() !== target.sessionId || !view.current) return;
-      const items = props.state.transcript.state.committedTurns.flatMap(turn => turn.items);
+      if (commands?.conversationAgentSession?.() !== target.sessionId || !view.current) return;
+      const items = state.transcript.state.committedTurns.flatMap(turn => turn.items);
       const item = items.find(item => item.kind === 'message' && item.ownerNotification?.requestId === target.requestId);
       if (item && view.current.revealItem(item.id)) { view.current.scrollToItem(item.id, { behavior: 'smooth' }); passwordRevealCompleted(target.requestId); }
     };
@@ -45,18 +43,152 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
     const close = watchPasswordReveal(start);
     start();
     return () => { close(); if (timer) clearInterval(timer); };
-  }, [props.state, props.commands]);
+  }, [state, commands, view]);
+}
+
+function conversationCommands(hostCommands: ChatTranscriptProps['commands']): TranscriptCommands {
+  const resolveAttachment: NonNullable<ChatTranscriptProps['commands']>['resolveAttachment'] = attachment =>
+    /^gugu-(message-)?file:\/\//.test(attachment.id) ? resolveDeliveredAttachment(attachment.id) : hostCommands?.resolveAttachment?.(attachment) ?? Promise.resolve(null);
+  return { ...hostCommands, resolveAttachment,
+    // A picture opens in the shared viewer here, for every host; a file goes to its host.
+    onViewAttachment: arg => arg.attachment.kind === 'file' || arg.attachment.kind === 'annotation' ? hostCommands?.onViewAttachment?.(arg)
+      : openTranscriptImage(arg.attachment, arg.thumb, resolveAttachment),
+  };
+}
+
+const readableRows = '[data-agent-conversation-message], [data-activity-read-ids]';
+
+function isReadableTranscriptRow(element: Element, host: HTMLDivElement, slot: HTMLElement | null, requiresComposerSlot: boolean) {
+  const viewport = host.getBoundingClientRect();
+  if (requiresComposerSlot && (!slot || slot.getBoundingClientRect().height <= 0)) return false;
+  const process = element.closest('[data-slot="conversation-process-steps"]')?.getBoundingClientRect();
+  const top = process ? Math.max(viewport.top, process.top) : viewport.top;
+  const bottom = Math.min(viewport.bottom, slot ? slot.getBoundingClientRect().top : viewport.bottom, process?.bottom ?? viewport.bottom);
+  const body = element.querySelector('[data-user-card], [data-attachment-chip]') ?? element;
+  const content = body.getBoundingClientRect();
+  // A covered short bubble has not been read. A reply taller than the
+  // viewport becomes eligible when its end reaches the readable region.
+  return bottom > top && content.width > 0 && content.height > 0 && content.bottom > top && content.bottom <= bottom
+    && (content.top >= top || content.height > bottom - top)
+    && content.right > viewport.left && content.left < viewport.right;
+}
+
+function createReadReporter(host: HTMLDivElement, slot: HTMLElement | null, requiresComposerSlot: boolean, onVisibleItems: VisibleItems) {
+  let observing = true;
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  const candidates = new Map<Element, { geometry: string; since: number }>();
+  const report = (elements: readonly Element[]) => {
+    if (!observing || document.visibilityState === 'hidden') return;
+    const ids: string[] = [];
+    for (const element of elements) {
+      if (!isReadableTranscriptRow(element, host, slot, requiresComposerSlot)) { candidates.delete(element); continue; }
+      const rect = element.getBoundingClientRect();
+      const activityIds = element.getAttribute('data-activity-read-ids');
+      const geometry = `${rect.top}/${rect.bottom}/${slot?.getBoundingClientRect().top ?? ''}/${activityIds ?? ''}`;
+      const candidate = candidates.get(element);
+      if (!candidate || candidate.geometry !== geometry) candidates.set(element, { geometry, since: performance.now() });
+      else if (performance.now() - candidate.since >= 250) {
+        const id = element.getAttribute('data-agent-conversation-message');
+        if (id) ids.push(id);
+        if (activityIds) ids.push(...JSON.parse(activityIds) as string[]);
+      }
+    }
+    if (settle === undefined && elements.some(element => { const candidate = candidates.get(element); return candidate && performance.now() - candidate.since < 250; })) settle = setTimeout(() => {
+      settle = undefined;
+      report([...host.querySelectorAll(readableRows)]);
+    }, 260);
+    if (ids.length) onVisibleItems(ids);
+  };
+  return {
+    report,
+    active: () => observing,
+    stop() {
+      observing = false;
+      clearTimeout(settle);
+    },
+  };
+}
+
+function createReadObserver(host: HTMLDivElement, slot: HTMLElement | null, report: (elements: readonly Element[]) => void, schedule: () => void) {
+  let seen = new WeakSet<Element>();
+  let observer: IntersectionObserver;
+  const observe = () => host.querySelectorAll(readableRows).forEach(element => {
+    if (!seen.has(element)) { seen.add(element); observer.observe(element); }
+  });
+  const resetObserver = () => {
+    const rect = host.getBoundingClientRect();
+    const bottom = slot ? Math.min(rect.bottom, slot.getBoundingClientRect().top) : rect.bottom;
+    observer?.disconnect();
+    seen = new WeakSet();
+    observer = new IntersectionObserver(entries => {
+      report(entries.filter(entry => entry.isIntersecting && entry.intersectionRect.height > 0).map(entry => entry.target));
+    }, { root: host, rootMargin: `0px 0px -${Math.max(0, rect.bottom - bottom)}px 0px`, threshold: Number.EPSILON });
+    observe();
+    schedule();
+  };
+  return {
+    reset: resetObserver,
+    observeNew: observe,
+    reobserve(element: Element) {
+      observer.unobserve(element);
+      observer.observe(element);
+    },
+    disconnect: () => observer.disconnect(),
+  };
+}
+
+function watchReadableRows(host: HTMLDivElement, slot: HTMLElement | null, requiresComposerSlot: boolean, onVisibleItems: VisibleItems) {
+  const reporter = createReadReporter(host, slot, requiresComposerSlot, onVisibleItems);
+  let frame = 0;
+  // A virtual row can already intersect before its anchored body is laid out.
+  // Read again after layout changes, even if the person does not scroll.
+  const schedule = () => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      reporter.report([...host.querySelectorAll(readableRows)]);
+    });
+  };
+  const readObserver = createReadObserver(host, slot, reporter.report, schedule);
+  readObserver.reset();
+  const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(readObserver.reset);
+  resize?.observe(host);
+  if (slot) resize?.observe(slot);
+  const mutations = new MutationObserver(records => {
+    for (const record of records) if (record.type === 'attributes' && (record.target as Element).matches(readableRows)) { readObserver.reobserve(record.target as Element); }
+    readObserver.observeNew();
+    schedule();
+  });
+  mutations.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-agent-conversation-message', 'data-activity-read-ids', 'style'] });
+  readObserver.observeNew();
+  const visibleAgain = () => {
+    if (!reporter.active() || document.visibilityState === 'hidden') return;
+    host.querySelectorAll(readableRows).forEach(readObserver.reobserve);
+    schedule();
+  };
+  document.addEventListener('visibilitychange', visibleAgain);
+  host.addEventListener('scroll', schedule, true);
+  return () => {
+    reporter.stop();
+    cancelAnimationFrame(frame);
+    host.removeEventListener('scroll', schedule, true);
+    document.removeEventListener('visibilitychange', visibleAgain);
+    mutations.disconnect();
+    resize?.disconnect();
+    readObserver.disconnect();
+  };
+}
+
+export function AgentConversationView({ layout, composerContent, shown = true, onVisibleItems, style, className, onReady, onReturnToLatest, ...props }: AgentConversationViewProps) {
+  useLocale(); // Keep the recovery control in the current UI language.
+  const root = useRef<HTMLDivElement>(null);
+  const view = useRef<ChatView | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  usePasswordReveal(view, props.state, props.commands);
   const hostCommands = props.commands;
   // Composer-only renders must not republish commands and remeasure history.
-  const commands = useMemo<NonNullable<ChatTranscriptProps['commands']>>(() => {
-    const resolveAttachment: NonNullable<ChatTranscriptProps['commands']>['resolveAttachment'] = attachment =>
-      /^gugu-(message-)?file:\/\//.test(attachment.id) ? resolveDeliveredAttachment(attachment.id) : hostCommands?.resolveAttachment?.(attachment) ?? Promise.resolve(null);
-    return { ...hostCommands, resolveAttachment,
-      // A picture opens in the shared viewer here, for every host; a file goes to its host.
-      onViewAttachment: arg => arg.attachment.kind === 'file' || arg.attachment.kind === 'annotation' ? hostCommands?.onViewAttachment?.(arg)
-        : openTranscriptImage(arg.attachment, arg.thumb, resolveAttachment),
-    };
-  }, [hostCommands]);
+  const commands = useMemo(() => conversationCommands(hostCommands), [hostCommands]);
   useEffect(() => {
     if (!props.state?.session?.setDeliveredMessages) return;
     return connectDeliveredMessagePresentation(props.state, async id => {
@@ -64,95 +196,12 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
       return chatService.getMessageById(id, await getCurrentAuthUserId());
     }, (messageId, error) => rendererLogger('chat/delivery-presentation').warn({ messageId, error }, 'Could not load original attachment message'));
   }, [props.state]);
+  const hasComposerContent = !!composerContent;
   useEffect(() => {
     const host = root.current;
     if (!host || !shown || !onVisibleItems) return;
-    let observing = true;
-    let seen = new WeakSet<Element>();
-    let observer: IntersectionObserver;
-    let frame = 0;
-    let settle: ReturnType<typeof setTimeout> | undefined;
-    const readableRows = '[data-agent-conversation-message], [data-activity-read-ids]';
-    const candidates = new Map<Element, { geometry: string; since: number }>();
-    const readable = (element: Element) => {
-      const viewport = host.getBoundingClientRect();
-      if ((composerContent || props.composer === 'slot') && (!slot || slot.getBoundingClientRect().height <= 0)) return false;
-      const process = element.closest('[data-slot="conversation-process-steps"]')?.getBoundingClientRect();
-      const top = process ? Math.max(viewport.top, process.top) : viewport.top;
-      const bottom = Math.min(viewport.bottom, slot ? slot.getBoundingClientRect().top : viewport.bottom, process?.bottom ?? viewport.bottom);
-      const body = element.querySelector('[data-user-card], [data-attachment-chip]') ?? element;
-      const content = body.getBoundingClientRect();
-      // A covered short bubble has not been read. A reply taller than the
-      // viewport becomes eligible when its end reaches the readable region.
-      return bottom > top && content.width > 0 && content.height > 0 && content.bottom > top && content.bottom <= bottom
-        && (content.top >= top || content.height > bottom - top)
-        && content.right > viewport.left && content.left < viewport.right;
-    };
-    const report = (elements: readonly Element[]) => {
-      if (!observing || document.visibilityState === 'hidden') return;
-      const ids: string[] = [];
-      for (const element of elements) {
-        if (!readable(element)) { candidates.delete(element); continue; }
-        const rect = element.getBoundingClientRect();
-        const activityIds = element.getAttribute('data-activity-read-ids');
-        const geometry = `${rect.top}/${rect.bottom}/${slot?.getBoundingClientRect().top ?? ''}/${activityIds ?? ''}`;
-        const candidate = candidates.get(element);
-        if (!candidate || candidate.geometry !== geometry) candidates.set(element, { geometry, since: performance.now() });
-        else if (performance.now() - candidate.since >= 250) {
-          const id = element.getAttribute('data-agent-conversation-message');
-          if (id) ids.push(id);
-          if (activityIds) ids.push(...JSON.parse(activityIds) as string[]);
-        }
-      }
-      if (settle === undefined && elements.some(element => { const candidate = candidates.get(element); return candidate && performance.now() - candidate.since < 250; })) settle = setTimeout(() => {
-        settle = undefined;
-        report([...host.querySelectorAll(readableRows)]);
-      }, 260);
-      if (ids.length) onVisibleItems(ids);
-    };
-    // A virtual row can already intersect before its anchored body is laid out.
-    // Read again after layout changes, even if the person does not scroll.
-    const schedule = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        report([...host.querySelectorAll(readableRows)]);
-      });
-    };
-    const observe = () => host.querySelectorAll(readableRows).forEach(element => {
-      if (!seen.has(element)) { seen.add(element); observer.observe(element); }
-    });
-    const resetObserver = () => {
-      const rect = host.getBoundingClientRect();
-      const bottom = slot ? Math.min(rect.bottom, slot.getBoundingClientRect().top) : rect.bottom;
-      observer?.disconnect();
-      seen = new WeakSet();
-      observer = new IntersectionObserver(entries => {
-        report(entries.filter(entry => entry.isIntersecting && entry.intersectionRect.height > 0).map(entry => entry.target));
-      }, { root: host, rootMargin: `0px 0px -${Math.max(0, rect.bottom - bottom)}px 0px`, threshold: Number.EPSILON });
-      observe();
-      schedule();
-    };
-    resetObserver();
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resetObserver);
-    resize?.observe(host);
-    if (slot) resize?.observe(slot);
-    const mutations = new MutationObserver(records => {
-      for (const record of records) if (record.type === 'attributes' && (record.target as Element).matches(readableRows)) { observer.unobserve(record.target as Element); observer.observe(record.target as Element); }
-      observe();
-      schedule();
-    });
-    mutations.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-agent-conversation-message', 'data-activity-read-ids', 'style'] });
-    observe();
-    const visibleAgain = () => {
-      if (!observing || document.visibilityState === 'hidden') return;
-      host.querySelectorAll(readableRows).forEach(element => { observer.unobserve(element); observer.observe(element); });
-      schedule();
-    };
-    document.addEventListener('visibilitychange', visibleAgain);
-    host.addEventListener('scroll', schedule, true);
-    return () => { observing = false; clearTimeout(settle); cancelAnimationFrame(frame); host.removeEventListener('scroll', schedule, true); document.removeEventListener('visibilitychange', visibleAgain); mutations.disconnect(); resize?.disconnect(); observer.disconnect(); };
-  }, [shown, onVisibleItems, slot, !!composerContent, props.composer]);
+    return watchReadableRows(host, slot, hasComposerContent || props.composer === 'slot', onVisibleItems);
+  }, [shown, onVisibleItems, slot, hasComposerContent, props.composer]);
   return <div ref={root} data-agent-conversation="" className={`${className ?? 'relative min-h-0 flex-1'} ${nativeChatAppearance}`} style={style}>
     <ChatTranscript stickToBottom {...props}
       composer={composerContent ? 'slot' : props.composer}

@@ -70,7 +70,7 @@ vi.mock('@/lib/sampleProject', () => ({
   },
   dismissSampleProject: async () => { await io.dismiss(); },
 }));
-vi.mock('@/lib/assistantShellBridge', () => ({ readAssistantShellBridge: () => ({ getSnapshot: () => ({ ownerId: io.signedIn }) }) }));
+vi.mock('@/lib/shellIdentity', () => ({ readShellIdentityBridge: () => ({ getSnapshot: () => ({ ownerId: io.signedIn }) }) }));
 vi.mock('@/lib/composerVerbBridge', () => ({ setComposerVerb: io.setComposerVerb }));
 // The chat list has loaded (the shell published it); the account projects above are drawn as rows.
 vi.mock('@/lib/sidebarChatsBridge', () => ({ readSidebarChatSignals: () => ({ listedGroups: new Set<string>() }), subscribeSidebarChatSignals: () => () => {} }));
@@ -114,6 +114,8 @@ vi.mock('@renderer/lib/ipc', () => ({
   },
 }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { navigation: { navigate: io.navigate } } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/utils/logger', () => ({ log: { error: io.logError, warn: vi.fn() } }));
 
 const { SampleComposer, SAMPLE_DRAFT_KEY } = await import('./sample-composer');

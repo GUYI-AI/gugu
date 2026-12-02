@@ -17,7 +17,7 @@ export interface AppModalPresentation {
   dismiss(error?: string): void | Promise<void>;
 }
 const MODAL_EVENT = 'gugu:app-modal';
-export type AppModalEvent = { type: 'open'; presentation: AppModalPresentation } | { type: 'close' | 'focus-close'; id: string };
+type AppModalEvent = { type: 'open'; presentation: AppModalPresentation } | { type: 'close' | 'focus-close'; id: string };
 
 function dispatch(detail: AppModalEvent): void {
   const event = new CustomEvent(MODAL_EVENT, { detail, cancelable: true });

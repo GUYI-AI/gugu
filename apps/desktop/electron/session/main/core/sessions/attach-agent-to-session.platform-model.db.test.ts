@@ -32,6 +32,9 @@ vi.mock('../agents/fork-legs', () => ({ forkRuntimes: () => ['pty', 'acp'] }));
 vi.mock('../projects/utils', () => ({
   resolveSession: () => ({ sessions: { startSession: mocks.startSession } }),
 }));
+vi.mock('../projects/resolve-session', () => ({
+  resolveSession: () => ({ sessions: { startSession: mocks.startSession } }),
+}));
 vi.mock('./session-events', () => ({ sessionEvents: { _emit: vi.fn() } }));
 // 落行之后挂载这条会话:挂载本身(工作区、provider)不是这里的命题。
 vi.mock('./spawn-session', () => ({

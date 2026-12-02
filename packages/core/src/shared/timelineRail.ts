@@ -1,6 +1,7 @@
 import { readDeliveryEnvelope, type DeliveryReadFacts } from '../local/agent/deliveryEnvelope'
+import { readMessageQuote } from './ui/messageQuote'
 
-export type TimelineRailSenderType = 'human' | 'agent'
+type TimelineRailSenderType = 'human' | 'agent'
 
 export interface TimelineRailOptions {
   selfUserId?: string | null
@@ -8,7 +9,7 @@ export interface TimelineRailOptions {
   resolveSenderType?: (fromId: string) => TimelineRailSenderType | null | undefined
 }
 
-export interface TimelineRailMessage {
+interface TimelineRailMessage {
   text: string
   /** null is a person's direct input; deliveries retain the source and sender facts. */
   sender: DeliveryReadFacts | null
@@ -37,7 +38,8 @@ export function timelineRailMessages(text: string, options: TimelineRailOptions 
 export function timelineRailCandidates(text: string): TimelineRailMessage[] {
   const delivery = readDeliveryEnvelope(text)
   if (!delivery) {
-    const prompt = timelineRailPreviewText(text)
+    // A quoted prompt previews as what was typed; its source block is the reply mark's, not the words (messageQuoteText).
+    const prompt = timelineRailPreviewText(readMessageQuote(text)?.body ?? text)
     return prompt ? [{ text: prompt, sender: null }] : []
   }
   return delivery.segments.flatMap(({ body, facts }) => {

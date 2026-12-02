@@ -11,7 +11,7 @@ import { SESSIONPAGE_SESSION_CACHE_KEY } from '../sessionpage/sessionpage-sessio
  * session has a name from its first row and provisioning only ever binds the name the session carries.
  * Binding clears the record (renameSession.ts); unbinding writes the identity's last name back.
  */
-export interface SessionNamer {
+interface TaskNamer {
   /**
    * The engine default (`<engine label> <serial>`), numbered and reserved by the identity host past
    * every bound identity and `taken` (the names this host's sessions already carry).
@@ -25,24 +25,24 @@ export interface SessionNamer {
   renameBound(sessionId: string, agentUserId: string, name: string, source: 'manual' | 'auto'): Promise<void>;
 }
 
-let namer: SessionNamer | null = null;
+let namer: TaskNamer | null = null;
 
-export function setSessionNamer(next: SessionNamer | null): void {
+export function setTaskNamer(next: TaskNamer | null): void {
   namer = next;
 }
 
-export function sessionNamer(): SessionNamer {
+export function taskNamer(): TaskNamer {
   if (!namer) throw new Error('No task namer is installed on this host');
   return namer;
 }
 
-export async function sessionNameFor(provider: AgentProviderId, chosen?: string | null): Promise<string> {
+export async function taskNameFor(provider: AgentProviderId, chosen?: string | null): Promise<string> {
   const name = chosen?.trim();
   if (name) return name;
   const taken = (await db.select({ config: sessions.config }).from(sessions))
     .map((row) => row.config?.agentDisplayName?.trim() ?? '')
     .filter(Boolean);
-  const fallback = (await sessionNamer().defaultName(provider, taken)).trim();
+  const fallback = (await taskNamer().defaultName(provider, taken)).trim();
   if (!fallback) throw new Error(`Task namer returned an empty default name for ${provider}`);
   return fallback;
 }
@@ -55,15 +55,15 @@ export async function sessionNameFor(provider: AgentProviderId, chosen?: string 
  * only scopes the runtime sweeps (publishing pending names here). Should two accounts each have bound
  * an identity to one session, the signed-in account's names it.
  */
-export type BoundSessionName = { agentUserId: string; name: string; pending: boolean; ownerUserId: string };
+type BoundTaskName = { agentUserId: string; name: string; pending: boolean; ownerUserId: string };
 
 let owner: string | null = null;
 let loaded = false;
-let bound = new Map<string, BoundSessionName>();
+let bound = new Map<string, BoundTaskName>();
 let saves = 0;
 
-function project(agents: readonly LocalAgentRecord[]): Map<string, BoundSessionName> {
-  const next = new Map<string, BoundSessionName>();
+function project(agents: readonly LocalAgentRecord[]): Map<string, BoundTaskName> {
+  const next = new Map<string, BoundTaskName>();
   for (const agent of agents) {
     const sessionId = agent.cache?.[SESSIONPAGE_SESSION_CACHE_KEY];
     if (typeof sessionId !== 'string' || !sessionId || !agent.gugu_user_id || !agent.name.trim()) continue;
@@ -74,18 +74,18 @@ function project(agents: readonly LocalAgentRecord[]): Map<string, BoundSessionN
   return next;
 }
 
-export type SessionNameChange = { sessionId: string; previous?: BoundSessionName; next?: BoundSessionName };
-type SessionNamesChangedListener = (changes: readonly SessionNameChange[]) => void;
-const changedListeners = new Set<SessionNamesChangedListener>();
+type TaskNameChange = { sessionId: string; previous?: BoundTaskName; next?: BoundTaskName };
+type TaskNamesChangedListener = (changes: readonly TaskNameChange[]) => void;
+const changedListeners = new Set<TaskNamesChangedListener>();
 
 /** One event for every change of a bound session's name, including binding and unbinding. */
-export function onSessionNamesChanged(listener: SessionNamesChangedListener): () => void {
+export function onTaskNamesChanged(listener: TaskNamesChangedListener): () => void {
   changedListeners.add(listener);
   return () => { changedListeners.delete(listener); };
 }
 
-function replace(next: Map<string, BoundSessionName>): void {
-  const changes: SessionNameChange[] = [];
+function replace(next: Map<string, BoundTaskName>): void {
+  const changes: TaskNameChange[] = [];
   for (const [sessionId, entry] of next) {
     const previous = bound.get(sessionId);
     if (previous?.name !== entry.name) changes.push({ sessionId, previous, next: entry });
@@ -108,23 +108,23 @@ async function reproject(env: NodeJS.ProcessEnv): Promise<void> {
  * Boot projects the roster once the session database is up and before any reader of a name (names change
  * rows and are announced), whether or not anyone is signed in; from then on every roster write re-projects.
  */
-export async function loadSessionNames(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+export async function loadTaskNames(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   loaded = true;
   await reproject(env);
 }
 
 /** The host says who is signed in (sign-in, sign-out, account switch): it picks between two accounts' bindings of one task. */
-export async function setSessionNameOwner(ownerUserId: string | null, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+export async function setTaskNameOwner(ownerUserId: string | null, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   owner = ownerUserId;
   if (loaded) await reproject(env);
 }
 
-export function boundSessionName(sessionId: string): BoundSessionName | undefined {
+export function boundTaskName(sessionId: string): BoundTaskName | undefined {
   return bound.get(sessionId);
 }
 
 /** Whether a name of the signed-in account is still waiting to be published (cheap, synchronous). */
-export function hasPendingSessionNames(): boolean {
+export function hasPendingTaskNames(): boolean {
   if (!owner) return false;
   for (const entry of bound.values()) if (entry.pending && agentMayBelongTo({ ownerId: entry.ownerUserId }, owner)) return true;
   return false;
@@ -133,13 +133,13 @@ export function hasPendingSessionNames(): boolean {
 type NamedRow = { id: string; config?: { agentDisplayName?: string } | null };
 
 /** The one name of a session, decided by its state: bound to an identity → that identity's name; otherwise its pending-bind record. */
-export function knownSessionName(row: NamedRow): string | undefined {
-  return boundSessionName(row.id)?.name ?? (row.config?.agentDisplayName?.trim() || undefined);
+export function knownTaskName(row: NamedRow): string | undefined {
+  return boundTaskName(row.id)?.name ?? (row.config?.agentDisplayName?.trim() || undefined);
 }
 
 /** {@link knownTaskName}, where a session without one is a defect at its creating entry. */
-export function sessionName(row: NamedRow): string {
-  const name = knownSessionName(row);
+export function taskName(row: NamedRow): string {
+  const name = knownTaskName(row);
   if (!name) throw new Error(`Session ${row.id} has no name`);
   return name;
 }

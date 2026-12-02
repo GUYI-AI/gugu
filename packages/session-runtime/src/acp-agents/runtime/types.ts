@@ -13,7 +13,7 @@ export type AcpStartInput = AcpRuntimeStartInput;
 
 export type ResolveAcpProvider = (providerId: string) => ResolvedAcpProvider | null;
 
-export type { ResolvedPromptAttachment, ResolvePromptAttachment } from '../session/cell-deps';
+export type { ResolvePromptAttachment } from '../session/cell-deps';
 import type { ResolvePromptAttachment } from '../session/cell-deps';
 
 /** The runtime machine's durable snapshot; no renderer-side queue is involved. */

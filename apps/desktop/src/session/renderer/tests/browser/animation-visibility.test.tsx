@@ -11,6 +11,9 @@ import '@/styles/tokens.css';
 import '@gugu/session-shared/animation-visibility.css';
 import '@gugu/session-shared/running-glyph.css';
 import animationVisibilityCSS from '@gugu/session-shared/animation-visibility.css?inline';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 // The loop joins the document clock when it starts (animationstart), a frame after it reports running.
 const onBeat = (animation: Animation) => Math.abs(Number(animation.currentTime) - Number(animation.timeline!.currentTime)) < 50;
 

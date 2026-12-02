@@ -25,35 +25,10 @@ export function showAgentHomeUpgradeNotice(homes: readonly AgentHomeScan[]): voi
   const codex = homes.find(home => home.providerId === 'codex' && home.upgraded
     && (home.upgradeSignIn === 'copied' || home.upgradeSignIn === 'relogin'))
   if (codex) {
-    // Reach people who already dismissed the former "sign-in copied" notice.
-    const key = `gugu.codexUpgradeRelogin:${codex.importedAt}`
-    if (!shown.has(key)) {
-      shown.add(key)
-      let dismissed = false
-      try { dismissed = !!localStorage.getItem(key) } catch { /* Use the window-local guard. */ }
-      if (!dismissed) {
-        const t = i18n.getFixedT(null, 'main')
-        notify({ key, title: t('agentHome.codexUpgradeReloginTitle', { name: codex.name }), tier: 'info', ongoing: true,
-          description: t('agentHome.codexUpgradeRelogin'),
-          action: { label: t('agentHome.signInSettings'), onClick: () => openShellSettings('model') },
-          onDismiss: () => { try { localStorage.setItem(key, '1') } catch { /* The in-memory guard remains. */ } },
-        })
-      }
-    }
+    showCodexReloginNotice(codex)
     homes = homes.filter(home => home !== codex || (home.upgradeIssues?.length ?? home.oldSessionsSkipped ?? 0) > 0)
   }
-  const blocked = homes.filter(({ migrationSpace }) => migrationSpace)
-  if (blocked.length) {
-    const key = 'gugu.agentHomeMigration.space:' + JSON.stringify(blocked.map((home) => [home.providerId, home.migrationSpace]))
-    if (!shown.has(key)) {
-      shown.add(key)
-      const t = i18n.getFixedT(null, 'main')
-      const shortfall = Math.max(...blocked.map((home) => home.migrationSpace!.shortfallBytes))
-      notify({ key, title: t('agentHome.migrationDeferredTitle'), tier: 'info', duration: 12000,
-        description: t('agentHome.migrationSpaceNotice', { size: Math.ceil(shortfall / 100_000_000) / 10 }),
-        action: { label: t('agentHome.migrationResults'), onClick: () => openShellSettings('data-import') } })
-    }
-  }
+  showMigrationSpaceNotice(homes)
   homes = homes.filter(({ upgraded }) => upgraded)
   if (!homes.length) return
   const key = `gugu.agentHomeMigration:${JSON.stringify(homes.map(({ providerId, importedAt }) => [providerId, importedAt]))}`
@@ -75,4 +50,37 @@ export function showAgentHomeUpgradeNotice(homes: readonly AgentHomeScan[]): voi
       action: { label: t('agentHome.migrationSkipped', { count: skipped }), onClick: () => openShellSettings('data-import') },
     } : {}),
   })
+}
+
+function showCodexReloginNotice(codex: AgentHomeScan): void {
+  // Reach people who already dismissed the former "sign-in copied" notice.
+  const key = `gugu.codexUpgradeRelogin:${codex.importedAt}`
+  if (!shown.has(key)) {
+    shown.add(key)
+    let dismissed = false
+    try { dismissed = !!localStorage.getItem(key) } catch { /* Use the window-local guard. */ }
+    if (!dismissed) {
+      const t = i18n.getFixedT(null, 'main')
+      notify({ key, title: t('agentHome.codexUpgradeReloginTitle', { name: codex.name }), tier: 'info', ongoing: true,
+        description: t('agentHome.codexUpgradeRelogin'),
+        action: { label: t('agentHome.signInSettings'), onClick: () => openShellSettings('model') },
+        onDismiss: () => { try { localStorage.setItem(key, '1') } catch { /* The in-memory guard remains. */ } },
+      })
+    }
+  }
+}
+
+function showMigrationSpaceNotice(homes: readonly AgentHomeScan[]): void {
+  const blocked = homes.filter(({ migrationSpace }) => migrationSpace)
+  if (blocked.length) {
+    const key = 'gugu.agentHomeMigration.space:' + JSON.stringify(blocked.map((home) => [home.providerId, home.migrationSpace]))
+    if (!shown.has(key)) {
+      shown.add(key)
+      const t = i18n.getFixedT(null, 'main')
+      const shortfall = Math.max(...blocked.map((home) => home.migrationSpace!.shortfallBytes))
+      notify({ key, title: t('agentHome.migrationDeferredTitle'), tier: 'info', duration: 12000,
+        description: t('agentHome.migrationSpaceNotice', { size: Math.ceil(shortfall / 100_000_000) / 10 }),
+        action: { label: t('agentHome.migrationResults'), onClick: () => openShellSettings('data-import') } })
+    }
+  }
 }

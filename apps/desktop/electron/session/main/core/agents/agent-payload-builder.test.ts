@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
+import { HostDependencyManager, type Installation } from '@gugu/session-core/deps/runtime';
+import { NodeExecutionContext } from '@gugu/session-core/exec';
 import { agentSteersActiveAcpTurn } from '@shared/core/agents/agent-payload';
-import { buildAgentMetadataList, toAgentInstallationStatus } from './agent-payload-builder';
+import { providerOverrideSettings } from '../settings/provider-settings-service';
+import { buildAgentMetadataList, buildAgentPayload, toAgentInstallationStatus } from './agent-payload-builder';
 
 /**
  * 直通判据(spec: harness-auth-surface):payload 的 auth 就是插件声明的那一份。
@@ -36,6 +39,72 @@ describe('agent payload auth surface', () => {
   });
 });
 
+describe('agent payload installation facts', () => {
+  it('enriches the selected installation before projecting its version, command and update', async () => {
+    const exec = new NodeExecutionContext();
+    const manager = new HostDependencyManager(exec);
+    const settings = { value: {}, defaults: {}, overrides: {} };
+    const readSettings = vi.spyOn(providerOverrideSettings, 'getItemWithMeta').mockResolvedValue(settings);
+    const pinned: Installation = {
+      id: '/fixture/pinned/codex',
+      realpath: '/fixture/pinned/codex',
+      pathEntry: '/fixture/shim/codex',
+      isActive: false,
+      manageable: false,
+      provenance: { kind: 'manual', confidence: 'confirmed' },
+      status: 'available',
+      version: '0.145.0',
+      latestVersion: null,
+      updateAvailable: false,
+    };
+    vi.spyOn(manager, 'get').mockReturnValue({
+      id: 'codex', category: 'agent', status: 'available', version: '0.160.0', path: '/fixture/path/codex', checkedAt: 1,
+    });
+    vi.spyOn(manager, 'getHostDependency').mockReturnValue({
+      hostId: 'local', dependencyId: 'codex', installations: [pinned], used: { kind: 'pinned', realpath: pinned.realpath },
+    });
+    try {
+      const payload = await buildAgentPayload('codex', undefined, manager, (_id, hostDep) => ({
+        ...hostDep,
+        installations: hostDep.installations.map((copy) => ({ ...copy, latestVersion: '0.170.0', updateAvailable: true })),
+      }));
+      expect(payload).toMatchObject({
+        version: '0.145.0',
+        latestVersion: '0.170.0',
+        updateAvailable: true,
+        command: '/fixture/shim/codex',
+        usedId: pinned.realpath,
+        versionSupported: false,
+        settings,
+      });
+      expect(readSettings).toHaveBeenCalledWith('codex');
+    } finally {
+      readSettings.mockRestore();
+      exec.dispose();
+    }
+  });
+
+  it('keeps the missing-install defaults when no dependency manager is available', async () => {
+    const settings = vi.spyOn(providerOverrideSettings, 'getItemWithMeta').mockResolvedValue({
+      value: {}, defaults: {}, overrides: {},
+    });
+    try {
+      expect(await buildAgentPayload('codex')).toMatchObject({
+        status: 'missing',
+        version: null,
+        latestVersion: null,
+        command: null,
+        updateAvailable: false,
+        installations: [],
+        used: { kind: 'auto' },
+        usedId: 'auto',
+      });
+    } finally {
+      settings.mockRestore();
+    }
+  });
+});
+
 /**
  * #6574 排队提示的「立即发送」按这家声明的注入档位分两种。渲染层读的是 payload 里那一格 —— 声明若没跟着
  * 到这里(schema 少一支会被 zod 静默 strip),每一家都会被读成「插不了」,一条判据都不会红。
@@ -67,6 +136,11 @@ describe('whether session start accepts the copy in use reaches the installation
     expect(status('claude', '2.1.0').versionSupported).toBe(false);
     // Negative control: a harness that declares nothing is let through, as session start does.
     expect(status('cursor', '1.0.0').versionSupported).toBe(true);
+  });
+  it('a version too new for one surface is not too old: OpenCode 2.x is kept, 1.17 is outdated', () => {
+    // The terminal leg refuses 2.x (`unsupportedFrom`), but no update fixes that; first run must not replace it.
+    expect(status('opencode', '2.4.3').versionSupported).toBe(true);
+    expect(status('opencode', '1.17.0').versionSupported).toBe(false);
   });
   it('judges the copy the person selected, not whichever is first on PATH', () => {
     const copy = (realpath: string, version: string) => ({ id: realpath, realpath, pathEntry: realpath, isActive: false, manageable: false,

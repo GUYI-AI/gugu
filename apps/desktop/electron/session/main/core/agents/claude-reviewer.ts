@@ -10,9 +10,9 @@ import { log } from '@main/lib/logger';
 import { claudeReviewModelPolicy } from './claude-model-policy';
 import { forgetReviewRoute, reviewRouteAlias } from './review-routes';
 
-export { readUserModelAllowlist, type UserModelAllowlist } from './claude-model-policy';
+export { readUserModelAllowlist } from './claude-model-policy';
 
-export type HostClaudeReviewInput = Omit<ClaudeReviewInput, 'preference' | 'connections'> & {
+type HostClaudeReviewInput = Omit<ClaudeReviewInput, 'preference' | 'connections'> & {
   env?: NodeJS.ProcessEnv;
   /** Already-listed connections, to skip a second read. */
   connections?: readonly CustomModelConnection[];
@@ -137,7 +137,7 @@ export function platformReviewCandidates(models: readonly { id: string; name?: s
 
 /** A platform Claude session's reviewer, from this account's catalog (the run context; the launch resolves the same facts). */
 export async function platformClaudeReviewContext(mainModel: string, transport: 'acp' | 'pty', env?: NodeJS.ProcessEnv) {
-  const { listLocalPlatformModels } = await import('./session-discovery');
+  const { listLocalPlatformModels } = await import('./session-platform-model-catalog');
   const catalog = await listLocalPlatformModels('claude', transport).catch(() => null);
   return claudeReviewRunContext(await resolveHostClaudeReviewer({
     route: 'platform', mainModel, platformModels: platformReviewCandidates(catalog?.models ?? []), env,

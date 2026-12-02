@@ -284,32 +284,34 @@ const ChatAppBlock = observer(function ChatAppBlock({ blockId, content }: { bloc
   );
 });
 
+const isComposerDropTarget = (target: EventTarget | null) => target instanceof Element && target.closest('[data-slot="composer-bar"]') !== null;
+/** 指针下是另一条会话的输入面(聊天区 / 终端,`data-session-chat-surface`):松手由它自己插 @。 */
+function mentionDropAt(event: DragEvent<HTMLElement>): MentionDrop | null {
+  const dragged = getDraggedScreenContent(event.dataTransfer);
+  const surface = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-session-chat-surface]') : null;
+  const blockId = surface?.closest('[data-screen-page]')?.getAttribute('data-screen-page');
+  const sessionId = surface?.dataset.sessionChatSessionId;
+  if (dragged?.kind !== 'session' || !blockId || !sessionId || sessionId === dragged.sessionId) return null;
+  return { blockId, mention: { sessionId } };
+}
+
+function resolveScreenDrop(event: DragEvent<HTMLElement>) {
+  const content = getDraggedScreenContent(event.dataTransfer);
+  if (!content || (content.kind !== 'app' && isComposerDropTarget(event.target))) return null;
+  const drop = resolveBlockDrop(event.clientX, event.clientY, content);
+  return drop ? { drop, content } : null;
+}
+
 /**
  * 原生拖放(左边一行、⋮⋮)落在这屏上:一块的边归分块(这里在捕获阶段收走);会话落在另一条会话的正中或输入框上 = 插 @
  * (聊天区、输入框、终端自己收,这里只把落点画出来);App 落在会话中间归那一格。
  */
 export function screenDropHandlers(enabled: boolean) {
-  const inComposer = (target: EventTarget | null) => target instanceof Element && target.closest('[data-slot="composer-bar"]') !== null;
-  /** 指针下是另一条会话的输入面(聊天区 / 终端,`data-session-chat-surface`):松手由它自己插 @。 */
-  const mentionAt = (event: DragEvent<HTMLElement>): MentionDrop | null => {
-    const dragged = getDraggedScreenContent(event.dataTransfer);
-    const surface = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-session-chat-surface]') : null;
-    const blockId = surface?.closest('[data-screen-page]')?.getAttribute('data-screen-page');
-    const sessionId = surface?.dataset.sessionChatSessionId;
-    if (dragged?.kind !== 'session' || !blockId || !sessionId || sessionId === dragged.sessionId) return null;
-    return { blockId, mention: { sessionId } };
-  };
-  const resolve = (event: DragEvent<HTMLElement>) => {
-    const content = getDraggedScreenContent(event.dataTransfer);
-    if (!content || (content.kind !== 'app' && inComposer(event.target))) return null;
-    const drop = resolveBlockDrop(event.clientX, event.clientY, content);
-    return drop ? { drop, content } : null;
-  };
   return {
     onDragOverCapture: (event: DragEvent<HTMLElement>) => {
       if (!enabled || !hasDraggedScreenContent(event.dataTransfer)) return;
-      const hit = resolve(event);
-      setBlockDropPreview(hit?.drop ?? mentionAt(event));
+      const hit = resolveScreenDrop(event);
+      setBlockDropPreview(hit?.drop ?? mentionDropAt(event));
       if (!hit) return;
       event.preventDefault();
       event.stopPropagation();
@@ -317,7 +319,7 @@ export function screenDropHandlers(enabled: boolean) {
     },
     onDropCapture: (event: DragEvent<HTMLElement>) => {
       if (!enabled || !hasDraggedScreenContent(event.dataTransfer)) return;
-      const hit = resolve(event);
+      const hit = resolveScreenDrop(event);
       setBlockDropPreview(null);
       if (!hit) return;
       event.preventDefault();

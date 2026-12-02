@@ -49,7 +49,7 @@ async function preflightHarness(
 
 type InitialSession = NonNullable<CreateSessionParams['sessionConfig']['initialSession']>;
 
-export interface PreparedCreateSession {
+interface PreparedCreateSession {
   params: CreateSessionParams;
   workspaceId: string;
   convInsert: ConvInsert;

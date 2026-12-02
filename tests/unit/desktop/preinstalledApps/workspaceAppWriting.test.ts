@@ -325,7 +325,7 @@ describe('folder documents: reading', () => {
     $('mode-preview').click()
   })
 
-  test('leaving gets a short grace, returning to the preview or handle cancels it, and scrolling still hides immediately', () => {
+  test('leaving gets a short grace, returning to the preview or handle cancels it, and a scroll carries it with its block', () => {
     const block = $('preview').querySelector('p[data-line="6-6"]')!
     vi.useFakeTimers()
     try {
@@ -347,10 +347,12 @@ describe('folder documents: reading', () => {
       vi.advanceTimersByTime(150)
       expect($('block-controls').hidden).toBe(true)
 
+      // The handle lives in the scroller of its block, so the browser scrolls it with the text; a scroll does not hide it.
       hoverBlock(block)
       vi.advanceTimersToNextFrame()
+      expect($('block-controls').parentElement).toBe($('preview'))
       $('preview').dispatchEvent(new Event('scroll'))
-      expect($('block-controls').hidden).toBe(true)
+      expect($('block-controls').hidden).toBe(false)
     } finally {
       vi.useRealTimers()
     }

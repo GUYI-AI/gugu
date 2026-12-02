@@ -1,8 +1,8 @@
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { stringifyMention } from '@gugu/session-shared/markdown';
-import { APP_COMPOSE_IMAGE_MAX_BYTES, APP_COMPOSE_MAX_IMAGES, fileRefOf, isWorkspace, type AppComposeDetail, type AppComposeImage, type AppComposeRef } from './app-runtime-protocol';
-import { dispatchCallOf, dispatchOffers, type DispatchAsk, type DispatchPicked, type DispatchSpawn, type DispatchTarget } from './app-dispatch-core';
+import { APP_COMPOSE_IMAGE_MAX_BYTES, APP_COMPOSE_MAX_IMAGES, fileRefOf, isWorkspace, type AppComposeDetail, type AppComposeImage, type AppComposeRef, type AppFileRef } from './app-runtime-protocol';
+import { dispatchCallOf, dispatchOffers, type DispatchAsk, type DispatchCall, type DispatchPicked, type DispatchSpawn, type DispatchTarget } from './app-dispatch-core';
 
 /**
  * `gugu.dispatch` (15, app-dispatch-core.ts): what the call is, where it goes and what goes — the same on the desktop
@@ -76,7 +76,7 @@ const oneLine = (words: string) => words.replace(/\s+/g, ' ').trim();
 function placeOf(at: unknown, index: number): Record<string, string> {
   const shape = `refs[${index}].at is where in the file: its keys and values, such as { slide: 3, shape: 12 }`;
   if (typeof at !== 'object' || at === null || Array.isArray(at)) throw new AppSendError('invalid', shape);
-  const entries = Object.entries(at);
+  const entries: [string, unknown][] = Object.entries(at);
   if (entries.length === 0) throw new AppSendError('invalid', shape);
   return Object.fromEntries(entries.map(([key, value]) => {
     if (!key || !(typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value)))) throw new AppSendError('invalid', shape);
@@ -84,20 +84,25 @@ function placeOf(at: unknown, index: number): Record<string, string> {
   }));
 }
 
+function refFileOf(file: unknown, index: number): CheckedRef['file'] {
+  let place: AppFileRef;
+  try {
+    place = fileRefOf(file);
+  } catch (error) {
+    throw new AppSendError('invalid', `refs[${index}].file: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (isWorkspace(place) || !('id' in place) || !UUID.test(place.id)) {
+    throw new AppSendError('invalid', `refs[${index}].file is a chat file: pass its entry or ctx.file`);
+  }
+  return place;
+}
+
 function refsOf(refs: unknown): CheckedRef[] {
   if (!Array.isArray(refs) || refs.length === 0) throw new AppSendError('invalid', 'refs is a list of { file, at?, label?, version? }, at least one');
   if (refs.length > APP_REFS_MAX) throw new AppSendError('invalid', `At most ${APP_REFS_MAX} refs in one call`);
-  return refs.map((ref, index) => {
+  return refs.map((ref: unknown, index) => {
     const { file, at, label, version } = (ref ?? {}) as { file?: unknown; at?: unknown; label?: unknown; version?: unknown };
-    let place;
-    try {
-      place = fileRefOf(file);
-    } catch (error) {
-      throw new AppSendError('invalid', `refs[${index}].file: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    if (isWorkspace(place) || !('id' in place) || !UUID.test(place.id)) {
-      throw new AppSendError('invalid', `refs[${index}].file is a chat file: pass its entry or ctx.file`);
-    }
+    const place = refFileOf(file, index);
     const where = at === undefined ? undefined : placeOf(at, index);
     if (label !== undefined && typeof label !== 'string') throw new AppSendError('invalid', `refs[${index}].label is what the pill says after the file's name, a string`);
     if (version !== undefined && (typeof version !== 'number' || !Number.isInteger(version) || version < 1)) {
@@ -197,7 +202,7 @@ export function composeImagesOf(images: unknown): AppComposeImage[] {
   if (images === undefined || images === null) return [];
   if (!Array.isArray(images)) throw new AppSendError('invalid', 'images is a list of images (Blobs)');
   if (images.length > APP_COMPOSE_MAX_IMAGES) throw new AppSendError('invalid', `At most ${APP_COMPOSE_MAX_IMAGES} images in one compose`);
-  return images.map((image, index) => {
+  return images.map((image: unknown, index) => {
     const { name, type, bytes } = (image ?? {}) as Partial<AppComposeImage>;
     if (!(bytes instanceof ArrayBuffer) || typeof type !== 'string' || !/^image\//i.test(type)) {
       throw new AppSendError('invalid', `images[${index}] is not an image: pass a Blob or File whose type is image/*`);
@@ -325,6 +330,23 @@ export interface AppDispatchPlatform extends AppSendPlatform {
   };
 }
 
+async function pickInSheet(platform: AppDispatchPlatform, call: DispatchCall, here: DispatchHere, text: string, visible: boolean): Promise<DispatchPicked> {
+  const offers = dispatchOffers(call, { inChat: here.chat !== null, agents: platform.agents !== undefined });
+  if (offers.length === 0) throw new AppSendError('not-found', 'Nothing here to hand it to: name a target (to)');
+  const { token, userId } = await platform.account();
+  const pills = named(call.refs) ? (await pillsOf(token, refsOf(call.refs))).pills.map((pill) => pill.label) : [];
+  // The person is not among whom they hand it to: a whisper to oneself is refused.
+  const chat = here.chat && { ...here.chat, members: (here.readMembers ? await here.readMembers() : here.chat.members).filter((member) => member.id !== `user:${userId}`) };
+  return platform.pick({ draft: call.draft, offers, text, pills, chat, preselect: here.preselect, ...(call.draft && here.local ? { local: here.local } : {}), ...(here.spawnOn !== undefined ? { spawnOn: here.spawnOn } : {}), visible });
+}
+
+async function draftIntoChat(platform: AppDispatchPlatform, call: DispatchCall, here: DispatchHere, to: NonNullable<DispatchPicked>['to'] | null, text: string): Promise<{ to: DispatchTarget }> {
+  const composed = await composeInChat(platform, { text, chat: to && 'chat' in to ? to.chat : undefined, refs: call.refs, images: call.images });
+  const detail = here.conversation && composed.chatId === here.conversation.files ? { ...composed, chatId: here.conversation.chat } : composed;
+  await platform.draftInChat(detail);
+  return { to: { chat: detail.chatId } };
+}
+
 /**
  * `gugu.dispatch(text, options)`, after the door: the target named, or picked by the person in the platform's sheet
  * (which shows the text, every pill and the target, and lets them change the text — it goes as theirs), then the one
@@ -346,13 +368,7 @@ export async function dispatchFromApp(
   let namedByCall = to !== null;
   // A draft of pills goes into their chat's composer: the refs name the place, as they always did.
   if (!to && !(call.draft && named(call.refs))) {
-    const offers = dispatchOffers(call, { inChat: here.chat !== null, agents: platform.agents !== undefined });
-    if (offers.length === 0) throw new AppSendError('not-found', 'Nothing here to hand it to: name a target (to)');
-    const { token, userId } = await platform.account();
-    const pills = named(call.refs) ? (await pillsOf(token, refsOf(call.refs))).pills.map((pill) => pill.label) : [];
-    // The person is not among whom they hand it to: a whisper to oneself is refused.
-    const chat = here.chat && { ...here.chat, members: (here.readMembers ? await here.readMembers() : here.chat.members).filter((member) => member.id !== `user:${userId}`) };
-    const picked = await platform.pick({ draft: call.draft, offers, text, pills, chat, preselect: here.preselect, ...(call.draft && here.local ? { local: here.local } : {}), ...(here.spawnOn !== undefined ? { spawnOn: here.spawnOn } : {}), visible });
+    const picked = await pickInSheet(platform, call, here, text, visible);
     if (!picked) return { cancelled: true };
     ({ to, visible } = picked);
     namedByCall = false;
@@ -366,10 +382,7 @@ export async function dispatchFromApp(
   };
   if (call.draft) {
     if (to && 'agent' in to) return { to: { agent: await agents().draft(agentOf(to), text) } };
-    const composed = await composeInChat(platform, { text, chat: to && 'chat' in to ? to.chat : undefined, refs: call.refs, images: call.images });
-    const detail = here.conversation && composed.chatId === here.conversation.files ? { ...composed, chatId: here.conversation.chat } : composed;
-    await platform.draftInChat(detail);
-    return { to: { chat: detail.chatId } };
+    return draftIntoChat(platform, call, here, to, text);
   }
   if (!to) throw new AppSendError('invalid', 'Say whom: to { chat, member }, { agent } or { new: true }');
   if ('member' in to) {

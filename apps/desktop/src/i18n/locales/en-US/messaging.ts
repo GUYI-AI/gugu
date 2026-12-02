@@ -1,3 +1,5 @@
+import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
+
 export default {
   "humanDm": { "notFriends": "This person is not your friend yet.", "addFriend": "Add friend" },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
@@ -165,9 +167,7 @@ export default {
     "newMessages": "{{count}} new messages ↓",
     "newMessages_one": "{{count}} new message ↓",
     "newMessages_other": "{{count}} new messages ↓",
-    "unreadAbove": "↑ {{count}} new messages",
-    "unreadAbove_one": "↑ {{count}} new message",
-    "unreadAbove_other": "↑ {{count}} new messages",
+    "unreadAbove": "↑ New messages",
     "noMessages": "No messages yet. Send one to start chatting.",
     "mobileEmpty": { "title": "No messages yet", "hint": "Messages will appear here after they are sent" },
     "notificationLevel": {
@@ -317,7 +317,6 @@ export default {
     "markAllReadPartial": "{{count}} chats could not be marked as read. Try again.",
     "markAllReadPartial_one": "{{count}} chat could not be marked as read. Try again.",
     "markAllReadPartial_other": "{{count}} chats could not be marked as read. Try again.",
-    "markUnreadFailed": "Could not mark this chat unread. Try again.",
     "muted": "Notifications muted",
     "newMessage": "New message",
     "newsNotCallingYou": "New messages, none mentioning you",
@@ -814,9 +813,6 @@ export default {
       "dissolveConfirm": "Dissolving this group removes every member. Continue?",
       "emptyMembers": "No group members",
       "groupFallback": "Group",
-      "hideHistory": "Hide chat history",
-      "hideHistoryAria": "Hide earlier chat history from new members",
-      "hideHistoryDescription": "New members cannot see messages sent before they joined",
       "imageRequired": "Choose an image file",
       "imageTooLarge": "The file must be 5 MB or smaller",
       "inviteCopied": "Invite link copied",
@@ -1058,7 +1054,7 @@ export default {
     "whisperTo": "Whisper to {{name}}, visible only to you both.",
     "widget": "[Widget]",
     "reference": { "loading": "Loading…", "unreadable": "A message you cannot see", "widgetUnreadable": "A widget you cannot see", "widgetRetracted": "This widget was retracted", "widgetElsewhere": "This widget is in another conversation", "locate": "Go to original", "locateActive": "Go to active widget", "previewQuote": "[Quote]", "previewMessage": "[Quoted message]" },
-    "widgetUnavailable": { "missing": "App is not installed.", "disabled": "App is switched off.", "view": "This App view is unavailable.", "platform": "This App cannot run here." }
+    "widgetUnavailable": enUSWidgetUnavailable
   },
   "outbox": {
     "selectFileAgain": "Upload interrupted. Select the file again.",

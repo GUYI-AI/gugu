@@ -40,7 +40,7 @@ export function observeAccountClosureV2Recovery(onError: (error: unknown) => voi
   const current = accountClosureV2Controller()
   if (!current) return () => undefined
   let disposed = false
-  const refresh = () => { if (!disposed) void current.recoverOriginal().catch(error => { if (!disposed) onError(error) }) }
+  const refresh = () => { if (!disposed) void current.recoverOriginal().catch((error: unknown) => { if (!disposed) onError(error) }) }
   const changed = desktopIpc()?.eventOn('account-closure:v2-changed', refresh)
   const auth = observeRendererSession(refresh)
   const foreground = platform.subscribeAppForeground(refresh, onError)

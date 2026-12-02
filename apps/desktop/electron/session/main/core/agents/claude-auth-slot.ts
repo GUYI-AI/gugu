@@ -78,7 +78,7 @@ async function readJson(path: string): Promise<Json | null> {
 }
 
 /** 账号身份:`oauthAccount.accountUuid`。 */
-export function claudeAccountIdentity(config: Json | null): string | null {
+function claudeAccountIdentity(config: Json | null): string | null {
   const account = config?.oauthAccount;
   if (!isObject(account)) return null;
   const uuid = account.accountUuid;
@@ -256,7 +256,7 @@ function isStale(live: Json, saved: Json | null): boolean {
  *    `native` 还没有保管的账号 ⇒ native(用户自己在 CLI 里登录的);
  * 3. 否则按身份在所有连接里找;找不到 = 未知账号(null)。
  */
-export async function claudeLiveOwner(
+async function claudeLiveOwner(
   paths: ClaudeAuthSlotPaths,
   connectionIds: readonly string[],
   selectedId: string | null
@@ -396,6 +396,10 @@ export async function ensureClaudeVault(root: string): Promise<void> {
   await mkdir(root, { recursive: true, mode: 0o700 });
 }
 
+function restoredVaultAccountMismatch(saved: Account | null, recorded: LiveState): boolean {
+  return (saved && saved.identity !== recorded.identity) || (!saved && !recorded.nativeVaultCleanup);
+}
+
 async function cleanRestoredClaudeVault(paths: ClaudeAuthSlotPaths, recorded: LiveState): Promise<boolean> {
   if (!recorded.identity) return false;
   const retries = paths.lockRetries ?? DEFAULT_LOCK_RETRIES;
@@ -419,7 +423,7 @@ async function cleanRestoredClaudeVault(paths: ClaudeAuthSlotPaths, recorded: Li
       const live = await readAccount(paths.nativeGlobalConfig);
       const saved = await readAccount(config);
       if (live?.identity !== recorded.identity || !oauthOf(await paths.store.read(native(paths))) ||
-        (saved && saved.identity !== recorded.identity) || (!saved && !recorded.nativeVaultCleanup)) return unverified();
+        restoredVaultAccountMismatch(saved, recorded)) return unverified();
       await paths.store.updateExisting(legacy, withoutOauth);
       if (saved) await mergeAccount(config, null, retries);
       if (recorded.nativeVaultCleanup) await recordLiveState(paths, { connectionId: NATIVE, identity: recorded.identity });

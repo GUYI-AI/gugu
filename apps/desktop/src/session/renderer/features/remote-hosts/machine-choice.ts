@@ -78,29 +78,45 @@ export function machineChoiceFromHost(
     ...(isSshAttention(connection) ? { sshAttention: connection } : {}),
     notResponding: connection === 'reconnecting',
     ...(connection === 'sign-in' ? { needsSignIn: true } : {}),
-    ...(connection === 'updating'
-      ? { outdated: 'updating' as const }
-      : connection === 'update-failed'
-        ? { outdated: 'failed' as const }
-        : connection === 'outdated'
-          ? { outdated: 'idle' as const }
-          : {}),
-    // 云电脑没醒着:连接状态说得最全(含这一端叫醒没成);调用方没给连接状态时,照设备行上管家说的。
-    ...(connection === 'asleep' || connection === 'waking' || connection === 'wake-failed'
-      ? { cloudComputer: connection }
-      : device.cloudComputer === 'asleep' || device.cloudComputer === 'waking'
-        ? { cloudComputer: device.cloudComputer }
-        : {}),
+    ...outdatedOf(connection),
+    ...cloudComputerOf(device, connection),
     platform: device.platform,
     lastSeenAt: device.lastSeenAt,
-    // 老宿主不报种类 = 老的咕咕桌面(咕咕 server 从第一版起就报)。云电脑也是 server,但它是平台开的那一台,单说。
-    kind: device.cloudComputer ? 'cloudComputer' : device.hostKind === 'server' ? 'server' : 'computer',
-    // 云电脑 ❌ 标连法:它不是「添加一台机器」加进来的。
-    link: device.cloudComputer
-      ? null
-      : (device.directTerminal && !device.viaTunnel) || device.connectVia === 'ssh' ? 'ssh' : device.hostKind === 'server' ? 'tunnel' : null,
+    kind: kindOf(device),
+    link: linkOf(device),
     hint: hint ?? null,
   };
+}
+
+function outdatedOf(connection: HostConnectionState | null) {
+  return connection === 'updating'
+    ? { outdated: 'updating' as const }
+    : connection === 'update-failed'
+      ? { outdated: 'failed' as const }
+      : connection === 'outdated'
+        ? { outdated: 'idle' as const }
+        : {};
+}
+
+// 云电脑没醒着:连接状态说得最全(含这一端叫醒没成);调用方没给连接状态时,照设备行上管家说的。
+function cloudComputerOf(device: RemoteHostDevice, connection: HostConnectionState | null) {
+  return connection === 'asleep' || connection === 'waking' || connection === 'wake-failed'
+    ? { cloudComputer: connection }
+    : device.cloudComputer === 'asleep' || device.cloudComputer === 'waking'
+      ? { cloudComputer: device.cloudComputer }
+      : {};
+}
+
+// 老宿主不报种类 = 老的咕咕桌面(咕咕 server 从第一版起就报)。云电脑也是 server,但它是平台开的那一台,单说。
+function kindOf(device: RemoteHostDevice): MachineChoice['kind'] {
+  return device.cloudComputer ? 'cloudComputer' : device.hostKind === 'server' ? 'server' : 'computer';
+}
+
+// 云电脑 ❌ 标连法:它不是「添加一台机器」加进来的。
+function linkOf(device: RemoteHostDevice): MachineChoice['link'] {
+  return device.cloudComputer
+    ? null
+    : (device.directTerminal && !device.viaTunnel) || device.connectVia === 'ssh' ? 'ssh' : device.hostKind === 'server' ? 'tunnel' : null;
 }
 
 /**

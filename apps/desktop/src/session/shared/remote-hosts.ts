@@ -13,7 +13,7 @@ import type { CloudComputerPresence, DeviceServerUpdate } from '@gugu/core/share
 import type { DeviceProject } from '@gugu/core/shared/types/deviceProject';
 import type { SessionHostPipeOpener } from './lib/ipc/session-host-client';
 
-export const REMOTE_HOSTS_BRIDGE_KEY = '__GUGU_REMOTE_HOSTS__';
+const REMOTE_HOSTS_BRIDGE_KEY = '__GUGU_REMOTE_HOSTS__';
 
 /** 名下的一台别的机器(本机与云设备行不在其中)。 */
 export type RemoteHostDevice = {
@@ -78,11 +78,11 @@ export type RemoteHostDevice = {
    */
   cloudComputer?: CloudComputerPresence;
   /**
-   * #7199 这台是个人助理住的那台(云端宿主)。owner 10-15:用户看不到它住在哪 —— 选机器的地方(新建任务、导入会话、
-   * 资源库 / 已安排 / 设置的「哪台」)都不列它;侧栏里它上面的会话就是「它派出的任务」那一组(组名 = `label` = 它的名字,
-   * 宿主那一侧换好)。不是 = 缺席。
+   * 这台是这个账号的云电脑(云端宿主,lib/cloudComputerDevice.ts)。owner 10-15:选机器的地方(新建任务、导入会话、
+   * 资源库 / 已安排 / 设置的「哪台」)都不列它;它上面的会话是单独一组(组名 = `label` = 它显示的名字,宿主那一侧换好)。
+   * 不是 = 缺席。
    */
-  assistantHome?: true;
+  cloudComputerHost?: true;
   /**
    * #113 那台机器记在账号上的项目与文件夹(product spec「项目」:项目记在账号上)。没连着它时项目清单、群绑定、文件夹
    * 都读这一份;连着时以那台机器此刻的为准。缺席 = 这一端还没读到过账号上的那份。

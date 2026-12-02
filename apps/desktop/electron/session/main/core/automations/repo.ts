@@ -32,7 +32,7 @@ import type {
   TriggerConfig,
 } from '@shared/core/automations/config';
 import { storedAutomationSessionConfig } from '@shared/core/automations/config';
-import { getLocalTimeZone } from '@shared/core/automations/timezone';
+import { LAUNCH_TIME_ZONE } from '@shared/core/automations/timezone';
 import {
   compareSessionSchedules,
   MISSED_RUN_CODES,
@@ -41,7 +41,8 @@ import {
 } from '@shared/core/automations/session-schedule';
 import { assertValidCronTrigger } from '@shared/core/automations/validation';
 import { assertTimeZone, MIN_ONE_TIME_LEAD_MS } from './schedule-time';
-import { sessionName } from '@main/core/sessions/session-name';
+import { parseRunError } from './utils';
+import { taskName } from '@main/core/sessions/task-name';
 
 /**
  * The one way this module inserts or updates automation_runs rows. `write` performs the write and returns the rows it
@@ -60,7 +61,7 @@ function writeRuns(at: number, write: () => AutomationRunRow[]): AutomationRun[]
   return runs;
 }
 
-const DEFAULT_TZ = getLocalTimeZone();
+const DEFAULT_TZ = LAUNCH_TIME_ZONE;
 
 export function assertValidAutomationInput(input: {
   triggerConfig: TriggerConfig;
@@ -141,7 +142,7 @@ export async function withAgentSessions(list: Automation[]): Promise<Automation[
   return list.map((automation) => {
     if (!automation.agentSessionId) return automation;
     const row = byId.get(automation.agentSessionId);
-    const name = row ? sessionName(row) : null;
+    const name = row ? taskName(row) : null;
     return { ...automation, agentSession: { name, gone: !row, ...(row?.archivedAt != null ? { archived: true } : {}) } };
   });
 }
@@ -163,26 +164,6 @@ function mapAutomationRows(rows: AutomationRow[]): Automation[] {
     const automation = mapAutomationRowSafely(row);
     return automation ? [automation] : [];
   });
-}
-
-function parseRunError(raw: string | null | undefined): RunError | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (
-      parsed !== null &&
-      typeof parsed === 'object' &&
-      'step' in parsed &&
-      'code' in parsed &&
-      typeof (parsed as RunError).step === 'string' &&
-      typeof (parsed as RunError).code === 'string'
-    ) {
-      return parsed as RunError;
-    }
-  } catch {
-    // fall through
-  }
-  return null;
 }
 
 function parseSnapshotTriggerConfig(raw: string, runId: string): TriggerConfig {
@@ -243,18 +224,7 @@ function mapAutomationRunRow(row: AutomationRunRow, sessionId: string | null = n
   };
 }
 
-export function automationRunDeadline(
-  automation: Automation,
-  scheduledAt: number,
-  triggerKind: AutomationRunTriggerKind
-): number | null {
-  if (triggerKind === 'cron' && automation.triggerConfig) {
-    return getNextRunAt(automation.triggerConfig, scheduledAt);
-  }
-  return null;
-}
-
-export function getNextRunAt(
+function getNextRunAt(
   trigger: TriggerConfig,
   from: number | Date = new Date()
 ): number | null {
@@ -552,29 +522,7 @@ export async function updateAutomationSettings(
         .all();
       return row ? mapAutomationRow(row) : null;
     }
-    const finalTriggerConfig = patch.triggerConfig ?? existing.triggerConfig;
-    const finalSessionConfig = patch.agentConfig ?? existing.agentConfig;
-    const finalProjectId = patch.projectId !== undefined ? patch.projectId : existing.projectId;
-
-    if (finalTriggerConfig && finalSessionConfig) {
-      assertValidAutomationInput({
-        triggerConfig: finalTriggerConfig,
-        agentConfig: finalSessionConfig,
-      });
-    }
-    if (existing.enabled && finalProjectId == null) throw new Error('no_project_attached');
-
-    const values: Partial<typeof automations.$inferInsert> = { updatedAt: Date.now() };
-    if (patch.projectId !== undefined) values.projectId = patch.projectId;
-    if (patch.triggerConfig !== undefined) {
-      values.triggerConfig = patch.triggerConfig;
-    }
-    if (patch.agentConfig !== undefined) {
-      values.agentConfig = patch.agentConfig;
-    }
-    if (patch.sessionConfig !== undefined) {
-      values.sessionConfig = patch.sessionConfig ?? null;
-    }
+    const values = automationSettingsValues(existing, patch);
 
     const [row] = tx
       .update(automations)
@@ -584,6 +532,33 @@ export async function updateAutomationSettings(
       .all();
     return row ? mapAutomationRow(row) : null;
   });
+}
+
+function automationSettingsValues(existing: Automation, patch: UpdateAutomationSettingsPatch) {
+  const finalTriggerConfig = patch.triggerConfig ?? existing.triggerConfig;
+  const finalSessionConfig = patch.agentConfig ?? existing.agentConfig;
+  const finalProjectId = patch.projectId !== undefined ? patch.projectId : existing.projectId;
+
+  if (finalTriggerConfig && finalSessionConfig) {
+    assertValidAutomationInput({
+      triggerConfig: finalTriggerConfig,
+      agentConfig: finalSessionConfig,
+    });
+  }
+  if (existing.enabled && finalProjectId == null) throw new Error('no_project_attached');
+
+  const values: Partial<typeof automations.$inferInsert> = { updatedAt: Date.now() };
+  if (patch.projectId !== undefined) values.projectId = patch.projectId;
+  if (patch.triggerConfig !== undefined) {
+    values.triggerConfig = patch.triggerConfig;
+  }
+  if (patch.agentConfig !== undefined) {
+    values.agentConfig = patch.agentConfig;
+  }
+  if (patch.sessionConfig !== undefined) {
+    values.sessionConfig = patch.sessionConfig ?? null;
+  }
+  return values;
 }
 
 export async function renameAutomation(id: string, name: string): Promise<Automation | null> {
@@ -880,7 +855,7 @@ export async function startCreatingSession(
   return run ?? null;
 }
 
-export type AutomationRunCleanupTarget = {
+type AutomationRunCleanupTarget = {
   runId: string;
   status: AutomationRunStatus;
   sessionId: string | null;

@@ -21,9 +21,10 @@ import type { DirectTerminalReason } from '../../../src/session/shared/direct-te
 import { MACHINE_LIMIT_ERROR, parseMachineLimitRefusal, type MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { isIpLikeLabel } from '@gugu/core/shared/ipLikeLabel'
-import { quoteShellArg } from '../../session/main/utils/shellEscape'
+import { quoteShellArg } from '../../sessionpage/host-api/server'
 import { parseStatusJson } from '../server-status'
 import { desktopServerChannel, remoteServerPaths } from '../server-names'
+import { LOGIN_ERROR_MARK, LOGIN_RESULT_MARK } from '../server-login-marks'
 
 // ── 用户填的地址 ───────────────────────────────────────────────────────────────
 
@@ -249,17 +250,23 @@ export function isSafeSshOptionList(options: readonly unknown[]): boolean {
     const value = options[i + 1]
     if (typeof value !== 'string' || CONTROL_RE.test(value) || !value) return false
     i += 1
-    if (flag === '-i') {
-      if (value.startsWith('-')) return false
-    } else if (flag === '-J') {
-      if (!JUMP_RE.test(value)) return false
-    } else if (flag === '-o') {
-      const key = value.match(/^([A-Za-z]+)=/)?.[1]
-      const known = key ? SAFE_OPTION_KEYS.get(key.toLowerCase()) : undefined
-      if (!known || known !== key || key === 'Port' || key === 'User') return false
-    } else {
-      return false
-    }
+    if (!isSafeSshOptionValue(flag, value)) return false
+  }
+  return true
+}
+
+/** isSafeSshOptionList 的一对:`-i` / `-J` / `-o` 后面的值收不收;别的选项一律不收。 */
+function isSafeSshOptionValue(flag: string, value: string): boolean {
+  if (flag === '-i') {
+    if (value.startsWith('-')) return false
+  } else if (flag === '-J') {
+    if (!JUMP_RE.test(value)) return false
+  } else if (flag === '-o') {
+    const key = value.match(/^([A-Za-z]+)=/)?.[1]
+    const known = key ? SAFE_OPTION_KEYS.get(key.toLowerCase()) : undefined
+    if (!known || known !== key || key === 'Port' || key === 'User') return false
+  } else {
+    return false
   }
   return true
 }
@@ -292,6 +299,20 @@ export function includePatterns(line: string): string[] | null {
   return (directive[1].match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map(stripQuotes)
 }
 
+/** 一行 `Host`:把其中没见过的具体别名记进 hosts,返回这一块此后的设置归谁。 */
+function hostBlock(value: string, seen: Set<string>, hosts: SshConfigHost[]): SshConfigHost[] {
+  const current: SshConfigHost[] = []
+  for (const alias of (value.match(/"[^"]*"|\S+/g) ?? []).map(stripQuotes)) {
+    if (!alias || /[*?!]/.test(alias)) continue
+    if (seen.has(alias)) continue
+    seen.add(alias)
+    const host: SshConfigHost = { alias }
+    hosts.push(host)
+    current.push(host)
+  }
+  return current
+}
+
 /**
  * 列出配好的具体主机别名,给「从本机 SSH 配置里挑」用。尽力而为:只为了列名字和一行说明,
  * 真正连的时候一切以 ssh 自己解析为准(所以 Match、通配、变量展开这里都不管)。
@@ -308,15 +329,7 @@ export function parseSshConfigHosts(content: string): SshConfigHost[] {
     if (!directive) continue
     const [key, value] = directive
     if (key === 'host') {
-      current = []
-      for (const alias of (value.match(/"[^"]*"|\S+/g) ?? []).map(stripQuotes)) {
-        if (!alias || /[*?!]/.test(alias)) continue
-        if (seen.has(alias)) continue
-        seen.add(alias)
-        const host: SshConfigHost = { alias }
-        hosts.push(host)
-        current.push(host)
-      }
+      current = hostBlock(value, seen, hosts)
       continue
     }
     if (key === 'match') {
@@ -392,6 +405,17 @@ export function buildSshArgs(
 
 // ── SSH 的提问 ─────────────────────────────────────────────────────────────────
 
+/** 主机指纹的提问:从中读出主机与指纹(读不出就只带原话)。 */
+function hostKeyPrompt(message: string): Omit<ServerSshInstallPrompt, 'id' | 'retry'> {
+  const host = message.match(/authenticity of host '([^']+)'/)?.[1]?.replace(/\s*\(.*\)$/, '') ?? ''
+  const key = message.match(/(\S+) key fingerprint is:?\s*(\S+?)\.?\s*$/m)
+  return {
+    kind: 'hostKey',
+    message,
+    ...(host || key ? { hostKey: { host, keyType: key?.[1] ?? '', fingerprint: key?.[2] ?? '' } } : {}),
+  }
+}
+
 /**
  * 把 ssh 经 askpass 问的一句话认成界面上的一种提问。`mode` 是 ssh 给 askpass 的 SSH_ASKPASS_PROMPT:
  * `none` = 只是提醒人去做件事(碰一下安全密钥),ssh 不等回答。`home` 用来把密钥路径缩成 `~/…`。
@@ -402,13 +426,7 @@ export function describePrompt(message: string, mode = '', home = ''): Omit<Serv
   if (mode === 'none') return { kind: 'notice', message, label: firstLine }
   // Windows 上 askpass 经 .cmd 转一手,cmd 在第一个换行处截断参数:主机指纹的提问只剩「authenticity of host」那一行。
   if (/continue connecting|\(yes\/no|Please type 'yes', 'no'|authenticity of host/i.test(message)) {
-    const host = message.match(/authenticity of host '([^']+)'/)?.[1]?.replace(/\s*\(.*\)$/, '') ?? ''
-    const key = message.match(/(\S+) key fingerprint is:?\s*(\S+?)\.?\s*$/m)
-    return {
-      kind: 'hostKey',
-      message,
-      ...(host || key ? { hostKey: { host, keyType: key?.[1] ?? '', fingerprint: key?.[2] ?? '' } } : {}),
-    }
+    return hostKeyPrompt(message)
   }
   const passphrase = message.match(/passphrase for (?:key )?'([^']+)'/i)
   if (passphrase) {
@@ -427,9 +445,6 @@ export function describePrompt(message: string, mode = '', home = ''): Omit<Serv
 
 export const PROBE_BEGIN = '__GUGU_PROBE_BEGIN__'
 export const PROBE_END = '__GUGU_PROBE_END__'
-/** 与 electron/server/server-login.ts 同名常量一致;那边打、这边读。 */
-const LOGIN_RESULT_MARK = '__GUGU_LOGIN_RESULT__'
-const LOGIN_ERROR_MARK = '__GUGU_LOGIN_ERROR__'
 /** 下载脚本打给桌面看的机器可读行。 */
 const BYTES_MARK = '__GUGU_BYTES__'
 const TOTAL_MARK = '__GUGU_TOTAL__'
@@ -533,24 +548,30 @@ export type ProbeResult = {
   statusError?: string | null
 }
 
-export function parseProbeOutput(stdout: string): ProbeResult | null {
-  const begin = stdout.lastIndexOf(PROBE_BEGIN)
-  const end = stdout.indexOf(PROBE_END, begin)
-  if (begin < 0 || end < 0) return null
+/** 探测段里的 `键=值` 行。 */
+function probeFields(section: string): Map<string, string> {
   const fields = new Map<string, string>()
-  for (const line of stdout.slice(begin + PROBE_BEGIN.length, end).split(/\r?\n/)) {
+  for (const line of section.split(/\r?\n/)) {
     const eq = line.indexOf('=')
     if (eq <= 0) continue
     const key = line.slice(0, eq).trim()
     const value = line.slice(eq + 1).trim()
     fields.set(key, value)
   }
+  return fields
+}
+
+/** 装着的那份经 status --json 报的账号状态;没装 = 没有报告、没有错。 */
+function probeAccountState(stdout: string, begin: number, end: number, fields: ReadonlyMap<string, string>) {
   const report = fields.get('installed') ? parseStatusJson(stdout.slice(begin, end)) : null
   const statusError = !fields.get('installed') ? null : fields.get('status_exit') !== '0' || !report
     ? `Could not determine the installed server account state: status --json exit ${fields.get('status_exit') ?? '?'} or invalid status markers/JSON` : null
   const accounts = report?.accounts.filter(account => account.signedIn && !account.signedOut).map(({ userId, email }) => ({ userId, email })) ?? []
-  const fetcher = fields.get('fetcher')
-  const freeKb = Number(fields.get('freekb'))
+  return { report, statusError, accounts }
+}
+
+/** 装着的那份说哪一版协议,以及问它的结果(见 ProbeResult.protocolCheck)。 */
+function probeProtocol(fields: ReadonlyMap<string, string>) {
   const installedProtocol = /^\d{1,6}$/.test(fields.get('protocol') ?? '') ? Number(fields.get('protocol')) : null
   const protocolCheck: ProbeResult['protocolCheck'] = !fields.get('installed')
     ? null
@@ -559,7 +580,11 @@ export function parseProbeOutput(stdout: string): ProbeResult | null {
       : fields.get('protocol_unknown') === '1'
         ? 'unknownCommand'
         : 'failed'
-  const exec = fields.get('exec')
+  return { installedProtocol, protocolCheck }
+}
+
+/** 这是哪台机器:系统、架构、用户、主机名、发行版、libc。 */
+function probeIdentity(fields: ReadonlyMap<string, string>): Pick<ProbeResult, 'os' | 'arch' | 'user' | 'hostname' | 'distro' | 'libc'> {
   return {
     os: fields.get('os') ?? '',
     arch: fields.get('arch') ?? '',
@@ -567,6 +592,21 @@ export function parseProbeOutput(stdout: string): ProbeResult | null {
     hostname: fields.get('hostname') ?? '',
     distro: fields.get('distro') ?? '',
     libc: fields.get('libc') ?? '',
+  }
+}
+
+export function parseProbeOutput(stdout: string): ProbeResult | null {
+  const begin = stdout.lastIndexOf(PROBE_BEGIN)
+  const end = stdout.indexOf(PROBE_END, begin)
+  if (begin < 0 || end < 0) return null
+  const fields = probeFields(stdout.slice(begin + PROBE_BEGIN.length, end))
+  const { report, statusError, accounts } = probeAccountState(stdout, begin, end, fields)
+  const fetcher = fields.get('fetcher')
+  const freeKb = Number(fields.get('freekb'))
+  const { installedProtocol, protocolCheck } = probeProtocol(fields)
+  const exec = fields.get('exec')
+  return {
+    ...probeIdentity(fields),
     installedVersion: fields.get('installed') || null,
     supportsGrant: fields.get('grant') === '1',
     installedProtocol,

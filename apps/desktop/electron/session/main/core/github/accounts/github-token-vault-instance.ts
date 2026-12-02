@@ -1,11 +1,11 @@
 import { vaultCredentialOf } from '@main/core/provider-accounts/provider-account-registry';
 import { providerAccountRegistry } from '@main/core/provider-accounts/provider-account-registry-instance';
 import { log } from '@main/lib/logger';
+import { hostPasswordVault } from '@main/core/password-vault/host-password-vault';
 import { GITHUB_PROVIDER_ID, moveGitHubTokensIntoVault, toGitHubAccount, type GitHubTokenVault } from './github-accounts';
 
 export const githubTokenVault: GitHubTokenVault = {
-  save: async (input, credentialId) =>
-    (await import('../../../../../password-vault/beta-host')).passwordVaultForHost.save(input, credentialId),
+  save: async (input, credentialId) => hostPasswordVault.save(input, credentialId),
 };
 
 let moving: Promise<void> | null = null;

@@ -19,7 +19,6 @@ vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () =>
 }));
 vi.mock('electron', () => ({ app: { getPath: () => state.home } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
-vi.mock('../sessions/subscription-switch', () => ({ prepareSubscriptionMigration: async () => undefined }));
 // Claude 凭据一律走文件:❌ 让测试读写跑测试那台机器的登录钥匙串。
 vi.mock('./claude-credential-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./claude-credential-store')>();
@@ -35,11 +34,13 @@ const {
   selectHarnessConnection,
   removeHarnessConnection,
   sessionHarnessConnectionId,
+  setSubscriptionMigrationPreparation,
 } = await import('./harness-connections');
 const { migrateCustomModelConnections } = await import('./custom-models');
 const { log } = await import('@main/lib/logger');
 
 beforeEach(async () => {
+  setSubscriptionMigrationPreparation(async () => undefined);
   state.home = await mkdtemp(join(tmpdir(), 'gugu-connections-'));
   // 「用户自己的配置根」一律指到临时目录:❌ 让测试读写跑测试那台机器上真实的 ~/.codex / ~/.claude。
   vi.stubEnv('GUGU_HOME', join(state.home, 'gugu'));
@@ -136,6 +137,28 @@ it('isolates Antigravity sign-ins while preserving managed history and native cr
   expect(await listHarnessConnections('antigravity')).toEqual([]);
 });
 
+it('can select signed-out Antigravity native again while a removed named account remains unavailable', async () => {
+  const account = await createHarnessConnection({ providerId: 'antigravity', kind: 'account', name: 'Google A' });
+  await removeHarnessConnection('antigravity', account.id);
+  await removeHarnessConnection('antigravity', 'native');
+  await expect(assertHarnessConnectionSelectable('antigravity', account.id)).rejects.toThrow('Connection no longer exists');
+  await expect(assertHarnessConnectionSelectable('antigravity', 'native')).resolves.toBeUndefined();
+  await expect(resolveHarnessConnection('antigravity')).resolves.toMatchObject({ connectionId: 'native' });
+  await expect(resolveHarnessConnection('antigravity', { connectionId: 'native', forLogin: true }))
+    .rejects.toThrow('The Antigravity account is unavailable');
+});
+
+it('distinguishes a missing vendor account from a stored account whose key is unavailable', async () => {
+  await expect(resolveHarnessConnection('pi')).resolves.toEqual({});
+  await expect(resolveHarnessConnection('kilocode')).resolves.toEqual({});
+  await expect(resolveHarnessConnection('kilocode', { connectionId: 'missing' }))
+    .rejects.toThrow('The vendor account is unavailable');
+  const stored = await createHarnessConnection({ providerId: 'kilocode', kind: 'account', apiKey: 'fixture-key' });
+  state.fixture!.secretStore.secrets.clear();
+  await expect(resolveHarnessConnection('kilocode', { connectionId: stored.id }))
+    .rejects.toThrow('The vendor account’s key is unavailable');
+});
+
 it('references the terminal account and keeps the former native vault as an independent account without writing the terminal', async () => {
   const work = await createHarnessConnection({ providerId: 'codex', kind: 'account' });
   const stateDir = join(state.home, 'harness-connections', 'codex');
@@ -194,6 +217,16 @@ it('asks for Codex sign-in when the existing account uses a keyring, without rea
   await mkdir(terminal, { recursive: true });
   await writeFile(join(terminal, 'config.toml'), 'cli_auth_credentials_store = "keyring"');
   await expect(migrateOwnedHarnessAccounts('codex', process.env, true)).resolves.toMatchObject({ upgradeSignIn: 'relogin' });
+  await expect(stat(join(state.codexRoot, 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('returns the credential storage error from a manual Codex migration', async () => {
+  const terminal = process.env.CODEX_HOME!;
+  const auth = chatgptAuth('terminal');
+  await writeAuthAt(terminal, auth);
+  await writeFile(join(terminal, 'config.toml'), 'cli_auth_credentials_store = "keyring"');
+  await expect(migrateOwnedHarnessAccounts('codex', process.env)).rejects.toThrow('keyring');
+  expect(await readFile(join(terminal, 'auth.json'), 'utf8')).toBe(auth);
   await expect(stat(join(state.codexRoot, 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 

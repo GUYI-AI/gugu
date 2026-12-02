@@ -11,9 +11,9 @@ import type { AppSearchHit } from './mcp/gugu-app-search-tool'
 import type { CloudMarketEntry } from '@shared/extensions/market'
 import type { ExtensionManifest } from '@shared/extensions/manifest'
 import { claimedSuffixes, extensionTabKind } from '@shared/extensions/manifest'
-import { declaredPermissions } from './session/main/core/extensions/extension-authoring'
-import { compatRefusal } from './session/main/core/extensions/market-catalog'
-import { withExtensionProgramAccess } from './session/main/core/extensions/extension-program-access'
+import { declaredPermissions } from './sessionpage/host-api/extensions'
+import { compatRefusal } from './sessionpage/host-api/extensions'
+import { withExtensionProgramAccess } from './sessionpage/host-api/extensions'
 import {
   agentAddress,
   agentToolsOf,
@@ -25,7 +25,7 @@ import {
   type CallerSessionContext,
   type ExtensionProgram,
   type ExtensionPrograms,
-} from './session/main/core/extensions/extension-programs'
+} from './sessionpage/host-api/extensions'
 import { anySignal } from '@gugu/core/shared/anySignal'
 
 /**
@@ -41,7 +41,7 @@ import { anySignal } from '@gugu/core/shared/anySignal'
  * - A tool whose MCP Apps visibility has no `model` is its extension's pages' alone: not listed, not callable.
  */
 
-export interface ExtensionGatewayContext {
+interface ExtensionGatewayContext {
   ownerUserId: string
   subjectId: string
   /** The session this entry belongs to (its grant key): whose App scope it answers by (D-30). */
@@ -57,7 +57,7 @@ export type ExtensionGatewayHost = GuguMcpHost<ExtensionGatewayContext>
 type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>
 
 /** What the gateway reads besides the programs: where the calling session works. */
-export interface GatewayReaders {
+interface GatewayReaders {
   sessionContext?: CallerSessionContext
 }
 
@@ -87,7 +87,7 @@ export async function inScopeOf(session: string, extensionId: string): Promise<b
  * tools/list and tools/call, the catalog, app_search, skills). Refused first (not installed, switched off, `agents:tools` taken
  * back, a broken configuration: `agentToolsRefusal`, with its words), then given to this agent (D-30, `inScopeOf`).
  */
-export type AppAccess = { ok: true } | { ok: false; state: 'refused' | 'not_given'; next: string }
+type AppAccess = { ok: true } | { ok: false; state: 'refused' | 'not_given'; next: string }
 export async function appAccess(programs: Pick<ExtensionPrograms, 'agentToolsRefusal'>, session: string | undefined, extensionId: string): Promise<AppAccess> {
   const refusal = programs.agentToolsRefusal(extensionId)
   if (refusal) return { ok: false, state: 'refused', next: refusal }
@@ -105,7 +105,7 @@ export const SWITCHED_OFF = (name: string) =>
   'once it is on, app_search finds it on and catalog_list lists what it gives you'
 
 /** An installed App as the catalog reads it (main: the App contributions): what an agent's app_search says about it. */
-export interface CatalogInstalledApp {
+interface CatalogInstalledApp {
   manifest: ExtensionManifest
   enabled: boolean
   /** It brings agents tools or a skill: only then can it be refused to them. */
@@ -179,6 +179,30 @@ async function callProgram(programs: ExtensionPrograms, program: ExtensionProgra
   }, caller.agentId)
 }
 
+/** The skills of the Apps this session reaches now (`appAccess`), asked in their order. */
+async function skillsReached(deps: { programs: () => ExtensionPrograms; skills?: () => readonly ExtensionSkill[] }, session: string): Promise<ExtensionSkill[]> {
+  const programs = deps.programs()
+  const found: ExtensionSkill[] = []
+  for (const skill of deps.skills?.() ?? []) {
+    if ((await appAccess(programs, session, skill.extensionId)).ok) found.push(skill)
+  }
+  return found
+}
+
+/** The installed Apps' rows with the market's dates, then the market's Apps not installed here; a market not reached is said, never dropped. */
+async function withMarketApps(deps: { market: () => Promise<readonly (CloudMarketEntry & { firstPublishedAt: string })[]> },
+  installed: readonly CatalogInstalledApp[], apps: AppSearchHit[]): Promise<{ apps: AppSearchHit[]; market?: string }> {
+  try {
+    const market = await deps.market()
+    // An installed App the market carries sorts by the market's dates too (newest / updated).
+    const dated = new Map(market.map((entry) => [entry.manifest.id, { publishedAt: entry.publishedAt, firstPublishedAt: entry.firstPublishedAt }]))
+    const offered = market.filter((entry) => !entry.deprecated && !installed.some((app) => app.manifest.id === entry.manifest.id))
+    return { apps: [...apps.map((app) => ({ ...app, ...dated.get(app.manifest.id) })), ...offered.map(marketApp)] }
+  } catch (error) {
+    return { apps, market: `not reached (${error instanceof Error ? error.message : String(error)}); only the Apps installed here were searched` }
+  }
+}
+
 /**
  * Extension tools a session reaches through catalog_* (D-10): every allowed extension, under the names native
  * entries use, at the version installed now. Read live, so an extension installed or upgraded mid-session is
@@ -243,12 +267,7 @@ export function createExtensionCatalog(deps: {
      * Every one is listed, also those the opening already gave: a resumed session is not given its platform block again.
      */
     async skills(session: string): Promise<ExtensionSkill[]> {
-      const programs = deps.programs()
-      const found: ExtensionSkill[] = []
-      for (const skill of deps.skills?.() ?? []) {
-        if ((await appAccess(programs, session, skill.extensionId)).ok) found.push(skill)
-      }
-      return found
+      return await skillsReached(deps, session)
     },
     /**
      * Every installed App with what this session can do with it now, read like the programs: off (the person's switch),
@@ -275,15 +294,7 @@ export function createExtensionCatalog(deps: {
       }
       const apps: AppSearchHit[] = await Promise.all(installed.map(async (app) => ({ manifest: app.manifest, version: app.manifest.version, ...(await stateOf(app)) })))
       if (!withMarket) return { apps }
-      try {
-        const market = await deps.market()
-        // An installed App the market carries sorts by the market's dates too (newest / updated).
-        const dated = new Map(market.map((entry) => [entry.manifest.id, { publishedAt: entry.publishedAt, firstPublishedAt: entry.firstPublishedAt }]))
-        const offered = market.filter((entry) => !entry.deprecated && !installed.some((app) => app.manifest.id === entry.manifest.id))
-        return { apps: [...apps.map((app) => ({ ...app, ...dated.get(app.manifest.id) })), ...offered.map(marketApp)] }
-      } catch (error) {
-        return { apps, market: `not reached (${error instanceof Error ? error.message : String(error)}); only the Apps installed here were searched` }
-      }
+      return await withMarketApps(deps, installed, apps)
     },
     /**
      * `agentId` is the calling session here, `agentUserId` its agent's gugu id (`_meta['gugu/agent']`). The programs start

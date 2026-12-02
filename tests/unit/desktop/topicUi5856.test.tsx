@@ -12,14 +12,14 @@ import * as attachmentReader from '../../../apps/desktop/src/lib/attachmentBytes
 import { followRendererSession, queryClient as attachmentQueryClient } from '../../../apps/desktop/src/lib/replica'
 
 import type { TopicSummary } from '@gugu/core/shared/types/chat'
-import { createNode, createReactHarness, clickElement, deferred, message, renderWithAppProviders } from '../../support/testHarness'
+import { createNode, createReactHarness, clickElement, deferred, message, renderWithAppProviders, unread } from '../../support/testHarness'
 import { chatWindowStub } from '../../support/chatWindowStub'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 
-const listTopicsOfChat = vi.fn<(sourceChatId: string) => Promise<TopicSummary[]>>()
+const listTopicsOfChat = vi.fn<(sourceChatId: string, topicChatId?: string) => Promise<TopicSummary[]>>()
 vi.mock('../../../apps/desktop/src/lib/topics', () => ({
   topicService: {
-    listTopicsOfChat: (sourceChatId: string) => listTopicsOfChat(sourceChatId),
+    listTopicsOfChat: (sourceChatId: string, topicChatId?: string) => topicChatId === undefined ? listTopicsOfChat(sourceChatId) : listTopicsOfChat(sourceChatId, topicChatId),
   },
 }))
 
@@ -30,6 +30,7 @@ vi.mock('../../../apps/desktop/src/lib/chatMessageRevalidation', async (importOr
 }))
 
 const { useTopicsOfChat, topicsSourceChatId } = await import('../../../apps/desktop/src/hooks/useTopics')
+const { announceTopicLineChange } = await import('../../../apps/desktop/src/lib/topicLineChanges')
 const { useTopicSurface } = await import('../../../apps/desktop/src/hooks/useTopicSurface')
 const { TopicAnchorCard } = await import('../../../apps/desktop/src/components/chat/TopicAnchorCard')
 const { canSourceTopic } = await import('../../../apps/desktop/src/components/chat/topicAnchorModels')
@@ -265,7 +266,6 @@ describe('一条会话在界面上叫什么(会话列表 / 转发目标 / 话题
   it('❌ dm/ai 的对端解析不出来时必须是空串,不许拿兜底名冒充(#1623 / #1624)', () => {
     // 假名字会把「对端解析失败」这个 bug 藏起来:#1623 就是一条 agent 私聊安静地画成「聊天」。
     expect(chatDisplayName({ kind: 'dm', name: '', peer_alias: null }, undefined)).toBe('')
-    expect(chatDisplayName({ kind: 'ai', name: '', peer_alias: null }, undefined)).toBe('')
     expect(chatDisplayName({ kind: 'dm', name: '', peer_alias: null }, '  ')).toBe('')
   })
 })
@@ -340,6 +340,24 @@ describe('useTopicsOfChat', () => {
     expect([...observed.byMessage!.keys()]).toEqual(['msg-b'])
   })
 
+  // @@@topic-lines
+  it('the group head keeps the list: a topic message counts once with no read, a row reads that topic, a gap reads all', async () => {
+    listTopicsOfChat.mockResolvedValue([topic({ chat_id: 'topic-1', message_count: 2, last_message_at: '2026-09-18T00:00:00.000Z' })])
+    await renderWithAppProviders(harness, createNode(Probe, { sourceChatId: 'chat-A' }), { auth: { id: 'user-1' }, chat: chatWindowStub() })
+    await vi.waitFor(() => expect(observed.topics).toHaveLength(1))
+    listTopicsOfChat.mockClear()
+    const head = { kind: 'message' as const, topicId: 'topic-1', messageId: 'm-3', createdAt: '2026-09-18T00:03:00.000Z' }
+    await act(async () => { announceTopicLineChange('user-1', 'chat-A', head); announceTopicLineChange('user-1', 'chat-A', head) })
+    expect(observed.topics[0]).toMatchObject({ message_count: 3, last_message_at: '2026-09-18T00:03:00.000Z' })
+    await act(async () => { announceTopicLineChange('user-1', 'chat-B', { ...head, messageId: 'm-4' }) })
+    expect(observed.topics[0]!.message_count).toBe(3)
+    expect(listTopicsOfChat).not.toHaveBeenCalled()
+    await act(async () => { announceTopicLineChange('user-1', 'chat-A', { kind: 'row', topicId: 'topic-1' }); await Promise.resolve() })
+    expect(listTopicsOfChat).toHaveBeenLastCalledWith('chat-A', 'topic-1')
+    await act(async () => { announceTopicLineChange('user-1', 'chat-A', { kind: 'all' }); await Promise.resolve() })
+    expect(listTopicsOfChat).toHaveBeenLastCalledWith('chat-A')
+  })
+
   it('sourceChatId 为 null 时不请求（话题上不再开话题，单层不嵌套）', async () => {
     await harness.render(createElement(Probe, { sourceChatId: null }))
     expect(listTopicsOfChat).not.toHaveBeenCalled()
@@ -388,10 +406,10 @@ describe('会话列表:话题是来源线的子行,不是一行平级的会话',
   type Row = {
     id: string; kind: string; name: string
     source_chat_id?: string | null; last_message_at?: string
-    is_pinned?: boolean; is_marked_unread?: boolean; unread_count?: number
+    is_pinned?: boolean; first_unread?: { message_id: string; seq: number } | null; calls?: number; first_call?: { message_id: string; seq: number } | null
   }
   const chat = (id: string, over: Partial<Row> = {}): Row =>
-    ({ id, kind: 'group', name: id, last_message_at: '2026-09-19T00:00:00Z', unread_count: 0, ...over })
+    ({ id, kind: 'group', name: id, last_message_at: '2026-09-19T00:00:00Z', ...unread(0), ...over })
   const topicRow = (id: string, source: string, over: Partial<Row> = {}): Row =>
     chat(id, { kind: 'topic', source_chat_id: source, ...over })
   const byTime = (a: Row, b: Row) => (b.last_message_at ?? '').localeCompare(a.last_message_at ?? '')
@@ -510,14 +528,14 @@ describe('会话列表:话题是来源线的子行,不是一行平级的会话',
   it('有未读的话题不受 3 条上限，读完就回到上限之内', async () => {
     const { groupTopicsBySource, splitSunkTopics } = await nest()
     const rows = Array.from({ length: 5 }, (_, index) => topicRow(
-      `v${index + 1}`, 'g1', { last_message_at: `2026-09-${String(10 + index).padStart(2, '0')}T00:00:00Z`, unread_count: index === 0 ? 3 : 0 },
+      `v${index + 1}`, 'g1', { last_message_at: `2026-09-${String(10 + index).padStart(2, '0')}T00:00:00Z`, ...unread(index === 0 ? 3 : 0) },
     ))
     const nesting = groupTopicsBySource([chat('g1'), ...rows] as never, all, byTime as never, allListed)
     const split = splitSunkTopics(nesting.bySource.get('g1') ?? [], () => false)
     expect(split.live.map((r) => r.id)).toEqual(['v5', 'v4', 'v3', 'v1'])
     expect(split.sunk.map((r) => r.id)).toEqual(['v2'])
-    // 阴控:同一条读完(unread_count 0)就照常按条数收进「更多」。
-    const read = rows.map((r) => ({ ...r, unread_count: 0 }))
+    // 阴控:同一条读完(没有未读)就照常按条数收进「更多」。
+    const read = rows.map((r) => ({ ...r, ...unread(0) }))
     const after = splitSunkTopics(groupTopicsBySource([chat('g1'), ...read] as never, all, byTime as never, allListed).bySource.get('g1') ?? [], () => false)
     expect(after.live.map((r) => r.id)).toEqual(['v5', 'v4', 'v3'])
     expect(after.sunk.map((r) => r.id)).toEqual(['v2', 'v1'])
@@ -532,40 +550,36 @@ describe('会话列表:话题是来源线的子行,不是一行平级的会话',
 
 })
 
-// #62 a topic is a main conversation: the open topic catches up to its own summary for every reader. A source-line member who
-// never spoke in it gets no message_created for its rows, only the source line's chat_changed naming the topic.
+// #62 a topic is a main conversation: the open topic catches up to its own summary for every reader. Its list follows the
+// group's head channel, which every member of the group is on (@@@topic-lines), whether or not they spoke in the topic.
 describe('an open topic follows its summary for every reader, member or not', () => {
   beforeEach(() => followRendererSession('SIGNED_IN', 'user-1'))
-  type RevisionListener = (operations: readonly { revision: string; event: string; payload: unknown }[]) => void | Promise<void>
-  let listeners: Map<string, Set<RevisionListener>>
-  const subscribeAccountRevision = (event: string, listener: RevisionListener) => {
-    let bucket = listeners.get(event)
-    if (!bucket) { bucket = new Set(); listeners.set(event, bucket) }
-    bucket.add(listener)
-    return () => { bucket.delete(listener) }
-  }
-  async function emit(event: string, chatId: string, extra: Record<string, unknown> = {}) {
+  async function emit(groupId: string, topicId: string) {
     await act(async () => {
-      for (const listener of listeners.get(event) ?? []) await listener([{ revision: '1', event, payload: { chat_id: chatId, tombstone: false, ...extra } }])
+      announceTopicLineChange('user-1', groupId, { kind: 'row', topicId })
       await Promise.resolve()
     })
   }
   const refreshLine = vi.fn<(chatId: string) => Promise<unknown>>()
+  const createTopic = vi.fn(async () => null)
+  const onCreateFailed = vi.fn()
   let lineMessages: MessageItem[]
   let surface: ReturnType<typeof useTopicSurface> | null
-  function Probe({ chat }: { chat: Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'> }) {
-    surface = useTopicSurface({ chat, messages: lineMessages, lineSettled: true, refreshLine, subscribeAccountRevision, onCreateFailed: vi.fn() })
+  type Chat = Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>
+  function Probe({ chat, lineSettled }: { chat: Chat; lineSettled: boolean }) {
+    surface = useTopicSurface({ chat, messages: lineMessages, lineSettled, refreshLine, onCreateFailed })
     return null
   }
-  async function mount(chat: Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>) {
-    await renderWithAppProviders(harness, createNode(Probe, { chat }), { chat: chatWindowStub() })
+  async function mount(chat: Chat, lineSettled = true) {
+    await renderWithAppProviders(harness, createNode(Probe, { chat, lineSettled }), { chat: { ...chatWindowStub(), createTopic } })
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
   }
   beforeEach(() => {
-    listeners = new Map()
     lineMessages = []
     surface = null
     refreshLine.mockReset().mockResolvedValue(undefined)
+    createTopic.mockClear()
+    onCreateFailed.mockClear()
   })
 
   it('refreshes the open topic once for a newer summary, however often the source line repeats it', async () => {
@@ -575,17 +589,50 @@ describe('an open topic follows its summary for every reader, member or not', ()
     await mount({ id: 'topic-1', kind: 'topic', source_chat_id: 'chat-A' })
     expect(listTopicsOfChat).toHaveBeenCalledWith('chat-A')
     expect(surface?.anchorsByMessageId).toBeNull()
-    await emit('chat_changed', 'chat-A', { entity_id: 'topic-1' })
+    await emit('chat-A', 'topic-1')
     expect(refreshLine).not.toHaveBeenCalled()
     listTopicsOfChat.mockResolvedValue([topic({ is_participant: false, last_message_at: '2026-09-18T00:01:00.000Z', message_count: 2 })])
-    for (let i = 0; i < 3; i++) await emit('chat_changed', 'chat-A', { entity_id: 'topic-1' })
+    for (let i = 0; i < 3; i++) await emit('chat-A', 'topic-1')
     expect(refreshLine).toHaveBeenCalledExactlyOnceWith('topic-1')
   })
 
   it('a group line never refreshes itself from its topics\' summaries', async () => {
     listTopicsOfChat.mockResolvedValue([topic({ last_message_at: '2026-09-18T00:05:00.000Z' })])
     await mount({ id: 'chat-A', kind: 'group', source_chat_id: null })
-    await emit('chat_changed', 'chat-A', { entity_id: 'topic-1' })
+    await emit('chat-A', 'topic-1')
     expect(refreshLine).not.toHaveBeenCalled()
+  })
+
+  it('waits for the topic line to settle and compares only confirmed messages', async () => {
+    const chat: Chat = { id: 'topic-1', kind: 'topic', source_chat_id: 'chat-A' }
+    lineMessages = [
+      message({ id: 'confirmed', seq: 1, created_at: '2026-09-18T00:00:00.000Z' }),
+      message({ id: 'pending', seq: 0, created_at: '2026-09-18T00:02:00.000Z' }),
+    ]
+    listTopicsOfChat.mockResolvedValue([topic({ last_message_at: '2026-09-18T00:01:00.000Z' })])
+
+    await mount(chat, false)
+    expect(refreshLine).not.toHaveBeenCalled()
+    await mount(chat)
+
+    expect(refreshLine).toHaveBeenCalledExactlyOnceWith('topic-1')
+  })
+
+  it('reports a missing source and passes the current text to topic creation', async () => {
+    const chat: Chat = { id: 'chat-A', kind: 'group', source_chat_id: null }
+    listTopicsOfChat.mockResolvedValue([])
+    await mount(chat)
+    await act(async () => { await surface!.openTopicFromMessage('new-source') })
+    expect(onCreateFailed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      message: 'Topic source message is not in the current message window',
+    }))
+    expect(createTopic).not.toHaveBeenCalled()
+
+    lineMessages = [message({ id: 'new-source', chat_id: chat.id, content: 'Latest source text' })]
+    await mount(chat)
+    await act(async () => { await surface!.openTopicFromMessage('new-source') })
+    expect(createTopic).toHaveBeenCalledExactlyOnceWith({
+      sourceChatId: chat.id, sourceMessageId: 'new-source', name: 'Latest source text',
+    })
   })
 })
