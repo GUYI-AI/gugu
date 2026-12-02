@@ -746,7 +746,7 @@ registerAppServicesIpcHandlers({
   // Declared further down this file: read when a channel is invoked, never here.
   updateChecks: () => updateChecks,
   updaterState: () => updaterState,
-  downloadUpdate,
+  downloadUpdate: () => updateHost.downloadUpdate(),
   installUpdate,
   updaterLogger: () => updaterLogger,
 })
@@ -976,10 +976,7 @@ const updateHost = createUpdateHost({
   loadEmdashBridge,
 })
 const { updaterState, updateChecks, squirrelHandoff, updateQuit } = updateHost
-// Handed by value to registerAppServicesIpcHandlers above, before this line runs: they stay hoisted declarations.
-function downloadUpdate(): void {
-  updateHost.downloadUpdate()
-}
+// Installed by value above before the updater host is initialized.
 
 function installUpdate(): Promise<void> {
   return updateHost.installUpdate()
