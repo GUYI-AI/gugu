@@ -53,7 +53,6 @@ for (const width of [390, 1180]) {
     expect(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)?.closest('button')).toBe(element)
     await button.click()
     expect(back).toHaveBeenCalledOnce()
-    console.info('banner geometry', { width, safeTop, bannerTop: banner.getBoundingClientRect().top, bannerBottom: banner.getBoundingClientRect().bottom, headerTop: header.getBoundingClientRect().top })
     await page.screenshot({ path: `__screenshots__/auth-banner-phone-${width}-safe-${safeTop}.png` })
     state.blocked = false
     flushSync(() => root.render(scene()))
