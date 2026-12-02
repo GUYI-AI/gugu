@@ -4,17 +4,20 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { i18n } from '@/i18n'
 import { createReactHarness, clickElement } from '../../../../../../../tests/support/testHarness'
-import { LocalImportSources } from '@/components/settings/data-import/ImportSourceRows'
+import { LocalImportSources, RemoteImportSources } from '@/components/settings/data-import/ImportSourceRows'
 import { ImportSyncSettings } from '@/components/settings/data-import/ImportSyncSettings'
 import type { ImportProvider } from '@/components/settings/data-import/import-providers'
+import type { enqueueImport, ImportJob } from '@/components/settings/data-import/import-queue'
+import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
 import { ENVIRONMENT_IMPORT_CATEGORIES } from '@shared/core/session-import/environment-import'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
 import '@/components/settings/data-import/data-import.css'
 
 const state = vi.hoisted(() => ({
-  counts: {} as Record<string, number | 'error' | 'unknown' | 'pending'>,
-  enqueue: vi.fn(), refresh: vi.fn(), cancel: vi.fn(), cancelAutomatic: vi.fn(),
+  counts: {} as Record<string, number | 'error' | 'unknown' | 'pending' | null>,
+  readSources: vi.fn<(keys: [string, string | null][]) => void>(),
+  enqueue: vi.fn<typeof enqueueImport>(), refresh: vi.fn(), cancel: vi.fn(), cancelAutomatic: vi.fn(),
   owners: { fixture: { automatic: true, sources: ['codex'], categories: ['tasks'] as string[] } },
   update: vi.fn(),
   listIcons: vi.fn(async () => ({
@@ -26,10 +29,20 @@ vi.mock('@renderer/lib/ipc', async load => ({
   rpc: { agents: { listIcons: state.listIcons } },
 }))
 vi.mock('@/lib/replica', async load => ({ ...await load<typeof import('@/lib/replica')>(),
-  useReplicas: (_source: unknown, keys: [string, string | null][]) => keys.map(([id, deviceId]) => state.counts[id] === 'error'
-    ? { state: 'error', error: new Error('fixture'), retry: async () => { state.refresh(id, deviceId) } }
-    : state.counts[id] === 'unknown' ? { state: 'unknown' }
-    : { state: 'value', value: { count: typeof state.counts[id] === 'number' ? state.counts[id] : 0, pending: state.counts[id] === 'pending' } }),
+  useReplicas: (_source: unknown, keys: [string, string | null][]) => {
+    state.readSources(keys)
+    return keys.map(([id, deviceId]) => {
+      const count = state.counts[id]
+      if (count === 'error') {
+        return { state: 'error', error: new Error('fixture'), retry: async () => { state.refresh(id, deviceId) } }
+      }
+      if (count === 'unknown') return { state: 'unknown' }
+      return { state: 'value', value: count === null ? null : {
+        count: typeof count === 'number' ? count : 0,
+        pending: count === 'pending',
+      } }
+    })
+  },
 }))
 vi.mock('@/components/settings/data-import/import-replicas', () => ({ importSourceCounts: { refresh: state.refresh } }))
 vi.mock('@/components/settings/data-import/import-queue', () => ({
@@ -165,5 +178,76 @@ it('shows a confirmed empty native source without a perpetual checking label', a
   expect(harness.container.querySelector('.gg-import-source')!.textContent).toContain('0');
   expect(harness.container.textContent).not.toContain(i18n.t('settings.dataImport.reading', { ns: 'main' }));
   expect(harness.container.querySelector('.gg-import-row button')!.hasAttribute('disabled')).toBe(true);
+});
+
+it('hides a source group when all its categories are unavailable', async () => {
+  const unavailable = { ...providers[0]!, id: 'unavailable', sourceId: 'unavailable', sourceLabel: 'Missing source' };
+  state.counts[unavailable.id] = null;
+  await harness.render(withQueries(<LocalImportSources providers={[unavailable, ...providers]} ownerId="fixture" jobs={[]} />));
+  const labels = [...harness.container.querySelectorAll('.gg-import-source [aria-expanded]')]
+    .map(button => button.getAttribute('aria-label'));
+  expect(labels).toEqual(['ChatGPT']);
+});
+
+const remoteMachine: MachineChoice = { id: 'remote', label: 'Remote machine', isLocal: false, isOnline: true };
+
+function renderRemote(machine = remoteMachine, jobs: readonly ImportJob[] = []) {
+  return harness.render(withQueries(<RemoteImportSources machines={[machine]} providers={providers} ownerId="fixture" jobs={jobs} />));
+}
+
+function remoteImportAll() {
+  const label = i18n.t('settings.dataImport.importAll', { ns: 'main' });
+  return [...harness.container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label);
+}
+
+it.each([
+  { ...remoteMachine, isOnline: false },
+  { ...remoteMachine, cloudComputer: 'asleep' },
+] satisfies MachineChoice[])('does not read sources when the selected device is unavailable ($isOnline, $cloudComputer)', async machine => {
+  await renderRemote(machine);
+  expect(state.readSources).toHaveBeenCalledWith([]);
+  expect(state.readSources.mock.calls.every(([keys]) => keys.length === 0)).toBe(true);
+  expect(harness.container.textContent).toContain(i18n.t('settings.dataImport.deviceUnavailable', { ns: 'main' }));
+  expect(remoteImportAll()).toBeUndefined();
+});
+
+it('waits for remote indexing and queues only available sources with positive counts', async () => {
+  state.counts.codex = 'pending';
+  state.counts['codex:projects'] = null;
+  state.counts['codex:memories'] = 0;
+  await renderRemote();
+  expect(state.readSources).toHaveBeenCalledWith(providers.map(provider => [provider.id, remoteMachine.id]));
+  expect(harness.container.querySelectorAll('.gg-import-row')).toHaveLength(4);
+  expect(remoteImportAll()?.disabled).toBe(true);
+
+  state.counts.codex = 2;
+  await renderRemote();
+  const button = remoteImportAll()!;
+  expect(button.disabled).toBe(false);
+  await clickElement(button);
+  expect(state.enqueue.mock.calls.map(([ownerId, { provider, devices }]) => [ownerId, provider.id, devices])).toEqual([
+    ['fixture', 'codex', [{ deviceId: 'remote', deviceName: 'Remote machine', count: 2 }]],
+    ['fixture', 'codex:skills', [{ deviceId: 'remote', deviceName: 'Remote machine', count: 4 }]],
+    ['fixture', 'codex:connectors', [{ deviceId: 'remote', deviceName: 'Remote machine', count: 5 }]],
+  ]);
+});
+
+it('adds active progress for the selected device, including a queued source count before its total arrives', async () => {
+  const running: ImportJob = {
+    id: 'running', ownerId: 'fixture', state: 'running', provider: providers[0]!,
+    done: 2, total: 5,
+    devices: [{ deviceId: 'remote', deviceName: 'Remote machine', count: 5 }],
+  };
+  const queued: ImportJob = {
+    ...running, id: 'queued', state: 'queued', provider: providers[1]!, done: 0, total: 0,
+    devices: [{ deviceId: 'remote', deviceName: 'Remote machine', count: 4 }],
+  };
+  const otherDevice: ImportJob = {
+    ...running, id: 'other', done: 3, total: 6,
+    devices: [{ deviceId: 'other', deviceName: 'Other machine', count: 6 }],
+  };
+  await renderRemote(remoteMachine, [running, queued, otherDevice]);
+  expect(harness.container.querySelector('[role="status"]')?.textContent).toContain('2/9');
+  expect(remoteImportAll()).toBeUndefined();
 });
 
