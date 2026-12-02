@@ -7,13 +7,11 @@ import { sessionService } from '@main/core/sessions/session-service';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
-import type { BirthGroup } from '@shared/core/sessions/create-session';
 import { admitCreationTurns, bindIdentityThenCreate } from '../session-life-creation';
 import { provisionStartIdentity } from '@main/core/acp/runtime-process/host';
 import { unbindSessionAgent } from '@main/core/sessionpage/sessionpage-session-agent';
 import { createStageLedger } from '@main/lib/stage-ledger';
 import type { Session, SessionRuntime } from '@shared/core/sessions/sessions';
-import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { providerConsumesStartupPrompt } from '@gugu/session-core/agents/plugins';
 import { platformOptionId } from '@shared/platform-model-id';
 import { getPlugin } from '../../agents/plugin-registry';
@@ -60,8 +58,7 @@ async function startSpawnedSession(projectId: string, session: Session, transpor
     ledger.settle({ outcome: 'started' });
   } catch (error) {
     ledger.settle({ outcome: 'failed' });
-    const rows = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
-    const row = rows.at(0);
+    const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
     if (row) {
       if (transportStarted) {
         try {
@@ -148,23 +145,19 @@ function childStartupOf(input: ChildSessionInput, prompt: string) {
   return { sessionId, messageId, initialPrompt, initialQueue };
 }
 
-type ChildSessionInput = {
+type SessionAttachment = Parameters<typeof attachAgentToSession>[0];
+type ChildSessionInput = Pick<SessionAttachment, 'projectId' | 'workspaceId' | 'provider' | 'inheritPlatformModelFrom' | 'birthGroup'> & {
   /** ACP creation that needs its identity at once (an App spawn): bind it before the row exists. */
   bindIdentityFirst?: boolean;
   ledger: ReturnType<typeof createStageLedger>;
-  projectId: string;
-  workspaceId: string;
-  provider: AgentProviderId;
   transport: SessionRuntime;
   prompt: string;
   sourceLink?: string;
   title?: string;
   envelope: DeliveryEnvelope;
-  model: string | undefined;
+  model: SessionAttachment['model'];
   thinking?: string;
-  platformModel: { modelId: string } | null | undefined;
-  inheritPlatformModelFrom?: string;
-  birthGroup?: BirthGroup;
+  platformModel: SessionAttachment['platformModel'];
   /** Answer once it has started (its identity is written then): an App names the agent by it. */
   awaitStart?: boolean;
   relations: InternalSessionRelations;
@@ -224,7 +217,7 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
     ledger.settle({ outcome: 'failed' });
     throw error;
   }
-  const row = (await db.select().from(sessions).where(eq(sessions.id, sessionId))).at(0);
+  const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId));
   if (!row) throw new Error('spawned session disappeared before startup');
   if (!initialPrompt && !initialQueue) {
     try {

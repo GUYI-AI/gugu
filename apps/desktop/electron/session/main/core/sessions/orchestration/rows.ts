@@ -86,7 +86,7 @@ export function sessionMetadata(row: SessionRow, outward: (localProjectId: strin
   };
 }
 
-export function byLastActiveDesc(a: { session_id: string; last_active_at: string | null }, b: { session_id: string; last_active_at: string | null }): number {
+export function byLastActiveDesc(a: { session_id: string; last_active_at: string | null }, b: typeof a): number {
   // Stable session-id ties keep local and cross-device pagination in the same order.
   const stamp = (row: typeof a) => ({ id: row.session_id, activityMs: activityMs(row.last_active_at, null) });
   return compareByRecentActivity(stamp(a), stamp(b));
@@ -101,10 +101,9 @@ export function sessionStatus(row: SessionRow): SessionSnapshot['status'] {
 }
 
 export async function callerRow(context: SessionCallerContext): Promise<SessionRow> {
-  const rows = await db.select().from(sessions)
+  const [row] = await db.select().from(sessions)
     .where(and(eq(sessions.id, context.sessionId), eq(sessions.projectId, context.projectId)))
     .limit(1);
-  const row = rows.at(0);
   if (!row) throw new Error('current session no longer exists');
   return row;
 }

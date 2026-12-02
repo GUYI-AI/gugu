@@ -229,17 +229,10 @@ class AcpAgentStatusBridge {
       if (action.kind === 'event') {
         agentHookService.emitAgentEvent(action.event);
       } else {
-        void agentStatusWriter
-          .interrupt({
-            sessionId: action.sessionId,
-            projectId: action.projectId,
-          })
-          .catch((error: unknown) => {
-            log.warn('ACP agent status bridge failed to reset session status', {
-              sessionId: action.sessionId,
-              error: String(error),
-            });
-          });
+        const { sessionId, projectId } = action;
+        void agentStatusWriter.interrupt({ sessionId, projectId }).catch((error: unknown) => {
+          log.warn('ACP agent status bridge failed to reset session status', { sessionId, error: String(error) });
+        });
       }
     }
   }
@@ -248,14 +241,7 @@ class AcpAgentStatusBridge {
     const summaries = [...this.summaries.values()];
     this.summaries.clear();
     this.recordedUsage.clear();
-    await Promise.all(
-      summaries.map((summary) =>
-        agentStatusWriter.interrupt({
-          sessionId: summary.sessionId,
-          projectId: summary.projectId,
-        })
-      )
-    );
+    await Promise.all(summaries.map(({ sessionId, projectId }) => agentStatusWriter.interrupt({ sessionId, projectId })));
   }
 }
 
