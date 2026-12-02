@@ -152,16 +152,20 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
   // Where on the Apps page (apps-location): the tab, the open App page; changes go through apps-location.
   const location = currentAppsLocation();
   const tab = location.tab;
-  const installedPlace = installedPlaceOf(location);
+  // Skills have no market: the tab is its own listing (`location.skills`), never the Installed page.
+  const installedPlace = tab === 'skills' ? undefined : installedPlaceOf(location);
   const lastInstalled = useRef(installedPlace);
   const setTab = (next: AppsTab) => {
     if (next === tab) return;
-    moveAppsLocation((place) => ({
-      ...place, tab: next, detail: undefined, scroll: undefined,
-      // Skills have no market: their section opens on the device's list.
-      installed: next === 'skills' ? { ...(installedPlace ?? { deviceId: place.deviceId }), scroll: undefined, query: undefined, focusId: undefined }
-        : installedPlace && { ...installedPlace, scroll: undefined, query: undefined, focusId: undefined },
-    }));
+    moveAppsLocation((place) => {
+      // The Installed place the other tabs share: from Skills it is the one they left, untouched there.
+      const carried = place.tab === 'skills' ? place.installed : installedPlaceOf(place);
+      return {
+        ...place, tab: next, detail: undefined, scroll: undefined,
+        installed: carried && { ...carried, scroll: undefined, query: undefined, focusId: undefined },
+        ...(next === 'skills' ? { skills: { ...place.skills, scroll: undefined, query: undefined, focusId: undefined } } : {}),
+      };
+    });
   };
   const selectScope = (value?: string) => {
     if (value === 'installed' && !installedPlace) {
@@ -968,7 +972,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
         </ToggleGroupItem>
       </ToggleGroup>
       <div className="mk-market-actions">
-        {!installedPlace && (!detail || browsing) && search}
+        {!installedPlace && tab !== 'skills' && (!detail || browsing) && search}
         {/* Skills have no market: the section is what is on the device (and its projects). */}
         {tab !== 'skills' && <ToggleGroup className="mk-scope" size="sm" aria-label={translate('extensions.tabMarket')}
           value={[installedPlace ? 'installed' : 'market']} onValueChange={([value]) => selectScope(value)}>
@@ -1141,13 +1145,14 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
     );
   }
 
-  const shownTab = location.installed ? null : tab;
+  const listing = tab === 'skills' || !!location.installed;
+  const shownTab = listing ? null : tab;
   return (
     <div className="mk" data-testid="extensions-store" ref={rootRef}>
       {notice && <DeviceScopeNoticeLine notice={notice} onRetry={() => void refresh()} />}
       {toolbar}
       <fieldset disabled={!!notice?.readOnly} className="contents">
-        {location.installed && installedPage}
+        {listing && installedPage}
 
         {shownTab === 'connectors' && <ConnectorMarketPage query={query} />}
 
