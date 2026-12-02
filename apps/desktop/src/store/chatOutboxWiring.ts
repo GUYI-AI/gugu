@@ -5,7 +5,7 @@ import type { AppForwardFilesDetail } from '../session/shared/extensions/app-run
 import { AttachmentsError, commitAttachment, forwardAttachment, shareAttachment, type CommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import { attachmentsEndpoint, commitPreparedChatAttachment, prepareChatAttachment, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
-import { parseComposerCard } from '@gugu/core/shared/ui/taskCardModels'
+import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { topicService, type CreateTopicInput, type CreatedTopic } from '../lib/topics'
 // @@@send-outbox (#1762 洞③/#1941) — outbox 与 chat store 的接线层(卫星,参照 chatRealtimeMutations

@@ -2,6 +2,7 @@ import { unsupportedAccountClosureV2 } from './desktopAccountClosureV2'
 import { unsupportedAccountClosure } from '../../shared/account-closure'
 import type { AppPlatform } from './types'
 import { unavailableCapability } from './errors'
+import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
 
 export function createUnsupportedPlatform(
   kind: AppPlatform['kind'],
@@ -45,6 +46,17 @@ export function createUnsupportedPlatform(
     getAppVersion: async () => { throw unsupported('App version') },
     openRemoteFile: async () => { throw unsupported('External file open') },
     saveFile: async () => { throw unsupported('Save file') },
+    // Without a host process: the page's own fetch, sending no cookies and no Referer; a site that does not allow it
+    // (no CORS) is refused, and the picture says it cannot be shown.
+    fetchWebImage: async (href) => {
+      const url = publicWebUrl(href)
+      if (!url) throw new Error('Pictures are only fetched from public web addresses')
+      const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', headers: { Accept: 'image/*' } })
+      if (!response.ok) throw new Error(`The picture's site answered ${response.status}`)
+      const blob = await response.blob()
+      if (!blob.type.startsWith('image/')) throw new Error(`Not a picture (${blob.type || 'no type'})`)
+      return blob
+    },
     writeClipboardText: async () => { throw unsupported('Clipboard') },
     setBadge: () => { throw unsupported('Badge updates') },
     scanQrCode: async () => { throw unsupported('QR scan') },

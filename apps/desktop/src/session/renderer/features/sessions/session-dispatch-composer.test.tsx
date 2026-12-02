@@ -94,7 +94,7 @@ const placeholder = () => host.querySelector<HTMLElement>('[data-composer-placeh
 const chip = () => host.querySelector<HTMLElement>('[data-testid="composer-birth-group"]');
 const verbTag = () => host.querySelector<HTMLElement>('[data-composer-placeholder]')!.textContent;
 
-describe('TaskDispatchComposer copy', () => {
+describe('SessionDispatchComposer copy', () => {
   it('in a group: asks 新智能体要做什么？ and the chip reads 加入：<群名>', async () => {
     await act(async () => root.render(<SessionDispatchComposer chatId="group-1" chatName="产品讨论群" joinChat />));
     expect(placeholder()).toBe('新 Agent 要做什么？');

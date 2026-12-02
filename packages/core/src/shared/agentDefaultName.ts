@@ -27,7 +27,7 @@ export function agentNameSerial(name: string, label: string): number | null {
   return match ? Number(match[1]) : null
 }
 
-/** The same engine-default identity name used by automatic naming and task cards. */
+/** The same engine-default identity name used by automatic naming and Agent cards. */
 export function isAgentDefaultName(name: string, agentType: string | null | undefined): boolean {
   return agentNameSerial(name, getAgentTypeLabel(normalizeAgentType(agentType))) !== null
 }
