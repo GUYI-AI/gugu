@@ -224,6 +224,25 @@ async function readCodexForkTranscript(filePath: string): Promise<CodexForkTrans
   }
 }
 
+async function readCodexForkTranscripts(files: string[]): Promise<CodexForkTranscript[]> {
+  let cursor = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(CODEX_SCAN_CONCURRENCY, files.length) }, async () => {
+      while (cursor < files.length) {
+        const filePath = files[cursor++]!;
+        if (!codexTranscriptCache.has(filePath)) {
+          codexTranscriptCache.set(filePath, await readCodexForkTranscript(filePath));
+        }
+      }
+    })
+  );
+  const transcripts = files
+    .map((filePath) => codexTranscriptCache.get(filePath))
+    .filter((value): value is CodexForkTranscript => value !== null && value !== undefined);
+  transcripts.sort((a, b) => a.mtimeMs - b.mtimeMs);
+  return transcripts;
+}
+
 async function captureCodexForks(
   projectId: string,
   workspaceId: string,
@@ -245,21 +264,7 @@ async function captureCodexForks(
     path.join(codexHome, 'sessions'),
     managedCodexThreadIds
   );
-  let cursor = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(CODEX_SCAN_CONCURRENCY, files.length) }, async () => {
-      while (cursor < files.length) {
-        const filePath = files[cursor++]!;
-        if (!codexTranscriptCache.has(filePath)) {
-          codexTranscriptCache.set(filePath, await readCodexForkTranscript(filePath));
-        }
-      }
-    })
-  );
-  const transcripts = files
-    .map((filePath) => codexTranscriptCache.get(filePath))
-    .filter((value): value is CodexForkTranscript => value !== null && value !== undefined);
-  transcripts.sort((a, b) => a.mtimeMs - b.mtimeMs);
+  const transcripts = await readCodexForkTranscripts(files);
 
   const rowByProviderSessionId = new Map<string, SessionRow>();
   for (const row of rows) rowByProviderSessionId.set(row.providerSessionId ?? row.id, row);
@@ -405,6 +410,28 @@ async function bindProviderSessionId(sessionId: string, providerSessionId: strin
   }
 }
 
+async function findProviderContinuation(
+  files: SessionTranscriptFile[],
+  sourceProviderSessionId: string,
+  knownProviderSessionIds: Set<string>,
+  sourceAnchors: Set<string>,
+  startedAt: number,
+): Promise<{ providerSessionId: string; mtimeMs: number } | undefined> {
+  let continuation: { providerSessionId: string; mtimeMs: number } | undefined;
+  for (const file of files) {
+    if (file.providerSessionId === sourceProviderSessionId || knownProviderSessionIds.has(file.providerSessionId)) continue;
+    const head = await claudeTranscriptHeadOf(file.filePath);
+    if (!head || !sourceAnchors.has(head.rootUuid)) continue;
+    const mtimeMs = await mtimeOf(file.filePath);
+    if (mtimeMs === null) continue;
+    if (mtimeMs < startedAt || mtimeMs > startedAt + CONTINUATION_MATCH_WINDOW_MS) continue;
+    if (!continuation || mtimeMs < continuation.mtimeMs) {
+      continuation = { providerSessionId: file.providerSessionId, mtimeMs };
+    }
+  }
+  return continuation;
+}
+
 async function bindProviderContinuations(
   projectId: string,
   sessionPath: string,
@@ -439,18 +466,8 @@ async function bindProviderContinuations(
     if (!sourceAnchors || sourceAnchors.size === 0) continue;
     // 续接出来的新记录抄的是源会话的消息 ⇒ 首条消息落在源会话的锚里;对不上的一概不看。
     const startedAt = Date.parse(intent.startedAt);
-    let continuation: { providerSessionId: string; mtimeMs: number } | undefined;
-    for (const file of files) {
-      if (file.providerSessionId === intent.sourceProviderSessionId || knownProviderSessionIds.has(file.providerSessionId)) continue;
-      const head = await claudeTranscriptHeadOf(file.filePath);
-      if (!head || !sourceAnchors.has(head.rootUuid)) continue;
-      const mtimeMs = await mtimeOf(file.filePath);
-      if (mtimeMs === null) continue;
-      if (mtimeMs < startedAt || mtimeMs > startedAt + CONTINUATION_MATCH_WINDOW_MS) continue;
-      if (!continuation || mtimeMs < continuation.mtimeMs) {
-        continuation = { providerSessionId: file.providerSessionId, mtimeMs };
-      }
-    }
+    const continuation = await findProviderContinuation(files, intent.sourceProviderSessionId,
+      knownProviderSessionIds, sourceAnchors, startedAt);
     if (!continuation) continue;
 
     // 同上:写这一格就得说一声(理由见上面那处)。
@@ -556,6 +573,53 @@ async function engineEnv(providerId: 'claude' | 'codex'): Promise<NodeJS.Process
   return { ...process.env, ...(await resolveAgentHomeEnv(providerId)) };
 }
 
+async function collectClaudeLineagePool(
+  lineageRows: LineageRow[],
+  fileByProviderSessionId: Map<string, SessionTranscriptFile>,
+): Promise<LineageCandidate[]> {
+  const pool: LineageCandidate[] = [];
+  for (const row of lineageRows) {
+    if (row.provider !== 'claude') continue;
+    const providerSessionId = row.providerSessionId ?? row.id;
+    const file = fileByProviderSessionId.get(providerSessionId);
+    if (!file) continue;
+    const anchors = await managedTranscriptAnchors.anchorsOf(file.filePath);
+    if (anchors.size === 0) continue;
+    pool.push({
+      sessionId: row.id,
+      providerSessionId,
+      lastInteractedAt: row.lastInteractedAt,
+      filePath: file.filePath,
+      anchors,
+    });
+  }
+  return pool;
+}
+
+async function collectClaudeForkCandidates(
+  files: SessionTranscriptFile[],
+  pool: LineageCandidate[],
+  knownProviderSessionIds: Set<string>,
+): Promise<NewTranscript[]> {
+  const managedAnchors = new Set(pool.flatMap((candidate) => [...candidate.anchors]));
+  const managedProviderSessionIds = new Set(pool.map((candidate) => candidate.providerSessionId));
+
+  const fresh: NewTranscript[] = [];
+  for (const file of files) {
+    if (knownProviderSessionIds.has(file.providerSessionId)) continue;
+    const head = await claudeTranscriptHeadOf(file.filePath);
+    if (!head) continue;
+    const related =
+      managedAnchors.has(head.rootUuid) ||
+      (head.forkedFromProviderSessionId !== null && managedProviderSessionIds.has(head.forkedFromProviderSessionId));
+    if (!related) continue;
+    const mtimeMs = await mtimeOf(file.filePath);
+    if (mtimeMs === null) continue;
+    fresh.push({ ...file, head, mtimeMs });
+  }
+  return fresh;
+}
+
 /** 一个工作目录里盯着的会话一趟扫完:记录目录只列一次。 */
 async function captureWorkspaceForks(projectId: string, workspace: { id: string; path: string }, managed: SessionRow[],
   readProjectRows: () => SessionRow[], readLineageRows: () => LineageRow[], knownProviderSessionIds: Set<string>): Promise<void> {
@@ -590,39 +654,9 @@ async function captureWorkspaceForks(projectId: string, workspace: { id: string;
   const managedById = new Map(managed.map((row) => [row.id, row]));
   const lineageRows = readLineageRows().map((row) => managedById.get(row.id) ?? row);
   const foreignLineageIds = new Set(lineageRows.filter((row) => !managedById.has(row.id)).map((row) => row.id));
-  const pool: LineageCandidate[] = [];
-  for (const row of lineageRows) {
-    if (row.provider !== 'claude') continue;
-    const providerSessionId = row.providerSessionId ?? row.id;
-    const file = fileByProviderSessionId.get(providerSessionId);
-    if (!file) continue;
-    const anchors = await managedTranscriptAnchors.anchorsOf(file.filePath);
-    if (anchors.size === 0) continue;
-    pool.push({
-      sessionId: row.id,
-      providerSessionId,
-      lastInteractedAt: row.lastInteractedAt,
-      filePath: file.filePath,
-      anchors,
-    });
-  }
+  const pool = await collectClaudeLineagePool(lineageRows, fileByProviderSessionId);
   if (pool.length === 0) return;
-  const managedAnchors = new Set(pool.flatMap((candidate) => [...candidate.anchors]));
-  const managedProviderSessionIds = new Set(pool.map((candidate) => candidate.providerSessionId));
-
-  const fresh: NewTranscript[] = [];
-  for (const file of files) {
-    if (knownProviderSessionIds.has(file.providerSessionId)) continue;
-    const head = await claudeTranscriptHeadOf(file.filePath);
-    if (!head) continue;
-    const related =
-      managedAnchors.has(head.rootUuid) ||
-      (head.forkedFromProviderSessionId !== null && managedProviderSessionIds.has(head.forkedFromProviderSessionId));
-    if (!related) continue;
-    const mtimeMs = await mtimeOf(file.filePath);
-    if (mtimeMs === null) continue;
-    fresh.push({ ...file, head, mtimeMs });
-  }
+  const fresh = await collectClaudeForkCandidates(files, pool, knownProviderSessionIds);
   if (fresh.length === 0) return;
 
   // Chained external forks (P→X→Y discovered in one sweep) must see X as a candidate when
