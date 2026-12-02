@@ -166,10 +166,11 @@ afterEach(() => {
 })
 const click = (el: Element | null) => act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve() })
 const $ = (selector: string) => document.body.querySelector(selector)
-async function open(props: { messages?: MessageItem[]; chats?: ChatItem[]; contacts?: ContactUser[]; onForward: (...args: never[]) => Promise<void>; onClose?: () => void }) {
+async function open(props: { messages?: MessageItem[]; preview?: string; chats?: ChatItem[]; contacts?: ContactUser[]; onForward: (...args: never[]) => Promise<void>; onClose?: () => void }) {
   await act(async () => {
     root.render(createElement(ForwardMessageDialog, {
       messages: props.messages ?? [message({ chat_id: 'src' })],
+      preview: props.preview,
       chats: props.chats ?? [chat({ id: 'src', name: 'Source' }), chat({ id: 'a', name: 'Alpha', last_message_at: '2026-06-02T00:00:00Z' }), chat({ id: 'b', name: 'Beta', last_message_at: '2026-06-01T00:00:00Z' })],
       contacts: props.contacts, ownerId: 'me', sourceChatId: 'src', onForward: props.onForward as never, onClose: props.onClose ?? vi.fn(),
     }))
@@ -277,6 +278,22 @@ describe('ForwardMessageDialog: whom, then the send', () => {
     await flush()
     expect(onForward).toHaveBeenLastCalledWith(['b'], { text: '', toUserIds: [] }, expect.any(Function))
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the last supplied preview line and expands the complete supplied preview', async () => {
+    const preview = 'First task update\nFinal task update'
+    await open({ onForward: vi.fn(async () => {}), preview })
+    await click($('[data-pick-row="a"]'))
+    const summary = $('[data-testid="forward-preview"]')!
+    expect(summary.querySelector('span')?.textContent).toBe('Final task update')
+    expect(summary.textContent).not.toContain('First task update')
+    await click($('[data-testid="forward-detail"]'))
+    expect(summary.textContent).toBe(preview)
+  })
+
+  it('does not open the picker if an explicitly supplied preview is empty', async () => {
+    await open({ onForward: vi.fn(async () => {}), preview: '' })
+    expect($('[data-testid="forward-message-dialog"]')).toBeNull()
   })
 
   // @@@multi-select (#988) — several messages: one line says how many, 详情 shows each.

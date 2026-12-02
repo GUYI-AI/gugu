@@ -69,14 +69,7 @@ async function resolveSessionFile(locator: SessionRecordLocator): Promise<string
 export const piUserMessageId = (entryId: string): string => entryId;
 
 function decode(entry: TreeNode): RecordEntry[] {
-  // pi `docs/compaction.md` `CompactionEntry`: the compaction, done, where it happened, with its summary.
-  if (entry.raw.type === 'compaction') {
-    const at = parseTimestamp(entry.raw.timestamp);
-    const tokens = entry.raw.tokensBefore;
-    return [{ key: `pi:${entry.id}#0`, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction', compactionId: entry.id, status: 'completed',
-      ...(typeof entry.raw.summary === 'string' && entry.raw.summary ? { summary: entry.raw.summary } : {}),
-      ...(typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0 ? { preTokens: tokens } : {}) } }];
-  }
+  if (entry.raw.type === 'compaction') return decodeCompaction(entry);
   if (entry.raw.type !== 'message') return [];
   const message = asRecord(entry.raw.message);
   if (!message) return [];
@@ -113,17 +106,28 @@ function decode(entry: TreeNode): RecordEntry[] {
     if (event) out.push({ key: key(index), ...stamp, event });
   });
   const boundary = boundaryOf(message.stopReason, blocks.some((block: unknown) => asRecord(block)?.type === 'toolCall'));
-  if (boundary) {
-    // A Gugu credit refusal is said by its typed card; any other failure keeps what Pi recorded the provider saying.
-    const failed = boundary.kind === 'turn_failed' ? failedBoundary(message.errorMessage) : null;
-    if (failed) {
-      const team = teamCreditReason(message.errorMessage);
-      if (team) { failed.creditExhausted = true; failed.teamCreditReason = team; }
-      else if (guguCreditExhausted(message.errorMessage)) failed.creditExhausted = true;
-    }
-    out.push(boundaryEntry(`pi:${entry.id}`, at, failed ?? boundary));
-  }
+  if (boundary) out.push(boundaryEntry(`pi:${entry.id}`, at, assistantBoundary(boundary, message)));
   return out;
+}
+
+function decodeCompaction(entry: TreeNode): RecordEntry[] {
+  // pi `docs/compaction.md` `CompactionEntry`: the compaction, done, where it happened, with its summary.
+  const at = parseTimestamp(entry.raw.timestamp);
+  const tokens = entry.raw.tokensBefore;
+  return [{ key: `pi:${entry.id}#0`, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction', compactionId: entry.id, status: 'completed',
+    ...(typeof entry.raw.summary === 'string' && entry.raw.summary ? { summary: entry.raw.summary } : {}),
+    ...(typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0 ? { preTokens: tokens } : {}) } }];
+}
+
+function assistantBoundary(boundary: RecordBoundary, message: Record<string, unknown>): RecordBoundary {
+  // A Gugu credit refusal is said by its typed card; any other failure keeps what Pi recorded the provider saying.
+  const failed = boundary.kind === 'turn_failed' ? failedBoundary(message.errorMessage) : null;
+  if (failed) {
+    const team = teamCreditReason(message.errorMessage);
+    if (team) { failed.creditExhausted = true; failed.teamCreditReason = team; }
+    else if (guguCreditExhausted(message.errorMessage)) failed.creditExhausted = true;
+  }
+  return failed ?? boundary;
 }
 
 function guguCreditExhausted(error: unknown): boolean {
