@@ -43,6 +43,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   registered?: () => void
   deliveryReady?: () => void
   globalVersionProcessSweep?: () => Promise<void>
+  lifecycle?: { record: (stage: string) => void; discover: () => Promise<void>; resume: () => Promise<void> }
 }, viaModule = false, database?: { initialize: () => Promise<Database.Database>; migrate: () => void; editorBufferService?: EditorBufferService }, projection?: SessionProjectionSources) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-boot-entry941-'))
   const tasks = sessionBootTasks
@@ -114,6 +115,23 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     } },
     '@shared/lib/ipc/rpc': { registerRPCRouter: registered },
     './host-ws/device-pane-relay': { installDevicePaneRelay: paneRelay },
+  }
+  if (presenceProbe?.lifecycle) {
+    const { record, discover, resume } = presenceProbe.lifecycle
+    overrides['@main/core/sessions/session-life'] = { installSessionLife: () => record('life') }
+    overrides['@main/core/sessions/task-name'] = { loadTaskNames: async () => record('names') }
+    overrides['@main/core/agents/fork-legs'] = { loadAcpForkHandshakes: async () => record('forks') }
+    overrides['../../foundation/egress/harness-proxy'] = { resolveSystemProxy: async () => record('proxy') }
+    overrides['@main/core/resource-monitor/resource-sampler'] = { reconcileResourceSampler: async () => record('sampler') }
+    overrides['@main/core/dependencies/mise-installer'] = { warmBundledMise: async () => record('warm') }
+    overrides['@main/core/dependencies/dependency-managers'] = { ensureAgentDependenciesProbed: discover }
+    overrides['./core/agent-status/resume-host-update'] = { resumeHostUpdate: resume }
+    overrides['@main/core/install-database-maintenance'] = {
+      installDatabaseMaintenance: (browserFeatures: boolean) => {
+        record(`maintenance:${browserFeatures}`)
+        return async () => {}
+      },
+    }
   }
   if (projection) {
     overrides['@main/core/sessions/getSessions'] = { getSessions: projection.getSessions }
@@ -255,6 +273,30 @@ describe('real session host boot entry', () => {
         expect(delivery).toHaveBeenCalledOnce()
       },
     })
+  })
+  it('loads lifecycle state before registration and waits for update recovery only before arming maintenance', async () => {
+    const order: string[] = []
+    const discovery = Promise.withResolvers<void>()
+    const update = Promise.withResolvers<void>()
+    const updateStarted = Promise.withResolvers<void>()
+    try {
+      await boot('', false, {
+        reconciliation: async () => {},
+        registered: () => order.push('rpc'),
+        lifecycle: {
+          record: stage => order.push(stage),
+          discover: () => { order.push('discover'); return discovery.promise },
+          resume: () => { order.push('resume'); updateStarted.resolve(); return update.promise },
+        },
+        inspect: async () => {
+          try {
+            await updateStarted.promise
+            expect(order).toEqual(['life', 'names', 'forks', 'proxy', 'rpc', 'sampler', 'warm', 'discover', 'resume'])
+          } finally { update.resolve() }
+        },
+      })
+      expect(order.at(-1)).toBe('maintenance:false')
+    } finally { discovery.resolve() }
   })
   it('keeps a new host busy during runtime installation before any session exists', async () => {
     const result = await boot('')
