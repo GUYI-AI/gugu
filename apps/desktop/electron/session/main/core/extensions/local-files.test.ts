@@ -434,6 +434,30 @@ describe('gugu.files on a working copy', () => {
     await expect(files.remove(a.surface, { ref: { workspace: WS, id: path.join(root, '..', 'elsewhere.md') } })).rejects.toThrow(expect.objectContaining({ code: 'invalid' }));
   });
 
+  it('keeps an open document and writes its edits to the renamed file', async () => {
+    write('before.md', 'before');
+    const first = new Page(nextId++, 'before.md');
+    const held = await first.open();
+
+    await expect(files.rename(first.surface, {
+      ref: { workspace: WS, id: 'before.md' }, name: 'after.md',
+    })).resolves.toMatchObject({ id: 'after.md' });
+    const second = await new Page(nextId++, 'after.md').open();
+    expect(second.opened.docName).toBe(held.opened.docName);
+
+    held.text().insert(held.text().length, ' and edited');
+    await until(() => read('after.md') === 'before and edited');
+    expect(fs.existsSync(path.join(root, 'before.md'))).toBe(false);
+    expect(fs.readdirSync(root)).toEqual(['after.md']);
+  });
+
+  it('resolves the working copy itself only when following the folder', async () => {
+    const page = new Page(nextId++, null);
+    const ref = { workspace: WS, id: '.' };
+    await expect(files.localPath(page.surface, { ref, follow: true })).resolves.toBe(root);
+    await expect(files.localPath(page.surface, { ref })).rejects.toMatchObject({ code: 'not-found' });
+  });
+
   it('a file tree\'s writes: folders made and moved, a name taken said, nothing goes inside itself', async () => {
     const a = new Page(nextId++, null);
     await expect(files.mkdir(a.surface, { path: 'docs/old' })).resolves.toMatchObject({ id: 'docs/old', type: 'folder' });
@@ -542,6 +566,26 @@ describe('gugu.files on a working copy', () => {
     granted.clear();
     expect((await gated.open(new Page(nextId++, 'shot.png').surface, { ref })).access).toBe('ro');
     expect(grants).toEqual([]);
+  });
+
+  it('replaces stored bytes with their old permissions and keeps live text out of replacement', async () => {
+    const previous = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1);
+    const next = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 2, 3);
+    write('stored.png', previous);
+    const stored = path.join(root, 'stored.png');
+    fs.chmodSync(stored, 0o640);
+    write('live.md', 'kept');
+    const page = new Page(nextId++, 'stored.png');
+    const file = { name: 'fixture.png', contentType: 'image/png', bytes: next.buffer };
+    await expect(files.replace(page.surface, { ref: { workspace: WS, id: 'stored.png' }, file }))
+      .resolves.toMatchObject({ id: 'stored.png', size: next.byteLength });
+    expect(fs.readFileSync(stored)).toEqual(Buffer.from(next));
+    expect(fs.statSync(stored).mode & 0o777).toBe(0o640);
+    expect(fs.readdirSync(root).sort()).toEqual(['live.md', 'stored.png']);
+
+    await expect(files.replace(page.surface, { ref: { workspace: WS, id: 'live.md' }, file }))
+      .rejects.toMatchObject({ code: 'invalid' });
+    expect(read('live.md')).toBe('kept');
   });
 
   it('the gate comes before a byte is read (复核 81 ①): a page that may not open the file never reads it', async () => {
