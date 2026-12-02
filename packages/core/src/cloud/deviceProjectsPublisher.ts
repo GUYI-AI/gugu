@@ -44,6 +44,33 @@ export type DeviceProjectsPublisher = {
   stop(): void
 }
 
+async function publishCurrentProjects(
+  deps: DeviceProjectsPublisherDeps,
+  signal: AbortSignal,
+): Promise<'published' | 'signed-out'> {
+  const auth = await deps.getAuth()
+  if (!auth) return 'signed-out'
+  const deviceId = await deps.deviceId()
+  if (!deviceId) throw new Error('this machine has no device id under the signed-in account yet')
+  const records = await deps.records()
+  signal.throwIfAborted()
+  const { rejected } = await publishDeviceProjects(deps.client(auth.accessToken), deviceId, records, signal)
+  if (rejected.length) {
+    deps.warn('device projects: the account refused these project group bindings; dropping them on this machine', { rejected })
+    await deps.dropBindings(auth.userId, rejected)
+  }
+  return 'published'
+}
+
+function reportPublicationFailure(
+  deps: DeviceProjectsPublisherDeps,
+  backend: NonNullable<DeviceProjectsPublisherDeps['backend']>,
+  error: unknown,
+): void {
+  deps.warn('device projects: publish failed; retrying when the backend answers again', { error: String((error as Error)?.message ?? error), latestMs: REFRESH_MS })
+  backend.writeFailed()
+}
+
 export function createDeviceProjectsPublisher(deps: DeviceProjectsPublisherDeps): DeviceProjectsPublisher {
   const setTimer = deps.setTimeout ?? ((run, ms) => setTimeout(run, ms))
   const clearTimer = deps.clearTimeout ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>))
@@ -92,24 +119,10 @@ export function createDeviceProjectsPublisher(deps: DeviceProjectsPublisherDeps)
       outcome = await withBoundedOperation(
         PUBLISH_TIMEOUT_MS,
         () => new Error(`publish did not finish within ${PUBLISH_TIMEOUT_MS} ms`),
-        async (signal) => {
-          const auth = await deps.getAuth()
-          if (!auth) return 'signed-out' as const
-          const deviceId = await deps.deviceId()
-          if (!deviceId) throw new Error('this machine has no device id under the signed-in account yet')
-          const records = await deps.records()
-          signal.throwIfAborted()
-          const { rejected } = await publishDeviceProjects(deps.client(auth.accessToken), deviceId, records, signal)
-          if (rejected.length) {
-            deps.warn('device projects: the account refused these project group bindings; dropping them on this machine', { rejected })
-            await deps.dropBindings(auth.userId, rejected)
-          }
-          return 'published' as const
-        },
+        (signal) => publishCurrentProjects(deps, signal),
       )
     } catch (error) {
-      deps.warn('device projects: publish failed; retrying when the backend answers again', { error: String((error as Error)?.message ?? error), latestMs: REFRESH_MS })
-      backend.writeFailed()
+      reportPublicationFailure(deps, backend, error)
     } finally {
       running = false
     }
