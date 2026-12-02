@@ -52,6 +52,7 @@ export const githubDefaultCredential = async (site: string) => (await import('./
 export const pageProtocolLease = async () => (await import('./browser/leased-page-protocol')).leasePageProtocol;
 export const serverBrowserFactory = async () => (await import('./browser/server-session-browser')).createServerSessionBrowser;
 export const nativeSessionPageForScreen = async (id: string) => (await import('./browser/native-session-app-page-screen')).nativeSessionAppPageForScreen(id);
+export const nativeSessionScreen = async () => (await import('./browser/session-app-page-screen')).connectSessionAppPageScreen;
 
 export async function appMenuActions() {
   const [{ captureEditableContext }, { showContentContextMenu }] = await Promise.all([
