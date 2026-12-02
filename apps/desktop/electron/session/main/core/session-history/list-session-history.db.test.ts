@@ -195,6 +195,17 @@ describe('listSessionHistory', () => {
     expect(keys((await listSessionHistory({ directory: '/repo' })).rows)).toContain('local:/home/me/.claude/projects/x/L2.jsonl');
   });
 
+  it('counts all origins, keeps the archived directory count, and applies the title filter to the rows', async () => {
+    const page = await listSessionHistory({
+      source: 'gugu', status: 'archived', query: 'apple', directory: '/repo', limit: 1,
+    });
+    expect(keys(page.rows)).toEqual(['gugu:b']);
+    expect(page.matched).toBe(1);
+    expect(page.countsBySource).toEqual({ gugu: 4, 'claude-code': 1, codex: 1 });
+    expect(page.countsByStatus).toEqual({ active: 2, archived: 2, 'not-imported': 2 });
+    expect(page.directories).toEqual([{ directory: '/repo', projectName: 'Repo', count: 2 }]);
+  });
+
   it('关键词也匹配 session id / conversation id(设计同事 2026-09-23:「特色是支持基于 sessionid 的搜索」)', async () => {
     // 咕咕行:sessions.provider_session_id;本机行:原件 session id;都没有的按 conversation id。
     expect(keys((await listSessionHistory({ query: 'sess-imported' })).rows)).toEqual(['gugu:c']);
