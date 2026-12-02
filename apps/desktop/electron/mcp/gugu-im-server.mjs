@@ -55,20 +55,93 @@ import { anySignal } from '@gugu/core/shared/anySignal'
 const log = createLogger('gugu-mcp-host')
 
 /**
- * @typedef {Object} GuguImContext
- * @property {string} supabaseUrl
- * @property {string} anonKey
- * @property {string} agentId
- * @property {string} guguHome
- * @property {(signal?: AbortSignal) => Promise<string>} getAccessToken
- * @property {((action: object, signal?: AbortSignal) => Promise<unknown>)=} runHostAction
+ * @typedef {import('@gugu/core/shared/fileResolver').FileRef} FileRef
+ * @typedef {import('@gugu/core/shared/fileResolver').ResolvedFile} ResolvedFile
+ * @typedef {{progress?: import('@gugu/core/shared/fileResolver').FileContext['progress']}} FileOptions
+ * @typedef {import('../projectFilePublication').SelectedProjectFile} SelectedProjectFile
+ * @typedef {import('../projectFilePublication').ProjectFileMessage} ProjectFileMessage
+ * @typedef {import('../projectFilePublication').ProjectFileNextVersion} ProjectFileNextVersion
+ * @typedef {Pick<ReturnType<typeof import('../attachmentUploadHost').createAttachmentUploadHost>, 'declare' | 'drop'>} AttachmentHost
+ * @typedef {import('../../shared/mcp/request-tracker').GuguMcpRequestTracker} RequestTracker
+ * @typedef {{supabaseUrl: string, anonKey: string, getAccessToken: (signal?: AbortSignal) => Promise<string>}} RestContext
+ * @typedef {RestContext & {
+ *   agentId: string, guguHome: string, forkOf?: string, ownerReads?: 'session' | 'terminal',
+ *   attachments?: AttachmentHost,
+ *   resolveFile?: (ref: FileRef, actor: string, options?: FileOptions) => Promise<ResolvedFile>,
+ *   readDocument?: (itemId: string, actor: string) => Promise<{text: string, updatedAt: string | null}>,
+ *   publishFile?: (chatId: string, file: SelectedProjectFile, actor: string, message?: ProjectFileMessage,
+ *     next?: ProjectFileNextVersion, parentId?: string | null) => Promise<{message?: Record<string, unknown>} | null>,
+ *   readonly runHostAction?: (action: object, signal?: AbortSignal) => Promise<unknown>,
+ * }} GuguImContext
+ * @typedef {import('../../../../packages/core/src/shared/typedId.mjs').TypedIdKind} TypedIdKind
+ * @typedef {Partial<ImServices> & {fetch?: typeof egress.fetch}} ImOverrides
+ * @typedef {ImOverrides & {signal?: AbortSignal, state?: ImSessionState, trackRequest?: RequestTracker}} ImServerOptions
+ * @typedef {import('@gugu/core/local/agent/groupRules').ChatFactsRow & {id: string, agent_send_receipt?: boolean}} ChatFactsRow
+ * @typedef {{id: string, display_name?: string | null, type?: 'human' | 'agent', gugu_number?: number | null,
+ *   agent_public?: boolean | null, owner_user_id?: string | null, avatar?: string | null, bio?: string | null}} IdentityRow
+ * @typedef {{chat_id: string, user_id: string, role?: string, listen_mode?: string}} MemberRow
+ * @typedef {{chat_id: string, public_id?: number | null, name?: string | null, kind: string,
+ *   status?: string, role?: string, listen_mode?: string, last_message_at?: string | null, last_message_preview?: string | null}} ConversationRow
+ * @typedef {NonNullable<Parameters<typeof parseAttachmentContent>[1]> & {
+ *   id: string, chat_id: string, content: string | null, content_type: string, sender_user_id: string | null,
+ *   to_user_ids: string[] | null, created_at: string, seq: number, thread_root_id: string | null,
+ *   is_whisper: boolean, retracted_at?: string | null, deleted_for_me?: boolean,
+ * }} MessageRow
+ * @typedef {{chat_id: string, public_id?: number | null, name?: string | null, is_participant?: boolean}} TopicRow
+ * @typedef {{chat_id: string, public_id?: number | null, name?: string | null, joined?: boolean}} OwnerGroupRow
+ * @typedef {Pick<MessageRow, 'id' | 'content' | 'file_item_id' | 'file_version' | 'file_blob_id'>} ExtensionCardRow
+ * @typedef {{id: string, chat_id: string, kind: string, filename: string, content_type?: string | null,
+ *   size_bytes?: number | null, pointer?: unknown, source_message_ids?: string[], created_by?: string,
+ *   version?: number, created_at?: string, updated_at?: string}} WorkspaceRow
+ * @typedef {{widget_id: string, origin_message_id: string, is_retracted?: boolean}} WidgetOriginRow
+ * @typedef {{
+ *   users: IdentityRow, active_members: MemberRow,
+ *   active_friendships: {user_a_id: string, user_b_id: string},
+ *   contact_overrides: {contact_user_id: string, alias: string | null},
+ *   chats: {id: string, kind?: string, group_prompt?: string | null},
+ *   messages: Partial<MessageRow> & Pick<MessageRow, 'id'>,
+ * }} RestRows
+ * @typedef {{
+ *   search_users: IdentityRow[] | null,
+ *   open_dm: string | null,
+ *   chat_facts: ChatFactsRow[] | ChatFactsRow | null,
+ *   list_member_ids: MemberRow[] | null,
+ *   list_my_chats_as: ConversationRow[] | null,
+ *   messages_by_id_as: MessageRow[] | null,
+ *   message_history_as: MessageRow[] | null,
+ *   message_search_as: MessageRow[] | null,
+ *   widget_origin: WidgetOriginRow[],
+ *   workspace_get_as: WorkspaceRow[] | null,
+ *   workspace_list_as: WorkspaceRow[] | null,
+ *   workspace_mkdir_as: WorkspaceRow[] | null,
+ *   create_topic: TopicRow[] | TopicRow | null,
+ *   list_topics_of_chat: TopicRow[] | null,
+ *   list_owner_groups_as: OwnerGroupRow[] | null,
+ *   archive_topic_as: {chat_id: string, status: string} | null,
+ *   send_widget: WidgetReceipt[] | WidgetReceipt | null,
+ *   send_friend_message_as_owner: {chat_id: string, message_id: string, sent_by_agent: boolean} | null,
+ * }} RpcReplies
+ * @typedef {{message_id: string, widget_id: string}} WidgetReceipt
+ * @typedef {{
+ *   restGet: {<Table extends string>(path: `${Table}?${string}`, profile?: string | null): Promise<Table extends keyof RestRows ? RestRows[Table][] : Record<string, unknown>[]>,
+ *     <Row = Record<string, unknown>>(path: string, profile?: string | null): Promise<Row[]>},
+ *   restRpc: <Name extends string>(name: Name, body: unknown, profile?: string | null) => Promise<Name extends keyof RpcReplies ? RpcReplies[Name] : unknown>,
+ *   restInsert: (table: string, row: unknown, profile?: string | null) => ReturnType<typeof restInsert>,
+ *   restPatch: (path: string, body: unknown, profile?: string | null) => ReturnType<typeof restPatch>,
+ *   restPatchReturning: (path: string, body: unknown, profile?: string | null) => ReturnType<typeof restPatch>,
+ *   resolveFile: (ref: FileRef, actor?: string, options?: FileOptions) => Promise<ResolvedFile>,
+ *   readDocument: (itemId: string) => Promise<{text: string, updatedAt: string | null}>,
+ *   attachments?: AttachmentHost,
+ *   attachmentsEndpoint: () => ReturnType<typeof attachmentsEndpoint>,
+ *   uploadGroupAvatar: (path: string, file: Blob) => Promise<string>,
+ * }} ImServices
+ * @typedef {ImServices & {context: GuguImContext, state: ImSessionState}} ImDeps
+ * @typedef {{chatKinds: Map<string, string>, joinContextShown: Set<string>, topicSources: Map<string, string | null>,
+ *   chatFacts?: Map<string, ChatFactsRow>, agentDms?: Set<string>}} ImSessionState
  */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-// ── id 边界（id 收敛第三刀，见 typedId.mjs）─────────────────────────────────────────
-// 存储层是裸 UUID；agent 看到的 identity id 一律 `user:<id>`（人和 agent 同表同列，一种标签），消息 id 一律
-// `msg:<id>`。入参在 dispatchTool 解码（裸 id / 类型不符当场报错），出参在同一处按字段名编码。chat_id 不动：它
-// 本就接受可读的 public_id。编解码只在这一处，双向强制。
+// Convert storage UUIDs to typed addresses at the tool boundary. Chat ids also accept public ids.
 const USER_ID_FIELDS = new Set([
   'actor_user_id', 'user_id', 'sender_user_id', 'owner_user_id', 'peer_user_id', 'friend_user_id', 'source_sender_user_id', 'agent_user_id',
   'creator_user_id', 'author_id', 'inviter_user_id', 'inviter_account_user_id', 'invitee_user_id', 'decision_user_id',
@@ -84,6 +157,9 @@ const MESSAGE_ID_LIST_FIELDS = new Set(['source_message_ids'])
 /** def.messageRows 的工具(history/search):行的 `id` 就是消息 id。集合从 TOOL_DEFS 派生,❌ 不再手维护侧表。 */
 let MESSAGE_ROW_TOOLS = new Set()
 
+/** @overload @param {TypedIdKind} kind @param {readonly unknown[]} list @param {string} field @returns {unknown[]} */
+/** @overload @param {TypedIdKind} kind @param {unknown} list @param {string} field @returns {unknown} */
+/** @param {TypedIdKind} kind @param {unknown} list @param {string} field */
 function decodeIdList(kind, list, field) {
   if (list == null) return list
   if (!Array.isArray(list)) return list
@@ -94,18 +170,8 @@ function decodeIdList(kind, list, field) {
   )
 }
 
-/**
- * `to_user_ids` 收**三种** typed 地址,和 `session_message` 的 `to` 同一条链(#4631 把「收件人怎么写」
- * 统一成 typed address 时,这一格是唯一还只收裸 UUID 的;#5048 加上咕咕号短写法):
- *   · `user:<uuid>`  —— 当场解成裸 UUID(存储形态);
- *   · `gugu:<号>`    —— 语法在这儿验(`decodeIdentityAddress`,唯一入口),归一成 `gugu:<n>` 留到发送那一刻,
- *                      由 `identity.search_users` 解析成 canonical id(见 `resolveRecipientAddresses`);
- *   · `session:<id>` —— 原样留到发送那一刻,由宿主的本机名录解析成该会话的 canonical
- *                      `identity.users.id`(见 `resolveRecipientAddresses`)。
- * 为什么不在这儿解析:这一层是同步的 id 边界,而 `session:` 要问的那个身份是**发送那一刻**才
- * 一定存在的 —— spawn 刚落地时 child 还没供给身份,回执却必须现在就把地址交出去;`gugu:` 要问的是
- * 云端名录,同样是异步的。
- */
+// Resolve user addresses here. Gugu and session addresses wait for their directories at send time.
+/** @param {unknown} list @param {string} field */
 function decodeRecipientList(list, field) {
   if (list == null || !Array.isArray(list)) return list
   return list.map((value, index) => {
@@ -117,25 +183,20 @@ function decodeRecipientList(list, field) {
   })
 }
 
-/**
- * 咕咕号 → identity 行。名录 = `identity.search_users`(与「添加好友」搜索同一条 SECURITY DEFINER RPC,
- * ❌ 不另开更宽的查人路径):人和公开 agent 都有号;未公开的 agent 没有号,也就找不到。RPC 还会按昵称
- * 子串命中别人,号只认相等。查不到就 fail loud —— 这是 `profile_lookup` 与 `gugu:` 寻址共用的唯一解析点。
- */
+/** @typedef {Pick<ImServices, 'restGet' | 'restRpc'> & {context: Pick<GuguImContext, 'agentId' | 'getAccessToken'>}} IdentityReads */
+// Search the visible directory and require an exact Gugu number.
+/** @param {number} number @param {IdentityReads} deps */
 async function lookupGuguNumber(number, deps) {
   const rows = await deps.restRpc('search_users', { p_query: String(number) }, 'identity')
   let hit = (Array.isArray(rows) ? rows : []).find((row) => Number(row?.gugu_number) === number)
   if (!hit) {
-    // search_users 按设计不返回调用者自己(`u.id <> auth.uid()`),而这里的 JWT 是 owner 的 ⇒ owner 自己的号
-    // 在那条路上永远查不到 —— 可 owner 正是 agent 最常写的收件人(mac1 实测 2026-09-05:agent 给 owner
-    // 发 gugu:<号> 被拒「not visible」)。补的只是「自己那一行」:按 JWT sub 精确读一行,❌ 不是更宽的查人路径。
+    // search_users omits the caller. Read only the owner's JWT subject and exact number.
     const me = parseJwtPayload(await deps.context.getAccessToken())?.sub
     if (typeof me === 'string' && me) {
       const own = await deps.restGet(
         `users?id=eq.${enc(me)}&gugu_number=eq.${number}&select=id,display_name,type,gugu_number,agent_public`,
         'identity',
       )
-      // 只认「就是自己这一行、号相等」:别的行一概不算命中(这条路的合同就是这么窄)。
       hit = (Array.isArray(own) ? own : []).find((row) => row?.id === me && Number(row?.gugu_number) === number)
     }
   }
@@ -145,7 +206,7 @@ async function lookupGuguNumber(number, deps) {
   return hit
 }
 
-/** `profile_lookup` 的入参:数字,或 typed 身份短址(agent 从信封 / 名录里抄来的原样)。 */
+/** @param {unknown} value */
 function guguNumberArg(value) {
   if (typeof value === 'string' && value.trim().startsWith('gugu:')) {
     return decodeIdentityAddress(value, 'gugu_number').number
@@ -157,6 +218,7 @@ function guguNumberArg(value) {
   return number
 }
 
+/** @param {unknown} value */
 function userIdArg(value) {
   const address = decodeIdentityAddress(value, 'gugu_number')
   if (address.kind !== 'user' || !UUID_RE.test(address.id)) {
@@ -165,6 +227,7 @@ function userIdArg(value) {
   return address.id
 }
 
+/** @param {unknown} value */
 function friendUserIdArg(value) {
   const address = decodeIdentityAddress(value, 'friend_user_id')
   if (address.kind !== 'user' || !UUID_RE.test(address.id)) {
@@ -173,6 +236,7 @@ function friendUserIdArg(value) {
   return address.id
 }
 
+/** @param {string} id @param {IdentityReads} deps */
 async function lookupUserId(id, deps) {
   const rows = await deps.restGet(
     `users?id=eq.${enc(id)}&select=id,display_name,type,gugu_number,agent_public`,
@@ -185,16 +249,9 @@ async function lookupUserId(id, deps) {
   return matches[0]
 }
 
-/**
- * `session:<id>` → 那条会话的 canonical `identity.users.id`(裸 UUID)。
- *
- * ⛔ **落库的必须是裸 UUID。** 悄悄话可见性(chat.message_visible_to)拿 `<uuid> = ANY(to_user_ids)` 直接判;
- * 一旦把 typed id 写进那一列,那条查询会**静默**查不到,症状长得像「消息没送到」。所以解析发生在
- * 建 row **之前**,row 里再也见不到 typed 形态。
- *
- * 解析源是宿主的本机会话名录(`session_peers` 同一条 host action):它按 conversationId 给出
- * canonical id。查不到就 fail loud —— ❌ 不静默丢掉一个收件人,那正好是「发了但没人醒」。
- */
+// Resolve session addresses to storage UUIDs through the same local directory as session_peers.
+// Reject missing identities before constructing the row. Whisper visibility compares UUID recipients.
+/** @param {IdentityReads & {context: Pick<GuguImContext, 'agentId' | 'getAccessToken' | 'runHostAction'>}} deps */
 export async function resolveRecipientAddresses(list, deps, field = 'to_user_ids') {
   if (!Array.isArray(list)) return list
   const needsSessions = list.some((v) => typeof v === 'string' && v.startsWith('session:'))
@@ -268,11 +325,10 @@ function decodeImArgs(args) {
   return out
 }
 
+// Match UUID prefixes (8+ characters) and #seq against messages this actor can read. #seq requires its chat.
 /**
- * Owner 2026-11-16: a message id may be written as its first 8+ characters (idPrefix.ts, the same matcher as session ids).
- * It is matched against the messages this agent can read — in chatId when the tool names a chat — and only the full id
- * goes on. A full id (or anything that is not a prefix) is returned as written for the exact paths to judge.
- * `#N` names the message at seq N of chatId: the same single read (messages_by_id_as takes `#<seq>` with a chat).
+ * @template Id
+ * @param {ImDeps} deps @param {Id} id @param {string | null} [chatId] @param {string | null} [chatLabel]
  */
 async function fullMessageId(deps, id, chatId = null, chatLabel = chatId) {
   const seq = messageSeqOf(id)
@@ -293,11 +349,7 @@ async function fullMessageId(deps, id, chatId = null, chatLabel = chatId) {
   })
 }
 
-/**
- * Every id argument of an IM tool written short, before its handler: message ids (client_message_id is the agent's own
- * key, never looked up), and recipients written `aid:` + a prefix — matched among the chat's members, the ones a message
- * there can address (the same matcher, idPrefix.ts).
- */
+// Expand short message ids and member addresses before dispatch. The caller owns client_message_id.
 async function resolveMessagePrefixes(args, deps) {
   const prefixed = (value) => typeof value === 'string' && uuidPrefixRange(value) !== null
   const short = (value) => prefixed(value) || messageSeqOf(value) !== null
@@ -320,6 +372,7 @@ async function resolveMessagePrefixes(args, deps) {
   return out
 }
 
+/** @param {TypedIdKind} kind @param {unknown} value */
 function encodeIdIfBare(kind, value) {
   return typeof value === 'string' && value && !value.includes(':') ? encodeTypedId(kind, value) : value
 }
@@ -358,8 +411,9 @@ function encodeImOutput(name, args, out) {
   return out.replace(/\(id=([0-9a-f-]{36})\)/gi, (_m, id) => `(id=${encodeTypedId('msg', id)})`)
 }
 
-// ── Supabase REST / Storage 原语（profile 选 schema：chat / identity） ──
+/** @param {RestContext} context @param {string} accessToken @param {string | null} profile @param {Record<string, string>} [extra] */
 function restHeaders(context, accessToken, profile, extra = {}) {
+  /** @type {Record<string, string>} */
   const h = {
     apikey: context.anonKey,
     Authorization: `Bearer ${accessToken}`,
@@ -372,6 +426,7 @@ function restHeaders(context, accessToken, profile, extra = {}) {
   }
   return h
 }
+/** @param {RestContext} context @param {string} path @param {string | null} [profile] */
 export async function restGet(context, path, profile = 'chat', fetchImpl = egress.fetch) {
   const accessToken = await context.getAccessToken()
   let res
@@ -393,6 +448,7 @@ export async function restGet(context, path, profile = 'chat', fetchImpl = egres
   }
   return res.json()
 }
+/** @param {RestContext} context @param {string} table @param {unknown} row @param {string | null} [profile] */
 async function restInsert(context, table, row, profile = 'chat', fetchImpl = egress.fetch) {
   const accessToken = await context.getAccessToken()
   const res = await cloudRequest(fetchImpl, `${context.supabaseUrl}/rest/v1/${table}`, {
@@ -402,7 +458,7 @@ async function restInsert(context, table, row, profile = 'chat', fetchImpl = egr
   })
   if (!res.ok) throw restWriteError(`INSERT ${table}`, res.status, await res.text())
 }
-/** A refused write keeps PostgREST's code / hint / details, so a caller can tell one refusal from another. */
+/** @param {string} what @param {number} status @param {string} body */
 export function restWriteError(what, status, body) {
   const error = new Error(`${what} → ${status} ${body}`)
   try {
@@ -430,6 +486,7 @@ async function recipientRefusal(error, chatId, deps) {
   return new Error(`Recipients are not members of chat ${chatId}: ${ids.join(', ')}. ${await addressableMembers(chatId, deps)}`)
 }
 /** Who a refused send can go to instead, so the agent corrects the address from the refusal itself rather than guessing. */
+/** @param {ImDeps} deps */
 async function addressableMembers(chatId, deps) {
   const ids = (await memberRowsOfMyChat(chatId, deps)).map((row) => String(row.user_id)).filter((id) => id !== deps.context.agentId)
   const names = new Map((await restGetInBatches(ids, (batch) =>
@@ -438,6 +495,7 @@ async function addressableMembers(chatId, deps) {
   const more = ids.length > shown.length ? ` and ${ids.length - shown.length} more (message_members lists them all)` : ''
   return `Members you can address: ${shown.join(', ') || 'none besides you'}${more}. Send again to one of these addresses.`
 }
+/** @param {RestContext} context @param {string} path @param {unknown} body @param {string | null} [profile] */
 async function restPatch(context, path, body, profile = 'chat', fetchImpl = egress.fetch, returning = false) {
   const accessToken = await context.getAccessToken()
   const res = await cloudRequest(fetchImpl, `${context.supabaseUrl}/rest/v1/${path}`, {
@@ -448,6 +506,7 @@ async function restPatch(context, path, body, profile = 'chat', fetchImpl = egre
   if (!res.ok) throw new Error(`PATCH ${path} → ${res.status} ${await res.text()}`)
   return returning ? res.json() : undefined
 }
+/** @param {RestContext} context @param {string} name @param {unknown} body @param {string | null} [profile] */
 export async function restRpc(context, name, body, profile = 'chat', fetchImpl = egress.fetch) {
   const accessToken = await context.getAccessToken()
   const res = await cloudRequest(fetchImpl, `${context.supabaseUrl}/rest/v1/rpc/${name}`, {
@@ -459,22 +518,18 @@ export async function restRpc(context, name, body, profile = 'chat', fetchImpl =
     const detail = rpcErrorDetail(await res.text().catch(() => ''))
     throw new RpcHttpError(res.status, { accessToken, detail })
   }
-  // void RPC → PostgREST 回空 body(204)；空 body 上
-  // res.json() 会抛 "Unexpected end of JSON input"。容忍空 body 回 null（#1216 secretary 实测抓到）。
+  // A void RPC returns an empty body (HTTP 204).
   const t = await res.text()
   return t ? JSON.parse(t) : null
 }
 
-/**
- * The request never got an answer (the egress says why: dns, connect, proxy, proxy-auth, tls, timeout, reset). What the
- * runtime said about it means nothing to an agent or the person reading the task, so the error says what is wrong in
- * their terms and what to do (`egressErrorText`); the egress already logged the cause.
- */
+// The egress logs transport failures and supplies a cause for the user-facing error.
 class RpcTransportError extends Error {
+  /** @param {Parameters<typeof egressErrorText>[0]} [kind] */
   constructor(kind = 'connect') { super(egressErrorText(kind)); this.kind = kind }
 }
 
-/** Every REST primitive below sends through here, so a request that got no answer reads the same from each of them. */
+/** @param {typeof egress.fetch} fetchImpl @param {string} url @param {Parameters<typeof egress.fetch>[1]} init */
 async function cloudRequest(fetchImpl, url, init) {
   try {
     return await fetchImpl(url, init)
@@ -485,11 +540,8 @@ async function cloudRequest(fetchImpl, url, init) {
 }
 
 export class RpcHttpError extends Error {
-  // @@@5856 detail 是**服务端那句人话**。create_topic 一条路上就有 8 个前置判据(悄悄话 / 已撤回 /
-  // 不在那条 chat 里 / 来源是另一条话题 / 主人和 agent 都不在来源线 …),每条都专门写了给 agent 看的
-  // 解释 —— 原先响应体读出来直接扔掉,agent 一律只收到 `command RPC HTTP 400`,
-  // 既不知道该换消息、换 chat,还是别再试,只能重试或放弃。
-  // ❗鉴权重试只看 status,不看 message,所以拼进去不影响那条路径。
+  // Preserve database diagnostics (#5856). Authentication retries use the HTTP status.
+  /** @param {number} status @param {{detail?: string, authRetryAttempted?: boolean, accessToken?: string}} [options] */
   constructor(status, options = {}) {
     const detail = typeof options.detail === 'string' ? options.detail.trim() : ''
     super(detail ? `command RPC HTTP ${status}: ${detail}` : `command RPC HTTP ${status}`)
@@ -500,8 +552,8 @@ export class RpcHttpError extends Error {
   }
 }
 
-// PostgREST 的错误体是 {message,details,hint,code};RAISE EXCEPTION 的正文落在 message。
-// 非 JSON(网关 502 之类)就退回原始文本,截断以免把一整页 HTML 塞进 agent 的上下文。
+// Bound both PostgREST errors and raw gateway responses.
+/** @param {string | null | undefined} raw */
 function rpcErrorDetail(raw) {
   if (!raw) return ''
   try {
@@ -518,6 +570,9 @@ function isRefreshableAuthError(err) {
   return err instanceof RpcHttpError && err.status === 401 && !err.authRetryAttempted
 }
 // 构造稳定 chat.messages 行；RPC 响应丢失时原样重放，由数据库逐字段幂等校验。
+/** @param {Pick<GuguImContext, 'agentId'>} context
+ * @param {{id: string, chatId: string, content: unknown, contentType?: string, toUserIds?: string[] | null,
+ *   replyToMessageId?: string | null, threadRootId?: string | null, isThreadRoot?: boolean, isWhisper?: boolean}} message */
 function buildMessageRow(context, {
   id,
   chatId,
@@ -544,15 +599,14 @@ function buildMessageRow(context, {
   }
 }
 
+/** @param {ImDeps} deps @param {string} chatId @param {{asUserId?: string, threadRootId?: string | null, beforeSeq?: number | null, limit?: number}} [options] */
 function messageHistoryPage(deps, chatId, { asUserId = deps.context.agentId, threadRootId = null, beforeSeq = null, limit = 20 } = {}) {
   return deps.restRpc('message_history_as', { p_chat_id: chatId, p_as_user_id: asUserId,
     p_thread_root_id: threadRootId, p_before_seq: beforeSeq, p_limit: limit })
 }
 
-/**
- * The message a reply answers, read once by id as this agent on any timeline of the chat (a thread reply included). Its
- * thread is where the reply goes; its whisper parties decide who the reply may reach.
- */
+// The source supplies the reply's thread and whisper visibility.
+/** @param {ImDeps} deps @param {string} chatId @param {string} messageId */
 async function replySourceOf(deps, chatId, messageId) {
   const source = await messageAs(deps, messageId, { chatId })
   if (!source || source.id !== messageId) throw new Error(`reply source msg:${messageId} is not a message of this chat you can read`)
@@ -562,6 +616,7 @@ async function replySourceOf(deps, chatId, messageId) {
   return source
 }
 
+/** @returns {ImSessionState} */
 function createSessionState() {
   return {
     chatKinds: new Map(),
@@ -572,6 +627,7 @@ function createSessionState() {
   }
 }
 
+/** @param {GuguImContext} context @param {ImOverrides} [injected] @param {ImSessionState} [state] @returns {ImDeps} */
 function createDeps(context, injected = {}, state = createSessionState()) {
   // Its answers tune this process's `serverNow()` (`@@@server-clock`): message `created_at` is the database's clock.
   const fetchImpl = withServerClock(injected.fetch ?? egress.fetch)
@@ -614,10 +670,8 @@ const enc = encodeURIComponent
 // (2026-09-26 mac1;边界的来历见 packages/core/src/shared/inChunks.ts 的 @@@in-filter-budget)。大群、好友多的主人都会越过它。
 export const IN_LIST_BATCH = 50
 
-/**
- * 按 ≤IN_LIST_BATCH 个 id 一批并发读,结果拼成一张表。`readBatch(batch)` 自己拼那一批的 URL。
- * ❌ 把整张 id 列表拼进一条 URL;❌ 改成不带 id 的整表读(撞 PostgREST 每次响应的行数上限,静默少行)。
- */
+// Batch the filtered reads within the gateway URL and PostgREST row limits.
+/** @param {readonly string[]} ids @template Row @param {(batch: string[]) => Promise<Row[]>} readBatch @returns {Promise<Row[]>} */
 async function restGetInBatches(ids, readBatch) {
   const batches = []
   for (let i = 0; i < ids.length; i += IN_LIST_BATCH) batches.push(ids.slice(i, i + IN_LIST_BATCH))
@@ -631,10 +685,8 @@ async function restGetInBatches(ids, readBatch) {
 const CHAT_ID_DESCRIPTION = 'The target chat: the chat= value from your gugu_delivery envelope, a public_id, or your owner\'s address to notify them in your native session.'
 const chatIdSchema = z.string().trim().min(1)
 
-/**
- * Identity-address reads and the personal assistant's real IM conversation retain their existing DM lookup.
- * Ordinary agent writes are resolved by resolveWriteTarget before reaching this function.
- */
+// Resolve only the owner's identity to a private IM conversation.
+/** @param {string} address @param {IdentityReads} deps */
 async function ownerDirectChatId(address, deps) {
   const decoded = decodeIdentityAddress(address, 'chat_id')
   const userId = decoded.kind === 'user' ? decoded.id : (await lookupGuguNumber(decoded.number, deps)).id
@@ -646,6 +698,7 @@ async function ownerDirectChatId(address, deps) {
   return chatId
 }
 
+/** @param {unknown} chatId @param {IdentityReads} deps */
 async function resolveChatIdInput(chatId, deps) {
   const publicId = String(chatId ?? '').trim()
   if (!publicId) return null
@@ -666,19 +719,15 @@ async function resolveChatIdInput(chatId, deps) {
   // Production public_id values are numeric. Preserve non-production/internal opaque ids
   // used by injected callers; the schema description still directs agents to UUID ids.
   if (!/^\d+$/.test(publicId)) return publicId
-  // @@@public-id-as-agent - a number resolves with the agent's own visibility, the read every message tool gates on
-  // (chat_facts, see chatFactsOf). A bare `chats` read is judged by the owner's JWT: a group the agent is in without its
-  // owner, and every topic under it, named no chat by number though its UUID worked.
+  // @@@public-id-as-agent Numeric ids use chat_facts so the actor can resolve chats and topics invisible to the owner.
   const rows = await deps.restRpc('chat_facts', { p_chat_id: publicId, p_as_user_id: deps.context.agentId })
   const row = (Array.isArray(rows) ? rows[0] : rows) ?? null
   if (row && UUID_RE.test(String(row.id))) return row.id
   throw new Error(`chat_id ${publicId}: no conversation you can see has this public_id. Either no chat has this number, or neither you nor your owner is in it (for a topic: in its group). Use the chat= value of your gugu_delivery envelope or an id from message_conversations`)
 }
 
-/**
- * A `chat_id` from any other tool domain (session_*, app_*), read the way message tools read it: one resolver, so a
- * public_id or an owner address names the same chat everywhere, and one that names none fails here.
- */
+// Session and App tools use the same chat resolver as message tools.
+/** @param {GuguImContext} context @param {string | number} chatId @param {ImOverrides} [injected] */
 export async function resolveChatIdOf(context, chatId, injected = {}) {
   const resolved = await requireChat({ chat_id: String(chatId) }, createDeps(context, injected))
   // The resolver keeps an opaque non-numeric id for injected callers; a host action can only use a real chat's UUID.
@@ -688,16 +737,15 @@ export async function resolveChatIdOf(context, chatId, injected = {}) {
   return resolved
 }
 
+/** @param {GuguImContext} context @param {ImOverrides} [injected] */
 export async function ownerGroupIdsOf(context, injected = {}) {
   const deps = createDeps(context, injected)
   const groups = await ownerGroupsAs(deps, deps.context.agentId, 'group_folder_list')
   return new Set(groups.map((group) => group.chat_id))
 }
 
-/**
- * A spawn's `chat_id`: the child joins it as its owner's agent, so it must be a group the owner is in — the list group_list
- * reads (list_owner_groups_as). One that is not, or names no chat, fails here, before any agent exists.
- */
+// Resolve the owner's group before creating the child agent.
+/** @param {GuguImContext} context @param {string | number} chatId @param {ImOverrides} [injected] */
 export async function resolveOwnerGroupOf(context, chatId, injected = {}) {
   const resolved = await resolveChatIdOf(context, chatId, injected)
   const deps = createDeps(context, injected)
@@ -708,18 +756,18 @@ export async function resolveOwnerGroupOf(context, chatId, injected = {}) {
   return resolved
 }
 
+/** @typedef {{chat_id?: unknown} | null | undefined} ChatTarget */
+// A trimmed nonempty id resolves to a chat or fails.
+/** @overload @param {ChatTarget} args @param {IdentityReads} deps @returns {Promise<string>} */
+/** @param {ChatTarget} args @param {IdentityReads} deps */
 async function requireChat(args, deps) {
   const explicit = args && typeof args.chat_id === 'string' ? args.chat_id.trim() : ''
   if (explicit) return await resolveChatIdInput(explicit, deps)
   throw new Error('chat_id is required; the gugu MCP server never infers a conversation target')
 }
 
-/**
- * Where a write lands, by what the owner reads of this session (`context.ownerReads`). A session whose page the owner
- * reads takes their writes there; a DM is only an older spelling of it. A terminal session's owner reads what it prints,
- * so a write to them is refused (owner 11-23): the private chat would hold it where the terminal page never shows it.
- * Elsewhere it is the DM.
- */
+// Send to the owner's structured session if it receives replies. Terminal owners read printed output; others use IM.
+/** @param {ChatTarget} args @param {string} toolName */
 async function resolveWriteTarget(args, deps, toolName) {
   const address = typeof args?.chat_id === 'string' ? args.chat_id.trim() : ''
   if (!address) throw new Error('chat_id is required; the gugu MCP server never infers a conversation target')
@@ -745,12 +793,13 @@ async function resolveWriteTarget(args, deps, toolName) {
   return { chatId }
 }
 
-/** The private chat of exactly this agent and its owner. */
+/** @param {Pick<IdentityReads, 'context'>} deps @param {readonly {user_id?: unknown}[]} memberRows */
 async function isOwnerPrivateChat(deps, memberRows) {
   const ids = new Set(memberRows.map(row => String(row.user_id)))
   return ids.size === 2 && ids.has(deps.context.agentId) && ids.has(await currentAuthUserId(deps))
 }
 
+/** @param {string} toolName */
 function terminalOwnerWriteError(toolName) {
   return new Error(`${toolName}: your owner reads this terminal session; a message to them here is refused. Answer them in your printed output, and give a file's path there instead of sending it.`)
 }
@@ -798,27 +847,27 @@ function normToList(v) {
   }
   return normalized
 }
+/** @param {unknown} v @param {number} def @param {number} lo @param {number} hi */
 function clampLimit(v, def, lo, hi) {
   return Math.min(Math.max(lo, Number(v) || def), hi)
 }
-// 附件叫什么：默认就是磁盘上那个文件名，要改名才传 file_name。
-// 传了路径还要求再手打一遍文件名是多余的，而多余的那一遍正是打错字的地方。
+/** @typedef {{file_path?: unknown, file_name?: unknown} | null | undefined} UploadInput */
+/** @param {UploadInput} args */
 function resolveUploadName(args) {
   const explicit = typeof args?.file_name === 'string' ? args.file_name.trim() : ''
   if (explicit) return explicit
   const fromPath = basename(String(args?.file_path || '').trim())
   return fromPath || 'file'
 }
-// 读要上传的文件。入参是路径，不是内容——服务端自己读盘，字节从不经过调用方。
-// 这里原先收的是 content_base64，而 MCP 工具的调用方就是模型：它得把整串编码逐 token
-// 复制一遍，漂一次后面全部错位，base64 解码又不报错，于是坏文件静默发出去（#5828 实测
-// 16 KB 的文件毁掉 60%）。该参数已整个去掉，不留这条路。
+// The host reads the file at its absolute path to preserve the original bytes.
+/** @param {string} label @param {UploadInput} args */
 async function uploadTarget(label, args) {
   const filePath = typeof args?.file_path === 'string' ? args.file_path.trim() : ''
   if (!filePath) throw new Error(`${label}: file_path is required`)
   if (!isAbsolute(filePath)) throw new Error(`${label}: file_path must be absolute, got ${filePath}`)
   return uploadFileInfo(resolvePath(filePath))
 }
+/** @param {string} label @param {UploadInput} args @param {number} maxBytes */
 export async function readUploadBytes(label, args, maxBytes) {
   const { target, size } = await uploadTarget(label, args)
   if (size > maxBytes) throw new Error(`${label}: file exceeds ${maxBytes} bytes`)
@@ -830,10 +879,12 @@ export async function readUploadBytes(label, args, maxBytes) {
 // An attachment goes up as a file-backed Blob: this code never reads the whole file, and the server's upload permit is the
 // one size limit. fetch still reads the body ahead of the socket, so the upload's memory peak is about the file's size
 // (a chunked upload bounds it to a chunk). A file-backed Blob also refuses to be read once the file changes on disk.
+/** @param {string} label @param {UploadInput} args @param {string} contentType */
 async function uploadBlob(label, args, contentType) {
   const { target } = await uploadTarget(label, args)
   return readUploadFile(target, () => openAsBlob(target, { type: contentType }))
 }
+/** @param {unknown} token @returns {{sub?: unknown} | null} */
 function parseJwtPayload(token) {
   const part = String(token || '').split('.')[1]
   if (!part) return null
@@ -844,36 +895,34 @@ function parseJwtPayload(token) {
     return null
   }
 }
+/** @param {{context: Pick<GuguImContext, 'getAccessToken'>}} deps */
 async function currentAuthUserId(deps) {
   const sub = parseJwtPayload(await deps.context.getAccessToken())?.sub
   if (typeof sub === 'string' && sub) return sub
   throw new Error('workspace write requires an authenticated owner token with a JWT sub')
 }
 
-// ── 群文件(#6492)── agent 碰群文件夹,只经 chat.workspace_*_as:按 **agent 自己**是不是来源群/私聊的成员判,
-// created_by 写 agent。❌ 以主人的 JWT 直读直写 workspace_items —— 那是主人的可见域,agent 不在的群也读得到。
-// 读写文件本身是群文件夹 App 的工具(preinstalled-apps/workspace/folder.mjs);这里只剩 App 平台以 agent 身份做的两件事:
-// app_install 的数据文件(groupDataFileOf)、app_check 的范围(extensionCheckScopeOf)。
-// CI 闸 scripts/checks/check-im-server-direct-access.mts 钉着:本文件不许出现 workspace_items 的 REST 路径。
+// Group file access uses workspace_*_as and the actor's membership (#6492). The REST owner JWT has a different scope.
+// check-im-server-direct-access guards this boundary. The folder App owns file I/O; these helpers serve App data/scope.
+/** @param {ImDeps} deps @param {'workspace_get_as' | 'workspace_list_as' | 'workspace_mkdir_as'} name @param {object} body @param {string} label */
 async function workspaceRpcRows(deps, name, body, label) {
   const rows = await deps.restRpc(name, { ...body, p_as_user_id: deps.context.agentId })
   if (!Array.isArray(rows)) throw new Error(`${label}: ${name} returned a non-list result`)
   return rows
 }
+/** @param {ImDeps} deps @param {Parameters<typeof workspaceRpcRows>[1]} name @param {object} body @param {string} label */
 async function workspaceRpcItem(deps, name, body, label) {
   const [item] = await workspaceRpcRows(deps, name, body, label)
   if (!item) throw new Error(`${label}: ${name} returned no row`)
   return item
 }
 
-/**
- * F10 A workspace file as a chat link, handed over whole: in a message it shows as that file, and opening it there
- * opens it the way the workspace does (its App by claim). ❌ 别让 agent 自己拼 scheme 和 id —— 拼错一次就是一条打不开的链接。
- * F112 Only the item's id: it is unique, and the host finds its group from it.
- */
+// F10/F112 Use the standard clickable file link. A unique item id identifies its group.
+/** @param {Pick<WorkspaceRow, 'id' | 'filename'>} item */
 export function workspaceFileLink(item) {
   return `[${markdownLiteral(String(item.filename ?? ''))}](${groupFileLink(item.id)})`
 }
+/** @param {WorkspaceRow} item */
 function summarizeWorkspaceItem(item) {
   return {
     id: item.id,
@@ -891,13 +940,8 @@ function summarizeWorkspaceItem(item) {
   }
 }
 
-/**
- * 「我自己在的那条线」的成员名单只有一个诚实的形态:**非空数组**——我自己就在里面。
- * 所以「不是数组」(restRpc 对 void/空 body 回 null,见 #1216)与「零行」都只可能是**读不到**,
- * ❌ 不许当成空集:当成空集会把「我这一读没拿到」说成「这些人不是成员」,那是与事实相反的一句话,
- * agent 会照着它去改用别的线;当成全集则是另一头,直接把非成员放进收件人。两头都要 fail-loud。
- * ⚠️ 只用于「调用者必在其中」的路径;来源线、别人的线那种本就可能读到零行的地方用裸读(见各处注释)。
- */
+// Require a nonempty roster when the actor belongs to the chat. Elsewhere an empty result can be valid.
+/** @param {ImDeps} deps */
 async function memberRowsOfMyChat(chatId, deps) {
   const rows = await deps.restRpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })
   if (!Array.isArray(rows) || !rows.length) {
@@ -908,16 +952,8 @@ async function memberRowsOfMyChat(chatId, deps) {
   }
   return rows
 }
-/**
- * F15 app_install / app_pack { chat_id }: the packed .guguext goes into that group as an extension card in
- * the same call — message_send's own file path (group rules, size, the attachment message), sent as this agent.
- *
- * F31 (L5 S1, third round): an agent reinstalling with chat_id sent a second card of the same version. A card is one
- * version of one App: when the group already has this App's card of this version (`<id>-<version>.guguext`), none is
- * sent and its message is answered instead — `alreadyThere`. When that card holds other bytes (the App changed and
- * its version did not), `differs`: a second card of the same version would not reach anyone who has the first.
- * Ids come back bare: the tool layer types them once (sessionpage-tool-registrar encodes `message_id`).
- */
+// F15/F31 Send an extension through message_send's guarded file path. Reuse a same-version card and report byte drift.
+// Return bare ids for the tool boundary to encode once.
 export async function sendExtensionCardOf(context, { chatId, filePath, fileName, sha256 }, injected = {}) {
   const deps = createDeps(context, injected)
   const chat = await requireChat({ chat_id: String(chatId) }, deps)
@@ -940,12 +976,8 @@ export async function sendExtensionCardOf(context, { chatId, filePath, fileName,
   return { messageId: id, alreadyThere: false, differs: false }
 }
 
-/**
- * F40 app_install { chat_id, data }: the group's data file — a file on this computer put in the folder as file_put puts
- * it (`putFile`), as this agent — or the one already there with that name (a reinstall after a fix keeps the group's
- * data), or (F102, `itemId`) a document already in the group, opened as it is. Judged before it goes by the same rule
- * as an upload (`workspaceUploadKind`): a `.json` must be a JSON object, and every data file is a live document.
- */
+// F40/F102 Install uses a live document: reuse the named document or supplied item, or put a fresh file as the actor.
+// The workspace upload classifier requires an object for a JSON data file.
 export async function groupDataFileOf(context, { chatId, filePath, fileName, itemId }, injected = {}) {
   const deps = createDeps(context, injected)
   const chat = await requireChat({ chat_id: String(chatId) }, deps)
@@ -974,7 +1006,9 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
 }
 
 /** The newest extension card named `fileName` in `chatId`, read as the owner (who is in every group its agent is). */
+/** @param {ImDeps} deps @param {string} chatId @param {string} fileName */
 async function extensionCardIn(deps, chatId, fileName) {
+  /** @type {ExtensionCardRow[]} */
   const rows = await deps.restGet(
     `messages?chat_id=eq.${enc(chatId)}&content_type=eq.attachment&content=like.${enc(`*${fileName}*`)}` +
       '&select=id,content,file_item_id,file_version,file_blob_id&order=created_at.desc&limit=20',
@@ -1016,20 +1050,15 @@ export async function extensionCheckScopeOf(context, { chatId, itemId }, injecte
   return { chatId: chat }
 }
 
-/**
- * The one read of messages by id: chat.messages_by_id_as, as the agent — the rule message_history reads by (membership,
- * history floor, whisper parties). A whisper to the agent reads; one only its owner may see does not. `id` is a full id
- * or a short id (the function spans its UUIDs). `as` is someone else only for the owner-friend DM (#84). ❌ 别按主人令牌直读 messages。
- */
+// messages_by_id_as applies the history floor, membership and whisper visibility. The owner may read a friend DM (#84).
+/** @param {ImDeps} deps @param {string} id @param {{chatId?: string | null, as?: string}} [options] */
 async function messagesAs(deps, id, { chatId = null, as = deps.context.agentId } = {}) {
   return (await deps.restRpc('messages_by_id_as', { p_as: as, p_id: id, p_chat_id: chatId })) ?? []
 }
+/** @type {(deps: ImDeps, id: string, options?: Parameters<typeof messagesAs>[2]) => Promise<MessageRow | null>} */
 const messageAs = async (deps, id, options) => (await messagesAs(deps, id, options))[0] ?? null
 
-/**
- * #6646 app_install { source_message_id }: the host reads the message, and only for a chat this agent is in — the agent
- * names a message, never a URL. Who published it the install reads itself (app-identity.ts).
- */
+// #6646 Package install names an actor-visible message. The resolver supplies its bytes and app-identity verifies its sender.
 export async function extensionAttachmentOf(context, messageId, injected = {}) {
   const deps = createDeps(context, injected)
   messageId = await fullMessageId(deps, messageId)
@@ -1046,6 +1075,7 @@ export async function extensionAttachmentOf(context, messageId, injected = {}) {
 }
 
 /** Registry identity is authoritative; its message is read as the agent. */
+/** @param {ImDeps} deps */
 async function readableWidgetOf(deps, widgetId) {
   const [origin] = await deps.restRpc('widget_origin', { p_widget_id: widgetId })
   if (!origin || origin.is_retracted) return null
@@ -1172,29 +1202,14 @@ export function reconcileMentionExpression(members, content, toUserIds, exemptId
   return { content: prependMentions(prefixes, normalized), mismatches: [...mismatches, ...unresolved] }
 }
 
-// @@@3643 群规每次现取:它会被群主随时改,记忆化会让 agent 按一份作废的规矩行事。
-/**
- * @@@5856 一条 chat 的基本事实(kind / 来源线 / 群规 / public_id),**按当前 agent 的身份**读。
- *
- * ⚠️ 为什么不能直连 REST:MCP 用的是**主人的** JWT,而 chats/chat_members 的策略判 auth.uid()。
- * agent 可以在主人不在的那条线上开话题(spec 允许,20260918235000 说这很常见)——
- * 那时主人读 chats 回 0 行,于是 topic_members 报「不是一条话题(kind=unknown)」这句假话,
- * 而投递侧照常把这条话题的消息叫醒它 ⇒ agent 被叫醒了却一个动作都做不了。
- * chat.chat_facts 是 SECURITY DEFINER 且收 p_as_user_id,判的是 agent 自己。
- *
- * ⚠️ **只缓存不变量**(kind / 来源线)。group_prompt 是群主随时能改的 —— 把它一起缓存下来,
- * 「群规中途改了要再拒一次」那条闸就永远拒不了第二次,agent 会按一份已作废的规矩继续说话。
- */
+// @@@5856 Read chat_facts as the actor. The owner JWT can miss an agent-only chat or topic.
+// @@@3643 Cache only positive facts; read mutable rules fresh.
 async function chatFactsOf(deps, chatId, { fresh = false } = {}) {
   if (fresh || !deps.state.chatFacts?.has(chatId)) {
     if (!deps.state.chatFacts) deps.state.chatFacts = new Map()
     const rows = await deps.restRpc('chat_facts', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })
     const row = (Array.isArray(rows) ? rows[0] : rows) ?? null
-    // ⚠️ @@@5856 找茬第九轮:**只缓存真拿到的那一行**。这条 RPC 对「此刻还读不到这条线的人」如实回 0 行,
-    // 而它恰恰会在 agent 还没被拉进某话题时被调到。把那个 null 记进 Map 就是**终身**的:
-    // 这个会话余生里这条线都是 unknown ⇒ topic_invite 永远抛「不是一条话题」、handleMessage 的
-    // isGroupOrTopic 恒假(@ 一致性闸与裸名闸整条跳过,而那道闸在话题里更重要)、可点名集合按非话题算窄。
-    // 「我这一读没拿到」不是「它不存在」——❌ 不把不知道写成知道。
+    // Zero rows can mean the agent has yet to join. Keep future reads eligible.
     if (row !== null) deps.state.chatFacts.set(chatId, row)
     return row
   }
@@ -1233,12 +1248,7 @@ function parseJoinContext(rows, chatId) {
 
 // chat kind 记忆化:kind 终身不变；缓存按显式目标 chat 分桶，不和当前回合或 session 绑定。
 //
-// ⚠️ @@@5856 找茬第九轮:**只缓存真拿到的那一行**。chat_facts 对「此刻还读不到这条线的人」返回 0 行,
-// 而这个函数恰恰会在 agent 还没被拉进某话题时被调到(topic_invite 的前置检查)。
-// 把那个 null 记进 Map 就是终身的:这个进程余生里这条线的 kind 都是 unknown ⇒
-// topic_invite 永远抛「不是一条话题」、handleMessage 的 isGroupOrTopic 恒假(@ 一致性闸与裸名闸整条跳过,
-// 而那道闸在话题里**更**重要)。
-// 「我这一读没拿到」不是「它是 null」——❌ 不把不知道写成知道。
+// Cache known chat types. A chat can become readable after the agent joins.
 async function chatKindOf(deps, chatId) {
   if (deps.state.chatKinds.has(chatId)) return deps.state.chatKinds.get(chatId)
   const kind = (await chatFactsOf(deps, chatId))?.kind ?? null
@@ -1246,11 +1256,7 @@ async function chatKindOf(deps, chatId) {
   return kind
 }
 
-/**
- * 「这个 chat_id 真的是一条话题吗」。topic_* 这一域里,传错 id 的代价是静默回一份**别的线**的答案
- * (topic_list 要来源线 id、topic_members / topic_invite 要话题自己的 id,两者都是 uuid),
- * 所以每个只在话题上成立的动作都要先过这一关。
- */
+// Both source chats and topics use UUIDs. A topic-only action must check which one it got.
 async function assertIsTopic(args, deps, toolName) {
   const chatId = await requireChat(args, deps)
   const kind = await chatKindOf(deps, chatId)
@@ -1276,9 +1282,7 @@ async function topicSourceChatIdOf(deps, chatId) {
 
 // ── 业务逻辑（每域一个 handler，按 action 分派；deps 可注入便于单测） ──
 async function postCommandMessageRow(deps, row) {
-  // S2b:发帖只有一条路 —— 稳定 id 直插 chat.messages(既有 spontaneous 生产路径;DB 逐字段幂等,
-  // #2935)。per-turn lease/RPC 闸与 #2051「running deliver 拒绝无栅栏插入」随 push 模型整体退役:
-  // 回哪个 chat 是 agent 显式携带 chat_id 的决定,归因不再依赖任何指针。
+  // Stable row ids let the database deduplicate retries (#2935). The explicit chat determines delivery.
   await deps.restInsert('messages', row)
 }
 
@@ -1606,16 +1610,10 @@ async function handleMessage(args, deps) {
   if (target.owner) return sendOwnerNotification(args, deps, target, requestedRecipients, hasFile ? await ownerNotificationFile(args, deps) : undefined)
   const chatId = target.chatId
   if (args.action === 'send') {
-    // @@@reply-thread — 一条消息落在哪条线,只由它回的那条消息决定:回 thread 里的消息就进那个 thread,
-    // 其余都在主线。agent 的会话收它所有线上的消息(thread 也在内),所以 ❌ 按会话绑定一个 thread;
-    // schema 也不收 message_send 的 thread_root_id(写类不认识的键直接拒,见 createGuguImServer)。
-    // #6835 悄悄话 = 标志位 + 只点一个人的 to_user_ids。合不合法(正好一人、不是自己、本 chat 成员)
-    // 由库的写入口判一次(chat.enforce_whisper_rule),报错原样交给模型。这里只说库说不清的那一句:悄悄话不进 thread。
-    // 回复就是带上 reply_to_message_id 的一次发送:消息挂在那条原消息下,下面三处寻址规则按它分叉。
+    // @@@reply-thread The reply source chooses the thread. Whisper recipient membership is enforced by the database.
     const replyToMessageId = String(args.reply_to_message_id ?? '').trim() || null
     const isReply = replyToMessageId !== null
-    // @@@2083 稳定幂等键 + 单一 row 对象:insert 与「发送失败落盘」复用同一 row(零 drift),补投靠稳定
-    // client_message_id 走 messages_client_dedup 去重。content 初始 = 原文,群聊 @ 一致性校验后回填修补文本。
+    // @@@2083 Insert and failed-send recovery share the stable row; mention normalization can update its content.
     const row = buildMessageRow(deps.context, { id: randomUUID(), chatId, content: args.text, contentType: 'text', toUserIds: requestedRecipients, replyToMessageId, threadRootId: null })
     // @@@2083 一次完整发送尝试(读+校验+插入)。抽成闭包以便 token 刷新后原样重放一次。
     let sentKind = null
@@ -1743,11 +1741,8 @@ async function handleMessage(args, deps) {
       : `${isReply ? 'replied' : 'sent'} (id=${row.id})`
     return success + (delivery.delivery_note ? `; ${delivery.delivery_note}` : '') + (delivery.recipient_note ? `. ${delivery.recipient_note}` : '') + flood
   }
-  // 读历史 / 搜索按 **agent 自己**的可见域:MCP 拿的是主人的 JWT,直读 messages_view 判的是主人的
-  // 入群时间界 ⇒ 群开了「隐藏聊天记录」,后进群的 agent 照样读到入群前的消息。
-  // chat.message_history_as / message_search_as 是 SECURITY DEFINER,按 p_as_user_id 判(与 chat_facts 同一做法),
-  // 悄悄话、成员时间界、话题继承来源线的时间界都在库里判,❌ 不在这里再拼一层过滤。
-  // 唯一的例外是主人与好友的私聊(#84):agent 不在里面,按主人本人读(见 ownerFriendDms)。
+  // History and search apply the actor's membership, history floor and whisper visibility in SQL. Owner friend DMs
+  // are the exception and read as the owner (#84).
   const readAs = args.action === 'history' || args.action === 'search'
     ? (await ownerFriendOfDm(deps, chatId) ? await currentAuthUserId(deps) : deps.context.agentId)
     : null
@@ -1773,14 +1768,13 @@ async function handleMessage(args, deps) {
 
 // agent 自己所在的会话,连同它在每个会话里的 role / listen_mode(chat.list_my_chats_as,按它自己的成员行判)。
 // ❌ 用主人令牌直读 chat_members / chats:读 RLS 按主人判,主人退了群、agent 还在,这个群就从它自己的列表里消失了。
+/** @param {ImDeps} deps */
 async function myChats(deps) {
   return (await deps.restRpc('list_my_chats_as', { p_as_user_id: deps.context.agentId })) ?? []
 }
 
-/**
- * 主人的好友 id。好友关系的唯一真值是 identity.friendships（无 status 列，行存在即已接受；#1985 收敛后 chat.contacts
- * 是死表），只有两位当事人读得到 ⇒ 主人的令牌直读就是主人的好友表。owner_friends_list 与主人私聊(#84)同一读法。
- */
+// identity.active_friendships is the owner-visible accepted roster. Both friend listing and owner DM reads use it.
+/** @param {ImDeps} deps */
 async function ownerFriendIds(deps, ownerUserId) {
   const friendships = await deps.restGet(
     `active_friendships?or=(user_a_id.eq.${enc(ownerUserId)},user_b_id.eq.${enc(ownerUserId)})&select=user_a_id,user_b_id`,
@@ -1802,6 +1796,7 @@ async function ownerFriendIds(deps, ownerUserId) {
 }
 
 /** 主人给联系人起的备注(主人平时说「看看老王说了啥」用的就是它)。 */
+/** @param {ImDeps} deps */
 async function ownerAliases(deps, ownerUserId) {
   const rows = await deps.restGet(`contact_overrides?owner_user_id=eq.${enc(ownerUserId)}&select=contact_user_id,alias`, 'identity')
   return new Map(rows.map((row) => [row.contact_user_id, row.alias]))
@@ -1814,13 +1809,9 @@ function friendOfOwnerDm(memberIds, ownerUserId, agentId, friendIds) {
   return friendIds.has(peer) ? peer : null
 }
 
-/**
- * @@@84 主人与好友的私聊。agent 不是成员(代发也不让它进去,#7299),主人要它看时按**主人**的可见域读:同一组
- * chat.*_as 传主人本人(is_acting_as 放行本人),悄悄话、成员时间界仍在库里判,❌ 不在这里另拼过滤。
- * 范围 = 「主人 + 一位当前人类好友」的两人私聊,与代发同一口径;主人和自己 agent 的、和非好友 / 已删好友的都不算。
- * 何时读由主人说了算:工具说明写「只在主人要求时」,与代发同口径(按回合的程序闸另议,#5661 Q5)。
- * 写不并进来:message_send 遇到这些会话指去 message_send_as_owner(assertNotOwnerFriendDm)。
- */
+// @@@84 An owner DM is the owner and one current human friend. Use the owner for requested reads and route writes
+// to message_send_as_owner. The database still applies history and whisper visibility.
+/** @param {ImDeps} deps */
 async function ownerFriendDms(deps) {
   const ownerUserId = await currentAuthUserId(deps)
   const [chats, friendIds] = await Promise.all([
@@ -1857,10 +1848,8 @@ async function ownerFriendDms(deps) {
   })
 }
 
-/**
- * 这条会话是不是主人与好友的私聊(见 ownerFriendDms):是就回那位好友的 id,否则 null。
- * 不是私聊的零额外读取(kind 本就记忆化);本 agent 自己在里面的私聊也不是。
- */
+// The roster is stable for agent-participating DMs. Recheck current friendship for owner-only DMs.
+/** @param {ImDeps} deps */
 async function ownerFriendOfDm(deps, chatId) {
   if (await chatKindOf(deps, chatId) !== 'dm') return null
   // 私聊的两位成员建好就定了:本 agent 在里面的私聊记一次,这个会话里不再为它多读名单。
@@ -1904,6 +1893,7 @@ async function assertNotOwnerFriendDm(deps, chatId, toolName, ownerToolName) {
  * 主人在自己的聊天列表里置顶了哪些会话。真相源只有一处:`chat.chat_members.is_pinned` 主人那一行(界面的
  * setChatPinned 写的就是它;联系人置顶 = 和他那条私聊置顶)。agent 自己那一行的 is_pinned 没人会去点。
  */
+/** @param {ImDeps} deps */
 async function ownerPinnedChatIds(deps) {
   const ownerUserId = await currentAuthUserId(deps)
   const rows = await deps.restGet(`active_members?user_id=eq.${enc(ownerUserId)}&is_pinned=is.true&select=chat_id`)
@@ -1970,6 +1960,7 @@ async function agentStatusReadings(deps, agentUserIds) {
   return { readings, unavailable: problems.length ? problems.join('; ') : null }
 }
 
+/** @param {ImDeps} deps */
 async function readConversationMembers(args, deps) {
   const chatId = await requireChat(args, deps)
   // 这条**不**走 memberRowsOfMyChat:message_members 可以问一条我不在的线,零行是合法答案。
@@ -2001,6 +1992,7 @@ async function readConversationMembers(args, deps) {
   return status.unavailable ? { items, status_unavailable: status.unavailable } : { items }
 }
 
+/** @param {ImDeps} deps */
 async function listConversationRows(deps) {
   const [chats, ownerDms, pinned] = await Promise.all([myChats(deps), ownerFriendDms(deps), ownerPinnedChatIds(deps)])
   const rows = [
@@ -2034,6 +2026,7 @@ async function listConversationRows(deps) {
   return rows.sort((a, b) => recency(b) - recency(a))
 }
 
+/** @param {ImDeps} deps */
 async function readConversationRules(args, deps) {
   const chatId = await requireChat(args, deps)
   const rows = await deps.restGet(
@@ -2098,6 +2091,7 @@ function handleConv(args, deps) {
 // 话题的开、列、删走独立命令；收发消息、看历史、查成员都走
 // 既有的 message_* / topic_members,❌ 不为话题另造一套收发工具(造了就是第二条会漂移的路)。
 // 删除由数据库同时核验当前 agent 的来源群管理权和逐字确认名。
+/** @param {ImDeps} deps */
 async function openTopicFromTool(args, deps) {
   const sourceChatId = await requireChat(args, deps)
   const sourceMessageId = String(args.source_message_id ?? '').trim()
@@ -2106,11 +2100,7 @@ async function openTopicFromTool(args, deps) {
   }
   const memberUserIds = await resolveRecipientAddresses(normToList(args.to_user_ids), deps, 'to_user_ids')
   const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : null
-  // ⚠️ p_as_user_id 必须是**当前 agent**,不是主人。漏传时 create_topic 会 COALESCE 成 auth.uid()
-  // (= 主人),于是话题被记成主人开的,来源线里也不会留下那条「X 开了话题」的痕迹 —— 静默的错:
-  // 话题照样建出来,只是归属和留痕都错了。spec:「agent 建的话题归属它的主人,但来源线里要显示是它开的」。
-  // #84 库里的 create_topic 只要主人在来源线就放行 agent;来源是主人与好友的私聊时,开话题等于把好友拉进来、
-  // 再往那条私聊里留一条「X 开了话题」—— 绕过「那里只读不写,以主人名义说话只走代发」。
+  // create_topic defaults to the owner without p_as_user_id. Keep actor authorship and refuse a write in owner-only DMs.
   await assertNotOwnerFriendDm(deps, sourceChatId, 'topic_open', 'message_send_as_owner')
   const rows = await deps.restRpc('create_topic', {
     p_source_chat_id: sourceChatId,
@@ -2123,17 +2113,11 @@ async function openTopicFromTool(args, deps) {
   if (!row || typeof row.chat_id !== 'string' || !row.chat_id.trim()) {
     throw new Error('topic_open: create_topic returned no chat_id')
   }
-  // 服务端会**悄悄滤掉**不在来源线里的人(话题的取人范围是来源线,这条规则是对的),
-  // 但悄悄这件事不对:调用方以为三个人都进去了。❌ 不静默丢掉一个收件人 —— 把真实名单回出去,
-  // 并把没进来的人单列一行,agent 一眼看得出该不该改用别的线。
-  // ❗这里不抛错:同一次调用里「大部分人进去了」是有价值的结果,抛掉等于连话题也没了。
-  // 与 topic_invite 的分工:那个只拉人,全员失败就没有任何意义,所以它 fail-loud。
+  // Keep the created topic and report requested members that the source roster excluded.
   const members = await deps.restRpc('list_member_ids',
     { p_chat_id: row.chat_id, p_as_user_id: deps.context.agentId })
   const joined = new Set((Array.isArray(members) ? members : []).map((m) => String(m.user_id)))
-  // ⚠️ 一条话题至少有它的创建者,所以「读到 0 行」只可能是**读不到**,不可能是真的没人。
-  // 那时 ❌ 不许下「这些人不在来源线里」的结论 —— 那与事实相反。
-  // (这条读已经带 p_as_user_id 按 agent 自己判了;仍然留这道闸,因为 RPC 本身也可能读空。)
+  // A topic has at least its creator. An empty roster means unreadable, so membership is unconfirmed.
   if (joined.size === 0) {
     return JSON.stringify({
       ...row,
@@ -2160,12 +2144,10 @@ async function openTopicFromTool(args, deps) {
   })
 }
 
+/** @param {ImDeps} deps */
 async function listTopicsFromTool(args, deps) {
   const sourceChatId = await requireChat(args, deps)
-  // ⚠️ p_as_user_id 与 open 那一支同理,漏传就是**静默的错**:list_topics_of_chat 判的是 auth.uid()
-  // (= 主人),于是 is_participant 回答的是「主人在不在」,而工具描述写的是「whether **you** are in it」。
-  // 主人自己开的话题 → agent 读到 true → 不再 @ 自己进去 → 永远收不到这条线的任何消息。
-  // 反过来 agent 在主人不在的线上开的话题,不传 actor 时整条线列不出来,它会一条一条重复开。
+  // Use actor membership for is_participant, including in chats the owner cannot see.
   const rows = await deps.restRpc('list_topics_of_chat', {
     p_source_chat_id: sourceChatId,
     p_as_user_id: deps.context.agentId,
@@ -2174,6 +2156,7 @@ async function listTopicsFromTool(args, deps) {
   return Array.isArray(rows) ? rows.map((row) => ({ ...row, link: conversationLink(row.chat_id) })) : []
 }
 
+/** @param {ImDeps} deps */
 async function deleteTopicFromTool(args, deps) {
   if (typeof args.confirm_name !== 'string' || args.confirm_name.length === 0) {
     throw new Error('topic_delete: confirm_name is required and must be the exact current topic name')
@@ -2197,10 +2180,8 @@ function handleTopic(args, deps) {
   return Promise.reject(new Error(`gugu_topic: unknown action ${args.action}`))
 }
 
-// ── group_ ── #6492 主人所在的群:列出来、自己进去、把主人名下的其他 agent 拉进去。
-// 可见域在库里一处定:chat.list_owner_groups_as 只列主人是成员的群、只给入群要用的元数据(不给预览或正文),
-// p_as_user_id 必须是主人名下的 agent。入群走 chat.add_group_agent —— 与人在界面上「把我的 agent 拉进群」
-// 同一条路(主人必须在群里,「Agent 加入需审批」照常生效)。❌ 不从这里直读 chats / chat_members。
+// #6492 list_owner_groups_as returns the owner's group metadata. add_group_agent enforces owner membership and approval.
+/** @param {ImDeps} deps */
 async function ownerGroupsAs(deps, agentUserId, toolName) {
   let rows
   try {
@@ -2481,6 +2462,7 @@ async function uploadForSend(args, deps, requestId, send) {
  * started from) makes it that file's next version, kept here too, an image included. Null when this device uploads what
  * it sends, or for a new image (uploaded when sent): the ordinary upload then decides.
  */
+/** @param {string | null} [parentId] */
 async function publishHere(local, deps, chatId, message, parentId = null) {
   const publish = deps.context.publishFile
   if (!publish) return null
@@ -2544,6 +2526,7 @@ async function localFileIntoFolder(label, args, deps, chatId) {
  * it was downloaded at) that file's next version. The same route as message_send's file_path, the folder's own write
  * (attachments/place) in place of the message commit: a document changed since that version is refused, never overwritten.
  */
+/** @param {ImToolArgs} args @param {ImDeps} deps @param {{chatId: string, folder?: string | null, label?: string}} options */
 async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }) {
   const local = await localFileIntoFolder(label, args, deps, chatId)
   // A file kept on this device is published by the folder's id, made all the way down when it is not there; an upload names its path.
@@ -2553,6 +2536,7 @@ async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }
   const endpoint = await deps.attachmentsEndpoint()
   const documentBytes = await uploadedDocumentBytes(local, label, args)
   const bytes = documentBytes ? new Uint8Array(documentBytes) : await uploadBlob(label, args, local.contentType)
+  /** @type {Pick<Parameters<typeof placeAttachment>[1], 'keep'>} */
   const keep = args.temporary === true ? { keep: 'temporary' } : {}
   return withUploadedAttachment(endpoint, { bytes, name: local.fileName, contentType: local.contentType }, { chat_id: chatId, as: deps.context.agentId },
     (stagingKey) => placeAttachment(endpoint, local.next
@@ -2862,6 +2846,9 @@ function sentAttachmentFields(message) {
  * published from this machine, or uploaded bytes. Who it goes to, the thread, whisper and the gates (group rules,
  * membership, addressing) are the caller's: message_send decides them for text and file alike.
  */
+/** @param {ImToolArgs} args @param {ImDeps} deps
+ * @param {{chatId: string, messageId: string, toUserIds?: string[] | null, replyToMessageId?: string | null,
+ *   isWhisper?: boolean, threadRootId?: string | null, caption?: string}} delivery */
 async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, replyToMessageId = null, isWhisper = false, threadRootId = null, caption = '' }) {
   const folderFile = folderFileArg(args.file)
   // #2383 收件人合不合格由库判(与文字消息同一条规则);被拒时 recipientRefusal 说清是谁。
@@ -2964,6 +2951,7 @@ const memberFilterShape = {
   type: z.enum(['human', 'agent']).optional(),
   status: agentStatusFilterSchema,
 }
+/** @type {ImToolList} */
 const MEMBER_ROWS = {
   key: 'items',
   statusFilter: true,
@@ -3006,6 +2994,20 @@ function peerRow(row, agentId) {
   }
 }
 
+/**
+ * @typedef {Record<string, unknown> & NonNullable<UploadInput> & {chat_id?: string, file?: string, folder?: string,
+ *   text?: string, status?: string, device?: string, project?: string}} ImToolArgs
+ * @typedef {{name?: string | null, kind?: string, pinned?: boolean, display_name?: string | null,
+ *   friend_display_name?: string | null, owner_remark?: string | null, group_name?: string | null,
+ *   invitee_name?: string | null, requester_name?: string | null, joined?: boolean, is_participant?: boolean,
+ *   type?: string | null, title?: string | null, project?: string | null,
+ *   status?: string | null, detail?: string | null, host_online?: boolean}} ImListRow
+ * @typedef {{key?: string, namesOf: (row: ImListRow) => readonly unknown[],
+ *   keep?: (row: ImListRow, args: ImToolArgs) => boolean, statusFilter?: boolean}} ImToolList
+ * @typedef {{name: string, description: string, schema: z.ZodObject, writer?: boolean, messageRows?: boolean,
+ *   list?: ImToolList, rawOutput?: boolean, handler(args: ImToolArgs, deps: ImDeps): unknown}} ImToolDefinition
+ * @type {ImToolDefinition[]}
+ */
 export const TOOL_DEFS = [
   chatActivityTool(resolveChatIdInput),
   // ── message_ ── 聊天消息:按稳定消息 ID 写入，群发送校验群规和寻址表达，读走 messages_view;附件 = 消息的一种
@@ -3415,21 +3417,13 @@ export const TOOL_DEFS = [
 MESSAGE_ROW_TOOLS = new Set(TOOL_DEFS.filter((d) => d.messageRows).map((d) => d.name))
 MESSAGE_WRITER_TOOLS = new Set(TOOL_DEFS.filter((d) => d.writer).map((d) => d.name))
 
+/** @param {GuguImContext} context @param {string} name @param {unknown} args @param {ImOverrides | undefined} injected @param {ImSessionState} state */
 async function dispatchTool(context, name, args, injected, state) {
   const def = TOOL_DEFS.find((d) => d.name === name)
   if (!def) throw new Error(`unknown tool: ${name}`)
   if (MESSAGE_WRITER_TOOLS.has(name)) preflightGuguMessageArgs(args)
-  // 运行时分叉(侧边聊天)把这组工具**注册了但不许执行**。
-  //
-  // 为什么注册了还要拒:工具清单在模型前缀里,少一个工具前缀就变,分叉继承来的那整段上下文便
-  // 命中不了缓存 —— 而侧边聊天多是随手问询,不该为此每次全价重算。所以缓存靠「照常注册」保住,
-  // 边界靠这道闸守住。❌ 别改回「不注册」来实现「不许用」。
-  //
-  // 为什么必须拒:分叉不落库、没有咕咕身份(#3805),一执行就等于以来源 agent 的名义对外发言。
-  // 闸放在业务分派口而不是 SDK handler 里:SDK 那层会先做参数校验,参数不合法时根本轮不到我们
-  // 说话;而且导出的 callTool 也走这里,两条路一道闸。
-  // 与既有的「没读群规即拒」同形状:光在提示里教不够,得有闸。
-  // ⚠️ 只挡 TOOL_DEFS 这组 IM 工具;session_* / app_* 另外注册,照常可用。
+  // Runtime forks share the cached tool list, but have no IM identity (#3805).
+  // Reject both call paths here. Session and App tools register separately.
   if (context?.forkOf !== undefined) {
     const who = context.forkOf || 'the source session'
     throw new Error(
@@ -3448,19 +3442,19 @@ async function dispatchTool(context, name, args, injected, state) {
   return encodeImOutput(name, decoded, def.list ? JSON.stringify(windowResult(def.list, out, decoded)) : out)
 }
 
-// 业务分派（导出供单测：value-based context，不经 SDK transport）。
+/** @param {GuguImContext} context @param {string} name @param {unknown} args @param {ImOverrides} [deps] */
 export async function callTool(context, name, args, deps = {}) {
   return dispatchTool(context, name, args, deps, createSessionState())
 }
 
-// 一条**会话**的状态跨调用活着(createGuguImServer 里就是这样),而 callTool 每次都现造一份。
-// 记忆化的缺陷(把一次读不到记成终身结论)只在跨调用复用同一份 state 时才显形,所以判官要拿得到它。
+// The SDK session shares state across calls. Direct calls may supply the same state.
 export { createSessionState }
+/** @param {GuguImContext} context @param {string} name @param {unknown} args @param {ImOverrides | undefined} deps @param {ImSessionState} state */
 export async function callToolWithState(context, name, args, deps, state) {
   return dispatchTool(context, name, args, deps, state)
 }
 
-/** App widgets use the same message identity, group-rules and thread boundaries as text sends, without recipients. */
+/** @param {GuguImContext} context @param {unknown} args @param {string | null | undefined} content @param {ImOverrides} [injected] */
 export async function sendWidgetOf(context, args, content, injected = {}, state = createSessionState()) {
   if (context.forkOf !== undefined) throw new Error('widget_send is unavailable in a side chat')
   const deps = createDeps(context, injected, state)
@@ -3488,7 +3482,8 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
 }
 
 // ── MCP server（官方 SDK） ─────────────────────────────────────────
-// 不连 transport——便于单测用 InMemoryTransport 接客户端；deps 可注入免 live REST。
+// The host connects the transport. Tests can connect in memory and inject REST.
+/** @param {() => GuguImContext} getContext @param {ImServerOptions} deps */
 export function createGuguImServer(getContext, deps = {}) {
   const server = new McpServer({ name: GUGU_MCP_SERVER_NAME, version: '0.3.0' })
   const state = deps.state ?? createSessionState()
@@ -3545,9 +3540,7 @@ function withoutUuidPatterns(node) {
     .map(([key, value]) => [key, withoutUuidPatterns(value)]))
 }
 
-// tools/list 必须枚举 **_registeredTools**,❌ 不能只 map TOOL_DEFS:session_*/app_* 两域是
-// 在 createGuguImServer 返回之后注册进同一台 server 的,只 map 本域会把那 15 个工具从清单里藏掉——可调用但模型
-// 看不见,等于没有(mcp 车道 2026-08-25 实测抓到)。`listed` 只决定列不列,不决定能不能调。
+// Include tools registered by other domains after server creation. The listed filter only controls visibility.
 export function serveToolsList(server, getContext, listed = () => true) {
   server.server.setRequestHandler(ListToolsRequestSchema, () => {
     const tools = Object.entries(server._registeredTools)
