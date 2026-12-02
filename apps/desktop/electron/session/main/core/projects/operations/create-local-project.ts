@@ -148,7 +148,7 @@ export async function createLocalProject(input: CreateLocalProjectParams): Promi
     gitInfo = { ...repositoryResult.data, rootPath: canonicalPath(repositoryResult.data.rootPath) };
   }
 
-  // A folder belongs to one project. Restore or reattach it before creating another project.
+  // #7341 A folder belongs to one project. Restore or reattach its existing owner.
   const root = gitInfo.rootPath;
   const attached = await getProjectOwningAttachedFolder(root);
   const atPath = await getLocalProjectByPath(root);

@@ -19,7 +19,7 @@ export function createAgentModelSelectionHost({
   getSessionpageLocalDelivery: () => Pick<SessionpageLocalDeliveryRouter, 'sessionIdForAgent'>
   loadEmdashBridge: () => Pick<typeof import('./emdash-main-bridge'), 'applyEmdashSessionModelSelection'> | null
 }): NonNullable<AgentRuntimeBridge['applyAgentModelSelection']> {
-  // 先校验，再保存下次启动的默认值；活会话应用失败时仍回报原错误。
+  // #5276 校验不过什么都不写。先保存下次启动的默认值，再切活会话；后一步失败仍回原错误。
   return async function applyAgentModelSelectionOnDevice({ agentUserId, engineId: requestedEngineId, selection }) {
     const localAgent = await findLocalAgentByUserId(agentUserId, process.env)
     if (!localAgent) throw new Error(hostCopy().hostErrors.agentNotOnDevice)

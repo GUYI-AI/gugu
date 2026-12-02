@@ -385,6 +385,7 @@ function useComposerModelMenuOpen({
     if (trigger && panel.kind === 'shown' && !disabled) return registerOpenCommand?.(trigger, openModelPanel);
   }, [registerOpenCommand, openModelPanel, panel.kind, disabled]);
   useEffect(() => {
+    // #7056 The host can open this panel directly; a DOM click would make a test selector a product API.
     if (openRequest) openModelPanel();
   }, [openRequest, openModelPanel]);
   return { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen };
@@ -656,8 +657,7 @@ export function ComposerModelMenu({
   }
   function renderComposerModelRows() {
     return <>
-      {/* Owner 2026-08-28 had to scroll past 15 platform models to find sign-in.
-          Keep it first and outside the selectable options, since it cannot set the model. */}
+      {/* Owner 2026-08-28 had to scroll past 15 platform models to find sign-in. Keep it first and outside the options, since it cannot set the model. */}
       {modelUnlock ? (
         <div className={styles.modelFilterRow}>
           <span className={styles.modelEffortLabel}>{modelUnlock.groupLabel}</span>

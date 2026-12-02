@@ -1142,6 +1142,8 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
 
   private _updateOpenEntry(open: TabEntry | undefined, from: TabEntry | undefined, conversation: boolean | undefined, state: unknown): void {
     if (!open || open === from) return;
+    // Owner 10-24: opening the same file from another page moves its Back destination,
+    // while the live tab keeps its own navigation and resource.
     if (from && !conversation) open.openerTabId = from.tabId;
     open.state = state; // A later request can carry fresher state for the same resource (#7257).
   }

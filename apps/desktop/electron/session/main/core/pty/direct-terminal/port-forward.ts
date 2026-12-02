@@ -1,5 +1,7 @@
 /**
- * Browser tabs share a loopback forward for each SSH machine and remote port. The last holder releases it.
+ * #6264 A browser tab can open the remote machine’s localhost through its SSH forward.
+ * A cloud-only connection has no SSH entry point for that port. Tabs share one forward per host
+ * and remote port, and the last holder releases it.
  * SSH readiness requires a working local connection. Askpass waits do not count toward the timeout.
  * On a multiplexed SSH connection, ensure the connection, add the forward and cancel only that forward.
  * A dedicated SSH process owns the forward on hosts without multiplexing.

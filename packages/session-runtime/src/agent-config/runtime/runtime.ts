@@ -167,7 +167,8 @@ export class AgentConfigRuntime {
     return ok(result.data);
   }
 
-  /** On-demand providers are queried only on force. Readings are kept in memory per connection. */
+  /** Query on-demand providers only on force: repeated Claude checks can temporarily block usage reads.
+   * Keep the reading per connection in memory. After restart it needs an explicit check. */
   async readSubscriptionUsage(
     providerId: string,
     runContext: AgentRunContext,

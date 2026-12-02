@@ -84,7 +84,8 @@ export async function spawnSession(
     model, platformModel, inheritPlatformModelFrom: context.sessionId, relations, signal,
   });
   const state = snapshot(row, {}, await sessionModel(row), await machineOutwardProjectIds());
-  // Typed addresses can wake the child before it has a user ID. Group routing applies within the same project.
+  // #4631 Resolve the typed session address at send time, so spawn need not wait for a user ID.
+  // The same-project group route must name the child: an agent’s unaddressed broadcast never wakes it.
   const childAddress = encodeTypedId('session', row.id);
   return {
     ...state,
@@ -198,7 +199,8 @@ async function modelForRemoteSpawn(caller: RemoteSessionCaller, action: SpawnAct
   const requestedModel = action.model?.trim() || undefined;
   const inheritModel = !requestedHarness && !requestedModel;
   const modelToResolve = requestedModel ?? (inheritModel ? caller.platformModel ?? undefined : undefined);
-  // Validate inherited platform models against this machine's catalog as well.
+  // Verify inherited platform models against this machine’s catalog. A silent BYOK fallback
+  // would change who pays while the caller still sees the platform model.
   const carried = requestedHarness && !requestedModel ? await carriedPlatformModel(caller.platformModel, provider, transport) : null;
   const selection = carried ?? (await resolveSpawnModelSelection(provider, transport, modelToResolve));
   return {

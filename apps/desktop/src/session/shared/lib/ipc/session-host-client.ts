@@ -628,4 +628,5 @@ export function createSessionHostClient(open: SessionHostPipeOpener, options: Se
 }
 
 /** 设备连接每半拍发心跳,避免同拍的相位漂移让宿主漏掉整拍。 */
+// 设备连接没有自己的 ping。同频时相位漂移可让宿主整拍收不到心跳、误关活窗口；半拍留出余量。
 export const SESSION_HOST_CLIENT_HEARTBEAT_MS = HOST_WS_HEARTBEAT_MS / 2

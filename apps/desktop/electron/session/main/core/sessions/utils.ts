@@ -111,6 +111,7 @@ export function mapSessionRowToSession(
     fastMode: config?.fastMode,
     contextChoice: config?.contextChoice,
     // ACP only. [] records an explicit choice that still needs a dedicated adapter.
+    // PTY has no ACP MCP switches. Preserve an explicit empty list so inheritance can distinguish it from absence.
     mcpDisabledServers: acp?.mcpDisabledServers,
     mcpToggleDecided: acp?.mcpToggleDecided,
     mcpSessionServers: acp?.mcpSessionServers,

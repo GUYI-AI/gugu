@@ -5,7 +5,8 @@ import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { isHarnessModelChoice, listLocalModels } from '../agents/session-discovery';
 import { listLocalPlatformModels } from '../agents/session-platform-model-catalog';
 
-/** Resolve a choice from session_list_models. A platform choice must be available for this harness and transport. */
+/** The same platform: prefix is used by session_list_models and both pickers. Check the actual
+ * harness and transport catalogue so a platform-labelled choice cannot silently bill a BYOK key. */
 export async function resolveSpawnModelSelection(
   provider: AgentProviderId,
   transport: SessionRuntime,

@@ -145,6 +145,8 @@ function useUpdateBannerState(placement: UpdatePlacement) {
   return { phase, version, dismissed, setDismissed, installing, percent, failReason, install, startDownload }
 }
 
+// @@@5576 The About rail can show background progress. The floating banner stays quiet
+// until the download is ready unless the person started an update or retry.
 function shouldShowUpdateDownload(placement: UpdatePlacement, prev: UpdatePhase): boolean {
   return placement === 'rail' || prev === 'available' || prev === 'failed' || prev === 'downloading' || prev === 'ready'
 }

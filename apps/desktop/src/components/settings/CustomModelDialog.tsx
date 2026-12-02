@@ -463,7 +463,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     };
   }
   async function checkBeforeSave(client: AgentConfigRuntimeRpcClient, address: string, key: KeySource) {
-    // An unreachable address still saves, with the reason recorded on the connection.
+    // Owner 2026-11-27: “an error means something is wrong, but it must not stop the person saving”.
+    // Keep the reason for diagnosis. A chat with a model that fails reports the failure itself.
     const probe = await within(client.detectCustomModelProtocols({ ...key, baseUrl: address, modelId: checkedModel }), SAVE_CHECK_MS).catch(() => null);
     return checkedOnSave(probe && probe !== LATE && probe.success ? probe.data : null, address, checkedModel);
   }

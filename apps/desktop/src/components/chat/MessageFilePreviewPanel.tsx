@@ -108,6 +108,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   function renderHeader() {
     if (tabbed && !mobile) return null
     if (mobile) {
+      // Mobile title metadata uses an extension and a known size. An unread size must not look like an empty file.
       const extension = /\.([A-Za-z0-9]{1,8})$/.exec(file.fileName)?.[1]?.toUpperCase()
       const meta = [extension, file.sizeBytes > 0 ? formatAttachmentSize(file.sizeBytes) : undefined].filter(Boolean).join(metadataSeparator())
       return <PaneHeader mobile divider title={<span className="gg-pane-title-stack">

@@ -193,6 +193,7 @@ export function resolveDeviceHostInfo(env: NodeJS.ProcessEnv = process.env, deps
   // #6264 Surface root hosting in the device list because agents then run as administrators and can modify the machine.
   if ((deps.uid ?? (() => process.getuid?.()))() === 0) info.runs_as_root = true
   const assistant = assistantHomeKind(env)
+  // #7199 Publish the assistant role with the device row. Waiting for the control plane once exposed the machine name.
   if (assistant === 'cloud') info.assistant_home = true
   if (assistant === 'computer' && platform === 'linux' && (info.arch === 'x64' || info.arch === 'arm64')) info.assistant_home_setup = 1
   const home = env.GUGU_SERVER_HOME?.trim()

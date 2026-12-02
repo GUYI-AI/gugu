@@ -91,6 +91,7 @@ let selectedFastMode = false
 let modelCatalog = null
 /** A `-32601` reply permanently disables model/list for this process. */
 let modelCatalogUnsupported = false
+// Concurrent readers share one model/list request.
 /** @type {Promise<CatalogModel[]> | null} */
 let modelCatalogInFlight = null
 
@@ -1470,7 +1471,9 @@ async function replayHistory(threadId, generation, deadline) {
 /** @typedef {{tokenUsage?: {last?: {totalTokens?: number}, modelContextWindow?: number} | null}} UsageNotice */
 let warnedUnusableTokenUsage = false
 
-// Report current context occupancy only when both the last-turn and window measurements are usable.
+// The ring was absent before the bridge handled thread/tokenUsage/updated. Use last.totalTokens:
+// cumulative total counts every round and can overflow the ring. An unknown window must stay hidden,
+// since a zero-size update looks like an actual measurement of 0%.
 /** @param {UsageNotice | null | undefined} params */
 function emitUsageUpdate(params) {
   const usage = params?.tokenUsage

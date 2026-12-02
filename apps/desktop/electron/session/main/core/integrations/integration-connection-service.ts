@@ -517,6 +517,8 @@ export class IntegrationConnectionService {
       return { success: false, error: error.message, errorType: 'secure_storage_unavailable' };
     }
     // A change of server can create a new account ID for the same mailbox.
+    // A changed server can give the same mailbox a new ID. After saving it, remove the old
+    // row so an agent naming the address cannot pick the obsolete account.
     if (editAccountId && editAccountId !== accountId) await integrationCredentialStore.delete(integrationId, editAccountId);
 
     return {

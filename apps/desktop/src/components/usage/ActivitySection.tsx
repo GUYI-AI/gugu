@@ -143,7 +143,7 @@ function Summary({ data, usage, current, previous, preset }: {
   const change = (key: SummaryMetric) => <Change now={now?.[key] ?? 0} prev={prev?.[key] ?? null}
     failed={preset === '1y' && previousYear?.status === 'error'} />
   const failed = data.usage.status === 'error'
-  // Unknown tokens belong only in the hint, never in either source total.
+  // Usage predating source records belongs only in the hint. Assigning it to either bucket invents a source.
   const unknown = now && Math.max(0, now.tokens - now.guguTokens - now.byokTokens)
   const detail = unknown ? t('usage.tiles.tokensUnknown', { value: compact(unknown), count: unknown }) : undefined
   return (

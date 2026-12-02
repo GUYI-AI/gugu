@@ -25,7 +25,8 @@ type ModelSelectionOutcome = {
   nativeSession?: Exclude<ReloadNativeSession, 'not-started' | 'issued'>
 }
 
-// Reload across billing routes or connections. Persist an applied hot switch for the next cold start.
+// #5276 Follow the composer’s model switch rules using the live engine’s answer in place
+// of the advertised menu. Reload across billing routes or connections; persist a hot switch for restart.
 export async function applyEmdashSessionModelSelection(input: {
   sessionId: string
   selection:

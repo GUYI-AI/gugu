@@ -153,6 +153,8 @@ export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mo
     const index = lines.findIndex((line) => line.kind === 'head' && line.letter === letter)
     if (index >= 0) lineWindowRef.current?.scrollToIndex(index, { align: 'start', behavior: 'smooth' })
   }
+  // @@@ui-ruler The mobile index uses the shared row and header primitives. Its old local
+  // 56/42 px rows, 11/9 px spacing and 15/13 px type were a separate scale.
   return <Pane paneRole="nav" mobile={mobile}>
     <PaneHeader
       mobile={mobile}

@@ -72,6 +72,9 @@ interface SessionStatusLog {
 
 type PublishMeta = { event?: AgentEvent; timestamp: number };
 
+// #6448 Compare the readings bracketing this event batch. Older stored rows lack detail,
+// so comparing against storage would publish no-ops and could clear unread completion.
+// A new completion edge still counts even if the reading is unchanged.
 function shouldPublishReading(
   previous: SessionStatusLog['written'], before: AgentStatusReading,
   reading: ReturnType<typeof readStatusLog>, errorChanged: boolean,

@@ -69,7 +69,8 @@ export function withSentReplies(turn: TranscriptTurn, { allDestinations = false 
     const send = !file && sentAttachmentOf(item) ? null : deliveredText(item, file, source, allDestinations);
     if (!send) return;
     const id = 'id' in send ? send.id : sentMessageId(item), text = send.text.trim();
-    // In conversation layout a send and direct reply remain separate even when both say the same thing.
+    // Same words, separate outputs: deduplicating them hid the sent bubble and left only a
+    // completion badge in the process row (MBP acceptance, 10-28, sixth turn).
     if (!id || !text || (!allDestinations && texts.has(text)) || seen.has(id)) return;
     seen.add(id);
     const reply = project(item, send, id, file);
