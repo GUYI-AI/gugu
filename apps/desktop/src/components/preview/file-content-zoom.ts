@@ -193,16 +193,13 @@ export function useFileZoom(kind: FileZoomKind, ref: RefObject<HTMLElement | nul
 export function bindAppPageZoom(box: HTMLElement, page: HTMLElement & { setZoomFactor(factor: number): void }, appId: string): () => void {
   const kind: FileZoomKind = `app:${appId}`;
   const apply = () => page.setZoomFactor(readFileZoom(kind));
-  const step = (command: FileZoomCommand) => writeFileZoom(kind, clampZoom(zoomForCommand(readFileZoom(kind), command), DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM), box);
-  const offCommand = bindFileZoom(box, step);
+  const offCommand = bindFileZoom(box, command => writeFileZoom(kind, clampZoom(zoomForCommand(readFileZoom(kind), command), DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM), box));
   const offPreference = subscribeFileZoom(apply);
-  // A pinch and ⌘/Ctrl+= in the page, sent by its preload (extension-bridge-preload.ts @@@app-page-zoom): the pinch at the
-  // file previews' rate (`pinchZoom`), the key the window's zoom-in step.
+  // A pinch in the page, sent by its preload (extension-bridge-preload.ts @@@app-page-zoom), at the file previews' rate.
   const sent = (event: Event) => {
     const { channel, args } = event as Event & { channel: string; args?: unknown[] };
     const value = args?.[0];
     if (channel === 'gugu-page-pinch' && typeof value === 'number' && Number.isFinite(value)) writeFileZoom(kind, pinchZoom(readFileZoom(kind), value, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM), box);
-    else if (channel === 'gugu-page-zoom' && isFileZoomCommand(value)) step(value);
   };
   // A page applies its zoom once it can (and again after it loads anew: a navigation starts it at 100%).
   page.addEventListener('dom-ready', apply);

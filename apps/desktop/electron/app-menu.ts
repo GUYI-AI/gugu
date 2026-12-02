@@ -75,11 +75,18 @@ const hasRoutedRole = (menu: Menu): boolean => menu.items.some(item => routedRol
  * 「关闭」(⌘W)不再直接关窗:mac 上菜单先于页面拿到 ⌘W,所以由它交给主窗的快捷键登记,有页签先关页签。
  */
 function routeWindowCommandsTemplate(menu: Menu, onCommand: MenuCommandClick, keyboard?: MenuKeyboard): MenuTemplate {
-  return menu.items.map((item): MenuItemConstructorOptions | MenuItem => {
+  return menu.items.flatMap((item): Array<MenuItemConstructorOptions | MenuItem> => {
     const command = routedRoleOf(item.role)
-    if (command) return { label: item.label, accelerator: command === 'close' ? acceleratorFor('app.closeWindow', keyboard) : COMMAND_ACCELERATORS[command], click: (_item, window, event) => onCommand(command, window, event?.triggeredByAccelerator) }
-    if (!item.submenu || !hasRoutedRole(item.submenu)) return item
-    return { ...(item.role ? { role: item.role } : {}), label: item.label, submenu: Menu.buildFromTemplate(routeWindowCommandsTemplate(item.submenu, onCommand, keyboard)) }
+    if (command) {
+      const click: MenuItemConstructorOptions['click'] = (_item, window, event) => onCommand(command, window, event?.triggeredByAccelerator)
+      const shown = { label: item.label, accelerator: command === 'close' ? acceleratorFor('app.closeWindow', keyboard) : COMMAND_ACCELERATORS[command], click }
+      // @@@zoom-in-equals - Ctrl+Plus is Ctrl+Shift+= on most keyboards; Ctrl+= is what people press to zoom in, and on
+      // Windows and Linux it matched nothing (an App page under it did not zoom). A hidden item gives it the same command.
+      // A Mac's menu already takes ⌘= for ⌘+, so there the hidden one stays off.
+      return command === 'zoomIn' ? [shown, { label: item.label, accelerator: 'CmdOrCtrl+=', click, visible: false, acceleratorWorksWhenHidden: false }] : [shown]
+    }
+    if (!item.submenu || !hasRoutedRole(item.submenu)) return [item]
+    return [{ ...(item.role ? { role: item.role } : {}), label: item.label, submenu: Menu.buildFromTemplate(routeWindowCommandsTemplate(item.submenu, onCommand, keyboard)) }]
   })
 }
 

@@ -6,7 +6,7 @@ import type { MenuItemConstructorOptions } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fileZoomScript } from '../../../../apps/desktop/src/session/shared/preview/file-zoom'
 
-type FakeItem = { role?: string; label: string; accelerator?: string; click?: (...args: unknown[]) => void; readonly submenu?: FakeMenu }
+type FakeItem = { role?: string; label: string; accelerator?: string; visible?: boolean; acceleratorWorksWhenHidden?: boolean; click?: (...args: unknown[]) => void; readonly submenu?: FakeMenu }
 type FakeMenu = { items: FakeItem[] }
 
 const NATIVE_LABELS: Record<string, string> = {
@@ -29,7 +29,7 @@ function buildFromTemplate(template: Array<MenuItemConstructorOptions | FakeItem
           : options.role === 'editMenu' ? [{ role: 'selectAll' as const }]
             : options.role === 'windowMenu' ? [{ role: 'minimize' as const }, { role: 'close' as const }] : undefined
       const submenu = options.submenu && !Array.isArray(options.submenu) ? options.submenu as unknown as FakeMenu : children ? buildFromTemplate(children) : undefined
-      const item = { role: options.role, label: options.label ?? NATIVE_LABELS[options.role ?? ''] ?? options.type ?? '', accelerator: options.accelerator as string | undefined, click: options.click as FakeItem['click'] }
+      const item = { role: options.role, label: options.label ?? NATIVE_LABELS[options.role ?? ''] ?? options.type ?? '', accelerator: options.accelerator as string | undefined, visible: options.visible, acceleratorWorksWhenHidden: options.acceleratorWorksWhenHidden, click: options.click as FakeItem['click'] }
       Object.defineProperty(item, 'submenu', { value: submenu, enumerable: true, writable: false })
       fakeItems.add(Object.freeze(item))
       return item
@@ -58,7 +58,8 @@ const apply = (platform: NodeJS.Platform, locked: boolean, closeFromMenu: (windo
   applyApplicationMenu({ locked, settingsLabel: '设置…', openSettings: () => {}, closeFromMenu, keyboard })
   return setApplicationMenu.mock.lastCall![0]
 }
-const view = (menu: FakeMenu) => menu.items.find((item) => item.role === 'viewMenu')!.submenu!.items
+const viewAll = (menu: FakeMenu) => menu.items.find((item) => item.role === 'viewMenu')!.submenu!.items
+const view = (menu: FakeMenu) => viewAll(menu).filter((item) => item.visible !== false)
 const zoomItem = (menu: FakeMenu, label: string) => view(menu).find((item) => item.label === label)!
 
 describe('application menu file zoom (#1625)', () => {
@@ -77,6 +78,9 @@ describe('application menu file zoom (#1625)', () => {
     expect(view(menu).map((item) => item.role ?? item.label)).toEqual(['reload', 'forceReload', 'toggleDevTools', 'separator', 'Actual Size', 'Zoom In', 'Zoom Out', 'separator', 'togglefullscreen'])
     expect(view(menu).map((item) => item.label)).toEqual(view(native).map((item) => item.label))
     expect(['Actual Size', 'Zoom In', 'Zoom Out'].map((label) => zoomItem(menu, label).accelerator)).toEqual(['CmdOrCtrl+0', 'CmdOrCtrl+Plus', 'CmdOrCtrl+-'])
+    // Ctrl+= zooms in too (Ctrl+Plus is Ctrl+Shift+=): a hidden item with the same command, off on a Mac, whose menu takes ⌘= for ⌘+.
+    const equals = viewAll(menu).filter((item) => item.visible === false)
+    expect(equals.map((item) => [item.label, item.accelerator, item.acceleratorWorksWhenHidden])).toEqual([['Zoom In', 'CmdOrCtrl+=', false]])
     expect(menu.items[0].submenu!.items.map((item) => item.label)).toContain('设置…')
   })
 
@@ -91,6 +95,12 @@ describe('application menu file zoom (#1625)', () => {
     zoomItem(apply('win32', false), 'Actual Size').click!({}, handled, {})
     await vi.waitFor(() => expect(handled.webContents.executeJavaScript).toHaveBeenCalledWith(fileZoomScript('resetZoom')))
     expect(handled.webContents.setZoomLevel).not.toHaveBeenCalled()
+
+    // Ctrl+= is the same command: the focused viewer (an App page) zooms in.
+    const equals = new FakeBrowserWindow()
+    equals.webContents.executeJavaScript.mockResolvedValue(true)
+    viewAll(apply('linux', false)).find((item) => item.accelerator === 'CmdOrCtrl+=')!.click!({}, equals, { triggeredByAccelerator: true })
+    await vi.waitFor(() => expect(equals.webContents.executeJavaScript).toHaveBeenCalledWith(fileZoomScript('zoomIn')))
   })
 
   it('routes the localized native Select All item through the same preparation and native editing command', async () => {

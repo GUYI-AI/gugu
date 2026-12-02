@@ -65,18 +65,13 @@ const gestureCalls: Record<string, () => Promise<unknown>> = {
 const sent = () => electron.invoke.mock.calls.map(([, request]) => request as { method: string; gesture: unknown })
 
 describe('a verb that needs a gesture is judged by one rule, on what the preload read (L11 B4)', () => {
-  it('a message view\'s page never takes the wheel (its list scrolls natively); a tab\'s page sends the host only a pinch and ⌘/Ctrl+=', () => {
+  it('a message view\'s page never takes the wheel (its list scrolls natively); a tab\'s page sends the host only a pinch', () => {
     const receive = electron.on.mock.calls.find(([channel]) => channel === EXTENSION_BRIDGE_EVENT_CHANNEL)![1] as (event: unknown, payload: unknown) => void
     const add = vi.spyOn(window, 'addEventListener')
     const remove = vi.spyOn(window, 'removeEventListener')
     const wheel = (init: WheelEventInit) => {
       const event = new WheelEvent('wheel', { cancelable: true, ...init })
       Object.defineProperty(event, 'isTrusted', { value: true })
-      window.dispatchEvent(event)
-      return event
-    }
-    const key = (init: KeyboardEventInit) => {
-      const event = new KeyboardEvent('keydown', { cancelable: true, ...init })
       window.dispatchEvent(event)
       return event
     }
@@ -88,17 +83,12 @@ describe('a verb that needs a gesture is judged by one rule, on what the preload
       electron.sendToHost.mockClear()
       expect(wheel({ deltaY: -8, ctrlKey: true }).defaultPrevented).toBe(true)
       expect(wheel({ deltaY: 40 }).defaultPrevented).toBe(false)
-      expect(key({ key: '=', ctrlKey: true }).defaultPrevented).toBe(true)
-      expect(key({ key: '=', metaKey: true }).defaultPrevented).toBe(true)
-      key({ key: '=' })
-      key({ key: '+', ctrlKey: true, shiftKey: true })
-      expect(electron.sendToHost.mock.calls).toEqual([['gugu-page-pinch', -8], ['gugu-page-zoom', 'zoomIn'], ['gugu-page-zoom', 'zoomIn']])
+      expect(electron.sendToHost.mock.calls).toEqual([['gugu-page-pinch', -8]])
       // A message's widget: the wheel listener goes, and nothing is sent.
       receive(null, { type: 'context', context: { widget: { messageId: 'message-1' } } })
       expect(remove.mock.calls.filter(([type]) => type === 'wheel')).toHaveLength(1)
       electron.sendToHost.mockClear()
       wheel({ deltaY: -8, ctrlKey: true })
-      key({ key: '=', ctrlKey: true })
       expect(electron.sendToHost).not.toHaveBeenCalled()
       // A modal over a widget is a page of its own again.
       receive(null, { type: 'context', context: { widget: {}, modal: { data: null } } })
