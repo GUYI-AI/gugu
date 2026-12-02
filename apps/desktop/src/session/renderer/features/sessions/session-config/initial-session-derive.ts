@@ -336,7 +336,7 @@ export function composerPermissionModeOptions({
   const canonicalPermissions = state.permissionOptions ? Object.fromEntries(state.permissionOptions.available.map(({ id, ...choice }) => [id, choice])) : null;
   const localizedPermissions = localizePermissionModeOptions(canonicalPermissions, translate, selectedAgentName, state.permissionModeMap);
   const permissionModeOptions = showAutoApproveToggle && canToggleAutoApprove
-    ? Object.fromEntries(Object.entries(localizedPermissions ?? {}).map(([id, choice]) => [classifyProviderPermissionMode(id, state.permissionModeMap) ?? id, choice]))
+    ? Object.fromEntries(Object.entries(localizedPermissions ?? {}).map(([id, choice]) => [classifyProviderPermissionMode(id, state.permissionModeMap), choice]))
     : null;
   return permissionModeOptions;
 }

@@ -175,27 +175,25 @@ export async function setMode(store: SettingsHost, modeId: string): Promise<Live
   // 回合中改权限模式 ⇒ 排队记为「下一回合生效」,getter/notice 投影这个队首;落定后按结局清留。
   const activeTurnId = session.sessionState.current().activeTurnId;
   const requestId = ++store._permissionModeRequestId;
-  if (activeTurnId) {
-    store.pendingPermissionMode = { modeId, turnId: activeTurnId, requestId };
-  }
+  if (activeTurnId) store.pendingPermissionMode = { modeId, turnId: activeTurnId, requestId };
   const clearPending = () => {
     if (store.pendingPermissionMode?.requestId === requestId) store.pendingPermissionMode = null;
   };
   try {
     const result = await session.setModeOption(modeId);
-    if (result.success && result.data.status === 'pending_next_turn') return null;
-    clearPending();
     if (!result.success) {
+      clearPending();
       if ((result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
         toast({ title: translateSessionMessage('acpNotice.permissionBusy') });
       } else store._toastError('acpFailure.changeSetting', result.error);
       return null;
     }
-    if (result.data.status === 'restart_required') {
-      return { kind: 'restart-required', requestedValue: result.data.requestedValue };
-    }
+    const setting = result.data;
+    if (setting.status === 'pending_next_turn') return null;
+    clearPending();
+    if (setting.status === 'restart_required') return { kind: 'restart-required', requestedValue: setting.requestedValue };
     // Save the provider's applied value.
-    await recordLiveSetting(store, { dimension: 'permission', modeId: result.data.effectiveValue });
+    await recordLiveSetting(store, { dimension: 'permission', modeId: setting.effectiveValue });
   } catch (error: unknown) {
     clearPending();
     store._toastError('acpFailure.changeSetting', error);
