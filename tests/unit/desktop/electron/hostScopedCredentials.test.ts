@@ -103,7 +103,7 @@ describe('host-scoped task runtime credentials (#1755 slice 1)', () => {
     // The session page MCP injector (chat session and side-chat fork) lives beside main.ts.
     const injector = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-mcp-injector.ts', import.meta.url), 'utf8')
     const files = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-file-host.ts', import.meta.url), 'utf8')
-    const builder = files.match(/function sessionSocialBridge\([\s\S]*?\n {2}}\n/)?.[0]
+    const builder = files.match(/^ {2}(?:function |const )sessionSocialBridge\b[\s\S]*?^ {2}\}\)?$/m)?.[0]
     expect(builder).toMatch(/attachments:\s*attachmentUploads\b/)
     // The chat session, its side-chat fork and the terminal session: each bridge is the builder's, none a copy of its own.
     expect([...injector.matchAll(/socialBridgeDeps:\s*\{\s*\.\.\.sessionSocialBridge\(/g)]).toHaveLength(2)
