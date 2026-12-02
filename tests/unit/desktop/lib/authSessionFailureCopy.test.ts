@@ -28,6 +28,14 @@ describe('shared login/session failure copy', () => {
     expect(userVisibleAuthError(error)).toBe(expected)
   })
 
+  it('preserves disabled and missing-account errors rather than suggesting another sign-in', () => {
+    for (const code of ['user_banned', 'user_not_found']) {
+      const error = new AuthApiError('Account unavailable: ' + code, 403, code)
+      expect(messageForUser(error)).toBe(error.message)
+      expect(userVisibleAuthError(error)).toBe(error.message)
+    }
+  })
+
   it('keeps OTP rejection, network and unrelated failures distinct', () => {
     expect(userVisibleAuthError({ code: 'otp_expired', message: 'Token has expired or is invalid' })).toBe('验证码已过期或无效，请重新获取验证码')
     expect(userVisibleAuthError(new TypeError('Failed to fetch'))).toBe('网络连接失败，请检查网络后重试。')
