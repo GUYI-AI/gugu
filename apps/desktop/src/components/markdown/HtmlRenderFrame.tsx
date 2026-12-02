@@ -16,6 +16,7 @@ import { Dialog } from '@gugu/session-ui/react/primitives'
 import { IconButton } from '@/components/ui/IconButton'
 import { followLink } from '../../lib/guguLinks'
 import { useNearViewport } from '../chat/useNearViewport'
+import { htmlRenderBubble, htmlRenderExpanded } from './HtmlRenderFrame.css'
 import {
   htmlRenderDocument,
   htmlRenderOpeningHeight,
@@ -23,7 +24,6 @@ import {
   htmlRenderSurface,
   keepHtmlRenderPage,
   HTML_RENDER_MIN_HEIGHT,
-  HTML_RENDER_BUBBLE_WIDTH,
   HTML_RENDER_NEAR_MARGIN,
   readHtmlRenderContentHeight,
   readHtmlRenderLinkRequest,
@@ -100,7 +100,7 @@ export function HtmlRenderFrame({ code, declaredHeight }: { code: string; declar
   const near = useNearViewport(box, true, HTML_RENDER_NEAR_MARGIN, true)
   const height = htmlRenderOpeningHeight(contentHeight, declaredHeight)
   return (
-    <div ref={box} className="gg-md-html-render" data-height={height} style={{ width: HTML_RENDER_BUBBLE_WIDTH, maxWidth: '100%' }}>
+    <div ref={box} className={`gg-md-html-render ${htmlRenderBubble}`} data-height={height}>
       {near && (
         <HtmlRenderDocument
           code={code}
@@ -118,7 +118,7 @@ export function HtmlRenderFrame({ code, declaredHeight }: { code: string; declar
       </IconButton>
       {expanded && (
         <Dialog.Root open onOpenChange={(open) => { if (!open) setExpanded(false) }}>
-          <Dialog.Content size="xl" style={{ width: 'min(92vw,1100px)', maxWidth: 'none' }} className="p-0">
+          <Dialog.Content size="xl" className={htmlRenderExpanded}>
             <Dialog.Title className="sr-only">{title}</Dialog.Title>
             <Dialog.Close className="absolute right-2 top-2 z-10 inline-flex size-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]" aria-label={t('message.htmlRender.close')}><X size={16} /></Dialog.Close>
             <div className="max-h-[86vh] overflow-y-auto overscroll-contain p-4 pt-10">
