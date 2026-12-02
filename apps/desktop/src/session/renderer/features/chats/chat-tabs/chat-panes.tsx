@@ -3,7 +3,7 @@ import { OwnedAgentChatBoundary } from '../owned-agent-chat-boundary';
 import { DndContext } from '@dnd-kit/core';
 import { observer } from 'mobx-react-lite';
 import { makesPaneCurrent } from '../../tabs/pane-activation';
-import { useContext, useEffect, useMemo, type ReactNode, type ComponentProps, type MouseEvent } from 'react';
+import { useContext, useEffect, useMemo, type ReactNode, type ComponentProps } from 'react';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { openChatTabInWindow, revealTabWindow } from '@renderer/app/screen-layout-actions';
 import { ChatPartSlot } from '@renderer/lib/chat-slot';
@@ -123,14 +123,11 @@ export const ChatTabChip = observer(function ChatTabChip({
   if (workspaceRole === 'capsule') {
     // 第 16 版 #8:对话卡片顶上只剩这一颗胶囊;名字由 ChatBlockHead 画进 labelSlot(点它出名片),胶囊里不放头像。
     // The name's trigger fills the whole capsule (slot stretched, title flex-1), so a click anywhere on it opens the card,
-    // ❌ only on the text (a short name in the capsule's minimum width left its sides dead). It is the conversation's tab:
-    // while the conversation is away (a tool shows in its place) a press brings it back instead (GenericTabItem's capsule).
-    const away = tab.isActive ? undefined : (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); workspace!.layout.showChatWorkspaceConversation(); };
+    // ❌ only on the text (a short name in the capsule's minimum width left its sides dead).
     return (
       // 按整张卡居中(设计稿 .capbar):相对页签条的 padding box 绝对居中。
       <div className={CONVERSATION_CAPSULE_LAYER_CLASS} {...data}>
-        <div className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto !px-0 [&_[data-chat-block-avatar]]:hidden [&_[data-chat-block-title]]:flex-1 [&_[data-chat-block-title]]:px-4 [&_[data-chat-block-title]]:justify-center [&>[data-chat-part]]:self-stretch`} data-chat-workspace-title=""
-          data-tab-away={away ? '' : undefined} onClickCapture={away}>
+        <div className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto !px-0 [&_[data-chat-block-avatar]]:hidden [&_[data-chat-block-title]]:flex-1 [&_[data-chat-block-title]]:px-4 [&_[data-chat-block-title]]:justify-center [&>[data-chat-part]]:self-stretch`} data-chat-workspace-title="">
           {labelSlot ?? <span className="truncate" title={label}>{label}</span>}
         </div>
       </div>
@@ -148,10 +145,11 @@ export const ChatTabChip = observer(function ChatTabChip({
   }
   const chip = <TabChip
     isActive={tab.isActive} isFocusedPane={focused && (tab.isFocused ?? true)} pairRole={tab.pairRole}
-    label={label} labelSlot={labelSlot} onClick={() => host.setActiveTab(tab.tabId)}
+    label={label} labelSlot={labelSlot} onClick={() => workspaceRole === 'conversation' ? workspace!.layout.showChatWorkspaceConversation() : host.setActiveTab(tab.tabId)}
+    onKeyDown={(event) => { if (workspaceRole === 'conversation' && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); workspace!.layout.showChatWorkspaceConversation(); } }}
   />;
   return (
-    <TabSlot data-tabid={tab.tabId} data-tab-pair={tab.pairRole} {...data}>
+    <TabSlot data-tabid={tab.tabId} data-tab-pair={tab.pairRole} data-chat-workspace-conversation-tab={workspaceRole === 'conversation' ? '' : undefined} {...data}>
       {menu ? <ContextMenu.Root>
         <ContextMenu.Trigger className="flex h-full w-full min-w-0">{chip}</ContextMenu.Trigger>
         <ContextMenu.Content finalFocus={false} className="min-w-40">{menu}</ContextMenu.Content>
