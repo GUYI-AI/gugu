@@ -87,7 +87,7 @@ import './updaterCache' // load order only: used by ./update-host
 import './installer-failure-log' // load order only: used by ./update-host
 import './macDmgUpdater' // load order only: used by ./update-host
 import './macWebAuthn' // load order only: used by ./mac-webauthn-host
-import '../shared/team-account-claims' // load order only: used by ./cloud-computer-client-host
+import { teamActivityOwner } from '../shared/team-account-claims'
 import { installDeepLinkHost } from './deep-link-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
 import './remoteFileOpen' // load order only: used by ./desktop-ready-stages
@@ -831,6 +831,7 @@ function onHumanAuthSessionChanged(): void {
   if (pushedHumanAuth !== undefined) rendererAccountKnown.resolve()
   resumeAccountClosureV2()
   void questionCardSync.wake()
+  emdashBridgeModule?.resumeTeamActivityUpload()
   externalImport?.ownerChanged()
   resumeDeclaredUploads()
   projectionDeviceRuntime.invalidate()
@@ -1340,6 +1341,7 @@ const desktopReady = createDesktopReadyStages({
 
 const sessionpageReady = createSessionpageReadyStages({
   SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId,
+  activeTeamMember: () => SERVER_MODE ? serverAuth?.signedInTeamMemberId() ?? null : teamActivityOwner(typeof pushedHumanAuth === 'object' ? pushedHumanAuth : null),
   getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
   deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
   settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,

@@ -109,10 +109,13 @@ export const activityEvents = sqliteTable('activity_events', {
   kind: text('kind').notNull(),
   sessionId: text('session_id'),
   projectId: text('project_id'),
+  uploadOwner: text('upload_owner'),
+  agentUserId: text('agent_user_id'),
   data: text('data').notNull(),
 }, table => ({ time: index('activity_events_time').on(table.occurredAt, table.seq),
   session: index('activity_events_session').on(table.sessionId, table.seq),
-  project: index('activity_events_project').on(table.projectId, table.seq) }));
+  project: index('activity_events_project').on(table.projectId, table.seq),
+  upload: index('activity_events_upload').on(table.uploadOwner, table.seq).where(sql`upload_owner IS NOT NULL`) }));
 
 export const activityCoverage = sqliteTable('activity_coverage', {
   id: text('id').primaryKey(),

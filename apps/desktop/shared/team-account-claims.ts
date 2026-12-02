@@ -1,3 +1,7 @@
+export function teamActivityOwner(auth: { accessToken: string; userId: string } | null | undefined): string | null {
+  return auth && teamAccountTokenHint(auth.accessToken) === 'team' ? auth.userId : null
+}
+
 /** A routing hint only. Server-side Auth and current membership still authorize every team call. */
 export function teamAccountTokenHint(token: string): 'personal' | 'team' | 'unknown' {
   try {

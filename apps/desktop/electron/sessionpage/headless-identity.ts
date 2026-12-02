@@ -1,3 +1,6 @@
+import { teamActivityOwner } from '../../shared/team-account-claims'
+import { startTeamActivityUpload, resumeTeamActivityUpload } from '../session/main/core/activity/collector'
+import { installTeamActivityTransport } from './team-activity-transport'
 import { startNativeConversationInboxHost } from '../session/main/core/sessions/native-conversation-inbox'
 // @@@task-shell-port (#5012) — 网页版无头宿主的会话身份接线:浏览器交登录态 → 宿主开账号并绑到会话。
 //
@@ -71,6 +74,7 @@ function createSessionpageIdentityAuthStore() {
       current = { accessToken: auth.accessToken, refreshToken: auth.refreshToken ?? '', userId: auth.userId }
     },
     get: async (): Promise<SessionpageIdentityAuthSnapshot | null> => current,
+    teamOwner: () => teamActivityOwner(current),
   }
 }
 
@@ -98,20 +102,20 @@ function registerHeadlessPlatformIpc(hostIpc: HostIpc, platform: Pick<Sessionpag
 export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): void } {
   const auth = createSessionpageIdentityAuthStore()
   let capabilities: Promise<DeviceCapabilities> | null = null
-  const identity = createSessionpageIdentityHost({
+  const resolveDeviceId = createLocalDeviceIdResolver({
     getAuth: auth.get,
-    // 与桌面主进程同一个解析(按 owner 记一次、首次登记心跳);这里没有设备运行时可等。
-    resolveDeviceId: createLocalDeviceIdResolver({
-      getAuth: auth.get,
-      heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
-      capabilities: () => (capabilities ??= detectDeviceCapabilities()),
-      warn: (message) => log.warn(`[session-host] session-page ${message}`),
-    }),
+    heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
+    capabilities: () => (capabilities ??= detectDeviceCapabilities()),
+    warn: (message) => log.warn(`[session-host] session-page ${message}`),
+  })
+  const identity = createSessionpageIdentityHost({
+    getAuth: auth.get, resolveDeviceId,
     resolveProjectName: (projectId) => emdashProjectName(projectId),
     birthGroupOf: (sessionId) => emdashBirthGroup(sessionId),
     sessionFacts: (target, options) => emdashSessionProvisionInput(target, options),
     listSessionFacts: () => emdashSessionpageSessionFacts(),
   })
+  const stopActivity = installTeamActivityTransport(startTeamActivityUpload, auth.teamOwner, auth.get, resolveDeviceId)
   setSessionIdentityHost(identity)
   setSessionNamer({
     defaultName: (provider, taken) => identity.defaultSessionName(provider, taken),
@@ -191,6 +195,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   const controller = createRPCController<SessionpageIdentityRpc>({
     setAuth: async (next) => {
       auth.set(next)
+      resumeTeamActivityUpload()
       await setSessionNameOwner(next?.userId ?? null)
       // The browser pushes auth when it reconnects: names renamed meanwhile are published now.
       if (next) await identity.publishPendingNames()
@@ -218,6 +223,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
 
   return {
     dispose() {
+      stopActivity()
       nativeInbox.dispose()
       setSessionNamer(null)
       unsubscribeProvisioned()

@@ -1,3 +1,4 @@
+import { TeamActivityDisclosure } from './TeamActivityDisclosure'
 import { TeamTopupDialog } from './TeamTopupDialog'
 import { useDeferredValue, useEffect, useState, type UIEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -97,6 +98,7 @@ export function TeamPage() {
       </div>
       {recent && recent.orders.length > 0 && <div className="gg-team-lines"><TopupRows orders={recent.orders} /></div>}
     </SettingsGroup>
+    <TeamActivityDisclosure key={context.member_id} memberId={context.member_id} />
     <SettingsGroup className="gg-team-members" onScrollCapture={more}
       title={tabs.length > 1 ? <SegmentedTabs value={state} onChange={value => { setState(value); leaveBulk(); if (value !== 'active') void teamMembersPage.refresh(context.team_id, value) }} ariaLabel={t('memberList')}
         items={tabs.map(value => ({ value, label: `${t(value)} ${count(value)}` }))} />

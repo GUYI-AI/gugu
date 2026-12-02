@@ -13,6 +13,7 @@ import { installSessionLifeSourceHost } from './sessionpage/life-source-host'
 import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
 import { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
 import { installDesktopSessionIdentity, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
+import { installTeamActivityTransport } from './sessionpage/team-activity-transport'
 import { createDesktopOwnerConnectionRuntime } from './sessionpage/desktop-owner-connections'
 import { createDesktopSessionAdmission } from './account-closure-host'
 import { installDesktopProjectHost } from './sessionpage/desktop-project-host'
@@ -73,6 +74,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   'crossMachine' | 'deviceActionCaller' | 'deviceActionsRuntime' | 'getSessionpageLocalDelivery' | 'localSessionPeers'> {
   state: SessionReadyState
   SERVER_MODE: boolean
+  activeTeamMember: () => string | null
   accountId: Account['accountId']
   readAuth: Account['auth']
   desktopAuthProvider: Account['provider']
@@ -204,6 +206,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   function installSessionActions(emdash: EmdashBridgeModule, identity: ReturnType<typeof installDeliveryAndIdentity>) {
     const { bootOwnerWithin, sessionpageIdentityHost, sessionpageIdentityDeps } = identity
     const { adoptSessionNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
+    app.once('will-quit', installTeamActivityTransport(emdash.startTeamActivityUpload, deps.activeTeamMember, getSessionpageAuth, localDeviceId))
     const ownerConnections = createDesktopOwnerConnectionRuntime({
       emdash, getSessionpageAuth, getDeviceRuntimeHost: () => state.deviceRuntimeHost, localDeviceId,
     })

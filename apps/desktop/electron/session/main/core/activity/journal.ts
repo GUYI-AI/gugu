@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 import { activityEventSchema, activityObservationSchema, activityQuerySchema, type ActivityEvent, type ActivityObservation,
   type ActivityQuery } from '@shared/core/activity';
 import { withoutSleep, type ConfirmedSleep } from './confirmed-sleep';
-import { sessionName } from '../sessions/session-name';
+import { boundSessionName, sessionName } from '../sessions/session-name';
 
 type Row = { seq: number; data: string };
 type Coverage = { started_at: number; last_seen_at: number; ended_at: number | null };
@@ -13,7 +13,8 @@ const HEARTBEAT_GAP_MS = 180_000;
 export class ActivityJournal {
   private segmentId: string | null = null;
   private fault = false;
-  constructor(private readonly sql: Database.Database, private readonly now: () => number = Date.now) {}
+  constructor(private readonly sql: Database.Database, private readonly now: () => number = Date.now,
+    private readonly upload?: { owner(): string | null; queued(kind: ActivityEvent['kind']): void }) {}
 
   start(): void {
     const now = this.now();
@@ -44,9 +45,25 @@ export class ActivityJournal {
     const observed = activityObservationSchema.parse(input);
     const projectId = this.projectOf(observed);
     const event: ActivityEvent = projectId === null ? observed : { ...observed, project_id: projectId };
-    this.sql.prepare(`INSERT INTO activity_events (event_id, occurred_at, observed_at, kind, session_id, project_id, data)
-      VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING`).run(event.event_id, event.occurred_at,
-      event.observed_at, event.kind, event.session_id ?? null, projectId, JSON.stringify(event));
+    const owner = this.upload?.owner() ?? null;
+    const agent = owner && event.session_id ? boundSessionName(event.session_id) : undefined;
+    const uploadOwner = agent && agent.ownerUserId !== owner ? null : owner;
+    const result = this.sql.prepare(`INSERT INTO activity_events
+      (event_id, occurred_at, observed_at, kind, session_id, project_id, data, upload_owner, agent_user_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING`).run(event.event_id, event.occurred_at,
+      event.observed_at, event.kind, event.session_id ?? null, projectId, JSON.stringify(event), uploadOwner,
+      uploadOwner ? agent?.agentUserId ?? null : null);
+    if (result.changes && uploadOwner) this.upload?.queued(event.kind);
+  }
+
+  pendingUpload(owner: string) {
+    const rows = this.sql.prepare(`SELECT seq, data, agent_user_id FROM activity_events
+      WHERE upload_owner = ? ORDER BY seq LIMIT 500`).all(owner) as (Row & { agent_user_id: string | null })[];
+    return rows.map(row => ({ seq: row.seq, event: activityEventSchema.parse(JSON.parse(row.data)), agent: row.agent_user_id }));
+  }
+
+  acknowledgeUpload(owner: string, through: number): void {
+    this.sql.prepare('UPDATE activity_events SET upload_owner = NULL WHERE upload_owner = ? AND seq <= ?').run(owner, through);
   }
   /**
    * The project an event belongs to, derived here from its subject; producers cannot supply it. A session's project

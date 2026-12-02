@@ -6,11 +6,21 @@ import { projectEvents } from '@main/core/projects/project-events';
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { sqliteTextToMs } from '@main/core/usage/local-day';
 import { ActivityJournal } from './journal';
+import { createTeamActivityUpload, type TeamActivityTransport } from './team-upload';
 import { onActivitySignal } from './signals';
 import type { ConfirmedSleep } from './confirmed-sleep';
 import { publishConfirmedSleep } from './confirmed-sleep';
 
 let journal: ActivityJournal | null = null;
+let upload: ReturnType<typeof createTeamActivityUpload> | null = null;
+export function startTeamActivityUpload(transport: TeamActivityTransport) {
+  if (upload) throw new Error('Team activity uploader already installed');
+  const current = upload = createTeamActivityUpload(transport, () => journal);
+  current.wake();
+  return { connected: current.connected, stop() { current.stop(); if (upload === current) upload = null; } };
+}
+export function resumeTeamActivityUpload(): void { upload?.wake(); }
+
 export function activityJournal(): ActivityJournal {
   if (!journal) throw new Error('Activity collector is not initialized on this host');
   return journal;
@@ -29,9 +39,12 @@ export function recordConfirmedDeviceSleep(sleep: ConfirmedSleep): boolean {
 /** Start before event producers; shutdown before the SQLite connection closes. */
 export function installActivityCollector(): () => void {
   if (journal) throw new Error('Activity collector is already installed');
-  const recorder = new ActivityJournal(sqlite);
+  const recorder = new ActivityJournal(sqlite, Date.now, {
+    owner: () => upload?.owner() ?? null, queued: kind => upload?.queued(kind),
+  });
   recorder.start();
   journal = recorder;
+  upload?.wake();
   const safely = (action: () => void) => {
     try { action(); } catch (error) {
       recorder.failed();
