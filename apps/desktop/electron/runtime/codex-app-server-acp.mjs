@@ -6,9 +6,7 @@ import { CONTEXT_THRESHOLD_ENV } from '../../../../packages/session-core/src/mod
 import { codexTerminalUpdate } from './codex-terminals.mjs'
 import { codexFastConfigOptions, codexFastTier, codexTierForTurn } from './codex-fast-mode.mjs'
 
-// Thin protocol adapter: preserve Gugu's ACP host contract while running the user's own Codex app-server.
-// It runs as its own process, the middle of three, each pair over stdio:
-//   Gugu ACP runtime <-> this bridge (started with process.execPath by session-plugins impl/codex) <-> `codex app-server --stdio`.
+// The ACP host and the native `codex app-server` each connect to this bridge over stdio.
 import { execFile } from '../../../../packages/core/src/local/childProcess.ts'
 import { randomUUID } from 'node:crypto'
 import { codexSpawnDiagnostic, codexVersionFromUserAgent } from '../../../../packages/core/src/local/codex-spawn-diagnostic.mjs'
@@ -42,15 +40,32 @@ if (!codexBin) {
   process.exit(2)
 }
 
-/** The app-server as an owned tree (`codex.cmd` on Windows is a cmd.exe shell over codex). */
+/**
+ * Both peers carry payloads whose schemas depend on the RPC method.
+ * @typedef {string | number | null} RpcId
+ * @typedef {{code?: number, message?: string, data?: unknown}} RpcError
+ * @typedef {{id?: RpcId, method?: string, params?: unknown, result?: unknown, error?: RpcError | null, jsonrpc?: '2.0'}} RpcFrame
+ * @typedef {import('@agentclientprotocol/sdk').RequestPermissionResponse} PermissionReply
+ * @typedef {{resolve: (reply: PermissionReply | undefined) => void, reject: (error: Error) => void}} PendingPermission
+ * @typedef {{name?: string, url?: string, headers?: readonly {name?: string, value?: string}[]}[] | null | undefined} McpServers
+ * @typedef {Record<string, unknown>} NativeThreadConfig
+ * @typedef {import('node:stream').Readable} Readable
+ * @typedef {import('node:child_process').ChildProcess & {stdout: Readable, stderr: Readable}} NativeChild
+ */
+// On Windows the owned process tree may start at the cmd.exe wrapper.
+/** @type {import('../../../../packages/session-core/src/exec/owned-child.ts').OwnedChild<NativeChild> | null} */
 let appServer = null
 let app = null
+/** @type {ReturnType<typeof createJsonlReader> | null} */
 let appReader = null
 let appNextId = 1
 let appReady = false
+/** @type {((params: {previousAccountId?: string | null}) => Promise<unknown>) | null} */
 let nativeAuthRefresh = null
+/** @type {Awaited<ReturnType<typeof initializeNativeCodexSession>>} */
 let nativeAuthSession = null
 let sessionId = null
+/** @type {NativeThreadConfig | null} */
 let appServerThreadConfig = null
 let activeCycle = null
 /** `/compact` 已交给 codex、压缩那一轮还没报 `turn/started` 时,在等它的那条 ACP 请求 id。 */
@@ -58,37 +73,26 @@ let compactInsertion = null
 let established = false
 let revertingHistory = false
 let historyCanRevert = false
-/**
- * 用户在下拉里选中的权限档(codex 内置 profile id)。只用于让界面回显当前档,
- * **不**参与下发 —— 下发走 `thread/settings/update`,由 codex 自己持有生效状态。
- */
+// Profile shown in the UI. Codex owns the effective setting.
+/** @type {string | null} */
 let selectedPermissionProfile = null
 let autoReviewSupported = false
-/**
- * 线程当前的模型与推理档。
- * 来源是 `thread/start` / `thread/resume` / `thread/fork` 回包的**顶层** `model` /
- * `reasoningEffort`(❌ 不在 `result.thread` 里,那层没有这两项)。
- */
+// The model and effort come from the top level of the thread-open reply.
+/** @type {string | null} */
 let selectedModel = null
+/** @type {string | null} */
 let selectedEffort = null
 // Accepted preference is sampled only when a new turn starts.
 let selectedFastMode = false
-/** `model/list` 读成功的结果。对同一个 app-server 进程是常量,缓存住。 */
+/** @typedef {NonNullable<ReturnType<typeof visibleCatalogModel>>} CatalogModel */
+/** @type {CatalogModel[] | null} */
 let modelCatalog = null
-/**
- * 这台 codex **根本没有** `model/list` 这个方法(`-32601`)。
- * 这件事对同一个进程也是常量,记住它,免得每次切档都再问一遍。
- */
+/** A `-32601` reply permanently disables model/list for this process. */
 let modelCatalogUnsupported = false
-/** 正在读的那一趟。并发调用共用它,❌ 不要同时发两趟 `model/list`。 */
+/** @type {Promise<CatalogModel[]> | null} */
 let modelCatalogInFlight = null
 
-/**
- * The host puts the platform model declaration on this adapter's argv so the child app-server
- * receives it as native Codex config. Codex 0.153 can still report its bundled fallback metadata
- * in `thread/tokenUsage/updated` (for example 258400 for an unknown gateway alias), so the ACP
- * surface must use the same explicit declaration when it renders the context window.
- */
+/** Keep ACP and Codex on the declared context window, even when token usage reports a fallback. */
 function configuredContextWindow(argv = process.argv) {
   for (let index = 0; index < argv.length - 1; index += 1) {
     if (argv[index] !== '-c') continue
@@ -101,13 +105,13 @@ function configuredContextWindow(argv = process.argv) {
 
 const declaredContextWindow = configuredContextWindow()
 
-/** 换计费路时压缩摘要没能带过去的那条新线程:接回它之后要在会话里报一行(见 @@@route-switch-history)。 */
+// Notify on resume if the route switch dropped a sealed summary.
+/** @type {string | null} */
 let routeSwitchNoticeFor = null
 
 async function modelCatalogOnce() {
   if (modelCatalog) return modelCatalog
-  // 平台会话的模型(连同网关的推理档)由 codex 自己报:它们写在这座桥交给 app-server 的
-  // model catalog 里(`codex-model-catalog.mjs`),所以这里没有第二份清单要合并。
+  // The live app-server's catalog already includes the platform models.
   if (modelCatalogUnsupported) return []
   if (!modelCatalogInFlight) {
     modelCatalogInFlight = loadModelCatalog()
@@ -116,14 +120,9 @@ async function modelCatalogOnce() {
         return modelCatalog
       })
       .catch((error) => {
-        // ❌ 不抛:目录读不到只是「选不了模型」,升级成「会话起不动」是拿更大的故障盖小故障。
-        //    但必须在 stderr 留痕,否则下次协议改名又变成只能靠截图发现的 UI 症状。
+        // Discovery failure leaves the session usable.
         process.stderr.write(`gugu codex-acp: model/list failed: ${error?.message ?? error}\n`)
-        // ⚠️ 两种失败必须分开记,❌ 别一律缓存成空目录:
-        //  · `-32601` = 这台 codex 没有这个方法 —— 常量,记住。
-        //  · 其它(超时 / 传输 / 形状坏)—— **瞬时**。一次 45s 抖动若被缓存成 `[]`,
-        //    往后每次都短路(空数组是 truthy),整条会话的模型下拉就永久空了 ——
-        //    用户看到的症状与本 PR 要修的那个 bug 一模一样。所以不记,下次再问。
+        // Only a missing method is permanent. Retry after transient failures.
         if (error?.code === -32601) modelCatalogUnsupported = true
         return []
       })
@@ -138,15 +137,18 @@ let shuttingDown = false
 // 而适配器对 ACP 请求不串行化 ⇒ 老那次的重放必须认出自己已经过期并闭嘴,否则两份历史交错写同一条会话。
 let loadGeneration = 0
 const appPending = new Map()
-// 流过增量的条目(→ 最近一段增量的段号):`item/completed` 时不再整条补发。有的模型思考不流增量,整条只在 completed 里(#6830)。
+// The most recent streamed part per item. Completion replays only items with no deltas.
+/** @type {Map<string, number>} */
 const streamedItems = new Map()
-// itemId → native command. A null turnId means the turn ended and the host owns a background task.
+// A null turnId marks a background task owned by the host.
+/** @type {Map<string, {turnId: string | null, processId: string, name: string}>} */
 const runningCommands = new Map()
 
 const acpTestAuditPath = process.env.GUGU_SESSION_TEST_HOOKS === '1'
   ? process.env.GUGU_CODEX_ACP_TEST_AUDIT_PATH?.trim()
   : undefined
 
+/** @param {string} method @param {{sessionId?: unknown} | null | undefined} params */
 function auditAcpRequest(method, params) {
   if (!acpTestAuditPath) return
   appendFileSync(
@@ -160,31 +162,30 @@ function auditAcpRequest(method, params) {
   )
 }
 
+/** @param {RpcFrame} message */
 function write(message) {
   if (!process.stdout.write(`${JSON.stringify(message)}\n`)) appReader?.pause()
 }
 
 process.stdout.on('drain', () => appReader?.resume())
 
+/** @param {RpcId} id @param {unknown} result @param {RpcError | null} [error] */
 function respond(id, result, error) {
   write(error ? { jsonrpc: '2.0', id, error } : { jsonrpc: '2.0', id, result })
 }
 
+/** @param {string} method @param {unknown} params */
 function notify(method, params) {
   write({ jsonrpc: '2.0', method, params })
 }
 
-// ── 通向人的那一段(#3813 askUser) ────────────────────────────────────────────
-// 桥对 host 侧原本只有 `respond`(答别人问的)和 `notify`(单向通知)—— **没有**「自己发问、
-// 等一个回答」的通道,而 stdin 那边 `message.id !== undefined && message.method` 的分派也把
-// 「只有 id、没有 method」的**响应**整类静默丢掉了。两处合起来的后果是:桥在物理上收不到
-// 人的回答,于是 `item/tool/requestUserInput` 只能自己编一个 —— 这才是那个启发式的来历。
-// 下面这三个函数就是补上的那一半;codex 侧的 `appRequest` 是同一形状的镜像。
+// Match the host's permission replies to the native request waiting for a person.
 let acpNextId = 1
+/** @type {Map<RpcId, PendingPermission>} */
 const acpPending = new Map()
 
-// ⚠️ **故意不设超时。** 这条请求的语义就是「停下来等人」,人隔几分钟才回是正常的;
-//    到点自己填一个答案,正是这一修要拆掉的东西。收尾交给 `session/cancel` 与进程退出。
+// Permission requests wait until the person responds, the session cancels, or the process exits.
+/** @param {'session/request_permission'} method @param {unknown} params @returns {Promise<PermissionReply | undefined>} */
 function acpRequest(method, params) {
   const id = acpNextId++
   return new Promise((resolve, reject) => {
@@ -193,6 +194,7 @@ function acpRequest(method, params) {
   })
 }
 
+/** @param {{id: RpcId, result?: PermissionReply, error?: RpcError | null}} message */
 function settleAcpResponse(message) {
   const pending = acpPending.get(message.id)
   if (!pending) return false
@@ -203,16 +205,19 @@ function settleAcpResponse(message) {
   return true
 }
 
+/** @param {string} reason */
 function cancelAcpPending(reason) {
   for (const pending of acpPending.values()) pending.reject(new Error(reason))
   acpPending.clear()
 }
 
+/** @param {RpcFrame} message */
 function appWrite(message) {
   if (!app?.stdin.writable) throw new Error('local Codex app-server stdin is not writable')
   app.stdin.write(`${JSON.stringify(message)}\n`)
 }
 
+/** @param {string} method @param {number | null} [timeoutMs] */
 function appRequest(method, params, timeoutMs = 45_000) {
   const id = appNextId++
   return new Promise((resolve, reject) => {
@@ -241,25 +246,26 @@ function appRequest(method, params, timeoutMs = 45_000) {
   })
 }
 
+/** @param {string} method @param {unknown} params */
 function appNotify(method, params) {
   appWrite({ method, params })
 }
 
+/** @param {Error} error */
 function rejectAppPending(error) {
   for (const pending of appPending.values()) pending.reject(error)
   appPending.clear()
 }
 
-/**
- * ACP 线上的 mcpServers → 原生 thread-open `config` 覆盖。
- *
- * Only streamable HTTP MCP servers are accepted. Bearer values stay in env; config carries the name.
- */
 /** Allows a human to complete an MCP approval without the transport timing out first. */
 const GUGU_MCP_TOOL_TIMEOUT_SEC = 900
 
+// Translate ACP HTTP servers into native config, with bearer values kept in the child environment.
+/** @param {McpServers} servers */
 function mcpServerOptions(servers) {
+  /** @type {NativeThreadConfig} */
   const config = {}
+  /** @type {Record<string, string>} */
   const env = {}
   const keys = new Set()
   for (const server of servers ?? []) {
@@ -269,11 +275,9 @@ function mcpServerOptions(servers) {
     const url = String(server.url ?? '')
     if (!url) throw new Error(`Codex MCP server ${key} has no url (stdio MCP servers are no longer supported)`)
     config[`mcp_servers.${key}.url`] = url
-    // 问题 9:宿主交出的 server 都是咕咕发的,不逐次问(Codex 缺省按注解判,没注解就问)。
+    // The host approves tool access for these servers.
     config[`mcp_servers.${key}.default_tools_approval_mode`] = 'approve'
-    // A gugu tool can wait minutes for an App permission or another human decision. Codex gives every MCP call a
-    // fixed 300 s (`timed out awaiting tools/call after 300s`), and progress notifications do not extend it, so the
-    // servers we hand over get a limit above our longest wait.
+    // Progress does not extend the native timeout for a call waiting on permission.
     config[`mcp_servers.${key}.tool_timeout_sec`] = GUGU_MCP_TOOL_TIMEOUT_SEC
     for (const header of server.headers ?? []) {
       const name = String(header.name ?? '')
@@ -290,10 +294,9 @@ function mcpServerOptions(servers) {
   return { config, env }
 }
 
+/** @param {NativeThreadConfig} config */
 function applyMcpConfigFragment(config) {
-  // The materializer supplies disabled servers and the session-owned bearer env
-  // names through this private child env. Flatten it into the same dotted map so
-  // the app-server sees one native override layer and no MCP argv assignments.
+  // Flatten disabled servers and bearer env names into the same native override map.
   const rawFragment = process.env.GUGU_CODEX_MCP_CONFIG?.trim()
   if (rawFragment) {
     let fragment
@@ -316,13 +319,9 @@ function applyMcpConfigFragment(config) {
   }
 }
 
+/** @param {NativeThreadConfig} config */
 function applyNotifyConfig(config) {
-  // @@@5380 agent 事件 hook 的 `notify` 回调走**同一张 map**。
-  //
-  // 它原本(#5301)是拼在 argv 上的 `-c notify=…`,靠桥把 argv 原样转发给 `codex app-server`;
-  // 而 #5363 已经把 MCP 从 argv 迁到这张原生 config —— 两条并存就是同一个进程两扇门。
-  // 少了这一份,这条腿一条 hook 事件都发不出来 ⇒ 没有 `stop` ⇒ **跑完没有系统横幅**。
-  // ❌ 不给默认值:没递就是没递(上游 codex-acp 那条腿本来就不该有),猜一份等于伪造出处标记。
+  // @@@5380 The native hook drives stop notifications. Forward it only when the host supplies it.
   const rawNotify = process.env.GUGU_CODEX_NOTIFY_CONFIG?.trim()
   if (rawNotify) {
     let notify
@@ -338,6 +337,7 @@ function applyNotifyConfig(config) {
   }
 }
 
+/** @param {McpServers} servers */
 function mcpConfig(servers) {
   const options = mcpServerOptions(servers)
   applyMcpConfigFragment(options.config)
@@ -345,10 +345,12 @@ function mcpConfig(servers) {
   return options
 }
 
+/** @param {McpServers} servers */
 function hasGuguServer(servers) {
   return (servers ?? []).some((server) => String(server?.name ?? '').replace(/[^A-Za-z0-9_]/g, '_') === GUGU_MCP_CONFIG_KEY)
 }
 
+/** @param {{_meta?: {systemPrompt?: {append?: unknown}}} | null | undefined} params */
 function developerInstructionsFrom(params) {
   const append = params?._meta?.systemPrompt?.append
   return typeof append === 'string' && append.trim() ? { developerInstructions: append } : {}
@@ -356,7 +358,8 @@ function developerInstructionsFrom(params) {
 
 /**
  * The host's Codex materializer puts native thread permission fields in this namespaced ACP
- * metadata. They must stay out of process argv: argv policy masks thread settings in Codex 0.147.
+ * metadata. Args policy masks those settings in Codex 0.147.
+ * @param {{_meta?: {guguCodex?: {permissionProfile?: PermissionProfile, threadStart?: Record<string, unknown>}}} | null | undefined} params
  */
 function codexThreadPermissionFrom(params) {
   const raw = params?._meta?.guguCodex
@@ -377,12 +380,16 @@ function codexThreadPermissionFrom(params) {
   return { profile, mode: approvalsReviewer === 'auto_review' ? 'auto-review' : profile, threadStart: { approvalPolicy, sandbox, approvalsReviewer } }
 }
 
+/** @typedef {string | Record<string, unknown> | null | undefined} PermissionProfile */
+/** @typedef {{id: string, name: string, description?: string}} PermissionMode */
+/** @param {PermissionProfile} profile */
 function permissionProfileId(profile) {
   if (typeof profile === 'string') return profile
   if (!profile || typeof profile !== 'object') return null
   return String(profile.id ?? profile.profileId ?? profile.permissionProfileId ?? profile.name ?? '').trim() || null
 }
 
+/** @param {PermissionProfile} profile @param {string} id */
 function permissionProfileName(profile, id) {
   if (profile && typeof profile === 'object') {
     const name = String(profile.displayName ?? profile.title ?? profile.name ?? '').trim()
@@ -395,12 +402,14 @@ function permissionProfileName(profile, id) {
     .trim()
 }
 
+/** @param {PermissionProfile} profile */
 function permissionProfileDescription(profile) {
   if (!profile || typeof profile !== 'object') return undefined
   const description = String(profile.description ?? profile.displayDescription ?? '').trim()
   return description || undefined
 }
 
+/** @param {string | null} selected @param {readonly PermissionMode[]} availableModes */
 function permissionModeConfigOptions(selected, availableModes) {
   if (!selected) return []
   return [{
@@ -417,13 +426,10 @@ function permissionModeConfigOptions(selected, availableModes) {
   }]
 }
 
-/**
- * `model/list` 结果里放模型数组的键名,按可信度排序。
- * 与上面权限档那份是同一个教训:❌ 一个键都不认识时不能静默当空列表 —— 那会让
- * 「目录没读到」和「这台 codex 只有一个模型」在界面上完全同形。
- */
+// Try known catalog keys in order and log any unrecognized response.
 const MODEL_LIST_KEYS = ['data', 'models', 'items']
 
+/** @param {Record<string, unknown> | null | undefined} response @returns {Record<string, unknown>[]} */
 function modelsFromResponse(response) {
   if (!response || typeof response !== 'object') return []
   for (const key of MODEL_LIST_KEYS) {
@@ -437,11 +443,13 @@ function modelsFromResponse(response) {
   return []
 }
 
+/** @param {string} what @param {object} response */
 function warnModelCatalogShape(what, response) {
   const keys = Object.keys(response).join(', ')
   process.stderr.write(`gugu codex-acp: ${what}; keys=[${keys}]\n`)
 }
 
+/** @param {Record<string, unknown> | null | undefined} raw */
 function visibleCatalogModel(raw) {
   if (!raw || typeof raw !== 'object') return null
   const id = String(raw.id ?? raw.model ?? '').trim()
@@ -464,13 +472,7 @@ function visibleCatalogModel(raw) {
   }
 }
 
-/**
- * 读这台 codex 真正能用的模型目录。
- *
- * ⚠️ 这就是 #5050 的整个要害:目录必须由**跑会话的这座桥**报出来。从前它由主进程另起一个
- * 上游 codex-acp 探,于是「目录说有 40 个模型」而「会话说我没有模型这一维」,选中的那个
- * 永远落不下去。探测与会话同源之后,列出来的每一条都是这条线程真能应用的。
- */
+/** Discover models from the same app-server that runs the thread. */
 async function loadModelCatalog(timeoutMs = 45_000) {
   const models = []
   let cursor = null
@@ -526,6 +528,7 @@ function nearestSupportedEffort(wanted, supported) {
   return best ?? supported[0] ?? null
 }
 
+/** @param {string | null} selected @param {readonly CatalogModel[]} models */
 function modelConfigOptions(selected, models) {
   if (models.length === 0 || !selected) return []
   return [{
@@ -542,11 +545,8 @@ function modelConfigOptions(selected, models) {
   }]
 }
 
-/**
- * 推理档。各模型支持的档不同(实测 sol/terra 到 `ultra`,luna 没有 `ultra`,gpt-5.5/5.2 只到
- * `xhigh`),所以档位表跟着**当前模型**走 —— 报一份跟当前模型无关的全集,用户会选到一个这台
- * codex 在这个模型上并不接受的档。
- */
+// Offer the reasoning effort levels supported by the selected model.
+/** @param {string | null} selectedModelId @param {string | null} selectedEffortId @param {readonly CatalogModel[]} models */
 function effortConfigOptions(selectedModelId, selectedEffortId, models) {
   const current = models.find((model) => model.id === selectedModelId)
   const efforts = current?.efforts ?? []
@@ -562,10 +562,13 @@ function effortConfigOptions(selectedModelId, selectedEffortId, models) {
   }]
 }
 
-/** 把 model / thought_level 两组并进 configOptions(已有同 category 的不覆盖)。 */
+/** @typedef {{configId?: string, category?: string}[] | null | undefined} ConfigOptions */
+// Keep an existing model or reasoning effort group.
+/** @param {ConfigOptions} existing @param {string | null} modelSelected @param {string | null} effortSelected @param {readonly CatalogModel[]} models */
 function withModelConfigOptions(existing, modelSelected, effortSelected, models) {
   const list = Array.isArray(existing) ? existing.filter((option) => option?.configId !== 'fast') : []
   list.push(...codexFastConfigOptions(models.find((model) => model.id === modelSelected), selectedFastMode))
+  /** @param {string} category */
   const has = (category) =>
     list.some((option) => option && typeof option === 'object' && option.category === category)
   if (!has('model')) list.push(...modelConfigOptions(modelSelected, models))
@@ -575,17 +578,16 @@ function withModelConfigOptions(existing, modelSelected, effortSelected, models)
   return list
 }
 
-/**
- * `session/set_config_option` 的串行队列。
- * 一次只跑一条,失败也照样往下走(队列本身不因某条被拒而卡死)。
- */
+// Serialize settings changes even when a preceding change fails.
 let configOptionQueue = Promise.resolve()
 
+/** @param {() => Promise<void>} run */
 function serializeConfigOption(run) {
   configOptionQueue = configOptionQueue.then(run, run)
   return configOptionQueue
 }
 
+/** @param {ConfigOptions} existing @param {string | null} selected @param {readonly PermissionMode[]} availableModes */
 function ensurePermissionModeConfigOptions(existing, selected, availableModes) {
   const modeOption = permissionModeConfigOptions(selected, availableModes)
   if (!Array.isArray(existing) || existing.length === 0) return modeOption
@@ -595,20 +597,7 @@ function ensurePermissionModeConfigOptions(existing, selected, availableModes) {
   return [...existing, ...modeOption]
 }
 
-/**
- * `permissionProfile/list` 结果里放档位数组的键名,按可信度排序。
- *
- * `data` 是 codex 0.146.0 **真机实测**的键名 —— 裸 `codex app-server` 走
- * initialize → thread/start → permissionProfile/list,回的是
- * `{"data":[{"id":":read-only","description":null,"allowed":true},…],"nextCursor":null}`。
- * 其余几个是当初按命名习惯猜的别名,一个都没猜中:于是三档内置 profile
- * (`:read-only` / `:workspace` / `:danger-full-access`)一条都没到 UI,
- * 下拉只剩 loadPermissionModes() 末尾补的那条当前档。
- *
- * ⚠️ 所以「一个键都不认识」**不能**静默当空列表:空列表会被那条兜底吸收,
- * 「档位没读到」与「codex 就只有一档」在界面上完全同形。走到那一步要在 stderr
- * 留下实际键名,让下一次协议改名当场看得见,而不是变成一个只能靠截图发现的 UI 症状。
- */
+// Prefer Codex's observed `data` key. Log unknown shapes before the selector falls back to the current profile.
 const PERMISSION_PROFILE_LIST_KEYS = [
   'data',
   'permissionProfiles',
@@ -617,6 +606,7 @@ const PERMISSION_PROFILE_LIST_KEYS = [
   'items',
 ]
 
+/** @param {Record<string, unknown> | null | undefined} response @returns {PermissionProfile[]} */
 function permissionProfilesFromResponse(response) {
   if (!response || typeof response !== 'object') return []
   for (const key of PERMISSION_PROFILE_LIST_KEYS) {
@@ -630,16 +620,14 @@ function permissionProfilesFromResponse(response) {
   return []
 }
 
-/**
- * stdout 是 ACP 协议通道,任何诊断都只能走 stderr(宿主会把它收进 stderrTail)。
- * ❌ 不抛错:档位读不到只是「切不了档」,把它升级成「会话起不动」是拿更大的故障盖小故障
- * —— 当前档仍是用户在新建会话页选定的那个,不存在静默提权。
- */
+// Keep diagnostics off ACP stdout. Discovery failure leaves the user's profile in effect.
+/** @param {string} what @param {object} response */
 function warnPermissionProfileShape(what, response) {
   const keys = Object.keys(response).join(', ')
   process.stderr.write(`gugu codex-acp: ${what}; keys=[${keys}]\n`)
 }
 
+/** @param {PermissionMode[]} target @param {Parameters<typeof permissionProfilesFromResponse>[0]} response */
 function appendPermissionProfiles(target, response) {
   for (const profile of permissionProfilesFromResponse(response)) {
     const id = permissionProfileId(profile)
@@ -656,6 +644,7 @@ function appendPermissionProfiles(target, response) {
   }
 }
 
+/** @param {string | null | undefined} cwd @param {PermissionProfile} currentProfile */
 async function loadPermissionModes(cwd, currentProfile, timeoutMs = 45_000) {
   const selected = permissionProfileId(currentProfile)
   if (!selected) {
@@ -663,6 +652,7 @@ async function loadPermissionModes(cwd, currentProfile, timeoutMs = 45_000) {
       '[codex-app-server-acp] local Codex thread/start or thread/resume did not expose an active permission profile; continuing with the provider default\n',
     )
   }
+  /** @type {PermissionMode[]} */
   const availableModes = []
   let cursor = null
   let safety = 0
@@ -698,10 +688,7 @@ async function loadPermissionModes(cwd, currentProfile, timeoutMs = 45_000) {
   }
 }
 
-/**
- * Permission-profile discovery only enriches the permission selector. Session lifecycle and
- * model configuration remain usable when that provider-owned introspection endpoint fails.
- */
+/** @param {string | null | undefined} cwd @param {PermissionProfile} currentProfile */
 async function probePermissionModes(cwd, currentProfile, timeoutMs = 45_000) {
   try {
     return await loadPermissionModes(cwd, currentProfile, timeoutMs)
@@ -713,37 +700,29 @@ async function probePermissionModes(cwd, currentProfile, timeoutMs = 45_000) {
   }
 }
 
+/** @param {ConfigOptions} existing @param {Awaited<ReturnType<typeof probePermissionModes>>} modes */
 function withPermissionModeConfigOptions(existing, modes) {
   return modes
     ? ensurePermissionModeConfigOptions(existing, modes.selected, modes.available)
     : existing
 }
 
+/** @param {Awaited<ReturnType<typeof probePermissionModes>>} modes @param {string | null | undefined} requestedProfile */
 function permissionModesWithRequestedProfile(modes, requestedProfile) {
   return modes && requestedProfile
     ? { ...modes, selected: requestedProfile }
     : modes
 }
 
-/**
- * 正在起的那一趟。并发调用共用它。
- *
- * ⚠️ 少了它就是**双起**:`appReady` 直到函数末尾才置真,而宿主 load 超时会重发
- * (acpSessionLifecycle 的 LOAD_RETRY_DELAYS_MS),两条 `session/load` 双双越过
- * `if (appReady) return`,各自 spawn 一个 codex app-server —— `app` / `appReader` 被后者覆盖,
- * 前一个成了孤儿进程,两边的响应还共用同一张 `appPending` 表。
- */
+// A host retry can arrive during startup. Share one spawn and one RPC table.
+/** @type {Promise<void> | null} */
 let appStarting = null
-/** The `model_catalog_json` file handed to the current app-server; removed when this bridge exits. */
+// The catalog file belongs to this bridge and is removed on exit.
+/** @type {Awaited<ReturnType<typeof writeCodexModelCatalog>> | null} */
 let appModelCatalog = null
 process.on('exit', () => appModelCatalog?.dispose())
-/**
- * This codex's own bundled catalog (`codex debug models --bundled`), read once per bridge **once it
- * succeeded**: a failed read is not remembered, so the next session start reads again instead of
- * inheriting one transient failure for the bridge's whole life. A platform session starts the read as
- * the bridge starts, so it overlaps the ACP handshake instead of adding to session/new. The error, if
- * any, surfaces where it is awaited.
- */
+// Memoize successful reads of the launcher’s bundled catalog.
+/** @type {() => Promise<string>} */
 const bundledCatalog = memoizeSuccess(() => new Promise((resolve, reject) => {
   // Windows 的 `.cmd` 启动器与起 app-server 走同一份 planDirectSpawn:能换成 exe 就直接起,换不了才经 cmd 并自己转义。
   // ❌ `shell: true`:Node 把路径不加引号拼进命令行,`D:\测试 目录\…\codex.cmd` 在空格处被切开。
@@ -757,12 +736,7 @@ const bundledCatalog = memoizeSuccess(() => new Promise((resolve, reject) => {
     else resolve(stdout)
   })
 }))
-// @@@catalog-prefetch —— 这里只是**预热**:提前起那次 `codex debug models --bundled`,让它与 ACP 握手重叠。
-// 读失败在这里吞掉是对的,因为它**没有丢**:真正的消费者 `startAppOnce` → `writeCodexModelCatalog`
-// (同一个 `GUGU_PLATFORM_MODELS` 条件)会再调 `bundledCatalog()`——失败不被记住,所以那一次会重读,
-// 仍失败就把它翻成用户看得见的「请升级 Codex」并让这次会话起不来;之后每次重试 `startApp` 也都会重读、再报。
-// 这里挂 catch 只为不让这个**尚无人 await** 的 promise 变成 unhandled rejection(Node ≥15 会直接杀掉这座桥)。
-// ❌ 但不静默:先把原因写进本桥的 stderr(宿主的适配器 stderr 日志与退出尾巴都收它)。
+// @@@catalog-prefetch Overlap the catalog read with the handshake, log failures, and retry on session start.
 if (process.env.GUGU_PLATFORM_MODELS?.trim()) {
   bundledCatalog().catch((error) => {
     process.stderr.write(
@@ -771,10 +745,12 @@ if (process.env.GUGU_PLATFORM_MODELS?.trim()) {
   })
 }
 
+/** @type {Promise<unknown> | null} */
 let sessionListRead = null
 
 // Discovery has no session MCP credentials. Release that unbound native process before
 // session setup, so listing first cannot freeze the later session's tool configuration.
+/** @param {Record<string, unknown>} params */
 async function readSessionList(params) {
   while (sessionListRead) await sessionListRead.catch(() => undefined)
   if (appStarting) await appStarting
@@ -798,6 +774,7 @@ async function readSessionList(params) {
   try { return await read } finally { if (sessionListRead === read) sessionListRead = null }
 }
 
+/** @param {McpServers} servers */
 async function startApp(servers) {
   // A discovery failure belongs to its caller; setup waits only for process release.
   while (sessionListRead) await sessionListRead.catch(() => undefined)
@@ -824,6 +801,7 @@ async function requireCodexAccount() {
 }
 
 const preparationAbort = new AbortController()
+/** @param {McpServers} servers */
 async function startAppOnce(servers) {
   return retryCodexPreparation(() => startAppAttempt(servers), {
     signal: preparationAbort.signal,
@@ -832,6 +810,7 @@ async function startAppOnce(servers) {
   })
 }
 
+/** @param {NativeThreadConfig} config @param {McpServers} servers */
 function configureCodexThread(config, servers) {
   config['tools.update_plan.enabled'] = true
   const threshold = Number(process.env[CONTEXT_THRESHOLD_ENV])
@@ -840,23 +819,18 @@ function configureCodexThread(config, servers) {
   }
   const reasoningSummary = process.env.GUGU_CODEX_REASONING_SUMMARY?.trim()
   if (reasoningSummary) {
-    // Codex ACP is a thin bridge: argv belongs to the adapter process, while
-    // `thread/start.config` is the native consumer for config.toml keys.
-    // Keep the value constrained to the documented enum before forwarding it.
+    // Forward only supported values to the native thread config.
     if (!['auto', 'concise', 'detailed', 'none'].includes(reasoningSummary)) {
       throw new Error(`invalid GUGU_CODEX_REASONING_SUMMARY: ${reasoningSummary}`)
     }
     config.model_reasoning_summary = reasoningSummary
   }
   if (process.env.GUGU_CODEX_REASONING_SUMMARIES_SUPPORTED === 'true') {
-    // Codex documents this as the explicit override for models whose catalog
-    // does not advertise reasoning metadata support.
+    // Override catalogs that omit reasoning metadata support.
     config.model_supports_reasoning_summaries = true
   }
   if (hasGuguServer(servers)) {
-    // 咕咕工具只走 MCP 这一份。首轮一定带上咕咕工具:
-    // 可选 server 首次取工具只等 1 秒(codex 的 mcp_optional_startup_grace_ms),慢一步就不在那一轮里。
-    // 标 required:开场等它起好,起不来就让开场响亮地失败。
+    // Wait for Gugu's MCP tools before the first turn and fail startup if they are unavailable.
     config[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.required`] = true
     config[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.omit_tools_from`] = ['deferred']
   }
@@ -885,11 +859,13 @@ function watchNativeAppStartup() {
   return () => startupStderr
 }
 
+/** @param {unknown} userAgent */
 function supportsCodexAutoReview(userAgent) {
   const version = String(userAgent ?? '').match(/^[^/]+\/(\d+)\.(\d+)\.(\d+)(?:[\s(/]|$)/)
   return !!version && (Number(version[1]) > 0 || Number(version[2]) > 156 || (Number(version[2]) === 156 && Number(version[3]) >= 1))
 }
 
+/** @param {McpServers} servers */
 async function startAppAttempt(servers) {
   const mcp = mcpConfig(servers)
   appServerThreadConfig = mcp.config
@@ -960,9 +936,11 @@ function expectPromptInsertion(acpId, content) {
   promptInsertions.set(clientId, entry)
   return entry
 }
+/** @param {RpcId} acpId */
 function forgetPromptInsertion(acpId) {
   for (const [clientId, entry] of promptInsertions) if (entry.acpId === acpId) promptInsertions.delete(clientId)
 }
+/** @param {{id: string, clientId?: string, content?: unknown}} item */
 function insertedUserMessage(item) {
   if (item.clientId?.startsWith('gugu-steer:')) return // The cell records admitted steering itself.
   // app-server echoes the explicit clientUserMessageId as userMessage.clientId.
@@ -987,42 +965,42 @@ async function receipt(id, entry, turnId = '', meta = null) {
   const revert = historyCanRevert && turnId ? { guguRevert: { before: turnId } } : null
   respond(id, revert || meta ? { ...result, _meta: { ...revert, ...meta } } : result)
 }
+/** @param {{cancelled: boolean}} entry */
 function throwIfInsertionCancelled(entry) {
   if (entry.cancelled) throw Object.assign(new Error('Request cancelled before insertion'), { code: -32800 })
 }
 
 
+/** @param {object} update */
 function sessionUpdate(update, targetSessionId = sessionId) {
   notify('session/update', { sessionId: targetSessionId, update })
 }
 
 const subagents = createCodexSubagents({ rootId: () => sessionId, emit: sessionUpdate, request: appRequest, itemTool, reasoningText: codexReasoningText })
 
-/**
- * behavior `/goal 透传给 codex` —— 目标、续跑、token 预算全是 codex 自己的(`thread/goal/set`
- * 的 `tokenBudget`;到了预算 codex 把状态置成 `budgetLimited` 并停下)。这一层只做两件事:
- * 把用户那一行翻成 `thread/goal/*`,把状态的**变化**落成一行 notice。❌ 不数 token、不起 turn ——
- * 目标是 active 时 codex 自己注入目标、空闲时自己开一轮(app-server `thread_goal_processor.rs`)。
- */
+// Codex owns goal execution and token budgeting. The bridge forwards commands and reports status.
+/** @typedef {{status: string, objective: string, tokensUsed?: number, tokenBudget?: number | null}} CodexGoal */
+/** @type {string | null | undefined} */
 let lastGoalLine = null
-// Codex's goal notifications, counted. A response to our own request is older than any notification that reached us
-// while it was in flight (the response and the notifications after it can be read in one batch, before the request's
-// continuation runs), so such a response must not show its state after the newer one.
+// A notification received during a request supersedes its reply.
 let goalNotices = 0
+/** @type {CodexGoal | null} */
 let latestGoal = null
+/** @type {Record<string, string | undefined>} */
 const GOAL_STATUS_TEXT = {
   active: 'Goal active', paused: 'Goal paused', blocked: 'Goal blocked',
   usageLimited: 'Goal stopped, usage limit reached', budgetLimited: 'Goal stopped, token budget reached',
   complete: 'Goal complete',
 }
+/** @param {CodexGoal} goal */
 function goalLine(goal) {
   const used = Number(goal.tokensUsed ?? 0).toLocaleString('en-US')
   const tokens = goal.tokenBudget == null ? `${used} tokens used`
     : `${used} / ${Number(goal.tokenBudget).toLocaleString('en-US')} tokens`
   return `${GOAL_STATUS_TEXT[goal.status] ?? `Goal ${goal.status}`}: ${tokens}`
 }
-// The set response and the `thread/goal/updated` that follows carry the same goal: one line for it. Token counts move
-// on every turn, so they are not part of what makes a line new.
+// Deduplicate the reply and its notification even if token usage has advanced.
+/** @param {CodexGoal | null | undefined} goal */
 function noticeGoalStatus(goal, force = false) {
   const key = goal && JSON.stringify([goal.status, goal.objective, goal.tokenBudget ?? null])
   if (!goal || (!force && key === lastGoalLine)) return
@@ -1030,6 +1008,7 @@ function noticeGoalStatus(goal, force = false) {
   sessionUpdate({ sessionUpdate: 'notice', severity: goal.status === 'active' || goal.status === 'complete' ? 'info' : 'warning',
     title: goalLine(goal), description: goal.objective })
 }
+/** @param {string} method @param {object} params */
 async function goalRequest(method, params) {
   try {
     return await appRequest(method, { threadId: sessionId, ...params })
@@ -1038,6 +1017,7 @@ async function goalRequest(method, params) {
     throw error
   }
 }
+/** @param {NonNullable<ReturnType<typeof parseGoalCommand>>} command @param {{clientId: string}} insertion */
 async function runGoalCommand(command, insertion) {
   if (command.kind === 'invalid') throw new Error(command.reason)
   // The line is the person's own input: record it, as Codex records the goal change in its thread.
@@ -1808,34 +1788,36 @@ function trackRunningCommand(params, edge) {
   }
 }
 
+/** @param {string} processId */
 async function terminateCommand(processId) {
   const result = await appRequest('thread/backgroundTerminals/terminate', { threadId: sessionId, processId })
   return { stopped: result?.terminated === true }
 }
 
 // Snapshot this turn before interrupt publishes its end; older background tasks stay owned by the host.
+/** @param {string} turnId */
 async function cancelTurn(turnId) {
   const commands = [...runningCommands.values()].filter((command) => command.turnId === turnId)
   await appRequest('turn/interrupt', { threadId: sessionId, turnId })
   await Promise.all(commands.map((command) => terminateCommand(command.processId)))
 }
 
-/**
- * codex 的压缩条目(`/compact` 与自动压缩同一个,`core/src/compact.rs` 的 ContextCompaction)→
- * ACP `compaction_update`:宿主画「上下文已压缩」那道分隔线(decode.ts 同名分支)。
- */
+// Both manual and automatic compaction use the same transcript event.
+/** @param {{id?: RpcId}} item @param {'in_progress' | 'completed'} status */
 function compactionUpdate(item, status) {
   if (!item.id) return
   sessionUpdate({ sessionUpdate: 'compaction_update', compactionId: String(item.id), status })
 }
 
-/** Native foreground has one owner; prompt receipts do not participate in its completion. */
+// The native turn owns foreground completion. Prompt receipts are independent.
+/** @param {string} turnId */
 function beginCycle(turnId) {
   if (activeCycle?.turnId === turnId) return
   let resolveCompletion
   const completion = new Promise(resolve => { resolveCompletion = resolve })
   activeCycle = { turnId, completion, resolveCompletion, compacted: false }
 }
+/** @param {{id?: RpcId} | null | undefined} turn */
 function settleCycle(turn) {
   const turnId = String(turn?.id ?? '')
   if (activeCycle?.turnId !== turnId) return
@@ -1887,51 +1869,20 @@ function activeTurnIdFromThread(value) {
   return null
 }
 
-// `item/tool/requestUserInput` —— **向人提问**,不是权限闸。
-//
-// 之前这里拿 `/\b(allow|approve|yes|continue|use|run)\b/i` 去匹配选项文案,命中就选它、
-// 一个都不命中就取 `options[0]`,再把 label 当成**用户的回答**发回 codex。一道内容型问题
-// (「这三个方案选哪个」)上那串许可类词一个都不会命中 => 恒定落到 `options[0]`,一个与问题
-// 无关的任选项被冒充成用户表态。踩的是本仓 fail-loud / ❌fake 铁律。
-//
-// 判据(owner 2026-08-24 定):**允许停下来等人,前提是这一问渲染得出来** —— 渲染不出来的
-// 话,人看不见也就无从说继续,那时唯一诚实的回答是「没有答案」。
-//
-// 渲染得出来的形状只有一种(`permission-band.tsx:30-44`:`options[] + onResolve(optionId)`,
-// 单选、一次一条):
-//   · `isBlocking` 且 options 非空 且非密文 -> 真的问人,等他点。
-//   · 其余(自由文本 / 密文 / 非阻塞)        -> 如实回 `answers: []`。
-//
-// ⚠️ 空答案是**协议里的正常回包**,不是错误路径 —— 上游把回包直接
-//    `serde_json::to_string(&response)` 交给模型当 tool output,不校验、没有错误分支
-//    (`core/src/tools/handlers/request_user_input.rs`),而上游自己的测试就用
-//    `ToolRequestUserInputResponse { answers: HashMap::new() }`
-//    (`tui/src/app/app_server_requests.rs:1002`)。参考客户端 TUI 的真实路径同样是
-//    **排队等人、从不代答**(`:145` 入队,`:391` 出队)。基准 sha
-//    openai/codex@a25e986323931ec54909b0cd936b612f30c8ce46。
-//
-// ⚠️ `isBlocking` 不是咕咕要定的策略,codex 逐请求带着它。两条来源都已核实:
-//    · `request_user_input` 工具(模型主动问人)-> `is_blocking: mode == ModeKind::Plan`;
-//    · **MCP 工具授权**(`core/src/mcp_tool_call.rs:1504`)-> 恒 `is_blocking: true`。
-//    后一条要紧:codex **只在用户配置的授权档要求时才发这一问**
-//    (`:2225-2230`,`AppToolApproval::Approve => false` 就是不问)。影响面是有界的:
-//    默认档是 `Auto`(`config/src/mcp_types.rs:23-31` 的 `#[default]`),而
-//    `Auto => requires_mcp_tool_approval(annotations)` —— 只对 MCP server **自己标注了
-//    需要授权**的工具才问,不是每次 MCP 调用都弹。咕咕自己交出的 server 在 `mcpConfig` 里
-//    按 server 设了 `default_tools_approval_mode = approve`,也不经这一问。所以从前那句无脑
-//    「Allow」不是「自治」,是**悄悄压过用户自己在 `~/.codex/config.toml` 里按 server 设的档**
-//    —— 与本文件其它注释说的「档位单一来源」「选择框成了摆设」是同一类病。
-//    ❌ 别在这里加一条全局开关去覆盖它。
-//
-// ⚠️ 密文(`isSecret`)这一支**故意不接**:permission-band 没有输入框,而且
-//    `session-runtime/.../session/cell.ts:330` 会把整个请求原样落 rawLog ——
-//    接自由文本密文之前必须先掐掉那条记录,否则用户敲的 token 会进日志。
+// Codex sets isBlocking for Plan-mode questions and MCP approvals subject to the user's policy.
+// The host can present only blocking, non-secret choices. Leave unsupported questions unanswered.
+// Codex accepts empty answers (openai/codex@a25e986323931ec54909b0cd936b612f30c8ce46,
+// tui/src/app/app_server_requests.rs). Secret input also requires removing the host's raw-log capture.
+/** @typedef {{label?: string} | null} UserInputOption */
+/** @typedef {{id?: string, header?: string, question?: string, isSecret?: boolean, options?: UserInputOption[]}} UserInputQuestion */
+/** @param {UserInputQuestion | null | undefined} question @param {boolean} isBlocking */
 function questionIsRenderable(question, isBlocking) {
   if (!isBlocking) return false
   if (question?.isSecret === true) return false
   return Array.isArray(question?.options) && question.options.length > 0
 }
 
+/** @param {UserInputQuestion | null | undefined} question */
 function questionTitle(question) {
   const header = String(question?.header ?? '').trim()
   const body = String(question?.question ?? '').trim()
@@ -1939,6 +1890,7 @@ function questionTitle(question) {
   return body || header || 'Agent 有一个问题'
 }
 
+/** @param {string} itemId @param {UserInputQuestion & {options: UserInputOption[]}} question */
 async function askHuman(itemId, question) {
   const options = question.options
   // Codex user-input options have no stable ids; use their position for this one request and
@@ -1955,8 +1907,13 @@ async function askHuman(itemId, question) {
 }
 
 /**
- * Send one blocking request to the shared permission band and return the exact selected value.
- * The band owns the decision; this bridge only carries the provider's option ids and values.
+ * Match the host's selection to the original option without changing the provider's value.
+ * @template {{optionId: string, name: string, kind: string, value: unknown}} T
+ * @param {string} itemId
+ * @param {string} title
+ * @param {T[]} options
+ * @param {string} [requestKey]
+ * @param {{requireSelection?: boolean, rawInput?: unknown, subjectToolCall?: object}} [settings]
  */
 async function askHumanChoice(
   itemId,
@@ -1984,12 +1941,14 @@ async function askHumanChoice(
   return selected
 }
 
+/** @param {unknown} decision */
 function approvalDecisionKey(decision) {
   if (typeof decision === 'string') return decision
   if (!decision || typeof decision !== 'object' || Array.isArray(decision)) return ''
   return Object.keys(decision)[0] ?? ''
 }
 
+/** @param {unknown} decision */
 function approvalDecisionKind(decision) {
   const key = approvalDecisionKey(decision)
   if (key === 'accept') return 'allow_once'
@@ -2393,6 +2352,7 @@ function handleAppRequest(message) {
   })
 }
 
+/** @param {string} line */
 function onAppLine(line) {
   let message
   try {
@@ -2732,6 +2692,7 @@ async function steerAcpSession(id, params) {
   respond(id, { outcome })
 }
 
+/** @param {readonly {type: string, text?: unknown}[] | null | undefined} prompt */
 function goalCommandOfPrompt(prompt) {
   const lead = prompt?.[0]
   return lead?.type === 'text' ? parseGoalCommand(String(lead.text ?? '')) : null
@@ -2954,8 +2915,7 @@ const reader = createJsonlReader({ input: process.stdin, onClose: shutdown, onEr
     failProtocol(error)
     return
   }
-  // 「只有 id、没有 method」= host 对**我们发出去的**请求的回答。原本没有这一支,
-  // 整类响应被直接丢掉 —— 这正是 askUser 通不到人的物理原因之一。
+  // A frame with an id and no method answers a request from the bridge.
   if (message.id !== undefined && !message.method) {
     if (!settleAcpResponse(message)) {
       process.stderr.write(`[codex-app-server-acp] unmatched ACP response id=${String(message.id)}\n`)
@@ -2972,17 +2932,14 @@ const reader = createJsonlReader({ input: process.stdin, onClose: shutdown, onEr
           data: error.data,
         })
       })
-    // 切档类请求**必须串行**。这个适配器对 ACP 请求不串行化(见上面 loadGeneration 那段),
-    // 而 model / effort 两条分支读写同一组模块级状态,中间还有多个 await 让出事件循环:
-    // 「切模型」与「切档」几乎同时到达时,后者会拿**旧模型**去校验并写下 selectedEffort,
-    // 前者恢复后又按新模型判定它不支持、把用户刚显式选的那档静默回落掉;
-    // 两个回包携带的 configOptions 谁先到还是竞态的,界面会停在与 codex 实际不符的状态。
+    // Serialize settings so concurrent model and effort changes use the same profile.
     if (message.method === 'session/set_config_option') serializeConfigOption(run)
     else void run()
   } else if (message.method) handleAcpNotification(message)
 } })
 
 let shutdownExitCode = 0
+/** @param {Error} error */
 function failProtocol(error) {
   tagCodexStartupFailure(error, 'protocol')
   process.stderr.write(`[codex-app-server-acp] ERROR: ${error.message}\n`)
