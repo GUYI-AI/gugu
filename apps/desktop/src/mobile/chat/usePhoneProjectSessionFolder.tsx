@@ -52,7 +52,7 @@ export function usePhoneProjectSessionFolder(chatId: string | undefined, options
   const chosen = project.folders.find(folder => folder.workspaceId === chosenId) ?? null
   const home = chosen ? project.homeOf(chosen.projectId) : undefined
   const device = home && devices.find(row => row.device_id === home.deviceId)
-  const machine: CreateMachine | undefined = device && home && chosen
+  const machine: CreateMachine | undefined = chosen && home && device
     ? { device, localProjectId: home.localProjectId, path: chosen.path, available: home.machine.online } : undefined
   const closePicker = () => setAnchor(null)
   const folderState: ProjectFoldersState = {
