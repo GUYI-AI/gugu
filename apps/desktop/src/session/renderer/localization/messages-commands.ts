@@ -74,7 +74,6 @@ export const zhCNCommandMessages: Record<CommandCopyKey, string> = {
   'command.session.next': '侧栏下一项',
   'command.session.previous': '侧栏上一项',
   'command.session.focusComposerFromSidebar': '从左侧栏回到输入框',
-  'command.session.projectHome': '项目首页',
   'command.session.backToList': '回到 Agent 列表',
   'command.session.leaveTerminal': '离开终端回到 Agent 列表',
   'command.session.leaveComposer': '离开输入框',
@@ -94,7 +93,6 @@ export const zhCNCommandMessages: Record<CommandCopyKey, string> = {
 
   'commandHelp.app.settings': '打开应用设置',
   'commandHelp.app.library': '打开市场',
-  'commandHelp.app.newProject': '添加一个本地或 SSH 项目',
   'commandHelp.app.newSession': '在这个项目里新建 Agent',
   'commandHelp.app.sessionHistory': '在一个列表里查看咕咕 Agent 和本机 Claude Code、Codex 会话：打开、恢复已归档的，或导入还没导入的',
   'commandHelp.app.newGroupChat': '新建一个群聊',

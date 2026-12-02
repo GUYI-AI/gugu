@@ -232,7 +232,6 @@ export default {
       "all": "All agents",
       "allSub": "Including the agents in each project",
       "chosen": "{{count}} agents, groups, or projects selected",
-      "project": "Project",
       "cardGroup": "Card's chat",
       "agent": "Your agent",
       "members": "{{count}} people",
@@ -312,7 +311,6 @@ export default {
     "createTask": "New agent",
     "createGroup": "New group chat",
     "createGroupMobile": "New group chat",
-    "newProject": "New project",
     "delete": "Delete",
     "disableNotifications": "Mute notifications",
     "deleteFailed": "Could not delete this conversation",
@@ -333,7 +331,6 @@ export default {
     "emptyHintMobile": "Use “Create agent” in Projects to start your first conversation",
     "enableNotifications": "Enable notifications",
     "markRead": "Mark as read",
-    "removeProject": "Remove Project",
     "markAllRead": "Mark all as read",
     "markAllReadConfirm": "Unread indicators will be cleared in all conversations, including muted conversations.",
     "markAllReadFailed": "Could not mark chats as read. Try again.",
@@ -553,7 +550,6 @@ export default {
     "mentionRoleHuman": "Person",
     "placeholder": "Write a message…",
     "mobilePlaceholder": "Write a message…",
-    "projectGroupPlaceholder": "Message {{name}}… @ to mention an agent",
     "removeAttachment": "Remove {{fileName}}",
     "sendFailed": "Message was not sent: {{guidance}}",
     "failedFileLabel": "{{kind}} {{name}}",
@@ -616,7 +612,20 @@ export default {
     "title": "Forward"
   },
   "group": {
-    "projectGroupNoInvite": "A project group holds only you and your agents. To work with others, start a group chat in Chats.",
+    "folders": {
+      "title": "Folders",
+      "add": "Mount a folder",
+      "remove": "Unmount",
+      "none": "No folders mounted yet",
+      "readFailed": "Mounted folders could not be read",
+      "memberCount_one": "{{count}} folder",
+      "memberCount_other": "{{count}} folders",
+      "asleep": "{{device}} did not wake up, so its folders cannot be picked",
+      "pickMessage": "Choose a folder to mount on this group"
+    },
+    "header": {
+      "agents": "{{agents}} Agents, {{running}} running"
+    },
     "addMember": "Add member",
     "agentFlood": {
       "ledgerLoadFailed": "Could not load the record of this automatic change, so undo is unavailable. Reopen this chat later and try again.",
@@ -665,7 +674,6 @@ export default {
       "revokeAdmin": "Remove admin",
       "transferOwner": "Transfer ownership",
       "transferOwnerConfirm": "Transfer group ownership to {{name}}? {{name}} becomes the owner and you become an admin; only the new owner can transfer it again.",
-      "transferOwnerProjectGroup": "A project group's owner is the project's owner, so its ownership cannot be transferred yet.",
       "transferOwnerUnavailable": "The server does not support transferring group ownership yet. Try again after it is updated.",
       "search": "Search members, owners or engines",
       "setActive": "Switch to proactive",
@@ -1148,22 +1156,5 @@ export default {
     "helpSend": "Choose an agent",
     "helpAsk": "Add what you want to do",
     "helpConfirm": "Review before changes",
-  },
-  "projectRecovery": {
-    "unavailable": "Unavailable",
-    "folderMissing": "Folder not found on this computer",
-    "restore": "Restore",
-    "clean": "Clean up",
-    "cancel": "Cancel",
-    "cleanLabel": "Clean up unavailable projects",
-    "cleanTitle": "Clean up {{count}} unavailable projects?",
-    "cleanBody": "Their groups will be collapsed and can be restored later.",
-    "checkFailed": "Could not check the project status. Try again later.",
-    "incompleteHistory": "The recovery record is incomplete. Contact the maintainers to check it.",
-    "invalidDirectory": "Choose a usable folder.",
-    "inspectFailed": "Could not read this folder. Check its access permissions.",
-    "pathConflict": "This folder already belongs to another project. Choose a different folder.",
-    "stateChanged": "The project status has changed. Confirm again.",
-    "failed": "The operation did not complete. Check the folder access permissions and the project group permissions, then try again."
   }
 } as const;

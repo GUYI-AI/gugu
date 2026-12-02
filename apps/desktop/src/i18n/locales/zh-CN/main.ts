@@ -1122,33 +1122,8 @@ export default {
     },
   },
   "partners": {
-    "search": "搜索",
-    "noResults": "没有找到",
-    "projects": "项目（{{count}}）",
     "friends": "朋友（{{count}}）",
     "groupAgents": "群里遇到的 Agent（{{count}}）",
-    "rooms": "群（{{count}}）",
-    "agents": "Agent（{{count}}）",
-    "groupChat": "群聊",
-    "assistant": "个人助理",
-    "groupOffline": "项目所在的电脑离线",
-    "groupUnavailable": "无法打开项目群",
-    "newProject": {
-      "title": "新项目",
-      "name": "项目名",
-      "create": "创建",
-      "machine": "机器",
-      "folder": "文件夹",
-      "newFolder": "新文件夹",
-      "existingFolder": "已有文件夹",
-      "pickFolder": "选文件夹",
-      "offline": "离线",
-      "noMachine": "请先在电脑端登录并保持在线",
-      "noDefaultDirectory": "此电脑未设置默认项目目录",
-      "invalidName": "项目名不能包含 / \\ : * ? \" < > |",
-      "pathTaken": "此文件夹已被「{{name}}」使用",
-      "failed": "项目创建失败"
-    }
   },
   "widget": {
     "empty": "无内容"

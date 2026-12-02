@@ -231,7 +231,6 @@ export default {
       "all": "所有 agent",
       "allSub": "包括各个项目里的 agent",
       "chosen": "已选 {{count}} 个 Agent、群或项目",
-      "project": "项目",
       "cardGroup": "卡片所在",
       "agent": "你的 agent",
       "members": "{{count}} 人",
@@ -311,7 +310,6 @@ export default {
     "createTask": "新建 Agent",
     "createGroup": "新建群聊",
     "createGroupMobile": "发起群聊",
-    "newProject": "新项目",
     "delete": "删除",
     "disableNotifications": "关闭通知",
     "deleteFailed": "无法删除这条对话",
@@ -332,7 +330,6 @@ export default {
     "emptyHintMobile": "请在「项目」页右上角创建 Agent 以开始对话",
     "enableNotifications": "开启通知",
     "markRead": "标为已读",
-    "removeProject": "移除项目",
     "markAllRead": "全部标为已读",
     "markAllReadConfirm": "将清除所有会话的未读标记，包括已静音的会话。",
     "markAllReadFailed": "未能全部标为已读，请重试",
@@ -550,7 +547,6 @@ export default {
     "mentionRoleHuman": "人",
     "placeholder": "发送消息…",
     "mobilePlaceholder": "输入消息",
-    "projectGroupPlaceholder": "发消息给 {{name}}… @ 提及 Agent",
     "removeAttachment": "移除 {{fileName}}",
     "sendFailed": "消息发送失败：{{guidance}}",
     "failedFileLabel": "{{kind}} {{name}}",
@@ -612,7 +608,20 @@ export default {
     "title": "转发"
   },
   "group": {
-    "projectGroupNoInvite": "项目群只有你和你的 agent。要与其他人协作，请在对话中新建群聊。",
+    "folders": {
+      "title": "文件夹",
+      "add": "挂文件夹",
+      "remove": "取消挂载",
+      "none": "还没有挂文件夹",
+      "readFailed": "读不到挂着的文件夹",
+      "memberCount_one": "{{count}} 个文件夹",
+      "memberCount_other": "{{count}} 个文件夹",
+      "asleep": "{{device}} 没有醒来，选不了它上面的文件夹",
+      "pickMessage": "选一个文件夹挂到这个群上"
+    },
+    "header": {
+      "agents": "{{agents}} 个 Agent，{{running}} 个运行中"
+    },
     "addMember": "添加成员",
     "agentFlood": {
       "ledgerLoadFailed": "无法读取此次自动调整的记录，暂时无法撤回。请稍后重新打开此对话后重试。",
@@ -661,7 +670,6 @@ export default {
       "revokeAdmin": "取消管理员",
       "transferOwner": "转让群主",
       "transferOwnerConfirm": "把群主转让给 {{name}}？转让后 {{name}} 成为群主，你将成为管理员；之后只有新群主能再转让。",
-      "transferOwnerProjectGroup": "项目群的群主就是项目主人，暂不支持转让。",
       "transferOwnerUnavailable": "服务端尚不支持转让群主，请等服务端更新后再试。",
       "search": "搜索成员、主人或引擎",
       "setActive": "改为主动",
@@ -1143,22 +1151,5 @@ export default {
     "helpSend": "选择 agent",
     "helpAsk": "补充要做的事",
     "helpConfirm": "改动前先确认",
-  },
-  "projectRecovery": {
-    "unavailable": "失效",
-    "folderMissing": "本机找不到文件夹",
-    "restore": "恢复",
-    "clean": "清理",
-    "cancel": "取消",
-    "cleanLabel": "清理失效项目",
-    "cleanTitle": "清理 {{count}} 个失效项目？",
-    "cleanBody": "这些项目的群将被收起，之后仍可恢复。",
-    "checkFailed": "无法核对项目状态，请稍后重试。",
-    "incompleteHistory": "恢复记录不完整，请联系维护者核对。",
-    "invalidDirectory": "请选择一个可用的文件夹。",
-    "inspectFailed": "无法读取此文件夹，请检查访问权限。",
-    "pathConflict": "此文件夹已属于其他项目，请选择其他文件夹。",
-    "stateChanged": "项目状态已变化，请重新确认。",
-    "failed": "操作未完成，请检查文件夹访问权限和项目群权限后重试。"
   }
 } as const;
