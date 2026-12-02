@@ -67,11 +67,8 @@ export function PhoneNewProjectPage({ active, onBack, onCreated }: {
   const [error, setError] = useState<string | null>(null)
   const nameInput = useRef<HTMLInputElement>(null)
 
-  const device = machines.find((row) => row.device_id === pickedMachineId && row.is_online) ?? machines.find((row) => row.is_online) ?? null
-  const deviceId = device?.device_id ?? null
-  const folderPath = existingFolder && existingFolder.deviceId === deviceId ? existingFolder.path : null
+  const { device, folderPath, host } = selectProjectLocation(machines, pickedMachineId, existingFolder)
   // 那台机器的默认项目目录(它自己的设置,同电脑设置 → 机器 → 默认项目目录):那台机器的设置 replica,这台手机的线路。
-  const host = device ? (device.is_current_device ? LOCAL_SETTINGS_HOST_KEY : device.device_id) : null
   const settings = useReplica(appSettingsModel, host ? ['localProject', host] : null)
   const shownDirectory = settings.state === 'value'
     ? { path: (settings.value.value as { defaultProjectsDirectory?: string }).defaultProjectsDirectory?.trim() || null } : null
@@ -87,20 +84,11 @@ export function PhoneNewProjectPage({ active, onBack, onCreated }: {
 
   if (picking && device) {
     const closePicker = () => navigateMobile(() => setPicking(false), 'pop')
-    return (
-      <Pane paneRole="detail" mobile className="gg-partners" data-testid="phone-new-project-folder">
-        <PaneHeader mobile leading={<PaneBackButton label={t('shell.back')} onBack={closePicker} />} title={t('partners.newProject.pickFolder')} />
-        <div className="gg-partners-picker">
-          {/* The picker owns its home starting point; an unread project setting supplies no starting path. */}
-          <RemoteFolderPicker
-            deviceId={device.device_id}
-            initialPath={shownDirectory?.path ?? undefined}
-            onSelect={(path) => navigateMobile(() => { setExistingFolder({ deviceId: device.device_id, path }); setPicking(false) }, 'pop')}
-            onCancel={closePicker}
-          />
-        </div>
-      </Pane>
-    )
+    const selectFolder = (path: string) => navigateMobile(() => {
+      setExistingFolder({ deviceId: device.device_id, path })
+      setPicking(false)
+    }, 'pop')
+    return renderExistingFolderPicker(device.device_id, shownDirectory, closePicker, selectFolder, t)
   }
 
   return (
@@ -142,6 +130,28 @@ export function PhoneNewProjectPage({ active, onBack, onCreated }: {
 }
 
 type ProjectDirectory = { path: string | null } | null
+
+function selectProjectLocation(machines: readonly Device[], pickedMachineId: string | null, existingFolder: { deviceId: string; path: string } | null) {
+  const device = machines.find((row) => row.device_id === pickedMachineId && row.is_online)
+    ?? machines.find((row) => row.is_online)
+    ?? null
+  const deviceId = device?.device_id ?? null
+  const folderPath = existingFolder && existingFolder.deviceId === deviceId ? existingFolder.path : null
+  const host = device ? (device.is_current_device ? LOCAL_SETTINGS_HOST_KEY : device.device_id) : null
+  return { device, folderPath, host }
+}
+
+function renderExistingFolderPicker(deviceId: string, directory: ProjectDirectory, closePicker: () => void, selectFolder: (path: string) => void, t: TFunction<'main'>) {
+  return (
+    <Pane paneRole="detail" mobile className="gg-partners" data-testid="phone-new-project-folder">
+      <PaneHeader mobile leading={<PaneBackButton label={t('shell.back')} onBack={closePicker} />} title={t('partners.newProject.pickFolder')} />
+      <div className="gg-partners-picker">
+        {/* The picker owns its home starting point; an unread project setting supplies no starting path. */}
+        <RemoteFolderPicker deviceId={deviceId} initialPath={directory?.path ?? undefined} onSelect={selectFolder} onCancel={closePicker} />
+      </div>
+    </Pane>
+  )
+}
 
 function projectFolderValue(folderPath: string | null, shownDirectory: ProjectDirectory, trimmed: string, placeholder: string, showLoading: boolean, t: TFunction<'main'>): ReactNode {
   return folderPath
