@@ -18,7 +18,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "./ui/collapsible";
+} from "@/components/ui/Collapsible";
 import { cn } from "@/lib/utils";
 import { usePauseFollow } from "./thread-follow";
 

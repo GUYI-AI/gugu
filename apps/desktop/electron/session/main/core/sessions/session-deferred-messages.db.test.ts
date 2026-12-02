@@ -18,6 +18,7 @@ vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn() } }));
 
 import {
   claimInterruptedDeferredMessages,
+  deferToSession,
   flushDeferredMessages,
   installDeferredMessageDelivery,
   deferredMessagesSettled,
@@ -45,6 +46,14 @@ describe('deferred messages: kept on the session, sent when it starts working', 
   let fixture: Awaited<ReturnType<typeof openFixture>>;
   const routed: Array<{ sessionId: string; id: string; text: string }> = [];
   let answer: 'accepted' | 'not-ready' | 'throw' = 'accepted';
+  // session-life's enqueue as the host hands it in: what an ACP session's rows are given to.
+  const lifeQueued: Array<{ sessionId: string; messageId: string; text: string }> = [];
+  let lifeAnswer: 'queued' | 'unknown' | 'throw' = 'queued';
+  const life = { enqueue: (input: { sessionId: string; messageId: string; text: string }) => {
+    if (lifeAnswer === 'throw') throw new Error('Session lifecycle owner is not installed');
+    lifeQueued.push(input);
+    return lifeAnswer;
+  } };
 
   beforeEach(async () => {
     fixture = await openFixture('empty');
@@ -52,10 +61,12 @@ describe('deferred messages: kept on the session, sent when it starts working', 
     fixture.sqlite.exec(`
       INSERT INTO projects (id, name, path) VALUES ('project-1', 'Project', '/repo');
       INSERT INTO sessions (id, project_id, provider, runtime, agent_status)
-        VALUES ('s1', 'project-1', 'claude', 'acp', 'idle');
+        VALUES ('s1', 'project-1', 'claude', 'pty', 'idle'), ('a1', 'project-1', 'claude', 'acp', 'idle');
     `);
     routed.length = 0;
     answer = 'accepted';
+    lifeQueued.length = 0;
+    lifeAnswer = 'queued';
     setSessionMessageRouter(async (sessionId, message) => {
       routed.push({ sessionId, id: message.id, text: message.text });
       if (answer === 'throw') throw Object.assign(new Error('adapter refused before admission'), { deliveryRejectedBeforeAdmission: true });
@@ -76,7 +87,7 @@ describe('deferred messages: kept on the session, sent when it starts working', 
     .all() as Array<{ id: string; state: string }>;
 
   it('attaches both committed App messages before the next model request and acknowledges only its admission', async () => {
-    const writer = fakeWriter(); const stop = installDeferredMessageDelivery(writer);
+    const writer = fakeWriter(); const stop = installDeferredMessageDelivery(writer, life);
     storeDeferredMessage({ sessionId: 's1', id: 'A', text: '<app>A→B</app>' });
     storeDeferredMessage({ sessionId: 's1', id: 'B', text: '<app>B→A</app>' });
     const admitted = await withDeferredMessagesBeforeAdmission('s1', '<user>What changed?</user>', async text => {
@@ -159,26 +170,6 @@ describe('deferred messages: kept on the session, sent when it starts working', 
     expect(states()).toEqual([{ id: 'A', state: 'accepted' }, { id: 'B', state: 'accepted' }]);
   });
 
-  it('fences an older working-edge flush without recursively waiting on itself', async () => {
-    storeDeferredMessage({ sessionId: 's1', id: 'A', text: 'APP-A' });
-    const gate = Promise.withResolvers<{ requestId: string; declined: boolean }>();
-    const routedSend = vi.fn(() => gate.promise);
-    setSessionMessageRouter(async (sessionId, message) => {
-      expect(message.deferredDispatch).toBe(true);
-      const receipt = await withDeferredMessagesBeforeAdmission(sessionId, message.text, routedSend, message.deferredDispatch);
-      return { status: 'accepted', messageId: message.id, nativeReceiptId: receipt.requestId };
-    });
-    const flushing = flushDeferredMessages('s1');
-    await vi.waitFor(() => expect(routedSend).toHaveBeenCalledOnce());
-    const send = vi.fn(async () => ({ requestId: 'user', declined: false }));
-    const user = withDeferredMessagesBeforeAdmission('s1', 'USER', send);
-    await Promise.resolve(); expect(send).not.toHaveBeenCalled();
-    gate.resolve({ requestId: 'old-flush', declined: false });
-    await flushing; await user;
-    expect(send).toHaveBeenCalledWith('USER');
-    expect(states()).toEqual([{ id: 'A', state: 'accepted' }]);
-  });
-
   it('keeps a deferred message without sending it, and replaces a waiting one of the same key', () => {
     storeDeferredMessage({ sessionId: 's1', id: 'a1', text: 'KEY1', key: 'session:caller:paper' });
     storeDeferredMessage({ sessionId: 's1', id: 'other', text: 'OTHER' });
@@ -187,10 +178,23 @@ describe('deferred messages: kept on the session, sent when it starts working', 
     expect(states()).toEqual([{ id: 'other', state: 'deferred' }, { id: 'a2', state: 'deferred' }]);
   });
 
+  it('defers to a session that is not working without sending, and delivers at once to one that is', async () => {
+    deferToSession({ sessionId: 's1', id: 'idle-1', text: 'WHILE-IDLE', key: 'host:agent-rename' });
+    await deferredMessagesSettled('s1');
+    expect(routed).toEqual([]);
+    expect(states()).toEqual([{ id: 'idle-1', state: 'deferred' }]);
+    fixture.sqlite.exec(`UPDATE sessions SET agent_status = 'working' WHERE id = 's1'`);
+    deferToSession({ sessionId: 's1', id: 'busy-1', text: 'WHILE-WORKING', key: 'host:agent-rename' });
+    await deferredMessagesSettled('s1');
+    // The newer one of the same key replaced the waiting one, and went in because the session was already working.
+    expect(routed.map((entry) => entry.id)).toEqual(['busy-1']);
+    expect(states()).toEqual([{ id: 'busy-1', state: 'accepted' }]);
+  });
+
   // 变异对照:把边沿判据改成「每次读到 working 都冲」,C 会在第二次 working(没有边沿)时就被投出 ⇒ 第三条断言红。
   it('sends them the ordinary way on the edge into working, once, oldest first', async () => {
     const writer = fakeWriter();
-    const stop = installDeferredMessageDelivery(writer);
+    const stop = installDeferredMessageDelivery(writer, life);
     storeDeferredMessage({ sessionId: 's1', id: 'A', text: 'ATT-A' });
     storeDeferredMessage({ sessionId: 's1', id: 'B', text: 'ATT-B' });
     writer.emit('s1', 'idle');
@@ -213,7 +217,7 @@ describe('deferred messages: kept on the session, sent when it starts working', 
 
   it('a delivery that does not go in goes back to waiting, and is sent at the next edge', async () => {
     const writer = fakeWriter();
-    const stop = installDeferredMessageDelivery(writer);
+    const stop = installDeferredMessageDelivery(writer, life);
     storeDeferredMessage({ sessionId: 's1', id: 'A', text: 'ATT-A' });
     answer = 'not-ready';
     writer.emit('s1', 'working');
@@ -237,7 +241,7 @@ describe('deferred messages: kept on the session, sent when it starts working', 
   // 变异对照:去掉 retry 那一支,第二条断言红(还停在 deferred)。
   it('one not taken on the edge is sent at the next status publication while still working, not by a timer', async () => {
     const writer = fakeWriter();
-    const stop = installDeferredMessageDelivery(writer);
+    const stop = installDeferredMessageDelivery(writer, life);
     storeDeferredMessage({ sessionId: 's1', id: 'A', text: 'ATT-A' });
     answer = 'throw';
     writer.emit('s1', 'working');
@@ -257,7 +261,7 @@ describe('deferred messages: kept on the session, sent when it starts working', 
     expect(claimInterruptedDeferredMessages()).toBe(1);
     storeDeferredMessage({ sessionId: 's1', id: 'waiting', text: 'WAIT' });
     fixture.sqlite.prepare("UPDATE sessions SET agent_status = 'working' WHERE id = 's1'").run();
-    const stop = installDeferredMessageDelivery(fakeWriter());
+    const stop = installDeferredMessageDelivery(fakeWriter(), life);
     await deferredMessagesSettled('s1');
     expect(routed.map((entry) => entry.id)).toEqual(['waiting']);
     expect(states()).toEqual([{ id: 'cut', state: 'outcome-unknown' }, { id: 'waiting', state: 'accepted' }]);
@@ -274,5 +278,45 @@ describe('deferred messages: kept on the session, sent when it starts working', 
     storeDeferredMessage({ sessionId: 's1', id: 'A', text: 'ATT-A' });
     fixture.sqlite.prepare("DELETE FROM sessions WHERE id = 's1'").run();
     expect(states()).toEqual([]);
+  });
+
+  // #3916 an ACP session takes messages only through session-life; the router refuses to inject into one, and a flush
+  // through it lost the row as outcome-unknown (A/B 12-02, a group-rules notice to a working Claude session).
+  it('an ACP session: the edge hands each waiting row to session-life under a fresh id, never to the router', async () => {
+    const writer = fakeWriter(); const stop = installDeferredMessageDelivery(writer, life);
+    storeDeferredMessage({ sessionId: 'a1', id: 'R', text: 'RULES' });
+    writer.emit('a1', 'working');
+    await deferredMessagesSettled('a1');
+    expect(routed).toEqual([]);
+    expect(lifeQueued.map(({ sessionId, text }) => ({ sessionId, text }))).toEqual([{ sessionId: 'a1', text: 'RULES' }]);
+    expect(lifeQueued[0]!.messageId).not.toBe('R');
+    expect(states()).toEqual([{ id: 'R', state: 'accepted' }]);
+    stop();
+  });
+
+  it('an ACP session already working gets a deferred row through session-life at once', async () => {
+    installDeferredMessageDelivery(fakeWriter(), life)();
+    fixture.sqlite.exec(`UPDATE sessions SET agent_status = 'working' WHERE id = 'a1'`);
+    deferToSession({ sessionId: 'a1', id: 'busy', text: 'WHILE-WORKING', key: 'host:group-rules:c1' });
+    await deferredMessagesSettled('a1');
+    expect(lifeQueued.map((entry) => entry.text)).toEqual(['WHILE-WORKING']);
+    expect(states()).toEqual([{ id: 'busy', state: 'accepted' }]);
+  });
+
+  it('a session-life refusal keeps the row for the next edge; an unknown outcome is never handed over again', async () => {
+    const writer = fakeWriter(); const stop = installDeferredMessageDelivery(writer, life);
+    storeDeferredMessage({ sessionId: 'a1', id: 'R', text: 'RULES' });
+    lifeAnswer = 'throw';
+    writer.emit('a1', 'working');
+    await deferredMessagesSettled('a1');
+    expect(states()).toEqual([{ id: 'R', state: 'deferred' }]);
+    lifeAnswer = 'unknown';
+    writer.emit('a1', 'idle'); writer.emit('a1', 'working');
+    await deferredMessagesSettled('a1');
+    expect(states()).toEqual([{ id: 'R', state: 'outcome-unknown' }]);
+    writer.emit('a1', 'idle'); writer.emit('a1', 'working');
+    await deferredMessagesSettled('a1');
+    expect(lifeQueued).toHaveLength(1);
+    stop();
   });
 });

@@ -673,7 +673,7 @@ describe('session-direct live-only delivery', () => {
     const beforeAdmission = () => { if (!current) throw new Error('original owner revoked'); };
     const inject = vi.fn(async () => true);
     const realRouter = new SessionpageLocalDeliveryRouter([{
-      liveSessionIdByAgent: () => target.sessionId,
+      boundSessionIdByAgent: () => target.sessionId,
       deliveryKeyForSession: () => target.sessionId,
       sessionProviderSurface: async () => { entered.resolve(); await release.promise; return { providerId: 'codex', surface: 'tui' as const }; },
       tryInjectSessionMessage: inject,

@@ -20,10 +20,10 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "./ui/collapsible";
+} from "@/components/ui/Collapsible";
 import { cn } from "@/lib/utils";
 import { live } from "./elements/surfaces";
-import { Button } from "./ui/button";
+import { Button } from "@/components/ui/Button";
 import { Textarea } from "./ui/textarea";
 import { approvalOptionLabels, useAuiCopy, type AuiCopy } from "./copy";
 import { usePauseFollow } from "./thread-follow";
@@ -503,6 +503,7 @@ function ToolFallbackApproval({
       {question && (
         <Button
           size="sm"
+          variant="primary"
           className={pressable}
           onClick={submitAnswer}
           disabled={submitted || !answer.trim()}
@@ -549,6 +550,7 @@ function ToolFallbackApproval({
         <div className="flex items-center gap-2">
           <Button
             size="sm"
+            variant="primary"
             className={pressable}
             onClick={() => respondWithOption(confirming)}
             disabled={submitted}
@@ -557,7 +559,7 @@ function ToolFallbackApproval({
           </Button>
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             className={pressable}
             onClick={() => setConfirmingId(null)}
             disabled={submitted}
@@ -591,7 +593,7 @@ function ToolFallbackApproval({
               <Button
                 key={option.id}
                 size="sm"
-                variant={option === allowOptions[0] ? "default" : "outline"}
+                variant={option === allowOptions[0] ? "primary" : "secondary"}
                 className={pressable}
                 onClick={() => handleOption(option)}
                 disabled={submitted}
@@ -603,7 +605,7 @@ function ToolFallbackApproval({
           {rejectOptions.length === 0 && !question && (
             <Button
               size="sm"
-              variant="outline"
+              variant="secondary"
               className={pressable}
               onClick={() => respond(false)}
               disabled={submitted}
@@ -650,6 +652,7 @@ function ToolFallbackApproval({
       <div className="flex items-center gap-2">
         <Button
           size="sm"
+          variant="primary"
           className={pressable}
           onClick={() => respond(true)}
           disabled={submitted}
@@ -658,7 +661,7 @@ function ToolFallbackApproval({
         </Button>
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           className={pressable}
           onClick={() => respond(false)}
           disabled={submitted}

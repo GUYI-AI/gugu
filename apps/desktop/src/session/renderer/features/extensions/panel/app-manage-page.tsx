@@ -7,7 +7,7 @@ import './app-manage-page.css';
 import { ResourceMenu } from '@/components/ResourceMenu';
 import { runResourceAction } from '@/lib/resourceActions';
 import { Button } from '@renderer/lib/ui/button';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@renderer/lib/ui/collapsible';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/Collapsible';
 import { InfoTooltip } from '@renderer/lib/ui/info-tooltip';
 import { Switch } from '@renderer/lib/ui/switch';
 import { cn } from '@renderer/utils/utils';
@@ -347,12 +347,12 @@ function agentsSection(
           </ReadingSlot>} />
       ) : null}
       {manifest.contributes.instructions ? (
-        <Collapsible className="mg-row is-block" data-testid="app-product-instructions">
-          <CollapsibleTrigger className="mg-row-toggle">
+        <Collapsible data-slot="collapsible" className="mg-row is-block" data-testid="app-product-instructions">
+          <CollapsibleTrigger data-slot="collapsible-trigger" className="mg-row-toggle">
             <span>{translate('extensions.addsInstructions')}</span>
             <ChevronRight className="size-4" />
           </CollapsibleTrigger>
-          <CollapsibleContent><p className="mg-fold">{manifest.contributes.instructions}</p></CollapsibleContent>
+          <CollapsibleContent data-slot="collapsible-content"><p className="mg-fold">{manifest.contributes.instructions}</p></CollapsibleContent>
         </Collapsible>
       ) : null}
     </fieldset> };
@@ -369,12 +369,12 @@ function agentToolsRows(
       // Live and not read yet: what decides the heading (how many tools) is unknown, so its place, ❌ 「给 agent 的工具」 first.
       toolsLive && api.agentTools && tools.state === 'unknown' ? <Row title={<Unknown className="w-24" />} testId="app-manage-tools" />
       : tools.state === 'value' && tools.value && tools.value.length > 0 ? (
-        <Collapsible className="mg-row is-block" data-testid="app-manage-tools">
-          <CollapsibleTrigger className="mg-row-toggle">
+        <Collapsible data-slot="collapsible" className="mg-row is-block" data-testid="app-manage-tools">
+          <CollapsibleTrigger data-slot="collapsible-trigger" className="mg-row-toggle">
             <span>{translate('extensions.manageTools', { n: String(tools.value.length) })}</span>
             <ChevronRight className="size-4" />
           </CollapsibleTrigger>
-          <CollapsibleContent>
+          <CollapsibleContent data-slot="collapsible-content">
             <span className="mk-tools">
               {tools.value.map((tool) => (
                 <span className="contents" key={tool.name}>
