@@ -110,6 +110,7 @@ const {
   renewedLifetimeMs,
   resetPlatformIssueBackoffsForTest,
   clearPlatformIssueBackoff,
+  credentialForRuntimeRequest,
 } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model')
 const { HostLocaleStore, installHostLocaleStore } = await import('../../../../apps/desktop/electron/host-locale-store')
 // The refusal sentences are host copy; these cases read the Chinese host's.
@@ -326,6 +327,42 @@ describe('#2503 session-page sessions carry the designated model', () => {
     expect(platform.spawnEnv).toEqual({})
     expect(platform.platformProvider?.baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/gugu-platform-relay\/[a-f0-9-]+\/v1$/)
   })
+  it('returns the current runtime lease and rejects requests after its session is released', async () => {
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    platformLaunch('glm-5.2-codex', 900_000)
+    try {
+      await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      await expect(credentialForRuntimeRequest(SESSION)).resolves.toBe('sk-session')
+      expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+      expect(renewPlatformModelAccess).not.toHaveBeenCalled()
+    } finally {
+      await releasePlatformModelForSession(SESSION)
+    }
+    await expect(credentialForRuntimeRequest(SESSION)).rejects.toThrow('platform runtime credential session is not active')
+    expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+  })
+
+  it('reuses a still-valid lease during issue backoff after request-time rotation fails', async () => {
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    platformLaunch('glm-5.2-codex', 45_000)
+    issuePlatformModelAccess.mockRejectedValueOnce(new ModelAccessHttpError('temporarily unavailable', 503))
+    const observation = vi.fn()
+    try {
+      await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider,
+        onCredentialObservation: observation,
+      })
+      await expect(credentialForRuntimeRequest(SESSION)).resolves.toBe('sk-session')
+      await expect(credentialForRuntimeRequest(SESSION)).resolves.toBe('sk-session')
+      expect(issuePlatformModelAccess).toHaveBeenCalledOnce()
+      const failures = observation.mock.calls.filter(([event]) => event.operation === 'issue' && event.outcome === 'failure')
+      expect(failures).toEqual([[expect.objectContaining({ generation: 'sess-1', classification: 'serviceUnavailable' })]])
+    } finally {
+      await releasePlatformModelForSession(SESSION)
+    }
+  })
+
   it('rotates an expired config-backed credential before proxying the real request', async () => {
     let authorization: string | undefined
     let requestBody = ''
