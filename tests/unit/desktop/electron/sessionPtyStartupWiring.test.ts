@@ -117,3 +117,46 @@ describe('session terminal startup wiring', () => {
     expect(f.emdash.emitSessionpageAgentEvent).toHaveBeenCalledExactlyOnceWith({ type: 'relayed-edge' })
   })
 })
+
+describe('terminal launch options', () => {
+  const override = { command: 'sidecar-ui', args: ['--attach'], env: { MODE: 'override' } }
+  const platform = { clientArgs: ['--relay'], env: { MODE: 'relay', RELAY: 'enabled' }, spawnEnv: { SESSION: 'local' } }
+  const merged = { ...override, args: ['--attach', '--relay'], env: { MODE: 'override', RELAY: 'enabled' } }
+
+  it.each([
+    { name: 'held with an override', reusedHeld: true, launchOverride: override, env: platform.env, expected: merged },
+    { name: 'new with an override', reusedHeld: false, launchOverride: override, env: platform.env, expected: merged },
+    { name: 'held with no override', reusedHeld: true, launchOverride: null, env: platform.env, expected: null },
+    { name: 'new with no relay environment', reusedHeld: false, launchOverride: override, env: {}, expected: override },
+    {
+      name: 'new with a native launch',
+      reusedHeld: false,
+      launchOverride: null,
+      env: platform.env,
+      expected: { command: 'native-tui', args: ['--resume', '--relay'], env: { ...platform.env, SESSION: 'local' } },
+    },
+  ])('keeps the launch contract for $name', async ({ reusedHeld, launchOverride, env, expected }) => {
+    const startSessionTuiHost = vi.fn(async () => launchOverride)
+    const platformResult = { ...platform, env }
+    const globals = {
+      startSessionTuiHost,
+      createLogger: () => ({ info: vi.fn() }),
+      findInjectionContract: () => ({}),
+      hasCredentialSink: () => true,
+    }
+    const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-pty-start.ts', import.meta.url), 'utf8')
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    })
+    const run: () => Promise<unknown> = runInNewContext(
+      `${outputText}\n() => exports.createSessionpagePtyHook(options)(info)`,
+      {
+        exports: {}, require: () => globals, process: { env: {} },
+        options: { sessionpagePlatformHooks: { ptyPlatform: async () => ({ platform: platformResult, reusedHeld }) } },
+        info: { sessionId: 'terminal', providerId: 'codex', baseCommand: 'native-tui', baseArgs: ['--resume'] },
+      },
+    )
+    await expect(run()).resolves.toEqual(expected)
+    expect(startSessionTuiHost).toHaveBeenCalledOnce()
+  })
+})
