@@ -24,7 +24,7 @@ const attempts = new Map<string, Attempt>()
 
 function intent(request: SessionpageSessionCreateRequest & { attachments?: unknown }): string {
   const { clientRequestId: _requestId, initialMessageId: _messageId, attachments: _manifest, ...options } = request
-  return JSON.stringify(Object.entries(options).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b)))
+  return JSON.stringify(Object.entries<unknown>(options).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b)))
 }
 
 export function readAttachmentCreation(key: string): SessionCreateAttachmentDraftRequest | null {
@@ -41,17 +41,6 @@ export function completeAttachmentCreation(key: string, request: SessionCreateAt
   if (attempt?.request === request && attempt.result?.attachmentDraft.state === 'admitted') attempts.delete(key)
 }
 
-function hasConflictingAttachmentAttempt(
-  attempt: Attempt,
-  ownerId: string,
-  deviceId: string,
-  request: SessionpageSessionCreateRequest,
-  files: readonly CreationFile[],
-): boolean {
-  return attempt.ownerId !== ownerId || attempt.deviceId !== deviceId || attempt.input !== intent(request)
-    || attempt.files.length !== files.length || attempt.files.some((entry, index) => entry.id !== files[index]?.id || entry.file !== files[index]?.file)
-}
-
 /** Creates once, places every file in that task's real DM, then asks the host to verify and admit the stable first turn. */
 export function submitAttachmentCreation({ key, ownerId, deviceId, request, files, ports }: {
   key: string; ownerId: string; deviceId: string; request: SessionpageSessionCreateRequest
@@ -59,17 +48,16 @@ export function submitAttachmentCreation({ key, ownerId, deviceId, request, file
 }): Promise<Receipt> {
   let attempt = attempts.get(key)
   if (attempt) {
-    if (hasConflictingAttachmentAttempt(attempt, ownerId, deviceId, request, files)) {
+    if (attempt.ownerId !== ownerId || attempt.deviceId !== deviceId || attempt.input !== intent(request)
+      || attempt.files.length !== files.length || attempt.files.some(({ id, file }, index) => id !== files[index].id || file !== files[index].file))
       return Promise.reject(Object.assign(new Error('The previous attachment task is still pending; retry its original device, options and files'), { code: 'creation_attachments_pending' }))
-    }
     if (attempt.running) return attempt.running
   } else {
     if (!ownerId || !deviceId || !files.length) return Promise.reject(new Error('An account, device and original files are required'))
     attempt = { ownerId, deviceId, input: intent(request), files: files.map((entry) => ({ ...entry })), placements: new Map() }
     attempts.set(key, attempt)
   }
-  const retained = attempt
-  const run = async (): Promise<Receipt> => {
+  const run = async (retained: Attempt): Promise<Receipt> => {
     await ports.assertAccount()
     if (!retained.request) {
       const attachments = await Promise.all(retained.files.map(async (entry) => ({ id: entry.id, ...await ports.describe(entry.file) })))
@@ -101,18 +89,15 @@ export function submitAttachmentCreation({ key, ownerId, deviceId, request, file
     const admitted = await ports.admit({ conversationId: created.conversationId, clientRequestId: original.clientRequestId,
       initialMessageId: original.initialMessageId, placements })
     assertCreationAttachmentReceipt(original, admitted)
-    assertOriginalAttachmentAdmission(created, admitted)
+    if (admitted.attachmentDraft.state !== 'admitted' || admitted.conversationId !== created.conversationId
+      || admitted.projectId !== created.projectId || admitted.attachmentTarget.agentUserId !== created.attachmentTarget.agentUserId
+      || admitted.attachmentTarget.chatId !== created.attachmentTarget.chatId)
+      throw Object.assign(new Error('The host did not admit this task’s original attachment turn'), { code: 'creation_attachments_unconfirmed' })
     retained.result = admitted
     return { request: original, result: admitted }
   }
-  const running = run()
-  retained.running = running
-  void running.finally(() => { if (retained.running === running) retained.running = undefined }).catch(() => {})
+  const running = run(attempt)
+  attempt.running = running
+  void running.finally(() => { if (attempt.running === running) attempt.running = undefined }).catch(() => {})
   return running
-}
-
-function assertOriginalAttachmentAdmission(created: SessionCreateAttachmentDraftResult, admitted: SessionCreateAttachmentDraftResult) {
-  if (admitted.attachmentDraft.state !== 'admitted' || admitted.conversationId !== created.conversationId
-    || admitted.projectId !== created.projectId || admitted.attachmentTarget.agentUserId !== created.attachmentTarget.agentUserId
-    || admitted.attachmentTarget.chatId !== created.attachmentTarget.chatId) throw Object.assign(new Error('The host did not admit this task’s original attachment turn'), { code: 'creation_attachments_unconfirmed' })
 }
