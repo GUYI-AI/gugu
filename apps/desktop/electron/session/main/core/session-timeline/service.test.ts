@@ -405,6 +405,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
     syncTerminals: () => {},
     syncLiveReply: () => undefined,
     syncActiveTurn: () => undefined,
+    syncRuntime: () => undefined,
     syncQueuedPrompts: (prompts) => {
       queuedPrompts = prompts.map(({ id, text }) => ({ id, text }));
     },

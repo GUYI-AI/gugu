@@ -155,3 +155,33 @@ it('keeps terminal order and sends only terminal rows with changed presentation'
   timeline.syncTerminals([updated]);
   expect(output[2]).toMatchObject({ terminalIds: ['first'], terminals: [updated] });
 });
+
+it("carries the runtime's own state whole in every snapshot and batch, its running turn by the timeline's id", async () => {
+  const timeline = await open();
+  const output = updates(timeline);
+  const running: TranscriptTurn = { id: 'S:turn:1', seq: 1, initiator: 'user', items: [{ kind: 'message', id: 'ask', seq: 1, role: 'user', text: 'Go' }] };
+  timeline.syncActiveTurn(running);
+  // No runtime reports on it yet: readers fall back to reading the turns.
+  expect(timeline.getSnapshot().runtime).toBeUndefined();
+  expect(output.at(-1)!.runtime).toBeUndefined();
+
+  const working = { lifecycle: 'working' as const, generating: true, backgroundCommandTaskIds: ['bg-1'], backgroundAgentCount: 0 };
+  timeline.syncRuntime(working);
+  expect(timeline.getSnapshot().runtime).toEqual({ ...working, activeTurnId: 'S:turn:1' });
+  expect(output.at(-1)!.runtime).toEqual({ ...working, activeTurnId: 'S:turn:1' });
+  const published = output.length;
+  timeline.syncRuntime(structuredClone(working));
+  expect(output).toHaveLength(published);
+
+  // The turn ends: the next batch says nothing runs, though the turn is still shown.
+  const ready = { ...working, lifecycle: 'ready' as const, generating: false };
+  timeline.syncActiveTurn(null);
+  timeline.syncRuntime(ready);
+  expect(output.at(-1)!.runtime).toEqual({ ...ready, activeTurnId: null });
+  expect(timeline.getSnapshot().turns.map(turn => turn.id)).toEqual(['S:turn:1']);
+
+  // No runtime reports on it any more: the field goes, so a reader does not keep a stale reading.
+  timeline.syncRuntime(null);
+  expect(output.at(-1)!.runtime).toBeUndefined();
+  expect(timeline.getSnapshot().runtime).toBeUndefined();
+});

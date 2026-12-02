@@ -110,6 +110,7 @@ export function createStandInTimeline(input: StandInTimelineInput): SessionTimel
     syncTerminals: () => {},
     syncLiveReply: () => undefined,
     syncActiveTurn: () => undefined,
+    syncRuntime: () => undefined,
     catchUp: async () => undefined,
     questionOpen: () => false,
     cancelSettlement: () => undefined,
