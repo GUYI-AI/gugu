@@ -60,7 +60,7 @@ describe('the install sheet asks which computers', () => {
     const target = q<HTMLInputElement>('[data-testid="app-consent-device-target"]')!
     expect(target.checked && target.disabled).toBe(true)
     expect(q('[data-testid="app-consent-devices"]')!.textContent).toMatch(/Linux 1.*Mac 2/)
-    expect(q<HTMLInputElement>('[data-testid="extension-consent-also-on-dev-c"]')!.disabled).toBe(true)
+    expect(q<HTMLInputElement>('[data-testid="app-consent-also-on-dev-c"]')!.disabled).toBe(true)
     // Each row is the machine picker's own row: another computer carries its online dot, and its state on the right.
     expect(q('[data-device-id="dev-b"] [data-slot="machine-dot"]')).not.toBeNull()
     expect(q('[data-device-id=""] [data-slot="machine-dot"]')).toBeNull()
@@ -71,14 +71,14 @@ describe('the install sheet asks which computers', () => {
   it('a first install says every agent on a newly installed computer gets it; the yes carries the computers ticked and nothing about agents', async () => {
     await ask()
     expect(q('[data-testid="app-consent-grant"]')!.textContent).not.toMatch(/Ops/)
-    await act(async () => { q<HTMLInputElement>('[data-testid="extension-consent-also-on-dev-b"]')!.click() })
+    await act(async () => { q<HTMLInputElement>('[data-testid="app-consent-also-on-dev-b"]')!.click() })
     await act(async () => { q<HTMLButtonElement>('[data-testid="app-consent-confirm"]')!.click() })
     expect(answers).toEqual([{ requestId: 'r1', outcome: 'confirmed', alsoOn: ['dev-b'] }])
   })
 
   it('an offline computer is listed, greyed and not to be ticked, as the machine picker lists it', async () => {
     await ask()
-    expect(q<HTMLInputElement>('[data-testid="extension-consent-also-on-dev-d"]')!.disabled).toBe(true)
+    expect(q<HTMLInputElement>('[data-testid="app-consent-also-on-dev-d"]')!.disabled).toBe(true)
     expect(q('[data-device-id="dev-d"] [data-slot="machine-dot"]')!.getAttribute('data-state')).toBe('offline')
   })
 

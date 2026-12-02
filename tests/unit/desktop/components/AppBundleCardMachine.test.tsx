@@ -282,11 +282,11 @@ describe("an App card's permissions", () => {
     const fold = q('[data-testid="app-bundle-card-permissions"]') as HTMLDetailsElement
     const summary = () => q('[data-testid="app-bundle-card-permissions-toggle"]')!.textContent
     expect(fold.open).toBe(false)
-    expect(summary()).toBe('apps.bundleCardPermissions:3: Read the filesextensions.expand')
+    expect(summary()).toBe('apps.bundleCardPermissions:3: Read the filesapps.expand')
     await act(async () => q('[data-testid="app-bundle-card-permissions-toggle"]')!.click())
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
     expect(fold.open).toBe(true)
-    expect(summary()).toBe('apps.bundleCardPermissions:3extensions.collapse')
+    expect(summary()).toBe('apps.bundleCardPermissions:3apps.collapse')
     expect([...fold.querySelectorAll('li')].map((item) => item.textContent)).toEqual(permissionLines)
   })
 })

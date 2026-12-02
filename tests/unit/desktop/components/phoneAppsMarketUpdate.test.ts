@@ -258,7 +258,7 @@ describe('「App」 on the phone: an App’s settings page', () => {
 
 // owner 10-19: a market App's versions — its 「自动更新」 switch and every version, any of which installs.
 describe('「App」 on the phone: a market App’s versions and its 「自动更新」', () => {
-  const versionRow = (version: string) => page(`[data-testid="extension-history-notes-${version}"]`)
+  const versionRow = (version: string) => page(`[data-testid="app-history-notes-${version}"]`)
   const history = [
     { version: '1.2.0', publishedAt: '2026-10-18T00:00:00Z', releaseNotes: 'Needs more', apiVersion: 4, minAppVersion: '9.0.0', yanked: null, compat: { reason: 'needs-newer-app', gate: 'semver', minAppVersion: '9.0.0' } },
     { version: '1.1.0', publishedAt: '2026-10-17T00:00:00Z', releaseNotes: '- Faster', apiVersion: 4, minAppVersion: '0.1.0', yanked: null, compat: null },

@@ -41,17 +41,17 @@ describe('I5 — the 「给了…」 summary says what the runtime does', () => 
   it('[control] on and allowed: the summary lists who it is given to', async () => {
     const root = await section()
     expect(root.querySelector('[data-testid="app-given-blocked"]')).toBeNull()
-    expect(root.querySelector('[data-testid="extension-given-searcher"]')).not.toBeNull()
+    expect(root.querySelector('[data-testid="app-given-searcher"]')).not.toBeNull()
   })
 })
 
 it('a refresh that fails over places read before says it failed with a retry; the places stay drawn', async () => {
   const root = await section()
-  expect(root.querySelector('[data-testid="extension-given-searcher"]')).not.toBeNull()
+  expect(root.querySelector('[data-testid="app-given-searcher"]')).not.toBeNull()
   answer.fail = true
   const { appPlaces } = await import('../../../../apps/desktop/src/session/renderer/features/apps/market-replicas')
   await act(async () => { await appPlaces.refresh(`remote:given-${hosts}`, 'searcher').catch(() => undefined) })
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
   expect(root.querySelector('[role="alert"]')).not.toBeNull()
-  expect(root.querySelector('[data-testid="extension-given-searcher"]')).not.toBeNull()
+  expect(root.querySelector('[data-testid="app-given-searcher"]')).not.toBeNull()
 })
