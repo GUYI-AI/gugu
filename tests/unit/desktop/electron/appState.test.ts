@@ -25,7 +25,7 @@ describe('desktop app-state wiring', () => {
     const end = source.indexOf('let hostThemeColors:', start);
     expect(start).toBeGreaterThanOrEqual(0);
     expect(end).toBeGreaterThan(start);
-    const { outputText } = ts.transpileModule(source.slice(start, end) + '\n({ readAppState, writeAppState })', {
+    const { outputText } = ts.transpileModule(source.slice(start, end) + '\n;({ readAppState, writeAppState })', {
       compilerOptions: { target: ts.ScriptTarget.ES2022 },
     });
     const state = runInNewContext(outputText, {
