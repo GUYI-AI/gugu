@@ -515,10 +515,10 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           };
         default: {
           // 咕咕这一侧的失败按原因表说、给原因表的按钮(#7103);咕咕以外的(harness / provider)认得的给修法,认不得的
-          // 说是哪一步、错误码是什么(EPERM…):人有个关键字可报;原话留在本机日志,不上界面(见 user-copy-leak-check)。
+          // 说是哪一步、原话照原样(owner 12-02 msg:d7980b6d、msg:54458bdc;user-copy-leak-check 的基线登记了这一处)。
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
-          const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, store.startFailure, translate);
+          const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, store.startFailureStage, translate);
           if (!reason) return { code: 'start-failed', label: text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
             ? [{ label: translate('taskError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
             : [retry] };

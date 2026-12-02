@@ -2,7 +2,7 @@ import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import type { SessionTranslate } from './stores/session-failure-message';
 import type { SessionFailure } from './stores/session-failure';
 
-/** Known startup diagnostics have a specific repair; any other start failure names its stage and code (sessionStartFailureLine). */
+/** Known startup diagnostics have a specific repair; any other start failure says its stage and its error as is (sessionStartFailureLine). */
 export function codexNeedsUpgrade(reason: unknown): boolean {
   return codexStartupKind(reason) === 'version';
 }
@@ -23,19 +23,17 @@ export function sessionStartupFailureCopy(reason: unknown, translate: SessionTra
 }
 
 /**
- * The line a failed start shows: a known Codex diagnostic gets its repair; anything else names the stage that failed and
- * the error's code (EPERM, EEXIST…), so the person has a keyword to report. The error's own words stay in the host log.
+ * The line a failed start shows: a known Codex diagnostic gets its repair; anything else says which stage failed and the
+ * error exactly as it was raised, paths and all (owner 12-02 msg:d7980b6d, msg:54458bdc: a failed start shows its error
+ * as is). Only an error with no words falls back to the plain retry line.
  */
-export function sessionStartFailureLine(
-  error: { message: string },
-  failed: { stage: string | null; code: string | null },
-  translate: SessionTranslate,
-): string {
+export function sessionStartFailureLine(error: { message: string }, stage: string | null, translate: SessionTranslate): string {
   if (isCodexStartupFailure(error)) return sessionStartupFailureCopy(error, translate);
-  if (!failed.stage) return translate('taskError.startFailedRetry');
-  return failed.code
-    ? translate('taskError.startFailedAtCode', { stage: failed.stage, code: failed.code })
-    : translate('taskError.startFailedAt', { stage: failed.stage });
+  const said = error.message.trim();
+  if (!said) return translate('taskError.startFailedRetry');
+  return stage
+    ? translate('taskError.startFailedAtError', { stage, error: said })
+    : translate('taskError.startFailedError', { error: said });
 }
 
 /** Creation errors are application failures, unlike raw failed-turn contents in the transcript. */
