@@ -5,7 +5,6 @@ import { basename, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from '@gugu/core/local/childProcess';
 import { KeyedMutex } from '@gugu/session-core/lib';
-import type { CreateProjectResult, LocalProject } from '@shared/projects';
 
 type CodexProjectSource = {
   projectId: string;
@@ -75,9 +74,7 @@ try {
 } finally { db?.close(); }
 `;
 
-function code(error: unknown): string | undefined {
-  return (error as NodeJS.ErrnoException)?.code;
-}
+const code = (error: unknown) => (error as NodeJS.ErrnoException | null)?.code;
 
 async function sourceRoot(options: CodexProjectOptions): Promise<string> {
   const root = resolve(options.sourceRoot ?? join(homedir(), '.codex'));
@@ -85,12 +82,14 @@ async function sourceRoot(options: CodexProjectOptions): Promise<string> {
   catch (error) { if (code(error) === 'ENOENT') return root; throw error; }
 }
 
-function assertSourceRow(row: SourceRow): void {
+function readSourceRow(value: unknown): SourceRow {
+  const row = value as SourceRow | null;
   if (!row || typeof row.path !== 'string' || !isAbsolute(row.path) || row.path.includes('\0')
     || typeof row.projectId !== 'string' || typeof row.name !== 'string'
     || typeof row.revision !== 'string' || !Number.isInteger(row.position) || !Number.isInteger(row.rootPosition)) {
     throw new Error('Invalid Codex project source');
   }
+  return row;
 }
 
 async function readRows(root: string, signal?: AbortSignal): Promise<{ count: number; rows: SourceRow[] } | null> {
@@ -117,12 +116,7 @@ async function readRows(root: string, signal?: AbortSignal): Promise<{ count: nu
     || !Array.isArray(parsed.rows) || typeof parsed.count !== 'number') {
     throw new Error('Invalid Codex project source');
   }
-  const rows: SourceRow[] = [];
-  for (const row of parsed.rows as SourceRow[]) {
-    assertSourceRow(row);
-    rows.push(row);
-  }
-  return { count: parsed.count, rows };
+  return { count: parsed.count, rows: parsed.rows.map(readSourceRow) };
 }
 
 async function directoryState(directory: string): Promise<CodexProjectItem['status']> {
@@ -166,29 +160,6 @@ export async function scanCodexProjects(options: CodexProjectOptions = {}): Prom
   return { sourceRoot: root, sourceStatus: 'ready', sourceProjectCount: snapshot.count, count: items.length, items };
 }
 
-function matchesProjectSelection(item: CodexProjectItem | undefined, selection: CodexProjectSelection): item is CodexProjectItem {
-  return Boolean(item && item.sourceFingerprint === selection.sourceFingerprint);
-}
-
-function missingRepositoryMarker(error: unknown): false {
-  if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return false;
-  throw error;
-}
-
-function registeredProject(existing: LocalProject | undefined, created: CreateProjectResult | undefined): LocalProject {
-  const project = existing ?? (created?.success ? created.data : undefined);
-  if (!project) throw new Error('Missing imported project');
-  return project;
-}
-
-function openedProjectResult(base: Pick<CodexProjectImportResult, 'localSourceId' | 'sourceFingerprint' | 'type' | 'scope'>,
-  target: NonNullable<CodexProjectImportResult['target']>, success: boolean, existed: boolean): CodexProjectImportResult {
-  return { ...base, target,
-    status: success ? existed ? 'exists' : 'imported' : 'failed',
-    ...(success ? {} : { reason: 'open-failed' as const }),
-  };
-}
-
 /**
  * Re-read selections by opaque source ID. Neither a renderer-supplied directory
  * nor a stale scan can register/open an arbitrary path.
@@ -202,20 +173,19 @@ export async function importCodexProjects(
   const scan = await scanCodexProjects(options);
   const byId = new Map(scan.items.map(item => [item.localSourceId, item]));
   const results: CodexProjectImportResult[] = [];
-  const operations = await Promise.all([
+  const [{ getLocalProjectByPath }, { getProjectOwningAttachedFolder }, { createLocalProject }, { openProject }, { ensureRegisteredProjectGroup }] = await Promise.all([
     import('../projects/operations/getProjects'),
     import('../projects/operations/project-folders'),
     import('../projects/operations/create-local-project'),
     import('../projects/operations/openProject'),
     import('../projects/operations/project-groups'),
   ]);
-  const [{ getLocalProjectByPath }, { getProjectOwningAttachedFolder }, { createLocalProject }, { openProject }, { ensureRegisteredProjectGroup }] = operations;
   for (const selected of selection) {
     checkCanceled();
     const base = { localSourceId: selected.localSourceId, sourceFingerprint: selected.sourceFingerprint,
       type: 'project' as const, scope: 'project' as const };
     const item = byId.get(selected.localSourceId);
-    if (!matchesProjectSelection(item, selected)) {
+    if (!item || item.sourceFingerprint !== selected.sourceFingerprint) {
       results.push({ ...base, status: 'conflict', reason: 'source-changed' });
       continue;
     }
@@ -230,28 +200,25 @@ export async function importCodexProjects(
       }
       const attached = await getProjectOwningAttachedFolder(item.directory);
       const existing = attached ?? await getLocalProjectByPath(item.directory);
-      if (existing?.archivedAt) {
-        results.push({ ...base, status: 'skipped', reason: 'archived-target', target: { projectId: existing.id, directory: item.directory } });
-        continue;
+      let project = existing;
+      if (!project) {
+        checkCanceled();
+        // Subdirectories keep their exact cwd; only a repository's root has its own .git marker.
+        const isRepositoryRoot = await access(join(item.directory, '.git')).then(() => true, error => {
+          if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return false;
+          throw error;
+        });
+        checkCanceled();
+        const created = await createLocalProject({
+          path: item.directory, name: item.name, allowNonGit: true, exactPath: !isRepositoryRoot,
+          reuseExisting: true, automatic: true, createDirectory: false, initGitRepository: false,
+        });
+        if (!created.success) {
+          results.push({ ...base, status: 'failed', reason: 'create-failed' });
+          continue;
+        }
+        project = created.data;
       }
-      checkCanceled();
-      // Match local-session import: only a directory with its own .git marker
-      // goes through repository inspection. A subdirectory keeps its exact cwd.
-      const isRepositoryRoot = !existing && await access(join(item.directory, '.git')).then(
-        () => true,
-        missingRepositoryMarker,
-      );
-      checkCanceled();
-      const created = existing ? undefined : await createLocalProject({
-        path: item.directory, name: item.name,
-        allowNonGit: true, exactPath: !isRepositoryRoot, reuseExisting: true, automatic: true,
-        createDirectory: false, initGitRepository: false,
-      });
-      if (created && !created.success) {
-        results.push({ ...base, status: 'failed', reason: 'create-failed' });
-        continue;
-      }
-      const project = registeredProject(existing, created);
       const target = { projectId: project.id, directory: item.directory };
       // Also inspect the returned target: an automatic create may race another
       // registration and reuse its archived row. Never open/restore that row.
@@ -259,11 +226,14 @@ export async function importCodexProjects(
         results.push({ ...base, status: 'skipped', reason: 'archived-target', target });
         continue;
       }
-      // Once registered, finish the mount and report it even if cancellation
-      // arrives. Cancellation is checked before the next item, not after commit.
+      // A new registration finishes mounting before the next cancellation check.
+      if (existing) checkCanceled();
       const opened = await openProject(project.id);
       if (opened.success) await ensureRegisteredProjectGroup(project);
-      results.push(openedProjectResult(base, target, opened.success, Boolean(existing)));
+      results.push({ ...base, target,
+        status: opened.success ? existing ? 'exists' : 'imported' : 'failed',
+        ...(opened.success ? {} : { reason: 'open-failed' }),
+      });
     } catch {
       checkCanceled();
       results.push({ ...base, status: 'failed', reason: 'target-unavailable' });
