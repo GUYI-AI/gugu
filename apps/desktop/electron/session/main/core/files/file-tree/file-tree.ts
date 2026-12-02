@@ -1,4 +1,4 @@
-import type { FileTreeProjectionScope } from './fsEvents';
+import type { FileTreeProjectionScope } from '@shared/core/fs/fsEvents';
 
 /** Result of opening a per-view projection subscription: the seed root scope + baseline version. */
 export type FileTreeProjectionOpenData = {

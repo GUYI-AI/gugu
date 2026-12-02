@@ -12,7 +12,7 @@ import { leaseBrowserPagePresentation, browserPagePresentation, onBrowserPagePre
 import { extensionPagePresentation } from './extension-surface-bindings';
 import { log } from '@main/lib/logger';
 import type { SessionAppPageNative, SessionAppPageRect } from './extension-session-app-pages';
-import { sessionAppPageViewport } from '@shared/extensions/session-app-page-viewport';
+import { sessionAppPageViewport } from './session-app-page-viewport';
 import { readSessionFilePayloads, sessionFilePayloadSource } from './session-file-payloads';
 
 /** The host chooses one task page. Apps never supply contents IDs or partitions. */

@@ -17,7 +17,7 @@ import type {
   ProviderAccountMetaInput,
   ProviderAccountRegistry,
 } from '@main/core/provider-accounts/provider-account-registry';
-import { PLATFORM_CREDENTIAL_SOURCE, REJECTED_KEY_SOURCE } from '@shared/core/provider-accounts/provider-account-meta';
+import { PLATFORM_CREDENTIAL_SOURCE, REJECTED_KEY_SOURCE } from '@main/core/provider-accounts/provider-account-meta';
 import { DEFAULT_INTEGRATION_ACCOUNT_ID } from './integration-credential-store';
 
 /**

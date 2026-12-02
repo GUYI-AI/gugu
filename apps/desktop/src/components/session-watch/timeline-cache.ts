@@ -2,7 +2,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { RecordCursor, Settlement } from '@gugu/session-core/session-record/contract'
 import type { AgentWatchTimeline } from './agent-watch-store'
 import { emptyAgentWatchTimeline } from './agent-watch-store'
-import { getAgentWatchStore, type AgentWatchLocalStore, type LocalRow } from '@/session/shared/remote-sessions/local-store'
+import { getAgentWatchStore, type AgentWatchLocalStore, type LocalRow } from '@renderer/lib/remote-sessions/local-store'
 import { createSelectStore, patch, type Readable, type SelectStore } from '@/lib/selectStore'
 import { onAccountChange } from '@/lib/replica'
 

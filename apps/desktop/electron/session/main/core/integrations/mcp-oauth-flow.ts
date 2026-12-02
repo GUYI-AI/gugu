@@ -12,11 +12,11 @@ import {
   beginMcpAuthorization,
   HostOAuthProvider,
   McpAuthorizationCancelledError,
-} from '@shared/mcp-oauth-client';
+} from './mcp-oauth-client';
 
 // Browser authorization for remote MCP servers — the flow `codex mcp login` and
 // Claude Code's `/mcp` run: discovery → dynamic client registration → PKCE →
-// token. The SDK speaks the protocol and `@shared/mcp-oauth-client` owns the
+// token. The SDK speaks the protocol and the OAuth client owns the
 // protocol half (the phone shares it); this file owns what that leaves to the
 // desktop host: receiving the redirect, and renewing tokens without a browser.
 //
@@ -29,7 +29,7 @@ const AUTHORIZATION_TIMEOUT_MS = 5 * 60_000;
 const SUCCESS_PAGE = 'Authorization complete. You can close this tab and return to Gugu.';
 const FAILURE_PAGE = 'Authorization did not complete. Return to Gugu for details.';
 
-export { McpAuthorizationCancelledError, probeProtectedResource } from '@shared/mcp-oauth-client';
+export { McpAuthorizationCancelledError, probeProtectedResource } from './mcp-oauth-client';
 
 export class McpReauthorizationRequiredError extends Error {
   constructor() {
