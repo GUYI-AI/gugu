@@ -23,10 +23,7 @@ export const revokedPermissions = replica({
 });
 events.on(extensionsInventoryChangedChannel, () => { void revokedPermissions.refresh(LOCAL_HOST); });
 
-function AppNotificationPermissions() {
-  const { translate } = useSessionMessages();
-  const revoked = useReplica(revokedPermissions, [LOCAL_HOST]);
-  const installed = useInstalledApps(LOCAL_HOST);
+function useAppNotificationGrant() {
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
 
@@ -44,6 +41,14 @@ function AppNotificationPermissions() {
       setPending((now) => ({ ...now, [extensionId]: false }));
     }
   };
+  return { pending, error, grant };
+}
+
+function AppNotificationPermissions() {
+  const { translate } = useSessionMessages();
+  const revoked = useReplica(revokedPermissions, [LOCAL_HOST]);
+  const installed = useInstalledApps(LOCAL_HOST);
+  const { pending, error, grant } = useAppNotificationGrant();
   const readError = revoked.state === 'error' ? messageForUser(revoked.error) : installed.state === 'error' ? messageForUser(installed.error) : null;
   // What is installed not known yet: one row's placeholder under the heading (❌ the section absent, then inserted).
   if (installed.state === 'unknown') {
