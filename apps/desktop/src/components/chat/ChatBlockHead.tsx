@@ -14,6 +14,8 @@ import { TopicInviteSheet } from './RoomCardActions'
  * 第 16 版:顶上只留对话的名字这一颗(#8),点它出名片(#37),名片里「详情 ›」进右边的详情页签;原来页签条右端那排
  * (成员、话题、应用、⋯)都搬进了详情页(ChatSettingsPanel 的 ChatDetailsQuickActions),这里不再画。
  */
+const tabbed = (trigger: Element | null) => !trigger?.closest('[data-chat-workspace-title]') && !!trigger?.closest('[data-chat-workspace-conversation-tab]')
+
 export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
   host: { icon: HTMLElement | null; title: HTMLElement | null }
   chat: ChatItem
@@ -33,8 +35,10 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
       <Popover.Trigger ref={trigger} nativeButton={false} data-testid="conversation-capsule" render={<span className="flex h-full min-w-0 items-center" data-chat-block-title="" />}>
         <span className="min-w-0 truncate">{name}</span>
       </Popover.Trigger>
-      {open ? <Popover.Portal><Popover.Positioner side="bottom" align="center" sideOffset={3} collisionPadding={8}
-        anchor={() => trigger.current?.closest<HTMLElement>('[data-chat-workspace-title]') ?? trigger.current}>
+      {/* Under the capsule, centred; under the conversation's tab (one shared strip), from the tab's left edge like any tab's
+          menu, ❌ centred on its name (it spilled left over the column, owner 12-02). */}
+      {open ? <Popover.Portal><Popover.Positioner side="bottom" align={tabbed(trigger.current) ? 'start' : 'center'} sideOffset={3} collisionPadding={8}
+        anchor={() => trigger.current?.closest<HTMLElement>('[data-chat-workspace-title], [data-chat-workspace-conversation-tab]') ?? trigger.current}>
         <Popover.Popup aria-label={name} finalFocus={() => escaped.current}>
           <ChatConversationCard chat={chat} name={name} avatar={avatar} isAgent={isAgent} onClose={() => setOpen(false)} onInvite={() => { setOpen(false); setInviting(true) }} />
         </Popover.Popup>
