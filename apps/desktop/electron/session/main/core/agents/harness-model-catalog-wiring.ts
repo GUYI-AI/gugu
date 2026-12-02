@@ -45,17 +45,10 @@ export function wireHarnessModelCatalog(): void {
   if (wired) return;
   wired = true;
 
-  // 探针必须用**跑会话的那座桥**去探(#5050):桥入口由宿主按插件的 `acp.bridge` 声明解析,
-  // 探针与会话都从 `AgentRunContext.acpAdapterEntry` 取同一个值(#6394),见下面的 resolveHarnessModelCatalogSpawn。
-
-  // 起法完全交给插件自己声明的 `acp.buildSpawn` —— 它知道该用 adapter 包还是 harness 二进制
-  // 原生 ACP、该注入哪些环境变量（CLAUDE_CODE_EXECUTABLE / GUGU_CODEX_BIN …）;桥的入口由宿主按 `acp.bridge` 声明解析好递进去。
-  // ❌ 探测这边不复制任何一家的知识：复制一次就是又开一张会漂的表。
+  // 探针与会话共用宿主解析的桥入口（#6394），插件负责选择启动方式和环境。
   setAcpSpawnResolver(resolveHarnessModelCatalogSpawn);
 
-  // 「这一趟会跑哪一份东西」—— 与真起进程走**同一个**解析器(`resolveLocalAcpSpawnContext`),
-  // 所以它认的身份和会话实际跑的那一份恒等;❌ 这边不另写一份「哪些东西算身份」的判据,
-  // 复制一次就是又开一张会漂的表。
+  // 目录身份与会话启动都由 resolveLocalAcpSpawnContext 解析。
   setSpawnIdentityResolver(resolveHarnessSpawnIdentity);
 
   // 按腿分缓存只看声明(#6246):腿的配置根不同的家才分,其余两条腿共用一份 —— 否则每家多冷启一次。
@@ -63,11 +56,7 @@ export function wireHarnessModelCatalog(): void {
 
   setCatalogStore({
     read: async () => {
-      const [row] = await db
-        .select()
-        .from(appSettings)
-        .where(eq(appSettings.key, STORAGE_KEY))
-        .execute();
+      const [row] = await db.select().from(appSettings).where(eq(appSettings.key, STORAGE_KEY)).execute();
       if (!row) return {};
       try {
         const parsed: unknown = JSON.parse(row.value);
@@ -145,14 +134,13 @@ async function resolveHarnessSpawnIdentity(
  */
 let codexProbeTrustScrub: Promise<void> | null = null;
 function scrubCodexProbeTrustOnce(env: Record<string, string | undefined>): Promise<void> {
-  codexProbeTrustScrub ??= scrubCodexProbeTrustEntries(env)
+  return codexProbeTrustScrub ??= scrubCodexProbeTrustEntries(env)
     .then((removed) => {
       if (removed > 0) log.info({ removed }, 'removed stale gugu model-probe trust entries from codex config');
     })
     .catch((error: unknown) => {
       log.warn({ error: String(error) }, 'could not scrub gugu model-probe trust entries from codex config');
     });
-  return codexProbeTrustScrub;
 }
 
 /** Catalog-only resolution. It never records startup diagnostics. */
