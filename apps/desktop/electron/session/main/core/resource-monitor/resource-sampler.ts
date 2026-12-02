@@ -47,6 +47,7 @@ export function sampleOnce(): Promise<ResourceSnapshot> {
 async function collectSample(): Promise<ResourceSnapshot> {
   const active = ptySessionRegistry.listActiveSessions();
   const { usage: appUsage, processes: electronProcesses } = sampleAppUsage();
+  // Keep Windows sampling to its existing roots until it has a native process-tree reader.
   if (process.platform === 'win32') {
     const pids = active.flatMap(a => typeof a.pid === 'number' && a.pid > 0 ? [a.pid] : []);
     const entries = ptyEntries(active, await samplePidUsage(pids));

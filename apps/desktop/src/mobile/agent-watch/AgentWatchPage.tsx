@@ -166,6 +166,7 @@ export function AgentWatchPage({
       onCreate={() => setRoute({ name: 'create' })}
       onOpenSession={(deviceId, session) => {
         // 用户打开会话才请求状态提醒权限。
+        // A startup permission prompt invites denial before the person has chosen a session to watch.
         requestAlertPermissionOnce()
         setRoute({ name: 'timeline', deviceId, session })
       }}

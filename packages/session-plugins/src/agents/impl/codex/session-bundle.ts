@@ -877,6 +877,7 @@ function configureCodexMcpFragment(
     const key = mcpConfigKey(server.name);
     if (server.transport === 'stdio') {
       fragment[key] = codexStdioFragment(server, bundle);
+      // HTTP normally rides session/new alone. Restate it in the fragment only for a session toggle.
     } else if (hasToggles) {
       const bearerVar = `GUGU_SESSION_MCP_BEARER_${mcpSuffix(server.name)}`;
       fragment[key] = { url: server.url, ...(env[bearerVar] !== undefined ? { bearer_token_env_var: bearerVar } : {}) };

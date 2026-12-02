@@ -128,6 +128,7 @@ export function LoginPage() {
         onChange={(event) => { setEmail(event.target.value); clearErrors() }} />
     </>
   }
+  // AnimatePresence needs the keyed step forms as direct children so it can animate the outgoing form.
   const form = () => {
     const askingEmail = step === 'email'
     const formError = askingEmail ? error : otpSend.error || error

@@ -181,6 +181,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const messages = useReplica(messageSearch, messagesApply ? [query, inChat?.chatId ?? null, clears] : null, options)
   // Read outside in: as well so removing the chip can report what it will add.
   const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, clears] : null, options)
+  // Read indexed turns even inside a chat so removing the in: chip can report the newly visible turns.
   const turns = useReplica(sessionTurnSearch, turnsAnswer ? [query, clears] : null, options)
   const shownRow = (row: MessageRow) => row.content_type !== 'system' && (!from || row.sender_user_id === from.userId)
     && kinds.every(kind => messageKinds(row, me).has(kind))

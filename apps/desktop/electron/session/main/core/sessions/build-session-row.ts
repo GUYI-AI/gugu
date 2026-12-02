@@ -181,6 +181,7 @@ function configAtBirth(
   };
 }
 
+// spec session-fork-share: ACP records both its parent and the provider session to fork. The first start uses session/fork to get an independent ID.
 function forkConfigAtBirth(input: BuildSessionRowInput) {
   if (input.origin?.kind !== 'fork') return {};
   // ACP needs the source provider ID at lazy startup. PTY uses it before the row reaches startup.

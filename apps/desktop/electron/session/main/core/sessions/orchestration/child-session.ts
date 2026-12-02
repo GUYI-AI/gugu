@@ -172,6 +172,7 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
   const { ledger, projectId, provider, transport, signal } = input;
   const effort = input.thinking !== undefined ? await resolveChildEffort(input, input.thinking) : undefined;
   const prompt = withActivitySource(input.prompt, input.sourceLink);
+  // spec session-graph: an explicit title is the child's addressable name; otherwise the provider supplies its default.
   const title = input.bindIdentityFirst ? await sessionNameFor(provider, input.title) : input.title?.trim() || undefined;
   const { sessionId, messageId, initialPrompt, initialQueue } = childStartupOf(input, prompt);
   signal?.throwIfAborted();

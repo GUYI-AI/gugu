@@ -265,6 +265,7 @@ async function resolveAcpPlatformModel(
     )
     return reuse
   }
+  // On first start a platform model needs the agent identity before it can sign a token.
   return await platformModelForSession({
     ...request(),
     awaitCloudIdentity: awaitSessionpageCloudIdentity,
@@ -514,6 +515,7 @@ function currentPlatformTarget({ sessionTargets }: PlatformHooksContext, session
   }
 }
 
+// Reconcile only active, expired platform generations; tracking PTYs at startup also covers Claude credentials carried in spawnEnv.
 async function resumePlatformHooks({ deps, sessionTargets }: PlatformHooksContext) {
   deps.onHostResume?.()
   const expired = expiredPlatformModelSessions()

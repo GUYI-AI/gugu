@@ -69,6 +69,7 @@ export function createRequestActivity(
     const request: PendingRequest = {};
     session.requests.set(requestId, request);
     if (session.requests.size === 1) send({ kind: 'agent_state', source: 'request', state: 'running' });
+    // Activity starts at dispatch. Only the admission receipt waits for the provider.
     const receipt = Promise.withResolvers<{ status: 'dispatched'; requestId: string }>();
     request.admit = () => receipt.resolve({ status: 'dispatched', requestId });
     const finish = (event: Idle) => {

@@ -104,6 +104,7 @@ export async function runTargetAction(
   const local = 'projectId' in caller ? caller : null;
   const callerSessionId = 'projectId' in caller ? caller.id : caller.sessionId;
   const actionName = action.action;
+  // The parent can live on another machine. Its children here are looked up by ID, without requiring a local parent row.
   if (actionName === 'children') return listChildren(rows, action.session_id ?? callerSessionId, signal);
   const target = action.session_id === undefined
     ? (actionName === 'get' ? local : null)

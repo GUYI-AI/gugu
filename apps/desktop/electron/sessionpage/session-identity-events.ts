@@ -23,6 +23,7 @@ export function installSessionIdentityEvents({
   onSessionpageAgentProvisioned(({ sessionId, agentUserId, displayName }) => {
     sendSessionpageIdentityEvent(sessionpageAgentProvisionedEvent, { conversationId: sessionId, agentUserId, displayName })
     // The runtime also checks delivery when its own channel comes online.
+    // Whichever arrives last, the roster identity or the runtime channel, can now deliver.
     onSessionpageSessionLive(agentUserId, sessionId)
   })
 
