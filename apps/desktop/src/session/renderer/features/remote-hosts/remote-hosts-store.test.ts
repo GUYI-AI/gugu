@@ -256,7 +256,7 @@ describe('没连着的机器照账号上记着的那份', () => {
       chatId: project.chatId, name: 'repo', archived: false,
       bindings: [{ deviceId, localProjectId: project.localProjectId }],
     }];
-    const lists = await import('@/session/shared/remote-sessions/session-list-sync');
+    const lists = await import('@renderer/lib/remote-sessions/session-list-sync');
     const watch = vi.spyOn(lists, 'startSessionListSync').mockReturnValue({ stop: () => {}, reconnect: () => {} });
     const link = vi.spyOn(links, 'machineLinkState').mockReturnValue('open');
     const inventory = Promise.withResolvers<[]>();

@@ -6,7 +6,7 @@ import type {
 } from '@gugu/session-core/session-record/contract'
 import { applySessionListEvent } from '@gugu/session-core/session-record/session-list-delta'
 import type { DeviceSessionSummary } from '@gugu/core/shared/types/chat'
-import { reconnectDelayMs } from '@/session/shared/remote-reconnect'
+import { reconnectDelayMs } from './remote-reconnect'
 
 /** 让「一台机器上有哪些会话」这张表**活着**所需的那几问(手机用 sessionpage-rpc.ts 那一组;单测换成假的)。 */
 export type SessionpageSessionListClient = {
