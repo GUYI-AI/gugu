@@ -75,6 +75,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     createDesktopOwnerConnectionRuntime: () => ({ watch: noop, dispose: noop }),
     createDesktopSessionAdmission: () => noop, desktopClosureHost: noop, revokeAgentCards: noop,
     installSessionpagePlatformRecovery: () => ({ sessionpagePlatformHooks: {}, reconcile: noop }),
+    installTeamActivityTransport: () => noop,
     createLandChatPageFirstTurn: noop, getLocalDeviceSelfSnapshot: noop, envelopeSenderIdentities: noop,
     SESSION_SHELL_CHANNELS: { ensureAgentAddress: 'ensure' }, ipcMain: { removeHandler: noop }, handleShellChannel: noop,
     createRunSessionpageReap: noop, isQuitting: false, createHostLocalSessionSource: noop,
