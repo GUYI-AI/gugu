@@ -27,7 +27,7 @@ import { fileTabLabels } from '@renderer/features/tabs/file-tab-label';
 import { fileBaseName, filePathKey } from '@renderer/features/sessions/stores/workspace-path';
 import { AppFileMark } from './app-file-mark';
 
-// Host-owned persisted state. Only a file claim supplies a file path.
+// Host-owned tab state also reads older history entries without a state object.
 type ExtensionTabState = {
   filePath?: string;
   /**
@@ -42,7 +42,7 @@ type ExtensionTabState = {
    * has loaded, or one whose App is gone, still knows it is this task's own and keeps it.
    */
   perSession?: true;
-};
+} | null | undefined;
 
 export class ExtensionTabResource implements TabResource {
   constructor(
