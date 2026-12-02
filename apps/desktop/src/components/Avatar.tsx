@@ -67,7 +67,8 @@ export function Avatar({
     setImgFailed(false)
   }
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
-  const circle: React.CSSProperties = { width: px, height: px, borderRadius: '50%', flexShrink: 0 }
+  const radius = '50%'
+  const circle: React.CSSProperties = { width: px, height: px, borderRadius: radius, flexShrink: 0 }
 
   // An unavailable face (dirty sentinel, missing id) is an explicit empty state; faceImageUrl logs why, once per change.
   // A picture that fails to load is logged by onError below.
@@ -104,27 +105,30 @@ export function Avatar({
 
   function renderPortrait() {
     if (url && !imgFailed) {
+      const imgStyle: React.CSSProperties = { ...circle, objectFit: 'cover', display: 'block' }
+      const matteStyle: React.CSSProperties = { ...circle, background: imageMatteColor, display: 'inline-flex', overflow: 'hidden' }
       // A tooltip outside the avatar owns the visible name; alt supplies the accessible name.
       const img = <img
         src={url}
         alt={name}
         draggable={face.kind === 'picture' ? undefined : false}
         data-face={face.kind}
-        style={{ ...circle, objectFit: 'cover', display: 'block' }}
+        style={imgStyle}
         onError={() => { console.error(`[Avatar] failed to load canonical avatar for "${name || 'unknown'}"`); setImgFailed(true) }}
       />
       return imageMatteColor && face.kind === 'picture'
-        ? <span data-avatar-matte style={{ ...circle, background: imageMatteColor, display: 'inline-flex', overflow: 'hidden' }}>{img}</span>
+        ? <span data-avatar-matte style={matteStyle}>{img}</span>
         : img
     }
     if (groupFace) return <span data-group-face style={{ width: px, height: px, flexShrink: 0, display: 'block' }}
       dangerouslySetInnerHTML={groupFaceMarkup} />
     const avatarError = imgFailed || (face.kind === 'unavailable' && face.reason === 'invalid')
-    return <span data-avatar-empty data-avatar-error={avatarError ? '' : undefined} aria-label={`${name || 'Avatar'} unavailable`}
-      style={{
-        ...circle, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', userSelect: 'none',
-      }} />
+    const emptyStyle: React.CSSProperties = {
+      ...circle, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', userSelect: 'none',
+    }
+    return <span data-avatar-empty data-avatar-error={avatarError ? '' : undefined}
+      aria-label={`${name || 'Avatar'} unavailable`} style={emptyStyle} />
   }
 }
 
