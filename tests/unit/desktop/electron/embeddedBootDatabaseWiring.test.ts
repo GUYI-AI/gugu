@@ -14,7 +14,7 @@ function setup() {
   const globals = {
     app: { getPath: () => '/test/data' }, log: logger, path: posix,
     sqlite: {}, resolveDatabasePath: () => '/test/data/sessions.db',
-    backupBeforeSessionToSession: phase('task-backup'),
+    backupBeforeTaskToSession: phase('task-backup'),
     backupBeforeSessionNaming: phase('naming-backup'),
     loadJournalExporter: async () => ({ exportStoredTurnsToJournals }),
     loadCustomModels: async () => ({ migrateCustomModelConnections, dropRemovedConnectionKeys }),
@@ -23,7 +23,7 @@ function setup() {
     migrateProjectKind: vi.fn(() => { calls.push('project-kind'); return [] }),
     migrateCanonicalPaths: vi.fn(() => { calls.push('canonical-paths'); return { moved: [], conflicts: [] } }),
     tmuxBackendStartupSweepSettled: phase('tmux-settled'),
-    runSessionToSessionOnce: phase('task-second-segment'),
+    runTaskToSessionOnce: phase('task-second-segment'),
     runSessionNamingOnce: phase('naming-second-segment'),
     setSessionMessageOutboxReady: phase('outbox-ready'),
   }
@@ -69,7 +69,7 @@ describe('embedded database startup', () => {
     const keyError = new Error('key unavailable')
     const migrationError = new Error('migration unavailable')
     f.dropRemovedConnectionKeys.mockRejectedValueOnce(keyError)
-    f.runSessionToSessionOnce.mockRejectedValueOnce(migrationError)
+    f.runTaskToSessionOnce.mockRejectedValueOnce(migrationError)
     await f.run()
     expect(f.logger.warn).toHaveBeenCalledExactlyOnceWith('failed to drop the keys of removed connections', keyError)
     expect(f.logger.error).toHaveBeenCalledWith(

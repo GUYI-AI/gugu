@@ -510,7 +510,7 @@ describe('workspace details in App context', () => {
       workspaceId: 'notebook-copy', workspaceRoot, model: null, modelLabel: null,
     });
     await bind(PAGE, { workspace });
-    const facts = { id: workspace, sessionId: SESSION, agentId: `user:${AGENT}`, projectId: IMPLICIT_SESSION_HOME_PROJECT_ID, sessionHome: true };
+    const facts = { id: workspace, sessionId: SESSION, agentId: `user:${AGENT}`, projectId: IMPLICIT_SESSION_HOME_PROJECT_ID, taskHome: true };
     const beforeGrant = await call(PAGE, 'getContext');
     if (!beforeGrant.ok) throw new Error(beforeGrant.message);
     expect(beforeGrant.value).toMatchObject({ workspace: facts });

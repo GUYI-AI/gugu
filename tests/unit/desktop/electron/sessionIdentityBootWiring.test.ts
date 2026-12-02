@@ -39,9 +39,9 @@ function setup(ownerReady: Promise<void> = Promise.resolve()) {
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    const sessionpageIdentityHost = installDesktopSessionIdentity')
   const end = source.indexOf('    return { bootOwnerWithin, sessionpageIdentityHost', start)
-  const ownerStart = source.indexOf('    return emdash.setTaskNameOwner(', end)
+  const ownerStart = source.indexOf('    return emdash.setSessionNameOwner(', end)
   const ownerEnd = source.indexOf('\n  }', ownerStart)
-  const publicationStart = source.indexOf('    const { adoptTaskNames, nativeInbox } =', ownerEnd)
+  const publicationStart = source.indexOf('    const { adoptSessionNames, nativeInbox } =', ownerEnd)
   const publicationEnd = source.indexOf('    const ownerConnections =', publicationStart)
   if ([start, end, ownerStart, ownerEnd, publicationStart, publicationEnd].some(offset => offset < 0)) {
     throw new Error('Missing session identity startup wiring')
@@ -51,7 +51,7 @@ function setup(ownerReady: Promise<void> = Promise.resolve()) {
     ${source.slice(start, end)}
     ${publishOwner}
     ${source.slice(publicationStart, publicationEnd)}
-    return { sessionpageIdentityDeps, adoptTaskNames, nativeInbox }
+    return { sessionpageIdentityDeps, adoptSessionNames, nativeInbox }
   })()`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-identity-boot.ts', import.meta.url), 'utf8')
   const { outputText: helperJs } = ts.transpileModule(helper, {
