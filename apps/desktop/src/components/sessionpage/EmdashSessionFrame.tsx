@@ -9,7 +9,7 @@
 // CSS 之后注入一段桥接 <style>:把会话页的原始色阶/语义原色重定义为 gugu 的语义 token
 // (--bg/--fg/--accent/--border-color… 从咕咕的 :root 继承下来)。桥接规则不进 @layer、且
 // 注入在后 → 稳压会话页的分层/在前规则。gugu 切明暗 → 挂载类翻转 → 会话页整体跟随。
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { createSelectStore, useSelect } from '@/lib/selectStore'
 import { useTranslation } from 'react-i18next'
 import { platform } from '@/platform'
@@ -300,23 +300,16 @@ function reportFatalBootFailure(err: unknown): void {
     .catch(() => undefined)
 }
 
-export function EmdashSessionFrame() {
-  const { t } = useTranslation('main')
-  const hostRef = useRef<HTMLDivElement>(null)
-  const mountRef = useRef<HTMLDivElement | null>(null)
-  // 会话页渲染层是个大 bundle,首次冷加载要几秒~几十秒。加载期间显式 loading 态(❌ 白屏,像坏了),
-  // 会话页真挂上内容(mount 有子节点)后隐藏。
-  // 加载态只有那个加载动画,无墙钟兜底页(owner 拍板砍掉):会话页在 App 启动即常驻预热,
-  // 正常路径用户到达时已就绪;错误卡只留给真起不来(资源加载失败 / renderer bootstrap 失败,fail loud),不给「慢」。
-  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
-  // 网页版:无头宿主的连接状态;桌面版恒为 null(桥在 preload 里,没有"连接"这回事)。
-  const connection = useSelect(hostConnection, (value) => value, Object.is)
-  const hostState = connection?.state ?? null
-  const hostEndpoint = connection?.endpoint ?? null
+type FrameLoadState = 'loading' | 'ready' | 'error'
+
+function useSessionFrameStartup(
+  rootRef: RefObject<HTMLDivElement | null>,
+  loadState: FrameLoadState,
+  hostState: SessionHostConnectionState | null,
+): boolean {
   // Cold start keeps one loader (spec loading-state, #2571): while the startup wordmark is up and this frame is the page on
   // screen, it holds the wordmark until the task page has drawn or cannot (error card, web host not connected), instead of
   // a second loader after it. Warming up behind another page it lets go at once; a later load shows the ordinary loader.
-  const rootRef = useRef<HTMLDivElement>(null)
   const startupShown = useSyncExternalStore(subscribeStartupMotion, hasStartupMotion, () => false)
   const [startedBehind, setStartedBehind] = useState(false)
   const holdsStartup = startupShown && loadState === 'loading' && hostState !== 'closed' && !startedBehind
@@ -326,8 +319,16 @@ export function EmdashSessionFrame() {
   useEffect(() => {
     const box = rootRef.current?.getBoundingClientRect()
     if (!box || box.width === 0 || box.height === 0) setStartedBehind(true)
-  }, [])
-  const { theme } = useTheme()
+  }, [rootRef])
+  return holdsStartup
+}
+
+function useSessionFrameMount(
+  hostRef: RefObject<HTMLDivElement | null>,
+  theme: Theme,
+  setLoadState: (state: FrameLoadState) => void,
+) {
+  const mountRef = useRef<HTMLDivElement | null>(null)
   // 挂载是异步创建的(fetch embedded.html 之后),用 ref 让创建时能读到最新主题。
   const themeRef = useRef<Theme>(theme)
   themeRef.current = theme
@@ -389,7 +390,25 @@ export function EmdashSessionFrame() {
       mountWatch.disconnect()
       queueSessionPage(() => entry.then((page) => page.unmountSessionPage(), () => undefined))
     }
-  }, [])
+  }, [hostRef, setLoadState])
+}
+
+export function EmdashSessionFrame() {
+  const { t } = useTranslation('main')
+  const hostRef = useRef<HTMLDivElement>(null)
+  // 会话页渲染层是个大 bundle,首次冷加载要几秒~几十秒。加载期间显式 loading 态(❌ 白屏,像坏了),
+  // 会话页真挂上内容(mount 有子节点)后隐藏。
+  // 加载态只有那个加载动画,无墙钟兜底页(owner 拍板砍掉):会话页在 App 启动即常驻预热,
+  // 正常路径用户到达时已就绪;错误卡只留给真起不来(资源加载失败 / renderer bootstrap 失败,fail loud),不给「慢」。
+  const [loadState, setLoadState] = useState<FrameLoadState>('loading')
+  // 网页版:无头宿主的连接状态;桌面版恒为 null(桥在 preload 里,没有"连接"这回事)。
+  const connection = useSelect(hostConnection, (value) => value, Object.is)
+  const hostState = connection?.state ?? null
+  const hostEndpoint = connection?.endpoint ?? null
+  const rootRef = useRef<HTMLDivElement>(null)
+  const holdsStartup = useSessionFrameStartup(rootRef, loadState, hostState)
+  const { theme } = useTheme()
+  useSessionFrameMount(hostRef, theme, setLoadState)
 
   return (
     <div ref={rootRef} className="gg-session-frame">
