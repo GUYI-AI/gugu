@@ -20,6 +20,7 @@ import type { TabHost } from '@renderer/features/tabs/core/tab-host';
 import type { ResolvedTab } from '@renderer/features/tabs/core/tab-provider';
 import { PaneTreeView } from '@renderer/features/tabs/pane-tree-view';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
+import { TabTitle } from '@renderer/features/tabs/tab-bar/tab-title';
 import { ContextMenu } from '@/components/ui/Menu';
 import { ChatWorkspaceNewTab } from '@renderer/features/tabs/chat-workspace-new-tab';
 import { ChatWorkspaceTabContext } from '@renderer/features/tabs/chat-workspace-context';
@@ -112,6 +113,7 @@ export const ChatTabChip = observer(function ChatTabChip({
   host,
   focused,
   label,
+  iconSlot,
   labelSlot,
   menu,
   ...data
@@ -120,6 +122,8 @@ export const ChatTabChip = observer(function ChatTabChip({
   host: TabHost;
   focused: boolean;
   label: string;
+  /** The conversation's face (ChatBlockHead draws it here): as a tab it is the tab's icon, sized and spaced like any other's. */
+  iconSlot?: ReactNode;
   labelSlot?: ReactNode;
   /** The block's available chat or project actions; absent when there are none. */
   menu: ReactNode;
@@ -134,7 +138,7 @@ export const ChatTabChip = observer(function ChatTabChip({
     return (
       // 按整张卡居中(设计稿 .capbar):相对页签条的 padding box 绝对居中。
       <div className={CONVERSATION_CAPSULE_LAYER_CLASS} {...data}>
-        <div className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto !px-0 [&_[data-chat-block-avatar]]:hidden [&_[data-chat-block-title]]:flex-1 [&_[data-chat-block-title]]:px-4 [&_[data-chat-block-title]]:justify-center [&>[data-chat-part]]:self-stretch`} data-chat-workspace-title="">
+        <div className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto !px-0 [&_[data-chat-block-title]]:flex-1 [&_[data-chat-block-title]]:px-4 [&_[data-chat-block-title]]:justify-center [&>[data-chat-part]]:self-stretch`} data-chat-workspace-title="">
           {labelSlot ?? <span className="truncate" title={label}>{label}</span>}
         </div>
       </div>
@@ -143,20 +147,26 @@ export const ChatTabChip = observer(function ChatTabChip({
   if (workspaceRole === 'title') {
     return (
       <div className="flex h-full min-w-0 flex-1 items-center gap-1" data-chat-workspace-title="" {...data}>
-        <div className="flex min-w-0 flex-1 items-center px-1 text-sm font-medium">
-          {labelSlot ?? <span className="truncate" title={label}>{label}</span>}
+        <div className="flex min-w-0 flex-1 items-center gap-1 px-1 text-sm font-medium">
+          {iconSlot}{labelSlot ?? <span className="truncate" title={label}>{label}</span>}
         </div>
 
       </div>
     );
   }
+  // A tab like any other: its face is the tab's icon and its name the tab's title (TabChip's own preSlot and TabTitle), so the
+  // icon's size, the gap and the unselected title's dimming are the ones every tab has, ❌ the head's.
+  const isFocusedPane = focused && (tab.isFocused ?? true);
   const chip = <TabChip
-    isActive={tab.isActive} isFocusedPane={focused && (tab.isFocused ?? true)} pairRole={tab.pairRole}
-    label={label} labelSlot={labelSlot} onClick={() => host.setActiveTab(tab.tabId)}
+    isActive={tab.isActive} isFocusedPane={isFocusedPane} pairRole={tab.pairRole} preSlot={iconSlot}
+    label={label} labelSlot={labelSlot ? <TabTitle isActive={tab.isActive} isFocusedPane={isFocusedPane} className="min-w-0 flex-1 p-0" toolTabTitle>{labelSlot}</TabTitle> : undefined}
+    onClick={() => workspaceRole === 'conversation' ? workspace!.layout.showChatWorkspaceConversation() : host.setActiveTab(tab.tabId)}
+    onKeyDown={(event) => { if (workspaceRole === 'conversation' && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); workspace!.layout.showChatWorkspaceConversation(); } }}
   />;
   return (
-    <TabSlot data-tabid={tab.tabId} data-tab-pair={tab.pairRole} {...data}>
-      {menu ? <ContextMenu.Root>
+    <TabSlot data-tabid={tab.tabId} data-tab-pair={tab.pairRole} data-chat-workspace-conversation-tab={workspaceRole === 'conversation' ? '' : undefined} {...data}>
+      {/* The conversation's tab: its right click is the conversation's card (ChatBlockHead), ❌ a menu of its own as well. */}
+      {menu && workspaceRole !== 'conversation' ? <ContextMenu.Root>
         <ContextMenu.Trigger className="flex h-full w-full min-w-0">{chip}</ContextMenu.Trigger>
         <ContextMenu.Content finalFocus={false} className="min-w-40">{menu}</ContextMenu.Content>
       </ContextMenu.Root> : chip}
