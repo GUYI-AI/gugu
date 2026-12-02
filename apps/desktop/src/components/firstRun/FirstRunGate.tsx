@@ -1,9 +1,8 @@
 import { messageForUser } from '@/lib/userFacingError';
 import '@/components/firstRun/first-run-onboarding.css'
 import '@/session/renderer/features/apps/app-conversation.css'
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import { OCCUPATION_KEYS, OCCUPATION_OTHER_MAX, occupationComplete, type Occupation } from '@gugu/core/shared/firstRun'
 import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
@@ -82,40 +81,6 @@ export function FirstRunGate(props: { user: AuthUser; children: ReactNode }) {
 
 function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode }) {
   const { t } = useTranslation('main')
-  const progress = useFirstRunProgress(user)
-  const { state, setState, done } = progress
-  useFirstRunInstallNotices(state.kind, user)
-  const afterTheme = useFirstRunTour(setState)
-  const overlay = state.kind === 'tourChoice'
-  // 一旦进入过主界面,回到前置页也保留它:嵌入入口每个文档只求值一次。
-  const productVisible = state.kind === 'done' || state.kind === 'theme' || state.kind === 'tour' || state.kind === 'films' || (overlay && platform.kind === 'electron')
-  const [productMounted, setProductMounted] = useState(productVisible)
-  if (productVisible && !productMounted) setProductMounted(true)
-
-  const wizard = renderFirstRunWizard(user, t, progress)
-
-  // Keep the embedded product connected across setup, tour choice, tour and films.
-  const content = productMounted || productVisible ? (
-    <PhoneAgentSetupGate key={user.id} ownerId={user.id}>
-      <div className="contents" inert={!productVisible || overlay} style={productVisible ? undefined : { display: 'none' }}>{children}</div>
-      {!productVisible && wizard}
-      {state.kind === 'tourChoice' && <div className="ta-first-run ta-first-run-overlay" data-ta-scope data-testid="first-run-tour-choice"><div className="ta-onb"><StepCount step="tourChoice" />
-        <FirstRunTourChoice userId={user.id} onBack={() => setState({ kind: 'terminal' })}
-          onDone={(tour) => { rememberFirstRunDone(user.id); if (readStoredThemePackSlots() === null) setState({ kind: 'theme', tour }); else afterTheme(tour) }} /></div></div>}
-      {/* 新用户进主界面先挑一次主题(owner 11-26):背后就是真界面,点卡片实时换。关掉后才接导览。只走这一次:
-          走完已经记在账号和本机上(上一行),中途退出也不会再弹。主题按电脑存:这台电脑上已经选过(别的账号选的)就不问。 */}
-      {state.kind === 'theme' && <FirstRunThemePicker onClose={() => afterTheme(state.tour)} />}
-      {state.kind === 'tour' && <ProductTour key={user.id} userId={user.id} steps={state.steps} start={state.start} onDone={done} />}
-      {state.kind === 'films' && <FeatureFilms onClose={done} />}
-    </PhoneAgentSetupGate>
-  ) : wizard
-
-  return platform.kind === 'electron'
-    ? <FirstRunInstallProvider showNotification={state.kind === 'done'}>{content}</FirstRunInstallProvider>
-    : content
-}
-
-function useFirstRunProgress(user: AuthUser) {
   const [state, setState] = useState<GateState>({ kind: 'loading' })
   const done = useCallback(() => { rememberFirstRunDone(user.id); setState({ kind: 'done' }) }, [user.id])
   // 退回上一页时「已填的内容还在」(规范 7-2):选过的 Agent 记在这里,称呼和身份由 FirstRunProfile 从账号读回。
@@ -139,8 +104,7 @@ function useFirstRunProgress(user: AuthUser) {
         // 手机只有资料那一页:回到它(已填好),「继续」即走完。
         else if (progress.stage === 'intro' && platform.kind === 'electron') {
           harnessPicked.current = progress.harness
-          if (!progress.harness) setState({ kind: 'harness' })
-          else setState({ kind: progress.terminalSeen ? 'tourChoice' : 'terminal' })
+          setState({ kind: !progress.harness ? 'harness' : progress.terminalSeen ? 'tourChoice' : 'terminal' })
         }
         else setState({ kind: 'profile', occupation: progress.occupation })
       })
@@ -152,28 +116,22 @@ function useFirstRunProgress(user: AuthUser) {
 
   useEffect(load, [load])
 
-  return { state, setState, done, harnessPicked, backToProfile, load }
-}
-
-function useFirstRunInstallNotices(stage: GateState['kind'], user: AuthUser): void {
   useEffect(() => {
-    if (stage !== 'done' || platform.kind !== 'electron') return
+    if (state.kind !== 'done' || platform.kind !== 'electron') return
     let active = true
     void agentHomeUpgradeResults.fetch().then((homes) => {
       if (active) showAgentHomeUpgradeNotice(homes)
     }).catch((error: unknown) => log.error({ error: String(error) }, 'read configuration upgrade notices failed'))
     const stop = watchFirstInstallImportNotices(user.id)
     return () => { active = false; stop() }
-  }, [stage, user.id])
-}
+  }, [state.kind, user.id])
 
-function useFirstRunTour(setState: Dispatch<SetStateAction<GateState>>) {
   const startTour = useCallback((from: TourStepId | null) => {
     const steps = availableTourSteps()
     // 一格都找不到(功能栏没画出来):不弹指向空白的卡片(规范 2.3),直接进主界面。
     if (!steps.length) { setState({ kind: 'done' }); return }
     setState({ kind: 'tour', steps, start: from && steps.includes(from) ? from : steps[0] })
-  }, [setState])
+  }, [])
   // 「帮助与导览」(规范 4.3):从第 n 步继续、从头开始、看功能短片。老账号也只从这里看,❌ 自动重放。
   useEffect(() => {
     if (platform.kind !== 'electron') return
@@ -184,18 +142,16 @@ function useFirstRunTour(setState: Dispatch<SetStateAction<GateState>>) {
     }
     window.addEventListener(UI_EVENTS.reopenProductTour, reopen)
     return () => window.removeEventListener(UI_EVENTS.reopenProductTour, reopen)
-  }, [setState, startTour])
+  }, [startTour])
 
   const afterTheme = (tour: boolean) => { if (tour) startTour(null); else setState({ kind: 'done' }) }
-  return afterTheme
-}
+  const overlay = state.kind === 'tourChoice'
+  // 一旦进入过主界面,回到前置页也保留它:嵌入入口每个文档只求值一次。
+  const productVisible = ['done', 'theme', 'tour', 'films'].includes(state.kind) || (overlay && platform.kind === 'electron')
+  const [productMounted, setProductMounted] = useState(productVisible)
+  if (productVisible && !productMounted) setProductMounted(true)
 
-function renderFirstRunWizard(
-  user: AuthUser,
-  t: TFunction<'main'>,
-  { state, setState, done, harnessPicked, backToProfile, load }: ReturnType<typeof useFirstRunProgress>,
-) {
-  return state.kind === 'loading' ? <FullScreenLoader /> : (
+  const wizard = () => state.kind === 'loading' ? <FullScreenLoader /> : (
     <div className="ta-first-run" data-ta-scope data-testid={`first-run-${state.kind}`}>
       <div className={`ta-onb${state.kind === 'harness' ? ' first-run-harness-panel' : state.kind === 'terminal' ? ' first-run-terminal-panel' : ''}`}>
         {state.kind === 'unreadable' ? (
@@ -227,6 +183,26 @@ function renderFirstRunWizard(
       </div>
     </div>
   )
+
+  // Keep the embedded product connected across setup, tour choice, tour and films.
+  const content = productMounted || productVisible ? (
+    <PhoneAgentSetupGate key={user.id} ownerId={user.id}>
+      <div className="contents" inert={!productVisible || overlay} style={productVisible ? undefined : { display: 'none' }}>{children}</div>
+      {!productVisible && wizard()}
+      {state.kind === 'tourChoice' && <div className="ta-first-run ta-first-run-overlay" data-ta-scope data-testid="first-run-tour-choice"><div className="ta-onb"><StepCount step="tourChoice" />
+        <FirstRunTourChoice userId={user.id} onBack={() => setState({ kind: 'terminal' })}
+          onDone={(tour) => { rememberFirstRunDone(user.id); if (readStoredThemePackSlots() === null) setState({ kind: 'theme', tour }); else afterTheme(tour) }} /></div></div>}
+      {/* 新用户进主界面先挑一次主题(owner 11-26):背后就是真界面,点卡片实时换。关掉后才接导览。只走这一次:
+          走完已经记在账号和本机上(上一行),中途退出也不会再弹。主题按电脑存:这台电脑上已经选过(别的账号选的)就不问。 */}
+      {state.kind === 'theme' && <FirstRunThemePicker onClose={() => afterTheme(state.tour)} />}
+      {state.kind === 'tour' && <ProductTour key={user.id} userId={user.id} steps={state.steps} start={state.start} onDone={done} />}
+      {state.kind === 'films' && <FeatureFilms onClose={done} />}
+    </PhoneAgentSetupGate>
+  ) : wizard()
+
+  return platform.kind === 'electron'
+    ? <FirstRunInstallProvider showNotification={state.kind === 'done'}>{content}</FirstRunInstallProvider>
+    : content
 }
 
 function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; initial: Occupation | null; step: ReactNode; onDone: () => void | Promise<void> }) {
@@ -251,11 +227,46 @@ function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; init
   }, [user.avatarUrl])
 
   const chosen: Occupation | null = occupation?.key === 'other' ? { key: 'other', text: otherText } : occupation
-  const canContinue = name.trim().length > 0 && occupationComplete(chosen) && busy === null
+  const trimmed = name.trim()
+  const canContinue = chosen !== null && !!trimmed && occupationComplete(chosen) && busy === null
 
-  const effects = { user, updateUser, setBusy, setError, t }
-  const pickAvatar = (e: ChangeEvent<HTMLInputElement>) => uploadFirstRunAvatar(e, { ...effects, setAvatarUrl })
-  const submit = () => submitFirstRunProfile({ ...effects, canContinue, chosen, name, avatarUrl, claimReferral, onDone })
+  const pickAvatar = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy('avatar')
+    setError(null)
+    const res = await authService.updateAvatar(user.id, file)
+    setBusy(null)
+    if (!res.success || !res.avatarUrl) {
+      setError(res.error ?? t('firstRun.saveFailed'))
+      return
+    }
+    setAvatarUrl(res.avatarUrl)
+    updateUser({ ...user, avatarUrl: res.avatarUrl })
+  }
+
+  const submit = async () => {
+    if (!canContinue) return
+    setBusy('save')
+    setError(null)
+    try {
+      // A typed invitation code is confirmed by this Continue; a refused one keeps the step open with the field's reason.
+      if (claimReferral.current && !(await claimReferral.current())) return
+      if (trimmed !== user.nickname) {
+        const res = await authService.updateNickname(user.id, trimmed)
+        if (!res.success) throw new Error(res.error ?? t('firstRun.saveFailed'))
+        updateUser({ ...user, nickname: trimmed, avatarUrl })
+      }
+      await writeOccupation(user.id, chosen)
+      await onDone()
+    } catch (e) {
+      log.error({ error: String(e) }, 'save first-run profile failed')
+      setError(messageForUser(e))
+    } finally {
+      setBusy(null)
+    }
+  }
 
   return (
     <>
@@ -336,65 +347,6 @@ function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; init
       </div>
     </>
   )
-}
-
-type FirstRunProfileEffects = {
-  user: AuthUser
-  updateUser: ReturnType<typeof useAuth>['updateUser']
-  setBusy: (busy: null | 'avatar' | 'save') => void
-  setError: (error: string | null) => void
-  t: TFunction<'main'>
-}
-
-async function uploadFirstRunAvatar(
-  e: ChangeEvent<HTMLInputElement>,
-  { user, updateUser, setBusy, setError, t, setAvatarUrl }: FirstRunProfileEffects & { setAvatarUrl: (url: string) => void },
-): Promise<void> {
-  const file = e.target.files?.[0]
-  e.target.value = ''
-  if (!file) return
-  setBusy('avatar')
-  setError(null)
-  const res = await authService.updateAvatar(user.id, file)
-  setBusy(null)
-  if (!res.success || !res.avatarUrl) {
-    setError(res.error ?? t('firstRun.saveFailed'))
-    return
-  }
-  setAvatarUrl(res.avatarUrl)
-  updateUser({ ...user, avatarUrl: res.avatarUrl })
-}
-
-async function submitFirstRunProfile({
-  user, updateUser, setBusy, setError, t, canContinue, chosen, name, avatarUrl, claimReferral, onDone,
-}: FirstRunProfileEffects & {
-  canContinue: boolean
-  chosen: Occupation | null
-  name: string
-  avatarUrl: AuthUser['avatarUrl']
-  claimReferral: RefObject<(() => Promise<boolean>) | null>
-  onDone: () => void | Promise<void>
-}): Promise<void> {
-  if (!canContinue || !chosen) return
-  setBusy('save')
-  setError(null)
-  try {
-    // A typed invitation code is confirmed by this Continue; a refused one keeps the step open with the field's reason.
-    if (claimReferral.current && !(await claimReferral.current())) return
-    const trimmed = name.trim()
-    if (trimmed !== user.nickname) {
-      const res = await authService.updateNickname(user.id, trimmed)
-      if (!res.success) throw new Error(res.error ?? t('firstRun.saveFailed'))
-      updateUser({ ...user, nickname: trimmed, avatarUrl })
-    }
-    await writeOccupation(user.id, chosen)
-    await onDone()
-  } catch (e) {
-    log.error({ error: String(e) }, 'save first-run profile failed')
-    setError(messageForUser(e))
-  } finally {
-    setBusy(null)
-  }
 }
 
 /**
