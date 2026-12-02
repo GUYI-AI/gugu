@@ -74,7 +74,7 @@ const formEntry = (id: string, over: Record<string, unknown> = {}) => ({
 
 const PROBE_TIMEOUT = 'The address did not answer within 25 seconds. Check the address and model name, or try again.'
 const LIMIT_INVALID = 'Enter a number of tokens such as 300K or 1M, or leave it empty for the provider default.'
-const MAX_OVER_INPUT = 'Max context cannot be larger than the input limit.'
+const MAX_OVER_INPUT = 'Max context cannot be larger than the input limit 128K.'
 const NO_ANSWER = 'The settings service did not answer.'
 
 let harness: ReturnType<typeof createReactHarness>
@@ -204,6 +204,27 @@ describe('the forms it opens', () => {
     expect(button('custom-model-save').disabled).toBe(true)
     await type('custom-model-key', 'sk-new')
     expect(button('custom-model-save').disabled).toBe(false)
+  })
+
+  it('offers the models the address lists while its protocols are still asked, and adds them all at once', async () => {
+    h.detect = (input) => (input as { listOnly?: boolean }).listOnly ? answer(probe({ models: ['a', 'b', 'c', 'd'] })) : never()
+    await open({ manageCatalog: true, connection: saved({ models: [{ id: 'b' }] }) })
+    await advance(400)
+    const picker = q('custom-model-picker')!.closest('.gg-model-field')!
+    expect(picker.querySelector('[role="status"]')).toBeNull()
+    const chips = () => [...q('custom-model-picker')!.querySelectorAll('span[title]')].map(chip => chip.getAttribute('title'))
+    expect(chips()).toEqual(['b'])
+    await click(button('custom-model-add-all'))
+    expect(chips()).toEqual(['b', 'a', 'c', 'd'])
+    expect(button('custom-model-add-all').disabled).toBe(true)
+  })
+
+  it('says it is reading the models until the address lists any, and offers no add-all before', async () => {
+    h.detect = never
+    await open({ manageCatalog: true, connection: saved({ models: [{ id: 'b' }] }) })
+    await advance(400)
+    expect(q('custom-model-picker')!.closest('.gg-model-field')!.querySelector('[role="status"]')!.textContent).toBe('Reading models…')
+    expect(q('custom-model-add-all')).toBeNull()
   })
 })
 
@@ -349,7 +370,8 @@ describe('Save refuses', () => {
   it('a max context larger than the input limit', async () => {
     await open({ connection: deepseek(), modelId: 'deepseek-chat' })
     await click(limitPreset('contextWindow', '128K'))
-    await click(limitPreset('maxContext', '300K'))
+    // The presets stop at the input limit; a larger value typed and submitted from the field is refused, naming the limit.
+    await type('custom-model-maxContext', '300K')
     const from = h.calls.length
     await submit()
     expect(since(from)).toEqual([])
@@ -392,7 +414,8 @@ describe('Save refuses', () => {
     expect(failure()).toBe(LIMIT_INVALID)
     await type('custom-model-maxOutput', '16K')
     await click(limitPreset('contextWindow', '128K'))
-    await click(limitPreset('maxContext', '300K'))
+    // The presets stop at the input limit; a larger value typed and submitted from the field is refused, naming the limit.
+    await type('custom-model-maxContext', '300K')
     from = h.calls.length
     await submit()
     expect(since(from)).toEqual([])
@@ -412,6 +435,29 @@ describe('Save refuses', () => {
 })
 
 describe('Save sends', () => {
+  it.each([
+    { reason: 'timeout' as const, endpoints: [RESPONSES, CHAT] },
+    { reason: 'refused' as const, endpoints: [RESPONSES] },
+  ])('saves the confirmed protocol and handles the old protocol’s $reason', async ({ reason, endpoints }) => {
+    const onClose = await open({ connection: saved(), modelId: 'm1' })
+    h.detect = () => answer(probe({
+      endpoints: [RESPONSES], models: ['m1'], failures: [{ step: 'openai-chat-completions', reason }],
+    }))
+    await advance(400)
+    expect(h.calls).toStrictEqual([['efforts', ['m1']], ['detect', { ...named, listOnly: true }], ['detect', named]])
+
+    const from = h.calls.length
+    await submit()
+    expect(since(from)).toStrictEqual([
+      ['save', {
+        id: ID, name: 'Relay', preset: null, endpoints, routes: [], harnessProtocols: undefined,
+        unverified: false, models: [formEntry('m1')],
+      }],
+      ['refresh', null],
+    ])
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it('one model’s form as set, with what the background check found the address takes', async () => {
     const onClose = await open({
       machine: 'device-1', modelId: 'm1', connection: saved({
@@ -424,7 +470,7 @@ describe('Save sends', () => {
     })
     h.detect = () => answer(probe({ endpoints: [RESPONSES], models: ['m1', 'm2'] }))
     await advance(400)
-    expect(h.calls).toStrictEqual([['efforts', ['m1']], ['detect', named]])
+    expect(h.calls).toStrictEqual([['efforts', ['m1']], ['detect', { ...named, listOnly: true }], ['detect', named]])
     await type('custom-model-contextWindow', '1M')
     await click(limitPreset('maxOutput', '16K'))
     await click(limitPreset('maxContext', '600K'))
@@ -529,7 +575,7 @@ describe('Save sends', () => {
       connection: deepseek({ discovered: { source: 'codex-provider', keyLast4: 'abcd' }, models: [{ id: 'deepseek-chat', contextWindow: 400_000 }] }),
     })
     expect(field('custom-model-maxContext').value).toBe('400K')
-    expect(field('custom-model-maxContext').closest('label')!.querySelector('.gg-model-hint')!.textContent).toBe('From your Codex config')
+    expect([...field('custom-model-maxContext').closest('label')!.querySelectorAll('.gg-model-hint')].map(hint => hint.textContent)).toContain('From your Codex config')
     const from = h.calls.length
     await submit()
     expect(since(from)[0]).toStrictEqual(['save', {
@@ -545,7 +591,7 @@ describe('Save sends', () => {
     })
     h.detect = () => answer(probe({ endpoints: [CHAT], models: ['a', 'b', 'c'] }))
     await advance(400)
-    expect(h.calls).toStrictEqual([['efforts', ['a']], ['detect', { connectionId: ID, baseUrl: ADDRESS, modelId: 'a' }]])
+    expect(h.calls).toStrictEqual([['efforts', ['a']], ['detect', { connectionId: ID, baseUrl: ADDRESS, modelId: 'a', listOnly: true }], ['detect', { connectionId: ID, baseUrl: ADDRESS, modelId: 'a' }]])
     await click(limitPreset('contextWindow', '128K'))
     await click(limitPreset('maxOutput', '16K'))
     expect(button('custom-model-save').disabled).toBe(false)
@@ -567,7 +613,7 @@ describe('Save sends', () => {
     await type('custom-model-address-0', 'https://relay.test/v1/')
     await type('custom-model-key', 'sk-typed')
     await advance(400)
-    expect(h.calls).toStrictEqual([['detect', { apiKey: 'sk-typed', baseUrl: ADDRESS }]])
+    expect(h.calls).toStrictEqual([['detect', { apiKey: 'sk-typed', baseUrl: ADDRESS, listOnly: true }], ['detect', { apiKey: 'sk-typed', baseUrl: ADDRESS }]])
     await addByName('my-model')
     h.detect = never
     const from = h.calls.length

@@ -29,27 +29,27 @@ const machines: CreateMachine[] = ['Mac', 'Cloud'].map((name) => ({ device: { de
 machines.push({ ...machines[0]!, device: { ...machines[0]!.device, device_id: 'Phone', label: 'Phone', platform: 'ios', capabilities: { terminals: [], runtimes: ['pi'], host_kind: 'phone', host_runtime_capability: 1 } } })
 const options: SessionpageSessionCreateOptions = { projects: [], lastUsed: null, harnesses: ['codex', 'claude', 'pi'].map((id) => ({ id, name: id === 'codex' ? 'Codex' : id === 'claude' ? 'Claude Code' : 'Pi', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] })) }
 let root: Root | null = null, host: HTMLDivElement | null = null
-function Harness({ projectTask = false }: { projectTask?: boolean }) {
+function Harness({ projectSession = false }: { projectSession?: boolean }) {
   const [machineId, setMachine] = useState('Mac'), [projectId, setProject] = useState<string | null>(null)
   const [selection, setSelection] = useState<CreateSelection>({ harness: 'codex', model: null, effort: null, permissionMode: null })
   const [skills, setSkills] = useState<CreationSkill[]>([])
   const projects = [{ chatId: 'project', name: '一个用于窄屏验收的长项目名称', homes: new Map<string, string>() }]
   return <><CreateTarget machines={machines} machine={machines.find((m) => m.device.device_id === machineId)} machineLabel={(d) => d.label}
     onMachine={setMachine} projects={projects} project={projects.find((p) => p.chatId === projectId) ?? null} onProject={setProject} busy={false}
-    projectTask={projectTask ? { open: false, onFolder: () => undefined } : undefined}
+    projectSession={projectSession ? { open: false, onFolder: () => undefined } : undefined}
     configuration={{ options, selection, onChange: setSelection, models: null, modelsState: 'ready', skills, onSkills: setSkills }} />
     <div style={{ flex: '0 0 auto' }}><ChatComposer mobile editorOptions={{ inputTestId: 'chat-composer' }} onSubmit={vi.fn()} inputHeader={<SelectedCreationSkills skills={skills} onChange={setSkills} />} /></div>
   </>
 }
 afterEach(() => { root?.unmount(); host?.remove(); root = null; host = null; document.documentElement.removeAttribute('data-theme') })
-async function mount(theme: 'light' | 'dark' = 'dark', locale: 'zh-CN' | 'en-US' = 'zh-CN', projectTask = false) {
+async function mount(theme: 'light' | 'dark' = 'dark', locale: 'zh-CN' | 'en-US' = 'zh-CN', projectSession = false) {
   followRendererSession('SIGNED_IN', 'phone-controls-browser')
   await page.viewport(390, 844)
   setLocalePreference(locale)
   document.documentElement.dataset.theme = theme
   host = document.body.appendChild(document.createElement('div')); host.dataset.phoneShell = ''; host.className = 'gg-aw-create-host'
   host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:16px'
-  root = createRoot(host); root.render(<LocalizationProvider><SessionUiTheme theme={theme}><MessageProvider locale={locale} translate={translateSessionMessage}><Harness projectTask={projectTask} /></MessageProvider></SessionUiTheme></LocalizationProvider>)
+  root = createRoot(host); root.render(<LocalizationProvider><SessionUiTheme theme={theme}><MessageProvider locale={locale} translate={translateSessionMessage}><Harness projectSession={projectSession} /></MessageProvider></SessionUiTheme></LocalizationProvider>)
   await until('composer', () => !!host?.querySelector('[contenteditable]'))
   ;(host!.querySelector('[contenteditable]') as HTMLElement).blur()
   await until('configuration controls visible', () => !host?.querySelector('[data-phone-composer-controls][data-editing]'))
@@ -223,8 +223,8 @@ it.each([360, 390])('%ipx: four shared controls retain equal padding and fit wit
 })
 
 
-it.each([false, true])('project task=%s: controls hide on editor focus and return without moving the input', async projectTask => {
-  const editor = await mount('dark', 'zh-CN', projectTask)
+it.each([false, true])('project task=%s: controls hide on editor focus and return without moving the input', async projectSession => {
+  const editor = await mount('dark', 'zh-CN', projectSession)
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
   const input = host!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   const top = input.getBoundingClientRect().top

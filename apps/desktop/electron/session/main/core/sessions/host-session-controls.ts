@@ -90,9 +90,9 @@ export function createHostSessionControls({
   }
 
   /**
-   * 宿主告诉一条会话页会话一件事:扩展的附带 / 取票被拒的原因(见 SessionManager.announce)。
+   * 宿主告诉一条会话页会话一件事:聊天面板那侧转录里画一行 / agent 下一轮的开头(见 SessionManager.announce)。
    * ACP 运行时没起 ⇒ 这台机器上没有活的聊天面板会话,❌ 不为了一条通知把它叫起来,答 delivered:false。
-   * 终端会话不在 ACP 运行时里,同样 delivered:false。
+   * 终端会话不在 ACP 运行时里,同样 delivered:false —— 那一侧没有宿主画得进去的转录。
    */
   async function announceEmdashSession(input: AcpAnnounceSessionInput): Promise<{ delivered: boolean }> {
     const client = await peekAcpRuntimeClient()

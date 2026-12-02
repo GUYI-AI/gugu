@@ -24,7 +24,7 @@ export function PhoneMessageSearch() {
   const leave = () => { shellTab.searchLeft(); close() }
   return (
     <Sheet open={open} onClose={close} fullScreenMobile testId="phone-message-search" ariaLabel={t('chatList.searchMessagesTitle')}>
-      {open ? <div className={`${sessionSkinClassName(theme)} h-full`}><GlobalSearch tasks={false} onClose={close} onOpen={leave} /></div> : null}
+      {open ? <div className={`${sessionSkinClassName(theme)} h-full`}><GlobalSearch sessions={false} onClose={close} onOpen={leave} /></div> : null}
     </Sheet>
   )
 }

@@ -15,7 +15,7 @@ export function buildSessionPermissionOptions(input: {
   structuralFullAccess?: boolean;
 }): SessionOptionGroup | null {
   const { modeMap, native, review, leg = 'acp' } = input;
-  if (input.structuralFullAccess) return { selected: null, available: [{ id: 'full-access', name: 'taskConfig.grokPermissionFullAccess', description: 'taskConfig.grokPermissionWarning' }] };
+  if (input.structuralFullAccess) return { selected: null, available: [{ id: 'full-access', name: 'sessionSettings.grokPermissionFullAccess', description: 'sessionSettings.grokPermissionWarning' }] };
   if (!modeMap) return native?.length ? { selected: null, available: [...native] } : null;
   const available: SessionOptionGroup['available'] = [];
   for (const tier of GUGU_PERMISSION_MODES) {
@@ -28,7 +28,7 @@ export function buildSessionPermissionOptions(input: {
       name: choice?.name ?? declared.id,
       ...(!allowed ? { disabled: true, description: tier === 'ai-review'
         ? review?.reason ?? 'taskConfig.reviewEligibilityUnknown'
-        : native ? 'taskConfig.permissionNativeUnavailable' : 'taskConfig.reviewEligibilityUnknown' } : {}),
+        : native ? 'sessionSettings.permissionNativeUnavailable' : 'taskConfig.reviewEligibilityUnknown' } : {}),
       ...(tier === 'ai-review' && review?.byHaiku ? { reviewByHaiku: true } : {}),
       ...(tier === 'ai-review' && allowed && review?.reviewer ? { reviewer: review.reviewer } : {}),
     });

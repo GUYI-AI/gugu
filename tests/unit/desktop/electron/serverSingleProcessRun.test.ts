@@ -87,6 +87,20 @@ describe('installation run enters the account body without a child process', () 
     expect(body).toHaveBeenCalledExactlyOnceWith(id, path.join(home, 'account'))
   })
 
+  it('removes the login-wait signal handlers before handing control to the account body', async () => {
+    const waitingEvents = ['SIGTERM', 'SIGINT', 'SIGUSR2', 'uncaughtException'] as const
+    const body = vi.fn(async () => {
+      for (const event of waitingEvents) expect(signals.listeners(event)).toEqual(signalHandlers[event])
+    })
+    const running = runSingleServer(() => undefined, body)
+    for (const event of waitingEvents) expect(signals.listeners(event)).toHaveLength(signalHandlers[event].length + 1)
+
+    signIn()
+    await vi.advanceTimersByTimeAsync(3_000)
+    await running
+    expect(body).toHaveBeenCalledOnce()
+  })
+
   it('rejects invalid account metadata without entering its body or deleting data', async () => {
     signIn(); fs.writeFileSync(path.join(home, 'account/account.json'), '{broken')
     const body = vi.fn(async () => undefined)
@@ -94,6 +108,18 @@ describe('installation run enters the account body without a child process', () 
     expect(body).not.toHaveBeenCalled()
     expect(fs.readFileSync(path.join(home, 'account/account.json'), 'utf8')).toBe('{broken')
     expect(fs.existsSync(path.join(home, 'data/stopped'))).toBe(true)
+  })
+
+  it('leaves supervision with systemd when account metadata is invalid', async () => {
+    process.env.GUGU_SERVER_SUPERVISED = 'systemd'
+    signIn()
+    fs.writeFileSync(path.join(home, 'account/account.json'), '{invalid')
+    const body = vi.fn(async () => undefined)
+
+    await expect(runSingleServer(() => undefined, body)).rejects.toThrow('exit 78')
+    expect(body).not.toHaveBeenCalled()
+    expect(fs.existsSync(path.join(home, 'data/stopped'))).toBe(false)
+    expect(fs.readFileSync(path.join(home, 'account/account.json'), 'utf8')).toBe('{invalid')
   })
 
   it('keeps legacy-guard configuration rejection restartable without setting stopped', async () => {

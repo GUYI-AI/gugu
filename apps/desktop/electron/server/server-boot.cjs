@@ -222,6 +222,21 @@ function claimHomeLock(home) {
     } catch { /* Already released. */ }
   }
 }
+function tryPublishHomeLock(home, lock) {
+  const candidate = `${lock}.candidate-${process.pid}-${process.hrtime.bigint()}`
+  const fd = fs.openSync(candidate, 'wx', 0o600)
+  const proof = proofFile(home, fs.fstatSync(fd))
+  try {
+    fs.writeFileSync(fd, String(process.pid))
+    writeJson(proof, { pid: process.pid, bootId: bootId() })
+    try { fs.linkSync(candidate, lock); return true }
+    catch (error) { if (error.code === 'EEXIST') return false; throw error }
+  } finally {
+    fs.closeSync(fd)
+    removeLock(home, candidate)
+    fs.rmSync(`${proof}.${process.pid}.tmp`, { force: true })
+  }
+}
 function acquireHomeLock(home, alive = live) {
   const lock = file(home, 'server.lock')
   fs.mkdirSync(path.dirname(lock), { recursive: true })
@@ -230,22 +245,7 @@ function acquireHomeLock(home, alive = live) {
     const current = lockInfo(home)
     if (!Number.isSafeInteger(current.pid) || current.pid <= 0 || lockLive(current, alive)) return null
   } catch (error) { if (error.code !== 'ENOENT') throw error }
-  const acquire = () => {
-    const candidate = `${lock}.candidate-${process.pid}-${process.hrtime.bigint()}`
-    const fd = fs.openSync(candidate, 'wx', 0o600)
-    const proof = proofFile(home, fs.fstatSync(fd))
-    try {
-      fs.writeFileSync(fd, String(process.pid))
-      writeJson(proof, { pid: process.pid, bootId: bootId() })
-      try { fs.linkSync(candidate, lock); return true }
-      catch (error) { if (error.code === 'EEXIST') return false; throw error }
-    } finally {
-      fs.closeSync(fd)
-      removeLock(home, candidate)
-      fs.rmSync(`${proof}.${process.pid}.tmp`, { force: true })
-    }
-  }
-  if (!acquire()) {
+  if (!tryPublishHomeLock(home, lock)) {
     const original = lockInfo(home)
     const holder = original.pid
     // Invalid/empty content can belong to a writer between open(wx) and its PID write.
@@ -260,7 +260,7 @@ function acquireHomeLock(home, alive = live) {
         try { fs.linkSync(stale, lock) } catch (error) { if (error.code !== 'EEXIST') throw error }
         return null
       }
-      if (!acquire()) return null
+      if (!tryPublishHomeLock(home, lock)) return null
     } finally { removeLock(home, stale) }
   }
   return claimHomeLock(home)

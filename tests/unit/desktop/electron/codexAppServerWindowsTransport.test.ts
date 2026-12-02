@@ -181,6 +181,8 @@ sockets.on('connection', (websocket) => {
     flushRecord()
     if (message.method === 'initialize') {
       websocket.send(JSON.stringify({ id: message.id, result: { userAgent: 'fake-codex' } }))
+    } else if (message.method === 'skills/extraRoots/set') {
+      websocket.send(JSON.stringify({ id: message.id, result: {} }))
     } else if (message.method === 'thread/start') {
       websocket.send(JSON.stringify({ id: message.id, result: { thread: { id: 'thread-transport' } } }))
     } else if (message.method === 'thread/resume') {
@@ -200,7 +202,10 @@ sockets.on('connection', (websocket) => {
           error: { code: -32600, message: 'paginated threads do not support thread/read(includeTurns=true)' },
         }))
       } else {
-        websocket.send(JSON.stringify({ id: message.id, result: { thread: { id: 'thread-transport', turns: [] } } }))
+        websocket.send(JSON.stringify({
+          id: message.id,
+          result: { thread: { id: 'thread-transport', model: 'fixture-model', reasoningEffort: 'medium', turns: [] } },
+        }))
       }
     } else if (message.method === 'turn/start') {
       threadMaterialized = true
@@ -209,6 +214,11 @@ sockets.on('connection', (websocket) => {
       websocket.send(JSON.stringify({ method: 'turn/started', params: {
         threadId: 'thread-transport', turn: { id: 'turn-active' },
       } }))
+      websocket.send(JSON.stringify({ id: message.id, result: {} }))
+    } else if (message.method === 'fixture/items-started') {
+      for (const params of message.params.items) {
+        websocket.send(JSON.stringify({ method: 'item/started', params }))
+      }
       websocket.send(JSON.stringify({ id: message.id, result: {} }))
     } else if (message.method === 'fixture/exit' || (message.method === 'turn/interrupt' && ${failDuringInterrupt})) {
       // Failure injection terminates only this fixture itself; never signals a discovered process.
@@ -526,6 +536,71 @@ describe('Codex app-server Windows transport (#2808)', () => {
 
     await session.dispose()
     sessions.delete(session)
+  })
+
+  it('sets skill roots before reading the thread that the TUI will resume', async () => {
+    const dir = makeTempDir('gugu-codex-tui-resume')
+    const codexBin = cachedFixtureExecutable('codex', fakeCodexAppServer())
+    const session = new CodexAppServerSession(`tui-resume-${dir}`, codexBin, undefined, {
+      platform: 'darwin',
+      startupTimeoutMs: NON_TIMEOUT_STARTUP_TIMEOUT_MS,
+    })
+    sessions.add(session)
+    const roots = [join(dir, 'skills-a'), join(dir, 'skills-b')]
+
+    try {
+      await expect(session.start(dir, {
+        tuiLoads: 'resume', resumeThreadId: ' thread-transport ', skillRoots: roots,
+      })).resolves.toBe('thread-transport')
+      const record = JSON.parse(await readWhenPresent(join(dir, 'record.json'), session)) as {
+        rpc: { method: string; params: unknown }[]
+      }
+      expect(record.rpc.filter(({ method }) => method.startsWith('thread/') || method.startsWith('skills/'))).toEqual([
+        { method: 'skills/extraRoots/set', params: { extraRoots: roots } },
+        { method: 'thread/read', params: { threadId: 'thread-transport', includeTurns: false } },
+      ])
+      expect(session.remoteTuiArgs()).toEqual(expect.arrayContaining([
+        'resume', 'thread-transport', 'model="fixture-model"', 'model_reasoning_effort="medium"',
+      ]))
+    } finally {
+      await session.dispose()
+      sessions.delete(session)
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('records tool labels from the current thread and ignores another thread and agent narration', async () => {
+    const dir = makeTempDir('gugu-codex-recent-actions')
+    const codexBin = cachedFixtureExecutable('codex', fakeCodexAppServer())
+    const session = new CodexAppServerSession(`recent-actions-${dir}`, codexBin, undefined, {
+      platform: 'darwin',
+      startupTimeoutMs: NON_TIMEOUT_STARTUP_TIMEOUT_MS,
+    })
+    sessions.add(session)
+
+    try {
+      const threadId = await session.start(dir)
+      expect(threadId).toBe('thread-transport')
+      const { client } = session as unknown as {
+        client: { rpc: (method: string, params: unknown) => Promise<unknown> }
+      }
+      await client.rpc('fixture/items-started', { items: [
+        { threadId: 'other-thread', item: { type: 'commandExecution' } },
+        { threadId, item: { type: 'agentMessage', name: 'not a tool' } },
+        { threadId, item: { type: 'mcpToolCall', tool: 'lookup' } },
+        { threadId, item: { type: 'mcpToolCall', name: '', tool: 'ignored' } },
+        { item: { type: 'fileChange' } },
+        { item: { type: 'custom', title: 'Preview' } },
+      ] })
+      expect(session.recentActionsSnapshot()).toEqual({
+        actions: ['lookup', 'MCP', 'Edit', 'Preview'],
+        lastActionAt: expect.any(String),
+      })
+    } finally {
+      await session.dispose()
+      sessions.delete(session)
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   // @@@6112 空闲时投递 = `thread/queue/add`(官方给外部程序往会话送消息的路),❌ 不 turn/start。

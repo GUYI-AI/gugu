@@ -317,6 +317,7 @@ const fallbackMessages = {
   // #6396 会话起来时的名字在登记时已经用过(序号只增不减)⇒ 换成了下一个。行上只说「用过了」:
   // 多数是另一台设备先用了,但刚开 app 一秒内建的会话也可能撞上以前删掉的号,❌ 不断言是哪一种。
   'transcript.sessionNotice.historyReverted': 'Rewound {count} turns',
+  'transcript.sessionNotice.skillUnmounted': 'Skills not loaded: {skills} (hover for why)',
   'transcript.condition.harnessMissing': 'This engine is not installed yet',
   'transcript.condition.harnessUpdating': 'The engine is updating. This takes a few seconds',
   'transcript.condition.authRequired': 'Sign in to continue',

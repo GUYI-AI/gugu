@@ -10,7 +10,7 @@ import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList';
 import type { SearchItem } from '@shared/core/search';
 import { isRetiredAssistantSession } from '@gugu/core/shared/retiredAssistant';
 import { openGlobalSearch } from '@renderer/features/global-search/search-session';
-import { ChatFace, FIELD_INPUT_CLASS, Highlighted, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, TaskFace } from '@renderer/features/global-search/search-panel-parts';
+import { ChatFace, FIELD_INPUT_CLASS, Highlighted, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, SessionFace } from '@renderer/features/global-search/search-panel-parts';
 import { asMounted, getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
@@ -25,8 +25,8 @@ import { sidebarStore } from '@renderer/lib/stores/app-state';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { openConversation, openIdentity, useNameMatches } from './palette-chats';
-import { paletteTasks } from './palette-tasks';
-import { recentTaskIds } from './recent-tasks';
+import { paletteSessions } from './palette-sessions';
+import { recentSessionIds } from './recent-sessions';
 import { rankPaletteMatches } from './palette-rank';
 
 const goToSearch = replica({
@@ -59,16 +59,16 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
   const results = valueOf(reading) ?? null;
   const stale = results !== null && (!settled || (reading.state === 'value' && !!reading.previous));
   const failed = settled ? refreshFailure(reading) : null;
-  const tasks = useObserver(() => {
+  const sessions = useObserver(() => {
     if (!results) return null;
-    const recent = search ? [] : recentTaskIds();
+    const recent = search ? [] : recentSessionIds();
     // Recall opened local tasks beyond the search RPC's newest ten, from existing task rows only.
     const remembered = recent.flatMap(id => {
       const data = sessionRegistry.get(id)?.sessions.get(id)?.data;
       return data && !data.archivedAt && !data.automationRunId && !machineRegistry.machineOf(data.projectId)
         ? [{ kind: 'session' as const, id, projectId: data.projectId, title: data.title, subtitle: '', score: 0, lastInteractedAt: data.lastInteractedAt }] : [];
     });
-    return paletteTasks([...results, ...remembered].filter(item => {
+    return paletteSessions([...results, ...remembered].filter(item => {
       const binding = sessionAgentBindings.bindingFor(item.id);
       return !isRetiredAssistantSession({ agent: binding ? { userId: binding.agentUserId } : null }, sidebarStore.retiredAssistantId);
     }), remoteHostsStore.allListedSessions().map(item => ({ ...item, deviceLabel: remoteHostsStore.device(item.deviceId)!.label })),
@@ -83,8 +83,8 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
   const named = useNameMatches(search, search ? 20 : 5);
 
   const rows: Row[] = [
-    ...(tasks ?? []).map((item): Row => ({
-      id: `task:${item.id}`, section: translate(search ? 'palette.tasks' : 'palette.recentTasks'), face: <TaskFace sessionId={item.id} />,
+    ...(sessions ?? []).map((item): Row => ({
+      id: `task:${item.id}`, section: translate(search ? 'palette.tasks' : 'palette.recentTasks'), face: <SessionFace sessionId={item.id} />,
       title: item.title, subtitle: item.deviceLabel, read: true,
       open: (beside) => { if (item.projectId) followLink({ kind: 'session', sessionId: item.id, projectId: item.projectId, ...(beside ? { beside: true as const } : {}) }); },
     })),
@@ -143,7 +143,7 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
       <div ref={listRef} data-stale={stale || undefined} aria-busy={stale || undefined} role="listbox" aria-label={translate('palette.switchPlaceholder')}
         className="min-h-0 flex-1 overflow-y-auto border-t border-foreground/[0.08] px-2 pb-2">
         {failed && <ReadFailedLine className="p-2" message={translate('palette.searchFailed')} onRetry={retryOf(reading)} />}
-        {!tasks && !failed && (
+        {!sessions && !failed && (
           <div data-testid="go-to-pending" className="px-2 pt-2">{[0, 1, 2].map((row) => <Unknown key={row} className="my-2 block w-48" />)}</div>
         )}
         {rows.map((row, index) => (

@@ -10,6 +10,7 @@ import {
   type GuguPermissionMode,
   type AgentRunContext,
   type PromptInput,
+  type SessionNoticeCode,
 } from '@gugu/session-core/acp';
 import {
   exposeWireToWindows,
@@ -187,6 +188,7 @@ export async function readSessionInjectionFacts(input: {
 
 export type AcpAnnounceSessionInput = {
   sessionId: string;
+  notice?: { code: SessionNoticeCode; detail: string; effectiveValue?: string };
   /** #6387 扩展的「附带」,见 SessionManager.announce。 */
   turnContext?: { key: string; text: string };
   /** #7103 这一轮取票被咕咕拒的原因码 / null 撤掉,见 SessionCell.noteCredentialRefusal。 */
@@ -209,7 +211,7 @@ type AcpRuntimePrivateCalls = {
   }): Promise<{ requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true; reason?: string }>;
   waitPromptDetached(input: { requestId: string }): Promise<{ queued: boolean }>;
   /**
-   * 告诉一条会话一件事:扩展的附带 / 取票被拒的原因(见 SessionManager.announce)。
+   * 告诉一条会话一件事:转录里一行 / agent 下一轮的开头(见 SessionManager.announce)。
    * 这条会话正在起 ⇒ 等它起完再送(宿主这一侧的事实往往就是在它起的那一秒里得出的)。
    */
   announceSession(input: AcpAnnounceSessionInput): Promise<{ delivered: boolean }>;
@@ -434,6 +436,7 @@ export async function withEmdashMcpInjection<T extends { input: { sessionId: str
   extensionDelivery?: SessionExtensionDelivery;
   firstTurn?: EmdashSessionCapabilityInjection['firstTurn'];
   awaitToolsListed?: () => Promise<void>;
+  notices?: EmdashSessionCapabilityInjection['notices'];
 }> {
   const injector = getEmdashMcpInjector();
   // ⚠️ 档位必须在**调注入器之前**解析：会话包是在 spawn 那一刻物化的，晚一步递过去
@@ -515,6 +518,7 @@ export async function withEmdashMcpInjection<T extends { input: { sessionId: str
     platformAccessSessionId: injection.platformAccessSessionId,
     extensionDelivery: injection.extensionDelivery,
     awaitToolsListed: injection.awaitToolsListed,
+    notices: injection.notices,
   };
 }
 

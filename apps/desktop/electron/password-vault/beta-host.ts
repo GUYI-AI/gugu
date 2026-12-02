@@ -4,7 +4,7 @@ import { PasswordSaveError } from './save-error'
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { passwordGrantLevel, type PasswordUiCommand, type PasswordUiReply, type PasswordSnapshot } from '@gugu/core/shared/passwordBetaProtocol'
+import { passwordGrantLevel, type PasswordItem, type PasswordUiCommand, type PasswordUiReply, type PasswordSnapshot } from '@gugu/core/shared/passwordBetaProtocol'
 import { privatePasswordVaultDirectory, PASSWORD_VAULT_STORAGE } from '@gugu/core/local/state/protectedPrivateStorage'
 import { protectedPrivateStorageStatus } from '@gugu/core/local/state/agentFileBoundary'
 import { createBetaPasswordAccess } from '../permissions/password-beta-access'
@@ -12,6 +12,7 @@ import type { PermissionPolicy } from '../permissions/rules'
 import { guguMcpToolScope, passwordNativeMcpIdentity } from '../mcp/password-native-identity'
 import type { GuguMcpContext } from '../acp-engine-utils'
 import { createVaultStorage } from './host'
+import type { LocalPasswordVault } from './service'
 import { systemVaultKeyProtector } from './system-keys'
 import { VaultError, type CredentialGrant } from './contracts'
 import { httpsOrigin } from './schema'
@@ -71,11 +72,65 @@ const changed = () => {
   const window = native?.window()
   if (window && !window.isDestroyed()) window.webContents.send(PASSWORD_CHANGED_CHANNEL)
 }
+
+type RememberLogin = Parameters<ConstructorParameters<typeof BetaPasswordLogin>[0]['remember']>[0]
+type RememberedValue = RememberLogin['values'][number]
+
+async function rememberLogin(vault: LocalPasswordVault, { credentialId, origin, subject, values }: RememberLogin) {
+  const items = await vault.list(person)
+  const item = credentialId ? items.find(entry => entry.reference.id === credentialId) : undefined
+  if (credentialId && !item) return
+  const pick = (key: string) => values.find(entry => entry.key === key)
+  const fields = rememberedFields(item?.fields ?? [], values, pick)
+  const typedAs = (name: string) => values.find(entry => entry.key.startsWith('typed:') && entry.name === name)
+  const account = pick('account') ?? typedAs('账号'), password = pick('password') ?? typedAs('密码')
+  const sites = item ? (item.origin === origin || item.sites.includes(origin) ? item.sites : [...item.sites, origin]) : []
+  const grant = subject ? { subject, level: 'read' as const } : undefined
+  const saved = await vault.save(person, randomUUID(), rememberedLoginDraft(item, origin, account, password, fields, sites),
+    item?.reference, item ? undefined : grant)
+  if (item && grant && !saved.grants.some(entry => entry.subject === grant.subject)) await vault.setGrants(person, saved.reference, [...saved.grants, grant])
+  changed()
+}
+
+function rememberedLoginDraft(
+  item: PasswordItem | undefined, origin: string, account: RememberedValue | undefined,
+  password: RememberedValue | undefined, fields: ReturnType<typeof rememberedFields>, sites: string[],
+) {
+  return {
+    origin: item?.origin ?? origin,
+    ...(item ? {} : { name: new URL(origin).hostname }),
+    account: account?.value ?? '',
+    accountSecret: account?.secret ?? item?.accountSecret ?? false,
+    password: password?.value ?? '',
+    fields,
+    sites,
+  }
+}
+
+function rememberedFields(
+  fields: PasswordItem['fields'], values: RememberLogin['values'],
+  pick: (key: string) => RememberedValue | undefined,
+) {
+  // Blank keeps a stored value; a value typed on the card replaces it or is added under its name.
+  return [...fields.map(field => ({ id: field.id, name: field.name, value: pick(field.id)?.value ?? '', secret: pick(field.id)?.secret ?? field.secret })),
+    // The person's own items (「+ 添加一项」) are fields whatever their name; only typed values named 账号/密码 are those.
+    ...values.filter(entry => (entry.key.startsWith('extra:') || entry.key.startsWith('typed:') && !['账号', '密码'].includes(entry.name)) && entry.value)
+      .map(entry => ({ id: randomUUID(), name: entry.name, value: entry.value, secret: entry.secret }))]
+}
+
+function assertPasswordAccountCurrent(ownerId: string, signal: AbortSignal) {
+  signal.throwIfAborted()
+  if (accounts.isClosing(ownerId) || accounts.current && accounts.current.ownerId !== ownerId) throw unavailable()
+}
+
+async function assertPrivateStorageReady() {
+  if ((await protectedPrivateStorageStatus(PASSWORD_VAULT_STORAGE)).status !== 'ready') throw unavailable()
+}
+
 async function createAccount(ownerId: string, host: NativeHost) {
   const controller = new AbortController(), root = join(privatePasswordVaultDirectory(), ownerId)
-  const assertCurrent = () => { controller.signal.throwIfAborted(); if (accounts.isClosing(ownerId) || accounts.current && accounts.current.ownerId !== ownerId) throw unavailable() }
-  const protection = async () => { if ((await protectedPrivateStorageStatus(PASSWORD_VAULT_STORAGE)).status !== 'ready') throw unavailable() }
-  await protection()
+  const assertCurrent = () => assertPasswordAccountCurrent(ownerId, controller.signal)
+  await assertPrivateStorageReady()
   const access = createBetaPasswordAccess({ signal: controller.signal, toolScope: guguMcpToolScope,
     readPolicy: async (owner, signal) => {
       if (await host.account() !== ownerId || owner !== ownerId) throw unavailable()
@@ -87,25 +142,8 @@ async function createAccount(ownerId: string, host: NativeHost) {
   const describe = (agentId: string, sessionId: string) => passwordRequestPresentation(ownerId, agentId, sessionId)
   const login = new BetaPasswordLogin({ ownerId, deviceId, signal: controller.signal, access, assertCurrent, changed, describe,
     subjects: (agentId, sessionId) => passwordGrantSubjects(ownerId, agentId, sessionId), denied: () => false, deliver: host.deliver,
-    remember: async ({ credentialId, origin, subject, values }) => {
-      const items = await vault.list(person)
-      const item = credentialId ? items.find(entry => entry.reference.id === credentialId) : undefined
-      if (credentialId && !item) return
-      const pick = (key: string) => values.find(entry => entry.key === key)
-      // Blank keeps a stored value; a value typed on the card replaces it or is added under its name.
-      const fields = [...(item?.fields ?? []).map(field => ({ id: field.id, name: field.name, value: pick(field.id)?.value ?? '', secret: pick(field.id)?.secret ?? field.secret })),
-        // The person's own items (「+ 添加一项」) are fields whatever their name; only typed values named 账号/密码 are those.
-        ...values.filter(entry => (entry.key.startsWith('extra:') || entry.key.startsWith('typed:') && !['账号', '密码'].includes(entry.name)) && entry.value)
-          .map(entry => ({ id: randomUUID(), name: entry.name, value: entry.value, secret: entry.secret }))]
-      const typedAs = (name: string) => values.find(entry => entry.key.startsWith('typed:') && entry.name === name)
-      const account = pick('account') ?? typedAs('账号'), password = pick('password') ?? typedAs('密码')
-      const sites = item ? (item.origin === origin || item.sites.includes(origin) ? item.sites : [...item.sites, origin]) : []
-      const grant = subject ? { subject, level: 'read' as const } : undefined
-      const saved = await vault.save(person, randomUUID(), { origin: item?.origin ?? origin, ...(item ? {} : { name: new URL(origin).hostname }), account: account?.value ?? '',
-        accountSecret: account?.secret ?? item?.accountSecret ?? false, password: password?.value ?? '', fields, sites }, item?.reference, item ? undefined : grant)
-      if (item && grant && !saved.grants.some(entry => entry.subject === grant.subject)) await vault.setGrants(person, saved.reference, [...saved.grants, grant])
-      changed()
-    } })
+    remember: input => rememberLogin(vault, input),
+  })
   const saves = new BetaPasswordSaves({ deviceId, changed, describe, deliver: host.deliverSave })
   const remote = new BetaRemoteLogins({ deviceId, changed })
   const keys = systemVaultKeyProtector(process.platform === 'darwin' ? reason => host.verifyOwner(reason) : null)
@@ -115,7 +153,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
     sync: { publish: change => port.sync ? port.sync.publish(change) : Promise.resolve() },
     assertLocalPerson: value => { assertCurrent(); if (value !== person) throw unavailable() },
     assertOwnedLocalAgent: value => { assertCurrent(); if (value !== person) throw unavailable() },
-    assertPrivateStorageReady: protection, keys,
+    assertPrivateStorageReady, keys,
     invalidate: async () => { login.invalidate(); remote.invalidate() },
   }, login.sink, async (operation, signal) => {
     if (await host.account() !== ownerId) throw unavailable()
@@ -125,13 +163,24 @@ async function createAccount(ownerId: string, host: NativeHost) {
   })
   login.bindVault(vault)
   const sync = port.sync = new VaultSync({ root: syncDirectory(privatePasswordVaultDirectory(), ownerId), ownerId, deviceId, keys, changed,
-    rpc: async (name, args) => { assertCurrent(); const currentOwner = await host.account(); assertCurrent(); if (currentOwner !== ownerId) throw unavailable(); return host.rpc(name, args) },
+    rpc: (name, args) => passwordSyncRpc(host, ownerId, assertCurrent, name, args),
     vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes) } })
   return { ownerId, vault, login, saves, remote, controller, assertCurrent, sync, pull: createVaultPulling(sync, {
     presence: () => host.presence(), notify: (title, body) => host.notify(title, body), changes: changed => host.changes(ownerId, changed),
     atMachine: listener => host.atMachine(listener),
   }, controller.signal) }
 }
+
+async function passwordSyncRpc(
+  host: NativeHost, ownerId: string, assertCurrent: () => void, name: string, args: Record<string, unknown>,
+) {
+  assertCurrent()
+  const currentOwner = await host.account()
+  assertCurrent()
+  if (currentOwner !== ownerId) throw unavailable()
+  return host.rpc(name, args)
+}
+
 async function account(): Promise<Account> {
   if (!native) throw unavailable()
   return accounts.get()
@@ -168,28 +217,50 @@ async function invokePasswordCommand(value: Account, command: PasswordUiCommand)
   try {
     switch (command?.type) {
       case 'snapshot': value.pull.soon(); break
-      case 'save': {
-        // Completing an Agent's request: a new credential stays writable by that Agent, nobody else gains access.
-        const request = command.requestId ? value.saves.open(command.requestId).view : undefined
-        if (request && request.credentialId !== command.reference?.id) throw unavailable()
-        const creator: CredentialGrant | undefined = request && !command.reference ? { subject: `agent:${request.agent}`, level: 'write' } : undefined
-        const write = () => value.vault.save(person, request?.requestId ?? randomUUID(), { origin: command.origin, name: command.name, account: command.account, accountSecret: command.accountSecret,
-          password: command.password, fields: (command.fields ?? []).map(field => ({ ...field, secret: field.secret ?? true })), sites: command.sites }, command.reference, creator)
-        if (request) await value.saves.saving(request.requestId, write)
-        else await write()
-        value.pull.now()
-        break
-      }
+      case 'save': await savePasswordPerson(value, command); break
       case 'save-draft': return { ok: true, snapshot: await snapshot(value), draft: value.saves.draft(command.requestId) }
       case 'reject-save': value.saves.reject(command.requestId); break
       case 'delete': await value.vault.delete(person, randomUUID(), command.reference); break
       case 'reveal': return { ok: true, snapshot: await snapshot(value), secrets: await value.vault.reveal(person, command.reference) }
       case 'grants': await value.vault.setGrants(person, command.reference, command.grants); break
-      case 'decide':
-        if (!['allow_once', 'reject'].includes(command.decision)) throw unavailable()
-        if (value.remote.has(command.requestId)) { if (command.remember || command.typed?.some(Boolean) || command.extra?.length) throw unavailable(); value.remote.decide(command.requestId, command.decision) }
-        else value.login.decide(command.requestId, command.decision, command.typed, command.remember, command.secret, command.extra)
-        break
+      case 'decide': decidePasswordLogin(value, command); break
+      default: return invokePasswordSyncCommand(value, command)
+    }
+    // Snapshot subscribers read here; broadcasting a read would recursively request another snapshot.
+    if (command.type !== 'snapshot') changed()
+    return { ok: true, snapshot: await snapshot(value) }
+  } catch (error) {
+    return passwordCommandFailure(error)
+  }
+}
+
+async function savePasswordPerson(value: Account, command: Extract<PasswordUiCommand, { type: 'save' }>) {
+  // Completing an Agent's request: a new credential stays writable by that Agent, nobody else gains access.
+  const request = command.requestId ? value.saves.open(command.requestId).view : undefined
+  if (request && request.credentialId !== command.reference?.id) throw unavailable()
+  const creator: CredentialGrant | undefined = request && !command.reference ? { subject: `agent:${request.agent}`, level: 'write' } : undefined
+  const write = () => value.vault.save(person, request?.requestId ?? randomUUID(), { origin: command.origin, name: command.name, account: command.account, accountSecret: command.accountSecret,
+    password: command.password, fields: (command.fields ?? []).map(field => ({ ...field, secret: field.secret ?? true })), sites: command.sites }, command.reference, creator)
+  if (request) await value.saves.saving(request.requestId, write)
+  else await write()
+  value.pull.now()
+}
+
+function decidePasswordLogin(value: Account, command: Extract<PasswordUiCommand, { type: 'decide' }>) {
+  if (!['allow_once', 'reject'].includes(command.decision)) throw unavailable()
+  if (value.remote.has(command.requestId)) {
+    if (command.remember || command.typed?.some(Boolean) || command.extra?.length) throw unavailable()
+    value.remote.decide(command.requestId, command.decision)
+  } else {
+    value.login.decide(command.requestId, command.decision, command.typed, command.remember, command.secret, command.extra)
+  }
+}
+
+type PasswordSyncCommand = Extract<PasswordUiCommand, { type: `sync-${string}` }>
+
+async function invokePasswordSyncCommand(value: Account, command: PasswordSyncCommand): Promise<PasswordUiReply> {
+  try {
+    switch (command?.type) {
       case 'sync-approve': await value.sync.approve(command.deviceId); break
       case 'sync-reject': await value.sync.reject(command.deviceId); break
       case 'sync-ask-again': await value.sync.askAgain(); break
@@ -204,14 +275,18 @@ async function invokePasswordCommand(value: Account, command: PasswordUiCommand)
       }
       default: throw unavailable()
     }
-    // Snapshot subscribers read here; broadcasting a read would recursively request another snapshot.
-    if (command.type !== 'snapshot') changed()
+    changed()
     return { ok: true, snapshot: await snapshot(value) }
   } catch (error) {
-    // No exception, message, cause, command or field is forwarded to any logger.
-    return { ok: false, code: error instanceof VaultError ? error.code : error instanceof SyncError && error.code === 'STALE' ? 'STALE_REFERENCE' : 'UNAVAILABLE' }
+    return passwordCommandFailure(error)
   }
 }
+
+function passwordCommandFailure(error: unknown): PasswordUiReply {
+  // No exception, message, cause, command or field is forwarded to any logger.
+  return { ok: false, code: error instanceof VaultError ? error.code : error instanceof SyncError && error.code === 'STALE' ? 'STALE_REFERENCE' : 'UNAVAILABLE' }
+}
+
 /**
  * An Agent's save (password_save), local or from a server. With write access on the credential it is saved at once,
  * unless it would turn a secret value non-secret or add a field without its value: only the person does those, so the

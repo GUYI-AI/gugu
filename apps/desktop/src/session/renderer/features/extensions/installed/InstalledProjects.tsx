@@ -7,7 +7,7 @@ import { useReplica } from '@/lib/replica'
 import { keepLibraryHost, useLibraryHost } from '@renderer/features/library/library-host'
 import { InstalledItems, type InventoryView } from './InstalledItems'
 import type { InstalledItem } from './installed-item'
-import { skillIcon, useAgentNames } from './InstalledSkills'
+import { SkillFileView, skillIcon, useAgentNames } from './InstalledSkills'
 import { libraryProjects, projectMcp, projectSkills } from './use-skill-library'
 
 type ProjectSection = 'skills' | 'connectors'
@@ -43,6 +43,7 @@ export function ProjectReadOnly({ section, projectId, deviceLabel, layout, setLa
   const host = keepLibraryHost(useLibraryHost())
   const names = useAgentNames()
   const [query, setQuery] = useState('')
+  const [opened, setOpened] = useState<{ dir: string; name: string; meta: string } | null>(null)
   const reachable = host.remote?.online !== false
   const projects = useReplica(libraryProjects, [host.key], { read: reachable })
   const skills = useReplica(projectSkills, section === 'skills' ? [host.key, projectId] : null, { read: reachable })
@@ -58,6 +59,8 @@ export function ProjectReadOnly({ section, projectId, deviceLabel, layout, setLa
   if (section === 'skills' && skills.state === 'value') for (const { folder, items: found } of skills.value) for (const skill of found) items.push({
     id: skill.dir, name: skill.name, icon: skillIcon, group: groupOf(folder),
     version: t('installedManager.projectReaders', { names: names(skill.readers), root: skill.root }),
+    open: () => setOpened({ dir: skill.dir, name: skill.name,
+      meta: t('installedManager.skillFrom.project', { project, names: names(skill.readers), root: skill.root }) }),
   })
   if (section === 'connectors' && servers.state === 'value') for (const { folder, items: found } of servers.value) for (const { server, readers } of found) items.push({
     id: `${folder.path}:${readers.join(',')}:${server.name}`, name: server.name, icon: mcpIcon, group: groupOf(folder),
@@ -65,6 +68,7 @@ export function ProjectReadOnly({ section, projectId, deviceLabel, layout, setLa
       names: names(readers), target: server.url ?? [server.command, ...(server.args ?? [])].filter(Boolean).join(' '),
     }),
   })
+  if (opened) return <SkillFileView dir={opened.dir} projectId={projectId} name={opened.name} meta={opened.meta} onBack={() => setOpened(null)} />
   return (
     <div className="gg-installed-project">
       <p className="gg-installed-project-note">

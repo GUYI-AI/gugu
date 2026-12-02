@@ -45,13 +45,18 @@ export function WidgetBubble({ message, slotMessageId = message.id, referenceWid
     return <div><p>{widget.text}</p><RefreshFailed reading={installedReading} /></div>
   }
   const installed = installedReading.state === 'value' ? installedReading.value : null
+  const { manifest, tab, reason } = resolveInstalledWidget(installed, widget)
+  if (reason || !tab?.widget) return <WidgetUnavailable widget={widget} reason={reason ?? 'view'} chatId={message.chat_id} />
+  return referenceWidget ? <WidgetView key={`${referenceWidget.id}:${manifest?.version}`} message={message} slotMessageId={slotMessageId} resolved={referenceWidget} height={widget.height ?? tab.widget.height} />
+    : <OriginalWidgetView message={message} slotMessageId={slotMessageId} height={widget.height ?? tab.widget.height} text={widget.text} />
+}
+
+function resolveInstalledWidget(installed: Extract<ReturnType<typeof useInstalledApps>, { state: 'value' }>['value'] | null, widget: WidgetMessage) {
   const manifest = installed?.manifestFor(widget.app)
   const tab = manifest?.contributes.tabs.find(tab => tab.name === widget.view)
   const reason = !appsHere || (manifest?.platforms && !manifest.platforms.includes(platform.kind === 'electron' ? 'desktop' : 'phone')) ? 'platform'
     : !manifest || !installed ? 'missing' : !installed.isEnabled(widget.app) ? 'disabled' : !tab?.widget ? 'view' : null
-  if (reason || !tab?.widget) return <WidgetUnavailable widget={widget} reason={reason ?? 'view'} chatId={message.chat_id} />
-  return referenceWidget ? <WidgetView key={`${referenceWidget.id}:${manifest?.version}`} message={message} slotMessageId={slotMessageId} resolved={referenceWidget} height={widget.height ?? tab.widget.height} />
-    : <OriginalWidgetView message={message} slotMessageId={slotMessageId} height={widget.height ?? tab.widget.height} text={widget.text} />
+  return { manifest, tab, reason }
 }
 
 function OriginalWidgetView({ message, slotMessageId, height, text }: { message: Message; slotMessageId: string; height: number; text: string }) {

@@ -284,7 +284,7 @@ export const COMMANDS = defineCommands({
   },
   'task.archive': {
     label: 'Archive agent',
-    labelKey: 'task.archiveTaskTitle',
+    labelKey: 'session.archiveTaskTitle',
     description: 'Archive the current agent',
     iconKey: 'archive',
     defaultHotkey: 'Mod+Shift+E',
@@ -518,7 +518,7 @@ export const COMMANDS = defineCommands({
   'session.rename': {
     defaultHotkey: (platform) => sessionActionDefault('R', platform),
     label: 'Rename',
-    labelKey: 'task.rename',
+    labelKey: 'session.rename',
     description: 'Rename the highlighted agent in place',
     category: 'Navigation',
     conflictBehavior: 'allow',

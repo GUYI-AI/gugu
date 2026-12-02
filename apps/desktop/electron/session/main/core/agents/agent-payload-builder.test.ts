@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
+import { HostDependencyManager, type Installation } from '@gugu/session-core/deps/runtime';
+import { NodeExecutionContext } from '@gugu/session-core/exec';
 import { agentSteersActiveAcpTurn } from '@shared/core/agents/agent-payload';
-import { buildAgentMetadataList, toAgentInstallationStatus } from './agent-payload-builder';
+import { providerOverrideSettings } from '../settings/provider-settings-service';
+import { buildAgentMetadataList, buildAgentPayload, toAgentInstallationStatus } from './agent-payload-builder';
 
 /**
  * 直通判据(spec: harness-auth-surface):payload 的 auth 就是插件声明的那一份。
@@ -33,6 +36,72 @@ describe('agent payload auth surface', () => {
     }
     // 在列清单里一个未声明的家都没有 ⇒ 直通判据对「伪造」不设防 —— 红出来提醒换对照。
     expect(undeclared.length, '在列清单全是 auth 声明家 —— 未声明侧没有对照了').toBeGreaterThan(0);
+  });
+});
+
+describe('agent payload installation facts', () => {
+  it('enriches the selected installation before projecting its version, command and update', async () => {
+    const exec = new NodeExecutionContext();
+    const manager = new HostDependencyManager(exec);
+    const settings = { value: {}, defaults: {}, overrides: {} };
+    const readSettings = vi.spyOn(providerOverrideSettings, 'getItemWithMeta').mockResolvedValue(settings);
+    const pinned: Installation = {
+      id: '/fixture/pinned/codex',
+      realpath: '/fixture/pinned/codex',
+      pathEntry: '/fixture/shim/codex',
+      isActive: false,
+      manageable: false,
+      provenance: { kind: 'manual', confidence: 'confirmed' },
+      status: 'available',
+      version: '0.145.0',
+      latestVersion: null,
+      updateAvailable: false,
+    };
+    vi.spyOn(manager, 'get').mockReturnValue({
+      id: 'codex', category: 'agent', status: 'available', version: '0.160.0', path: '/fixture/path/codex', checkedAt: 1,
+    });
+    vi.spyOn(manager, 'getHostDependency').mockReturnValue({
+      hostId: 'local', dependencyId: 'codex', installations: [pinned], used: { kind: 'pinned', realpath: pinned.realpath },
+    });
+    try {
+      const payload = await buildAgentPayload('codex', undefined, manager, (_id, hostDep) => ({
+        ...hostDep,
+        installations: hostDep.installations.map((copy) => ({ ...copy, latestVersion: '0.170.0', updateAvailable: true })),
+      }));
+      expect(payload).toMatchObject({
+        version: '0.145.0',
+        latestVersion: '0.170.0',
+        updateAvailable: true,
+        command: '/fixture/shim/codex',
+        usedId: pinned.realpath,
+        versionSupported: false,
+        settings,
+      });
+      expect(readSettings).toHaveBeenCalledWith('codex');
+    } finally {
+      readSettings.mockRestore();
+      exec.dispose();
+    }
+  });
+
+  it('keeps the missing-install defaults when no dependency manager is available', async () => {
+    const settings = vi.spyOn(providerOverrideSettings, 'getItemWithMeta').mockResolvedValue({
+      value: {}, defaults: {}, overrides: {},
+    });
+    try {
+      expect(await buildAgentPayload('codex')).toMatchObject({
+        status: 'missing',
+        version: null,
+        latestVersion: null,
+        command: null,
+        updateAvailable: false,
+        installations: [],
+        used: { kind: 'auto' },
+        usedId: 'auto',
+      });
+    } finally {
+      settings.mockRestore();
+    }
   });
 });
 

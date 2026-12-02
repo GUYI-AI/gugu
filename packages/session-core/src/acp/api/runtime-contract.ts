@@ -5,7 +5,7 @@ import { agentRunContextSchema } from '../../agents/agent-run-context';
 import { acpStartInputSchema } from './commands';
 import { terminalStateSchema } from '../models/terminals';
 import { promptInputSchema } from '../models/prompt';
-import { transcriptTurnSchema } from '../models/turns';
+import { sessionNoticeCodeSchema, transcriptTurnSchema } from '../models/turns';
 import { acpApiContract, acpSessionLifecycleProcedures } from './contract';
 
 /**
@@ -260,13 +260,19 @@ export const acpRuntimeApiContract = defineContract({
     }).nullable(),
   }),
   /**
-   * 宿主告诉一条活会话一件事(扩展的附带 / 取票被拒的原因)。
+   * 宿主告诉一条活会话一件事:转录里画一行(`notice`,给人看,❌ 进 agent 的上下文)。
    * **只在私有合同里**:这是宿主的事实,渲染进程不发起它。会话不在这个 worker 里 ⇒ `delivered: false`。
-   * 这里曾经还有一格 `notice`(#6396 名字登记时已被占用,在转录里画一行),2026-12-02 按 owner 删掉,没有别的调用方。
+   * #6490 这里曾经还有一格「挂到 agent 下一轮开头的一段话」,用来推改名后的身份块 —— 可变事实走一次性推送,
+   * 推不到终端会话、进程一重启就丢。名字现在不进 agent 的上下文(要知道就调 profile_whoami),那一格没有调用方了,删掉。
    */
   announceSession: procedure({
     input: z.object({
       sessionId: z.string().min(1),
+      notice: z.object({
+        code: sessionNoticeCodeSchema,
+        detail: z.string(),
+        effectiveValue: z.string().optional(),
+      }).optional(),
       /** #6387 扩展的「附带」:随下一轮进去、进转录;同键替换(见 SessionCell.setTurnContext)。 */
       turnContext: z.object({ key: z.string().min(1), text: z.string().min(1) }).optional(),
       /**

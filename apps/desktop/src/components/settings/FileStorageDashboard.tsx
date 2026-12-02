@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { replica, useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { formatBytes } from '@gugu/core/cloud/serverMachineHealth'
 import { Monitor } from '@/lib/icons'
 import { FileMark } from '@gugu/session-ui/file-mark'
@@ -22,6 +23,7 @@ const FILL: Record<FileStorageClass, string> = { temporary: 'fill-[var(--warn)]'
 const DAY = 86_400_000
 type Expiring = FileStorageOverview['expiring'][number]
 type SortKey = 'name' | 'group' | 'size' | 'expires'
+type StorageSort = { key: SortKey; dir: 1 | -1 }
 
 /**
  * 「文件存储与读取」上半(owner 10-28 批的设计稿 evidence/file-storage-design):一条按类着色的用量条 + 一行数字;
@@ -48,36 +50,17 @@ export function FileStorageDashboard() {
   const [picked, setPicked] = useState<FileStorageClass[]>(['temporary'])
   const [busy, setBusy] = useState(false)
   const [all, setAll] = useState(false)
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'expires', dir: 1 })
+  const [sort, setSort] = useState<StorageSort>({ key: 'expires', dir: 1 })
   // The ⓘ is the session page's InfoTooltip: its popup lands in the skin layer SessionUiTheme puts at the end of the
   // dashboard, inside the Settings dialog, as the session-page sections' do — not behind the dialog on <body>.
   const { theme } = useTheme()
 
   const load = () => { setFailed(''); void fileStorageOverview.refresh() }
 
-  if (!overview) {
-    return failed
-      ? <SettingsGroup title={t('fileStorage.dashboard.title')}>
-          <SettingsRow description={failed} control={<Button variant="secondary" size="sm" onClick={load}>{t('fileStorage.retry')}</Button>} />
-        </SettingsGroup>
-      // Not read yet: the usage line's own rows (total and button, bar, legend), each a placeholder its height, so the line
-      // lands without moving the settings below; the list of expiring files comes only with files.
-      : <div aria-busy="true" data-testid="file-storage-loading">
-          <div className="flex items-end justify-between gap-4">
-            <Unknown className="h-7 w-24" />
-            <Unknown className="h-[var(--control-h-sm)] w-28 max-[719px]:h-[var(--control-h-touch)]" />
-          </div>
-          <Unknown className="mt-[10px] block h-[10px] w-full" />
-          {/* One per class, in the legend's own wrapping row: two lines on a phone, as the legend. */}
-          <div className="mt-[10px] flex flex-wrap gap-5 text-[length:var(--font-caption)]">
-            {CLASSES.map((name) => <Unknown key={name} className="w-36" />)}
-          </div>
-        </div>
-  }
+  if (!overview) return storageLoading(failed, load, t)
   const size = (bytes: number) => formatBytes(Number(bytes))
   const classLabel = (name: FileStorageClass) => t(`fileStorage.dashboard.classes.${name}`)
   const groupName = (chatId: string) => overview.groups.find((group) => group.chat_id === chatId)?.name ?? chatId.slice(0, 8)
-  const days = (iso: string) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / DAY))
   const cleanable = (['temporary'] as const).filter((name) => overview.classes[name].count > 0)
   const chosen = picked.filter((name) => cleanable.includes(name as 'temporary'))
   const chosenBytes = chosen.reduce((sum, name) => sum + Number(overview.classes[name].bytes), 0)
@@ -90,42 +73,9 @@ export function FileStorageDashboard() {
       .finally(() => setBusy(false))
   }
 
-  const value = (file: Expiring, key: SortKey): string | number =>
-    key === 'name' ? (file.file_name ?? classLabel(file.class)).toLowerCase()
-      : key === 'group' ? groupName(file.chat_id).toLowerCase()
-        : key === 'size' ? Number(file.bytes) : Date.parse(file.expires_at)
-  const sorted = [...overview.expiring].sort((a, b) => {
-    const x = value(a, sort.key), y = value(b, sort.key)
-    return (x < y ? -1 : x > y ? 1 : 0) * sort.dir
-  })
-  const shown = all ? sorted : sorted.slice(0, 5)
-  const used = CLASSES.filter((name) => Number(overview.classes[name].bytes) > 0)
-  const bytesOf = (name: FileStorageClass) => Number(overview.classes[name].bytes)
-  const usedBytes = used.reduce((sum, name) => sum + bytesOf(name), 0)
-  const segments = used.map((name, index) => {
-    const before = used.slice(0, index).reduce((sum, other) => sum + bytesOf(other), 0)
-    return { name, x: (before / usedBytes) * 1000 + (index ? 1 : 0), width: Math.max(0, (bytesOf(name) / usedBytes) * 1000 - (index ? 1 : 0) - (index < used.length - 1 ? 1 : 0)) }
-  })
-  const header = (key: SortKey, numeric = false) => (
-    <th scope="col" className={numeric ? 'text-right' : 'text-left'} aria-sort={sort.key === key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
-      <Button variant="ghost" size="sm" data-testid={`file-storage-sort-${key}`} className="min-h-0 px-0 text-[length:var(--font-caption)] font-medium hover:text-[var(--fg)]"
-        onClick={() => setSort((current) => ({ key, dir: current.key === key ? (-current.dir as 1 | -1) : 1 }))}>
-        {t(`fileStorage.dashboard.columns.${key}`)}{sort.key === key ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}
-      </Button>
-    </th>
-  )
+  const segments = storageBarSegments(overview)
   // A machine that keeps no project file and no temporary copy has nothing to say here.
   const machines = overview.machines.filter((machine) => Number(machine.files) > 0 || Number(machine.temporary_copy_bytes) > 0)
-  const section = (title: string, aside: ReactNode, body: ReactNode, testId: string) => (
-    <section data-testid={testId} className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <span className="text-[length:var(--font-body)] font-medium text-[var(--fg)]">{title}</span>
-        <span className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{aside}</span>
-      </div>
-      {body}
-    </section>
-  )
-
   return (
         <div className="gg-usage" data-testid="file-storage-dashboard">
       <SessionUiTheme theme={theme} skin>
@@ -186,43 +136,11 @@ export function FileStorageDashboard() {
         </div>
       </section>
 
-      {overview.expiring.length > 0 && section(t('fileStorage.dashboard.soonTitle'), null, <>
-        <table className="gg-file-table w-full table-fixed border-collapse text-[length:var(--font-body)]" data-testid="file-storage-files">
-          <colgroup><col /><col className="w-[120px]" /><col className="w-[84px]" /><col className="w-[104px]" /></colgroup>
-          <thead className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">
-            <tr className="[&>th]:border-b [&>th]:border-[var(--border-color)] [&>th]:px-2 [&>th]:pb-[6px]">
-              {header('name')}{header('group')}{header('size', true)}{header('expires', true)}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((file, index) => {
-              const left = days(file.expires_at)
-              return (
-                <tr key={`${file.item_id ?? file.chat_id}-${file.expires_at}-${index}`} data-testid="file-storage-file"
-                  className="hover:bg-[var(--hover)] [&>td]:truncate [&>td]:border-b [&>td]:border-[var(--border-color)] [&>td]:px-2 [&>td]:py-[7px]">
-                  <td data-field="name"><span className="flex min-w-0 items-center gap-2 text-[var(--fg)]">
-                    <FileMark name={file.file_name ?? ''} size={16} className="shrink-0" />
-                    <span className="truncate">{file.file_name ?? classLabel(file.class)}</span>
-                  </span></td>
-                  <td data-field="group" className="text-[var(--muted-fg)]">{groupName(file.chat_id)}</td>
-                  <td className="text-right tabular-nums">{size(file.bytes)}</td>
-                  <td className={left <= 2 ? 'text-right tabular-nums text-[var(--warn-fg)]' : 'text-right tabular-nums'}>
-                    {left === 0 ? t('fileStorage.dashboard.today') : t('fileStorage.dashboard.daysLeft', { count: left })}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-        {overview.expiring.length > 5 && (
-          <Button variant="ghost" size="sm" data-testid="file-storage-show-all" onClick={() => setAll((current) => !current)}
-            className="-ml-3 self-start text-[var(--fg)]">
-            {all ? t('fileStorage.dashboard.showLess') : t('fileStorage.dashboard.showAll', { count: overview.expiring.length })}
-          </Button>
-        )}
-      </>, 'file-storage-expiring')}
+      {expiringFilesSection({
+        files: overview.expiring, sort, setSort, all, setAll, size, classLabel, groupName, t,
+      })}
 
-      {machines.length > 0 && section(t('fileStorage.dashboard.machinesTitle'), t('fileStorage.dashboard.machinesNote'),
+      {machines.length > 0 && dashboardSection(t('fileStorage.dashboard.machinesTitle'), t('fileStorage.dashboard.machinesNote'),
         <div className="-mx-3 flex flex-col">
           {machines.map((machine) => (
             // The Devices page's row: icon tile, the machine's name, one caption line.
@@ -243,4 +161,121 @@ export function FileStorageDashboard() {
       </SessionUiTheme>
     </div>
   )
+}
+
+function storageLoading(failed: string, load: () => void, t: TFunction<'settings'>) {
+  return failed
+    ? <SettingsGroup title={t('fileStorage.dashboard.title')}>
+        <SettingsRow description={failed} control={<Button variant="secondary" size="sm" onClick={load}>{t('fileStorage.retry')}</Button>} />
+      </SettingsGroup>
+    // Not read yet: the usage line's own rows (total and button, bar, legend), each a placeholder its height, so the line
+    // lands without moving the settings below; the list of expiring files comes only with files.
+    : <div aria-busy="true" data-testid="file-storage-loading">
+        <div className="flex items-end justify-between gap-4">
+          <Unknown className="h-7 w-24" />
+          <Unknown className="h-[var(--control-h-sm)] w-28 max-[719px]:h-[var(--control-h-touch)]" />
+        </div>
+        <Unknown className="mt-[10px] block h-[10px] w-full" />
+        {/* One per class, in the legend's own wrapping row: two lines on a phone, as the legend. */}
+        <div className="mt-[10px] flex flex-wrap gap-5 text-[length:var(--font-caption)]">
+          {CLASSES.map((name) => <Unknown key={name} className="w-36" />)}
+        </div>
+      </div>
+}
+
+function storageBarSegments(overview: FileStorageOverview) {
+  const used = CLASSES.filter((name) => Number(overview.classes[name].bytes) > 0)
+  const bytesOf = (name: FileStorageClass) => Number(overview.classes[name].bytes)
+  const usedBytes = used.reduce((sum, name) => sum + bytesOf(name), 0)
+  return used.map((name, index) => {
+    const before = used.slice(0, index).reduce((sum, other) => sum + bytesOf(other), 0)
+    return { name, x: (before / usedBytes) * 1000 + (index ? 1 : 0), width: Math.max(0, (bytesOf(name) / usedBytes) * 1000 - (index ? 1 : 0) - (index < used.length - 1 ? 1 : 0)) }
+  })
+}
+
+function dashboardSection(title: string, aside: ReactNode, body: ReactNode, testId: string) {
+  return (
+    <section data-testid={testId} className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <span className="text-[length:var(--font-body)] font-medium text-[var(--fg)]">{title}</span>
+        <span className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{aside}</span>
+      </div>
+      {body}
+    </section>
+  )
+}
+
+function sortExpiringFiles(
+  files: readonly Expiring[],
+  sort: StorageSort,
+  classLabel: (name: FileStorageClass) => string,
+  groupName: (chatId: string) => string,
+) {
+  const value = (file: Expiring, key: SortKey): string | number =>
+    key === 'name' ? (file.file_name ?? classLabel(file.class)).toLowerCase()
+      : key === 'group' ? groupName(file.chat_id).toLowerCase()
+        : key === 'size' ? Number(file.bytes) : Date.parse(file.expires_at)
+  return [...files].sort((a, b) => {
+    const x = value(a, sort.key), y = value(b, sort.key)
+    return (x < y ? -1 : x > y ? 1 : 0) * sort.dir
+  })
+}
+
+function expiringFilesSection({ files, sort, setSort, all, setAll, size, classLabel, groupName, t }: {
+  files: readonly Expiring[]
+  sort: StorageSort
+  setSort: Dispatch<SetStateAction<StorageSort>>
+  all: boolean
+  setAll: Dispatch<SetStateAction<boolean>>
+  size: (bytes: number) => string
+  classLabel: (name: FileStorageClass) => string
+  groupName: (chatId: string) => string
+  t: TFunction<'settings'>
+}) {
+  const days = (iso: string) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / DAY))
+  const sorted = sortExpiringFiles(files, sort, classLabel, groupName)
+  const shown = all ? sorted : sorted.slice(0, 5)
+  const header = (key: SortKey, numeric = false) => (
+    <th scope="col" className={numeric ? 'text-right' : 'text-left'} aria-sort={sort.key === key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+      <Button variant="ghost" size="sm" data-testid={`file-storage-sort-${key}`} className="min-h-0 px-0 text-[length:var(--font-caption)] font-medium hover:text-[var(--fg)]"
+        onClick={() => setSort((current) => ({ key, dir: current.key === key ? (-current.dir as 1 | -1) : 1 }))}>
+        {t(`fileStorage.dashboard.columns.${key}`)}{sort.key === key ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}
+      </Button>
+    </th>
+  )
+  return files.length > 0 && dashboardSection(t('fileStorage.dashboard.soonTitle'), null, <>
+    <table className="gg-file-table w-full table-fixed border-collapse text-[length:var(--font-body)]" data-testid="file-storage-files">
+      <colgroup><col /><col className="w-[120px]" /><col className="w-[84px]" /><col className="w-[104px]" /></colgroup>
+      <thead className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">
+        <tr className="[&>th]:border-b [&>th]:border-[var(--border-color)] [&>th]:px-2 [&>th]:pb-[6px]">
+          {header('name')}{header('group')}{header('size', true)}{header('expires', true)}
+        </tr>
+      </thead>
+      <tbody>
+        {shown.map((file, index) => {
+          const left = days(file.expires_at)
+          return (
+            <tr key={`${file.item_id ?? file.chat_id}-${file.expires_at}-${index}`} data-testid="file-storage-file"
+              className="hover:bg-[var(--hover)] [&>td]:truncate [&>td]:border-b [&>td]:border-[var(--border-color)] [&>td]:px-2 [&>td]:py-[7px]">
+              <td data-field="name"><span className="flex min-w-0 items-center gap-2 text-[var(--fg)]">
+                <FileMark name={file.file_name ?? ''} size={16} className="shrink-0" />
+                <span className="truncate">{file.file_name ?? classLabel(file.class)}</span>
+              </span></td>
+              <td data-field="group" className="text-[var(--muted-fg)]">{groupName(file.chat_id)}</td>
+              <td className="text-right tabular-nums">{size(file.bytes)}</td>
+              <td className={left <= 2 ? 'text-right tabular-nums text-[var(--warn-fg)]' : 'text-right tabular-nums'}>
+                {left === 0 ? t('fileStorage.dashboard.today') : t('fileStorage.dashboard.daysLeft', { count: left })}
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+    {files.length > 5 && (
+      <Button variant="ghost" size="sm" data-testid="file-storage-show-all" onClick={() => setAll((current) => !current)}
+        className="-ml-3 self-start text-[var(--fg)]">
+        {all ? t('fileStorage.dashboard.showLess') : t('fileStorage.dashboard.showAll', { count: files.length })}
+      </Button>
+    )}
+  </>, 'file-storage-expiring')
 }

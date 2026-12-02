@@ -1112,7 +1112,7 @@ export class SessionManager implements InboundRouter {
     }
     // 启动期的降级一律在这里落成转录里的一行 —— **一个落点,覆盖上面每一条分支**。
     // ⚠️ 放在 ready 之后:在那之前 cell 还没进可收事件的状态(同 context_reset 那条)。
-    for (const notice of startupNotices) {
+    for (const notice of [...startupNotices, ...record.announcedNotices.splice(0)]) {
       this.pushSessionNotice(record, notice);
     }
     this.providerRoutes.registerRoute(connection.key, record.cell.acpSessionId, input.sessionId);
@@ -1829,13 +1829,15 @@ export class SessionManager implements InboundRouter {
 
   /**
    * 宿主告诉这条会话一件事:
+   *   - `notice` —— 在转录里画一行(存进历史、❌ 不进 agent 的上下文),例如有技能没挂上(`skill-unmounted`);
    *   - `turnContext` —— #6387 扩展的「附带」:随下一轮进去、**进转录**、同键替换,见 `SessionCell.setTurnContext`。
-   * 会话还在起 ⇒ 附带照挂(随首轮进去)。记录在 `start` 被调用的那一拍就建出来了,
+   * 会话还在起 ⇒ 附带照挂(随首轮进去),行等 ready 再画。记录在 `start` 被调用的那一拍就建出来了,
    * 所以宿主只要等到 startSession 发出去就能递到。会话不在本 worker 里、或已经丢了 ⇒ `delivered: false`,
    * 由宿主决定怎么办(终端会话本来就不在这里)。
    */
   announce(input: {
     sessionId: string;
+    notice?: StartupNotice;
     turnContext?: { key: string; text: string };
     credentialRefusal?: string | null;
   }): { delivered: boolean } {
@@ -1843,6 +1845,10 @@ export class SessionManager implements InboundRouter {
     if (!record || record.phase === 'lost') return { delivered: false };
     if (input.turnContext) record.cell.setTurnContext(input.turnContext.key, input.turnContext.text);
     if (input.credentialRefusal !== undefined) record.cell.noteCredentialRefusal(input.credentialRefusal);
+    if (input.notice) {
+      if (record.phase === 'ready') this.pushSessionNotice(record, input.notice);
+      else record.announcedNotices.push(input.notice);
+    }
     return { delivered: true };
   }
 
@@ -1874,6 +1880,7 @@ export class SessionManager implements InboundRouter {
       cell,
       childProviderSessionIds: new Set<string>(),
       replaying: false,
+      announcedNotices: [],
       startupSettings: {},
       startupSettingsSealed: new Set<StartupSettingDimension>(),
       startupSettingOutcomes: {},

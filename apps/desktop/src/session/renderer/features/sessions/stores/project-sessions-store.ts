@@ -22,6 +22,7 @@ import { sessionBornInChatId, type Session } from '@shared/core/sessions/session
 import { firstUtteranceOf, initialAgentStatus } from '@shared/core/sessions/initial-agent-status';
 import { gitWorktreeUpdateChannel } from '@shared/core/git/events';
 import { prSyncProgressChannel, prUpdatedChannel } from '@shared/core/pull-requests/prEvents';
+import type { PullRequest } from '@shared/core/pull-requests/pull-requests';
 import {
   lifecycleScriptStatusChannel,
   sessionProvisionProgressChannel,
@@ -51,7 +52,7 @@ import { workspaceRegistry } from './workspace-registry';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { rendererLogger } from '../../../../../lib/log';
 import { agentsMetadata } from '@renderer/lib/stores/agent-replicas';
-import { rememberTask } from '@renderer/features/command-palette/recent-tasks';
+import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 
 /**
  * 这一家 hooks descriptor 的 kind(#6206 状态源判据的输入),读 `useAgents` 同一份清单:composer 选 harness 时
@@ -142,13 +143,25 @@ export class ProjectSessionsStore {
     // 这个项目在哪台机器上,它的会话事件就在那台机器上订(本机 = null)。
     const machine = machineRegistry.machineOf(projectId);
     this._offs.push(
+      ...this._watchSessionLifecycle(machine),
+      ...this._watchPullRequests(machine)
+    );
+
+    this._disposeRepositoryReaction = reaction(
+      () => this._repository.pullRequestRepositoryUrl,
+      () => this._reloadProvisionedPrs()
+    );
+  }
+
+  private _watchSessionLifecycle(machine: ReturnType<typeof machineRegistry.machineOf>): Array<() => void> {
+    return [
       onMachineEvent(machine, sessionCreatedChannel, ({ session }) => {
         this.acceptCreatedSession(session);
       }),
       // 归档 = 这条会话离开列表:与删除同形,收起它在会话页的那一份(恢复时 session:created 再放回来)。
       onMachineEvent(machine, sessionChangedChannel, ({ sessionId, projectId: evtProjectId, changes }) => {
         if (evtProjectId !== this.projectId || !changes.archivedAt) return;
-        rememberTask(sessionId, true);
+        rememberSession(sessionId, true);
         this._removeSessionLocally(sessionId);
       }),
       onMachineEvent(machine, sessionProvisionProgressChannel, ({ sessionId, projectId: evtProjectId, message }) => {
@@ -174,8 +187,8 @@ export class ProjectSessionsStore {
         const label = type[0].toUpperCase() + type.slice(1);
         notify({
           title: sessionName
-            ? translateSessionMessage('taskError.scriptFailedForTask', { label, sessionName })
-            : translateSessionMessage('taskError.scriptFailed', { label }),
+            ? translateSessionMessage('sessionError.scriptFailedForTask', { label, sessionName })
+            : translateSessionMessage('sessionError.scriptFailed', { label }),
           // description 是用户自己那段脚本的输出,不是内部报错 —— 留着。
           description: message,
           tier: 'error',
@@ -198,29 +211,17 @@ export class ProjectSessionsStore {
         if (!session || !isProvisioned(session)) return;
         runInAction(() => session.transitionToUnprovisioned('idle'));
       }),
-      onMachineEvent(machine, prUpdatedChannel, ({ prs }) => {
-        const repoUrl = this._repository.pullRequestRepositoryUrl;
-        if (!repoUrl) return;
-        for (const pr of prs) {
-          if (pr.repositoryUrl !== repoUrl) continue;
-          for (const [, store] of this.sessions) {
-            if (!isRegistered(store)) continue;
-            const branchName = getSessionGitWorktreeStore(this.projectId, store.id)?.branchName;
-            if (branchName !== pr.headRefName) continue;
-            runInAction(() => {
-              const idx = store.prs.findIndex((p) => p.url === pr.url);
-              store.prs = idx >= 0 ? store.prs.map((p, i) => (i === idx ? pr : p)) : [...store.prs, pr];
-            });
-          }
-        }
-      }),
+    ];
+  }
+
+  private _watchPullRequests(machine: ReturnType<typeof machineRegistry.machineOf>): Array<() => void> {
+    return [
+      onMachineEvent(machine, prUpdatedChannel, ({ prs }) => this._applyPullRequestUpdates(prs)),
       onMachineEvent(machine, prSyncProgressChannel, (progress) => {
         if (progress.status !== 'done') return;
         const repoUrl = this._repository.pullRequestRepositoryUrl;
         if (!repoUrl || progress.remoteUrl !== repoUrl) return;
-        for (const [, store] of this.sessions) {
-          if (isProvisioned(store)) void this._reloadPrsForSession(store);
-        }
+        this._reloadProvisionedPrs();
       }),
       workspaceEvents.on(gitWorktreeUpdateChannel, (payload) => {
         if (payload.projectId !== this.projectId || payload.update.kind !== 'head') return;
@@ -230,16 +231,30 @@ export class ProjectSessionsStore {
           }
         }
       })
-    );
+    ];
+  }
 
-    this._disposeRepositoryReaction = reaction(
-      () => this._repository.pullRequestRepositoryUrl,
-      () => {
-        for (const [, store] of this.sessions) {
-          if (isProvisioned(store)) void this._reloadPrsForSession(store);
-        }
+  private _applyPullRequestUpdates(prs: readonly PullRequest[]): void {
+    const repoUrl = this._repository.pullRequestRepositoryUrl;
+    if (!repoUrl) return;
+    for (const pr of prs) {
+      if (pr.repositoryUrl !== repoUrl) continue;
+      for (const [, store] of this.sessions) {
+        if (!isRegistered(store)) continue;
+        const branchName = getSessionGitWorktreeStore(this.projectId, store.id)?.branchName;
+        if (branchName !== pr.headRefName) continue;
+        runInAction(() => {
+          const idx = store.prs.findIndex((p) => p.url === pr.url);
+          store.prs = idx >= 0 ? store.prs.map((p, i) => (i === idx ? pr : p)) : [...store.prs, pr];
+        });
       }
-    );
+    }
+  }
+
+  private _reloadProvisionedPrs(): void {
+    for (const [, store] of this.sessions) {
+      if (isProvisioned(store)) void this._reloadPrsForSession(store);
+    }
   }
 
   acceptCreatedSession(session: Session): void {

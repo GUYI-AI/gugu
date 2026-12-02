@@ -13,6 +13,7 @@
  * replaced; unchanged items are returned by reference.
  */
 
+import type { EntityContent } from '../models/entity-content';
 import { SESSION_PLAN_ID } from '../models/plan';
 import type { TerminalExit } from '../models/terminals';
 import type {
@@ -214,7 +215,7 @@ export function createToolCallItem(params: {
   terminalId?: string;
   exitStatus?: TerminalExit;
   locations: ReadonlyArray<NormalizedToolLocation>;
-  contentBlocks?: import('../models/entity-content').EntityContent[];
+  contentBlocks?: EntityContent[];
   /**
    * 这条调用是什么时候到的(墙钟)。目前只有子智能体那一支要它 —— 卡上那句「跑了多久」
    * 从它算起。
@@ -274,14 +275,8 @@ export function createToolCallItem(params: {
       ...(path !== undefined ? { path } : {}),
     };
   }
-  if (isDeleteKind(toolKind)) {
-    const path = params.locations[0]?.path;
-    // ⚠️ 没有路径就**不认**:删除事实必须有文件身份,硬塞一个空串等于在行上
-    // 摆一个不存在的文件名。宁可留在 unknown —— 那一行至少还说得出自己叫什么。
-    if (path !== undefined) {
-      return { kind: 'patch-tool-call', ...base, contentBlocks: [{ type: 'diff', changes: [{ operation: 'delete', path }], scope: 'unknown' }] };
-    }
-  }
+  const deletedContent = declaredDeletionContent(toolKind, params.locations);
+  if (deletedContent) return { kind: 'patch-tool-call', ...base, contentBlocks: deletedContent };
   if (isExecuteKind(toolKind)) {
     return {
       kind: 'execute-tool-call',
@@ -294,10 +289,96 @@ export function createToolCallItem(params: {
   return { kind: 'unknown-tool-call', ...base, toolKind, name: title };
 }
 
+function declaredDeletionContent(
+  toolKind: string | null,
+  locations: ReadonlyArray<NormalizedToolLocation>,
+): EntityContent[] | undefined {
+  if (!isDeleteKind(toolKind)) return undefined;
+  const path = locations[0]?.path;
+  // ⚠️ 没有路径就**不认**:删除事实必须有文件身份,硬塞一个空串等于在行上
+  // 摆一个不存在的文件名。宁可留在 unknown —— 那一行至少还说得出自己叫什么。
+  if (path === undefined) return undefined;
+  return [{ type: 'diff', changes: [{ operation: 'delete', path }], scope: 'unknown' }];
+}
+
 function upsertToolCallItem(items: TranscriptItem[], next: ToolCallItem): TranscriptItem[] {
   const idx = items.findIndex((item) => isToolCallItem(item) && item.id === next.id);
   if (idx >= 0) return items.map((item, i) => (i === idx ? next : item));
   return [...items, next];
+}
+
+type SubagentEvent = Extract<NormalizedEvent, { kind: 'subagent' }>;
+
+function subagentEventPayload(event: SubagentEvent) {
+  return {
+    ...(event.inputSummary !== undefined ? { inputSummary: event.inputSummary } : {}),
+    ...(event.background !== undefined ? { background: event.background } : {}),
+    ...(event.rawInput !== undefined ? { rawInput: event.rawInput } : {}),
+    ...(event.rawOutput !== undefined ? { rawOutput: event.rawOutput } : {}),
+    ...(event.agentId !== undefined ? { agentId: event.agentId } : {}),
+    ...(event.subagentSessionId !== undefined ? { subagentSessionId: event.subagentSessionId } : {}),
+    ...(event.canCancel !== undefined ? { canCancel: event.canCancel } : {}),
+    ...(event.outputText !== undefined ? { outputText: event.outputText } : {}),
+    ...(event.model !== undefined ? { model: event.model } : {}),
+  };
+}
+
+function createSubagentEventItem(
+  event: SubagentEvent,
+  prior: ToolCallItem | undefined,
+  { id, seq, at, mapped, parentToolCallId }: {
+    id: string;
+    seq: number;
+    at: number;
+    mapped: ToolStatus;
+    parentToolCallId: string | undefined;
+  },
+): ToolCallItem | undefined {
+  // ⚠️ 先摊开上一版,再让这条事件覆盖它带来的那几格。
+  //
+  // 这一支原来每次都**从头重建**条目,于是「字段缺席」被当成了「字段被清空」——
+  // 而 ACP 的约定恰恰相反(见 normalized-event 里 locations 那条:undefined = 保持不变)。
+  // 真机后果:claude 的首条 tool_call 带 `rawInput: {}`,派活的描述在随后的
+  // tool_call_update 才到,而**完成**那条又不带 rawInput ⇒ 入口解码的
+  // inputSummary 是 undefined,把先前那句描述抹掉。行上就只剩一句「Agent 已完成」,
+  // 并行派几个就是几行一模一样的(owner 验收 2026-09-05,一屏 8 行)。
+  // A native identity can arrive after the launch arguments; reclassify the same entity without dropping its payload.
+  // ⚠️ 一条**说不出话**的事件不许立起一行:没名字、也没描述。已经有行了就照旧更新
+  // 它;还没有行就**不要建**。
+  //
+  // ⚠️ `agentId` **不算凭据**——它是内部 id,claude 自己在工具结果里就写着
+  // 「internal ID - do not mention to user」。拿它立一行,行上只能显示一个通用词,
+  // 对读者等于什么都没说。我第一版把 agentId 也算成凭据,真机上那 13 行空行就是
+  // 从这儿漏过去的(2026-09-05 实测:那一轮 claude 的会话日志里只有 4 次 Agent 调用)。
+  //
+  // owner 真机 2026-09-05:并行派 4 个子任务,4 行正确的下面又摞了 9 行空的
+  // 「子智能体 已完成」——没有片、没有小箭头、没有名字。落定重载后消失,因为那些
+  // 只在流式过程里出现的更新事件不会被重放。并行派几个就摞几行,正是最初那个
+  // 「N 行一模一样」的形状换了张脸。
+  //
+  // ⚠️ 这**不是**「更新先于创建到达」那种情形 —— 那种带着 title,照建不误
+  // (`tool-coverage-4981` 里「update 先到、名字后补」守着)。
+  if (prior === undefined && !hasText(event.title) && !hasText(event.inputSummary)) {
+    return undefined;
+  }
+  return {
+    ...(prior ?? {}),
+    kind: 'spawn-subagent-tool-call',
+    id,
+    seq,
+    toolCallId: event.toolCallId,
+    // ⚠️ 名字也照「缺席 = 保持不变」办,理由与下面 inputSummary 那段同源:
+    // claude 的末条事件不带 title,无条件写进来就会把第二条带来的真名字盖掉。
+    // 从头到尾都没有名字时留空串 —— 行映射那层会落到「子智能体」,
+    // ❌ 不在这里编一个,编出来的词分不清是供应商给的还是我们造的。
+    title: event.title ?? prior?.title ?? '',
+    name: event.title ?? (prior && 'name' in prior ? prior.name : prior?.title) ?? '',
+    // 第一次见到它才记起点;之后的更新事件不许覆盖,否则进度条会被每条更新推回原点。
+    startedAt: (prior && 'startedAt' in prior ? prior.startedAt : undefined) ?? at,
+    status: mapped,
+    ...subagentEventPayload(event),
+    ...(parentToolCallId !== undefined ? { parentToolCallId } : {}),
+  };
 }
 
 function upsertSpecialEvent(
@@ -317,60 +398,9 @@ function upsertSpecialEvent(
   let next: ToolCallItem;
   switch (event.kind) {
     case 'subagent': {
-      // ⚠️ 先摊开上一版,再让这条事件覆盖它带来的那几格。
-      //
-      // 这一支原来每次都**从头重建**条目,于是「字段缺席」被当成了「字段被清空」——
-      // 而 ACP 的约定恰恰相反(见 normalized-event 里 locations 那条:undefined = 保持不变)。
-      // 真机后果:claude 的首条 tool_call 带 `rawInput: {}`,派活的描述在随后的
-      // tool_call_update 才到,而**完成**那条又不带 rawInput ⇒ 入口解码的
-      // inputSummary 是 undefined,把先前那句描述抹掉。行上就只剩一句「Agent 已完成」,
-      // 并行派几个就是几行一模一样的(owner 验收 2026-09-05,一屏 8 行)。
-      // A native identity can arrive after the launch arguments; reclassify the same entity without dropping its payload.
-      const prior = existing;
-      // ⚠️ 一条**说不出话**的事件不许立起一行:没名字、也没描述。已经有行了就照旧更新
-      // 它;还没有行就**不要建**。
-      //
-      // ⚠️ `agentId` **不算凭据**——它是内部 id,claude 自己在工具结果里就写着
-      // 「internal ID - do not mention to user」。拿它立一行,行上只能显示一个通用词,
-      // 对读者等于什么都没说。我第一版把 agentId 也算成凭据,真机上那 13 行空行就是
-      // 从这儿漏过去的(2026-09-05 实测:那一轮 claude 的会话日志里只有 4 次 Agent 调用)。
-      //
-      // owner 真机 2026-09-05:并行派 4 个子任务,4 行正确的下面又摞了 9 行空的
-      // 「子智能体 已完成」——没有片、没有小箭头、没有名字。落定重载后消失,因为那些
-      // 只在流式过程里出现的更新事件不会被重放。并行派几个就摞几行,正是最初那个
-      // 「N 行一模一样」的形状换了张脸。
-      //
-      // ⚠️ 这**不是**「更新先于创建到达」那种情形 —— 那种带着 title,照建不误
-      // (`tool-coverage-4981` 里「update 先到、名字后补」守着)。
-      if (prior === undefined && !hasText(event.title) && !hasText(event.inputSummary)) {
-        return items;
-      }
-      next = {
-        ...(prior ?? {}),
-        kind: 'spawn-subagent-tool-call',
-        id,
-        seq,
-        toolCallId: event.toolCallId,
-        // ⚠️ 名字也照「缺席 = 保持不变」办,理由与下面 inputSummary 那段同源:
-        // claude 的末条事件不带 title,无条件写进来就会把第二条带来的真名字盖掉。
-        // 从头到尾都没有名字时留空串 —— 行映射那层会落到「子智能体」,
-        // ❌ 不在这里编一个,编出来的词分不清是供应商给的还是我们造的。
-        title: event.title ?? prior?.title ?? '',
-        name: event.title ?? (prior && 'name' in prior ? prior.name : prior?.title) ?? '',
-        // 第一次见到它才记起点;之后的更新事件不许覆盖,否则进度条会被每条更新推回原点。
-        startedAt: (prior && 'startedAt' in prior ? prior.startedAt : undefined) ?? at,
-        status: mapped,
-        ...(event.inputSummary !== undefined ? { inputSummary: event.inputSummary } : {}),
-        ...(event.background !== undefined ? { background: event.background } : {}),
-        ...(event.rawInput !== undefined ? { rawInput: event.rawInput } : {}),
-        ...(event.rawOutput !== undefined ? { rawOutput: event.rawOutput } : {}),
-        ...(event.agentId !== undefined ? { agentId: event.agentId } : {}),
-        ...(event.subagentSessionId !== undefined ? { subagentSessionId: event.subagentSessionId } : {}),
-        ...(event.canCancel !== undefined ? { canCancel: event.canCancel } : {}),
-        ...(event.outputText !== undefined ? { outputText: event.outputText } : {}),
-        ...(event.model !== undefined ? { model: event.model } : {}),
-        ...(parentToolCallId !== undefined ? { parentToolCallId } : {}),
-      };
+      const subagent = createSubagentEventItem(event, existing, { id, seq, at, mapped, parentToolCallId });
+      if (subagent === undefined) return items;
+      next = subagent;
       break;
     }
     case 'search':
