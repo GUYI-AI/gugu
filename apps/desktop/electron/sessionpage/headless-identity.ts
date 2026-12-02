@@ -52,8 +52,7 @@ import {
 import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, sessionpagePlatformGate } from './sessionpage-platform-catalog'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../../src/session/shared/core/agents/platform-model'
 import { clearPlatformIssueBackoff } from './sessionpage-platform-model'
-import { adoptLegacyTaskNames, announceEmdashSession, emdashSessionProvisionInput, emdashProjectName, emdashSessionpageSessionFacts, emdashBirthGroup, setTaskNamer, setTaskNameOwner } from '../session/main/embedded-boot'
-import { sessionpageRenameAnnouncement, type SessionpageAgentNameTaken } from './sessionpage-rename-announcement'
+import { adoptLegacyTaskNames, emdashSessionProvisionInput, emdashProjectName, emdashSessionpageSessionFacts, emdashBirthGroup, setTaskNamer, setTaskNameOwner } from '../session/main/embedded-boot'
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
 import { createLogger } from '../lib/logger'
@@ -148,13 +147,6 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   setCustomModelEffortResolver((ids) => listCustomModelEffortFacts(headlessAuthProvider, ids))
   setPlatformModelGate((query) => sessionpagePlatformGate({ ...query, authProvider: headlessAuthProvider }))
 
-  // #6396 名字登记时已被占用 ⇒ 在这条会话的对话里画一行告知(与桌面主进程同一份,见 sessionpage-rename-announcement.ts)。
-  // 名字不在 agent 的上下文里(要知道就调 profile_whoami,#6490);owner 改名同理,不需要另行告知。
-  const announceRename = (rename: SessionpageAgentNameTaken): void => {
-    void announceEmdashSession(sessionpageRenameAnnouncement(rename))
-      .then(({ delivered }) => log.info(`[session-host] #6396 agent rename announced (delivered=${delivered})`))
-      .catch((error: unknown) => log.warn('[session-host] #6396 agent rename could not be announced: ' + String(error)))
-  }
   const broadcast = <T>(definition: EventDefinition<T>, data: T): void => {
     hostIpc.broadcast(definition.name, data)
   }
@@ -168,7 +160,6 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       agentUserId: event.agentUserId,
       displayName: event.displayName,
     })
-    if (event.renamedFrom) announceRename({ ...event, previousName: event.renamedFrom })
   })
 
   const unsubscribeBirthGroupJoin = onSessionpageBirthGroupJoin(({ sessionId, join }) => {

@@ -1027,22 +1027,6 @@ describe('#6396 序号只增不减', () => {
       await provisionFresh('conv-3', {}, oneTripDeps)
       expect(oneTripCalls[2], '服务端定下的 Claude 7 已经用过').toEqual({ displayName: 'Claude 8', nameMode: 'serial' })
     })
-    it('服务端把名字往上改了 ⇒「身份就绪」事件带上原来的名字,听的人据此告诉那条会话;没改名就不带', async () => {
-      const { onSessionpageAgentProvisioned } = await import(SUT)
-      const seen: Array<{ displayName: string; renamedFrom?: string }> = []
-      const off = onSessionpageAgentProvisioned((e: { displayName: string; renamedFrom?: string }) => seen.push(e))
-      try {
-        await provisionFresh('conv-kept', {}, oneTripDeps)
-        serverLift = 7
-        await provisionFresh('conv-lifted', {}, oneTripDeps)
-      } finally {
-        off()
-      }
-      expect(seen.map((e) => [e.displayName, e.renamedFrom])).toEqual([
-        ['Claude 1', undefined],
-        ['Claude 7', 'Claude 2'],
-      ])
-    })
     it('云端那一发没落地的会话重开 ⇒ 按原名补登记(explicit 保名),❌ 按 serial 被往上改名', async () => {
       roster.push({
         id: 'rec-pending', name: 'Claude 29', agent_type: 'claude-code', gugu_user_id: 'a-pending',

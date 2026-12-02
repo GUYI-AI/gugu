@@ -31,7 +31,6 @@ export type StartupNotice = {
   code: SessionNoticeCode;
   detail: string;
   effectiveValue?: string;
-  previousValue?: string;
 };
 
 export type StartupSettingDimension = 'model' | 'effort' | 'fast';
@@ -60,11 +59,6 @@ export interface SessionRecordBase {
    * 最后一回合报成刚发生的。
    */
   replaying: boolean;
-  /**
-   * #6396 会话还在起的时候宿主送来的通知(见 `announce`)。cell 在 ready 之前不收事件,所以先存在这里,
-   * 在启动期降级通知的**同一个落点**画出来 —— ❌ 不另找一个时机。
-   */
-  announcedNotices: StartupNotice[];
   /**
    * #6552 会话还在起的时候用户选的模型 / 强度。启动在 `session/new` 之后本来就要设这两维
    * (新建会话设记录里的值,见 `applyInitialModel` / `applyInitialEffort`);这里有值,那一步设的就是它。

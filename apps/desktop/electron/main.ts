@@ -212,7 +212,6 @@ import {
   unregisterForeignSessionpageAgents,
   setSessionpageAgentCardRevoker,
 } from './sessionpage/emdash-agent-provisioning'
-import './sessionpage/sessionpage-rename-announcement' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/agent-rename-notice' // load order only: used by ./sessionpage/session-identity-events
 import {
   sessionpageDeliveryTargets,
@@ -2008,7 +2007,6 @@ installSessionTitleNaming(desktopAuthProvider)
 const { tellRenamedAgentsSession } = installSessionIdentityEvents({
   sendToWindow: (channel, payload) => mainWindow?.webContents.send(channel, payload),
   emdashBridge: () => emdashBridge,
-  loadEmdashBridge,
   getSessionpageLocalDelivery,
   onSessionpageSessionLive,
 })
