@@ -36,7 +36,7 @@ export interface DesktopOwnedShutdownDeps {
   /** main.ts `let primaryGuguMcpHost`: read before and after the host's dispose. */
   primaryGuguMcpHost: () => DesktopGuguMcpHost | null
   setPrimaryGuguMcpHost: (value: null) => void
-  /** main.ts `let deviceActionsRuntimeInstance`. */
+  /** Reads the existing instance without creating one. */
   deviceActionsRuntimeInstance: () => DeviceActionsRuntime | null
   /** main.ts `let closeTunnelMachines`. */
   closeTunnelMachines: () => (() => void) | null

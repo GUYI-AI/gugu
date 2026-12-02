@@ -27,7 +27,7 @@ function setup() {
   })
 
   const main = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const from = main.indexOf('let deviceActionsRuntimeInstance:')
+  const from = main.indexOf('const { deviceActionsRuntime, deviceActionsRuntimeInstance }')
   const to = main.indexOf('const claimFreeCreditsForOwner', from)
   if (from < 0 || to < 0) throw new Error('Missing device actions runtime wiring')
   const { outputText } = ts.transpileModule(main.slice(from, to), { compilerOptions })
