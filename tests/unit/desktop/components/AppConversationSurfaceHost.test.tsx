@@ -42,7 +42,7 @@ vi.mock('@/session/renderer/lib/ipc', () => ({
   } },
 }));
 // What is installed here, as the replica reads it (a value): the test's inventory, switches and publishers.
-vi.mock('@/session/renderer/features/extensions/installed-extensions', () => {
+vi.mock('@/session/renderer/features/apps/installed-apps', () => {
   const installed = {
     get manifests() { return state.inventory; },
     get origins() { return {}; },
@@ -86,8 +86,8 @@ const waiting = () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   };
 };
-const note = async (extensionId: string) => {
-  await act(async () => { for (const listener of state.inventoryNotes) listener({ extensionId }); });
+const note = async (appId: string) => {
+  await act(async () => { for (const listener of state.inventoryNotes) listener({ extensionId: appId }); });
   // What the note put (the App undrawn) reaches the host on react-query's turn: a task boundary, not a wall-clock wait.
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 };

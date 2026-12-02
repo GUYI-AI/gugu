@@ -46,7 +46,7 @@ function open(): PreparedWindow | null {
   const root = doc.createElement('div');
   root.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column';
   const layer = doc.createElement('div');
-  // App pages of this window's slots (extension-view-layer): over the shell, under its popups, as in the main window.
+  // App pages of this window's slots (app-view-layer): over the shell, under its popups, as in the main window.
   const pages = doc.createElement('div');
   pages.dataset.slot = 'extension-view-layer';
   // The skin class is copied for its variables only: the skin root paints the page background, this layer is see-through.

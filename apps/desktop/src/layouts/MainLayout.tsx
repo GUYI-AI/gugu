@@ -6,7 +6,7 @@ import { ModalClose } from '../components/ui/ModalClose'
 import { PaneHeader } from '../components/ui/Pane'
 import { RightPanelBackButton } from '../components/chat/RightPanel'
 import { SessionAppFrame } from '../components/appSlot/SessionAppFrame'
-import { peekInstalledApps } from '../session/renderer/features/extensions/installed-extensions'
+import { peekInstalledApps } from '../session/renderer/features/apps/installed-apps'
 import { LISTED_HOST } from '../components/appSlot/hereHost'
 import { ResourceMonitorHost } from '@/session/renderer/features/settings/components/resource-monitor-host'
 import { CustomModelRouteRepairHost } from '@/components/settings/CustomModelRouteRepairHost'
@@ -53,8 +53,8 @@ import { MobileCreatePage } from '../components/MobileAgentCreatePage'
 import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
 import { AuthUser } from '../store/auth'
 import { useActiveChatListedSource, useChatStore, useChatStoreReader } from '../store/chatContext'
-import { ExtensionConsentSheet } from '../components/extensionBundle/ExtensionConsentSheet'
-import { ExtensionForwardHost } from '../components/extensionBundle/ExtensionForwardHost'
+import { AppConsentSheet } from '../components/appBundle/AppConsentSheet'
+import { AppForwardHost } from '../components/appBundle/AppForwardHost'
 import { ChatFileForwardHost } from '../components/chat/ChatFileForwardHost'
 import { GroupAddMembersHost } from '../components/chat/GroupAddMembersSheet'
 import { MessageForwardHost } from '../components/chat/MessageForwardHost'
@@ -294,7 +294,7 @@ function useShellLinkRoutes({
     readChat: async chatId => (await readChats().readChatRows([chatId]))[0],
     openSender,
     openAppDetail: target => {
-      if (target.deviceId || target.variant) throw new Error(translateSessionMessage('extensions.appLinkOnPhone'))
+      if (target.deviceId || target.variant) throw new Error(translateSessionMessage('apps.appLinkOnPhone'))
       setAppDetail(target)
       openSettings('apps')
     },
@@ -302,9 +302,9 @@ function useShellLinkRoutes({
       if (!await openOwnedAgentResource(chatId)) openChatTarget(chatId, 'resource')
       await askChatFile(chatId, { itemId: target.itemId, opener, ...(target.at ? { at: target.at } : {}), ...(source.message ? { message: source.message } : {}), ...(source.restore ? { restore: source.restore } : {}) })
     },
-    openApp: (chatId, extensionId, tab) => { openChatTarget(chatId, 'resource'); askChat(chatId, { app: extensionId, ...(tab ? { tab } : {}) }) },
-    openOwnApp: (extensionId, tab) => {
-      const page = peekInstalledApps(LISTED_HOST)?.allTabContributions.find((entry) => entry.kind === `${extensionId}.${tab}`)
+    openApp: (chatId, appId, tab) => { openChatTarget(chatId, 'resource'); askChat(chatId, { app: appId, ...(tab ? { tab } : {}) }) },
+    openOwnApp: (appId, tab) => {
+      const page = peekInstalledApps(LISTED_HOST)?.allTabContributions.find((entry) => entry.kind === `${appId}.${tab}`)
       if (!page) throw new Error('App tab is unavailable')
       setOpenedPhoneApp({ kind: page.kind, name: page.extensionName })
     },
@@ -1037,7 +1037,7 @@ function renderPhoneAppSheet({
             <IconButton
               size="lg"
               data-testid="app-link-page-settings"
-              aria-label={translateSessionMessage('extensions.appSettings')}
+              aria-label={translateSessionMessage('apps.appSettings')}
               onClick={() => {
                 setOpenedPhoneApp(null)
                 void followLink({ kind: 'app-detail', extensionId: parseExtensionTabKind(openedPhoneApp.kind)!.extensionId })
@@ -1080,6 +1080,7 @@ function renderMainShell(view: ShellView) {
     handleOpenSessionpageAgentFile,
   } = view
   const { height, position, left, background, paddingTop } = shellViewportGeometry(mobile)
+  const desktopSessionHost = !mobile && sessionHostAvailable
   return (
     <PhoneViewportShell mobile={mobile}
       ref={shellRootRef}
@@ -1103,6 +1104,7 @@ function renderMainShell(view: ShellView) {
         paddingTop,
       }}
     >
+      {(mobile || !sessionHostAvailable) && <PhoneMessageSearch />}
       {mobile && <UpdateBanner />}
       <SessionExpiredNotice mobile={mobile} />
       {!mobile && (
@@ -1124,12 +1126,12 @@ function renderMainShell(view: ShellView) {
 
       <AgentShareHost />
       {renderPhoneAppSheet(view)}
-      <ExtensionForwardHost />
+      <AppForwardHost />
       <ChatFileForwardHost />
       <GroupAddMembersHost />
       <MessageForwardHost />
       {/* 摩擦单 F6: an install is consented to here, over whatever view is on screen. */}
-      <ExtensionConsentSheet />
+      <AppConsentSheet />
       <NeedsYouHost />
       <AgentFailureSlotHost />
 
@@ -1144,19 +1146,19 @@ function renderMainShell(view: ShellView) {
       {renderShellWindowControls(view)}
       {/* 把登录的人(及已下线的个人助理)发布给会话页(lib/shellIdentity.ts)。 */}
       <FeedbackHost />
-      {!mobile && sessionHostAvailable && (
+      {desktopSessionHost && (
         <ShellIdentityHost />
       )}
       {/* gugu-dev#181 项目块、对话块里的对话:会话页留格子(lib/shellSlots.ts 的 chat:<id>),这里画进去。 */}
       {(mobile || sessionHostAvailable) && <OwnedAgentResourcesHost ownerId={user.id} mobile={mobile} />}
-      {!mobile && sessionHostAvailable && (
+      {desktopSessionHost && (
         <ChatSlotHost
           onOpenUserChat={slotOpenProfileChat}
           onOpenSessionpageAgentFile={handleOpenSessionpageAgentFile}
         />
       )}
       {/* #1925 An App's main page beside its bound conversation: the session page leaves the column, the native conversation is drawn here. */}
-      {!mobile && sessionHostAvailable && (
+      {desktopSessionHost && (
         <AppConversationSurfaceHost visible={screenTab === 'tasks'} onOpenUserChat={slotOpenProfileChat} onOpenSessionpageAgentFile={handleOpenSessionpageAgentFile} />
       )}
       {!sessionHostAvailable && <SessionModalHost />}
@@ -1514,8 +1516,6 @@ export function MainLayout({
     <ShellTabContext.Provider value={shellTab}>
     <ContactsProvider active={effectsActive}>
       <DevicesProvider active={effectsActive}>
-        {/* The search panel's host where the task workspace's modal is not on screen: the phone shell, or no workspace at all. */}
-        {(mobile || !platform.capabilities.sessionHost) && <PhoneMessageSearch />}
         <InnerLayout
           user={user}
           effectsActive={effectsActive}

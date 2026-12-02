@@ -68,7 +68,7 @@ function loadFileWiring() {
       linkReaches: globals.linkReaches,
       loadEmdashBridge: () => null,
       hasEmdashBridge: () => false,
-      extensionActionsFor: vi.fn(),
+      appActionsFor: vi.fn(),
     },
   }) as {
     sessionSocialBridge: (host: object, id: string, runAction: () => void, reads?: 'session' | 'terminal') => object

@@ -21,7 +21,7 @@ vi.mock('@/components/appSlot/phoneAppHost', () => ({ hostAppFrame: fixtures.hos
 vi.mock('@/components/appSlot/phoneApps', () => ({ phoneApps: { pageUrl: () => 'about:blank' } }))
 vi.mock('@/components/session-watch/sessionpage-rpc', () => ({ onMachineChannel: fixtures.onMachine }))
 vi.mock('@/components/ui/sheetStack', () => ({ useBackLayer: fixtures.backLayer }))
-vi.mock('@renderer/features/extensions/installed-extensions', () => ({
+vi.mock('@renderer/features/apps/installed-apps', () => ({
   PHONE_HOST: 'phone',
   useInstalledApps: () => fixtures.installed === 'unknown' ? { state: 'unknown' } : {
     state: 'value',

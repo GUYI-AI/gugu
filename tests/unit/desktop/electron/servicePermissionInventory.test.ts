@@ -5,14 +5,14 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createDesktopGuguMcpHost } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { isProjectMountAlias } from '../../../../apps/desktop/electron/mcp/gugu-project-tool'
-import { setExtensionCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
+import { setAppCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { createAllFamilies } from '../../../../apps/desktop/electron/device-actions/families'
 import { CORE_TOOL_RISKS, DEVICE_ACTION_RISKS } from '../../../../apps/desktop/electron/permissions/inventory'
 
 describe('service permission risk inventory', () => {
   it('classifies the entire actual MCP composition, including catalog-only tools', async () => {
     const names = new Set<string>()
-    setExtensionCheckAvailable(true)
+    setAppCheckAvailable(true)
     try {
       const host = createDesktopGuguMcpHost()
       const client = new Client({ name: 'permission-inventory', version: '1' })
@@ -23,7 +23,7 @@ describe('service permission risk inventory', () => {
           expectedOwnerUserId: 'inventory-owner', subjectId: 'inventory-agent', agentId: 'inventory-agent',
           supabaseUrl: 'https://supabase.invalid', anonKey: 'test',
           guguHome: join(tmpdir(), 'permission-inventory'), getAccessToken: async () => 'test',
-          runSessionAction: async () => ({}), runExtensionAction: async () => ({}),
+          runSessionAction: async () => ({}), runAppAction: async () => ({}),
           webSearch: { available: () => true, run: async () => '' },
         })
         await client.connect(new StreamableHTTPClientTransport(new URL(grant.url), {
@@ -40,7 +40,7 @@ describe('service permission risk inventory', () => {
           rows = page.next
         }
       } finally { await client.close(); await host.dispose() }
-    } finally { setExtensionCheckAvailable(false) }
+    } finally { setAppCheckAvailable(false) }
     // The project aliases remain callable through catalog_call during the compatibility window.
     // They are deliberately absent from both discovery surfaces.
     expect(Object.keys(CORE_TOOL_RISKS).filter((name) => !isProjectMountAlias(name)).sort()).toEqual([...names].sort())

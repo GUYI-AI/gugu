@@ -29,10 +29,10 @@ interface LinkNavigationState {
   openChat: (chatId: string, beside?: boolean) => string | void
   openSender?: (sender: ContactUser, sourceChatId?: string, beside?: boolean) => Promise<void> | void
   openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore'>, opener: AppOpenWithDetail) => void | Promise<void>
-  openApp: (chatId: string, extensionId: string, tab: string) => void
+  openApp: (chatId: string, appId: string, tab: string) => void
   openProject: (projectId: string) => void
   openAppDetail?: (target: ExtensionAppDetailLink) => void | Promise<void>
-  openOwnApp: (extensionId: string, tab: string) => void
+  openOwnApp: (appId: string, tab: string) => void
 }
 
 type LinkTarget = LinkNavigation['target']
@@ -230,7 +230,7 @@ async function openAppDetailTarget(
   if (readMobileShell()) {
     if (target.kind === 'agent-app-detail' || !state.openAppDetail) {
       const { translateSessionMessage } = await import('../session/renderer/localization/locale-store')
-      throw new Error(translateSessionMessage('extensions.appLinkOnPhone'))
+      throw new Error(translateSessionMessage('apps.appLinkOnPhone'))
     }
     await state.openAppDetail(target)
   } else {

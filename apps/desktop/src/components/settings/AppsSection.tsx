@@ -1,12 +1,12 @@
 import { metadataSeparator } from '@/i18n/format'
-import { ExtensionMonogram } from '@/session/renderer/features/extensions/panel/extension-monogram'
+import { AppMonogram } from '@/session/renderer/features/apps/panel/app-monogram'
 import { Unknown } from '../ui/Unknown'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { ResourceMenu } from '../ResourceMenu'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronRight } from '@/lib/icons'
-import type { InstalledApps, MarketUpdates } from '../../session/renderer/features/extensions/installed-extensions'
+import type { InstalledApps, MarketUpdates } from '../../session/renderer/features/apps/installed-apps'
 import type { Reading } from '../../lib/replica'
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
 import { localizedManifestText } from '../../session/shared/extensions/catalog'
@@ -72,7 +72,7 @@ export function AppsSection({ installed, offered, onManage }: {
                 <SettingsRow
                   data-app-id={manifest.id}
                   data-testid="settings-apps-row"
-                  leading={<span className="mk-icon"><ExtensionMonogram name={localizedManifestText(manifest, i18n.language).name} iconDataUrl={installed.appIcons[manifest.id]} /></span>}
+                  leading={<span className="mk-icon"><AppMonogram name={localizedManifestText(manifest, i18n.language).name} iconDataUrl={installed.appIcons[manifest.id]} /></span>}
                   onClick={() => onManage(manifest.id)}
                   // 名字跟界面语言走,和电脑上 App 页同一个挑法(manifest 的 localized)。
                   title={localizedManifestText(manifest, i18n.language).name}
@@ -84,8 +84,8 @@ export function AppsSection({ installed, offered, onManage }: {
                       : phoneApps.originOf(manifest.id) === 'market'
                         ? t('settings.apps.fromMarket', { version: manifest.version })
                         : t('settings.apps.from', { version: manifest.version, name: from ?? '—' }),
-                    ...(enabled ? [] : [translateSessionMessage('extensions.switchedOff')]),
-                    ...(offered.state === 'value' && offered.value.gone.includes(manifest.id) ? [translateSessionMessage('extensions.rowGone')] : []),
+                    ...(enabled ? [] : [translateSessionMessage('apps.switchedOff')]),
+                    ...(offered.state === 'value' && offered.value.gone.includes(manifest.id) ? [translateSessionMessage('apps.rowGone')] : []),
                   ].join(metadataSeparator())}
                   control={<ChevronRight className="size-4 text-[var(--text-secondary)]" />}
                 />
@@ -100,7 +100,7 @@ export function AppsSection({ installed, offered, onManage }: {
                 description={reason}
                 control={
                   <Button size="sm" variant="ghost" data-testid="settings-apps-uninstall" onClick={() => setAsking(id)}>
-                    {translateSessionMessage('extensions.uninstallAction')}
+                    {translateSessionMessage('apps.uninstallAction')}
                   </Button>
                 }
               />
@@ -110,24 +110,24 @@ export function AppsSection({ installed, offered, onManage }: {
       </SettingsGroup>
       {failed ? (
         <SettingsNote tone="danger" data-testid="settings-apps-failed">
-          {translateSessionMessage('extensions.uninstallFailed')}: {failed}
+          {translateSessionMessage('apps.uninstallFailed')}: {failed}
         </SettingsNote>
       ) : null}
       {asking ? (
         <Sheet onClose={() => setAsking(null)} testId="settings-apps-uninstall-sheet" titleId={titleId}>
           <div className="flex min-h-0 flex-1 flex-col gap-3 !p-5">
             <div id={titleId} className="text-[length:var(--font-title)] font-semibold text-[var(--text-primary)]">
-              {translateSessionMessage('extensions.uninstallConfirmTitle', { name: asking })}
+              {translateSessionMessage('apps.uninstallConfirmTitle', { name: asking })}
             </div>
             <div className="text-[length:var(--font-body)] text-[var(--text-secondary)]">
-              {translateSessionMessage('extensions.uninstallConfirmDescription', { name: asking })}
+              {translateSessionMessage('apps.uninstallConfirmDescription', { name: asking })}
             </div>
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setAsking(null)}>
                 {tm('common.cancel')}
               </Button>
               <Button data-testid="settings-apps-uninstall-confirm" disabled={busy} onClick={() => void uninstall(asking)}>
-                {translateSessionMessage('extensions.uninstallAction')}
+                {translateSessionMessage('apps.uninstallAction')}
               </Button>
             </div>
           </div>

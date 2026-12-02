@@ -216,7 +216,7 @@ import './sessionpage/claude-session-delivery' // load order only: used by ./des
 import './sessionpage/desktop-delivery-lifecycle' // load order only: used by ./sessionpage-ready-stages
 import './capability-bundle' // load order only: used by ./sessionpage-mcp-injector, ./sessionpage-boot-continuation
 import './sessionpage/host-api/app-market' // load order only: used by ./sessionpage-boot-continuation
-import './extension-gateway' // load order only: used by ./extension-gateway-runtime-host
+import './app-gateway' // load order only: used by ./app-gateway-runtime-host
 import './app-scope' // load order only: used by ./sessionpage-boot-continuation
 import { installSessionIntegrationMcp } from './sessionpage/session-integration-mcp-host'
 import './sessionpage/connection-runtime' // load order only: used by ./sessionpage/desktop-owner-connections
@@ -229,7 +229,7 @@ import {
 import { createDeviceRuntimeStarter } from './device-runtime-start'
 import './sessionpage/sessionpage-session-agent' // load order only: used by ./session-message-routing
 // 零依赖常量模块:与会话页模块共用同一个 scheme 字面量,不把它抄成两份(见 @@@2374-ext-scheme)。
-import { EXTENSION_SCHEME } from '../src/session/shared/extensions/scheme'
+import { APP_SCHEME } from '../src/session/shared/extensions/scheme'
 // 同上:零依赖常量模块。❌ 别从 files/preview-protocol 里取 —— 那条会把会话页主进程图提上来。
 import { previewSchemePrivilege } from '../src/session/shared/preview/preview-url'
 import { adoptEmdashBridge } from './emdash-bridge-loader'
@@ -258,7 +258,7 @@ protocol.registerSchemesAsPrivileged([
     }
   },
   {
-    scheme: EXTENSION_SCHEME,
+    scheme: APP_SCHEME,
     privileges: {
       standard: true,
       secure: true,
@@ -333,7 +333,7 @@ import { createWechatHandoffHost } from './wechat/handoff-host'
 import { runLegacyDesktopMigrations } from './desktop-startup-maintenance'
 import './working-directory' // load order only: used by ./desktop-startup-environment
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
-import './sessionpage/session-surface' // load order only: used by ./extension-gateway-runtime-host
+import './sessionpage/session-surface' // load order only: used by ./app-gateway-runtime-host
 import { installDesktopFileHost } from './sessionpage/desktop-file-host'
 import { createPrimaryDeviceRpcHost } from './sessionpage/primary-device-rpc-host'
 import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
@@ -358,7 +358,7 @@ import { configureDesktopLaunchSwitches, configureDesktopRuntimeEnvironment, con
 import './mac-webauthn-host' // load order only: used by ./desktop-ready-stages
 import { createMainWindowPresentation } from './main-window-presentation'
 import { createDesktopServerAuth, serverDeviceRemovedHandler } from './server/desktop-server-boot'
-import { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
+import { createAppGatewayRuntimeHost } from './app-gateway-runtime-host'
 import { createDesktopMenuHost } from './desktop-menu-host'
 import './sessionpage/desktop-identity-boot' // load order only: used by ./sessionpage-ready-stages
 import { createDesktopHostPresentation } from './desktop-host-presentation'
@@ -528,8 +528,8 @@ const integrationMcp = installSessionIntegrationMcp({
   logger: integrationMcpLogger,
 })
 const {
-  currentHost: currentExtensionGatewayHost, getExtensionGatewayHost, extensionCallerSessionContext, extensionActionsFor,
-} = createExtensionGatewayRuntimeHost({
+  currentHost: currentAppGatewayHost, getAppGatewayHost, appCallerSessionContext, appActionsFor,
+} = createAppGatewayRuntimeHost({
   stableMcpPersistence,
   loadEmdashBridge,
   emdashBridge: () => emdashBridge,
@@ -561,7 +561,7 @@ function getSessionpageLocalDelivery(): SessionpageLocalDeliveryRouter {
 
 const { revokeAgentCards, onLocalAgentRosterRemoved, retireSessionpageAgent, stopSessionpageAgent } = createSessionAgentRosterHost({
   loadEmdashBridge,
-  mcpHosts: () => [primaryGuguMcpHost, integrationMcp.currentHost(), currentExtensionGatewayHost()],
+  mcpHosts: () => [primaryGuguMcpHost, integrationMcp.currentHost(), currentAppGatewayHost()],
   assistantRetireLogger,
 })
 
@@ -791,7 +791,7 @@ const {
   linkReaches,
   loadEmdashBridge,
   hasEmdashBridge: () => !!emdashBridge,
-  extensionActionsFor,
+  appActionsFor,
 })
 
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
@@ -1091,7 +1091,7 @@ const killEnginesOnCrash = createNativeLegReap({
     ['codex-app-server', killAllCodexAppServerProcessGroupsSync],
     ['opencode-serve-attach', () => opencodeServeAttachSessionDelivery.disposeSync()],
     ['droid-daemon', () => droidDaemonSessionDelivery.disposeSync()],
-    ['extension-programs', () => emdashBridge?.emdashExtensionPrograms().killAllSync()],
+    ['extension-programs', () => emdashBridge?.emdashAppPrograms().killAllSync()],
     ['mise', killAllMiseProcessesSync],
     ['remote-tunnel', () => {
       closeTunnelMachines?.()
@@ -1228,7 +1228,7 @@ const recordDeviceSleep = createDesktopSleepRecorder(loadEmdashBridge)
 // 顶级错误,App 直接拒绝启动并显式报错——❌ 半残运行(聊天活着、会话页永远转)。
 // 诊断日志必须先打(冒烟/CI 靠 FAILED 行断言)再退。错误框挂在主窗口上、不堵主线程,被导航打断的不算
 // (sessionpage/fatal-boot.ts)。
-const fatalBootDeps: FatalBootDeps = { title: () => hostCopy().fatalBoot.title, window: () => mainWindow, dialog, exit: (code) => app.exit(code), log: createLogger('sessionpage') }
+const fatalBootDeps: FatalBootDeps = { copy: () => hostCopy().fatalBoot, userData: () => app.getPath('userData'), window: () => mainWindow, dialog, exit: (code) => app.exit(code), log: createLogger('sessionpage') }
 function fatalSessionpageBoot(err: unknown): void {
   showFatalSessionpageBoot(err, fatalBootDeps)
 }
@@ -1315,7 +1315,7 @@ const desktopReady = createDesktopReadyStages({
     setPrimaryGuguMcpHost: host => { primaryGuguMcpHost = host },
     stableMcpPersistence,
     ensureIntegrationMcpHost: () => integrationMcp.ensureHost(),
-    getExtensionGatewayHost,
+    getAppGatewayHost,
   },
   recordDeviceSleep, resumeAccountMessaging,
   reconcileSessionpagePlatformOnResume: () => reconcileSessionpagePlatformOnResume,
@@ -1345,7 +1345,7 @@ const sessionpageReady = createSessionpageReadyStages({
   settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
   notifyAgentRenamed: value => sendUiEvent(MAIN_UI_EVENTS.ownedAgentRenamed, value),
   revokeAgentCards, getLocalDeviceSelfSnapshot, envelopeSenderIdentities, handleShellChannel,
-  integrationMcp, currentExtensionGatewayHost, extensionActionsFor, runLocalSessionAction, sessionSocialBridge,
+  integrationMcp, currentAppGatewayHost, appActionsFor, runLocalSessionAction, sessionSocialBridge,
   loadEmdashBridge, autonomyDebugLogger, createDeviceSessionpageBridge, desktopClosureReady, resumeAccountClosureV2,
   watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds,
   startSessionpageAgentRehydration, fatalSessionpageBoot,
@@ -1378,7 +1378,7 @@ const sessionpageReady = createSessionpageReadyStages({
     sessionpageAgentRehydration: () => sessionpageAgentRehydration,
     remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers, resumeAccountMessaging, recordDeviceSleep,
     ensureServerTunnelEndpoint, sshMachineStore, tunnelMachines: () => tunnelMachines, flushPendingGuguLinks,
-    GUGU_LINK_SCHEME, extensionCallerSessionContext, getExtensionGatewayHost,
+    GUGU_LINK_SCHEME, appCallerSessionContext, getAppGatewayHost,
     deviceProjectsPublisher: () => deviceProjectsPublisher,
     setDeviceProjectsPublisher: publisher => { deviceProjectsPublisher = publisher },
     sessionpageActivityLogger,
