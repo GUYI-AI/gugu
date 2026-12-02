@@ -47,7 +47,6 @@ export function bindingDispatchHandlers({ thePage, setPanel, watchSchedules }: B
     async bindingsSchedulesWatch(caller: BridgeCaller, args: Record<string, unknown>) {
       if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reaches none of its agent\'s schedules'), { code: 'denied' });
       await watchSchedules(caller, args);
-      return undefined;
     },
     async bindingsScheduleControl(caller: BridgeCaller, args: Record<string, unknown>) {
       if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reaches none of its agent\'s schedules'), { code: 'denied' });

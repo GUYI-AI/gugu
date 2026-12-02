@@ -51,8 +51,7 @@ function admitBanner(source: string, now: number): void {
       `too many banners: at most ${APP_NOTIFICATIONS_PER_MINUTE} a minute — use a tag to update one instead of posting new ones`,
     );
   }
-  window.push(now);
-  recent.set(source, window);
+  recent.set(source, [...window, now]);
 }
 
 /** The main-process device action and its user-pressed probe share the task preferences. */
