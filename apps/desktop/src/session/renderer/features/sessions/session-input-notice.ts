@@ -24,38 +24,42 @@ function describe(spec: SessionInputNotice): Notice['description'] {
       createElement('pre', null, spec.detail.text)));
 }
 
-/** Lifetime bookkeeping for the existing outlet, shared by composers reading the same resource. */
-function createSessionInputNotices(outlet: {
+type InputNoticeOutlet = {
   notify: (notice: Notice) => unknown;
   dismiss: (key: string) => void;
   diagnostic: (key: string, reason: unknown) => void;
-}) {
-  type Entry = { owners: Map<symbol, SessionInputNotice | null>; diagnostics: Map<symbol, string>; closed: boolean; shown?: string };
-  const entries = new Map<string, Entry>();
-  function entry(key: string): Entry {
+};
+type InputNoticeEntry = { owners: Map<symbol, SessionInputNotice | null>; diagnostics: Map<symbol, string>; closed: boolean; shown?: string };
+
+function sessionInputPresentation(value: InputNoticeEntry) {
+  const active = [...value.owners.values()].filter((spec): spec is SessionInputNotice => !!spec)
+    .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || Number(!!b.action) - Number(!!a.action));
+  const spec = active[0];
+  const action = spec?.action ?? (spec?.inheritAction === false ? undefined : active.find(item => item.action)?.action);
+  return { spec, action };
+}
+
+function showSessionInputNotice(outlet: InputNoticeOutlet, key: string, value: InputNoticeEntry): void {
+  const { spec, action } = sessionInputPresentation(value);
+  if (!spec || value.closed) return;
+  const signature = JSON.stringify([spec.title, spec.description, spec.detail?.text, spec.tier, action?.label]);
+  if (value.shown === signature) return;
+  value.shown = signature;
+  outlet.notify({
+    key, title: spec.title, description: describe(spec), tier: spec.tier ?? 'error',
+    action: action && { label: action.label, onClick: () => sessionInputPresentation(value).action?.onClick() },
+    ongoing: true,
+    onDismiss: () => { value.closed = true; value.shown = undefined; },
+  });
+}
+
+/** Lifetime bookkeeping for the existing outlet, shared by composers reading the same resource. */
+function createSessionInputNotices(outlet: InputNoticeOutlet) {
+  const entries = new Map<string, InputNoticeEntry>();
+  function entry(key: string): InputNoticeEntry {
     let value = entries.get(key);
     if (!value) { value = { owners: new Map(), diagnostics: new Map(), closed: false }; entries.set(key, value); }
     return value;
-  }
-  function presentation(value: Entry) {
-    const active = [...value.owners.values()].filter((spec): spec is SessionInputNotice => !!spec)
-      .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || Number(!!b.action) - Number(!!a.action));
-    const spec = active[0];
-    const action = spec?.action ?? (spec?.inheritAction === false ? undefined : active.find(item => item.action)?.action);
-    return { spec, action };
-  }
-  function show(key: string, value: Entry): void {
-    const { spec, action } = presentation(value);
-    if (!spec || value.closed) return;
-    const signature = JSON.stringify([spec.title, spec.description, spec.detail?.text, spec.tier, action?.label]);
-    if (value.shown === signature) return;
-    value.shown = signature;
-    outlet.notify({
-      key, title: spec.title, description: describe(spec), tier: spec.tier ?? 'error',
-      action: action && { label: action.label, onClick: () => presentation(value).action?.onClick() },
-      ongoing: true,
-      onDismiss: () => { value.closed = true; value.shown = undefined; },
-    });
   }
   return {
     attach(key: string, owner: symbol) {
@@ -68,7 +72,7 @@ function createSessionInputNotices(outlet: {
           outlet.dismiss(key);
           value.shown = undefined;
           // Unmounting is not recovery. Keep a dismissal across navigation/StrictMode.
-        } else if (value) show(key, value);
+        } else if (value) showSessionInputNotice(outlet, key, value);
       };
     },
     update(key: string, owner: symbol, spec: SessionInputNotice | null | undefined) {
@@ -88,7 +92,7 @@ function createSessionInputNotices(outlet: {
           outlet.diagnostic(key, spec.diagnostic);
         }
       }
-      show(key, value);
+      showSessionInputNotice(outlet, key, value);
     },
   };
 }
