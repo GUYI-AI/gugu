@@ -109,11 +109,18 @@ function messageAttachments(
     : (ownerFiles?.length ? ownerFiles : originalAttachments?.length ? originalAttachments : item.attachments)?.map(attachmentDisplayFields);
 }
 
-function restoreAttachmentDimensions(file: ChatAttachment, unmatched: NonNullable<ChatMessage['files']>): ChatAttachment {
+function sentFileAttachment(file: NonNullable<ChatMessage['files']>[number]): ChatAttachment {
+  const href = `gugu-file://${file.itemId}?v=${file.version}`;
+  return { id: href, href, name: file.name, kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }),
+    ...(file.imageDimensions ? { imageDimensions: file.imageDimensions } : {}) };
+}
+
+/** The agent's echo of a sent file is that file: drawn by the file's id and size, the way the row drew it before the echo. */
+function echoedSentFile(file: ChatAttachment, unmatched: NonNullable<ChatMessage['files']>): ChatAttachment {
   const at = unmatched.findIndex(each => each.name === file.name);
   if (at < 0) return file;
   const [match] = unmatched.splice(at, 1);
-  return (file.kind ?? 'image') === 'image' && match.imageDimensions ? { ...file, imageDimensions: match.imageDimensions } : file;
+  return sentFileAttachment(match);
 }
 
 function normalizeUserMessageAttachments(item: ChatMessage, normalized: ChatMessage): void {
@@ -125,12 +132,8 @@ function normalizeUserMessageAttachments(item: ChatMessage, normalized: ChatMess
   // An attachment the agent echoes back (a replayed turn) names no folder file, only the file's name: it is the first sent
   // file of that name not taken yet. Echoes come in the turn's order, so two pastes both called `image.png` keep their own.
   const unmatched = [...sent];
-  normalized.attachments = normalized.attachments?.map(file => restoreAttachmentDimensions(file, unmatched));
-  const files = unmatched.map(file => {
-    const href = `gugu-file://${file.itemId}?v=${file.version}`;
-    return { id: href, href, name: file.name, kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }),
-      ...(file.imageDimensions ? { imageDimensions: file.imageDimensions } : {}) };
-  });
+  normalized.attachments = normalized.attachments?.map(file => echoedSentFile(file, unmatched));
+  const files = unmatched.map(sentFileAttachment);
   // Each comment sent with the words is a row of its own: what it points at, and the comment.
   const annotations = (item.annotations ?? []).map(annotation => ({ id: `annotation:${annotation.number}`, kind: 'annotation' as const,
     name: `${annotation.number} · ${annotationTargetName(annotation.target)}`, title: annotation.target, detail: annotation.comment }));
