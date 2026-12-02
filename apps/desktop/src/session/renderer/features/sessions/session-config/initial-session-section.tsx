@@ -1940,7 +1940,7 @@ function useInitialSessionAgentOptions(
             ? undefined
             : agentRowAction(installingAgents.has(a.id), translate),
         })),
-    [agents, installingAgents, state.providerSelectionSurface, remoteCreateForActions]
+    [agents, installingAgents, state.providerSelectionSurface, remoteCreateForActions, translate]
   );
   return agentOptions;
 }

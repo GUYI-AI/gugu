@@ -370,7 +370,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         icon: <AgentIcon id={a.id} size={14} className="rounded-sm" />,
         groupLabel: agentGroupLabel(a.reading, translate),
       })) : null,
-    [agents]
+    [agents, translate]
   );
 
   const sessionRecord = sessionRegistry.get(store.sessionId)?.sessions.get(store.sessionId)?.data;
