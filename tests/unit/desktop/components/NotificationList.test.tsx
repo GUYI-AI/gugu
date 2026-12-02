@@ -40,7 +40,7 @@ vi.mock('@renderer/lib/layout/layout-provider', () => ({ useWorkspaceLayoutConte
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }))
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { projects: { projects: new Map(), ensureMounted: vi.fn() }, navigation: { currentViewId: 'home', viewParamsStore: {} } },
-  sidebarStore: { sidebarProjects: [], joinedGroups: [], setRetiredAssistantId: () => {}, setAgentNameOnHoverEnabled: () => {} },
+  sidebarStore: { sidebarProjects: [], joinedGroups: [], placement: { nodeById: new Map() }, setRetiredAssistantId: () => {}, setAgentNameOnHoverEnabled: () => {} },
 }))
 // Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
 vi.mock('@renderer/lib/stores/app-state-ref', async () => {
