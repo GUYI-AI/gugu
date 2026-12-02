@@ -1,3 +1,2 @@
-// Root password-vault/beta-messages.ts reaches the session backend only through this file; both stay lazy, like the dynamic imports they replace.
-export { loadAsks } from './asks'
+// The password request loads its session timeline on demand.
 export const loadSessionTimelineService = () => import('../../session/main/core/session-timeline/service')
