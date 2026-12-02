@@ -1,12 +1,11 @@
 import { Notification } from 'electron';
 import { fileRefOf, isWorkspace, workspaceSession, type AppFileRef, type AppPlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
-import { sessionHostLocale } from '@main/core/host-locale';
+import { sessionExtensionServices as sessionServices } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { extensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest';
 
-const notificationHost = async () => (await import('../session-extension-services')).sessionExtensionServices.notifications();
-type NotificationLog = Awaited<ReturnType<typeof notificationHost>>['log'];
+type NotificationLog = Awaited<ReturnType<typeof sessionServices.notifications>>['log'];
 
 interface ExtensionNotifierDeps {
   manifestOf(extensionId: string): ExtensionManifest;
@@ -60,7 +59,7 @@ function admitBanner(source: string, now: number): void {
 
 /** The main-process device action and its user-pressed probe share the task preferences. */
 export async function showDeviceNotification(title: string, body: string, options?: { probe: boolean }): Promise<{ shown: boolean }> {
-  const { settings, log, systemUsable } = await notificationHost();
+  const { settings, log, systemUsable } = await sessionServices.notifications();
   const { enabled, sound } = await settings();
   if (!enabled || !(await systemUsable())) return { shown: false };
   if (!options?.probe) admitBanner('device-action', Date.now());
@@ -243,7 +242,7 @@ export async function showExtensionNotification(
     const [{ extensionsService }, { settings, log, systemUsable }, { focusAppFromNotification }, orchestration, { agentSessionContext }, { actInWindow }, files] =
       await Promise.all([
         import('./extensions-root'),
-        notificationHost(),
+        sessionServices.notifications(),
         import('@main/core/agent-hooks/notification'),
         import('@main/core/sessions/session-orchestration'),
         import('./extension-agent-context'),
@@ -257,7 +256,7 @@ export async function showExtensionNotification(
     };
     notifier = createExtensionNotifier({
       manifestOf: (id) => extensionsService().get(id).manifest,
-      locale: sessionHostLocale,
+      locale: sessionServices.locale,
       notificationSettings: settings,
       systemUsable,
       show: (banner) => showSystemBanner(log, 'extension', banner),

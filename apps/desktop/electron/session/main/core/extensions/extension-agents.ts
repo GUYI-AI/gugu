@@ -1,6 +1,5 @@
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
-import { agentIdsBySession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
@@ -47,9 +46,7 @@ const agentIdOf = (session: SessionpageSessionSummary) => (session.agent ? `user
  * `own` = 这个 App 自己起的(真源原则 13:位置不决定能力);`all` / `all-machines` = 这台机器上的全部。
  */
 async function localSessions(options: ExtensionAgentScope): Promise<ListedSession[]> {
-  // 惰性 import:会话列表那一侧连着整条时间线栈,桥的模块图不该为它变重。
-  const { listSessions } = await import('@main/core/session-timeline/service');
-  return (await listSessions()).sessions
+  return (await sessionServices.localAgentSessions())
     .filter((session) => options.scope !== 'own' || session.spawnedByExtensionId === options.extensionId)
     .map((session) => ({ session, deviceId: null, deviceLabel: null }));
 }
@@ -217,12 +214,7 @@ export async function readAgentHistoryForExtension(options: {
   const row = await sessionServices.agentRecord(sessionId);
   if (!row) throw notVisible(options.agentId);
 
-  const { recordHistoryPage } = await import('@main/core/session-timeline/service');
-  const record = await recordHistoryPage({
-    conversationId: sessionId,
-    limit: HISTORY_PAGE,
-    ...(options.before === undefined ? {} : { beforeSeq: options.before }),
-  });
+  const record = await sessionServices.agentHistory(sessionId, HISTORY_PAGE, options.before);
   // 记录不在这台机器上(record_not_found)与「没有自己的记录」同论:往下问运行时。读得到却读不动是本机故障,如实报。
   if (!record.ok) {
     if (record.error.code !== 'record_not_found') throw refused('failed', `Could not read that agent's conversation: ${record.error.message}`);
@@ -353,7 +345,7 @@ export async function spawnAgentForExtension(options: {
       }),
   });
   if ('agentId' in row) return row;
-  const appId = (await agentIdsBySession(process.env)).get(row.id);
+  const appId = (await (await sessionServices.agentRoster())(process.env)).get(row.id);
   if (!appId) throw new Error('the agent was started but has no identity yet; listAgents lists it once it has one');
   return { agentId: appId };
 }

@@ -1,13 +1,21 @@
 import { and, eq } from 'drizzle-orm';
 import { events } from '../lib/events';
 import { log } from '../lib/logger';
+import { sessionHostLocale } from './host-locale';
 
 const loadDatabase = () => Promise.all([import('../db/client'), import('../db/schema')]);
 
 export const sessionExtensionServices = {
   events,
   log,
+  locale: sessionHostLocale,
   remoteMachines: async () => (await import('./sessions/session-family')).otherMachines,
+  agentRoster: async () => (await import('./sessionpage/sessionpage-session-agent')).agentIdsBySession,
+  async installRequester(sessionId: string) {
+    const { localAgentForSession } = await import('./sessionpage/sessionpage-session-agent');
+    const agent = await localAgentForSession(sessionId, process.env).catch(() => null);
+    return { name: agent?.name ?? 'Agent', agentUserId: agent?.gugu_user_id ?? null };
+  },
   async sessionProject(sessionId: string) {
     const [{ db }, { sessions }] = await loadDatabase();
     const [session] = await db.select({ projectId: sessions.projectId, archivedAt: sessions.archivedAt })
@@ -45,6 +53,14 @@ export const sessionExtensionServices = {
   async consentTimeline() {
     const [{ ask }, { respond }] = await Promise.all([import('./asks'), import('./session-timeline/service')]);
     return { ask, respond };
+  },
+  async localAgentSessions() {
+    const { listSessions } = await import('./session-timeline/service');
+    return (await listSessions()).sessions;
+  },
+  async agentHistory(conversationId: string, limit: number, beforeSeq?: number) {
+    const { recordHistoryPage } = await import('./session-timeline/service');
+    return recordHistoryPage({ conversationId, limit, ...(beforeSeq === undefined ? {} : { beforeSeq }) });
   },
 };
 

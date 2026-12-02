@@ -1,8 +1,7 @@
 import { localizedManifestText, localizedPromptText } from '@shared/extensions/catalog';
 import { promptsChangedChannel, withOverrides, type PromptLibraryPrompt } from '@shared/prompt-library';
-import { events } from '@main/lib/events';
 import { extensionsService } from '@main/core/extensions/extensions-root';
-import { sessionHostLocale } from '@main/core/host-locale';
+import { sessionExtensionServices as sessionServices } from '../session-extension-services';
 import { promptLibraryService } from '@main/core/prompt-library/service';
 
 /**
@@ -26,14 +25,14 @@ function enabledApps() {
 function changed(action: 'save' | 'delete', prompt: PromptLibraryPrompt, appId: string) {
   // The write is done: naming the App must not turn it into an error (an App disabled mid-call is named by its id).
   const manifest = extensionsService().list().extensions.find((extension) => extension.manifest.id === appId)?.manifest;
-  events.emit(promptsChangedChannel, { action, prompt, app: manifest ? localizedManifestText(manifest, sessionHostLocale()).name : appId });
+  sessionServices.events.emit(promptsChangedChannel, { action, prompt, app: manifest ? localizedManifestText(manifest, sessionServices.locale()).name : appId });
 }
 
 export async function promptsForApp(method: 'promptsList' | 'promptsSave' | 'promptsDelete', args: Record<string, unknown>, appId: string): Promise<unknown> {
   if (method === 'promptsList') {
     const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
     const matches = (...fields: string[]) => !query || fields.some((field) => field.toLowerCase().includes(query));
-    const locale = sessionHostLocale();
+    const locale = sessionServices.locale();
     const { items, overrides } = await promptLibraryService.getPrompts();
     const offered = enabledApps().flatMap((manifest) => (manifest.contributes.prompts ?? [])
       .map((prompt) => ({ key: `${manifest.id}/${prompt.name}`, app: localizedManifestText(manifest, locale).name, ...localizedPromptText(manifest, prompt, locale) })));

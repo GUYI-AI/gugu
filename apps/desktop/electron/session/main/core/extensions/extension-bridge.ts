@@ -1187,11 +1187,11 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
       ...(elsewhere.deviceLabel ? { deviceLabel: elsewhere.deviceLabel } : {}),
     };
   }
-  const [{ agentSessionContext }, roster] = await Promise.all([
+  const [{ agentSessionContext }, agentIdsBySession] = await Promise.all([
     import('@main/core/extensions/extension-agent-context'),
-    import('@main/core/sessionpage/sessionpage-session-agent'),
+    sessionServices.agentRoster(),
   ]);
-  const [facts, agents] = await Promise.all([agentSessionContext(sessionId), roster.agentIdsBySession(process.env)]);
+  const [facts, agents] = await Promise.all([agentSessionContext(sessionId), agentIdsBySession(process.env)]);
   const agentId = agents.get(sessionId);
   return {
     id,
@@ -1417,8 +1417,8 @@ export function setExtensionAppView(next: ReportedAppView): void {
   appView = next;
   // The tabs report their sessions; an App sees them by the id it names agents with (F35), read once per view. A newer
   // view that takes over reads its own.
-  appViewNamed = import('@main/core/sessionpage/sessionpage-session-agent')
-    .then((roster) => roster.agentIdsBySession(process.env))
+  appViewNamed = sessionServices.agentRoster()
+    .then((read) => read(process.env))
     .then(
       (ids) => {
         if (appView !== next) return;
@@ -1601,8 +1601,8 @@ export async function answerCall(caller: BridgeCaller, method: string, args: Rec
 async function operatorSession(caller: BridgeCaller): Promise<string | undefined> {
   const operator = caller.binding?.operator;
   if (operator?.kind !== 'agent') return undefined;
-  const roster = await import('@main/core/sessionpage/sessionpage-session-agent');
-  for (const [sessionId, agentId] of await roster.agentIdsBySession(process.env)) if (agentId === operator.id) return sessionId;
+  const agentIdsBySession = await sessionServices.agentRoster();
+  for (const [sessionId, agentId] of await agentIdsBySession(process.env)) if (agentId === operator.id) return sessionId;
   throw new Error(`${operator.id}, the agent working this page, is no longer on this computer`);
 }
 

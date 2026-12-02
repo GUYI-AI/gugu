@@ -57,7 +57,6 @@ import { workspaceFileText } from '@gugu/core/shared/workspaceUpload.mjs';
 import { renderExtensionIcon } from '@main/core/extensions/extension-icon';
 import { fileIconKey } from '@shared/extensions/app-icon';
 import { claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice } from '@shared/extensions/file-openers';
-import { sessionHostLocale } from '@main/core/host-locale';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
@@ -105,7 +104,7 @@ async function claimant(typedName: string) {
     if (rendered && !('dataUrl' in rendered)) sessionServices.log.warn(`Extension ${candidate.extensionId} fileIcons ${candidate.suffix}: ${rendered.reason}`);
     icons.set(key, rendered && 'dataUrl' in rendered ? rendered.dataUrl : null);
   }
-  return { suffix: candidate.suffix, state: candidate.state, app: { id: candidate.extensionId, name: localizedManifestText(candidate.app, sessionHostLocale()).name, icon: icons.get(key) ?? null } };
+  return { suffix: candidate.suffix, state: candidate.state, app: { id: candidate.extensionId, name: localizedManifestText(candidate.app, sessionServices.locale()).name, icon: icons.get(key) ?? null } };
 }
 
 /**

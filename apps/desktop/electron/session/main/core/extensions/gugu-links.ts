@@ -2,7 +2,7 @@ import { guguLinkScheme, guguLink, type GuguLinkTarget, type OpenTarget } from '
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import type { ExtensionHostAction, ExtensionHostActionResult } from '@shared/extensions/host-actions';
 import { openLinkWith, type LinkOpenOutcome } from '@shared/extensions/open-link';
-import { sessionHostLocale } from '@main/core/host-locale';
+import { sessionExtensionServices as sessionServices } from '../session-extension-services';
 
 function currentLinkScheme(): string {
   return guguLinkScheme({ tier: process.env.GUGU_TIER, devLaunch: Boolean(process.defaultApp) });
@@ -40,7 +40,7 @@ export async function openLink(raw: string | OpenTarget, groupParticipantRequest
     {
       installed: () => extensionsService().list().extensions,
       isEnabled: (id) => extensionsService().isEnabled(id),
-      locale: sessionHostLocale,
+      locale: sessionServices.locale,
       // An archived session of this computer only when the opener named its project (任务历史 opens those).
       sessionProject: async (sessionId, hint) =>
         (await sessionHere(sessionId, { archived: Boolean(hint?.projectId && !hint.deviceId) })) ?? listedSessionProject(sessionId, hint),
