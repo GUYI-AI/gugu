@@ -1,6 +1,6 @@
 import { messageForUser } from '@/lib/userFacingError';
 import { Check, ChevronDown, Ellipsis, Eraser, Pencil, Plus, Trash2, X } from '@/lib/icons'
-import { useRef, useState } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { Unknown } from '@/components/ui/Unknown';
 import { replica, useReplica } from '@/lib/replica';
 import type { AppSettings } from '@shared/core/app-settings';
@@ -124,6 +124,16 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
   );
 }
 
+function handleProfileNameKey(
+  event: KeyboardEvent<HTMLInputElement>,
+  rename: (value: string) => void,
+  cancel: () => void,
+): void {
+  if (isImeComposing(event)) return;
+  if (event.key === 'Enter') rename(event.currentTarget.value);
+  if (event.key === 'Escape') cancel();
+}
+
 function BrowserProfilesSettings({
   profiles, selectedDefault, disabled, update, updateAsync,
 }: Pick<AppSettingsKeyApi<'browser'>, 'update' | 'updateAsync'> & {
@@ -203,12 +213,11 @@ function BrowserProfilesSettings({
                   })}
                   className="h-7 min-w-0 flex-1"
                   onFocus={(event) => event.currentTarget.select()}
-                  onKeyDown={(event) => {
-                    if (isImeComposing(event)) return;
-                    if (event.key === 'Enter')
-                      renameProfile(profile.id, event.currentTarget.value);
-                    if (event.key === 'Escape') setEditingProfileId(null);
-                  }}
+                  onKeyDown={(event) => handleProfileNameKey(
+                    event,
+                    (value) => renameProfile(profile.id, value),
+                    () => setEditingProfileId(null),
+                  )}
                 />
                 <Button
                   type="button"
