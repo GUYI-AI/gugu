@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ReactNode } from 'react';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { LegacyDmHistoryDialog } from '@/components/legacy-dm-history/LegacyDmHistory';
 import type { LegacyDm } from '@/components/legacy-dm-history/data';
@@ -76,59 +76,95 @@ function reading<Page>(pages: Page[], more: (() => void) | null = null) {
   };
 }
 
+let root: Root;
+let container: HTMLDivElement;
+
 beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
   vi.resetAllMocks();
   services.owner.mockReturnValue(scope.ownerUserId);
   services.list.mockReturnValue(reading([{ rows: [chat], scope }]));
   services.messages.mockReturnValue(reading([{ rows: [message(2, 'Latest')], beforeSeq: null }]));
 });
 
-afterEach(cleanup);
+afterEach(async () => {
+  await act(async () => { root.unmount(); });
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+async function render(onClose = vi.fn()) {
+  await act(async () => {
+    root.render(<LegacyDmHistoryDialog sessionId="session" onClose={onClose} />);
+  });
+}
+
+function buttons(name: string, parent: ParentNode = document) {
+  return [...parent.querySelectorAll('button')].filter((button) =>
+    (button.getAttribute('aria-label') ?? button.textContent?.trim()) === name
+  );
+}
+
+async function click(name: string, parent: ParentNode = document) {
+  const [button] = buttons(name, parent);
+  if (!button) throw new Error(`Missing button: ${name}`);
+  await act(async () => { button.click(); });
+}
+
+function paragraph(parent: ParentNode, text: string) {
+  const found = [...parent.querySelectorAll('p')].find((element) => element.textContent === text);
+  if (!found) throw new Error(`Missing message: ${text}`);
+  return found;
+}
 
 describe('legacy private chat history', () => {
-  it('opens the only session chat then returns to the list and can reopen it', () => {
+  it('opens the only session chat then returns to the list and can reopen it', async () => {
     const onClose = vi.fn();
-    render(<LegacyDmHistoryDialog sessionId="session" onClose={onClose} />);
+    await render(onClose);
     expect(services.list).toHaveBeenLastCalledWith('session', '');
     expect(services.messages).toHaveBeenLastCalledWith('agent', 'chat');
-    expect(screen.getByText('Latest')).toBeTruthy();
+    expect(paragraph(document, 'Latest')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'common.back' }));
-    expect(screen.queryByText('Latest')).toBeNull();
-    expect(screen.getByText('legacyDm.chatNumber 42')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'sessionHistory.open' }));
-    expect(screen.getByText('Latest')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'common.close' }));
+    await click('common.back');
+    expect(document.body.textContent).not.toContain('Latest');
+    expect(document.body.textContent).toContain('legacyDm.chatNumber 42');
+    await click('sessionHistory.open');
+    expect(paragraph(document, 'Latest')).toBeTruthy();
+    await click('common.close');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('lists duplicated chats once and keeps pagination available', () => {
+  it('lists duplicated chats once and keeps pagination available', async () => {
     const renamed = { ...chat, name: 'Later name' };
     services.list.mockReturnValue(reading([{ rows: [chat], scope }, { rows: [renamed], scope }], services.loadList));
-    render(<LegacyDmHistoryDialog sessionId="session" onClose={vi.fn()} />);
-    expect(screen.getAllByRole('button', { name: 'sessionHistory.open' })).toHaveLength(1);
-    expect(screen.getByText('Later name')).toBeTruthy();
+    await render();
+    expect(buttons('sessionHistory.open')).toHaveLength(1);
+    expect(document.body.textContent).toContain('Later name');
     expect(services.messages).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'legacyDm.more' }));
+    await click('legacyDm.more');
     expect(services.loadList).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the latest copy of a message and renders the transcript read-only', () => {
+  it('keeps the latest copy of a message and renders the transcript read-only', async () => {
     services.messages.mockReturnValue(reading([
       { rows: [message(2, 'Kept', { is_mine: true }), message(3, 'Retracted body', { retracted_at: updatedAt })], beforeSeq: 2 },
       { rows: [message(1, 'Earlier'), message(2, 'Old copy')], beforeSeq: 1 },
     ], services.loadOlder));
-    render(<LegacyDmHistoryDialog sessionId="session" onClose={vi.fn()} />);
-    const transcript = within(screen.getByTestId('legacy-dm-messages'));
-    const earlier = transcript.getByText('Earlier');
-    const kept = transcript.getByText('Kept');
+    await render();
+    const transcript = document.querySelector('[data-testid=legacy-dm-messages]');
+    if (!transcript) throw new Error('Missing transcript');
+    const earlier = paragraph(transcript, 'Earlier');
+    const kept = paragraph(transcript, 'Kept');
     expect(earlier.compareDocumentPosition(kept) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(earlier.getAttribute('data-sender')).toBe('legacyDm.unknownSender');
     expect(kept.getAttribute('data-sender')).toBe('Owner');
     expect(kept.getAttribute('data-read-only')).toBe('true');
-    expect(transcript.queryByText('Old copy')).toBeNull();
-    expect(transcript.queryByText('Retracted body')).toBeNull();
-    fireEvent.click(transcript.getByRole('button', { name: 'legacyDm.older' }));
+    expect(transcript.textContent).not.toContain('Old copy');
+    expect(transcript.textContent).not.toContain('Retracted body');
+    await click('legacyDm.older', transcript);
     expect(services.loadOlder).toHaveBeenCalledTimes(1);
   });
 });
