@@ -104,7 +104,7 @@ type DeviceRpcAskers = {
   dispose(): void
 }
 
-export function createDeviceRpcAskers<TChannel>(input: {
+type DeviceRpcAskerInput<TChannel> = {
   supabase: RpcSupabaseClient<TChannel>
   deviceId: string
   /** 一问:从发问端那条进来的请求交给它,回包与推送发回那条。 */
@@ -116,7 +116,187 @@ export function createDeviceRpcAskers<TChannel>(input: {
   now?: () => number
   /** 离开前说 detached 最多等多久(等它被频道收下),再走。 */
   detachGraceMs?: number
-}): DeviceRpcAskers {
+}
+
+type AskerRegistry = {
+  askers: Map<string, Asker>
+  leavingAskers: Map<string, Promise<void>>
+  realtimeClient: Parameters<typeof subscribeAuthenticatedElectronRealtimeChannel>[0]
+  limits: DeviceRpcAskerLimits
+  warn: (message: string) => void
+  now: () => number
+  detachGraceMs: number
+}
+
+function sendAskerFrame(registry: AskerRegistry, asker: Asker, payload: unknown): void {
+  const { warn } = registry
+  const channel = asker.channel
+  if (!channel) return
+  void channel.send({ type: 'broadcast', event: 'broadcast', payload }).then((result) => {
+    if (result === 'error') throw new Error('broadcast refused')
+  }).catch((error: unknown) => {
+    if (asker.channel !== channel || asker.leaving) return
+    warn(`[device-rpc] send failed on ${asker.id.slice(0, 8)}: ${(error as Error)?.message ?? String(error)}`)
+    // 这一帧没送到,发问端那边按 seq 会一直等它:离开这条(经它开的窗口一并关掉),发问端下一问重新报到、窗口重开。
+    leaveAskerChannel(registry, asker, 'send_failed')
+  })
+}
+
+function publishAskerFrame(registry: AskerRegistry, asker: Asker, payload: unknown): unknown {
+  const { limits, warn } = registry
+  if (asker.leaving) return undefined
+  if (asker.joined && asker.channel) {
+    sendAskerFrame(registry, asker, payload)
+    return undefined
+  }
+  const chars = JSON.stringify(payload)?.length ?? 0
+  if (asker.queue.length + 1 > limits.queueFrames || asker.queuedChars + chars > limits.queueChars) {
+    warn(`[device-rpc] asker ${asker.id.slice(0, 8)}: ${asker.queue.length} frames waiting for its topic, over the limit — leaving it`)
+    leaveAskerChannel(registry, asker, 'overflow')
+    return undefined
+  }
+  asker.queue.push(payload)
+  asker.queuedChars += chars
+  return undefined
+}
+
+function leaveAskerChannel(registry: AskerRegistry, asker: Asker, reason: string): void {
+  const { askers, leavingAskers, warn, detachGraceMs } = registry
+  if (asker.leaving) return
+  asker.leaving = true
+  if (askers.get(asker.id) === asker) askers.delete(asker.id)
+  for (const callback of [...asker.detached]) {
+    try {
+      callback()
+    } catch (error) {
+      warn(`[device-rpc] detach callback failed: ${(error as Error)?.message ?? String(error)}`)
+    }
+  }
+  asker.detached.clear()
+  asker.queue = []
+  asker.queuedChars = 0
+  let markLeft: () => void = () => undefined
+  const left = new Promise<void>((resolve) => { markLeft = resolve })
+  leavingAskers.set(asker.id, left)
+  void left.then(() => {
+    if (leavingAskers.get(asker.id) === left) leavingAskers.delete(asker.id)
+  })
+  const gone = () => {
+    asker.channel = null
+    asker.joined = false
+    // 还在订的,订那一步交回来时再退
+    void asker.subscription.then((stop) => stop?.()).catch(() => undefined).then(markLeft)
+  }
+  const channel = asker.channel
+  if (!asker.joined || !channel) return gone()
+  const said = sendBroadcast(channel, 'broadcast', { type: DEVICE_RPC_DETACHED, reason })
+  void Promise.race([said, new Promise((resolve) => setTimeout(resolve, detachGraceMs))]).then(gone, gone)
+}
+
+function updateAskerSubscription(registry: AskerRegistry, asker: Asker, status: string, err?: Error): void {
+  const { id } = asker
+  const { warn } = registry
+  const name = subscribeStatusName(status)
+  if (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED')) {
+    if (asker.leaving) return
+    asker.joined = true
+    const queued = asker.queue
+    asker.queue = []
+    asker.queuedChars = 0
+    // 照原序发:同一条 socket 上先发先到,窗口帧的 seq 由发问端那边再排一次。
+    for (const payload of queued) sendAskerFrame(registry, asker, payload)
+    return
+  }
+  if (isSubscribeFailure(status)) {
+    asker.joined = false
+    if (!asker.leaving) warn(`[device-rpc] asker topic ${id.slice(0, 8)} subscribe failed: ${name}${err ? ` ${err.message}` : ''}`)
+  }
+}
+
+function openAskerChannel<TChannel>(
+  registry: AskerRegistry,
+  input: DeviceRpcAskerInput<TChannel>,
+  id: string,
+): Asker {
+  const { askers, now, realtimeClient, warn } = registry
+  const asker: Asker = { id, channel: null, joined: false, leaving: false, queue: [], queuedChars: 0, lastAsked: now(), detached: new Set(), subscription: Promise.resolve(null) }
+  const context: DeviceRpcAskerContext = {
+    id,
+    onDetached: (callback) => {
+      if (asker.leaving) {
+        // 已经在离开:下一拍再叫(❌ 同步叫 —— 登记的那一方可能还没登记完)。
+        queueMicrotask(callback)
+        return () => undefined
+      }
+      asker.detached.add(callback)
+      return () => asker.detached.delete(callback)
+    },
+  }
+  const createChannel = () => {
+    const channel = input.supabase.channel(deviceRpcAskerChannelName(input.deviceId, id), {
+      config: { private: true, broadcast: { self: false, ack: true } },
+    }) as TChannel & RpcChannel & ElectronManagedRealtimeChannel
+    asker.channel = channel
+    asker.joined = false
+    channel.on('broadcast', { event: 'broadcast' }, (payload) => {
+      if (asker.leaving) return
+      // 报到只在共用 topic 上;这条上只收这个发问端的请求。
+      if (deviceRpcFrameType(payload) === DEVICE_RPC_ATTACH) return
+      asker.lastAsked = now()
+      void input.handle(payload, (reply) => publishAskerFrame(registry, asker, reply), (event) => publishAskerFrame(registry, asker, event), context)
+    })
+    return channel
+  }
+  asker.subscription = subscribeAuthenticatedElectronRealtimeChannel(realtimeClient, createChannel(), {
+    label: `device-rpc-asker:${id.slice(0, 8)}`,
+    createChannel,
+    onStatus: (status, err) => updateAskerSubscription(registry, asker, status, err),
+    reconnectOnStatus: (status) => isSubscribeFailure(status),
+  }).then(
+    (stop) => stop,
+    (error: unknown) => {
+      warn(`[device-rpc] asker topic ${id.slice(0, 8)} subscribe threw: ${(error as Error)?.message ?? String(error)}`)
+      leaveAskerChannel(registry, asker, 'unreachable')
+      return null
+    },
+  )
+  askers.set(id, asker)
+  return asker
+}
+
+function attachAsker<TChannel>(
+  registry: AskerRegistry,
+  input: DeviceRpcAskerInput<TChannel>,
+  request: DeviceRpcRequestEnvelope,
+  attachAgain: (request: DeviceRpcRequestEnvelope) => void,
+): void {
+  const { askers, leavingAskers, limits, now } = registry
+  const body = (request.payload ?? {}) as { asker?: unknown; protocol?: unknown }
+  const refuse = (code: string, message: string) =>
+    void Promise.resolve(input.replyShared(createDeviceRpcReplyEnvelope(DEVICE_RPC_ATTACH, request.request_id, { error: { code, message } }))).catch(() => undefined)
+  if (typeof body.asker !== 'string' || !DEVICE_RPC_ASKER_ID.test(body.asker)) return refuse('invalid_payload', 'asker 是必填的')
+  if (typeof body.protocol !== 'number' || body.protocol < MIN_CLIENT_PROTOCOL) {
+    return refuse('client_outdated', `Gugu on the device asking is too old (protocol ${String(body.protocol)}, this machine needs ${MIN_CLIENT_PROTOCOL}): update Gugu there`)
+  }
+  let asker = askers.get(body.asker)
+  if (!asker) {
+    const leaving = leavingAskers.get(body.asker)
+    if (leaving) {
+      void leaving.then(() => attachAgain(request))
+      return
+    }
+    // 给新来的让位:离开最久没问过的。
+    while (askers.size >= limits.maxAskers) {
+      const oldest = [...askers.values()].reduce((a, b) => (b.lastAsked < a.lastAsked ? b : a))
+      leaveAskerChannel(registry, oldest, 'make_room')
+    }
+    asker = openAskerChannel(registry, input, body.asker)
+  }
+  asker.lastAsked = now()
+  publishAskerFrame(registry, asker, createDeviceRpcReplyEnvelope(DEVICE_RPC_ATTACH, request.request_id, { result: { attached: true, protocol: REMOTE_PROTOCOL_VERSION } }))
+}
+
+export function createDeviceRpcAskers<TChannel>(input: DeviceRpcAskerInput<TChannel>): DeviceRpcAskers {
   const limits = input.limits ?? DEVICE_RPC_ASKER_LIMITS
   const warn = input.warn ?? (() => undefined)
   const now = input.now ?? (() => Date.now())
@@ -132,166 +312,21 @@ export function createDeviceRpcAskers<TChannel>(input: {
     removeChannel: (channel: ElectronManagedRealtimeChannel) => input.supabase.removeChannel(channel as TChannel),
   }
 
-  const send = (asker: Asker, payload: unknown) => {
-    const channel = asker.channel
-    if (!channel) return
-    void channel.send({ type: 'broadcast', event: 'broadcast', payload }).then((result) => {
-      if (result === 'error') throw new Error('broadcast refused')
-    }).catch((error: unknown) => {
-      if (asker.channel !== channel || asker.leaving) return
-      warn(`[device-rpc] send failed on ${asker.id.slice(0, 8)}: ${(error as Error)?.message ?? String(error)}`)
-      // 这一帧没送到,发问端那边按 seq 会一直等它:离开这条(经它开的窗口一并关掉),发问端下一问重新报到、窗口重开。
-      leave(asker, 'send_failed')
-    })
-  }
-
-  const publish = (asker: Asker, payload: unknown): unknown => {
-    if (asker.leaving) return undefined
-    if (asker.joined && asker.channel) {
-      send(asker, payload)
-      return undefined
-    }
-    const chars = JSON.stringify(payload)?.length ?? 0
-    if (asker.queue.length + 1 > limits.queueFrames || asker.queuedChars + chars > limits.queueChars) {
-      warn(`[device-rpc] asker ${asker.id.slice(0, 8)}: ${asker.queue.length} frames waiting for its topic, over the limit — leaving it`)
-      leave(asker, 'overflow')
-      return undefined
-    }
-    asker.queue.push(payload)
-    asker.queuedChars += chars
-    return undefined
-  }
-
-  const leave = (asker: Asker, reason: string) => {
-    if (asker.leaving) return
-    asker.leaving = true
-    if (askers.get(asker.id) === asker) askers.delete(asker.id)
-    for (const callback of [...asker.detached]) {
-      try {
-        callback()
-      } catch (error) {
-        warn(`[device-rpc] detach callback failed: ${(error as Error)?.message ?? String(error)}`)
-      }
-    }
-    asker.detached.clear()
-    asker.queue = []
-    asker.queuedChars = 0
-    let markLeft: () => void = () => undefined
-    const left = new Promise<void>((resolve) => { markLeft = resolve })
-    leavingAskers.set(asker.id, left)
-    void left.then(() => {
-      if (leavingAskers.get(asker.id) === left) leavingAskers.delete(asker.id)
-    })
-    const gone = () => {
-      asker.channel = null
-      asker.joined = false
-      // 还在订的,订那一步交回来时再退
-      void asker.subscription.then((stop) => stop?.()).catch(() => undefined).then(markLeft)
-    }
-    const channel = asker.channel
-    if (!asker.joined || !channel) return gone()
-    const said = sendBroadcast(channel, 'broadcast', { type: DEVICE_RPC_DETACHED, reason })
-    void Promise.race([said, new Promise((resolve) => setTimeout(resolve, detachGraceMs))]).then(gone, gone)
-  }
-
-  const open = (id: string): Asker => {
-    const asker: Asker = { id, channel: null, joined: false, leaving: false, queue: [], queuedChars: 0, lastAsked: now(), detached: new Set(), subscription: Promise.resolve(null) }
-    const context: DeviceRpcAskerContext = {
-      id,
-      onDetached: (callback) => {
-        if (asker.leaving) {
-          // 已经在离开:下一拍再叫(❌ 同步叫 —— 登记的那一方可能还没登记完)。
-          queueMicrotask(callback)
-          return () => undefined
-        }
-        asker.detached.add(callback)
-        return () => asker.detached.delete(callback)
-      },
-    }
-    const createChannel = () => {
-      const channel = input.supabase.channel(deviceRpcAskerChannelName(input.deviceId, id), {
-        config: { private: true, broadcast: { self: false, ack: true } },
-      }) as TChannel & RpcChannel & ElectronManagedRealtimeChannel
-      asker.channel = channel
-      asker.joined = false
-      channel.on('broadcast', { event: 'broadcast' }, (payload) => {
-        if (asker.leaving) return
-        // 报到只在共用 topic 上;这条上只收这个发问端的请求。
-        if (deviceRpcFrameType(payload) === DEVICE_RPC_ATTACH) return
-        asker.lastAsked = now()
-        void input.handle(payload, (reply) => publish(asker, reply), (event) => publish(asker, event), context)
-      })
-      return channel
-    }
-    asker.subscription = subscribeAuthenticatedElectronRealtimeChannel(realtimeClient, createChannel(), {
-      label: `device-rpc-asker:${id.slice(0, 8)}`,
-      createChannel,
-      onStatus: (status, err) => {
-        const name = subscribeStatusName(status)
-        if (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED')) {
-          if (asker.leaving) return
-          asker.joined = true
-          const queued = asker.queue
-          asker.queue = []
-          asker.queuedChars = 0
-          // 照原序发:同一条 socket 上先发先到,窗口帧的 seq 由发问端那边再排一次。
-          for (const payload of queued) send(asker, payload)
-          return
-        }
-        if (isSubscribeFailure(status)) {
-          asker.joined = false
-          if (!asker.leaving) warn(`[device-rpc] asker topic ${id.slice(0, 8)} subscribe failed: ${name}${err ? ` ${err.message}` : ''}`)
-        }
-      },
-      reconnectOnStatus: (status) => isSubscribeFailure(status),
-    }).then(
-      (stop) => stop,
-      (error: unknown) => {
-        warn(`[device-rpc] asker topic ${id.slice(0, 8)} subscribe threw: ${(error as Error)?.message ?? String(error)}`)
-        leave(asker, 'unreachable')
-        return null
-      },
-    )
-    askers.set(id, asker)
-    return asker
-  }
-
+  const registry: AskerRegistry = { askers, leavingAskers, realtimeClient, limits, warn, now, detachGraceMs }
   const api: DeviceRpcAskers = {
     attach(request) {
-      const body = (request.payload ?? {}) as { asker?: unknown; protocol?: unknown }
-      const refuse = (code: string, message: string) =>
-        void Promise.resolve(input.replyShared(createDeviceRpcReplyEnvelope(DEVICE_RPC_ATTACH, request.request_id, { error: { code, message } }))).catch(() => undefined)
-      if (typeof body.asker !== 'string' || !DEVICE_RPC_ASKER_ID.test(body.asker)) return refuse('invalid_payload', 'asker 是必填的')
-      if (typeof body.protocol !== 'number' || body.protocol < MIN_CLIENT_PROTOCOL) {
-        return refuse('client_outdated', `Gugu on the device asking is too old (protocol ${String(body.protocol)}, this machine needs ${MIN_CLIENT_PROTOCOL}): update Gugu there`)
-      }
-      let asker = askers.get(body.asker)
-      if (!asker) {
-        const leaving = leavingAskers.get(body.asker)
-        if (leaving) {
-          void leaving.then(() => api.attach(request))
-          return
-        }
-        // 给新来的让位:离开最久没问过的。
-        while (askers.size >= limits.maxAskers) {
-          const oldest = [...askers.values()].reduce((a, b) => (b.lastAsked < a.lastAsked ? b : a))
-          leave(oldest, 'make_room')
-        }
-        asker = open(body.asker)
-      }
-      asker.lastAsked = now()
-      publish(asker, createDeviceRpcReplyEnvelope(DEVICE_RPC_ATTACH, request.request_id, { result: { attached: true, protocol: REMOTE_PROTOCOL_VERSION } }))
+      attachAsker(registry, input, request, (next) => api.attach(next))
     },
     alive() {
-      for (const asker of askers.values()) if (asker.joined && !asker.leaving) send(asker, { type: DEVICE_RPC_ALIVE })
+      for (const asker of askers.values()) if (asker.joined && !asker.leaving) sendAskerFrame(registry, asker, { type: DEVICE_RPC_ALIVE })
     },
     sweep() {
       const t = now()
-      for (const asker of [...askers.values()]) if (t - asker.lastAsked >= limits.idleMs) leave(asker, 'idle')
+      for (const asker of [...askers.values()]) if (t - asker.lastAsked >= limits.idleMs) leaveAskerChannel(registry, asker, 'idle')
     },
     ids: () => [...askers.keys()],
     dispose() {
-      for (const asker of [...askers.values()]) leave(asker, 'host_closed')
+      for (const asker of [...askers.values()]) leaveAskerChannel(registry, asker, 'host_closed')
     },
   }
   return api
