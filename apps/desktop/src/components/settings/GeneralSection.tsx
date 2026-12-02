@@ -33,6 +33,7 @@ const COMPOSER_HINTS = ['composerListeningHint', 'composerMentionHint'] as const
 /**
  * @@@5301 通知开关按来源排列。系统横幅是聊天消息的唯一出口，共用「聊天消息通知」开关。
  */
+// ❌ A separate system-banner switch would name the same outlet twice. Turning either one off would silently defeat the other.
 const NOTIFICATION_ROWS: ReadonlyArray<{
   key: 'chatMessages' | 'chatSound'
   labelKey: string

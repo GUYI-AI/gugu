@@ -324,6 +324,7 @@ export interface ComposerModelMenuProps {
   modelItems: ComposerModelItem[];
   selectedModel?: string;
   /** @@@unknown-slot Reserves the model label while the options or persisted choice load. */
+  // ❌ Opening on the harness default would show a model the caller never chose before the saved selection arrives.
   modelUnknown?: boolean;
   /** `effortPicked`: the person picked `effortId` themselves while switching (gugu-dev#1579), not carried over. */
   onModelChange?: (modelId: string, effortId?: string, effortPicked?: boolean) => void;
@@ -421,6 +422,7 @@ function useComposerModelListFocus(
     if (!target) return;
     focusListOnOpen.current = false;
     // @@@open-focus-no-scroll Let the combobox place the panel before the list scrolls to the focused row.
+    // A focused row far down can scroll the clip before placement and leave page content shifted. Place the popup before requesting the list scroll.
     target.focus({ preventScroll: true });
   }, [modelPanelOpen, panelEl, selectedRowId, modelCount, focusListOnOpen]);
 }

@@ -216,6 +216,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
   }
 
   /** Resume only if the saved chain tail still matches its file identity, size and mtime. */
+  // A changed fork tail means history may have been rewritten. Continuing at the old offset can silently omit the middle of the record.
   private async resumeRead(path: string, resume?: SessionRecordResume): Promise<boolean> {
     const data = resume?.data as ClaudeResumeData | undefined;
     if (!data || data.version !== CLAUDE_RESUME_VERSION) return false;
@@ -526,6 +527,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
   }
 
   /** A recorded Bash launch and its notification share a task ID; subagents use their own identity. */
+  // #5117 Phone readers have only the saved record, so decode both Bash task launch and completion to show and clear the background-command count.
   private backgroundTaskEntries(record: Record<string, unknown>, content: unknown, blocks: Array<Record<string, unknown> | null>, uuid: string): RecordEntry[] {
     const at = parseTimestamp(record.timestamp);
     const stamp = at !== undefined ? { at } : {};
@@ -606,6 +608,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
 
     // A continuation is newer. After compaction it may be smaller than its source.
     const names = await readdir(dir).catch(() => []);
+    // ❌ Do not filter this candidate list by size. A continuation after compaction often starts from the compaction point and is smaller than the old file.
     const candidates: Array<{ path: string; mtimeMs: number }> = [];
     for (const name of names) {
       if (!name.endsWith('.jsonl')) continue;

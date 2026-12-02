@@ -251,6 +251,7 @@ type PtyEngineOptions = Awaited<ReturnType<typeof loadPtyEngineOptions>>['engine
 
 // A scratch server persists the fork before the TUI loads it. Ordinary forks get the new identity;
 // billing-route switches keep the same identity and rebuild history without sealed content.
+// @@@6112 Only start/fork applies new developer instructions. Use the scratch server so the main sidecar cannot begin queued turns before the TUI attaches.
 async function forkOnScratchAppServer(
   info: CodexPtyStartInfo,
   agentUserId: string,
@@ -261,6 +262,7 @@ async function forkOnScratchAppServer(
 ): Promise<string> {
   const scratch = new CodexAppServerSession(`${agentUserId}:fork-scratch`, codexBin)
   try {
+    // ❌ A billing switch cannot copy thread/fork's sealed reasoning to a different account. Rebuild the new thread with readable history, then let the TUI resume it.
     const forked = await scratch.start(info.cwd, routeSwitch ? { ...engineOptions } : { ...engineOptions, forkFromThreadId: source })
     if (!forked) throw new Error('codex scratch app-server fork returned no thread id')
     if (routeSwitch) {
@@ -359,6 +361,7 @@ async function provisionAndOverrideOnce(
     existing = undefined
   }
   // A pending fresh thread needs the spawned TUI before rolloutReady can resolve.
+  // @@@6112 Reuse the pending app-server on a TUI restart. Waiting for rolloutReady here would wait on the replacement TUI before it can start.
   if (existing?.session.isAwaitingTuiThread()) {
     return remoteTuiOverride(codexBin, existing.session, existing.env)
   }
@@ -491,6 +494,7 @@ async function launchCodexPty(
     registered = true
     // Spawn the TUI before waiting for its thread. The background continuation delivers the first turn
     // after attaching to that thread and restores the offline delivery owner if startup delivery fails.
+    // @@@6112 Avoid the old startup deadlock: the TUI must create its thread before first-turn delivery can attach. ❌ Do not await it in the spawn descriptor path.
     const firstTurnDelivered = isFresh ? deliverFirstCodexPtyTurn(info, session) : Promise.resolve()
     firstTurnDelivered.catch(error => recoverCodexPtyFirstTurn(info, session, deliveryBlocker, error))
     sessions.set(info.sessionId, {

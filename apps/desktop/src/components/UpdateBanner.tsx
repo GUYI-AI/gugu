@@ -71,6 +71,7 @@ function useUpdateBannerState(placement: UpdatePlacement) {
 
   useEffect(() => {
     // Pushed events and the initial query share revision ordering and transitions.
+    // @@@5837 Separate push and query transitions once lost “download ready” on one path.
     const applyStatus = (detail: UpdateStatusDetail | null | undefined) => {
       if (!receiveStatus.current(detail)) return
       switch (detail?.status) {
@@ -117,6 +118,7 @@ function useUpdateBannerState(placement: UpdatePlacement) {
     const onStatus = (event: Event) => applyStatus((event as CustomEvent<UpdateStatusDetail>).detail)
     window.addEventListener(UI_EVENTS.updateStatus, onStatus)
     // Restore an already downloaded update after a renderer reload.
+    // @@@5837 A renderer reload loses local state even when the host already has the package. Without the query the only install entry disappears.
     void Promise.resolve(platform.updateState?.())
       .then((state) => applyStatus(state as UpdateStatusDetail | null))
       .catch(() => {})
@@ -124,6 +126,7 @@ function useUpdateBannerState(placement: UpdatePlacement) {
   }, [placement])
 
   // The host reports progress; a failed download call shows the existing retry action.
+  // @@@2126 Only the host decides downloading. A rejected start must enter the failure state; silently showing “available” invites another failed click.
   const startDownload = () => {
     void Promise.resolve(platform.downloadUpdate()).catch((err: unknown) => {
       setFailReason(classifyUpdateError(err instanceof Error ? err.message : String(err)))

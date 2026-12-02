@@ -49,6 +49,7 @@ type HostSessionDigestEntry = DeviceSessionDigestEntry & Required<Pick<DeviceSes
 >>
 
 // Heartbeat reads a DB-limited metadata view for offline devices; messages and timeline content stay local.
+// #3340 Keep the limit in the database so heartbeat work stays bounded as sessions grow. Offline phones get state only, never message or timeline content.
 export function sessionpageSessionDigest(limit: number): HostSessionDigestEntry[] {
   refreshDigestAgents()
   const agents = digestAgents

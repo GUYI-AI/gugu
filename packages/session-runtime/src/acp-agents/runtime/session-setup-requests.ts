@@ -36,6 +36,7 @@ export function providerEnv(input: AcpStartInput): Record<string, string> {
 // The ACP start interceptor injects session-scoped MCP servers and platform metadata without exposing owner credentials.
 const sessionMcpServers = (input: AcpStartInput) => (input.mcpServers ?? []) as NewSessionRequest['mcpServers'];
 
+// @@@sessionpage Host-supplied MCP servers keep the tools on loopback without passing the owner's credential. @@@2503 Forward session billing metadata when the host includes it.
 export function buildNewSessionRequest(deps: SetupRequestDeps, input: AcpStartInput, connection: SetupConnection): NewSessionRequest {
   const meta = { ...sessionOpenMeta(input)._meta, ...initialConfigMeta(deps, input, connection) };
   return {
@@ -55,6 +56,7 @@ export function buildForkSessionRequest(
   ephemeral: boolean,
   connection: SetupConnection,
 ): ForkSessionRequest {
+  // ❌ Spreading sessionOpenMeta alone would omit metadata without platform billing and silently persist an ephemeral fork.
   const envelope = sessionOpenMeta(input)._meta;
   return {
     cwd: input.cwd,

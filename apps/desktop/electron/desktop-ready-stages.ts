@@ -78,6 +78,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     installNativeSleepActivity(powerMonitor, recordDeviceSleep)
     installNativeResumeSource(powerMonitor, notifyRendererForeground, resumeAccountMessaging)
     // The opt-in signal lets locked-down tests exercise the same resume reconciliation.
+    // @@@test-seam The focus and resume events cannot be exercised on a locked test host; this opt-in signal calls exactly the same reconciler.
     registerHostResumeTestSignal({
       env: process.env,
       signals: process,
@@ -120,6 +121,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
   }
 
   // @@@4865 The lazy module reads userData at load time. Load it after setting paths and creating the hidden window.
+  // SSH/agent launches and Linux once skipped PATH hydration, making installed CLIs appear missing. Keep the lazy load here: evaluating the 18 MB session chunk before creating the window delayed the first frame by hundreds of milliseconds.
   function loadSessionModule(): Promise<EmdashBridgeModule> {
     return import('./sessionpage/emdash-main-bridge')
   }
@@ -131,6 +133,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
 
   function configureSessionEnvironment(emdashBridgeModule: EmdashBridgeModule): EmdashBridgeModule | null {
     // Apply device appearance before the renderer's first frame, then subscribe to changes.
+    // @@@device-preferences The initial read also covers the first-frame migration of legacy settings.
     applyDevicePreferences(emdashBridgeModule.devicePreferencesNow())
     emdashBridgeModule.onDevicePreferencesChanged(applyDevicePreferences)
     emdashBridgeModule.onKeyboardSettingsChanged(keyboardChanged)
@@ -138,6 +141,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     ensureWindowsNpmGlobalBinInPath()
     if (SERVER_MODE) {
       // Agents, terminals and tmux inherit a UTF-8 locale on minimal servers.
+      // #6264 On minimal hosts a missing UTF-8 locale garbles non-ASCII paths in agent, terminal and tmux children.
       const locale = ensureUtf8Locale(loginShellEnvSnapshot())
       if (locale.lang) createLogger('server/locale').info({ lang: locale.lang, source: locale.source, override: locale.override }, '补上 UTF-8 locale')
     }
@@ -147,6 +151,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
       () => undefined,
     )
     // Backend boot follows PATH preparation for the ACP and PTY engines.
+    // @@@sessionpage Start after the window exists for renderer broadcasts, and after the sole login-PATH read for ACP and PTY children.
     return loadEmdashBridge()
   }
 

@@ -243,6 +243,7 @@ async function resolveAcpPlatformModel(
     onCredentialObservation: observation => deps.onPlatformCredentialObservation?.(info.sessionId, observation),
   })
   // Explicit null selects the harness route. Existing rows with undefined retain agent-level resolution.
+  // ⚠️ Explicit null must not reuse a platform credential, or a harness-branded request would spend platform quota.
   if (info.platformModel === null) return await platformModelForSession(request())
   // Contract absence disables reuse here. The injector owns rejection of unsupported envelopes.
   const contract = findInjectionContract(info.providerId, 'cui')
@@ -326,6 +327,7 @@ async function injectAcpPlatform(context: PlatformHooksContext, info: Sessionpag
     if (sessionMeta) return { kind: 'session-meta', sessionMeta }
   }
   // Unset Chat UI models follow the harness route. Record the billing choice for future reloads.
+  // ❌ Do not adopt the PTY agent-level fallback. Chat UI sessions historically could not use platform models; that fallback would change their billing.
   const contract = info.platformModel && requireInjectionContract(info.providerId, 'cui')
   const platform = await resolveTrackedAcpModel(context, { ...info, platformModel: info.platformModel ?? null })
   // 解析下来不上平台(没选平台模型、或这个 agent 没有平台额度)→ 不注入,会话照常按它自己的配置跑。
@@ -381,6 +383,7 @@ function acpPlatformEnvelope(
 
   if (envelope === 'adapter-env') {
     // This adapter reads credential and model settings from spawnEnv.
+    // ❌ Do not also spread the relay's generic env. This provider reads the credential and model from spawnEnv; a second source makes precedence unclear.
     return {
       kind: 'adapter-env',
       platformAccessSessionId,

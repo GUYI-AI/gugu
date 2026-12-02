@@ -123,8 +123,10 @@ async function modelCatalogOnce() {
       })
       .catch((error) => {
         // Discovery failure leaves the session usable.
+        // Log the provider error on stderr. Otherwise a protocol rename only becomes visible as a missing catalog in screenshots.
         process.stderr.write(`gugu codex-acp: model/list failed: ${error?.message ?? error}\n`)
         // Only a missing method is permanent. Retry after transient failures.
+        // A single 45 s transient timeout cached as [] would hide the catalog for the rest of the session. Only -32601 proves the method is absent.
         if (error?.code === -32601) modelCatalogUnsupported = true
         return []
       })
@@ -189,6 +191,7 @@ const acpPending = new Map()
 
 // Permission requests wait until the person responds, the session cancels, or the process exits.
 /** @param {'session/request_permission'} method @param {unknown} params @returns {Promise<PermissionReply | undefined>} */
+// ❌ No wall-clock answer: approval may legitimately take minutes. Only the person, cancellation or process exit settles the request.
 function acpRequest(method, params) {
   const id = acpNextId++
   return new Promise((resolve, reject) => {
@@ -375,6 +378,7 @@ function applyMcpConfigFragment(config) {
 /** @param {NativeThreadConfig} config */
 function applyNotifyConfig(config) {
   // @@@5380 The native hook drives stop notifications. Forward it only when the host supplies it.
+  // #5301 Originally the notify hook rode argv. #5363 moved configuration to the native map; splitting these inputs again can drop the stop hook and leave a turn active.
   const rawNotify = process.env.GUGU_CODEX_NOTIFY_CONFIG?.trim()
   if (rawNotify) {
     let notify
@@ -526,6 +530,7 @@ function visibleCatalogModel(raw) {
 }
 
 /** Discover models from the same app-server that runs the thread. */
+// #5050 A catalog probed from a separate adapter once listed ~40 models even though the running bridge exposed no model option. Keep discovery with the bridge that runs the session.
 async function loadModelCatalog(timeoutMs = 45_000) {
   const models = []
   /** @type {string | null} */
@@ -654,6 +659,7 @@ function ensurePermissionModeConfigOptions(existing, selected, availableModes) {
 }
 
 // Prefer Codex's observed `data` key. Log unknown shapes before the selector falls back to the current profile.
+// Codex 0.146.0 returned the profiles under data in a direct app-server check. An unknown response must stay distinguishable from an empty list.
 const PERMISSION_PROFILE_LIST_KEYS = [
   'data',
   'permissionProfiles',
@@ -1480,6 +1486,7 @@ function emitUsageUpdate(params) {
 
 // Log the unexpected provider shape once so a missing context indicator is diagnosable.
 /** @param {string} why @param {UsageNotice | null | undefined} params */
+// Provider shapes have changed between camelCase and snake_case before. A silent parse miss would remove the context ring with no clue in logs.
 function warnUnusableTokenUsage(why, params) {
   if (warnedUnusableTokenUsage) return
   warnedUnusableTokenUsage = true
@@ -1873,6 +1880,7 @@ function activeTurnIdFromThread(value) {
 /** @typedef {{label?: string} | null} UserInputOption */
 /** @typedef {{id?: string, header?: string, question?: string, isSecret?: boolean, options?: UserInputOption[]}} UserInputQuestion */
 /** @param {UserInputQuestion | null | undefined} question @param {boolean} isBlocking */
+// ❌ These are questions for the person. Choosing the first option, or guessing from words such as “approve”, would act without their answer.
 function questionIsRenderable(question, isBlocking) {
   if (!isBlocking) return false
   if (question?.isSecret === true) return false
@@ -2440,6 +2448,7 @@ async function forkAcpSession(id, params) {
   // Side-chat forks are ephemeral by default. The host passes false for a fork that can reopen.
   const ephemeralFork = params?._meta?.gugu?.ephemeralFork !== false
   // A billing-route fork keeps the agent and injects readable history into a new thread. See @@@route-switch-history.
+  // ❌ thread/fork would carry sealed reasoning from the previous account, which cannot be opened on the new route.
   const keepsAgent = params?._meta?.gugu?.forkKeepsAgent === true
   let forked
   if (keepsAgent) {

@@ -20,6 +20,7 @@ import { WebhookSenderName } from './WebhookSenderCard'
 const WEBHOOK_NAME_HUE = 250
 
 // @@@owner-fit-batch: one pre-paint observer measures all sender rows before any write, avoiding one layout per message.
+// The owner's switch profile spent ~0.5 s of 2 s in per-row layouts when a row measured immediately after the previous row wrote.
 let ownerFit: ResizeObserver | undefined
 function ownerFitObserver(): ResizeObserver {
   return ownerFit ??= new ResizeObserver((entries) => {
@@ -42,6 +43,7 @@ function ownerLabelOverflows(row: HTMLElement): boolean {
 }
 
 /** 群聊组首显示身份名和悬停归属；移除状态直接进名字。桌面名字同头像打开名片，手机按原路径跳转。 */
+// #4028 Removed identities must say “（已移除）” in the name. The hover label cannot carry that state on its own.
 export function BubbleSender({ member, displayName, senderId, replyMark, profile, webhook }: { member: MemberProfileCardModel | null; displayName?: string; senderId: string | null; replyMark?: ReactNode; profile?: { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null; webhook?: { chatId: string; id: string } | null }) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()

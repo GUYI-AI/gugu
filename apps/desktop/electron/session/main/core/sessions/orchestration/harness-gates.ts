@@ -13,6 +13,7 @@ import {
 import { listPlugins, toAgentProviderId } from '../../agents/plugin-registry';
 
 // A missing child override or one matching the caller leaves the inherited harness in place.
+// Existing sessions must still be able to spawn even if their own harness has since left the public list. Only revalidate an explicit new choice.
 export async function callerChildHarnessDefault(callerSessionId: string, callerHarness: string | null): Promise<string | undefined> {
   const identity = await localAgentForSession(callerSessionId, process.env);
   const configured = identity?.gugu_user_id ? await childHarnessDefault(identity.gugu_user_id) : undefined;
@@ -32,6 +33,7 @@ export async function assertSpawnableSurface(provider: AgentProviderId, transpor
   if (integration.messageTransport === 'none') {
     throw new Error(`provider ${provider} does not support session messages on ${transport} sessions`);
   }
+  // Before writing a session row, use the same startup gate as session_list_harnesses. A later failure would give callers an ID that only returns “not a session”.
   try {
     await assertLocalHarnessLaunchable(provider, transport);
   } catch (error) {

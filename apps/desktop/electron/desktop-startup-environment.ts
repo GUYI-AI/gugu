@@ -19,7 +19,10 @@ export function configureDesktopUserData(
   if (userDataDir) app.setPath('userData', resolve(userDataDir))
   if (!serverMode) {
     const directory = app.getPath('userData')
+    // @@@app-cwd Leave the launch directory before starting children. On Windows it can be the installation directory.
     enterUserDataDirectory(directory)
+    // @@@5080 Read the directory after setPath so desktop and headless see the same sessions.
+    // An isolated profile would overwrite the machine pointer with a directory that may be deleted after testing.
     // The default desktop owns the machine-wide pointer for the headless host.
     if (!userDataDir) writeSharedUserDataPointer(directory)
   }
@@ -33,6 +36,7 @@ export function configureDesktopRuntimeEnvironment(
   log: (message: string) => void,
 ): void {
   const env = process.env
+  // @@@home-unify Desktop, CLI and runtime share the default account home. Test profiles keep a private home.
   if (!env.GUGU_HOME) {
     const legacy = join(app.getPath('userData'), 'gugu-home')
     let home = legacy
@@ -60,7 +64,8 @@ export function configureDesktopRuntimeEnvironment(
   }
   // @@@tier-device-id #523 Core includes the build tier so live and beta register separately. Production keeps the legacy device id.
   if (!env.GUGU_TIER) env.GUGU_TIER = tier
-  // Report the actual build in device heartbeats even when a parent exported these variables.
+  // @@@fleet-version #663 Report the actual build in heartbeat capabilities for the devices list and
+  // rollout tracking (#966). Override stale parent values; other account hosts inherit these variables.
   env.GUGU_APP_VERSION = app.getVersion()
   env.GUGU_BUILD_DISTRIBUTION = distribution
 }
@@ -87,7 +92,9 @@ export function configureDesktopLaunchSwitches(devtoolsLockLogger: Pick<ReturnTy
     app.commandLine.appendSwitch('disable-features', 'AudioServiceSandbox')
   }
   // @@@5637 Report mouse and hover support on Linux desktops even when X11 has no physical mouse.
+  // Without this launch switch, a VNC/X11 desktop may report pointer:none and hide Tailwind hover actions such as pin and archive.
   pinDesktopPointerMedia(app.commandLine)
   // @@@no-renderer-ax Avoid background accessibility-tree work at the cost of screen-reader access to web content.
+  // A platform accessibility client can leave the Chromium tree enabled after one read. Even an idle animated window then recalculates and serializes the tree every frame.
   app.commandLine.appendSwitch('disable-renderer-accessibility')
 }

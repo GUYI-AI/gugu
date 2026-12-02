@@ -15,6 +15,7 @@ export function createHostSessionControls({
   hydrateSession: typeof import('./hydrateSession').hydrateSession
 }) {
   // @@@4526B 删除忙碌的 agent 时直接取消当前回合。取消失败须报给删除方。
+  // ❌ Do not wait for normal release: that flow assumes the session survives. Reporting deletion after a failed cancel leaves a live orphan.
   async function cancelEmdashTurn(sessionId: string): Promise<boolean> {
     const session = (await getSessions()).find((candidate) => candidate.id === sessionId)
     if (!session) return false
@@ -25,10 +26,12 @@ export function createHostSessionControls({
       return true
     }
     // TUI uses the provider's interrupt key; a provider without one fails loudly.
+    // ❌ Do not fall back to Ctrl-C: providers can interpret it as process exit, turning pause into termination.
     return interruptTuiTurn(session)
   }
 
   // #4320 分段记录投递唤醒，超预算或失败时仍保留分段。
+  // #4320 The sender waits across workspace preparation and cold engine boot. Record both so a slow wake is attributable.
   async function ensureEmdashSession(sessionId: string): Promise<void> {
     const ledger = createStageLedger({
       scope: 'sessionpage/session-wake',

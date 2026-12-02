@@ -18,7 +18,8 @@ export function createDesktopTrayHost({ mainWindow, focusMainWindow, setDockBadg
       const extension = process.platform === 'win32' ? 'ico' : 'png'
       asset = `tray-icon-${tone}.${extension}`
     }
-    // @@@tray-icon-blank Resolve against the application root in both dev and packaged builds. A missing asset would leave an invisible tray item.
+    // @@@tray-icon-blank Resolve against the application root. The path relative to dist-electron used to
+    // miss build-resources and silently leave an empty macOS menu item. See gen-tray-icons.py for 16/32 px templates.
     const iconPath = join(app.getAppPath(), 'build-resources', asset)
     const icon = nativeImage.createFromPath(iconPath)
     if (icon.isEmpty()) throw new Error(`TRAY_ICON_MISSING: ${iconPath}`)
@@ -37,6 +38,7 @@ export function createDesktopTrayHost({ mainWindow, focusMainWindow, setDockBadg
   }
 
   // The badge counts unread chat messages after muting rules.
+  // @@@5295 #6433 Owner 2026-09-24:「我们只算消息聊天未读消息吧」. Including completed agent tasks double-counted replies and produced a badge users could not reconcile or clear.
   let unreadChatMessages = 0
   let trayBadgeEnabled = true
 

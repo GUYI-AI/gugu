@@ -147,6 +147,7 @@ export function TrackCut({
   }, [track]);
 
   // @@@mount-lands — place shares before the first frame so hidden tools do not spring shut on remount.
+  // A cut that has not been painted has no visible starting position. Animating its saved shares would make dormant tools spring open.
   const drawn = useRef(false);
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(() => { drawn.current = true; });

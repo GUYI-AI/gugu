@@ -49,7 +49,8 @@ interface AppNotificationHostDeps {
   notificationLogger: ReturnType<typeof createLogger>
 }
 
-// @@@5301 Electron's show event means the OS accepted the request; the banner may be disabled by OS settings.
+// @@@5301 On Electron 42+ macOS hands notifications to UNNotification. Calling show() can still produce failed
+// (e.g. an unsigned app or denied permission). The show event confirms OS acceptance, not an on-screen banner.
 const NOTIFICATION_OUTCOME_TIMEOUT_MS = 5000
 
 type NotificationOutcome = { shown: boolean; error?: string }
@@ -82,6 +83,7 @@ export async function showAppNotification(params: unknown, deps: AppNotification
   if (!(await notificationGate.usable())) return { success: true, displayed: false, unsupported: true }
   if (isTestMode) return { success: true, displayed: false }
 
+  // @@@5301 Omitting silent used to let the OS play a sound even when the person turned it off in the app.
   const notification = new Notification({ title: payload.title, body: payload.body, silent: input.silent === true })
   notification.on('click', () => clickNotification(payload))
   const result = await awaitNotificationOutcome(notification)
@@ -110,6 +112,7 @@ export function createNativeAppNotifications(deps: NativeAppNotificationDeps) {
   function showNative({ title, body }: { title: string; body: string }, label: string, click?: () => void): void {
     const notification = new Notification({ title, body })
     if (click) notification.on('click', click)
+    // @@@5301 Keep the OS rejection reason. A fire-and-forget call used to leave no trace when nothing appeared.
     notification.once('failed', (_event, error) => {
       notificationLogger.warn({ error: String(error) }, `[notification] ${label}提示被系统拒绝: ${error}`)
     })

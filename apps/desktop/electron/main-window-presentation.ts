@@ -4,6 +4,7 @@ import { hostCopy } from './host-locale-store'
 import type { CrashDialogChoice } from './renderer-crash-recovery'
 
 // @@@window-tone Paint the last known renderer tone before the page draws. First launch uses the light default.
+// ❌ Keep renderer theme authoritative. Using the system appearance, or the old hardcoded dark background, flashes the wrong color on launch or resize for users with a light app theme.
 export const WINDOW_TONE_BG = { light: '#ffffff', dark: '#0f0f0f' } as const // = tokens.css --bg
 type WindowTone = keyof typeof WINDOW_TONE_BG
 
@@ -48,6 +49,7 @@ export function createMainWindowPresentation(deps: MainWindowPresentationDeps) {
   }
 
   // Reveal a window hidden in the tray before asking whether to reload or quit.
+  // A prompt attached while the window stays hidden can leave recovery blocked and local agents unable to get tokens.
   async function askAfterRepeatedRendererCrashes(count: number): Promise<CrashDialogChoice> {
     if (!deps.mainWindow || deps.mainWindow.isDestroyed()) return 'no-window'
     deps.mainWindow.show()
@@ -60,6 +62,7 @@ export function createMainWindowPresentation(deps: MainWindowPresentationDeps) {
       buttons: [copy.reload, copy.quit],
       defaultId: 0,
       // Esc must never quit. On Windows and Linux a dismissed dialog reloads.
+      // ❌ Do not default cancelId or set it to 0: Electron 44 can route Esc to Quit, or on macOS move Reload off the default button and put Quit on the right. Quit stops local agents.
       cancelId: -1,
     })
     return response === 1 ? 'quit' : 'reload'

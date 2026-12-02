@@ -81,6 +81,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   /** 拆开 stays in effect until the user splits again, independently of per-page placement memory. */
   pairDeclined = false;
   /** @@@displaced — Closing a displaced tab passes its predecessor on. Rearranging or unpairing clears the chain. */
+  // Owner 11-05: closing the replacing page should bring its predecessor back next to the page that stayed.
   private readonly _displaced = observable.map<string, DisplacedTab>({}, { deep: false });
   /** @@@side-width — A side tab keeps its dragged share while it lives, including across restarts. */
   private readonly _sideShares = observable.map<string, number>({}, { deep: false });
@@ -124,8 +125,10 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   private readonly _chatToolDisposer?: () => void;
   private readonly _chatWorkspaceHosts = observable.box(0);
   /** @@@leaving-panes — The view keeps these panes live until panesLanded. */
+  // Keep these panes alive during the collapse so unloading does not flash an empty surface before the cut finishes.
   private readonly _leavingPaneIds = observable.set<string>();
   /** @@@closing-pane — Finish closing after the root cut lands or the layout changes again. */
+  // The closing pane stays mounted but inert and absent from the strip until the view finishes moving its cut.
   private readonly _closing = observable.box<{ paneId: string; close: () => void } | null>(null, { deep: false });
   /** Views that move the root cut on a track (PaneTreeView, wide): only they say when a pane is off the screen. */
   private readonly _motionHosts = observable.box(0);

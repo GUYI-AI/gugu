@@ -14,6 +14,7 @@ import { LocalExecutionContext } from '@main/core/execution-context/local-execut
 
 export async function recoverInterruptedSessionHostWork() {
   // @@@5080 A live host may still own work in this directory; only sweep an unoccupied directory.
+  // A second live host can make ordinary running rows look like leftovers. Cleaning them before checking shared-directory occupancy can irreversibly stop real work.
   const dataDir = app.getPath('userData')
   const occupancy = dataDirHeldByAnotherHost(dataDir)
   // Terminal records to read once at boot; the persisted facts are read here, before the sweep settles their status.

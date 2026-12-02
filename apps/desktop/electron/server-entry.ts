@@ -67,6 +67,7 @@ try {
 }
 // The first shim lookup caches userData, so each command selects its own directory before it runs.
 
+// Leave this unset here: the supervisor, signed-in account and login commands use different data directories. The shim's first lookup would permanently pin the wrong one.
 const USAGE = `用法:
   gugu-server                    运行咕咕 server(常驻;一般由系统服务拉起)
   gugu-server login              ${REMOTE_TUNNEL_OPEN ? '在这台服务器上登录一个咕咕账号(链接 + 短码,不需要浏览器)' : '远程隧道暂未开放:在咕咕桌面用远程 SSH 添加这台机器'}

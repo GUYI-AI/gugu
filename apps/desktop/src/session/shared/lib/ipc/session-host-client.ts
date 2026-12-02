@@ -377,6 +377,7 @@ function reconnectNow(runtime: SessionHostRuntime, request?: { automatic?: boole
  * 冻住只超过 frozenMs 时先发心跳,由设备连接的回包或 WebSocket close 判断。
  * 用 Date.now,设备深睡时仍计时。
  */
+// Judge silence from the peer heartbeat, not a blocked local event loop. A sleeping client cannot use its own missed watchdog ticks as evidence that the host failed.
 function dropIfSilent(runtime: SessionHostRuntime): boolean {
   const t = runtime.now()
   if (runtime.state !== 'open') return false

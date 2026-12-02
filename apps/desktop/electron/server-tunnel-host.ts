@@ -54,6 +54,7 @@ export function createServerTunnelHost({ SERVER_MODE, localDeviceId, deviceRunti
         log: { info: (message, fields) => log.info(fields ?? {}, message), warn: (message, fields) => log.warn(fields ?? {}, message) },
       })
       // 中转状态变化时立刻更新给其它设备的 capabilities.tunnel_relay。
+      // Other devices gate the terminal on this capability. Waiting for the next 30-second heartbeat would leave their route stale.
       onTunnelRelayChange(() => {
         void deviceRuntimeHost()?.tickOnce().catch((error: unknown) => log.warn({ err: String(error) }, 'heartbeat after tunnel relay change failed'))
       })

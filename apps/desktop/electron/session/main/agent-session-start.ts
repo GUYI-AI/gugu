@@ -47,6 +47,7 @@ export interface SessionpageAgentSessionStartInput {
   /** Defaults to the unattended mode. Explicit choices must be supported by this harness. */
   permissionMode?: string | null
   /** Default harness for this agent's children. */
+  // #7199 Reject a configured child harness the host cannot provide. Accepting it here would record a choice that always fails later at spawn.
   childHarness?: string | null
   signal: AbortSignal
 }
@@ -126,6 +127,7 @@ async function startSessionpageAgentSessionClaimed(
   }
   const sessionId = existing?.id ?? randomUUID()
   // Resolve explicit choices before creating a durable session.
+  // ❌ Falling back to the harness model would spend the person's own key; a fresh server with no harness login would instead return 401.
   const modelChoice = await resolveCreateModelChoice(provider, 'acp', input.model)
   signal.throwIfAborted()
   const requestedPermissionMode = input.permissionMode?.trim() || null

@@ -353,6 +353,7 @@ export class SessionpageLocalDeliveryRouter {
   }
 
   /** The owner registry resolves both built-in and native providers by product conversation. */
+  // @@@4629 Resolve through one owner registry. A built-in-only association would miss native conversations and their queued session_spawn intent.
   sessionIdForAgent(agentUserId: string): string | null {
     return this.deliveryTargetFor(agentUserId)?.boundSessionIdByAgent(agentUserId) ?? null
   }
@@ -583,6 +584,7 @@ export function createSessionpageDeliveryBridge(
       })
     },
     // Kick one shared host wake. Unread messages remain available for the next inbox trigger.
+    // #4320 The sender kicks a wake without paying for cold boot. A failed wake logs loudly; unread work stays behind the cursor for the next nudge, turn end, or boot.
     wakeAgentSession: (agentUserId: string): void => {
       void localDelivery.wakeAgentSession(agentUserId).catch((error: unknown) => {
         deliveryLogger().error(

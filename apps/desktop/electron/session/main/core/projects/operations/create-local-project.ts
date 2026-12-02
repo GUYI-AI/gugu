@@ -27,6 +27,7 @@ type CreateLocalProjectParams = {
   initGitRepository?: boolean;
   createDirectory?: boolean;
   /** Import may accept non-Git folders without initializing them. */
+  // #2358 Most imported local sessions measured were in non-Git folders. Requiring Git would exclude them; initializing Git would modify the user's folder.
   allowNonGit?: boolean;
   /** Imports reuse projects already registered at the repository root. */
   reuseExisting?: boolean;

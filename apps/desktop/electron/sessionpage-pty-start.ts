@@ -287,7 +287,6 @@ export function createEmdashPtySessionpageTeardown(deps: EmdashPtySessionpageTea
       stopTransport: () => teardownSessionpageSessionRuntimes(sessionId),
       // Pass the retiring generation because PTY exit can run outside the restart's async scope.
       settlePlatform: () => sessionpagePlatformHooks.release(sessionId, platformCredentialGenerationForSession(sessionId) ?? undefined),
-      // Remove the delivery registration when Claude exits. Otherwise a later injection hits a dead session and reports a provider error instead of missing registration.
       restoreCompatibilityOwner: () => {
         demoteSessionpageDeliveryOwnerFromRegistration((replaceAfterRelease) => {
           claudeSessionDelivery.teardown(sessionId, replaceAfterRelease)

@@ -84,6 +84,7 @@ function readRecord<T extends object>(text: string): T | undefined {
 }
 
 /** Read a current, well-formed supervisor update. */
+// Do not let corrupt or stale update state fail the heartbeat; it would show a reachable machine as offline.
 export function parseServerUpdateState(text: string, nowMs: number, activityText?: string | null): DeviceServerUpdate | null {
   const data = readRecord<{ state?: unknown; version?: unknown; at?: unknown; reason?: unknown; cause?: unknown }>(text)
   if (!data) return null
@@ -111,6 +112,7 @@ function readBusyAgents(text: string, nowMs: number): number | undefined {
 }
 
 /** Read a watchdog rollback that still describes the current supervisor version. */
+// The account process is pinned to the desktop version and cannot tell whether the supervisor actually rolled back.
 export function parseServerRollback(text: string, nowMs: number, supervisorVersion: string | undefined): DeviceServerRollback | null {
   const record = readRecord<{ version?: unknown; restored?: unknown; at?: unknown; lastOutcome?: { kind?: unknown; bad?: unknown; back?: unknown; at?: unknown } }>(text)
   if (!record) return null
@@ -188,6 +190,7 @@ export function resolveDeviceHostInfo(env: NodeJS.ProcessEnv = process.env, deps
   const homeDir = (deps.homedir ?? osHomedir)()
   if (homeDir) info.home_dir = homeDir
   if (!isServer) return info
+  // #6264 Surface root hosting in the device list because agents then run as administrators and can modify the machine.
   if ((deps.uid ?? (() => process.getuid?.()))() === 0) info.runs_as_root = true
   const assistant = assistantHomeKind(env)
   if (assistant === 'cloud') info.assistant_home = true
@@ -235,6 +238,7 @@ export function resolveDeviceHostInfo(env: NodeJS.ProcessEnv = process.env, deps
     const via = readServerConnectVia(env.GUGU_TASK_HOST_USER_DATA, readText)
     if (via) info.connect_via = via.via
     if ((deps.tunnelRelayUp ?? tunnelRelayUp)()) info.tunnel_relay = 'frp'
+    // #7199 Real tunnel traffic in the last ten minutes keeps the cloud computer marked in use.
     const activeAt = (deps.tunnelActiveAt ?? tunnelActiveAt)()
     if (activeAt) info.tunnel_active_at = activeAt
   }

@@ -185,6 +185,8 @@ export function usePty(
     pty.setTheme(latest.current.theme);
 
     // @@@own-grid-on-mount: preserve the terminal's grid until the new host settles.
+    // On a tab switch the pane can still report the previous session's width. Resizing now would reflow
+    // this terminal and its PTY twice. Use the new measurement after layout settles.
     pty.mount(container);
     scheduleLayoutMeasure();
     cleanups.push(cancelGridMeasurement);

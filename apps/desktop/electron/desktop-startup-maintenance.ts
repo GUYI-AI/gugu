@@ -12,6 +12,7 @@ type StartupMaintenanceLog = { log: (message: string) => void; error(message: st
 
 export async function reapDesktopStartupEngines(log: StartupMaintenanceLog): Promise<void> {
   // Reap before spawn. Ownership and endpoint checks protect live groups; cleanup failures leave startup running.
+  // @@@2125/@@@2146 Keep cleanup ahead of engine spawn so an interrupted reap cannot race the new engine. The ownership and endpoint checks protect other live hosts.
   try {
     const { info, warning } = describeReapSummary(await reapResidualEngineGroupsOnce(createReapDeps()))
     if (info) log.log(info)

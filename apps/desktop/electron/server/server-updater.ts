@@ -89,6 +89,7 @@ class VersionNotPublishedError extends Error {}
  * @@@overlay-export - 同 parseManifest:供仓外的发版工具使用,不能去掉 export。
  * @public
  */
+// Use the actual manifest fetch to judge reachability. On 10-09, refusal took 16 ms, bad DNS 37 ms, and a blackhole took up to 21 s across both fetches.
 export async function fetchVersionManifest(
   home: string,
   version: string,
@@ -136,6 +137,7 @@ async function stageVersion({ versions }: Pick<Layout, 'versions'>, manifest: Se
     const innerBin = path.join(innerDir, 'bin', 'gugu-server')
     if (!inner || !fs.existsSync(innerBin)) throw new Error('新包里没有 bin/gugu-server')
     // selftest 在切换前实际加载原生模块和 tmux；切换后由 server-boot 监控连续失败。
+    // #6264 help once returned before loading native modules. The selftest must run them before selecting a version that might fail on this host.
     execFileSync(innerBin, ['selftest'], { stdio: 'ignore', timeout: 60_000, env: { ...process.env, GUGU_SERVER_WAIT_PID: '' } })
     fs.renameSync(innerDir, target)
     touchVersion(versions, manifest.version)

@@ -125,6 +125,9 @@ export function SessionRowShell({
 
   // @@@sidebar-ink-tiers: unread completion raises weight, disabled rows use passive ink.
   // @@@no-turn-ownership: individual turn origin never marks this row unread.
+  // #4307 used turn origin for the marker. The owner reverted it on 12-01 (#4332).
+  // @@@done-unread Idle plus unseen completion uses weight and timestamp ink only. ❌ No dot:
+  // only turn completion writes unseen, so startup and exit do not look like unread work.
   const restSchedule = scheduleForQuietRow(schedule, presentation, statusUnavailable);
   const titleClass = cn(
     'text-left',

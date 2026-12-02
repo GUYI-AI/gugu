@@ -17,6 +17,7 @@ export function startSessionBootRoster({ emdash, emdashBoot, bootOwnerWithin, pu
 }): void {
   // Wait for roster key migration before registration. Publish this promise now so boot deliveries wait.
   // #4277/#5025 Registration precedes owner lookup; foreign rows are removed once ownership is known.
+  // Register after name migration or legacy roster keys leave cold sessions unwakeable. #4277/#5025 Owner lookup waited ~2.7 s for renderer readiness, so remove foreign rows after routing can proceed.
   const sessionpageAgentRehydration = emdashBoot.then(() =>
     registerExistingSessionpageAgents(process.env, { ownerUserId: null, bootTasks: emdash.sessionBootTasks })
       .then((n) => {

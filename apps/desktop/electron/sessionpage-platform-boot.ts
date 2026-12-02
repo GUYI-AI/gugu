@@ -32,6 +32,7 @@ export function installSessionpagePlatformRecovery(deps: PlatformBootDeps) {
     },
   })
   // 取票拒绝时先把原因发给正在运行的会话，文案跟随宿主当前语言。
+  // #7103 Hand the refusal to the active session turn before returning 403, so the agent sees the reason.
   configurePlatformCredentialRefusalSink((sessionId, code) =>
     loadEmdashBridge()?.announceEmdashSession({ sessionId, credentialRefusal: code }) ?? Promise.resolve())
   // #7056 会员中途到期:续期发现这条会话的模型被收掉了 ⇒ 告诉任务页,它刷新目录、在下一轮之前停下说清。

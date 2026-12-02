@@ -49,6 +49,7 @@ export function wireHarnessModelCatalog(): void {
   setAcpSpawnResolver(resolveHarnessModelCatalogSpawn);
 
   // 目录身份与会话启动都由 resolveLocalAcpSpawnContext 解析。
+  // ❌ A separate identity resolver would let the probed catalog drift from the adapter and credentials actually used to start the session.
   setSpawnIdentityResolver(resolveHarnessSpawnIdentity);
 
   // 按腿分缓存只看声明(#6246):腿的配置根不同的家才分,其余两条腿共用一份 —— 否则每家多冷启一次。

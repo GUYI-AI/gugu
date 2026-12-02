@@ -248,8 +248,6 @@ export function cloudFileProviders(deps: {
     const openSource = () => remoteSource(size, key, revision.legacy_object ? uncached : deps.cache,
       async (renew, origin) => !renew && !origin && lease ? { lease, direct } : sign(renew, origin),
       () => objectTransport(context), session, context.signal, context.progress, revision.legacy_object ? 1 : DOWNLOAD_LANES)
-    // @@@save-through-cache Display and save share a chunk cache. An interrupted download can resume from its cached
-    // prefix after process exit or exhausted retries. Drop the cached chunks on normal completion.
     const source = openSource()
     const adoptStagedRead = (sink: FileSink, writing: FileSink): FileSink | undefined => {
       // @@@adopt-staged-file A checked plaintext staging file can move into the sink without another write.
