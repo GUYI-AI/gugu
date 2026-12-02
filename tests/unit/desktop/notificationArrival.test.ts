@@ -35,3 +35,41 @@ describe('a chat banner\'s title', () => {
     expect(createChatNotificationPayload(chat({ name: 'Long group' }), 'Gugu').title).toBe('Long group')
   })
 })
+
+describe('shared notification attention decisions', () => {
+  const context = { enabled: true, onScreen: false }
+
+  it('rings for a new agent request, including a changed waiting reason', () => {
+    const approval = { status: 'needs_user', detail: 'approval' } as const
+    const question = { status: 'needs_user', detail: 'question' } as const
+    const done = { status: 'idle', detail: 'done' } as const
+
+    expect(shouldNotify({ kind: 'agent', previous: null, next: approval }, context)).toBe(true)
+    expect(shouldNotify({ kind: 'agent', previous: approval, next: { ...approval } }, context)).toBe(false)
+    expect(shouldNotify({ kind: 'agent', previous: approval, next: question }, context)).toBe(true)
+    expect(shouldNotify({ kind: 'agent', previous: approval, next: done }, context)).toBe(false)
+    expect(shouldNotify({ kind: 'agent', previous: question, next: null }, context)).toBe(false)
+    expect(shouldNotify({ kind: 'agent', previous: null, next: approval }, { ...context, enabled: false })).toBe(false)
+  })
+
+  it('uses only positive increases in visible, unmuted chat calls', () => {
+    const previous = chat({ calls: 1 })
+    const next = chat({ calls: 2, kind: 'topic' })
+
+    expect(shouldNotify({ kind: 'chat', previous: undefined, next }, context)).toBe(true)
+    expect(shouldNotify({ kind: 'chat', previous, next }, context)).toBe(true)
+    expect(shouldNotify({ kind: 'chat', previous: next, next }, context)).toBe(false)
+    expect(shouldNotify({ kind: 'chat', previous: next, next: previous }, context)).toBe(false)
+    expect(shouldNotify({ kind: 'chat', previous, next: { ...next, calls: 0 } }, context)).toBe(false)
+    expect(shouldNotify({ kind: 'chat', previous, next: { ...next, is_muted: true } }, context)).toBe(false)
+    expect(shouldNotify({
+      kind: 'chat', previous, next: { ...next, source_conversation_hidden_at: '2026-01-01T00:00:00Z' },
+    }, context)).toBe(false)
+    expect(shouldNotify({ kind: 'chat', previous, next }, { ...context, onScreen: true })).toBe(false)
+  })
+
+  it('ignores an arrival keyed to a different conversation or without its own sequence', () => {
+    expect(decide(chat(), arrival({ chat_id: 'different' }))).toBe(false)
+    expect(decide(chat(), arrival({ thread: true, seq: 0 }))).toBe(false)
+  })
+})
