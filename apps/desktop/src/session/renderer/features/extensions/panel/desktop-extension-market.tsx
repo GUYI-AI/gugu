@@ -13,6 +13,13 @@ type ExtensionMarketFilter = 'all' | MarketCategory;
 /** The shelf as the page draws it: which search it is (`query`, '' = none) and whether the next page is on its way. */
 export type DesktopMarketShelf = Omit<MarketShelfFull, 'fetchedAt'> & { status: 'ready'; query: string; loadingMore: boolean };
 
+function desktopMarketHome(shelf: DesktopMarketShelf, scores: ReadonlyMap<string, number> | null) {
+  if (shelf.query || shelf.hasMore || shelf.items.some(({ cloud }) => !cloud.firstPublishedAt)) return null;
+  const byId = new Map(shelf.items.map((item) => [item.manifest.id, item]));
+  return marketHome(shelf.items.map(({ manifest, cloud }) => ({ ...cloud, manifest })), scores ?? null)
+    .map(({ manifest }) => byId.get(manifest.id)!);
+}
+
 export function DesktopExtensionMarket({
   shelf, scores, query, category, onCategoryChange, installedIds, onOpen, resourceOf, sentinelRef, stale, selectedId,
 }: {
@@ -31,12 +38,7 @@ export function DesktopExtensionMarket({
   selectedId?: string;
 }) {
   const { translate, locale } = useSessionMessages();
-  const home = useMemo(() => {
-    if (shelf.query || shelf.hasMore || shelf.items.some(({ cloud }) => !cloud.firstPublishedAt)) return null;
-    const byId = new Map(shelf.items.map((item) => [item.manifest.id, item]));
-    return marketHome(shelf.items.map(({ manifest, cloud }) => ({ ...cloud, manifest })), scores ?? null)
-      .map(({ manifest }) => byId.get(manifest.id)!);
-  }, [shelf, scores]);
+  const home = useMemo(() => desktopMarketHome(shelf, scores), [shelf, scores]);
 
   const categoryLabel = (key: MarketCategory) => translate(`extensions.category.${key}`);
   const entries = query ? shelf.items : home ?? shelf.items;
