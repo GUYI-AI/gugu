@@ -485,17 +485,28 @@ describe('ImagePreviewProvider', () => {
       .mockResolvedValueOnce({ win: imageWindow, drawn: vi.fn(), close: closeFirst })
       .mockResolvedValueOnce({ win: imageWindow, drawn: vi.fn(), close: closeSecond })
     vi.stubGlobal('__GUGU_SESSIONPAGE_VIEW_REQUESTS__', { openChat: vi.fn(), openImageWindow })
+    const { default: PhotoSwipeCtor } = await import('photoswipe')
+    const init = PhotoSwipeCtor.prototype.init
+    const instances: PhotoSwipe[] = []
+    vi.spyOn(PhotoSwipeCtor.prototype, 'init').mockImplementation(function (this: PhotoSwipe) {
+      instances.push(this)
+      return init.call(this)
+    })
     try {
       await renderWithAppProviders(harness, createNode(ImagePreviewProvider, null))
-      const picture = () => imageWindow.document.querySelector('.pswp__img')?.getAttribute('src')
+      const inWindow = () => imageWindow.document.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.imagePreviewClose}"]`)
       await act(async () => openImageViewer([IMAGES[0]], 0))
-      await waitForCondition(() => picture() === IMAGES[0].url, 'first picture did not open')
+      await waitForCondition(() => inWindow() !== null && instances[0]?.opener.isOpen, 'first window did not open')
+      expect(openImageWindow).toHaveBeenCalledOnce()
+      expect(instances[0].currSlide?.data.src).toBe(IMAGES[0].url)
       await act(async () => openImageViewer([IMAGES[1]], 0))
-      await waitForCondition(() => picture() === IMAGES[1].url, 'second picture did not replace the first')
+      await waitForCondition(() => inWindow() !== null && instances[1]?.opener.isOpen, 'second picture did not replace the first')
+      expect(openImageWindow).toHaveBeenCalledTimes(2)
+      expect(instances[1].currSlide?.data.src).toBe(IMAGES[1].url)
       expect(imageWindow.document.querySelectorAll('.pswp')).toHaveLength(1)
       expect(closeFirst).not.toHaveBeenCalled()
-      await clickElement(imageWindow.document.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.imagePreviewClose}"]`)!)
-      await waitForCondition(() => !picture(), 'picture did not close')
+      await clickElement(inWindow()!)
+      await waitForCondition(() => inWindow() === null, 'picture did not close')
       expect(closeSecond).toHaveBeenCalledOnce()
     } finally {
       frame.remove()
