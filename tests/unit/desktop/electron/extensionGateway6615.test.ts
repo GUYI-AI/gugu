@@ -18,7 +18,8 @@ import type { CloudMarketEntry } from '../../../../apps/desktop/src/session/shar
 import { parseExtensionTabKind, type ExtensionManifest } from '../../../../apps/desktop/src/session/shared/extensions/manifest'
 import type { CatalogTool } from '../../../../apps/desktop/electron/mcp/gugu-catalog-tools'
 import type { ExtensionProgram, ExtensionPrograms } from '../../../../apps/desktop/electron/session/main/core/extensions/extension-programs'
-import { cancelExtensionSessionCalls, revokeExtensionProgramAccess } from '../../../../apps/desktop/electron/session/main/core/extensions/extension-program-access'
+import { revokeExtensionProgramAccess } from '../../../../apps/desktop/electron/session/main/core/extensions/extension-program-access'
+import { cancelExtensionSessionCalls } from '../../../../apps/desktop/electron/session/main/core/sessions/extension-session-calls'
 
 // This HTTP gateway fixture injects its program provider below. Starting a real
 // child/files service here would bypass that boundary, rather than test it.
