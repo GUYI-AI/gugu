@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { ChevronDown, Folder, Monitor, Plus, X } from '@/lib/icons';
+import { cn } from '@/lib/cn';
 import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator } from '@/components/ui/Menu';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 
 /**
  * The two pickers above an agent-creation composer: which computer the agent works on, then which folder on it
@@ -18,7 +20,8 @@ export type ComposerFolder = { deviceId: string; projectId: string; workspaceId:
 export const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 
 const selectedMenuRow = 'aria-checked:bg-(--em-surface-base-hover)';
-const pickerTrigger = 'inline-flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)] hover:text-(--em-foreground)';
+const pickerTrigger = cn(sessionComposerTrayTriggerClassName,
+  'hover:bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)] active:bg-transparent data-popup-open:bg-transparent');
 
 /** The computers this account can create an agent on: this one first, then the pickable machines. */
 export function composerDeviceIds(): (string | null)[] {
@@ -54,7 +57,7 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
     if (added === undefined) return;
     addingFrom.current = null;
     onPick(added);
-  }, [idsKey]); // eslint-disable-line react-hooks/exhaustive-deps -- reacts to the list changing, nothing else
+  }, [idsKey]);
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
