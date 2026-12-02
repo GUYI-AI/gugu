@@ -621,6 +621,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   /** Measured shared bounds of the layout tree. */
   dimensions: { width: number; height: number } | null = null;
 
+  // PaneTreeView measures the space shared by all panes. A full-screen page covers the workspace, so its size is not its cell's size.
   setDimensions(width: number, height: number): void {
     const first = !this.dimensions;
     this.dimensions = { width, height };

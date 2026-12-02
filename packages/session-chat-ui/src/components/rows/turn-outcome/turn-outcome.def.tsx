@@ -279,6 +279,7 @@ function outcomeLaneLayout(data: TurnOutcomeItem, ctx: MeasureCtx) {
 export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>({
   kind: 'turn-outcome',
   // The outer margin leaves room for the preceding text without increasing row height.
+  // Upstream uses a 12 px gap. Keep that breathing room in the outer margin instead of changing the row's measured height.
   margin: { top: 8, bottom: 4 },
   vars: { rowH: ROW_H },
 

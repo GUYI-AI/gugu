@@ -871,6 +871,7 @@ function configureCodexMcpFragment(
   const hasToggles = toggleDirective.kind === 'config-content';
   if (!hasToggles && !bundle.mcpServers.some((server) => server.transport === 'stdio')) return;
 
+  // 问题 9：咕咕给的服务器不逐次要确认。Codex 没有注解时会询问。
   const fragment: Record<string, Record<string, unknown>> = {};
   for (const server of bundle.mcpServers) {
     const key = mcpConfigKey(server.name);

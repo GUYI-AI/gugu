@@ -100,6 +100,7 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
     try { repairLegacyServerLaunchers(home) } catch (error) { warn(`Could not repair the legacy command: ${String(error)}`) }
     clearStopped(home)
     // Systemd uses journald; launchd and keeper need append-safe stdout rotation.
+    // systemd uses journald; launchd and the keeper still need append-safe stdout rotation.
     if (process.env.GUGU_SERVER_SUPERVISED !== 'systemd') {
       const rotateLog = () => { rotateByCopyTruncate(path.join(home, 'data/logs/service.log')) }
       rotateLog()

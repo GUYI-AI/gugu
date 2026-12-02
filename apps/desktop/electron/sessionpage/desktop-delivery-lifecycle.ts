@@ -18,6 +18,7 @@ export function installLocalSessionLiveHooks(emdash: DeliveryBridge, onSessionpa
     onSessionpageSessionLive(guguAgentUserId, sessionId)
   // #4896 If Claude never reaches tools/list before its deadline, pending deliveries get failed receipts instead of waiting indefinitely.
   // Codex becomes ready at thread ID; Claude becomes ready after gugu MCP tools/list.
+  // A new Codex TUI is not deliverable at provisioned. Its registry goes live once that TUI creates and owns a threadId.
   codexAppServerRegistry.setLiveHooks({ onLive })
   claudeSessionDelivery.setLiveHooks({
     onLive,

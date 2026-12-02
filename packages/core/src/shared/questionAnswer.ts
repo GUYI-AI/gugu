@@ -8,6 +8,7 @@ export type SettlementOption = {
   name: string;
   kind?: string;
   /** The provider's option description, shown with its label on small screens. */
+  // On small screens similar labels are easy to confuse; the provider's explanation helps prevent wrong or skipped selections.
   description?: string;
 };
 

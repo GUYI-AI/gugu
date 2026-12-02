@@ -182,6 +182,7 @@ async function startSessionpageAgentSessionClaimed(
       // A new account may have a workspace on disk before it has any mounts.
       const projectPath = persistedWorkspacePath(repositoryWorkspaceId)
       if (!projectPath) throw new Error(RETIRED_REMOTE_WORKSPACE_MESSAGE)
+      // Identity is committed before startup, and the binding rolls back if the row cannot be written or mounted.
       session = await bindIdentityThenCreate(
         () => bindIdentity(projectPath),
         () => {

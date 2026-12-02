@@ -101,6 +101,7 @@ export function sessionStatus(row: SessionRow): SessionSnapshot['status'] {
   return parseAgentStatus(row.agentStatus);
 }
 
+// Capability-bundle A2: session-page actions apply to both panel and terminal; the bridge has already rejected non-session-page callers.
 export async function callerRow(context: SessionCallerContext): Promise<SessionRow> {
   const [row] = await db.select().from(sessions)
     .where(and(eq(sessions.id, context.sessionId), eq(sessions.projectId, context.projectId)))

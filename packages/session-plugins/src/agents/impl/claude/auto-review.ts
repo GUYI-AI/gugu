@@ -20,6 +20,7 @@ const isModelSelection = (option: SessionConfigOption): option is Extract<Sessio
  * A gateway session (platform / custom connection) whose reviewer the host resolved: the main model only has to be
  * one the CLI runs Auto mode on (anything but Claude 4.5 and older), on a CLI that honours the named reviewer.
  */
+// Review compatibility uses the selected host executable's version, excluding the SDK and bridge versions.
 function claudeGatewayReviewAvailable(version: string | undefined, model: string | null | undefined): boolean {
   return !!model && meetsReviewModeVersion(CLAUDE_PERMISSION_MODES['ai-review'].reviewRequirements, version) && !cliRefusesAutoMode(model);
 }
