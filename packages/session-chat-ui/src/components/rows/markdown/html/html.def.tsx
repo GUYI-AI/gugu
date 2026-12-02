@@ -119,6 +119,25 @@ function highlightNestedCode(root: HTMLElement, caches: ChatCaches): void {
   }
 }
 
+function openProseLink(
+  event: MouseEvent,
+  link: HTMLAnchorElement,
+  commands: ReturnType<typeof useCommands>,
+  itemId: () => string,
+) {
+  event.preventDefault();
+  const href = link.getAttribute('href') ?? '';
+  if (href.startsWith('#')) return;
+  if (commands().onOpenLink?.(href)) return;
+  const kind = commands().classifyLink?.(href);
+  if (kind?.kind === 'workspace-file') {
+    commands().onOpenFile?.({ path: kind.path, itemId: itemId(), source: 'prose-link', ...(kind.at ? { at: kind.at } : {}) });
+    return;
+  }
+  if (commands().onOpenWebLink?.(href, event)) return;
+  window.open(href, '_blank', 'noopener,noreferrer');
+}
+
 function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
   const commands = useCommands();
   const caches = useCaches();
@@ -170,18 +189,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
       return;
     }
     const link = target.closest<HTMLAnchorElement>('a[href]');
-    if (!link) return;
-    event.preventDefault();
-    const href = link.getAttribute('href') ?? '';
-    if (href.startsWith('#')) return;
-    if (commands().onOpenLink?.(href)) return;
-    const kind = commands().classifyLink?.(href);
-    if (kind?.kind === 'workspace-file') {
-      commands().onOpenFile?.({ path: kind.path, itemId: props.node.layout.id, source: 'prose-link', ...(kind.at ? { at: kind.at } : {}) });
-      return;
-    }
-    if (commands().onOpenWebLink?.(href, event)) return;
-    window.open(href, '_blank', 'noopener,noreferrer');
+    if (link) openProseLink(event, link, commands, () => props.node.layout.id);
   };
 
   return (
