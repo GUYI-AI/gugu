@@ -1028,7 +1028,8 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
 export async function previewValues(
   rows: ReadonlyArray<Record<string, unknown> | null>, signal?: AbortSignal, onReferenceRead?: () => void,
 ): Promise<Array<PreviewValue | null>> {
-  const shown = rows.map(row => row && !isPendingDelivery(row as Parameters<typeof isPendingDelivery>[0]) ? row : null)
+  // No time = no visible message: no preview (❌ String(null) as a date — the list assembler parses it).
+  const shown = rows.map(row => row && row.created_at != null && !isPendingDelivery(row as Parameters<typeof isPendingDelivery>[0]) ? row : null)
   const lines = await messagePreviewLines(shown.flatMap(row => row ? [{
     preview: typeof row.preview === 'string' ? row.preview : null,
     source: typeof row.preview_source === 'string' ? row.preview_source : null,

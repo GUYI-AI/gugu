@@ -26,7 +26,7 @@ const schema = z.object({
 })
 
 /** Decode into the existing projection algebra; there is no second list assembler. */
-function decodeAccountSnapshot(value: unknown, accountId: string) {
+export function decodeAccountSnapshot(value: unknown, accountId: string) {
   const snapshot = schema.parse(value)
   if (snapshot.account_id !== accountId) throw new Error('account snapshot crossed account boundary')
   const cells = new Map<string, Cell>()
@@ -43,7 +43,8 @@ function decodeAccountSnapshot(value: unknown, accountId: string) {
   }
   for (const identity of snapshot.identities) put('identity', identity.id, displayIdentityFromRow(identity))
   // @@@list-line — a conversation's line is its attention row (with latest_seq / head_seq) and its preview row.
-  const previews = new Map(snapshot.previews.map((preview) => [String(preview.chat_id), {
+  // A preview row without a time is a conversation with no visible message: it has no preview (as list_rows says it).
+  const previews = new Map(snapshot.previews.filter((preview) => preview.created_at != null).map((preview) => [String(preview.chat_id), {
     chat_id: String(preview.chat_id), created_at: String(preview.created_at),
     preview: sendGroupPreview(preview.send_group_size as number | null | undefined) ?? (typeof preview.preview === 'string' ? composerCardLine(preview.preview) : null),
     notice: parseSystemNotice(preview as Parameters<typeof parseSystemNotice>[0]),
