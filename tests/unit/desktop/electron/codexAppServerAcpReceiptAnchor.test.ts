@@ -1,6 +1,6 @@
 // @@@vitest-environment node
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { chmodSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { awaitFact } from '../../../support/awaitFact'
+import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutable'
 
 // The record marks a turn's leading input with the turn's id (`task_started.turn_id`, codex-jsonl.ts). The live prompt
 // carries the same point from its receipt on, not only from the turn's end, so the running turn and the record's copy of
@@ -78,9 +79,7 @@ function start(historyMode: string | undefined) {
   const raw = join(tmpdir(), `codex-receipt-anchor-${process.pid}-${Date.now()}`)
   mkdirSync(raw, { recursive: true })
   dir = realpathSync(raw)
-  const fake = join(dir, 'fake-codex.cjs')
-  writeFileSync(fake, FAKE_CODEX)
-  chmodSync(fake, 0o755)
+  const fake = cachedFixtureExecutable('fake-codex.cjs', FAKE_CODEX)
   const child = spawn(process.execPath, [ADAPTER], {
     cwd: dir,
     env: {
