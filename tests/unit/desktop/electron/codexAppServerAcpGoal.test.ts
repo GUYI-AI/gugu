@@ -1,12 +1,13 @@
 // @@@vitest-environment node
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { awaitFact } from '../../../support/awaitFact'
+import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutable'
 
 // `/goal` is codex's own thread goal: the adapter turns the typed line into `thread/goal/*` and shows the goal's status
 // changes. A fake app-server stands in for codex and logs every request it receives, so the test reads the wire.
@@ -97,11 +98,9 @@ function start(extraEnv: NodeJS.ProcessEnv = {}) {
   const raw = join(tmpdir(), `codex-goal-${process.pid}-${Date.now()}`)
   mkdirSync(raw, { recursive: true })
   dir = realpathSync(raw)
-  const fake = join(dir, 'fake-codex.cjs')
+  const fake = cachedFixtureExecutable('fake-codex.cjs', FAKE_CODEX)
   const wire = join(dir, 'wire.jsonl')
-  writeFileSync(fake, FAKE_CODEX)
   writeFileSync(wire, '')
-  chmodSync(fake, 0o755)
   const child = spawn(process.execPath, [ADAPTER], {
     cwd: dir,
     env: {
