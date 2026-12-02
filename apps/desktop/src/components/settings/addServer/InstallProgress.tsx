@@ -5,7 +5,6 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { messageForUser } from '@/lib/userFacingError';
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import { Check, ChevronDown, ChevronRight, Circle, X } from '@/lib/icons'
 import type { ServerSshInstallFailureReason, ServerSshInstallState, ServerSshInstallStep } from '../../../../shared/server-ssh-install'
 import { cn } from '../../../lib/cn'
@@ -59,10 +58,20 @@ const TUNNEL_FALLBACK_REASONS: ReadonlySet<ServerSshInstallFailureReason> = new 
   'connectTimeout',
 ])
 
-/** #1682 Retrying cannot change these: the fix is elsewhere (that machine, or another address). */
-const NO_RETRY_REASONS: ReadonlySet<ServerSshInstallFailureReason> = new Set(['accountMismatch'])
-
-interface InstallProgressProps {
+export function InstallProgress({
+  state,
+  landing = null,
+  canOpenNewSession,
+  onAnswer,
+  onCancel,
+  onRetry,
+  onBack,
+  onDone,
+  onNewSession,
+  onSwitchToTunnel,
+  onUpgrade,
+  onRemoveMachine,
+}: {
   state: ServerSshInstallState
   /** 装好之后它出现没有;还没装好时为 null。 */
   landing?: InstallLanding | null
@@ -79,175 +88,65 @@ interface InstallProgressProps {
   onUpgrade?: () => void
   /** 机器数到上限时句尾的「移除一台机器」(收起这块、回到设备列表)。 */
   onRemoveMachine?: () => void
-}
-
-export function InstallProgress({
-  state,
-  landing = null,
-  canOpenNewSession,
-  onAnswer,
-  onCancel,
-  onRetry,
-  onBack,
-  onDone,
-  onNewSession,
-  onSwitchToTunnel,
-  onUpgrade,
-  onRemoveMachine,
-}: InstallProgressProps) {
+}) {
   const { t } = useTranslation('settings')
   const { user } = useAuth()
-  const { prompt, failure, result, warnings, finished } = state
+  const { prompt, failure, result, warnings, finished, machine } = state
   const [showLog, setShowLog] = useState(false)
 
-  return (
-    <div className="flex flex-col gap-3" data-testid="add-server-progress">
-      <div className={cn(text, muted)}>{t('devices.addServer.installingOn', { target: state.target })}</div>
-
-      <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-live="polite">
-        {state.steps.map((step) => renderInstallStep(step, state, t))}
-      </ol>
-
-      {prompt && <SshPromptCard key={prompt.id} prompt={prompt} onAnswer={onAnswer} />}
-
-      {warnings.map((warning) => (
-        <div key={warning.kind} className={calloutClassName('warn')}>
-          <div className={cn(text, 'text-[var(--fg)]')}>
-            {warning.kind === 'lingerMissing'
-              ? t('devices.addServer.warnings.lingerMissing')
-              : warning.kind === 'runsAsRoot'
-                ? t('devices.addServer.warnings.runsAsRoot')
-                : t('devices.addServer.warnings.noReboot')}
-          </div>
-          {warning.kind === 'lingerMissing' && <CommandBlock command={lingerCommand(warning.user)} />}
-        </div>
-      ))}
-
-      {failure && renderInstallFailure({ failure, user, onSwitchToTunnel, onUpgrade, onRemoveMachine, t })}
-
-      {result && renderInstallSuccess(result, landing, state.keyInstall, t)}
-
-      {state.keyInstall?.status === 'failed' && (
-        <div className={calloutClassName('warn')} role="status" data-testid="add-server-key-install" data-status="failed">
-          <div className={cn(text, 'text-[var(--fg)]')}>
-            {t('devices.addServer.keyInstall.failed', { why: t(`devices.addServer.keyInstall.reasons.${state.keyInstall.reason}`) })}
-          </div>
-        </div>
-      )}
-
-      <LogDisclosure lines={state.log} open={showLog} onToggle={() => setShowLog((v) => !v)} />
-
-      {renderInstallActions({ finished, failure, canOpenNewSession, onCancel, onRetry, onBack, onDone, onNewSession, t })}
-    </div>
-  )
-}
-
-function renderInstallStep(step: ServerSshInstallStep, state: ServerSshInstallState, t: TFunction<'settings'>) {
-  const label = () =>
+  const stepLabel = (step: ServerSshInstallStep) =>
     step.id === 'connect'
       ? `${t('devices.addServer.steps.connect')} ${state.target}`
       : t(`devices.addServer.steps.${step.id}`)
 
-  const detail = describeInstallStep(step, state, t)
-  const download = step.id === 'download' && step.status === 'running' ? step : null
-  return (
-    <li key={step.id} className="flex items-start gap-2" data-step={step.id} data-status={step.status}>
-      <span className="flex h-[21px] shrink-0 items-center"><StepIcon status={step.status} /></span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className={cn(text, step.status === 'pending' ? faint : 'text-[var(--fg)]', step.status === 'failed' && 'font-semibold')}>
-          {label()}
-        </div>
-        {download?.via === 'desktop' && (
-          <div className={cn(caption, muted)}>{t('devices.addServer.stepDetail.viaDesktop')}</div>
-        )}
-        {detail && <div className={cn(caption, faint, 'break-words')}>{detail}</div>}
-        {download?.progress && (
-          <progress
-            className={cn(
-              // 胶囊是闭集(switch / 头像 / 状态点 / 未读计数),进度条落 --radius-sm;h-1 上两者同形。
-              // 在传的那一截是 live:此刻正在发生的事只有它。
-              'h-1 w-full appearance-none overflow-hidden rounded-[var(--radius-sm)] bg-[var(--muted)]',
-              '[&::-webkit-progress-bar]:bg-[var(--muted)] [&::-webkit-progress-value]:bg-live',
-              '[&::-moz-progress-bar]:bg-live',
-            )}
-            {...(download.progress.total ? { value: download.progress.done, max: download.progress.total } : {})}
-          />
-        )}
-      </div>
-    </li>
-  )
-}
-
-function describeInstallStep(step: ServerSshInstallStep, { prompt, failure, machine }: ServerSshInstallState, t: TFunction<'settings'>): string | null {
-  // 「登录」那一步还没轮到时也先说清会发生什么(加一个账号、不顶掉别人),其余步骤轮到了才写。
-  if (step.status === 'pending' && step.id !== 'login') return null
-  switch (step.id) {
-    case 'connect':
-      return step.status === 'running' && !prompt ? t('devices.addServer.stepDetail.connecting') : null
-    case 'detect':
-      if (machine) return machineSummary(machine)
-      return step.status === 'running' ? t('devices.addServer.stepDetail.detecting') : null
-    case 'download': return describeInstallDownload(step, t)
-    case 'service':
-      if (step.status === 'skipped') return t('devices.addServer.skipped.alreadyRunning')
-      return step.replaces && step.status !== 'failed' ? t('devices.addServer.stepDetail.replaces', { version: step.replaces }) : null
-    case 'login': return describeInstallLogin(machine, failure, t)
+  const describeDownload = (step: ServerSshInstallStep): string | null => {
+    const parts: string[] = []
+    if (step.status === 'skipped') {
+      parts.push(t('devices.addServer.skipped.alreadyInstalled'))
+      if (step.version) parts.push(t('devices.addServer.stepDetail.version', { version: step.version }))
+      return parts.join(metadataSeparator())
+    }
+    if (step.upgradeFrom) {
+      // 装着的太旧、连不上:说「升级到 x」,❌ 只写版本号 —— 人要知道这一步不是「已经装过」。
+      parts.push(
+        step.version
+          ? t('devices.addServer.stepDetail.upgradeTo', { version: step.version })
+          : t('devices.addServer.stepDetail.upgradeFrom', { version: step.upgradeFrom }),
+      )
+    } else if (step.version) parts.push(t('devices.addServer.stepDetail.version', { version: step.version }))
+    // 传完之后还有校验、解包:这时换成那台机器上安装脚本此刻打的那一行,❌ 停在「100%」不动。
+    if (step.status === 'running') {
+      const { progress, live } = step
+      if (live && (!progress || (progress.total !== null && progress.done >= progress.total))) parts.push(live)
+      else if (progress) parts.push(`${progress.phase === 'upload' ? t('devices.addServer.stepDetail.uploading') : t('devices.addServer.stepDetail.downloading')} ${progressText(progress)}`)
+    }
+    return parts.join(metadataSeparator()) || null
   }
-}
 
-function describeInstallLogin(
-  machine: ServerSshInstallState['machine'],
-  failure: ServerSshInstallState['failure'],
-  t: TFunction<'settings'>,
-): string | null {
-  if (machine?.alreadySignedIn) return t('devices.addServer.stepDetail.alreadySignedIn')
-  // #1682 Refused because another account holds it: nothing will be added, so ❌ promise it.
-  if (failure?.reason === 'accountMismatch') return null
-  if (machine && machine.others.length > 0) return t('devices.addServer.stepDetail.addAccount', { names: machine.others.join('、') })
-  return null
-}
-
-function describeInstallDownload(step: ServerSshInstallStep, t: TFunction<'settings'>): string | null {
-  const parts: string[] = []
-  if (step.status === 'skipped') {
-    parts.push(t('devices.addServer.skipped.alreadyInstalled'))
-    if (step.version) parts.push(t('devices.addServer.stepDetail.version', { version: step.version }))
-    return parts.join(metadataSeparator())
+  const stepDetail = (step: ServerSshInstallStep): string | null => {
+    // 「登录」那一步还没轮到时也先说清会发生什么(加一个账号、不顶掉别人),其余步骤轮到了才写。
+    if (step.status === 'pending' && step.id !== 'login') return null
+    switch (step.id) {
+      case 'connect':
+        return step.status === 'running' && !prompt ? t('devices.addServer.stepDetail.connecting') : null
+      case 'detect':
+        if (machine) return machineSummary(machine)
+        return step.status === 'running' ? t('devices.addServer.stepDetail.detecting') : null
+      case 'download':
+        return describeDownload(step)
+      case 'service':
+        if (step.status === 'skipped') return t('devices.addServer.skipped.alreadyRunning')
+        return step.replaces && step.status !== 'failed' ? t('devices.addServer.stepDetail.replaces', { version: step.replaces }) : null
+      case 'login':
+        if (machine?.alreadySignedIn) return t('devices.addServer.stepDetail.alreadySignedIn')
+        // #1682 Refused because another account holds it: nothing will be added, so ❌ promise it.
+        if (failure?.reason === 'accountMismatch') return null
+        if (machine && machine.others.length > 0) return t('devices.addServer.stepDetail.addAccount', { names: machine.others.join('、') })
+        return null
+    }
   }
-  if (step.upgradeFrom) {
-    // 装着的太旧、连不上:说「升级到 x」,❌ 只写版本号 —— 人要知道这一步不是「已经装过」。
-    parts.push(
-      step.version
-        ? t('devices.addServer.stepDetail.upgradeTo', { version: step.version })
-        : t('devices.addServer.stepDetail.upgradeFrom', { version: step.upgradeFrom }),
-    )
-  } else if (step.version) parts.push(t('devices.addServer.stepDetail.version', { version: step.version }))
-  appendDownloadActivity(parts, step, t)
-  return parts.join(metadataSeparator()) || null
-}
 
-function appendDownloadActivity(parts: string[], step: ServerSshInstallStep, t: TFunction<'settings'>) {
-  const transferred = step.progress && step.progress.total !== null && step.progress.done >= step.progress.total
-  // 传完之后还有校验、解包:这时换成那台机器上安装脚本此刻打的那一行,❌ 停在「100%」不动。
-  if (step.status === 'running' && transferred && step.live) {
-    parts.push(step.live)
-  } else if (step.status === 'running' && step.progress) {
-    parts.push(
-      `${step.progress.phase === 'upload' ? t('devices.addServer.stepDetail.uploading') : t('devices.addServer.stepDetail.downloading')} ${progressText(step.progress)}`,
-    )
-  } else if (step.status === 'running' && step.live) {
-    parts.push(step.live)
-  }
-}
-
-function renderInstallFailure({
-  failure, user, onSwitchToTunnel, onUpgrade, onRemoveMachine, t,
-}: Pick<InstallProgressProps, 'onSwitchToTunnel' | 'onUpgrade' | 'onRemoveMachine'> & {
-  failure: NonNullable<ServerSshInstallState['failure']>
-  user: ReturnType<typeof useAuth>['user']
-  t: TFunction<'settings'>
-}) {
-  return (
+  const renderFailure = () => failure && (
     <div className={calloutClassName('danger')} role="alert" data-testid="add-server-failure">
       <div className={cn(text, 'font-semibold text-[var(--danger-fg)]')}>
         {failure.reason === 'cancelled'
@@ -279,15 +178,8 @@ function renderInstallFailure({
       {failure.leftover && <div className={cn(caption, muted)}>{t(`devices.addServer.leftover.${failure.leftover}`)}</div>}
     </div>
   )
-}
 
-function renderInstallSuccess(
-  result: NonNullable<ServerSshInstallState['result']>,
-  landing: InstallLanding | null,
-  keyInstall: ServerSshInstallState['keyInstall'],
-  t: TFunction<'settings'>,
-) {
-  return (
+  const renderSuccess = () => result && (
     <div className={cn(calloutClassName('ok'), 'gap-1')} data-testid="add-server-success">
       <div className={cn(text, 'font-semibold text-[var(--fg)]')}>
         {t('devices.addServer.doneTitle')}
@@ -305,45 +197,101 @@ function renderInstallSuccess(
         </div>
       )}
       {/* #6264「下次免密」:答密码时勾了「以后不用再输密码」—— 正在装 / 装好了写在这里;没做成另起一块黄条。 */}
-      {keyInstall?.status === 'working' && (
+      {state.keyInstall?.status === 'working' && (
         <div className={cn(text, 'flex items-start gap-2', muted)} aria-live="polite" data-testid="add-server-key-install" data-status="working">
           <LoadingIndicator size="inline" className="mt-[3px]" />
           <span>{t('devices.addServer.keyInstall.working')}</span>
         </div>
       )}
-      {keyInstall?.status === 'installed' && (
+      {state.keyInstall?.status === 'installed' && (
         <div className={cn(text, 'text-[var(--fg)]')} aria-live="polite" data-testid="add-server-key-install" data-status="installed">
           {t('devices.addServer.keyInstall.installed')}
         </div>
       )}
     </div>
   )
-}
 
-function renderInstallActions({
-  finished, failure, canOpenNewSession, onCancel, onRetry, onBack, onDone, onNewSession, t,
-}: Pick<InstallProgressProps, 'canOpenNewSession' | 'onCancel' | 'onRetry' | 'onBack' | 'onDone' | 'onNewSession'> & {
-  finished: boolean
-  failure: ServerSshInstallState['failure']
-  t: TFunction<'settings'>
-}) {
   return (
-    <div className="flex justify-end gap-2">
-      {!finished && <Button size="sm" onClick={onCancel}>{t('devices.cancel')}</Button>}
-      {finished && failure && <Button size="sm" onClick={onBack}>{t('devices.addServer.back')}</Button>}
-      {finished && failure && !NO_RETRY_REASONS.has(failure.reason) && (
-        <Button size="sm" variant="primary" onClick={onRetry}>{t('devices.retry')}</Button>
+    <div className="flex flex-col gap-3" data-testid="add-server-progress">
+      <div className={cn(text, muted)}>{t('devices.addServer.installingOn', { target: state.target })}</div>
+
+      <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-live="polite">
+        {state.steps.map((step) => {
+          const detail = stepDetail(step)
+          const download = step.id === 'download' && step.status === 'running' ? step : null
+          return (
+            <li key={step.id} className="flex items-start gap-2" data-step={step.id} data-status={step.status}>
+              <span className="flex h-[21px] shrink-0 items-center"><StepIcon status={step.status} /></span>
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className={cn(text, step.status === 'pending' ? faint : 'text-[var(--fg)]', step.status === 'failed' && 'font-semibold')}>
+                  {stepLabel(step)}
+                </div>
+                {download?.via === 'desktop' && (
+                  <div className={cn(caption, muted)}>{t('devices.addServer.stepDetail.viaDesktop')}</div>
+                )}
+                {detail && <div className={cn(caption, faint, 'break-words')}>{detail}</div>}
+                {download?.progress && (
+                  <progress
+                    className={cn(
+                      // 胶囊是闭集(switch / 头像 / 状态点 / 未读计数),进度条落 --radius-sm;h-1 上两者同形。
+                      // 在传的那一截是 live:此刻正在发生的事只有它。
+                      'h-1 w-full appearance-none overflow-hidden rounded-[var(--radius-sm)] bg-[var(--muted)]',
+                      '[&::-webkit-progress-bar]:bg-[var(--muted)] [&::-webkit-progress-value]:bg-live',
+                      '[&::-moz-progress-bar]:bg-live',
+                    )}
+                    {...(download.progress.total ? { value: download.progress.done, max: download.progress.total } : {})}
+                  />
+                )}
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+
+      {prompt && <SshPromptCard key={prompt.id} prompt={prompt} onAnswer={onAnswer} />}
+
+      {warnings.map((warning) => (
+        <div key={warning.kind} className={calloutClassName('warn')}>
+          <div className={cn(text, 'text-[var(--fg)]')}>
+            {warning.kind === 'lingerMissing'
+              ? t('devices.addServer.warnings.lingerMissing')
+              : warning.kind === 'runsAsRoot'
+                ? t('devices.addServer.warnings.runsAsRoot')
+                : t('devices.addServer.warnings.noReboot')}
+          </div>
+          {warning.kind === 'lingerMissing' && <CommandBlock command={lingerCommand(warning.user)} />}
+        </div>
+      ))}
+
+      {renderFailure()}
+      {renderSuccess()}
+      {state.keyInstall?.status === 'failed' && (
+        <div className={calloutClassName('warn')} role="status" data-testid="add-server-key-install" data-status="failed">
+          <div className={cn(text, 'text-[var(--fg)]')}>
+            {t('devices.addServer.keyInstall.failed', { why: t(`devices.addServer.keyInstall.reasons.${state.keyInstall.reason}`) })}
+          </div>
+        </div>
       )}
-      {finished && !failure && (
-        <>
-          <Button size="sm" variant={canOpenNewSession ? 'secondary' : 'primary'} onClick={onDone}>{t('devices.addServer.close')}</Button>
-          {canOpenNewSession && (
-            <Button size="sm" variant="primary" onClick={onNewSession} data-testid="add-server-new-session">
-              {t('devices.addServer.newTask')}
-            </Button>
-          )}
-        </>
-      )}
+
+      <LogDisclosure lines={state.log} open={showLog} onToggle={() => setShowLog((v) => !v)} />
+
+      <div className="flex justify-end gap-2">
+        {!finished && <Button size="sm" onClick={onCancel}>{t('devices.cancel')}</Button>}
+        {finished && failure && <Button size="sm" onClick={onBack}>{t('devices.addServer.back')}</Button>}
+        {finished && failure && failure.reason !== 'accountMismatch' && (
+          <Button size="sm" variant="primary" onClick={onRetry}>{t('devices.retry')}</Button>
+        )}
+        {finished && !failure && (
+          <>
+            <Button size="sm" variant={canOpenNewSession ? 'secondary' : 'primary'} onClick={onDone}>{t('devices.addServer.close')}</Button>
+            {canOpenNewSession && (
+              <Button size="sm" variant="primary" onClick={onNewSession} data-testid="add-server-new-session">
+                {t('devices.addServer.newTask')}
+              </Button>
+            )}
+          </>
+        )}
+      </div>
     </div>
   )
 }
