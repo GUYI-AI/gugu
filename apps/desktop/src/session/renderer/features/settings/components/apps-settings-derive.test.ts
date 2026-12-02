@@ -96,8 +96,8 @@ describe('where the page is', () => {
   it('searchPlaceholderOf: agents, connectors, and Apps for the rest', () => {
     expect(searchPlaceholderOf('agents', translate)).toBe('t:apps.searchAgents');
     expect(searchPlaceholderOf('connectors', translate)).toBe('t:apps.searchConnectors');
-    expect(searchPlaceholderOf('market', translate)).toBe('t:apps.searchExtensions');
-    expect(searchPlaceholderOf('skills', translate)).toBe('t:apps.searchExtensions');
+    expect(searchPlaceholderOf('market', translate)).toBe('t:apps.searchApps');
+    expect(searchPlaceholderOf('skills', translate)).toBe('t:apps.searchApps');
   });
 });
 
