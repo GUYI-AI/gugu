@@ -46,8 +46,7 @@ function dispatchTerminalAppHotkey(event: KeyboardEvent): boolean {
 type TerminalSelection = { text: string; capturedAt: number };
 
 function getRecentSelection(selection: TerminalSelection | null): string {
-  if (!selection) return '';
-  if (Date.now() - selection.capturedAt > LAST_SELECTION_COPY_GRACE_MS) return '';
+  if (!selection || Date.now() - selection.capturedAt > LAST_SELECTION_COPY_GRACE_MS) return '';
   return selection.text;
 }
 
@@ -82,59 +81,15 @@ export type PasteFromClipboardHandler = (helpers: {
   pasteText: UseTerminalReturn['pasteText'];
 }) => void;
 
-/**
- * React hook that manages a full xterm.js terminal instance attached to
- * `containerRef`, wired to a PTY session via the deterministic `sessionId`.
- *
- * Each session owns a persistent FrontendPty (terminal + Canvas2D renderer)
- * for its full lifetime.  On unmount the terminal's ownedContainer is
- * reparented to the off-screen xterm host rather than disposed, so scrollback
- * is preserved across tab switches.
- *
- * For sessions pre-registered via PtySessionProvider the mount is effectively
- * synchronous (no await needed).  Standalone sessions (not pre-registered)
- * are auto-registered inside an async IIFE, awaiting the historical buffer
- * fetch before mounting.
- *
- * When inside a PaneSizingContextProvider the terminal is pre-resized to the pane's
- * current dimensions BEFORE being appended to the visible DOM, eliminating
- * the flash caused by a post-mount resize.
- */
+// A pre-connected PTY owns its terminal and scrollback across tab switches.
 export function usePty(
   options: UsePtyOptions,
   containerRef: React.RefObject<HTMLElement | null>
 ): UseTerminalReturn {
-  const {
-    ptySessionId,
-    pty,
-    theme,
-    mapShiftEnterToCtrlJ,
-    onActivity,
-    onExit,
-    onEnterPress,
-    onPasteFromClipboard,
-  } = options;
-
-  // Stable refs for callbacks so the effect doesn't re-run on every render.
-  const onActivityRef = useRef(onActivity);
-  onActivityRef.current = onActivity;
-  const onExitRef = useRef(onExit);
-  onExitRef.current = onExit;
-  const onEnterPressRef = useRef(onEnterPress);
-  onEnterPressRef.current = onEnterPress;
-  const onPasteFromClipboardRef = useRef(onPasteFromClipboard);
-  onPasteFromClipboardRef.current = onPasteFromClipboard;
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
-
-  // The per-pane controller owns PTY backend resizes (broadcast to ALL sessions)
-  // and exposes an observable controllerDims box so this terminal can call
-  // term.resize() reactively. PtyPane guarantees a context is always present by
-  // self-provisioning a PaneDimensionProvider + PaneSizingContextProvider when
-  // no ancestor provides one.
+  const { ptySessionId, pty, mapShiftEnterToCtrlJ } = options;
+  const latest = useRef(options);
+  latest.current = options;
   const paneSizing = usePaneSizingContext();
-  // Ref so the main effect (which only re-runs on sessionId change) always
-  // accesses the latest context value without needing it as a dependency.
   const paneSizingRef = useRef(paneSizing);
   paneSizingRef.current = paneSizing;
 
@@ -154,16 +109,60 @@ export function usePty(
 
   const { measureAndResize, scheduleLayoutMeasure, cancelScheduledLayoutMeasure, cancelGridMeasurement } =
     usePtyGridMeasurement(ptySessionId, pty, termRef, paneSizingRef);
-  const { focus, copySelectionToClipboard, sendInput, pasteText, pasteFromClipboard } =
-    useTerminalControls(
-      ptySessionId,
-      containerRef,
-      termRef,
-      lastSelectionRef,
-      submittedInputBufferRef,
-      onEnterPressRef,
-      onPasteFromClipboardRef
-    );
+  const focus = useCallback(() => {
+    // Don't steal focus from an open modal — unless this terminal is rendered
+    // inside it (e.g. the agent sign-in terminal).
+    const dialog = document.activeElement?.closest('[role="dialog"]');
+    if (dialog && !dialog.contains(containerRef.current)) return;
+    termRef.current?.focus();
+  }, [containerRef]);
+
+  const copySelectionToClipboard = useCallback(() => {
+    const selection = termRef.current?.getSelection() || getRecentSelection(lastSelectionRef.current);
+    if (!selection) return;
+    void platform.writeClipboardText(selection).catch((error: unknown) => {
+      log.error({ error }, 'action failed');
+      toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' });
+    });
+  }, []);
+
+  const sendInput = useCallback(
+    (data: string, options?: { track?: boolean }) => {
+      const shouldTrack = options?.track ?? true;
+      if (shouldTrack) {
+        const submittedMessages = submittedInputBufferRef.current.feed(data);
+        for (const message of submittedMessages) {
+          if (isRealSessionInput(message)) {
+            latest.current.onEnterPress?.(message);
+          }
+        }
+      }
+      sendTerminalInput(ptySessionId, data);
+    },
+    [ptySessionId]
+  );
+
+  const pasteText = useCallback((text: string) => {
+    termRef.current?.paste(text);
+  }, []);
+
+  const pasteFromClipboard = useCallback(() => {
+    const customPasteFromClipboard = latest.current.onPasteFromClipboard;
+    if (customPasteFromClipboard) {
+      customPasteFromClipboard({ focus, sendInput, pasteText });
+      return;
+    }
+
+    void (async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) pasteText(text);
+      } catch (error) {
+        log.error({ error }, 'terminal paste failed');
+        toast({ title: i18n.t('shell.titlebar.items.paste', { ns: 'main' }), description: messageForUser(error), tier: 'error' });
+      }
+    })();
+  }, [focus, sendInput, pasteText]);
 
   const pageShown = useContext(SurfaceShownContext);
 
@@ -179,57 +178,38 @@ export function usePty(
     const cleanups: (() => void)[] = [];
     let disposed = false;
 
-    {
-      const frontendPty = pty;
-      termRef.current = frontendPty.terminal;
-      lastSelectionRef.current = null;
+    const terminal = pty.terminal;
+    termRef.current = terminal;
+    lastSelectionRef.current = null;
+    pty.setTheme(latest.current.theme);
 
-      // Apply current theme before mounting (in case it differs from the
-      // theme the terminal was constructed with).
-      frontendPty.setTheme(themeRef.current);
-
-      // @@@own-grid-on-mount — the terminal mounts at the grid it already has: the one its own layout
-      // gave it last time (or the PTY's, on first connect). A pane can come to show another session
-      // (a fresh page, a terminal tab switching), and whatever it remembers at this moment (controller
-      // dims, the pane's current pixels) may still describe the layout before — new geometry lands later.
-      // Sizing the terminal from it reflowed it, and resized its PTY, to the previous session's width
-      // and back. The only sync is the one after layout has settled: two frames on, the pane is
-      // measured as it is now and the PTY gets that grid only if it differs from what it has.
-      frontendPty.mount(container);
-      scheduleLayoutMeasure();
-
-      cleanups.push(cancelGridMeasurement);
-
-      const terminal = frontendPty.terminal;
-      loadTerminalSettings(terminal, measureAndResize, scheduleLayoutMeasure, autoCopyOnSelectionRef, () => disposed);
-      registerTerminalModeQueries(terminal, sendInput, cleanups);
-      attachTerminalKeyboardHandling(
-        terminal, container, lastSelectionRef, mapShiftEnterToCtrlJ,
-        copySelectionToClipboard, pasteFromClipboard, sendInput
-      );
-      attachTerminalInput(frontendPty, ptySessionId, ptyStartedRef, onActivityRef, sendInput, cleanups);
-      cleanups.push(attachTerminalSelection(terminal, lastSelectionRef, autoCopyOnSelectionRef, copySelectionToClipboard));
-      cleanups.push(attachTerminalContextMenu(frontendPty, terminal, lastSelectionRef, contextMenuRequestIdRef, pasteFromClipboard));
-
-      // ── Paste from app menu ────────────────────────────────────────────────
-      const offPaste = events.on(appPasteChannel, () => {
-        pasteFromClipboard();
-      });
-      cleanups.push(offPaste);
-
-      // ── PTY exit subscription ──────────────────────────────────────────────
-      const offExit = events.on(
-        ptyExitChannel,
-        (info) => {
-          onExitRef.current?.(info as { exitCode: number | undefined; signal?: number });
-        },
-        ptySessionId
-      );
-      cleanups.push(offExit);
-
-      watchTerminalSettings(terminal, measureAndResize, scheduleLayoutMeasure, autoCopyOnSelectionRef, cleanups);
-      observeTerminalGrid(paneSizingRef.current, termRef, scheduleLayoutMeasure, cleanups);
-    }
+    // @@@own-grid-on-mount: preserve the terminal's grid until the new host settles.
+    pty.mount(container);
+    scheduleLayoutMeasure();
+    cleanups.push(cancelGridMeasurement);
+    loadTerminalSettings(terminal, measureAndResize, scheduleLayoutMeasure, autoCopyOnSelectionRef, () => disposed);
+    registerTerminalModeQueries(terminal, sendInput, cleanups);
+    attachTerminalKeyboardHandling(
+      terminal, container, lastSelectionRef, mapShiftEnterToCtrlJ,
+      copySelectionToClipboard, pasteFromClipboard, sendInput
+    );
+    cleanups.push(pty.attachInputHandler((data) => {
+      latest.current.onActivity?.();
+      const filtered = ptyStartedRef.current ? data : data.replace(/\x1b\[I|\x1b\[O/g, '');
+      if (filtered) sendInput(filtered);
+    }));
+    // Observe existing output without adding a hidden remote subscription.
+    cleanups.push(observePtyOutput((id) => {
+      if (id === ptySessionId) ptyStartedRef.current = true;
+    }));
+    cleanups.push(attachTerminalSelection(terminal, lastSelectionRef, autoCopyOnSelectionRef, copySelectionToClipboard));
+    cleanups.push(attachTerminalContextMenu(pty, terminal, lastSelectionRef, contextMenuRequestIdRef, pasteFromClipboard));
+    cleanups.push(events.on(appPasteChannel, pasteFromClipboard));
+    cleanups.push(events.on(ptyExitChannel, (info) => {
+      latest.current.onExit?.(info);
+    }, ptySessionId));
+    watchTerminalSettings(terminal, measureAndResize, scheduleLayoutMeasure, autoCopyOnSelectionRef, cleanups);
+    observeTerminalGrid(paneSizingRef.current, termRef, scheduleLayoutMeasure, cleanups);
 
     // ── Cleanup ───────────────────────────────────────────────────────────────
     return () => {
@@ -314,9 +294,7 @@ function usePtyGridMeasurement(
           // Cold-path: terminal was opened off-DOM so xterm's font measurement
           // hasn't populated yet.  Retry up to 5 times to avoid an infinite loop.
           if (retries < 5) {
-            if (measureRetryTimerRef.current !== null) {
-              clearTimeout(measureRetryTimerRef.current);
-            }
+            if (measureRetryTimerRef.current !== null) clearTimeout(measureRetryTimerRef.current);
             measureRetryTimerRef.current = setTimeout(() => {
               measureRetryTimerRef.current = null;
               measureAndResizeRef.current(retries + 1);
@@ -386,70 +364,6 @@ function usePtyGridMeasurement(
   return { measureAndResize, scheduleLayoutMeasure, cancelScheduledLayoutMeasure, cancelGridMeasurement };
 }
 
-function useTerminalControls(
-  ptySessionId: string,
-  containerRef: React.RefObject<HTMLElement | null>,
-  termRef: React.RefObject<Terminal | null>,
-  lastSelectionRef: React.RefObject<TerminalSelection | null>,
-  submittedInputBufferRef: React.RefObject<SubmittedInputBuffer>,
-  onEnterPressRef: React.RefObject<UsePtyOptions['onEnterPress']>,
-  onPasteFromClipboardRef: React.RefObject<UsePtyOptions['onPasteFromClipboard']>
-) {
-  const focus = useCallback(() => {
-    // Don't steal focus from an open modal — unless this terminal is rendered
-    // inside it (e.g. the agent sign-in terminal).
-    const dialog = document.activeElement?.closest('[role="dialog"]');
-    if (dialog && !dialog.contains(containerRef.current)) return;
-    termRef.current?.focus();
-  }, [containerRef]);
-
-  const copySelectionToClipboard = useCallback(() => {
-    const selection =
-      termRef.current?.getSelection() || getRecentSelection(lastSelectionRef.current);
-    if (selection) {
-      void platform.writeClipboardText(selection).catch((error: unknown) => { log.error({ error: error }, 'action failed'); toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' }); });
-    }
-  }, []);
-
-  const sendInput = useCallback(
-    (data: string, options?: { track?: boolean }) => {
-      const shouldTrack = options?.track ?? true;
-      if (shouldTrack) {
-        const submittedMessages = submittedInputBufferRef.current.feed(data);
-        for (const message of submittedMessages) {
-          if (isRealSessionInput(message)) {
-            onEnterPressRef.current?.(message);
-          }
-        }
-      }
-      sendTerminalInput(ptySessionId, data);
-    },
-    [ptySessionId]
-  );
-
-  const pasteText = useCallback((text: string) => {
-    termRef.current?.paste(text);
-  }, []);
-
-  const pasteFromClipboard = useCallback(() => {
-    const customPasteFromClipboard = onPasteFromClipboardRef.current;
-    if (customPasteFromClipboard) {
-      customPasteFromClipboard({ focus, sendInput, pasteText });
-      return;
-    }
-
-    void (async () => {
-      try {
-        const text = await navigator.clipboard.readText();
-        if (text) pasteText(text);
-      } catch (error) {
-        log.error({ error }, 'terminal paste failed'); toast({ title: i18n.t('shell.titlebar.items.paste', { ns: 'main' }), description: messageForUser(error), tier: 'error' });
-      }
-    })();
-  }, [focus, sendInput, pasteText]);
-  return { focus, copySelectionToClipboard, sendInput, pasteText, pasteFromClipboard };
-}
-
 function loadTerminalSettings(
   terminal: Terminal,
   measureAndResize: () => void,
@@ -460,18 +374,13 @@ function loadTerminalSettings(
   void fetchAppSettingValue('terminal').then(
     (terminalSettings) => {
       if (isDisposed()) return;
-      if (terminalSettings?.fontFamily) {
-        const customFontFamily = terminalSettings.fontFamily.trim();
-        if (customFontFamily) {
-          terminal.options.fontFamily = buildTerminalFontFamily(customFontFamily);
-        }
-      }
-      terminal.options.fontSize =
-        terminalSettings?.fontSize ?? TERMINAL_FONT_SIZE_DEFAULT;
+      const family = (terminalSettings.fontFamily || '').trim();
+      if (family) terminal.options.fontFamily = buildTerminalFontFamily(family);
+      terminal.options.fontSize = terminalSettings.fontSize ?? TERMINAL_FONT_SIZE_DEFAULT;
       measureAndResize();
       scheduleLayoutMeasure();
-      autoCopyOnSelectionRef.current = terminalSettings?.autoCopyOnSelection ?? false;
-      terminal.options.macOptionIsMeta = terminalSettings?.macOptionIsMeta ?? false;
+      autoCopyOnSelectionRef.current = terminalSettings.autoCopyOnSelection;
+      terminal.options.macOptionIsMeta = terminalSettings.macOptionIsMeta;
     }
   );
 }
@@ -492,7 +401,7 @@ function registerTerminalModeQueries(
       const ansiDisp = parser.registerCsiHandler(
         { intermediates: '$', final: 'p' },
         (params: (number | number[])[]) => {
-          const mode = (params[0] as number) ?? 0;
+          const mode = params.at(0) ?? 0;
           sendInput(`\x1b[${mode};0$y`, { track: false });
           return true;
         }
@@ -500,7 +409,7 @@ function registerTerminalModeQueries(
       const decDisp = parser.registerCsiHandler(
         { prefix: '?', intermediates: '$', final: 'p' },
         (params: (number | number[])[]) => {
-          const mode = (params[0] as number) ?? 0;
+          const mode = params.at(0) ?? 0;
           sendInput(`\x1b[?${mode};0$y`, { track: false });
           return true;
         }
@@ -600,36 +509,6 @@ function attachTerminalKeyboardHandling(
   });
 }
 
-function attachTerminalInput(
-  frontendPty: FrontendPty,
-  ptySessionId: string,
-  ptyStartedRef: React.RefObject<boolean>,
-  onActivityRef: React.RefObject<UsePtyOptions['onActivity']>,
-  sendInput: UseTerminalReturn['sendInput'],
-  cleanups: (() => void)[]
-): void {
-  const handleTerminalInput = (data: string) => {
-    onActivityRef.current?.();
-
-    let filtered = data;
-    if (!ptyStartedRef.current) {
-      filtered = data.replace(/\x1b\[I|\x1b\[O/g, '');
-    }
-    if (!filtered) return;
-
-    sendInput(filtered);
-  };
-
-  const detachInputHandler = frontendPty.attachInputHandler(handleTerminalInput);
-  cleanups.push(detachInputHandler);
-
-  // Observe FrontendPty's existing output stream. A second IPC listener
-  // would keep the remote terminal subscribed after the view is hidden.
-  cleanups.push(observePtyOutput((id) => {
-    if (id === ptySessionId) ptyStartedRef.current = true;
-  }));
-}
-
 function attachTerminalSelection(
   terminal: Terminal,
   lastSelectionRef: React.RefObject<TerminalSelection | null>,
@@ -643,13 +522,10 @@ function attachTerminalSelection(
       lastSelectionRef.current = { text: selection, capturedAt: Date.now() };
     }
 
-    if (!autoCopyOnSelectionRef.current) return;
-    if (!terminal.hasSelection()) return;
+    if (!autoCopyOnSelectionRef.current || !terminal.hasSelection()) return;
     if (selectionDebounceTimer) clearTimeout(selectionDebounceTimer);
     selectionDebounceTimer = setTimeout(() => {
-      if (terminal.hasSelection()) {
-        copySelectionToClipboard();
-      }
+      if (terminal.hasSelection()) copySelectionToClipboard();
     }, 150);
   });
   return () => {
@@ -707,7 +583,7 @@ function attachTerminalContextMenu(
         frontendPty.clear();
         return;
       }
-      if (payload.action === 'open-link' && contextMenuLink) openWebLink(contextMenuLink, 'app');
+      if (contextMenuLink) openWebLink(contextMenuLink, 'app');
     }
   );
   frontendPty.ownedContainer.addEventListener('mousedown', handleContextMenuMouseDown, true);
@@ -715,11 +591,7 @@ function attachTerminalContextMenu(
   return () => {
     offTerminalContextMenuAction();
     contextMenuRequestIdRef.current = null;
-    frontendPty.ownedContainer.removeEventListener(
-      'mousedown',
-      handleContextMenuMouseDown,
-      true
-    );
+    frontendPty.ownedContainer.removeEventListener('mousedown', handleContextMenuMouseDown, true);
     frontendPty.ownedContainer.removeEventListener('contextmenu', handleContextMenu);
   };
 }
@@ -733,16 +605,16 @@ function watchTerminalSettings(
 ): void {
   const handleFontChange = (e: Event) => {
     const detail = (e as CustomEvent<{ fontFamily?: string; fontSize?: number }>).detail;
-    if (detail?.fontFamily !== undefined) {
+    if (detail.fontFamily !== undefined) {
       const customFontFamily = detail.fontFamily.trim();
       terminal.options.fontFamily = buildTerminalFontFamily(customFontFamily);
-    } else if (detail?.fontSize === undefined) {
+    } else if (detail.fontSize === undefined) {
       // 字体族与字号都没变 —— 这是 watchTerminalFontReady 在说「随包的字体下载完了」。
       // 光重量格子不够:xterm 那份按回退字体量出来的字宽缓存还在,必须扔掉重量,
       // 否则每个汉字会一直带着那条按旧字宽算出来的 letter-spacing。
       flushTerminalWidthCache(terminal);
     }
-    if (detail?.fontSize !== undefined) {
+    if (detail.fontSize !== undefined) {
       terminal.options.fontSize = detail.fontSize;
     }
     measureAndResize();
@@ -750,11 +622,11 @@ function watchTerminalSettings(
   };
   const handleAutoCopyChange = (e: Event) => {
     const detail = (e as CustomEvent<{ autoCopyOnSelection?: boolean }>).detail;
-    autoCopyOnSelectionRef.current = detail?.autoCopyOnSelection ?? false;
+    autoCopyOnSelectionRef.current = detail.autoCopyOnSelection ?? false;
   };
   const handleMacOptionIsMetaChange = (e: Event) => {
     const detail = (e as CustomEvent<{ macOptionIsMeta?: boolean }>).detail;
-    terminal.options.macOptionIsMeta = detail?.macOptionIsMeta ?? false;
+    terminal.options.macOptionIsMeta = detail.macOptionIsMeta ?? false;
   };
   window.addEventListener('terminal-font-changed', handleFontChange);
   window.addEventListener('terminal-auto-copy-changed', handleAutoCopyChange);
@@ -762,11 +634,7 @@ function watchTerminalSettings(
   cleanups.push(
     () => window.removeEventListener('terminal-font-changed', handleFontChange),
     () => window.removeEventListener('terminal-auto-copy-changed', handleAutoCopyChange),
-    () =>
-      window.removeEventListener(
-        'terminal-mac-option-is-meta-changed',
-        handleMacOptionIsMetaChange
-      )
+    () => window.removeEventListener('terminal-mac-option-is-meta-changed', handleMacOptionIsMetaChange)
   );
 }
 
