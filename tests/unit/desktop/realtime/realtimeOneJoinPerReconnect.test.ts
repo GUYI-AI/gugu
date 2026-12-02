@@ -18,6 +18,8 @@ import { isSubscribeFailure } from '@gugu/core/cloud/deviceRpcProtocol'
 
 afterEach(async () => {
   _resetElectronRealtimeChannelRegistryForTesting()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   await supabase.removeAllChannels()
   supabase.realtime.disconnect()
   bindElectronSupabaseAuth(async () => null)
@@ -63,17 +65,20 @@ it('sends one join per channel when the socket comes back after several failed r
   }
   await vi.waitFor(() => expect(topics.every(name => subscribedSince(name, 0))).toBe(true))
 
-  // The backend goes away long enough for several retries of each channel (1 s, 2 s and 5 s apart), then comes back on
-  // the same address. Before the fix, 9 s already left three joins per channel queued.
+  // Keep the real socket and advance the retry clock during the outage.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const reconnects = vi.spyOn(supabase.realtime, 'connect')
   const marks = new Map(topics.map(name => [name, statuses.get(name)!.length]))
   for (const client of backend.server.clients) client.terminate()
   await new Promise<void>(resolve => backend.http.close(() => resolve()))
-  await new Promise(resolve => setTimeout(resolve, 9_000))
+  await vi.waitFor(() => expect(supabase.realtime.isConnected()).toBe(false))
+  await vi.advanceTimersByTimeAsync(9_000)
+  expect(reconnects.mock.calls.length).toBeGreaterThanOrEqual(3)
   const outage = connections
   backend = await listen(backend.port)
 
   await vi.waitFor(() => expect(topics.every(name => subscribedSince(name, marks.get(name)!))).toBe(true), { timeout: 40_000, interval: 200 })
-  await new Promise(resolve => setTimeout(resolve, 1_000))
+  await vi.advanceTimersByTimeAsync(1_000)
   const afterOutage = joins.filter(join => join.connection > outage)
   expect(topics.map(name => afterOutage.filter(join => join.topic === `realtime:${name}`).length)).toEqual([1, 1])
   supabase.realtime.disconnect()
