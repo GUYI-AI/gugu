@@ -22,6 +22,60 @@ import { mentionOptionStatusProps } from './agentMentionStatusModels'
 import type { ChatMessageComposerProps } from './chatComposerModels'
 import type { MentionTarget } from './useChatDraft'
 
+type MentionTranslation = ReturnType<typeof useTranslation<'messaging'>>['t']
+type MentionSearchProps = Pick<ChatMessageComposerProps, 'messages' | 'agentStatuses'> & {
+  offered: boolean
+  members: MentionCandidate[]
+  chatId: string | null | undefined
+  currentUserId: string | null
+  projectMemberIds: ReturnType<ReturnType<typeof useProjectGroupMembers>['get']>
+  replyToMessageId?: string
+  activityMs: ReturnType<typeof useAgentActivityMs>
+  t: MentionTranslation
+}
+
+function groupMentionMembers(
+  isGroupChat: boolean,
+  groupMembers: NonNullable<ChatMessageComposerProps['groupMembers']>,
+  currentUserId: string | null,
+  contacts: ReturnType<typeof useContactsStore>['contacts'],
+  t: MentionTranslation,
+): MentionCandidate[] {
+  return isGroupChat ? [
+    { id: '__all__', name: t('composer.mentionAll'), type: 'all' },
+    ...groupMembers.filter((member) => member.id !== currentUserId).map((member) => ({ ...member, alias: contacts.find((contact) => contact.id === member.id)?.alias })),
+  ] : []
+}
+
+function searchGroupMentions(query: string, {
+  offered, members, chatId, currentUserId, messages, projectMemberIds, replyToMessageId, activityMs, agentStatuses, t,
+}: MentionSearchProps): MentionItem[] {
+  if (!offered || !isMentionQueryActive(query, members)) return []
+  return rankMentionCandidates(members, query, { chatId, currentUserId, messages: messages ?? [], projectMemberIds,
+    replyToMessageId, activityMs, now: Date.now() }).map((member): MentionItem => ({
+    id: member.type === 'all' ? MENTION_ALL_USER_ID : member.id,
+    label: member.name, name: member.name, kind: 'custom', role: member.type === 'all' ? undefined : member.type,
+    // The row says what a person is in the UI language (the members panel's「人」), not the raw role value.
+    // Agents are left alone: their row already names the owner in the UI language, and a description
+    // would turn it into the stacked session row.
+    ...(member.type === 'human' ? { description: t('composer.mentionRoleHuman') } : {}),
+    optionLabel: <span {...mentionOptionStatusProps(member, agentStatuses ?? {})}><AgentMentionOptionLabel member={member} status={agentStatuses?.[member.id]} /></span>,
+  }))
+}
+
+function resolveGroupMention(
+  target: string,
+  label: string,
+  t: MentionTranslation,
+  decorate: (item: MentionItem) => MentionItem,
+): MentionItem | null {
+  const file = parseGroupFileLink(target)
+  if (file) return { id: target, label: target, name: label, kind: 'file',
+    description: file.version === undefined ? label : `${label} (${t('filePill.picked', { version: file.version })})` }
+  if (!target.startsWith('aid:')) return null
+  return decorate({ id: target, label: target, name: label, role: 'agent', kind: 'custom' })
+}
+
 /**
  * The group's @: who can be named in a chat, the editor's suggestion provider over them, their icons, and the pick a
  * suggestion makes. One implementation for every editor that writes into a chat (the composer, a forward's note).
@@ -46,10 +100,10 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
   const identitiesById = useChatStoreSelect((store) => store.identitiesById)
   const agentIds = useMemo(() => groupMembers.filter((member) => member.type === 'agent').map((member) => member.id), [groupMembers])
   const activityMs = useAgentActivityMs(agentIds, identitiesById)
-  const members = useMemo<MentionCandidate[]>(() => isGroupChat ? [
-    { id: '__all__', name: t('composer.mentionAll'), type: 'all' },
-    ...groupMembers.filter((member) => member.id !== currentUserId).map((member) => ({ ...member, alias: contacts.find((contact) => contact.id === member.id)?.alias })),
-  ] : [], [isGroupChat, groupMembers, currentUserId, contacts, t])
+  const members = useMemo(
+    () => groupMentionMembers(isGroupChat, groupMembers, currentUserId, contacts, t),
+    [isGroupChat, groupMembers, currentUserId, contacts, t],
+  )
   const { byEngine, renderMentionIcon: renderSessionMentionIcon } = useSessionAgentCreationTools()
   const renderMentionIcon = useCallback<NonNullable<Parameters<typeof ChatComposer>[0]['renderMentionIcon']>>((attrs) => {
     if (attrs.id === MENTION_ALL_USER_ID) return <Avatar name={attrs.name ?? attrs.label} size={14} variant="group" seed={chatId ?? undefined} avatarUrl={groupAvatarUrl} />
@@ -65,24 +119,12 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
     emptyLabel: offered ? t('composer.mentionNoMatch') : undefined,
     isQueryActive: (query: string) => offered && isMentionQueryActive(query, members),
     async search(query: string) {
-      if (!offered || !isMentionQueryActive(query, members)) return []
-      return rankMentionCandidates(members, query, { chatId, currentUserId, messages: messages ?? [], projectMemberIds,
-        replyToMessageId, activityMs, now: Date.now() }).map((member): MentionItem => ({
-        id: member.type === 'all' ? MENTION_ALL_USER_ID : member.id,
-        label: member.name, name: member.name, kind: 'custom', role: member.type === 'all' ? undefined : member.type,
-        // The row says what a person is in the UI language (the members panel's「人」), not the raw role value.
-        // Agents are left alone: their row already names the owner in the UI language, and a description
-        // would turn it into the stacked session row.
-        ...(member.type === 'human' ? { description: t('composer.mentionRoleHuman') } : {}),
-        optionLabel: <span {...mentionOptionStatusProps(member, agentStatuses ?? {})}><AgentMentionOptionLabel member={member} status={agentStatuses?.[member.id]} /></span>,
-      }))
+      return searchGroupMentions(query, {
+        offered, members, chatId, currentUserId, messages, projectMemberIds, replyToMessageId, activityMs, agentStatuses, t,
+      })
     },
     resolve(target: string, label: string): MentionItem | null {
-      const file = parseGroupFileLink(target)
-      if (file) return { id: target, label: target, name: label, kind: 'file',
-        description: file.version === undefined ? label : `${label} (${t('filePill.picked', { version: file.version })})` }
-      if (!target.startsWith('aid:')) return null
-      return decorate({ id: target, label: target, name: label, role: 'agent', kind: 'custom' })
+      return resolveGroupMention(target, label, t, decorate)
     },
     async resolveSession(id: string) {
       const item = await localProvider.resolveSession(id)

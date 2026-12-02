@@ -12,6 +12,7 @@ const ownershipRoots = vi.fn();
 const processRows = vi.fn();
 const activePtys = vi.fn();
 const readTotals = vi.fn();
+const pidUsage = vi.fn();
 const appEvents = new EventEmitter();
 vi.mock('electron', () => ({
   app: {
@@ -21,7 +22,7 @@ vi.mock('electron', () => ({
   },
   BrowserWindow: { getFocusedWindow: () => focusedWindow() },
 }));
-vi.mock('pidusage', () => ({ default: Object.assign(vi.fn(), { clear: vi.fn() }) }));
+vi.mock('pidusage', () => ({ default: Object.assign(pidUsage, { clear: vi.fn() }) }));
 vi.mock('@main/core/pty/pty-session-registry', () => ({ ptySessionRegistry: { listActiveSessions: () => activePtys() } }));
 vi.mock('@main/core/settings/settings-service', () => ({
   appSettingsService: { get: () => settings() },
@@ -97,6 +98,56 @@ describe('resource sampler CPU', () => {
     expect(snapshot.app.memoryBytes).toBe(1024);
     expect(snapshot.processGroups?.[0].processes.map(p => p.pid)).toEqual([3, 4]);
     expect(snapshot.processGroups?.[0].memory).toBe(6144);
+  });
+
+  it('groups a PTY and its children while retaining remote entries and omitting dead local roots', async () => {
+    const { sampleOnce } = await import('./resource-sampler');
+    metrics.mockReturnValue([tab(4, 1), tab(2, 8)]);
+    activePtys.mockReturnValue([
+      { ptySessionId: 'project:scope:local', pid: 8, metadata: { title: 'Local' } },
+      { ptySessionId: 'project:scope:dead', pid: 11 },
+      { ptySessionId: 'project:scope:remote', pid: undefined, metadata: { title: 'Remote' } },
+    ]);
+    processRows.mockResolvedValue([
+      { pid: 1, ppid: 0, name: 'Electron' },
+      { pid: 8, ppid: 1, name: 'Shell' },
+      { pid: 9, ppid: 8, name: 'Child' },
+    ]);
+    pidUsage.mockResolvedValue({
+      1: { memory: 1024, ppid: 0 },
+      8: { memory: 2048, cpu: 5, ppid: 1 },
+      9: { memory: 4096, cpu: 20, ppid: 8 },
+    });
+
+    const snapshot = await sampleOnce();
+    expect(snapshot.appProcesses.map(({ pid }) => pid)).toEqual([1]);
+    expect(snapshot.app.memoryBytes).toBe(1024);
+    // The duplicate Electron row owns the sampled CPU reading for PID 8, which has no baseline yet.
+    expect(snapshot.entries.map(({ ptySessionId, ppid, memory, cpu }) => ({ ptySessionId, ppid, memory, cpu }))).toEqual([
+      { ptySessionId: 'project:scope:local', ppid: 1, memory: 6144, cpu: 20 },
+      { ptySessionId: 'project:scope:remote', ppid: undefined, memory: 0, cpu: 0 },
+    ]);
+  });
+
+  it('filters unsampled and sub-threshold Windows roots while preserving remote PTYs', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    try {
+      const { sampleOnce } = await import('./resource-sampler');
+      activePtys.mockReturnValue([
+        { ptySessionId: 'project:scope:small', pid: 8 },
+        { ptySessionId: 'project:scope:missing', pid: 9 },
+        { ptySessionId: 'project:scope:remote', pid: undefined },
+      ]);
+      pidUsage.mockResolvedValue({ 8: { memory: 1024, cpu: 5 } });
+      const snapshot = await sampleOnce();
+      expect(pidUsage).toHaveBeenCalledWith([8, 9]);
+      expect(snapshot.entries.map(({ ptySessionId }) => ptySessionId)).toEqual(['project:scope:remote']);
+      expect(snapshot.processTreeScope).toBe('electron-and-pty-roots');
+      expect(processRows).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
   });
   it('leaves missing process metrics unknown, then resumes real readings', async () => {
     const { sampleOnce } = await import('./resource-sampler');

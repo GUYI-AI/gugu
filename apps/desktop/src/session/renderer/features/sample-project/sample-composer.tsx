@@ -14,7 +14,7 @@ import { accountProjectsStore } from '@renderer/features/projects/stores/account
 import { asMounted, getProjectManagerStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import { composerDrafts, projectDraftKey, type ComposerHandoff } from '@renderer/features/sessions/composer-drafts';
 import { composerVerbLook } from '@renderer/features/sessions/composer-verb-tag';
-import { NewSessionComposer } from '@renderer/features/sessions/new-session-page';
+import { NewSessionComposer } from '@renderer/features/sessions/new-session-composer';
 import type { InitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from '@renderer/features/sessions/session-composer-styles';
 import { fetchAppSettingValue } from '@renderer/features/settings/app-settings-client';

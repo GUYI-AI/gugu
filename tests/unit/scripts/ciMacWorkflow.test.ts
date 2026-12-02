@@ -128,7 +128,7 @@ describe('dev verification workflow contracts', () => {
     // Manual-only is safe because the dev cache seeder runs the very same unit shards on every dev push.
     const shardRun = (workflow: { jobs: Record<string, { steps: Array<{ run?: string }> }> }) =>
       Object.values(workflow.jobs).flatMap(seeded => seeded.steps.map(step => step.run)).find(run => run?.startsWith('pnpm exec vitest run --project gugu'))
-    expect(shardRun(devLinux)).toContain('--shard=${{ matrix.shard }}/6')
+    expect(shardRun(devLinux)).toContain('--shard=${{ matrix.shard }}/3')
     expect(shardRun(YAML.parse(readFileSync('.github/workflows/ci-cache.yml', 'utf8')))).toBe(shardRun(devLinux))
     expect(ci.on).not.toHaveProperty('push')
     expect(devLinux.concurrency).toBeUndefined()
@@ -137,13 +137,17 @@ describe('dev verification workflow contracts', () => {
       .toBe(true)
   })
 
-  it('copies the same six Linux unit shards and runs typecheck once in its own job', () => {
+  it('copies the same three Linux unit shards and runs typecheck once in its own job', () => {
     const original = ci.jobs.unit
     const linux = devLinux.jobs['linux-checks']
     expect(linux['runs-on']).toBe(original['runs-on'])
     expect(linux.strategy).toEqual(original.strategy)
     expect(linux.env).toEqual(original.env)
-    expect(linux.steps).toEqual(original.steps.map(({ if: _condition, ...step }: { if?: unknown }) => step))
+    // A manual run is always full: the dev copy needs neither the classifier nor the merge parent it reads.
+    expect(linux.steps).toEqual([
+      { uses: 'actions/checkout@v4' },
+      ...original.steps.slice(2).map(({ if: _condition, ...step }: { if?: unknown }) => step),
+    ])
     expect(linux.permissions).toEqual({ contents: 'read', actions: 'read' })
     const typecheck = devLinux.jobs.typecheck
     expect(typecheck['runs-on']).toBe('ubuntu-24.04')
@@ -162,7 +166,7 @@ describe('dev verification workflow contracts', () => {
     expect(deriveCheckProfiles([event])[0].checks).toEqual([])
     const manual = deriveCheckProfiles([{ ...event, id: 'manual', type: 'workflow_dispatch' }])
     expect(manual.flatMap(profile => profile.checks).sort()).toEqual([
-      ...Array.from({ length: 6 }, (_, i) => `Dev Linux checks (${i + 1}/6)`),
+      ...Array.from({ length: 3 }, (_, i) => `Dev Linux checks (${i + 1}/3)`),
       'Dev typecheck',
     ].sort())
     expect(deriveCheckProfiles([{ ...event, id: 'push:main', ref: 'refs/heads/main' }])[0].checks).toEqual([])
