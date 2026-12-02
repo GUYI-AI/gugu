@@ -2,7 +2,7 @@
 export const TOKEN_CACHE_VERSION = 2;
 
 export function recentTokenRefreshFrom(): number {
-  const start = new Date(Date.now());
+  const start = new Date();
   start.setHours(0, 0, 0, 0);
   start.setDate(start.getDate() - 7);
   return start.getTime();

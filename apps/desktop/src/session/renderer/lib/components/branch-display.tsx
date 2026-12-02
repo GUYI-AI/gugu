@@ -1,5 +1,4 @@
 import { GitBranch } from '@/lib/icons'
-import { cn } from '@renderer/utils/utils';
 
 interface BranchDisplayProps {
   label: string;
@@ -8,12 +7,7 @@ interface BranchDisplayProps {
 
 export function BranchDisplay({ label, branchName }: BranchDisplayProps) {
   return (
-    <div
-      className={cn(
-        'flex w-full items-center gap-2 justify-between p-2 opacity-60 cursor-not-allowed',
-        'rounded-sm'
-      )}
-    >
+    <div className="flex w-full items-center gap-2 justify-between p-2 opacity-60 cursor-not-allowed rounded-sm">
       <div className="flex flex-col gap-0.5 text-left text-sm">
         <span className="text-xs text-foreground-passive">{label}</span>
         <span className="flex items-center gap-1">
