@@ -563,7 +563,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
     // @@@image-window - on the desktop the viewer is a window of its own (owner 12-02, like WeChat's): the same pop-out
     // windows as a conversation's (screen-layout-actions openImageWindow, through the session page's bridge). One window
     // for the app: a picture opened while it is open replaces the one in it. Elsewhere (phone, web) it is the overlay.
-    let windowed: { close: () => void } | null = null
+    let windowed: { close: () => Promise<void> } | null = null
     let replacing = false
     const unregister = registerImageViewerHost((request) => {
       const openWindow = latest.current.mobile ? undefined : readSessionpageViewRequestBridge()?.openImageWindow
@@ -580,7 +580,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
       }) : null
       Promise.all([import('photoswipe'), ownWindow])
         .then(([{ default: PhotoSwipeCtor }, handle]) => {
-          if (disposed) return handle?.close()
+          if (disposed) return void handle?.close()
           const view = handle ? (handle.win as ViewerWindow) : origin
           // The window already showed a picture: that viewer goes, the window stays (it is this one's now).
           if (active) {
@@ -592,6 +592,14 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
           const { t: translate, mobile: isMobile } = latest.current
           const pswp = new PhotoSwipeCtor(viewerOptions(request, view, isMobile, translate('shell.imagePreview.loadFailed'), handle !== null))
           if (handle) {
+            // Closed in its window (Esc, ×, a click on the backdrop): the window leaves the screen first, then the viewer is
+            // taken down in it (aux-windows @@@aux-window-closing) — ❌ a window left showing the page with the viewer gone.
+            const closeViewer = pswp.close.bind(pswp)
+            pswp.close = () => {
+              if (windowed !== handle) return closeViewer()
+              windowed = null
+              void handle.close().finally(closeViewer)
+            }
             // Drawn once the current picture has its pixels: the hidden window shows then.
             pswp.on('loadComplete', (event) => { if (event.slide === pswp.currSlide) handle.drawn() })
           }
@@ -637,7 +645,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
             // Closed in its window (Esc, ×, a click on the backdrop): the window goes too; replaced: the window stays.
             if (handle && windowed === handle && !replacing) {
               windowed = null
-              handle.close()
+              void handle.close()
             }
             setViewer((open) => (open?.pswp === pswp ? null : open))
             setEditing(null)
@@ -663,7 +671,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
       disposed = true
       unregister()
       active?.destroy()
-      windowed?.close()
+      void windowed?.close()
     }
   }, [])
 

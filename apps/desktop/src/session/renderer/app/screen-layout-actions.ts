@@ -552,7 +552,7 @@ export function windowClosed(windowId: string): void {
 }
 
 /** 壳那边的看图查看器要的那扇窗(桥 openImageWindow):它画进 `win`,画好了报 `drawn`,自己收了就 `close`。 */
-export type ImageWindowHandle = { win: Window; drawn: () => void; close: () => void };
+export type ImageWindowHandle = { win: Window; drawn: () => void; close: () => Promise<void> };
 
 /**
  * 看图单独成窗(owner 12-02:像微信那样点开图片就是一扇小窗):和会话、对话同一套窗 —— 藏着建、画好了才露出来,
@@ -573,8 +573,12 @@ export function openImageWindow(spec: { title: string; bounds: AuxWindowBounds; 
     return {
       win: handle,
       drawn: () => auxWindows.markDrawn(id),
-      // Only the content still in it may close it (a newer picture reuses the same window).
-      close: () => { if (auxWindows.windows.get(id)?.content === content) windowClosedByContent(id); },
+      // Only the content still in it may close it (a newer picture reuses the same window). Settles once the window is off
+      // the screen (@@@aux-window-closing): the viewer is taken down after that, never in front of the person.
+      close: () => {
+        if (auxWindows.windows.get(id)?.content === content) windowClosedByContent(id);
+        return when(() => !auxWindows.closing.has(id));
+      },
     };
   });
 }

@@ -1,5 +1,5 @@
 import { BrowserWindow, shell, type BrowserWindowConstructorOptions, type IpcMain, type WebContents } from 'electron'
-import { AUX_WINDOW_SHOW, BUILD_TAG_WINDOW_NAME, HOST_LAYER_WINDOW_NAME, isAuxWindowRequest, isBuildTagWindowName, isHostLayerWindowName } from '@shared/aux-window'
+import { AUX_WINDOW_HIDE, AUX_WINDOW_SHOW, BUILD_TAG_WINDOW_NAME, HOST_LAYER_WINDOW_NAME, isAuxWindowRequest, isBuildTagWindowName, isHostLayerWindowName } from '@shared/aux-window'
 import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { hardenWebPreferences } from './devtools-lock'
 import { PAGE_FULLSCREEN_PREFERENCES } from './page-fullscreen'
@@ -78,6 +78,21 @@ export function registerAuxWindowShow(ipc: IpcMain): void {
     if (!child || child.isDestroyed() || child.isVisible()) return
     child.show()
   })
+  ipc.handle(AUX_WINDOW_HIDE, (event, frameName: unknown) => {
+    if (typeof frameName !== 'string') throw new Error('aux-window:hide takes the window name')
+    const child = plainChildren.get(event.sender)?.get(frameName)
+    if (child) vanish(child)
+  })
+}
+
+/**
+ * A pop-out leaving the screen goes at once: clear, then hidden (no system close fade), before the page in it is torn down.
+ * Whoever closes it — the system (red light, Alt+F4) or the app — what is drawn in it is never seen half taken apart.
+ */
+function vanish(child: BrowserWindow): void {
+  if (child.isDestroyed() || !child.isVisible()) return
+  child.setOpacity(0)
+  child.hide()
 }
 
 export function isOwnPage(target: string, current: string): boolean {
@@ -141,6 +156,8 @@ export function attachAuxWindows(main: BrowserWindow, backgroundColor: () => str
       const opened = named
       opened.set(frameName, child)
       child.on('closed', () => { if (opened.get(frameName) === child) opened.delete(frameName) })
+      // Closed by the system: gone from the screen before its page unloads (the page's teardown runs in pagehide).
+      child.on('close', () => vanish(child))
     }
     // Windows / Linux 的应用菜单挂在每扇窗上:主窗无边框看不见它,子窗用系统标题栏,就在标题栏下面多出一排英文
     // 「File Edit View Window」(2026-10-10 win-dev 实拍)。这扇窗不要菜单(Electron 文档:win.removeMenu 去掉单扇窗的菜单);

@@ -3,7 +3,7 @@ import { observer } from 'mobx-react-lite';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
-import { AUX_WINDOW_SHOW } from '@shared/aux-window';
+import { AUX_WINDOW_HIDE, AUX_WINDOW_SHOW } from '@shared/aux-window';
 import { desktopIpc } from '@/platform/desktopIpc';
 import { TabKindMark } from '@renderer/features/extensions/extension-mark';
 import { extensionSurfaceStore } from '@renderer/features/extensions/extension-surface-store';
@@ -43,14 +43,15 @@ export const AuxWindowHost = observer(function AuxWindowHost() {
   useEffect(() => warmFirstSpare(), []);
   return (
     <>
-      {[...auxWindows.windows.values()].map((window) => (
+      {/* A window being closed keeps its frame (and what is drawn in it) until it is off the screen (@@@aux-window-closing). */}
+      {[...auxWindows.windows.values(), ...auxWindows.closing.values()].map((window) => (
         <AuxWindowFrame key={window.id} window={window} />
       ))}
     </>
   );
 });
 
-type Mounted = { win: Window; root: HTMLElement; layer: HTMLElement };
+type Mounted = { win: Window; name: string; root: HTMLElement; layer: HTMLElement };
 
 const AuxWindowFrame = observer(function AuxWindowFrame({ window: aux }: { window: AuxWindow }) {
   const { id } = aux;
@@ -72,7 +73,7 @@ const AuxWindowFrame = observer(function AuxWindowFrame({ window: aux }: { windo
     win.addEventListener('focus', onFocus);
     win.addEventListener('pagehide', onGone);
     auxWindows.setHandle(id, win);
-    setMounted({ win, root, layer });
+    setMounted({ win, name, root, layer });
     const stopReveal = revealWhenDrawn(win, name, id);
 
     return () => {
@@ -86,6 +87,19 @@ const AuxWindowFrame = observer(function AuxWindowFrame({ window: aux }: { windo
     };
     // 一扇窗一生只开一次;装的东西换了(看图在同一扇里换一张)不重开。
   }, [id]);
+  // Closed: off the screen first, then torn down (the frame leaves when `closed` drops it from the store).
+  const closing = auxWindows.closing.has(id);
+  useEffect(() => {
+    if (!closing) return;
+    const ipc = desktopIpc();
+    if (!ipc || !mounted || mounted.win.closed) {
+      auxWindows.closed(id);
+      return;
+    }
+    void ipc.invoke(AUX_WINDOW_HIDE, mounted.name)
+      .catch((error: unknown) => log.warn('[aux-window] the window could not be hidden before closing', { id, error }))
+      .finally(() => auxWindows.closed(id));
+  }, [closing, id, mounted]);
   // 看图在已开的那扇里换一张:按新图的比例重新摆。
   const bounds = aux.bounds;
   useEffect(() => {

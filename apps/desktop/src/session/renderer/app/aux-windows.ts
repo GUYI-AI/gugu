@@ -55,6 +55,11 @@ let nextWindow = 1;
  */
 class AuxWindowStore {
   readonly windows = observable.map<string, AuxWindow>({}, { deep: false });
+  /**
+   * 已经收掉、窗还在屏上的那几扇(@@@aux-window-closing):不再算「在窗里」,但它的界面留着,等主进程把窗藏起来
+   * (aux-window-host)才拆 —— ❌ 先拆后关露出一扇白窗。
+   */
+  readonly closing = observable.map<string, AuxWindow>({}, { deep: false });
   /** 系统焦点此刻在哪扇子窗;在主窗 = null。 */
   focusedWindowId: string | null = null;
 
@@ -63,6 +68,7 @@ class AuxWindowStore {
       focusedWindowId: observable,
       add: action,
       remove: action,
+      closed: action,
       setHandle: action,
       setFocused: action,
       markDrawn: action,
@@ -97,8 +103,14 @@ class AuxWindowStore {
   remove(id: string): AuxWindow | undefined {
     const window = this.windows.get(id);
     this.windows.delete(id);
+    if (window?.handle && !window.handle.closed) this.closing.set(id, window);
     if (this.focusedWindowId === id) this.focusedWindowId = null;
     return window;
+  }
+
+  /** 收掉的那扇已经不在屏上了:它的界面可以拆了。 */
+  closed(id: string): void {
+    this.closing.delete(id);
   }
 
   setHandle(id: string, handle: Window): void {
