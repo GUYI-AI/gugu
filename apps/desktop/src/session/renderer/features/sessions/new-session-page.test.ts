@@ -261,7 +261,7 @@ describe('NewSessionPage', () => {
   let container: HTMLDivElement;
 
   beforeEach(() => {
-    // The project home's folders are replica entries of the signed-in account.
+    // The group page's folders are replica entries of the signed-in account.
     followRendererSession('SIGNED_IN', 'tester');
     mocks.showAddProjectModal.mockReset();
     mocks.notify.mockReset();
@@ -566,8 +566,8 @@ describe('NewSessionPage', () => {
     expect(container.textContent).not.toContain('新建项目');
   });
 
-  // #7341 项目首页点中的文件夹 = 新会话从哪开工:它的 workspaceId 必须交到建会话那一步,缺省才落回项目根目录。
-  it('starts the new session in the folder the project home picked', async () => {
+  // #7341 群页点中的文件夹 = 新会话从哪开工:它的 workspaceId 必须交到建会话那一步,缺省才落回项目根目录。
+  it('starts the new session in the folder the group page picked', async () => {
     await act(async () => {
       root.render(localized(React.createElement(NewSessionComposer, { projectId: 'project-1', workspaceId: 'ws-attached' })));
     });

@@ -73,7 +73,7 @@ describe('project workspace lease', () => {
     expect(mocks.resolveProjectFolder).not.toHaveBeenCalled();
   });
 
-  // #7341 点项目首页里挂上的那个文件夹:草稿工作区就在那个文件夹里,git 照它自己的目录判,❌ 借根目录的 git 服务。
+  // #7341 点群页里挂上的那个文件夹:草稿工作区就在那个文件夹里,git 照它自己的目录判,❌ 借根目录的 git 服务。
   it('acquires a folder attached to the project in that folder, with its own git', async () => {
     mocks.resolveProjectFolder.mockResolvedValue({
       kind: 'attached',

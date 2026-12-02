@@ -16,7 +16,7 @@ import {
   type SessionNavFocusLayer,
 } from './session-navigation-focus';
 
-/** 主区是一个站点(新建任务那一屏、项目首页、会话)的那几种页面;`home` 和 `new-session` 是同一屏(app/home-view.tsx)。 */
+/** 主区是一个站点(新建任务那一屏、群页、会话)的那几种页面;`home` 和 `new-session` 是同一屏(app/home-view.tsx)。 */
 const STATION_VIEWS: ReadonlySet<string> = new Set(['home', 'new-session', 'session']);
 
 /**
@@ -179,7 +179,7 @@ class SessionKeyboardNavStore {
     const focusTarget = (): boolean =>
       this._isTerminalSession(node) ? focusSessionTerminal() : focusSessionComposer();
     // ← navigates and focuses in one keystroke, but the target composer mounts a render later —
-    // and a project home whose task is still provisioning can take longer than a single frame.
+    // and a group page whose task is still provisioning can take longer than a single frame.
     // One rAF was not enough in practice (the real-Electron run typed into nothing), so retry
     // until it lands, bounded, and give up quietly if the user has meanwhile moved on.
     if (!focusTarget()) {
