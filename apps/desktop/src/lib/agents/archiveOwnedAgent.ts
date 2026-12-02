@@ -2,7 +2,7 @@ import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { archiveIdentity } from '@gugu/core/cloud/agentIdentityRemoval'
 import { agentSessionArchivalRpcArgs } from '@gugu/core/cloud/sessionArchival'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
-import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, isRetiredAssistantAgent, pickAssistant } from '@gugu/core/shared/retiredAssistant'
+import { ASSISTANT_APP_ID, isRetiredAssistantAgent, pickAssistant } from '@gugu/core/shared/retiredAssistant'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { archiveTimestamp } from '@gugu/core/shared/sessionArchival'
 import type { ArchiveOutcome } from '@shared/core/sessions/sessions'
@@ -47,7 +47,8 @@ async function sessionOnDevice(device: Device, agentUserId: string): Promise<Ses
 async function resolveAgentArchiveTarget(agentUserId: string): Promise<ArchiveTarget> {
   // Retirement leaves the assistant's device registration and App binding as history. Its runtime will never answer;
   // recognise that identity from the authoritative binding, never from its name, device label or an RPC timeout.
-  const { data, error } = await identityDb.rpc(ASSISTANT_BINDING_RPC, ASSISTANT_BINDING_ARGS)
+  // Literal name and keys keep this caller visible to the release backend-contract reader.
+  const { data, error } = await identityDb.rpc('my_app_agent', { p_app_id: ASSISTANT_APP_ID })
   if (error) throw error
   if (isRetiredAssistantAgent(agentUserId, pickAssistant(data)?.agentId)) return { kind: 'retired' }
   const device = await agentHostDevice(agentUserId)
