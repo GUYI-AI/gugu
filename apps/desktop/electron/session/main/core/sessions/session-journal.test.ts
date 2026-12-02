@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { TranscriptTurn } from '@gugu/session-core/acp';
+import type { TerminalState, TranscriptTurn } from '@gugu/session-core/acp';
 import { UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
 
 const mocks = vi.hoisted(() => ({ userData: '', receipts: [] as unknown[] }));
@@ -101,7 +101,7 @@ it('leaves nothing to commit once the runtime committed the turn itself', async 
 
 const journalFile = () => join(mocks.userData, 'session-journal', 'S.jsonl');
 const ids = async () => (await readFile(journalFile(), 'utf8')).trim().split('\n').map((line) => (JSON.parse(line) as { id: string }).id);
-const failed = { ...committed(undefined), outcome: { kind: 'error', reason: 'quota_exceeded' } } as TranscriptTurn;
+const failed = { ...committed(undefined), outcome: { kind: 'error', reason: 'prompt_failed', detail: 'quota exceeded' } } as TranscriptTurn;
 
 // A recorded agent's failed turn is journaled whole (its record may hold less than the runtime streamed). The same turn
 // committed again unchanged, by a reconnect, a revision or a backfill that changed nothing, or once more for every
@@ -133,7 +133,7 @@ it('adds no copy to a journal a previous host wrote, old copies included', async
 // A recorded turn is journaled for its end and the items the record may lack; the record's copy keeps its own
 // terminals. A terminal the turn started that exits later changes only the terminals: nothing is written.
 it('keeps a recorded turn without its terminals, so a terminal exiting later writes nothing', async () => {
-  const terminal = { terminalId: 't1', owner: 'agent', canKill: false, command: 'npm run dev', args: [], cwd: '/w', output: 'ready', truncated: false, exitStatus: null } as const;
+  const terminal: TerminalState = { terminalId: 't1', owner: 'agent', canKill: false, command: 'npm run dev', args: [], cwd: '/w', output: 'ready', truncated: false, exitStatus: null };
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: { ...failed, terminals: [terminal] } });
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'backfill', turn: { ...failed, terminals: [{ ...terminal, output: 'ready\nbye', exitStatus: { exitCode: 0, signal: null } }] } });
   expect(await ids()).toEqual(['S:turn:7@1000']);
