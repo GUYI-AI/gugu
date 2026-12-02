@@ -101,6 +101,18 @@ function uploadFailurePresentation(error: unknown, readArgs: ReadUploadArgs): Pa
   };
 }
 
+function initializeUpload(file: File, controller: AbortController, previous: Upload | undefined) {
+  const placement = previous?.placement ?? {};
+  const retained = placement.upload?.started && !placement.upload.restartRequired;
+  const upload: Upload = {
+    placement, file, controller,
+    settled: Promise.resolve(false), ref: null, status: 'running',
+    confirmed: retained ? previous?.confirmed ?? 0 : 0,
+    total: previous?.total ?? file.size,
+  };
+  return { upload, retained };
+}
+
 function startComposerUpload(chipId: string, file: File, { uploads, readArgs, patch, getTarget, nameOf }: {
   uploads: Map<string, Upload>;
   readArgs: ReadUploadArgs;
@@ -110,14 +122,8 @@ function startComposerUpload(chipId: string, file: File, { uploads, readArgs, pa
 }) {
   const controller = new AbortController();
   const previous = uploads.get(chipId);
-  const placement = previous?.placement ?? {};
-  const retained = placement.upload?.started && !placement.upload.restartRequired;
-  const upload: Upload = {
-    placement, file, controller,
-    settled: Promise.resolve(false), ref: null, status: 'running',
-    confirmed: retained ? previous?.confirmed ?? 0 : 0,
-    total: previous?.total ?? file.size,
-  };
+  const { upload, retained } = initializeUpload(file, controller, previous);
+  const { placement } = upload;
   uploads.set(chipId, upload);
   const active = () => !controller.signal.aborted && uploads.get(chipId) === upload;
   const quality = readArgs().resumable ? screenshotQuality(file) : undefined;
@@ -159,6 +165,39 @@ function startComposerUpload(chipId: string, file: File, { uploads, readArgs, pa
   return upload.settled;
 }
 
+function addComposerUploadChip(chip: ComposerAttachment, file: File, { uploads, readArgs, start, patch }: {
+  uploads: Map<string, Upload>;
+  readArgs: ReadUploadArgs;
+  start: (chipId: string, file: File) => Promise<boolean>;
+  patch: (chipId: string, next: Partial<ComposerAttachment>) => void;
+}) {
+  const placing = { ...chip, state: 'uploading' as const, progress: 0, cancelable: true };
+  readArgs().setAttachments((prev) => prev.some((att) => att.id === chip.id)
+    ? prev.map((att) => (att.id === chip.id ? placing : att))
+    : [...prev, placing]);
+  const settled = start(chip.id, file);
+  // 粘贴的截图由 start 按选中的那份出预览;其余还没有预览的图片在这里读一份缩略图。
+  if (chip.kind === 'image' && !chip.previewUrl && !screenshotQuality(file)) {
+    void readFileAsDataUrl(file).then((previewUrl) => {
+      if (previewUrl && uploads.get(chip.id)?.file === file) patch(chip.id, { previewUrl });
+    });
+  }
+  return settled;
+}
+
+function removeMissingUploadChips(
+  ids: ReadonlySet<string>,
+  uploads: Map<string, Upload>,
+  named: Map<string, Promise<TurnFileRef | null>>,
+): void {
+  for (const [chipId, upload] of uploads) {
+    if (ids.has(chipId)) continue;
+    upload.controller.abort();
+    uploads.delete(chipId);
+  }
+  for (const chipId of named.keys()) if (!ids.has(chipId)) named.delete(chipId);
+}
+
 export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs) {
   // 回调要稳定(输入框的 props 靠它们),参数每次渲染都新:取用时读最新的那份。
   const uploads = new Map<string, Upload>();
@@ -187,22 +226,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
   };
 
   /** 上一枚 chip(已经在条上的就地接着用)并立刻开始放。 */
-  const add = (
-    (chip: ComposerAttachment, file: File) => {
-      const placing = { ...chip, state: 'uploading' as const, progress: 0, cancelable: true };
-      readArgs().setAttachments((prev) => prev.some((att) => att.id === chip.id)
-        ? prev.map((att) => (att.id === chip.id ? placing : att))
-        : [...prev, placing]);
-      const settled = start(chip.id, file);
-      // 粘贴的截图由 start 按选中的那份出预览;其余还没有预览的图片在这里读一份缩略图。
-      if (chip.kind === 'image' && !chip.previewUrl && !screenshotQuality(file)) {
-        void readFileAsDataUrl(file).then((previewUrl) => {
-          if (previewUrl && uploads.get(chip.id)?.file === file) patch(chip.id, { previewUrl });
-        });
-      }
-      return settled;
-    }
-  );
+  const add = (chip: ComposerAttachment, file: File) => addComposerUploadChip(chip, file, { uploads, readArgs, start, patch });
 
   const retry = (
     (chipId: string) => {
@@ -212,14 +236,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
   );
 
   /** 输入框报来的剩下那几枚:不在里面的不再管(还在放就取消)。 */
-  const keepOnly = ((ids: ReadonlySet<string>) => {
-    for (const [chipId, upload] of uploads) {
-      if (ids.has(chipId)) continue;
-      upload.controller.abort();
-      uploads.delete(chipId);
-    }
-    for (const chipId of named.keys()) if (!ids.has(chipId)) named.delete(chipId);
-  });
+  const keepOnly = (ids: ReadonlySet<string>) => removeMissingUploadChips(ids, uploads, named);
 
   /**
    * 新建任务的首轮(P3):这几件还没放,先定名 —— 正文里写的就是它们放好之后的 id 与本机路径。
