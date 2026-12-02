@@ -49,26 +49,33 @@ it.each([
   }
 })
 
-it('keeps the topic rules when the source member query returns a null JSON body', async () => {
-  const fetchSource = vi.fn(async () => new Response('null', { headers: { 'Content-Type': 'application/json' } }))
+it.each([
+  { list: 'source', levels: { muted: 'none' }, joinOnMention: [] },
+  { list: 'members', levels: {}, joinOnMention: ['source-only'] },
+])('keeps the topic rules when the $list query returns a null JSON body', async ({ list, levels, joinOnMention }) => {
+  const fetchList = vi.fn(async () => new Response('null', { headers: { 'Content-Type': 'application/json' } }))
   const supabase = createClient('https://fixture.invalid', 'mock-public-key', {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { fetch: fetchSource },
+    global: { fetch: fetchList },
   })
+  const topic = `topic-null-${list}`
   read.mockReset().mockImplementation(async (table, id) => {
-    if (id === 'source') return await supabase.schema('chat').from('chat_members').select('user_id').eq('chat_id', id)
+    if (table === 'chat_members' && id === (list === 'source' ? 'source' : topic)) {
+      return await supabase.schema('chat').from('chat_members')
+        .select(list === 'source' ? 'user_id' : 'user_id,notification_level').eq('chat_id', id)
+    }
     const data = table === 'chats' ? { creator_user_id: 'creator', kind: 'topic', source_chat_id: 'source' }
-      : [{ user_id: 'muted', notification_level: 'none' }]
+      : id === 'source' ? [{ user_id: 'source-only' }] : [{ user_id: 'muted', notification_level: 'none' }]
     return { error: null, data }
   })
   followRendererSession('SIGNED_IN', 'notification-owner')
   const harness = createReactHarness()
   try {
-    await harness.render(<Rules id="topic-null-source" />)
+    await harness.render(<Rules id={topic} />)
     await act(async () => { await vi.waitFor(() => expect(harness.container.textContent).toBe(JSON.stringify({
-      creatorId: 'creator', levels: { muted: 'none' }, joinOnMention: [],
+      creatorId: 'creator', levels, joinOnMention,
     }))) })
-    expect(fetchSource).toHaveBeenCalledTimes(1)
+    expect(fetchList).toHaveBeenCalledTimes(1)
   } finally {
     harness.cleanup()
     followRendererSession('SIGNED_OUT', null)
