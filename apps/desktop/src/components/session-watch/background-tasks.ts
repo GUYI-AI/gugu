@@ -8,7 +8,7 @@ import {
 } from '@gugu/session-chat-ui/background-rosters'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { TimelineRuntime } from '@gugu/session-core/session-record/contract'
-import { splitActiveTurn } from '@/components/assistant-ui/transcript-sync'
+import { splitActiveTurn } from '@gugu/session-core/session-record/runtime-turn'
 import { isSubagentDismissed } from '@renderer/features/sessions/view/subagent-dismissals'
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages'
 import { fetchBackgroundTasks } from './sessionpage-rpc'

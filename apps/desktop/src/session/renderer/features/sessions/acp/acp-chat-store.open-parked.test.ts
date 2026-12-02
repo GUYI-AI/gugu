@@ -137,11 +137,11 @@ vi.mock('@renderer/lib/acp/running-sessions', () => ({
 
 const attachment = vi.hoisted(() => ({ wait: null as Promise<void> | null, calls: vi.fn() }));
 vi.mock('@renderer/lib/acp/acp-session-attachment', () => ({
-  attachAcpSessionWhenReady: async (id: string, signal: AbortSignal) => {
+  attachAcpSessionWhenReady: async (id: string, signal: AbortSignal, options: { transcript: boolean }) => {
     attachment.calls(id);
     await attachment.wait;
     signal.throwIfAborted();
-    return (await import('@renderer/lib/acp/acp-live-session')).AcpLiveSession.create(id);
+    return (await import('@renderer/lib/acp/acp-live-session')).AcpLiveSession.create(id, options);
   },
 }));
 

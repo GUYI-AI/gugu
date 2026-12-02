@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { TimelineBatch, TimelineRuntime, TimelineSnapshot } from '@gugu/session-core/session-record/contract'
 import { applyBatch, applySnapshot, deriveAttention, emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
-import { splitActiveTurn } from '@/components/assistant-ui/transcript-sync'
+import { splitActiveTurn } from '@gugu/session-core/session-record/runtime-turn'
 
 const turn = (id: string, seq: number, ended: boolean): TranscriptTurn => ({
   id, seq, initiator: 'user', ...(ended ? { outcome: { kind: 'done' as const } } : {}),
