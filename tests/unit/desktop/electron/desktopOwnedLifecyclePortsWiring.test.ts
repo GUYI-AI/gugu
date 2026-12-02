@@ -4,15 +4,26 @@ import ts from 'typescript'
 import { expect, it, vi } from 'vitest'
 
 const names = ['desktopClosureHost', 'stopDesktopOwnedResources']
-const entry = new URL('../../../../apps/desktop/electron/main.ts', import.meta.url)
-const source = ts.createSourceFile('main.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
-const declarations = source.statements.filter(statement =>
-  ts.isFunctionDeclaration(statement) && names.some(name => name === statement.name?.text))
-if (declarations.length !== names.length) throw new Error('Missing desktop owned lifecycle declarations')
-const { outputText } = ts.transpileModule(
-  declarations.map(statement => statement.getText(source)).join('\n') + `\n({ ${names.join(', ')} })`,
-  { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
-)
+const directory = new URL('../../../../apps/desktop/electron/', import.meta.url)
+const source = ts.createSourceFile('main.ts', readFileSync(new URL('main.ts', directory), 'utf8'), ts.ScriptTarget.ESNext, true)
+const declarations = source.statements.filter(statement => ts.isVariableStatement(statement) &&
+  statement.declarationList.declarations.some(declaration => names.some(name => declaration.name.getText(source) === name)))
+if (declarations.length !== names.length) throw new Error('Missing desktop owned lifecycle bindings')
+
+function factory(file: string, name: string) {
+  const source = ts.createSourceFile(file, readFileSync(new URL(file, directory), 'utf8'), ts.ScriptTarget.ESNext, true)
+  const declaration = source.statements.find(statement =>
+    ts.isFunctionDeclaration(statement) && statement.name?.text === name)
+  if (!declaration) throw new Error(`Missing lifecycle port factory: ${name}`)
+  return declaration.getText(source)
+}
+
+const { outputText } = ts.transpileModule([
+  factory('desktop-closure-host-port.ts', 'createDesktopClosureHostPort'),
+  factory('desktop-exit-lifecycle.ts', 'createDesktopOwnedResourceStopper'),
+  ...declarations.map(statement => statement.getText(source)),
+  `;({ ${names.join(', ')} })`,
+].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
 
 type ClosureFixturePorts = {
   serverMode: boolean
@@ -40,6 +51,7 @@ function setup() {
   const closure = {}
   const stopped = Promise.resolve()
   const globals = {
+    exports: {},
     SERVER_MODE: true,
     desktopClosureBootReady: false,
     loadEmdashBridge: vi.fn(),

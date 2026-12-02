@@ -261,12 +261,14 @@ import { createDeviceHeartbeatHost } from './device-heartbeat-host'
 import '@gugu/core/cloud/deviceProjectsPublisher' // load order only: used by ./sessionpage-boot-continuation
 import type { DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
 import './runtime-quit' // load order only: used by ./desktop-exit-lifecycle
-import { runDesktopOwnedShutdown } from './desktop-owned-shutdown'
+import './desktop-owned-shutdown' // load order only: used by ./desktop-exit-lifecycle
 import {
+  createDesktopOwnedResourceStopper,
   createDesktopQuitIntent,
   createDesktopShutdownPhaseReporter,
   installDesktopQuitLifecycle,
 } from './desktop-exit-lifecycle'
+import { createDesktopClosureHostPort } from './desktop-closure-host-port'
 import './projection-device-runtime' // load order only: used by ./desktop-projection-host
 import './projection-device-transport' // load order only: used by ./desktop-projection-host
 import './update-quit' // load order only: used by ./update-host
@@ -318,7 +320,7 @@ import './sessionpage-boot-continuation' // load order only: used by ./sessionpa
 import './session-test-hooks' // load order only: used by ./sessionpage-ready-stages
 import './session-message-routing' // load order only: used by ./sessionpage-ready-stages
 import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
-import { getDesktopClosureHost, createDesktopClosureV2Host, createAccountClosureV2Recovery, createDesktopClosureAuthMutation } from './account-closure-host'
+import { createDesktopClosureV2Host, createAccountClosureV2Recovery, createDesktopClosureAuthMutation } from './account-closure-host'
 import { createDesktopNotificationGate, createNativeAppNotifications } from './app-notification-host'
 import { createDesktopNotificationPorts } from './notification-host-ports'
 import './sessionpage-platform-recovery-host' // load order only: used by ./sessionpage-ready-stages
@@ -625,6 +627,26 @@ function deviceActionsRuntime(): DeviceActionsRuntime {
 
 const claimFreeCreditsForOwner = registerDeviceFreeCreditsHost(() => authProvider)
 
+const desktopClosureHost = createDesktopClosureHostPort(() => ({
+  serverMode: SERVER_MODE,
+  desktopClosureBootReady: () => desktopClosureBootReady,
+  loadEmdashBridge,
+  desktopClosureService: () => desktopClosureService,
+  setDesktopClosureService: (service) => (desktopClosureService = service),
+  pushedHumanAuth: () => pushedHumanAuth,
+  setPushedHumanAuth: (auth) => { pushedHumanAuth = auth },
+  humanAuthUserId: accountId,
+  sessionLifeBooted: () => sessionLifeBooted,
+  deviceRuntimeHost: () => deviceRuntimeHost,
+  bootedSessionLife,
+  humanAuthRevision: () => humanAuthRevision,
+  setHumanAuthRevision: (revision) => { humanAuthRevision = revision },
+  errorSummaryConsent: () => errorSummaryConsent,
+  projectionDeviceRuntime,
+  nativeFiles,
+  onHumanAuthSessionChanged,
+}))
+
 const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   SERVER_MODE,
   mainWindow: () => mainWindow,
@@ -798,27 +820,6 @@ let desktopClosureBootReady = false
 const desktopClosureReady = Promise.withResolvers<void>()
 void desktopClosureReady.promise.catch(() => undefined)
 let desktopClosureService: ReturnType<typeof createDesktopClosureService> | undefined
-function desktopClosureHost() {
-  return getDesktopClosureHost({
-    serverMode: SERVER_MODE,
-    desktopClosureBootReady: () => desktopClosureBootReady,
-    loadEmdashBridge,
-    desktopClosureService: () => desktopClosureService,
-    setDesktopClosureService: (service) => (desktopClosureService = service),
-    pushedHumanAuth: () => pushedHumanAuth,
-    setPushedHumanAuth: (auth) => { pushedHumanAuth = auth },
-    humanAuthUserId: accountId,
-    sessionLifeBooted: () => sessionLifeBooted,
-    deviceRuntimeHost: () => deviceRuntimeHost,
-    bootedSessionLife,
-    humanAuthRevision: () => humanAuthRevision,
-    setHumanAuthRevision: (revision) => { humanAuthRevision = revision },
-    errorSummaryConsent: () => errorSummaryConsent,
-    projectionDeviceRuntime,
-    nativeFiles,
-    onHumanAuthSessionChanged,
-  })
-}
 if (!SERVER_MODE) registerDesktopClosureIpc(ipcMain, () => mainWindow, desktopClosureHost)
 const desktopClosureV2Host = createDesktopClosureV2Host(() => ({
   desktopClosureReady,
@@ -966,6 +967,21 @@ app.setAboutPanelOptions({
 
 const shutdownLogger = createLogger('shutdown')
 const reportShutdownPhase = createDesktopShutdownPhaseReporter(shutdownLogger)
+const stopDesktopOwnedResources = createDesktopOwnedResourceStopper(() => ({
+  projectionDeviceRuntime,
+  reportShutdownPhase,
+  remoteFileOpenDirectories,
+  setLocalSessionActionDispatcher,
+  primaryGuguMcpHost: () => primaryGuguMcpHost,
+  setPrimaryGuguMcpHost: (value) => { primaryGuguMcpHost = value },
+  deviceActionsRuntimeInstance: () => deviceActionsRuntimeInstance,
+  closeTunnelMachines: () => closeTunnelMachines,
+  tunnelEndpoint: serverTunnelHost.currentEndpoint,
+  sessionpageLocalSessionSource: () => sessionpageLocalSessionSource,
+  setSessionpageLocalSessionSource: (value) => { sessionpageLocalSessionSource = value },
+  emdashBridge: () => emdashBridge,
+}))
+
 installDesktopQuitLifecycle({
   app,
   getHost: () => deviceRuntimeHost,
@@ -1175,22 +1191,6 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
   })
 }
 
-function stopDesktopOwnedResources(): Promise<void> {
-  return runDesktopOwnedShutdown({
-    projectionDeviceRuntime,
-    reportShutdownPhase,
-    remoteFileOpenDirectories,
-    setLocalSessionActionDispatcher,
-    primaryGuguMcpHost: () => primaryGuguMcpHost,
-    setPrimaryGuguMcpHost: (value) => { primaryGuguMcpHost = value },
-    deviceActionsRuntimeInstance: () => deviceActionsRuntimeInstance,
-    closeTunnelMachines: () => closeTunnelMachines,
-    tunnelEndpoint: serverTunnelHost.currentEndpoint,
-    sessionpageLocalSessionSource: () => sessionpageLocalSessionSource,
-    setSessionpageLocalSessionSource: (value) => { sessionpageLocalSessionSource = value },
-    emdashBridge: () => emdashBridge,
-  })
-}
 
 const desktopReady = createDesktopReadyStages({
   hasSingleInstanceLock, SERVER_MODE, IS_TEST_MODE, GUGU_LINK_SCHEME, mainEntryPath: __filename,
