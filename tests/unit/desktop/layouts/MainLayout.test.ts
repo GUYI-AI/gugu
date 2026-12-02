@@ -22,7 +22,7 @@ import { publishChatSummaries } from '../../../../apps/desktop/src/lib/chatSumma
 import { openLinkTarget } from '../../../../apps/desktop/src/lib/guguLinks'
 import { conversationLink, parseGuguLink } from '@gugu/core/shared/ui/guguLink'
 import { ToastContext } from '../../../../apps/desktop/src/components/toastContext'
-import { clickElement, createNode, createReactHarness, message } from '../../../support/testHarness'
+import { clickElement, createNode, createReactHarness, message, unread } from '../../../support/testHarness'
 import { chatOnScreen } from '../../../../apps/desktop/src/lib/onScreenChat'
 import { askChat, takeChatAsk } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts'
 import { APP_OPEN_WITH_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_COMPOSE_EVENT, APP_SHOW_SESSION_EVENT } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
@@ -1529,7 +1529,7 @@ describe('MainLayout: message link presentation identity', () => {
   it('opens an activity address by public number and reveals only a live message belonging to that conversation', async () => {
     const chat = '0b1e7c1a-0000-4000-8000-000000000001'
     const target = { kind: 'chat', chatId: '123456' } as const
-    const chats = [{ id: chat, public_id: 123456, kind: 'group', unread_count: 0, is_marked_unread: false }]
+    const chats = [{ id: chat, public_id: 123456, kind: 'group', ...unread(0) }]
     chatStoreMock.chats = chats
     await renderMainLayoutWithToast()
     publishChatSummaries(chats)
@@ -1578,7 +1578,7 @@ describe('MainLayout: agent sender-name entry', () => {
       invoke: vi.fn(async () => ({ projectId: 'native-project', sessionId: 'native-session', view: 'general', platformRecovery: null, projectionError: null })),
       eventOn: () => () => {},
     } })
-    if (scenario === 'existing-external') chatStoreMock.chats = [{ id: 'sender-dm', kind: 'ai', peer_user_id: peer.id }] as never
+    if (scenario === 'existing-external') chatStoreMock.chats = [{ id: 'sender-dm', kind: 'dm', peer_user_id: peer.id }] as never
     chatServiceMock.getOrCreateDM.mockResolvedValue('sender-dm')
     const { toast } = await renderMainLayoutWithToast()
     await act(async () => { await openLinkTarget({ kind: 'sender', userId: peer.id }) })

@@ -11,7 +11,10 @@ const cacheLog = rendererLogger('im/local-cache')
 // index entry by entry, undo-logged); deleting a whole database is deferred and takes milliseconds. So the live rows
 // are copied into a new database and the old one is deleted only after the copy read back identical.
 const DB_NAME = 'gugu.localSync.v2'
-const DB_VERSION = 1
+// Version 2: a chat row carries the server's unread fields (first_unread, calls, first_call); an older build stored a
+// count instead. The upgrade empties the chat rows and the revision cursor (with the cursor kept, the list would take
+// the empty store as current), so the account snapshot builds them again. Everything else stays.
+const DB_VERSION = 2
 const MIGRATION_STORE = 'migration'
 const LEGACY_DB_NAME = 'gugu.localSync.v1'
 // v4(#7290):消息行多了指向字节的列(file_item_id / file_version / file_blob_id)。老客户端存下的行没有这几列,
@@ -114,7 +117,13 @@ function openFreshDatabase(factory: IDBFactory, rows: StoreRows | null): Promise
     let refused = false
     request.onupgradeneeded = (event) => {
       const transaction = request.transaction!
-      if ((event as IDBVersionChangeEvent).oldVersion !== 0) {
+      const { oldVersion } = event as IDBVersionChangeEvent
+      if (oldVersion === 1) {
+        transaction.objectStore('chat').clear()
+        transaction.objectStore('sync_state').clear()
+        return
+      }
+      if (oldVersion !== 0) {
         transaction.abort()
         return
       }
@@ -633,8 +642,6 @@ function validateCurrentRow(store: ImStoreName, raw: unknown, accountId: string)
       const value = raw.value
       if (!isRecord(value) || value.id !== raw.id
         || typeof value.kind !== 'string' || typeof value.name !== 'string' || typeof value.created_at !== 'string') throw new Error('chat')
-      // 10-28 之前的客户端落的行没有 addressed_count:按无效缓存走快照重建,❌ 拿全部未读顶上。
-      if (value.unread_locator != null && (!isRecord(value.unread_locator) || !Number.isInteger(value.unread_locator.addressed_count))) throw new Error('chat unread_locator')
     } else if (store === 'membership') {
       if (!isRecord(raw.value) || typeof raw.value.role !== 'string') throw new Error('membership')
     } else if (store === 'outbox') {

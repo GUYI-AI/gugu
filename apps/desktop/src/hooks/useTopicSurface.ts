@@ -5,7 +5,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { ChatItem, MessageItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { parseComposerCard } from '@gugu/core/shared/ui/taskCardModels'
-import type { AccountRevisionEvent, AccountRevisionListener } from '@/lib/accountRevisionCoordinator'
 import { topicService } from '@/lib/topics'
 import { useChatStore } from '@/store/chatContext'
 import { topicsSourceChatId, useTopicsOfChat } from './useTopics'
@@ -33,7 +32,6 @@ type UseTopicSurfaceArgs = {
   refreshLine: (chatId: string) => Promise<unknown>
   /** 开不出话题时叫一声(必填:静默失败比报错难查)。 */
   onCreateFailed: (error: unknown) => void
-  subscribeAccountRevision: (event: AccountRevisionEvent, listener: AccountRevisionListener) => () => void
 }
 
 type TopicSurface = {
@@ -47,7 +45,7 @@ type TopicSurface = {
   openTopicFromMessage: (sourceMessageId: string) => Promise<void>
 }
 
-export function useTopicSurface({ chat, messages, lineSettled, refreshLine, subscribeAccountRevision, onCreateFailed }: UseTopicSurfaceArgs): TopicSurface {
+export function useTopicSurface({ chat, messages, lineSettled, refreshLine, onCreateFailed }: UseTopicSurfaceArgs): TopicSurface {
   const { createTopic } = useChatStore('createTopic')
   const chatId = chat?.id ?? null
   const topicChatId = chat?.kind === 'topic' ? chat.id : null
@@ -58,13 +56,11 @@ export function useTopicSurface({ chat, messages, lineSettled, refreshLine, subs
   // 清单只有一个属主:useTopicsOfChat。锚点卡与顶栏话题面板读的是同一份,❌ 不各拉各的。
   const { topics: read, bySourceMessageId, reload: reloadTopics } = useTopicsOfChat(
     topicChatId ? chat?.source_chat_id ?? null : topicsSourceChatId(chat),
-    subscribeAccountRevision,
   )
   const topics = useMemo(() => read ?? [], [read])
 
-  // message_created for a topic row reaches only the topic's members; every source-line member gets the source
-  // chat_changed that re-reads this topic in `topics`. So the open topic catches up to its own summary whenever the
-  // summary is newer than the line's tail -- one rule for whoever is reading, member or not.
+  // The topic list follows the group's head channel for every member of the group (@@@topic-lines), so the open topic
+  // catches up to its own summary whenever the summary is newer than the line's tail -- one rule for whoever is reading.
   const summaryAt = Date.parse(topics.find((summary) => summary.chat_id === topicChatId)?.last_message_at ?? '')
   // Unsent rows sit at their send-time slot or last (orderMessages), so the last confirmed row is the line's server tail.
   const tail = messages.findLast((row) => row.seq > 0)

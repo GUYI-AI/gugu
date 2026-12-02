@@ -1,8 +1,9 @@
 import { useCallback, useMemo, useRef, type MutableRefObject } from 'react'
-import { mergeFetchedChatsPreservingActiveLocal } from '@gugu/core/shared/ui/chatModels'
-import { createChatNotificationPayload, shouldNotify } from '@gugu/core/shared/ui/notificationModels'
-import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import { chatHasUnread, mergeFetchedChatsPreservingActiveLocal } from '@gugu/core/shared/ui/chatModels'
+import { createChatNotificationPayload, shouldNotify, type MessageArrival } from '@gugu/core/shared/ui/notificationModels'
+import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { publishChatSnapshot, readDurableList } from '../lib/chatSnapshotPublication'
+import { subscribePrivateTopic, unsubscribePrivateTopic, type PrivateTopicHandle } from '../lib/realtimeChannel'
 import { platform } from '../platform'
 import { i18n } from '@/i18n'
 import { sendGroupPreview } from '@/lib/sendGroupPreview'
@@ -98,12 +99,12 @@ const notifiedSends = new Set<string>()
 /** #3416 How long a banner waits for its pictures before going out without them (they are then refreshed, silently). */
 const PRESENTATION_BUDGET_MS = 1200
 
-/** Only the winner of the committed account message's IDB claim calls this outlet. */
-export async function notifyForIngestedMessage(
+/** A message my list's channels announced (@@@message-arrivals), with its list row already published. */
+export async function notifyForArrival(
   accountId: string,
   chat: ChatItem,
-  message: MessageItem,
-  context: { onScreen: (chatId: string) => boolean; notificationsEnabled: boolean; soundEnabled: boolean; isCurrent?: () => boolean },
+  message: MessageArrival,
+  context: { onScreen: (chatId: string) => boolean; notificationsEnabled: boolean; soundEnabled: boolean; isCurrent?: () => boolean; peerName?: string | null },
 ): Promise<void> {
   if (!platform.capabilities.notifications) return
   if (!shouldNotify({ kind: 'message', accountId, chat, message },
@@ -115,8 +116,8 @@ export async function notifyForIngestedMessage(
     if (notifiedSends.size > 256) notifiedSends.delete(notifiedSends.values().next().value!)
   }
   const payload = { ...createChatNotificationPayload({ ...chat,
-    last_message_preview: (sendGroupPreview(message.send_group_size) ?? chatPreviewText({ last_message_preview: message.content, last_message_notice: parseSystemNotice(message) }))
-      || i18n.t('chatList.newMessage', { ns: 'messaging' }) }, i18n.t('brand.name', { ns: 'main' })), silent: !context.soundEnabled }
+    last_message_preview: (sendGroupPreview(message.send_group_size) ?? chatPreviewText({ last_message_preview: message.preview, last_message_notice: parseSystemNotice(message) }))
+      || i18n.t('chatList.newMessage', { ns: 'messaging' }) }, i18n.t('brand.name', { ns: 'main' }), context.peerName), silent: !context.soundEnabled }
   // #3416 A host that draws conversations is told whose message this is (the other person's / the group's face, the real
   // author); the rest of the hosts get the notification exactly as before. Identity and faces stay on this device.
   const presented = platform.capabilities.conversationNotifications
@@ -134,7 +135,7 @@ export async function notifyForIngestedMessage(
   }).catch((error: unknown) => log.error({ error: error instanceof Error ? error.name : 'unknown' }, 'chat notification picture refresh failed'))
 }
 
-/** 屏上正打开的主时间线不产生未读红点；手工标未读与别的话题流仍保留。 */
+/** 屏上正打开的主时间线不产生未读红点；别的话题流仍保留。 */
 function acknowledgeOnScreenChatRows(
   rows: readonly ChatItem[],
   context: {
@@ -150,23 +151,21 @@ function acknowledgeOnScreenChatRows(
 ): ChatItem[] {
   const currentById = new Map(context.current?.map((chat) => [chat.id, chat]) ?? [])
   return rows.map((chat) => {
-    if (!context.onScreen(chat.id) || context.canAcknowledge?.(chat.id) === false || chat.is_marked_unread) return chat
+    if (!context.onScreen(chat.id) || context.canAcknowledge?.(chat.id) === false) return chat
     const current = currentById.get(chat.id)
-    // Leave manual intent to the authoritative merge, without preparing a competing read.
-    if (current?.is_marked_unread) return chat
     // Choose the whole read tuple before raising its version. Combining an old count/locator
     // with a new optimistic version would defeat the merge's stale-response protection.
     const [basis] = mergeFetchedChatsPreservingActiveLocal([chat], current ? [current] : [], chat.id,
       { preserveMissingActive: false })
-    if (basis.unread_count <= 0 || (basis.unread_locator && basis.unread_locator.stream_kind !== 'main')) return basis
+    if (!chatHasUnread(basis)) return basis
     const visible = context.visibleSeqOf ? context.visibleSeqOf(chat.id) : Number.POSITIVE_INFINITY
     const seq = Math.min(Math.max(basis.last_read_seq, basis.next_message_seq - 1), visible)
     if (seq <= basis.last_read_seq) return basis
     const prepared = prepareProjectedReadWatermark(basis, seq)
     const persist = () => {
-      // 决策到这里中间隔着 await(评审):用户若刚标了手工未读,或读状态已往前走,这条确认作废 —— 本地不写,RPC 也不发。
+      // 决策到这里中间隔着 await(评审):读状态若已往前走,这条确认作废 —— 本地不写,RPC 也不发。
       const latest = context.liveRows?.().find((row) => row.id === chat.id)
-      if (latest?.is_marked_unread || (latest?.read_state_version ?? 0) > (basis.read_state_version ?? 0)) return
+      if ((latest?.read_state_version ?? 0) > (basis.read_state_version ?? 0)) return
       prepared.persist()
     }
     if (context.deferPersist) context.deferPersist(persist)
@@ -322,6 +321,19 @@ export function useChatProjectionBinding(deps: {
     return ownerRef.current === binding
   }, [getRepository, ledger])
 
+  /** A conversation named before the list holds it (a topic I just made, a link to one I just joined): read its row,
+   * the same list_rows re-read a channel `row` event makes. */
+  const readRows = useCallback(async (accountId: string, chatIds: readonly string[]) => {
+    const binding = ownerRef.current
+    if (!binding || binding.accountId !== accountId) throw new Error('Conversation projection is not attached')
+    // Covered (null): a read already in flight settled these rows (the channel's own `row` for a topic I just made);
+    // its publication may not have landed yet, so publish what the projection holds now.
+    const rows = await binding.owner.applyChannel([{ kind: 'reread', chat_ids: chatIds }], readProjectionCursor(repositoryRef.current), currentAuthSessionSignal())
+      ?? binding.owner.current()
+    if (ownerRef.current !== binding) return
+    await publish(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, notify: false, preserveMissingActive: true })
+  }, [publish, repositoryRef, requestSeqRef])
+
   const attach = useCallback((accountId: string, subscribe: ChatProjectionAttachment['subscribe']) => {
     const owner = ownerFor(accountId)
     return owner.attach({
@@ -332,10 +344,11 @@ export function useChatProjectionBinding(deps: {
         requestSeq: ++requestSeqRef.current, notify: true,
         preserveMissingActive: false, revokedMembership: owner.isMembershipRevoked,
       }),
+      topics: { subscribe: subscribePrivateTopic, unsubscribe: handle => unsubscribePrivateTopic(handle as PrivateTopicHandle) },
     })
   }, [ownerFor, publish, repositoryRef, requestSeqRef])
 
   // ⚠️ 必须**稳定**:返回新字面量 ⇒ 依赖它的 effect 与 useCallback 每渲染都重建 ⇒ 订阅/渲染循环
   // (实测:第一版返回字面量,chatSelectionIntent4314 直接跑到 heap OOM)。
-  return useMemo(() => ({ hydrate, identityPublication, publish, attach, hasDeletedConversation, confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion }), [hydrate, identityPublication, publish, attach, hasDeletedConversation, confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion])
+  return useMemo(() => ({ hydrate, identityPublication, publish, attach, hasDeletedConversation, confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion, readRows }), [hydrate, identityPublication, publish, attach, hasDeletedConversation, confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion, readRows])
 }
