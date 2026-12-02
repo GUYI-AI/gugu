@@ -33,7 +33,12 @@ export async function indexSessionsForApp(args: Record<string, unknown>): Promis
     if (typeof args.project !== 'string' || !args.project) return invalid('project is a project id or an absolute directory');
     if (isAbsolute(args.project)) cwd = canonicalPath(args.project);
     else {
-      const root = await projectRootFolder(args.project);
+      // A project's id, as `gugu.projects.list()` and agents give it (its project group's chat id): this computer's row of it.
+      const { machineLocalProjectOf } = await import('@main/core/projects/project-public-id');
+      const local = await machineLocalProjectOf(args.project).catch((error: unknown) => {
+        throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), { code: 'not-found' });
+      });
+      const root = await projectRootFolder(local);
       if (!root) throw Object.assign(new Error('Project has no root folder on this machine'), { code: 'not-found' });
       cwd = root.path;
     }

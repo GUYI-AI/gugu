@@ -321,7 +321,7 @@ export class ProjectManagerStore {
 
     const promise = Promise.all([
       rpc.projects.openProject(projectId),
-      viewStateCache.read(`project:${projectId}`),
+      viewStateCache.read(`projectRoot:${projectId}`),
     ])
       .then(async ([openResult, savedSnapshot]) => {
         if (!openResult.success) {
