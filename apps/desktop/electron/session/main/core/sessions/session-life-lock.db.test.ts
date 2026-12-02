@@ -335,6 +335,77 @@ it('persists incomplete evidence and refuses even an explicit replay until histo
   expect(r.dispatch).not.toHaveBeenCalled();
 });
 
+it('keeps the first observation when the same unresolved reason is checked again', async () => {
+  const { seq } = interrupted();
+  const r = rig();
+  await r.owner.signIn('A');
+  await r.owner.reconcileUnknownRows('s', async () => ({
+    state: 'incomplete', reason: 'native_source_changed', detail: 'first observation',
+  }));
+  r.store.commit.mockClear();
+  await r.owner.reconcileUnknownRows('s', async () => ({
+    state: 'incomplete', reason: 'native_source_changed', detail: 'later observation',
+  }));
+
+  expect(r.store.commit).not.toHaveBeenCalled();
+  expect(lifeStore.row('s', seq)).toMatchObject({
+    state: 'unknown', failure: { code: 'native_source_changed', message: 'first observation' },
+  });
+  expect(r.dispatch).not.toHaveBeenCalled();
+  await r.owner.signOut();
+});
+
+it('preserves the original error when checking the native binding throws', async () => {
+  const { seq } = interrupted();
+  const r = rig();
+  await r.owner.signIn('A');
+  const fault = new Error('fixture binding lookup failed');
+  const lookup: NativeInputLookup = Object.assign(
+    async () => ({ state: 'received' as const, nativeReceiptId: 'fixture-receipt' }),
+    { isCurrent: () => { throw fault; } },
+  );
+
+  await expect(r.owner.retryUnknownRow('s', 'interrupted', lookup, { allowConfirmation: true })).rejects.toBe(fault);
+  expect(lifeStore.row('s', seq)).toMatchObject({
+    state: 'unknown', failure: { code: 'native_lookup_failed', message: 'Error: fixture binding lookup failed' },
+  });
+  expect(r.dispatch).not.toHaveBeenCalled();
+  await r.owner.signOut();
+});
+
+it('holds a failed stage that awaits a person and reports the original failure', async () => {
+  const r = rig();
+  await r.owner.signIn('A');
+  r.run.mockImplementationOnce(() => {
+    throw Object.assign(new Error('fixture input required'), { awaitsPerson: true });
+  });
+  const first = r.send('first');
+  await r.owner.quiescent('s');
+  const second = r.send('second');
+  await r.owner.quiescent('s');
+
+  expect(r.owner.read('s')).toMatchObject({ kind: 'failed', hold: 'start-failed', failure: { at: 'identity', message: 'fixture input required' } });
+  expect(r.failed.mock.calls[0]?.[1]).toMatchObject({ message: "Start stage 'identity' failed: fixture input required" });
+  expect(r.run).toHaveBeenCalledTimes(1);
+  expect(r.dispatch).not.toHaveBeenCalled();
+  expect([first, second].map(row => lifeStore.row('s', row.seq).state)).toEqual(['queued', 'queued']);
+  await r.owner.signOut();
+});
+
+it('retries one channel loss and records a rejection on the next loss of the same row', async () => {
+  const r = rig();
+  await r.owner.signIn('A');
+  const cause = { name: 'FixtureLoss', message: 'fixture channel lost' };
+  r.dispatch.mockResolvedValue({ result: 'channel-lost', cause });
+  const { seq } = r.send('lost-input');
+  await r.owner.quiescent('s');
+
+  expect(r.dispatch.mock.calls.map(call => call[1].seq)).toEqual([seq, seq]);
+  expect(r.teardown).toHaveBeenCalledTimes(1);
+  expect(lifeStore.row('s', seq)).toMatchObject({ state: 'failed', failure: cause });
+  await r.owner.signOut();
+});
+
 const uncovered: NativeInputLookup = async () => ({ state: 'incomplete', reason: 'native_tail_does_not_cover_history' });
 async function consent(r: ReturnType<typeof rig>, lookup = uncovered) {
   const result = await r.owner.retryUnknownRow('s', 'interrupted', lookup, { allowConfirmation: true });
