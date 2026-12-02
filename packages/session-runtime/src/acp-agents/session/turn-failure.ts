@@ -108,8 +108,7 @@ type ClassifiedTurnFailure = {
 function providerAuthored(cause: SerializedError): boolean {
   // 能用的那句话按协议惯例挂在 data(或 data.details);`RequestError` 是 SDK 给
   // 「provider 回了一个错误响应」的类名,单独认一道,免得既没 code 也没 data 的协议错误漏掉。
-  if (cause.data !== undefined || cause.name === 'RequestError') return true;
-  return typeof cause.code === 'number';
+  return cause.data !== undefined || cause.name === 'RequestError' || typeof cause.code === 'number';
 }
 
 /** 适配器退出这件事本身能说的话:退出码/信号 + 它最后说了什么。 */
@@ -117,10 +116,7 @@ function adapterExitDetail(exit: AdapterExit): string | undefined {
   const facts: string[] = [];
   if (exit.exitCode !== null) facts.push(`exit code=${exit.exitCode}`);
   if (exit.signal) facts.push(`signal=${exit.signal}`);
-  const head = facts.length > 0 ? facts.join(', ') : undefined;
-  const tail = exit.stderrTail.trim() || undefined;
-  if (head && tail) return `${head}\n${tail}`;
-  return head ?? tail;
+  return [facts.join(', '), exit.stderrTail.trim()].filter(Boolean).join('\n') || undefined;
 }
 
 /** 咕咕拒了这一轮的票(原因码)⇒ 这一轮的终局;不是原因码 ⇒ null。`settledOutcome` 与 prompt 被拒两条路共用。 */
@@ -172,10 +168,9 @@ export function classifyTurnFailure(fact: TurnFailureFact): ClassifiedTurnFailur
 }
 
 function classifyPromptFailure(fact: Extract<TurnFailureFact, { at: 'prompt' }>): ClassifiedTurnFailure {
-  // A JSON-RPC cancellation remains a cancelled turn even when admission failed.
-  // 线是我们自己断的、provider 没说话 ⇒ 这一轮被停下,与它在 close 时答 `cancelled` 同一个结局。
-  // provider 说过话的那一条仍是它的话(final),❌ 被「我们在关」盖掉。
-  if (fact.cause.code === -32800 || (fact.closeRequested && !providerAuthored(fact.cause))) {
+  const provisional = !providerAuthored(fact.cause);
+  // JSON-RPC 取消与主动关闭的无上游回复回合均落 cancelled，上游已回复时保留其原话。
+  if (fact.cause.code === -32800 || (fact.closeRequested && provisional)) {
     return { outcome: { kind: 'cancelled', reason: 'cancelled' }, provisional: false };
   }
   // #7103 这一轮是咕咕拒的(取票没签出来):咕咕按原因说,这一家那句(claude 的「apiKeyHelper is failing」、
@@ -195,7 +190,7 @@ function classifyPromptFailure(fact: Extract<TurnFailureFact, { at: 'prompt' }>)
   // 并让宿主把这家标成「登录已失效」。判据见 `isSignInFailure`。
   const signInRequired = !fact.hostCredentials && isSignInFailure(fact.cause);
   // #7103 The failing side's own sentence goes on the row, never just "could not be completed".
-  const said = signInRequired || !providerAuthored(fact.cause) ? undefined : upstreamSaid(fact.cause.message, fact.cause.data);
+  const said = signInRequired || provisional ? undefined : upstreamSaid(fact.cause.message, fact.cause.data);
   return {
     outcome: {
       kind: 'error',
@@ -205,6 +200,6 @@ function classifyPromptFailure(fact: Extract<TurnFailureFact, { at: 'prompt' }>)
       ...(signInRequired && isCodexRefreshTokenRevoked(fact.cause) ? { signInReason: 'revoked' as const } : {}),
       ...(said ? { said } : {}),
     },
-    provisional: !providerAuthored(fact.cause),
+    provisional,
   };
 }
