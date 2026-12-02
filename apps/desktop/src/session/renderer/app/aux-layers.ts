@@ -10,7 +10,7 @@
  * Kept apart from the window store (aux-windows) so what only asks "where do popups go" does not load the screen's stores.
  * The main window has no layer: its popups go where they always did.
  *
- * App pages follow the same rule (`pages`): a page is drawn in the window of the slot that claims it (extension-view-layer).
+ * App pages follow the same rule (`pages`): a page is drawn in the window of the slot that claims it (app-view-layer).
  */
 type AuxLayer = { doc: Document; layer: HTMLElement; pages: HTMLElement; toasterId: string };
 
