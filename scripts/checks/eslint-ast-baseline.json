@@ -1566,11 +1566,6 @@
   },
   {
     "rule": "complexity",
-    "file": "packages/core/src/shared/ui/taskCardModels.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "packages/session-chat-ui/src/components/rows/message/PasswordRequestCard.tsx",
     "count": 1
   },

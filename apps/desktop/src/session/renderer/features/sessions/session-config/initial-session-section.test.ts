@@ -673,7 +673,7 @@ const CreationProbe = observer(function CreationProbe({ draftKey, local = false 
   latestState = state;
   latestCreation = useCreateSessionCallback({
     selectedProjectId: 'project-1', state: creationState, initialSession: state,
-    navigate: mocks.navigate, onClose: () => {}, onCreated: mocks.created, taskChatId: 'chat-1',
+    navigate: mocks.navigate, onClose: () => {}, onCreated: mocks.created, agentCardChatId: 'chat-1',
   });
   return React.createElement(React.Fragment, null,
     React.createElement('textarea', { value: state.prompt, readOnly: true, 'data-draft-input': true }),
@@ -1461,9 +1461,9 @@ describe('useInitialSessionState', () => {
     });
   });
 
-  // 派进群里的任务(项目里的新任务)首句是任务卡:终端腿要有吃得下消息首句的启动通道,
+  // 派进群里的任务(项目里的新任务)首句是 Agent 卡:终端腿要有吃得下消息首句的启动通道,
   // 与主进程起 pty 时那道闸同一个函数(providerTakesMessageStartupInPty)。
-  it('locks Terminal for a dispatched task when the terminal leg cannot take the task card at startup', () => {
+  it('locks Terminal for a dispatched task when the terminal leg cannot take the Agent card at startup', () => {
     const codexLike = {
       sessionpage: {
         'acp': { identity: 'addressable' as const, messageTransport: 'router' as const },

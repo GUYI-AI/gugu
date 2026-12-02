@@ -49,7 +49,7 @@ const mocks = vi.hoisted(() => ({
   setProjectView: vi.fn(),
   navigate: vi.fn(),
   currentView: 'project' as 'project' | 'task',
-  sessionFieldProps: null as null | { showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void },
+  sessionFieldProps: null as null | { showAgentCardGroupHint?: boolean; showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void },
   deliveryError: null as SessionFailure | null,
   // null = 输入框里就是挂上时读到的那份(真 hook 的 useState(initialPrompt));字符串 = 用户打进去的。
   prompt: null as string | null,
@@ -129,7 +129,7 @@ vi.mock('@renderer/features/sessions/hooks/useSessionSettings', () => ({
 }));
 
 vi.mock('@renderer/features/sessions/session-config/session-field', () => ({
-  SessionField: (props: { showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void }) => {
+  SessionField: (props: { showAgentCardGroupHint?: boolean; showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void }) => {
     mocks.sessionFieldProps = props;
     return React.createElement('div', { 'data-testid': 'active-session-composer' });
   }
@@ -614,6 +614,14 @@ describe('NewSessionPage', () => {
     } finally {
       off();
     }
+  });
+
+  it('asks the composer for a join hint only when the Agent card is sent to its new group', async () => {
+    const draft = { projectId: 'project-1', agentCardChatId: 'target' };
+    await act(async () => root.render(localized(React.createElement(NewSessionComposer, draft))));
+    expect(mocks.sessionFieldProps?.showAgentCardGroupHint).toBe(false);
+    await act(async () => root.render(localized(React.createElement(NewSessionComposer, { ...draft, birthChatId: 'target' }))));
+    expect(mocks.sessionFieldProps?.showAgentCardGroupHint).toBe(true);
   });
 
   // #2569 the sample's first message, handed to the project it became: the person already pressed send in the sample.
