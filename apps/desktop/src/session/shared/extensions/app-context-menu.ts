@@ -9,10 +9,17 @@ import { fileViewerMenuItems, type FileViewerMenuAction } from '../preview/file-
 import { RESOURCE_ACTIONS } from '../resource-actions';
 import type { HostCatalog } from '../../../../shared/host-localization';
 
-// The host places the rows, enforces unique IDs and picks only leaves. Invalid presentation hints are dropped.
+/** App labels/actions cross the bridge; the shared host keeps presentation and selection. An item with `items` opens
+ * them beside it (the host's submenu); ids are unique across the whole menu, and only leaves are picked. `checked`, `danger`,
+ * `title`, `person` (API 38), `program` (API 51), `fold`, `alone` and `hotkey` (API 62) only say how a row looks or where
+ * the host's menu rule places it (content-context-menu.ts contentMenuLayout): a wrong one is left out, the row stays. */
+/** A key the host can name on a row's end: modifiers, then one key or 'Click' ('Mod+Click', 'F2', 'Delete'). */
 const HOTKEY = /^((Mod|Control|Alt|Shift|Meta)\+)*[A-Za-z0-9]+$/;
 
-/** API 68 keeps the shown file version, the person's selection and the position under the pointer. */
+/**
+ * API 68 `file` (an opened file's entry, its `version` the one shown): two things, never one for the other — `selection`, what
+ * the person selected (as `files.showSelection` says it; a press never makes one), and `place`, the `{ at }` under the pointer.
+ */
 export interface AppFileMenu { ref: AppFileRef; version?: number; pick: FileSelectionPick | null; place: SelectionPlace | null }
 // Words without places too: a view whose lines are not the file's (a JSON tree) quotes its words beside the file.
 const pick = z.object({ ...selectionPick, places: selectionPick.places.optional() }).strict().refine((given) => given.places || given.text);
@@ -84,7 +91,11 @@ export interface AppFileMenuAsk {
   link: GroupFileLink | null;
 }
 
-/** The host handles copy and editor commands, and sends the quote and resource actions to the window. */
+/**
+ * An App's file menu (API 68), one for both hosts: the host's file menu (file-viewer-menu.ts) about the page's file — its
+ * quotes into `conversation`, its gugu URL at the place under the pointer — the App's rows after it. A host runs Copy
+ * and its editor's actions itself and hands the rest to the window (`ask`).
+ */
 export function appFileMenuItems(menu: AppFileMenu, named: { conversation: AnnotationConversation | null; file: FileReference | null }, copy: HostCatalog,
   run: { copy: (text: string) => unknown; ask: (ask: AppFileMenuAsk) => unknown; edit?: (action: Exclude<FileViewerMenuAction, AppFileMenuAsk['action']>) => unknown },
   appItems: ContentMenuEntry[], editing?: { history?: Parameters<typeof fileViewerMenuItems>[3]; canPaste: boolean }): ContentMenuEntry[] {

@@ -142,7 +142,7 @@ export function parseAttachmentContent(content: string | null, ref?: MessageFile
 function attachmentSource(url: string | undefined, ref?: MessageFileRef | null): AttachmentSource | null {
   if (url !== undefined) {
     if (!url) return null
-    // In-flight local sends still read their own blob preview.
+    // A row this device has not delivered yet (sending, or failed with its file still here) reads its own preview.
     const local = ref?.local_send_state === 'sending' || ref?.local_send_state === 'failed'
     return ref?.id && !(local && url.startsWith('blob:')) ? { kind: 'message', messageId: ref.id } : { kind: 'url', url }
   }

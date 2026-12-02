@@ -49,7 +49,10 @@ export function FileStorageDashboard() {
   const [busy, setBusy] = useState(false)
   const [all, setAll] = useState(false)
   const [sort, setSort] = useState<StorageSort>({ key: 'expires', dir: 1 })
-  // The theme hosts the kept-files tooltip inside the Settings dialog.
+  // The ⓘ is the session page's InfoTooltip: its popup lands in the skin layer SessionUiTheme puts at the end of the
+  // dashboard, inside the Settings dialog, as the session-page sections' do — not behind the dialog on <body>.
+  // The settings panel sits at --z-settings; its popups go above it (as AddServerPanel's list). Portaled out of
+  // the dashboard, the popup takes .gg-usage itself for the class colors.
   const { theme } = useTheme()
 
   const load = () => { setFailed(''); void fileStorageOverview.refresh() }
@@ -71,6 +74,7 @@ export function FileStorageDashboard() {
   }
 
   const segments = storageBarSegments(overview)
+  // A machine that keeps no project file and no temporary copy has nothing to say here.
   const machines = overview.machines.filter((machine) => Number(machine.files) > 0 || Number(machine.temporary_copy_bytes) > 0)
   return (
     <div className="gg-usage" data-testid="file-storage-dashboard">

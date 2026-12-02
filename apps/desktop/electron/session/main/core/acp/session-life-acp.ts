@@ -150,6 +150,7 @@ function knownAcpRow(attempt: AcpAttempt): Row {
 
 function prepareAcpPlatform(attempt: AcpAttempt, cwd: string): void {
   const { sessionId, fork, facts } = attempt;
+  // a session on its own model asks no ticket early
   if (!facts?.platformModel) return;
   const session = knownAcpRow(attempt);
   attempt.platformPreparation = prepareEmdashPlatformSession({ sessionId, ...(fork ? { sourceSessionId: fork.parentId } : {}),
@@ -469,6 +470,7 @@ function watchAcpAttemptExit(attempt: AcpAttempt, have: Pick<StageOut, 'process'
   const offSummary = acpAgentStatusBridge.watch(sessionId, summary => {
     if (summary && summary.lifecycle !== 'lost' && summary.lifecycle !== 'closed') { alive = true; return; }
     if (!alive) return;
+    // Our own stop also ends here; Life ignores it while stopping (state + generation).
     const failure = summary?.failure;
     if (!failure) return exit(gone(summary ? `ACP session ${summary.lifecycle}` : 'ACP session left the runtime'));
     exit({ cause: { name: failure.kind, message: failure.message },

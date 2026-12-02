@@ -193,6 +193,9 @@ export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
     }
     // Reuse the token baked into a live sidecar; replacing it would revoke the one still in use.
     // Platform and provider work run together. Observe early rejections until Promise.all joins them.
+    // Platform model quota applies to whatever session-page agent is starting, so it wraps the
+    // provider-specific hook rather than being repeated inside each branch. A provider that
+    // needs no divert still gets its argv back unchanged, plus the relay environment.
     const hookStartedAt = Date.now()
     let platformMs = 0
     const platformPromise = sessionpagePlatformHooks.ptyPlatform(info).then((it) => {

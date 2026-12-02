@@ -194,7 +194,12 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
 export function createFileResolver(providers: FileProviders) {
   function resolveFile(ref: FileRef, actor: FileActor, options: { localOnly: true; purpose?: 'file'; signal?: AbortSignal }): Promise<ResolvedFile | null>
   function resolveFile(ref: FileRef, actor: FileActor, options: { purpose: 'preview'; metadata?: FileMetadata; signal?: AbortSignal }): Promise<ResolvedPreview>
-  /** `lastKnown` bytes may render while the server confirms that version. Readers retract on `isFileReadRefusal`. */
+  /**
+   * `lastKnown`: the version the caller already holds (a message's file, a version it read before). When this machine has
+   * its bytes they are read at once, as this machine's own bytes are, and the server is asked once, behind them
+   * (`acknowledgement`): expiry and revocation are not all pushed. A reader that shows them takes them down only if the
+   * server refuses (`isFileReadRefusal`). Not here: the file is resolved as ever.
+   */
   function resolveFile(ref: FileRef, actor: FileActor, options?: { purpose?: 'file'; signal?: AbortSignal; progress?: FileContext['progress']; showFirst?: true; lastKnown?: FileRevision }): Promise<ResolvedFile>
   async function resolveFile(ref: FileRef, actor: FileActor, options: { purpose?: 'file' | 'preview'; metadata?: FileMetadata; localOnly?: boolean; signal?: AbortSignal; progress?: FileContext['progress']; showFirst?: true; lastKnown?: FileRevision } = {}): Promise<ResolvedFile | ResolvedPreview | null> {
     if (!actor.accountId || !actor.actorId) throw new Error('File reader is not signed in')

@@ -201,6 +201,7 @@ export function filesApi(
 }
 
 /** Accept one or more refs; reject invalid files at the App boundary. */
+/** One file or several (API 20: files.keep, files.download): each a ref, as withRef reads one; none is `invalid`. */
 function withRefs<T>(files: unknown, run: (refs: ReturnType<typeof refOf>[]) => Promise<T>): Promise<T> {
   let refs: ReturnType<typeof refOf>[];
   try {
@@ -226,6 +227,7 @@ function openingViewArgs(options: { among?: unknown[]; origin?: { x: number; y: 
   return { ...(among?.length ? { among } : {}), ...(origin ? { origin } : {}) };
 }
 
+/** `refOf` throws on what is not a file; a verb answers that as a rejection, like every other. */
 function withRef<T>(file: unknown, run: (ref: ReturnType<typeof refOf>) => Promise<T>): Promise<T> {
   let ref: ReturnType<typeof refOf>;
   try {

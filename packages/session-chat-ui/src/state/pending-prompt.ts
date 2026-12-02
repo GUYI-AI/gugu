@@ -1,4 +1,9 @@
-/** 转录与时间线共用同一轮乐观输入，直到原生回显接手，避免位置和计时跳变。 */
+/**
+ * 乐观行:已经发出、真的那一轮还没开出来的那一句。
+ *
+ * 转录(ChatRoot)与对话左缘的时间线都把它当成一轮来画,所以「它长什么样」只在这里定一次 ——
+ * 两处各拼一份,交接给真的那一轮时总有一处对不上(位置跳、刻度晚到)。
+ */
 import type { ChatAttachment, ChatItem, TranscriptMessage, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
 import type { ToolNode } from '@gugu/session-core/acp/client';
 import { nativeMessageKey } from '@gugu/session-core/session-record/native-read';
@@ -97,7 +102,7 @@ function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly Transcript
   const promptText = normalizedPromptText(prompt.text);
   const baseline = new Set(prompt.baselineMessageIds?.map(nativeMessageKey));
   const before = turns.findIndex(turn => turn.id === prompt.afterTurnId);
-  // After persistence, recover the anchor by native user identity.
+  // Persisting a runtime turn renumbers its display prefix. Its native user identity remains the same anchor.
   const anchor = before >= 0 || prompt.afterTurnId === undefined ? before : turns.findLastIndex(turn =>
     turn.items.some(item => item.kind === 'message' && item.role === 'user' && baseline.has(nativeMessageKey(item.id))));
   const matches = (item: TranscriptTurn['items'][number], index: number) => {
@@ -194,6 +199,7 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
 } {
   if (!incoming.length) return { committed, active, waiting: incoming };
   const all = active ? [...committed, active] : committed;
+  /** The cache's remembered echoes, created on first use and pruned to the inputs still incoming. */
   let remembered = cache && projectionEchoes.get(cache);
   if (cache && !remembered) projectionEchoes.set(cache, remembered = new Map());
   remembered?.forEach((_, id, echoes) => { if (!incoming.some(input => input.id === id)) echoes.delete(id); });

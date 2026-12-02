@@ -562,6 +562,7 @@ async function createSessionSteps(
     if (request.model?.trim()) {
       try {
         const { resolveCreateModelChoice } = await import('@main/core/sessions/spawn-model-selection');
+        // 手机是从 createModels 给的两组里**点**出来的,解释规则见 resolveCreateModelChoice。
         const choice = await resolveCreateModelChoice(provider, runtime, request.model);
         if (choice) ({ model, platformModel } = choice);
       } catch (error) {
