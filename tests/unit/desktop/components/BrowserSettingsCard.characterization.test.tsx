@@ -84,7 +84,7 @@ function profileInput() {
 function applyConfirmation() {
   const options = io.confirm.mock.lastCall?.[0]
   if (!options?.onSuccess) throw new Error('Clear browsing data did not ask for confirmation')
-  return options.onSuccess()
+  return options.onSuccess(undefined)
 }
 
 describe('BrowserSettingsCard', () => {
