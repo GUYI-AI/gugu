@@ -1308,6 +1308,12 @@ export class CodexAppServerSession {
     if (name) this.onThreadName?.(name)
   }
 
+  private observeThreadModel(message: RpcMessage, threadId: string): void {
+    if (message.method !== 'thread/settings/updated' || message.params?.threadId !== threadId) return
+    const model = codexThreadModel(message.params.threadSettings)
+    if (model) this.onThreadModel?.(model)
+  }
+
   belongsToSession(sessionId: string): boolean {
     return this.sessionId === sessionId
   }
@@ -2011,10 +2017,7 @@ export class CodexAppServerSession {
       this.observeTuiLoadedThread(message)
       if (!this.threadId) return
       this.observeThreadName(message, this.threadId)
-      if (message.method === 'thread/settings/updated' && message.params?.threadId === this.threadId) {
-        const model = codexThreadModel(message.params.threadSettings)
-        if (model) this.onThreadModel?.(model)
-      }
+      this.observeThreadModel(message, this.threadId)
       this.observeQueuedDispatch(message)
       const action = codexRecentActionFromEvent(message, this.threadId)
       if (action) {
