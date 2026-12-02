@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clickElement, createNode, createReactHarness, message } from '../../../support/testHarness'
+import { clickElement, createNode, createReactHarness, deferred, message } from '../../../support/testHarness'
 import { addShape, newDocument } from '../../../../apps/desktop/src/components/imageAnnotate/annotateModel'
 import { useAnnotateActions } from '../../../../apps/desktop/src/components/imageAnnotate/useAnnotateActions'
 import { AnnotateDoneMenu } from '../../../../apps/desktop/src/components/imageAnnotate/AnnotateDoneMenu'
@@ -61,6 +61,27 @@ describe('annotation completion', () => {
     expect(actions.error).toBe('membership refused')
     expect(calls.draft).not.toHaveBeenCalled()
     expect(calls.done).not.toHaveBeenCalled()
+  })
+  it('allows only one annotation action to export at a time', async () => {
+    const exportPending = deferred<Blob>()
+    const replace = vi.fn()
+    calls.output.mockReturnValueOnce(exportPending.promise)
+    await harness.render(createNode(Probe, { image: { url: 'blob:draft', alt: 'shot.png', replace } }))
+
+    let first!: Promise<void>
+    await act(async () => { first = actions.putInComposer() })
+    expect(actions.busy).toBe(true)
+    await act(async () => { await Promise.all([actions.putInComposer(), actions.save()]) })
+    expect(calls.output).toHaveBeenCalledOnce()
+    expect(replace).not.toHaveBeenCalled()
+
+    await act(async () => {
+      exportPending.resolve(new Blob(['png'], { type: 'image/png' }))
+      await first
+    })
+    expect(replace).toHaveBeenCalledOnce()
+    expect(calls.done).toHaveBeenCalledOnce()
+    expect(actions.busy).toBe(false)
   })
   it.each([false, true])('keeps source-free images export-only without inventing a chat (mobile=%s)', async mobile => {
     await harness.render(createNode(Probe, { image: { url: 'blob:local', alt: 'local.png' }, mobile }))
