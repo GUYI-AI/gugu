@@ -16,10 +16,8 @@ import { onExtensionProgramNotification } from '@main/core/extensions/extension-
 import { extensionProjections } from './extension-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';
 import { sendTaskMessage } from './task-message';
-import { log } from '@main/lib/logger';
 import { rendererDrawingId } from '../../../../foundation/window-drawer';
-import { sessionExtensionServices as sessionServices } from '../session-extension-services';
-import { events } from '@main/lib/events';
+import { agentRoster, events, listAppProjects, log, notificationFocus, outwardProjectIds, remoteMachines, sessionActions } from '../session-extension-services';
 import { extensionProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
 import {
@@ -1063,7 +1061,7 @@ async function readChatMembers(chatId: string, includeMembers = true): Promise<v
   const files = await import('@main/core/extensions/app-files');
   const [members, read] = await Promise.all([includeMembers ? files.chatMembersOf(chatId) : undefined, files.surfaceChatOf(chatId)]);
   // Which of a project's folders are on this computer: the account's record cannot say, the machine reading it can.
-  const others = read?.folders ? (await sessionServices.remoteMachines())() : null;
+  const others = read?.folders ? (await remoteMachines())() : null;
   const folders = others && read?.folders && await Promise.all(read.folders.map(async (folder) => ({ ...folder, thisMachine: await others.isThisDevice(workspaceFolder({ workspace: folder.workspace })!.deviceId) })));
   chatsDrawnIn.set(chatId, { chat: read && folders ? { ...read, folders } : read, members });
 }
@@ -1156,7 +1154,7 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
   }
   const [{ agentSessionContext }, agentIdsBySession] = await Promise.all([
     import('@main/core/extensions/extension-agent-context'),
-    sessionServices.agentRoster(),
+    agentRoster(),
   ]);
   const [facts, agents] = await Promise.all([agentSessionContext(sessionId), agentIdsBySession(process.env)]);
   const agentId = agents.get(sessionId);
@@ -1170,15 +1168,13 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
 }
 
 /**
- * A session's (or a local folder's) project as an App is told it: the project's id (its project group's chat id,
- * project-public-id.ts), the same `project:<id>` an agent says; none in no project group. The folder tasks with no
- * project share is `taskHome`. `localId` is what the machine it is on (`deviceId`, null = this computer) records.
+ * Translate a device's local project id to its group chat id. Ungrouped folder tasks report `taskHome`.
+ * `deviceId` is null on this computer.
  */
 async function projectFactsOf(localId: string | null | undefined, deviceId: string | null): Promise<Pick<ExtensionWorkspace, 'projectId' | 'taskHome'>> {
   if (!localId) return {};
   if (isImplicitSessionHomeProjectId(localId)) return { taskHome: true };
-  const { outwardProjectIdsOnMachines } = await import('@main/core/projects/project-public-id');
-  const projectId = await (await outwardProjectIdsOnMachines())(localId, deviceId);
+  const projectId = await (await outwardProjectIds())(localId, deviceId);
   return projectId ? { projectId } : {};
 }
 
@@ -1188,7 +1184,7 @@ async function appProjectWorkspace(id: string, mayReachWorkspace: boolean): Prom
   const { localRootOf } = await import('./app-workspace-location');
   const root = mayReachWorkspace ? await localRootOf({ workspace: id }).catch(() => null) : null;
   const projectId = 'project' in target ? target.project : root ? (await projectFactsOf(root.projectId, null)).projectId : undefined;
-  const elsewhere = 'folder' in target && !(await (await import('@main/core/sessions/session-family')).otherMachines().isThisDevice(target.folder.deviceId));
+  const elsewhere = 'folder' in target && !(await (await remoteMachines())().isThisDevice(target.folder.deviceId));
   return { id, ...(projectId ? { projectId } : {}), ...(root ? { root: root.workspaceRoot } : {}), ...(elsewhere ? { thisMachine: false as const } : {}) };
 }
 
@@ -1384,7 +1380,7 @@ export function setExtensionAppView(next: ReportedAppView): void {
   appView = next;
   // The tabs report their sessions; an App sees them by the id it names agents with (F35), read once per view. A newer
   // view that takes over reads its own.
-  appViewNamed = sessionServices.agentRoster()
+  appViewNamed = agentRoster()
     .then((read) => read(process.env))
     .then(
       (ids) => {
@@ -1568,7 +1564,7 @@ export async function answerCall(caller: BridgeCaller, method: string, args: Rec
 async function operatorSession(caller: BridgeCaller): Promise<string | undefined> {
   const operator = caller.binding?.operator;
   if (operator?.kind !== 'agent') return undefined;
-  const agentIdsBySession = await sessionServices.agentRoster();
+  const agentIdsBySession = await agentRoster();
   for (const [sessionId, agentId] of await agentIdsBySession(process.env)) if (agentId === operator.id) return sessionId;
   throw new Error(`${operator.id}, the agent working this page, is no longer on this computer`);
 }
@@ -1953,10 +1949,8 @@ const appDispatchHandlers = {
     return { chats: await files.chatsOf({ asAgent: caller.callingAgent ?? caller.filePage({}).asAgent ?? null }) };
   },
   async projectsList() {
-    // The projects this computer has a folder of, as an agent's `project_list` lists them: one per project, by its id
-    // (its project group's chat id, project-public-id.ts) — the `project:<id>` an agent hands an App.
-    const { runProjectAgentAction } = await import('@main/core/projects/project-agent-actions');
-    const rows = await runProjectAgentAction({}, { action: 'project_list' }) as Array<{ project_id: string; name: string }>;
+    // Use the same project group chat ids as `project_list`.
+    const rows = await listAppProjects() as Array<{ project_id: string; name: string }>;
     return { projects: rows.map(({ project_id: id, name }) => ({ id, name, workspace: projectWorkspace(id) })) };
   },
   promptsList(caller, args) { return dispatchPrompts(caller, 'promptsList', args); },
@@ -2027,7 +2021,7 @@ const appDispatchHandlers = {
     for (const machine of unreached) log.warn('listAgents: another machine was not read', { extensionId, ...machine });
     // Monitoring must distinguish an unreachable computer from a removed agent. Scope and rows stay the same.
     if (args.report === true) {
-      const devices = scope === 'all-machines' ? await (await sessionServices.remoteMachines())().devices() : [];
+      const devices = scope === 'all-machines' ? await (await remoteMachines())().devices() : [];
       return agentReport(agents, unreached, devices);
     }
     return agents;
@@ -2387,7 +2381,7 @@ const fileDispatchHandlers = {
     }
     const sessionId = sessionIdOf(args.id), chatWith = chatPeerOf(args.orChatWith);
     // A surface floats over another App, outside gugu's window: its click brings gugu forward first, as a banner's does.
-    if (caller.binding?.surface) (await sessionServices.notificationFocus())();
+    if (caller.binding?.surface) (await notificationFocus())();
     // Otherwise it opens the one way every session is opened (gugu-links.openLink); its failure in this API's codes.
     const { openLink } = await import('./gugu-links');
     const outcome = await openLink({ kind: 'session', sessionId });
@@ -2521,7 +2515,7 @@ const surfaceDispatchHandlers = {
   },
   async showTaskPages(caller) {
     const [{ showSessionAppPages }, { projectionSessionProject }, { openSessionAppPagesOfApp: openTaskPagesOfApp }] = await Promise.all([
-      import('./show-session-app-pages'), import('./projection-session'), sessionServices.sessionActions(),
+      import('./show-session-app-pages'), import('./projection-session'), sessionActions(),
     ]);
     return showSessionAppPages(caller, { projectOf: projectionSessionProject, open: openTaskPagesOfApp, authorize: id => {
       const service = extensionsService(); service.get(id);

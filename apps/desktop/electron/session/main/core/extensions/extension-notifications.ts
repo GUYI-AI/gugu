@@ -1,7 +1,7 @@
 import { Notification } from 'electron';
 import { fileRefOf, isWorkspace, workspaceSession, type AppFileRef, type AppPlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
-import { sessionExtensionServices as sessionServices } from '../session-extension-services';
+import * as sessionServices from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { extensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest';
 

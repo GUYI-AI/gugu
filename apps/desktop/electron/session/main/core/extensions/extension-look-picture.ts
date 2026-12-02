@@ -3,7 +3,7 @@ import { PHONE_VIEWPORT_WIDTH } from '@gugu/core/shared/ui/messageBubbleLayout';
 import { BrowserWindow, type WebContents } from 'electron';
 import { APP_RUNTIME_VERSION } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionPicture } from '@shared/extensions/extension-check';
-import { log } from '@main/lib/logger';
+import { log } from '../session-extension-services';
 import { appRuntimeDir } from './app-runtime-dir';
 
 /**

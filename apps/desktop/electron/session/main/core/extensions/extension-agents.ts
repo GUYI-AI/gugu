@@ -1,12 +1,7 @@
-import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
-import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
-import { sessionExtensionServices as sessionServices } from '../session-extension-services';
-import { sessionModelLabel, sessionPlatformModel } from '@main/core/sessions/platform-model-selection';
-import { sessionModelFromDecision } from '@main/core/sessions/session-model-fact';
-import { refuseItself } from '@main/core/sessions/utils';
+import * as sessionServices from '../session-extension-services';
 import type {
   ExtensionAgentHistoryPage,
   ExtensionAgentMessage,
@@ -90,7 +85,7 @@ export async function listAgentsForExtension(
     options.scope === 'all-machines' ? sessionsElsewhere() : { rows: [], unreached: [] },
     // 运行时读不出来时清单不塌、身份照给、计数为空(behavior:「如实给空」)——但 ❌ 不许静默:那样「运行时挂了」和
     // 「一个活会话都没有」在日志里也长得一样,而这两件事的处置完全不同。
-    readAcpSessionSummaries().catch((error: unknown) => {
+    sessionServices.agentSummaries().catch((error: unknown) => {
       sessionServices.log.warn('extension agent listing: ACP runtime summaries unavailable, counters fall back to null', {
         error: error instanceof Error ? error.message : String(error),
       });
@@ -108,15 +103,9 @@ export async function listAgentsForExtension(
   // Its model as `session_spawn` / `spawnAgent` take it back (`spawn_model_id`): a Gugu model's `platform:<id>`, else
   // the harness's own; null when the session never chose one. 只有本机的行读得到。
   const harnessModels = await sessionServices.agentModels();
-  // A Gugu model's name as the model menu shows it, kept with the session's decision (read once per session and model).
-  const models = new Map(await Promise.all(here.map(async ({ session: { conversationId: id, harness, runtime } }) => {
-    const decision = await sessionPlatformModel(id);
-    const model = sessionModelFromDecision(decision, harnessModels.get(id) ?? null).spawn_model_id ?? null;
-    const custom = customModelRefFromOption(model);
-    return [id, { model, modelLabel: custom ? custom.modelId ?? 'CLI default model' : await sessionModelLabel(id, decision, harness, runtime) }] as const;
-  })));
-  const { outwardProjectIdsOnMachines } = await import('@main/core/projects/project-public-id');
-  const outward = await outwardProjectIdsOnMachines();
+  const models = new Map(await Promise.all(here.map(async ({ session: { conversationId: id, harness, runtime } }) =>
+    [id, await sessionServices.agentModel(id, harnessModels.get(id) ?? null, harness, runtime)] as const)));
+  const outward = await sessionServices.outwardProjectIds();
   const projectIds = await Promise.all(rows.map((row) => (row.session.projectId ? outward(row.session.projectId, row.deviceId) : null)));
   const agents = rows.flatMap((row, index) => {
     const id = row.session.conversationId;
@@ -231,13 +220,8 @@ export async function readAgentHistoryForExtension(options: {
   }
 
   // 一条会话出现在 sessions.list 里 ⇔ 运行时有它的活 cell(start/sync 时 upsert,removeRecord/进程关闭时 delete)。
-  if (row.runtime === 'acp' && (await readAcpSessionSummaries())[sessionId]) {
-    const { getAcpRuntimeClient } = await import('@main/core/acp/controller');
-    const result = await (await getAcpRuntimeClient()).getHistory({
-      sessionId,
-      limit: HISTORY_PAGE,
-      ...(options.before === undefined ? {} : { before: options.before }),
-    });
+  if (row.runtime === 'acp' && (await sessionServices.agentSummaries())[sessionId]) {
+    const result = await sessionServices.acpAgentHistory(sessionId, HISTORY_PAGE, options.before);
     if (!result.success) throw refused('failed', `Could not read that agent's session: ${JSON.stringify(result)}`);
     return { messages: messagesOf(result.data.turns), nextCursor: result.data.nextCursor };
   }
@@ -293,19 +277,11 @@ export async function stopAgentForExtension(options: {
 }): Promise<void> {
   const sessionId = options.visibleAgents.get(options.agentId);
   if (!sessionId) throw notVisible(options.agentId);
-  refuseItself('stop', sessionId, options.bySession);
+  await sessionServices.refuseAgentSelfStop(sessionId, options.bySession);
   const row = await sessionServices.agentRecord(sessionId);
   if (!row) throw notVisible(options.agentId);
 
-  if (row.runtime === 'acp') {
-    const { sessionLife } = await import('@main/core/sessions/session-life');
-    await sessionLife().interrupt(row.id, { k: 'interrupt', reason: 'user-stop' });
-    return;
-  }
-  const { resolveSession } = await import('@main/core/projects/utils');
-  const session = resolveSession(row.projectId, row.id);
-  if (!session) throw new Error('that agent\'s session workspace is not mounted');
-  await session.sessions.stopSession(row.id);
+  await sessionServices.stopAgentSession(row);
 }
 
 /**

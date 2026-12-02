@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { powerMonitor } from 'electron';
 import type { SessionpageSessionRespondRequest } from '@gugu/session-core/session-record/contract';
-import { log } from '@main/lib/logger';
+import { consentTimeline as timeline, log } from '../session-extension-services';
 import {
   APP_INSTALL_DECLINE_OPTION,
   APP_INSTALL_OPTION,
@@ -20,8 +20,6 @@ import { closeExtensionInstallConsent, requestExtensionInstallConsent } from './
  * and there the same ask is an approval in the agent's session already.
  */
 export const IN_USE_IDLE_SECONDS = 60;
-
-const timeline = async () => (await import('../session-extension-services')).sessionExtensionServices.consentTimeline();
 
 interface ConsentInSessionDependencies {
   /** The session timeline's `ask` and `respond`: the one place the ask is kept and every surface's answer settles it. */

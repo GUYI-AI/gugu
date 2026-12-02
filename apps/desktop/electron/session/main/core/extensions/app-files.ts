@@ -1,5 +1,4 @@
 import * as fs from 'node:fs/promises';
-import { canonicalPath, placeUnder } from '@gugu/session-core/files';
 import * as path from 'node:path';
 import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
@@ -7,7 +6,6 @@ import { attachmentFileRef } from '@gugu/core/shared/ui/attachmentModels';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { writeFileHandle } from '@gugu/core/local/files/fileSnapshots';
-import { editorBufferService } from '@main/core/editor/editor-buffer-service';
 import {
   AppFileError,
   contentTypeOf,
@@ -65,9 +63,8 @@ import type { ExtensionFileChangeBatch, PlaceVerb } from '@shared/extensions/bri
 import { folderElsewhereRefusal } from '@shared/extensions/machine-call';
 import { readOneVersion, uploadInParts } from '@shared/extensions/working-copy-upload';
 import type { HandedFile } from '@main/core/extensions/working-copy-files';
-import { sessionExtensionServices as sessionServices } from '../session-extension-services';
+import * as sessionServices from '../session-extension-services';
 import { hearElsewhere, localRootOf } from './app-workspace-location';
-import { changedOnItsMachine, machineFileStreams, openStreamVersion, streamedRange, streamGoesOn } from '@main/core/files/machine-file-streams';
 import { isValidOpenInAppId } from '@shared/openInApps';
 
 /**
@@ -377,7 +374,7 @@ export async function readAppFile(page: DesktopFilePage, args: { ref?: unknown; 
  * go on, fails the read loudly (the stream itself resumes over the link first, `openLinkStream`).
  */
 async function streamedPiece(page: DesktopFilePage, ref: WorkspaceFileRef, offset: number, length: number) {
-  const streams = machineFileStreams();
+  const streams = sessionServices.machineFileStreams();
   if (!streams) return null;
   // The same gates as the call it replaces (`onItsMachine`), before any link is opened for it.
   const folder = await folderElsewhere(ref);
@@ -390,10 +387,10 @@ async function streamedPiece(page: DesktopFilePage, ref: WorkspaceFileRef, offse
   const name = 'id' in ref ? ref.id : ref.name;
   const key = `app\0${page.pageId}\0${placeKey(ref)}\0${name}`;
   // A read going on from where it is goes on on its stream; any other piece asks the link first (streams or fails loudly).
-  const goesOn = streamGoesOn(key, offset);
+  const goesOn = sessionServices.streamGoesOn(key, offset);
   if (!goesOn && !(await streams.linked(deviceId))) return null;
   // A jump inside an open stream keeps its version; a new read anchors one.
-  let version = openStreamVersion(key);
+  let version = sessionServices.openStreamVersion(key);
   if (!version) {
     const anchor = await onItsMachine(page, ref, 'filesRead', { ref, offset: 0, length: 0 });
     if (!anchor.there) return null;
@@ -402,11 +399,11 @@ async function streamedPiece(page: DesktopFilePage, ref: WorkspaceFileRef, offse
   }
   if (offset >= version.size) return { size: version.size, etag: version.etag, offset, data: '' };
   const handed = handedOf(page);
-  let range: Awaited<ReturnType<typeof streamedRange>>;
+  let range: Awaited<ReturnType<typeof sessionServices.streamedRange>>;
   try {
-    range = await streamedRange(key, deviceId, version, (at, stream, etag) => ({ ref, offset: at, stream, ...(etag ? { etag } : {}), ...(handed ? { handed } : {}) }), offset, length);
+    range = await sessionServices.streamedRange(key, deviceId, version, (at, stream, etag) => ({ ref, offset: at, stream, ...(etag ? { etag } : {}), ...(handed ? { handed } : {}) }), offset, length);
   } catch (error) {
-    if (changedOnItsMachine(error)) throw new AppFileError('content-changed', `${pathOfRef(ref)} changed on its computer while it was read`);
+    if (sessionServices.changedOnItsMachine(error)) throw new AppFileError('content-changed', `${pathOfRef(ref)} changed on its computer while it was read`);
     throw error;
   }
   return { size: range.size, etag: range.etag, offset, data: Buffer.from(range.bytes).toString('base64') };
@@ -553,10 +550,7 @@ export async function appFileExists(page: DesktopFilePage, args: { ref?: unknown
   });
 }
 
-/**
- * `files.draft`: a file's unsaved edits, on the machine the file is on, under the key its old editor used there too: its own
- * table, project and workspace, and its path in the working copy, so what that editor left is found.
- */
+/** `files.draft` uses the file's machine and the same workspace key as the old editor. */
 export async function appFileDraft(page: DesktopFilePage, args: { ref?: unknown; text?: unknown }): Promise<string | null | void> {
   const ref = wholeFileRef(page, args.ref, 'files:read', 'draft');
   const there = await onItsMachine(page, ref, 'filesDraft', { ref, ...(args.text === undefined ? {} : { text: args.text }) });
@@ -567,14 +561,8 @@ export async function appFileDraft(page: DesktopFilePage, args: { ref?: unknown;
 /** On this machine: the page that named the file was let through where it is. */
 export async function draftHere(ref: WorkspaceFileRef & { id: string }, text: unknown): Promise<string | null | void> {
   const { projectId, workspaceId, workspaceRoot } = await localRootOf({ workspace: ref.workspace });
-  const workspace = workspaceId ?? ref.workspace;
-  const filePath = path.isAbsolute(ref.id) ? placeUnder(workspaceRoot, canonicalPath(ref.id)) ?? ref.id : ref.id;
-  // Kept under either form of the path: the built-in editor this replaced also wrote absolute ones.
-  const placed = (name: string) => path.isAbsolute(name) ? placeUnder(workspaceRoot, canonicalPath(name)) ?? name : name;
-  const buffers = (await editorBufferService.listBuffers(projectId, workspace)).filter((buffer) => placed(buffer.filePath) === filePath);
-  if (text === undefined) return buffers[0]?.content ?? null;
-  await Promise.all(buffers.map((buffer) => editorBufferService.clearBuffer(projectId, workspace, buffer.filePath)));
-  if (text !== null) await editorBufferService.saveBuffer(projectId, workspace, filePath, String(text));
+  const { editorDraft } = await sessionServices.fileRuntime();
+  return editorDraft(workspaceRoot, projectId, workspaceId ?? ref.workspace, ref.id, text);
 }
 
 /**
@@ -744,8 +732,7 @@ async function localPathOf(page: DesktopFilePage, ref: WorkspaceFileRef, what: s
 
 /** The programs a working copy's file can be opened in on this computer. */
 export async function appOpenInApps(): Promise<Array<{ id: string; label: string }>> {
-  const { appService } = await import('@main/core/app/service');
-  return appService.openInMenu();
+  return (await sessionServices.desktopOpenIn()).openInMenu();
 }
 
 /** 「用 VS Code 打开」: a working copy's file or folder in a program of this computer, as the project's tab menu opens the project. */
@@ -754,7 +741,7 @@ export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown
   if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
   if (!isValidOpenInAppId(args.app)) throw new AppFileError('invalid', 'Say which program, as files.openInApps lists it');
   const target = await localPathOf(page, ref, 'opening', true);
-  const { appService } = await import('@main/core/app/service');
+  const appService = await sessionServices.desktopOpenIn();
   await appService.openIn({ app: args.app, path: target }).catch((error: unknown) => {
     throw new AppFileError('failed', error instanceof Error ? error.message : String(error));
   });

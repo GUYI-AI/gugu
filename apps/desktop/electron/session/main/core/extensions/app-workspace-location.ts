@@ -5,7 +5,7 @@ import { AppFileError } from '@shared/extensions/app-files-core';
 import { workspaceTarget, type WorkspacePlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import { appFileHeardElsewhereChannel, appFileWatchElsewhereChannel } from '@shared/events/appEvents';
-import { sessionExtensionServices as sessionServices } from '../session-extension-services';
+import * as sessionServices from '../session-extension-services';
 
 /**
  * Resolve a canonical folder that exists on this computer. Sessions use the App tool's context lookup and projects
@@ -20,18 +20,13 @@ export async function localRootOf(place: WorkspacePlace): Promise<{ workspaceRoo
   if ('folder' in target) {
     const otherMachines = await sessionServices.remoteMachines();
     if (!(await otherMachines().isThisDevice(target.folder.deviceId))) throw new AppFileError('not-found', 'This folder is on another computer');
-    const { projectFolderOfWorkspace } = await import('@main/core/projects/operations/project-folders');
-    const folder = await projectFolderOfWorkspace(target.folder.workspaceId);
+    const folder = await sessionServices.projectFolderOfWorkspace(target.folder.workspaceId);
     if (!folder) throw new AppFileError('not-found', 'This folder is no longer in a project on this computer');
     return { workspaceRoot: await there(folder.path), projectId: folder.projectId, workspaceId: folder.workspaceId };
   }
   if ('project' in target) {
-    // `project:<id>` is the project's id everywhere (its project group's chat id, project-public-id.ts): this machine's
-    // own row for it is found here, and a local row's id is refused with the id to use instead.
-    const [{ machineLocalProjectOf }, { projectRootFolder }] = await Promise.all([
-      import('@main/core/projects/project-public-id'),
-      import('@main/core/projects/operations/project-folders'),
-    ]);
+    // `project:<id>` names the group's chat. A local row id is refused with the id to use instead.
+    const [machineLocalProjectOf, projectRootFolder] = await Promise.all([sessionServices.machineLocalProject(), sessionServices.projectRootFolder()]);
     const local = await machineLocalProjectOf(target.project).catch((error: unknown) => {
       throw new AppFileError('not-found', error instanceof Error ? error.message : String(error));
     });

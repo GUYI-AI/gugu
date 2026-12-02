@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { WORKSPACE_WRITE_FORCE } from '@gugu/session-core/session-record/contract';
-import { createWorkspaceUploads } from '../files/workspace-transfer';
+import { createWorkspaceUploads } from '../session-extension-services';
 import { FOLDER_PACKAGE_MAX_BYTES } from '@shared/extensions/host-actions';
 
 /**

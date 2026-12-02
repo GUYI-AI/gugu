@@ -1,7 +1,5 @@
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
-import { log } from '@main/lib/logger';
-import { sessionEvents } from '../sessions/session-events';
-import { projectEvents } from '../projects/project-events';
+import { log, projectEvents, sessionEvents } from '../session-extension-services';
 import { randomUUID } from 'node:crypto';
 import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, projectionInputOutcome, type ProjectionInputOutcome, type ProjectionHostPacket, type ProjectionSourceEvent } from '@shared/extensions/projection-protocol';
 import { ExtensionProjections, ProjectionInputFailure } from './extension-projections';

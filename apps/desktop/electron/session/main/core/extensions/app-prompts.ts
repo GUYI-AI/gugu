@@ -1,14 +1,9 @@
 import { localizedManifestText, localizedPromptText } from '@shared/extensions/catalog';
 import { promptsChangedChannel, withOverrides, type PromptLibraryPrompt } from '@shared/prompt-library';
 import { extensionsService } from '@main/core/extensions/extensions-root';
-import { sessionExtensionServices as sessionServices } from '../session-extension-services';
-import { promptLibraryService } from '@main/core/prompt-library/service';
+import * as sessionServices from '../session-extension-services';
 
-/**
- * `gugu.prompts` (34, `prompts`): what the 「Prompt 管理」 App's program does for its agent — the person's own prompts, the
- * same account row the composer's `/` reads (prompt-library.ts). An App's prompts are listed, never written. A delete
- * is shown to the person at once with its undo (prompt-changes.ts).
- */
+/** `gugu.prompts` uses the account's prompt library. App-contributed prompts appear with the person's overrides. */
 const fail = (message: string) => Object.assign(new Error(message), { code: 'invalid' });
 
 /** The same bounds as an App's own prompts (manifest.ts: title 48, text 2000). */
@@ -33,7 +28,7 @@ export async function promptsForApp(method: 'promptsList' | 'promptsSave' | 'pro
     const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
     const matches = (...fields: string[]) => !query || fields.some((field) => field.toLowerCase().includes(query));
     const locale = sessionServices.locale();
-    const { items, overrides } = await promptLibraryService.getPrompts();
+    const { items, overrides } = await sessionServices.appPrompts();
     const offered = enabledApps().flatMap((manifest) => (manifest.contributes.prompts ?? [])
       .map((prompt) => ({ key: `${manifest.id}/${prompt.name}`, app: localizedManifestText(manifest, locale).name, ...localizedPromptText(manifest, prompt, locale) })));
     return {
@@ -46,7 +41,7 @@ export async function promptsForApp(method: 'promptsList' | 'promptsSave' | 'pro
   if (method === 'promptsSave') {
     const id = args.id === undefined ? undefined : text(args.id, 'id');
     const saved: PromptLibraryPrompt = { id: id ?? globalThis.crypto.randomUUID(), title: text(args.title, 'title', 48), prompt: text(args.prompt, 'prompt') };
-    await promptLibraryService.editPrompts((all) => {
+    await sessionServices.editAppPrompts((all) => {
       if (!id) return [...all, saved];
       if (!all.some((prompt) => prompt.id === id)) throw fail(`No prompt ${id}: list gives the ids`);
       return all.map((prompt) => (prompt.id === id ? saved : prompt));
@@ -56,7 +51,7 @@ export async function promptsForApp(method: 'promptsList' | 'promptsSave' | 'pro
   }
   const id = text(args.id, 'id');
   let deleted: PromptLibraryPrompt | undefined;
-  await promptLibraryService.editPrompts((all) => {
+  await sessionServices.editAppPrompts((all) => {
     deleted = all.find((prompt) => prompt.id === id);
     if (!deleted) throw fail(`No prompt ${id}: list gives the ids`);
     return all.filter((prompt) => prompt.id !== id);

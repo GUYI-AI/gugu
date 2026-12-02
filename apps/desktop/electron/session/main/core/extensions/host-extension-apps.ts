@@ -4,7 +4,7 @@ import { app } from 'electron'
 import { appKey } from '@shared/extensions/app-identity'
 import type { ExtensionManifest, ExtensionMcpServerContribution } from '@shared/extensions/manifest'
 import type { ExtensionPicture } from '@shared/extensions/extension-check'
-import { sessionExtensionServices as services } from '../session-extension-services'
+import * as services from '../session-extension-services'
 import { appSourcesRoot, extensionDataRoot, extensionsService } from './extensions-root'
 import { extensionPrograms, type ExtensionPrograms } from './extension-programs'
 import { bundleContentDigest, ensureSessionSnapshot, pruneSessionSnapshots, sessionSnapshotDir } from './extension-session-snapshot'
@@ -14,11 +14,7 @@ import { askInstallInSession } from './consent-in-session'
 import { checkExtensionSurface } from './extension-check'
 import { lookGalleryPicture } from './extension-look-picture'
 
-/**
- * @@@2374 — `gugu_session` app_* 的动作分派。宿主(main.ts)只会把它当成一个不透明的
- * 函数递给 MCP 层:扩展目录与其服务住在会话页这一侧,宿主不该为了装一个工具去
- * 深引会话页的模块图。
- */
+/** @@@2374 — Session 组装 `gugu_session` 的 App 动作，由 main.ts 把入口传给 MCP。 */
 export function createHostExtensionApps(headlessServer: boolean) {
   async function runEmdashExtensionAction(
     action: unknown,
@@ -43,8 +39,7 @@ export function createHostExtensionApps(headlessServer: boolean) {
       ...(caller.hasApp ? { callerHasApp: caller.hasApp } : {}),
     })
     if (!sessionId) return perform(caller.signal)
-    const { runHumanTool, humanToolPending } = await import('../asks/human-tool-wait')
-    return runHumanTool<unknown>(sessionId, 'app_install', caller.signal, perform, humanToolPending)
+    return services.appInstallationWait(sessionId, caller.signal, perform)
   }
 
   /** F14 (L7-b) Whether app_check can run here: its hidden page needs a window, and a Gugu server has none. */
