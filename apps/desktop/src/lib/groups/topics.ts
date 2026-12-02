@@ -1,3 +1,4 @@
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { currentGroupAdmin } from '../groupAdmin'
 // 话题(topic)的服务层 —— product spec。
 //
@@ -50,7 +51,7 @@ export type AgentFloodAdjustment = {
 export const topicService = {
   /** Archive as the signed-in human; the backend checks source-conversation authority. */
   async archiveTopic(chatId: string): Promise<void> {
-    const { data, error } = await chatDb.rpc('archive_topic_as', {
+    const { data, error }: PostgrestSingleResponse<{ chat_id?: unknown; status?: unknown }> = await chatDb.rpc('archive_topic_as', {
       p_chat_id: chatId,
       p_as_user_id: await getCurrentAuthUserId(),
     })
@@ -65,7 +66,7 @@ export const topicService = {
    * 必须有来源:服务端校验来源线存在、我在里面、来源消息真属于它,话题上不许再开话题。
    */
   async createTopic(input: CreateTopicInput): Promise<CreatedTopic> {
-    const { data, error } = await chatDb.rpc('create_topic', {
+    const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('create_topic', {
       ...(input.topicId ? { p_topic_id: input.topicId } : {}),
       p_source_chat_id: input.sourceChatId,
       p_source_message_id: input.sourceMessageId,
@@ -93,7 +94,7 @@ export const topicService = {
    * 给了 topicChatId 就只读那一条(不在这条线上、已归档或看不见 ⇒ 空)。
    */
   async listTopicsOfChat(sourceChatId: string, topicChatId?: string): Promise<TopicSummary[]> {
-    const { data, error } = await chatDb.rpc('list_topics_of_chat', topicChatId
+    const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_topics_of_chat', topicChatId
       ? { p_source_chat_id: sourceChatId, p_topic_chat_id: topicChatId }
       : { p_source_chat_id: sourceChatId })
     if (error) throw new Error(error.message)

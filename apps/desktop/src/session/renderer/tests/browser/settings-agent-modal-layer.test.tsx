@@ -18,13 +18,10 @@ const fixture = vi.hoisted(() => ({
 }));
 // Only external identity/presence/device reads are fixtures. Both dialogs, their
 // portals, styles and the look/model panes are the actual product components.
-vi.mock('@/lib/myAssistant', async (original) => ({
+vi.mock('@/lib/retiredAssistant', async (original) => ({
   ...await original<object>(),
-  useMyAssistantContact: () => ({ contact: fixture.assistant, reading: { state: 'value', value: { agentId: fixture.assistant.id, provisionDeviceId: null }, stale: false, error: null }, homeDeviceId: null }),
-  useMyAssistant: () => ({ state: 'value', value: { agentId: fixture.assistant.id, provisionDeviceId: null }, stale: false, error: null }),
-}));
-vi.mock('@/lib/useAssistantHome', () => ({
-  useAssistantHome: () => ({ mine: { reading: { state: 'value', value: { agentId: fixture.assistant.id, provisionDeviceId: null }, stale: false, error: null } }, contact: fixture.assistant, home: null, localDeviceId: null, snapshot: null, cloudDeviceId: null, cloudComputer: { state: 'value', value: { available: false }, stale: false, error: null }, devices: [] }),
+  useRetiredAssistantContact: () => ({ contact: fixture.assistant, reading: { state: 'value', value: { agentId: fixture.assistant.id, provisionDeviceId: null }, stale: false, error: null } }),
+  useRetiredAssistant: () => ({ state: 'value', value: { agentId: fixture.assistant.id, provisionDeviceId: null }, stale: false, error: null }),
 }));
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../../../../../tests/support/agentDisplayStatusTestDouble'));
 vi.mock('@/session/renderer/lib/ipc', async (original) => ({ ...await original<object>(), invokeOnMachine: async () => ({ ok: true }) }));

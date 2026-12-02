@@ -1,3 +1,4 @@
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { archiveIdentity } from '@gugu/core/cloud/agentIdentityRemoval'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import type { Device } from '@gugu/core/shared/types/chat'
@@ -22,7 +23,7 @@ function host(device: Device) {
 /** The device my agent's task runs on, read from the cloud alone (no call to that device). null = no task host. */
 async function agentHostDevice(agentUserId: string): Promise<Device | null> {
   const owner = await getCurrentAuthUserId()
-  const { data: agent, error } = await identityDb.from('users').select('id, device_id').eq('id', agentUserId).eq('owner_user_id', owner).eq('type', 'agent').single()
+  const { data: agent, error }: PostgrestSingleResponse<{ device_id: string | null }> = await identityDb.from('users').select('id, device_id').eq('id', agentUserId).eq('owner_user_id', owner).eq('type', 'agent').single()
   if (error) throw error
   if (!agent.device_id) return null
   const { data: registered, error: deviceError } = await identityDb.from('gugu_devices').select('device_id').eq('user_id', owner).eq('device_id', agent.device_id).maybeSingle()

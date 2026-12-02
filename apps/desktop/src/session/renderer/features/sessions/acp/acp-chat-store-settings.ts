@@ -1,5 +1,6 @@
 import { runInAction } from 'mobx';
 import type { LiveSettingResult } from '@gugu/session-core/acp';
+import type { Result } from '@gugu/session-shared';
 import { getAcpRuntimeClient } from '@renderer/lib/acp/runtime-client';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
@@ -109,6 +110,35 @@ function settleLiveSetting(
   return null;
 }
 
+function settleModelChange(
+  store: SettingsHost,
+  result: Result<LiveSettingResult, unknown>,
+): LiveSettingOutcome {
+  // The menu locks during a turn; this is the turn that started while it was open. Nothing is wrong with the
+  // model or the session, so nothing stays on the picker.
+  if (!result.success && (result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
+    toast({ title: translateSessionMessage('composer.modelBusy') });
+    return null;
+  }
+  const rejection = result.success ? null : modelSettingRejection(result.error);
+  const reason = result.success ? undefined : describeFailureCause(result.error);
+  const displayReason = rejection ? reason?.split('\n')[0] : reason;
+  runInAction(() => {
+    if (!result.success) {
+      store.modelSettingError = failureReason(displayReason ?? '')
+        ? failureText(displayReason ?? '', translateSessionMessage)
+        : translateSessionMessage('taskError.settingFailedRetry');
+    } else if (result.data.status === 'applied') {
+      store.modelSettingError = null;
+    }
+  });
+  if (!result.success && rejection) {
+    store._toastError('acpFailure.changeModel', result.error, displayReason);
+    return rejection;
+  }
+  return settleLiveSetting(store, 'acpFailure.changeModel', result);
+}
+
 export async function setModel(store: SettingsHost, model: string): Promise<LiveSettingOutcome> {
   if (!store.session && store.starting) return chooseAtStartup(store, 'model', model, 'acpFailure.changeSetting');
   // 没有活会话(起不来、或已经停了):换模型不需要它 —— 这一维只能按记录重开,交给调用方那条
@@ -119,29 +149,7 @@ export async function setModel(store: SettingsHost, model: string): Promise<Live
   try {
     store._modelSettingRecovery = false;
     const result = await session.setModelOption('model', model);
-    // The menu locks during a turn; this is the turn that started while it was open. Nothing is wrong with the
-    // model or the session, so nothing stays on the picker.
-    if (!result.success && (result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
-      toast({ title: translateSessionMessage('composer.modelBusy') });
-      return null;
-    }
-    const rejection = result.success ? null : modelSettingRejection(result.error);
-    const reason = result.success ? undefined : describeFailureCause(result.error);
-    const displayReason = rejection ? reason?.split('\n')[0] : reason;
-    runInAction(() => {
-      if (!result.success) {
-        store.modelSettingError = failureReason(displayReason ?? '')
-          ? failureText(displayReason ?? '', translateSessionMessage)
-          : translateSessionMessage('taskError.settingFailedRetry');
-      } else if (result.data.status === 'applied') {
-        store.modelSettingError = null;
-      }
-    });
-    if (!result.success && rejection) {
-      store._toastError('acpFailure.changeModel', result.error, displayReason);
-      return rejection;
-    }
-    return settleLiveSetting(store, 'acpFailure.changeModel', result);
+    return settleModelChange(store, result);
   } catch (error: unknown) {
     const rejection = modelSettingRejection(error);
     const reason = describeFailureCause(error);

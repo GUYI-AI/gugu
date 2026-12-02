@@ -139,7 +139,7 @@ vi.mock('@main/core/acp/controller', () => ({
   }),
 }));
 
-vi.mock('@main/core/sessions/session-orchestration', () => ({
+vi.mock('@main/core/sessions/spawn-model-selection', () => ({
   resolveCreateModelChoice: async (_provider: string, _runtime: string, model: string) =>
     model.startsWith('platform:')
       ? { model: null, platformModel: { modelId: model.slice('platform:'.length) } }

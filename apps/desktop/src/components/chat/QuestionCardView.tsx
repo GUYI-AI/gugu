@@ -12,14 +12,14 @@ import { AgentMarkGlyph } from '../AgentMarkGlyph'
 import { composerCardCopy } from '../../lib/composerCardCopy'
 import { useAvatarIdentity } from '../../lib/avatarIdentity'
 import { unknownMemberName } from '../../lib/memberFallbackName'
-import { assistantTimelineClient } from '../assistant/assistantTimelineClient'
+import { sessionTimelineClient } from '@/components/session-watch/sessionTimelineClient'
 import { AgentHarnessIcon } from '../AgentHarnessIdentity'
 import { Button } from '../ui/Button'
 import { openTaskCardSession } from './openTaskCardSession'
 import { AgentQuestionCard } from './AgentQuestionCard'
 import { AgentQuestionAnswers } from './AgentQuestionAnswers'
 import { Markdown } from '../markdown/Markdown'
-import '../../i18n/registerAssistantCatalog'
+import '../../i18n/registerQuestionsCatalog'
 
 /**
  * gugu-dev#181 ⑨ 问题卡:agent 在群里问它的主人,引用它正回的那一条。与任务卡同一个面:是什么(右上时刻)、问题、选项、一行状态。
@@ -37,7 +37,7 @@ export function QuestionCardView({ card, chatId, messageId, agentUserId, time, m
   /** History (an old private chat): the question as it was asked, ❌ answer controls, ❌ a read of the owner's session. */
   readOnly?: boolean
 }) {
-  const { t } = useTranslation('assistant')
+  const { t } = useTranslation('questions')
   const { user } = useAuth()
   const owner = useAvatarIdentity(card.ownerUserId)
   const ownerName = owner?.display_name || unknownMemberName()
@@ -45,14 +45,14 @@ export function QuestionCardView({ card, chatId, messageId, agentUserId, time, m
   const device = devices.find((row) => row.device_id === card.deviceId)
   const addressedToMe = user?.id === card.ownerUserId
   const mine = !readOnly && addressedToMe && Boolean(device)
-  const head = addressedToMe ? t(composerCardCopy.question.head, { ns: 'messaging' }) : t('question.needsOwner', { name: ownerName })
-  const read = useTimelineSession(assistantTimelineClient(device?.is_current_device === true), mobile ? 'mobile' : 'desktop', card.deviceId, card.sessionId, mine && !card.settled)
+  const head = addressedToMe ? t(composerCardCopy.question.head, { ns: 'messaging' }) : t('needsOwner', { name: ownerName })
+  const read = useTimelineSession(sessionTimelineClient(device?.is_current_device === true), mobile ? 'mobile' : 'desktop', card.deviceId, card.sessionId, mine && !card.settled)
   const settlement = read.timeline.settlements[card.questionId] ?? null
   if (card.settled) return <div className="question-message-card" data-testid="composer-card" data-card-type="question">
     <div className="question-message-card__head"><AgentHarnessIcon agentId={agentUserId} size={16} /><span>{head}</span><span>{time}</span></div>
     <div className="question-message-card__receipt" data-testid="agent-question-receipt">
-      {card.settled.state === 'discuss' && card.questions?.length && <p className="question-message-card__state">{t('question.count', { count: card.questions.length })}</p>}
-      <p className="question-message-card__state">{t(card.settled.state === 'answered' ? 'question.answered' : card.settled.state === 'discuss' ? 'question.discuss' : 'question.withdrawn')}</p>
+      {card.settled.state === 'discuss' && card.questions?.length && <p className="question-message-card__state">{t('count', { count: card.questions.length })}</p>}
+      <p className="question-message-card__state">{t(card.settled.state === 'answered' ? 'answered' : card.settled.state === 'discuss' ? 'discuss' : 'withdrawn')}</p>
       {card.settled.state === 'answered' && (card.questions
         ? <AgentQuestionAnswers questions={card.questions} answers={card.settled.answers} />
         : <p className="question-message-card__state">{questionAnsweredText(JSON.stringify(card.settled.answers))}</p>)}
@@ -70,17 +70,17 @@ export function QuestionCardView({ card, chatId, messageId, agentUserId, time, m
             onDiscuss={() => read.respond({ itemId: card.questionId, kind: 'question', discuss: true })}
             respond={answers => read.respond({ itemId: card.questionId, kind: 'question', answers })} />
         : <div className="question-message-card__receipt" data-testid="agent-question-receipt">
-            {settlement.optionId === 'discuss' && <p className="question-message-card__state">{t('question.count', { count: settlement.questions.length })}</p>}
-            <p className="question-message-card__state">{t(settlement.optionId === 'discuss' ? 'question.discuss' : settlement.state === 'resolved' ? 'question.answered' : 'question.withdrawn')}</p>
+            {settlement.optionId === 'discuss' && <p className="question-message-card__state">{t('count', { count: settlement.questions.length })}</p>}
+            <p className="question-message-card__state">{t(settlement.optionId === 'discuss' ? 'discuss' : settlement.state === 'resolved' ? 'answered' : 'withdrawn')}</p>
             {completeAnswers && <AgentQuestionAnswers questions={settlement.questions} answers={completeAnswers} />}
-            {settlement.state === 'resolved' && settlement.optionId !== 'discuss' && !completeAnswers && <p className="question-message-card__state">{t('question.answerUnreadable')}</p>}
+            {settlement.state === 'resolved' && settlement.optionId !== 'discuss' && !completeAnswers && <p className="question-message-card__state">{t('answerUnreadable')}</p>}
           </div>}
     </div>
   }
   if (card.questions?.length) return <div className="question-message-card" data-testid="composer-card" data-card-type="question">
     <div className="question-message-card__head"><AgentHarnessIcon agentId={agentUserId} size={16} /><span>{head}</span><span>{time}</span></div>
     <ReadonlyAgentQuestions questions={card.questions} mobile={mobile} />
-    {!readOnly && <p className="question-message-card__waiting"><AgentMarkGlyph kind="warn" />{t('question.waitingForOwner', { name: ownerName })}</p>}
+    {!readOnly && <p className="question-message-card__waiting"><AgentMarkGlyph kind="warn" />{t('waitingForOwner', { name: ownerName })}</p>}
   </div>
   const openable = mine && device?.is_current_device === true && card.options.length === 0
   const interactiveTime = typeof time !== 'string'
@@ -114,17 +114,17 @@ export function QuestionCardView({ card, chatId, messageId, agentUserId, time, m
 
 /** Public wording only: no private timeline, answer controls or inferred end state. */
 function ReadonlyAgentQuestions({ questions, mobile }: { questions: readonly SettlementQuestion[]; mobile: boolean }) {
-  const { t } = useTranslation('assistant')
+  const { t } = useTranslation('questions')
   return <div className="agent-question-card" data-embedded="true" data-readonly="true" data-mobile={mobile || undefined} data-testid="question-card-readonly">
-    <div className="agent-question-card__head"><span>{t('question.count', { count: questions.length })}</span></div>
+    <div className="agent-question-card__head"><span>{t('count', { count: questions.length })}</span></div>
     {questions.map((question, index) => <div className="agent-question-card__readonly-question" key={index}>
-      <div className="agent-question-card__step"><span>{question.header}</span><span>{t(question.multiSelect ? 'question.multiSelect' : 'question.singleSelect')}</span></div>
+      <div className="agent-question-card__step"><span>{question.header}</span><span>{t(question.multiSelect ? 'multiSelect' : 'singleSelect')}</span></div>
       <div className="agent-question-card__question"><Markdown trust="chat" content={question.question} /></div>
       <div className="agent-question-card__options">
         {question.options.map(option => <div className="agent-question-card__option" key={option.optionId}>
           <span className="agent-question-card__label">{option.name}</span>{option.description && <span className="agent-question-card__detail">{option.description}</span>}
         </div>)}
-        <div className="agent-question-card__option"><span className="agent-question-card__label">{t('question.other')}</span></div>
+        <div className="agent-question-card__option"><span className="agent-question-card__label">{t('other')}</span></div>
       </div>
     </div>)}
   </div>
@@ -148,20 +148,20 @@ function QuestionCardOptions({ card, chatId, messageId, answerable }: { card: Qu
 
 /** 一行状态:待你回答 = 需要你的三角(AgentMarkGlyph,同头像角);答了 =「已回答：X」;收回了 = 这次提问已结束。 */
 function QuestionCardState({ settlement, inSession }: { settlement: Settlement | null; inSession: boolean }) {
-  const { t } = useTranslation('assistant')
+  const { t } = useTranslation('questions')
   if (!settlement) return null
   if (settlement.state === 'pending') {
     return (
       <span className="flex h-5 items-center gap-2 text-[var(--font-caption)] text-[var(--muted-fg)]">
         <AgentMarkGlyph kind="warn" className="mx-[3px]" />
-        {inSession ? t('message.taskCard.questionInSession', { ns: 'messaging' }) : t('question.waiting')}
+        {inSession ? t('message.taskCard.questionInSession', { ns: 'messaging' }) : t('waiting')}
       </span>
     )
   }
   const answered = settlement.state === 'resolved' ? questionAnsweredText(settlement.optionId) : ''
   return (
     <span className="truncate text-[var(--font-caption)] text-[var(--muted-fg)]">
-      {answered ? t('message.taskCard.questionAnswered', { ns: 'messaging', answer: answered }) : t('question.withdrawn')}
+      {answered ? t('message.taskCard.questionAnswered', { ns: 'messaging', answer: answered }) : t('withdrawn')}
     </span>
   )
 }

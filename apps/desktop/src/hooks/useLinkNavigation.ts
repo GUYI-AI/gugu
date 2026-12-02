@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import '../i18n/registerLinksCatalog'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { chatShowingFile, OPEN_LINK_TARGET, OpenSuperseded, type LinkNavigation } from '../lib/guguLinks'
@@ -9,8 +10,6 @@ import type { AppOpenWithDetail } from '../session/shared/extensions/app-runtime
 import { readMobileShell } from './useMobileShell'
 import { opensInImageViewer } from '../lib/imageViewer'
 import { SERVER_LOGIN_APPROVE_EVENT } from '../lib/inAppLinks'
-import { readAssistantShellBridge } from '../lib/assistantShellBridge'
-import { OPEN_ASSISTANT_TASK_CHAT } from '../lib/assistantTaskChat'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { readableTopic } from '../lib/readableTopic'
 import { chatService } from '../lib/chat'
@@ -24,6 +23,8 @@ export function useLinkNavigation(input: {
   ownerId: string
   /** Read when a link opens: the shell does not subscribe to the chat list or contacts for this. */
   chats: () => readonly ChatItem[]
+  /** A conversation the list does not hold yet (just made, just joined): its row, read now. */
+  readChat: (chatId: string) => Promise<ChatItem | undefined>
   contacts: () => readonly ContactUser[]
   /** `beside`: a Ctrl/Cmd-click, beside what the screen view shows. */
   openChat: (chatId: string, beside?: boolean) => string | void
@@ -33,11 +34,10 @@ export function useLinkNavigation(input: {
   openProject: (projectId: string) => void
   openAppDetail?: (target: ExtensionAppDetailLink) => void | Promise<void>
   openOwnApp: (extensionId: string, tab: string) => void
-  openAssistant: (tasks: boolean) => string | void
 }) {
   const current = useRef(input)
   current.current = input
-  const { t } = useTranslation('assistant')
+  const { t } = useTranslation('links')
   const messages = useRef({ t })
   messages.current = { t }
   useEffect(() => {
@@ -49,17 +49,17 @@ export function useLinkNavigation(input: {
       if (target.kind === 'sender') {
         const sender = state.contacts().find(contact => contact.id === target.userId)
           ?? readIdentityDirectoryBridge()?.getSnapshot()?.[target.userId]
-        if (!target.file && (!sender || !state.openSender)) throw new Error(messages.current.t('links.unavailable'))
+        if (!target.file && (!sender || !state.openSender)) throw new Error(messages.current.t('unavailable'))
         let sourceChatId: string | undefined
         if (target.sourceChatId && !readMobileShell()) {
           const source = state.chats().find(chat => chat.id === target.sourceChatId)
-          if (!source || (source.kind !== 'group' && source.kind !== 'topic')) throw new Error(messages.current.t('links.unavailable'))
+          if (!source || (source.kind !== 'group' && source.kind !== 'topic')) throw new Error(messages.current.t('unavailable'))
           sourceChatId = (source.kind === 'topic' ? source.source_chat_id : source.id) ?? undefined
-          if (!sourceChatId) throw new Error(messages.current.t('links.unavailable'))
+          if (!sourceChatId) throw new Error(messages.current.t('unavailable'))
         }
         // Only an agent of this person's has a task here to read its path in.
         if (target.file) {
-          if (!openOwnedAgentFile(target.userId, sourceChatId, target.file)) throw new Error(messages.current.t('links.fileOnSenderMachine'))
+          if (!openOwnedAgentFile(target.userId, sourceChatId, target.file)) throw new Error(messages.current.t('fileOnSenderMachine'))
         // Beside: their 1:1 of its own, next to what the screen shows (❌ a participant inside the group it was clicked in).
         } else if (target.beside) await state.openSender!(sender!, undefined, true)
         else if (sourceChatId) await state.openSender!(sender!, sourceChatId)
@@ -152,15 +152,14 @@ export function useLinkNavigation(input: {
       }
       if (target.kind !== 'chat') throw new Error('This target is not available in the chat shell')
       const chatId = resolveChatId(target.chatId) ?? target.chatId
-      const chat = state.chats().find((row) => row.id === chatId) ?? await readableTopic.reread(chatId)
+      const chat = state.chats().find((row) => row.id === chatId) ?? await state.readChat(chatId) ?? await readableTopic.reread(chatId)
       if (!chat) throw new Error('Conversation reference is unavailable')
       if (target.messageId) {
         const message = await chatService.getMessageById(target.messageId, state.ownerId)
         if (!message || message.chat_id !== chat.id || message.retracted_at) throw new Error('Message reference is unavailable')
       }
       if (asked !== generation || current.current.ownerId !== state.ownerId) return
-      const assistant = readAssistantShellBridge()?.getSnapshot()
-      const viewportKey = chat.id === assistant?.chatId ? state.openAssistant(false) : state.openChat(chat.id, target.beside === true)
+      const viewportKey = state.openChat(chat.id, target.beside === true)
       if (target.messageId) {
         revealChatWorkspaceMessage(chat.id)
         askReveal(chat.id, target.messageId, viewportKey || undefined)
@@ -181,15 +180,13 @@ export function useLinkNavigation(input: {
       const done: ReturnType<typeof open> = open(request).catch((error: unknown) => {
         if ((asked !== generation || owner !== current.current.ownerId) && request.target.kind !== 'file') return undefined
         // A file that did not open is not a deleted message: say so plainly (its cause stays on the error for App pages).
-        throw error instanceof OpenSuperseded ? error : targetError(request.target, error, messages.current.t(request.target.kind === 'file' ? 'links.fileOpenFailed' : 'links.unavailable'))
+        throw error instanceof OpenSuperseded ? error : targetError(request.target, error, messages.current.t(request.target.kind === 'file' ? 'fileOpenFailed' : 'unavailable'))
       }).finally(() => { if (opening?.done === done) opening = null })
       if (file) opening = { file, done }
       void done.then(request.resolve, request.reject)
     }
-    const receiveTask = () => { generation++; current.current.openAssistant(true) }
-    window.addEventListener(OPEN_ASSISTANT_TASK_CHAT, receiveTask)
     window.addEventListener(OPEN_LINK_TARGET, receive)
-    return () => { generation++; window.removeEventListener(OPEN_LINK_TARGET, receive); window.removeEventListener(OPEN_ASSISTANT_TASK_CHAT, receiveTask) }
+    return () => { generation++; window.removeEventListener(OPEN_LINK_TARGET, receive) }
   }, [])
 }
 

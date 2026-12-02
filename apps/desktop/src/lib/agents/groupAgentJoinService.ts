@@ -1,3 +1,4 @@
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { messageForUser } from '../userFacingError'
 import { i18n } from '@/i18n'
 import { chatDb } from '../supabase'
@@ -26,7 +27,7 @@ export function groupJoinError(error: { message: string }): Error {
  */
 export async function addGroupAgent(chatId: string, agentUserId: string, role: string): Promise<GroupAgentJoinOutcome> {
   const admin = await currentGroupAdmin()
-  let result
+  let result: Awaited<ReturnType<typeof admin.addAgent>>
   try { result = await admin.addAgent(chatId, agentUserId) } catch (error) { throw groupJoinError(error as Error) }
   if (result.status === 'pending_approval') return 'pending_approval'
   if (role !== 'member') {
@@ -38,7 +39,7 @@ export async function addGroupAgent(chatId: string, agentUserId: string, role: s
 
 /** 我替自己的 agent 发起过的入群请求(待审 / 已批准 / 已拒绝),每个 agent 取最近一条。 */
 export async function listMyAgentJoinRequests(chatId: string): Promise<Map<string, AgentJoinRequestStatus>> {
-  const { data, error } = await chatDb.rpc('list_my_agent_join_requests', { p_chat_id: chatId })
+  const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_my_agent_join_requests', { p_chat_id: chatId })
   if (error) throw new Error(messageForUser(error), { cause: error })
   return latestAgentJoinRequestStatus((data ?? []) as Array<{ agent_user_id: string; status: string }>)
 }

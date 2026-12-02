@@ -39,9 +39,7 @@ export function AgentShareHost() {
   // 号一到位就地变成可复制的名片(❌ 一句 toast 把人挡在外面)。
   useEffect(() => {
     const handleSessionpageShareAgent = (event: Event) => {
-      const detail = (event as CustomEvent).detail as
-        | { agentUserId?: string; displayName?: string; sessionId?: string }
-        | undefined
+      const detail = (event as CustomEvent<{ agentUserId?: string; displayName?: string; sessionId?: string } | undefined>).detail
       if (!detail?.agentUserId) return
       const contact = contacts.find((c) => c.id === detail.agentUserId)
       const name = contact?.alias?.trim() || contact?.display_name || detail.displayName || detail.agentUserId
@@ -51,7 +49,7 @@ export function AgentShareHost() {
     // 这个会话根本没有绑定 agent(还没 provision 完 / 非会话页 provider):点了也要有反应并说清原因,
     // ❌ 让入口点下去毫无动静(owner 实机反馈「分享按钮点击没反应」)。
     const handleUnavailable = (event: Event) => {
-      const reason = (event as CustomEvent).detail
+      const reason = (event as CustomEvent<unknown>).detail
       toast(typeof reason === 'string' && reason ? reason : t('shell.toast.shareUnavailable'), 'info')
     }
     window.addEventListener(UI_EVENTS.sessionpageShareAgent, handleSessionpageShareAgent)

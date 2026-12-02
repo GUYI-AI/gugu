@@ -159,37 +159,9 @@ export function cloudPart(raw: RawHost, host: GuguHost): Record<string, unknown>
   if (raw.cloud) {
     const cloud = raw.cloud;
     const write = cloud.write ?? cloud.programWrite;
-    const on = cloud.subscribe && cloud.unsubscribe && raw.onCloudHeard ? (() => {
-      type Heard = { subscribed: true } | { payload: Record<string, unknown> };
-      const { subscribe, unsubscribe } = cloud as Required<typeof cloud>;
-      const onCloudHeard = raw.onCloudHeard!;
-      const listeners = new Map<string, Set<(heard: Heard) => void>>();
-      const keyOf = (topic: string, event: string) => `${topic}\n${event}`;
-      let hearing: (() => void) | null = null;
-      return (topic: unknown, event: unknown, handler: (heard: Heard) => void): (() => void) => {
-        if (typeof topic !== 'string' || !topic || typeof event !== 'string' || !event) throw guguError('invalid', 'cloud.on(topic, event, fn) names a topic and an event');
-        if (typeof handler !== 'function') throw guguError('invalid', 'cloud.on(topic, event, fn) takes a function');
-        hearing ??= onCloudHeard((heardTopic, heardEvent, heard) => {
-          for (const fn of listeners.get(keyOf(heardTopic, heardEvent)) ?? []) fn(heard);
-        });
-        const key = keyOf(topic, event);
-        let handlers = listeners.get(key);
-        if (!handlers) {
-          handlers = new Set();
-          listeners.set(key, handlers);
-          subscribe(topic, event).catch((error: unknown) => {
-            void host.reportError(`gugu.cloud.on(${topic}): ${error instanceof Error ? error.message : String(error)}`).catch(() => undefined);
-          });
-        }
-        handlers.add(handler);
-        return () => {
-          const current = listeners.get(key);
-          if (!current?.delete(handler) || current.size > 0) return;
-          listeners.delete(key);
-          void unsubscribe(topic, event).catch(() => undefined);
-        };
-      };
-    })() : undefined;
+    const on = cloud.subscribe && cloud.unsubscribe && raw.onCloudHeard
+      ? createCloudListener(host, cloud, raw)
+      : undefined;
     api.cloud = Object.freeze({
       read: coded(cloud.read),
       ...(write ? { write: coded(write) } : {}),
@@ -197,4 +169,40 @@ export function cloudPart(raw: RawHost, host: GuguHost): Record<string, unknown>
     });
   }
   return api;
+}
+
+function createCloudListener(
+  host: GuguHost,
+  cloud: NonNullable<GuguHost['cloud']>,
+  raw: RawHost,
+) {
+  type Heard = { subscribed: true } | { payload: Record<string, unknown> };
+  const { subscribe, unsubscribe } = cloud as Required<typeof cloud>;
+  const onCloudHeard = raw.onCloudHeard!;
+  const listeners = new Map<string, Set<(heard: Heard) => void>>();
+  const keyOf = (topic: string, event: string) => `${topic}\n${event}`;
+  let hearing: (() => void) | null = null;
+  return (topic: unknown, event: unknown, handler: (heard: Heard) => void): (() => void) => {
+    if (typeof topic !== 'string' || !topic || typeof event !== 'string' || !event) throw guguError('invalid', 'cloud.on(topic, event, fn) names a topic and an event');
+    if (typeof handler !== 'function') throw guguError('invalid', 'cloud.on(topic, event, fn) takes a function');
+    hearing ??= onCloudHeard((heardTopic, heardEvent, heard) => {
+      for (const fn of listeners.get(keyOf(heardTopic, heardEvent)) ?? []) fn(heard);
+    });
+    const key = keyOf(topic, event);
+    let handlers = listeners.get(key);
+    if (!handlers) {
+      handlers = new Set();
+      listeners.set(key, handlers);
+      subscribe(topic, event).catch((error: unknown) => {
+        void host.reportError(`gugu.cloud.on(${topic}): ${error instanceof Error ? error.message : String(error)}`).catch(() => undefined);
+      });
+    }
+    handlers.add(handler);
+    return () => {
+      const current = listeners.get(key);
+      if (!current?.delete(handler) || current.size > 0) return;
+      listeners.delete(key);
+      void unsubscribe(topic, event).catch(() => undefined);
+    };
+  };
 }

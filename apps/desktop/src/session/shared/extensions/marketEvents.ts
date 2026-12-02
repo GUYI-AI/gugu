@@ -1,5 +1,4 @@
 import { defineEvent } from '@shared/lib/ipc/events';
-import type { FirstRunState } from './first-run';
 import type { MarketDownloadProgress } from './market';
 import type { MarketRefreshed } from './market-snapshot';
 
@@ -34,13 +33,6 @@ export const extensionsQuitChangedChannel = defineEvent<{ quit: string[] }>('ext
  * 打开 App 页那一趟的结果也由 `marketRefresh` 的回答带回(别的机器的推送未必转得过来)。
  */
 export const marketRefreshedChannel = defineEvent<MarketRefreshed>('extensions.market.refreshed');
-
-/**
- * 主进程 → 渲染层:首启默认组里还在路上的 App、这个 profile 还有没有没装完的,变了(161 10-16)。群面板对它们会开的文件说
- * 「正在装好」,装上就当场打开;一个这次没装上(`installing: false`)就说还没装好、可以再试;还没读到市场(`pending` 而没有 App)
- * 时打开一个没人能开的文件,先再试一次首启。
- */
-export const firstRunArrivingChannel = defineEvent<FirstRunState>('extensions.first-run.arriving');
 
 /**
  * 主进程 → 每个连着这台机器的窗口:这台机器上一个 App 的程序发了一条通知(owner 10-16「程序跟着数据」)。本机的页面由主进程直接收;

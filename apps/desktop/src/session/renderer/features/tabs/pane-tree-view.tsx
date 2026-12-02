@@ -191,6 +191,8 @@ const Cut = observer(function Cut({ node, ...rest }: TreeProps) {
     onShares={(sizes) => layout.setSplitSizes(split.id, sizes)}
     onEqualize={() => layout.equalizeSplit(split.id)}
     divider={chatDivider ? { at: 0, ref: divider.handleRef, onPointerDown: divider.start, props: { 'data-chat-tool-divider': '' } } : undefined}
+    // The conversation and the tools as two cards (also while the tools go off): the line is their edge.
+    hardEdges={root && !!layout.chatToolCardPaneId}
   >
     {chatDivider && divider.preview && <div
       className={`pointer-events-none absolute inset-y-0 border-foreground/25 bg-foreground/10 ${divider.preview === 'left' ? 'left-0 border-r' : 'right-0 border-l'}`}

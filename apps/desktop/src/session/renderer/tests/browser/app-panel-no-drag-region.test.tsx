@@ -45,7 +45,7 @@ const { WorkspaceContentLayout } = await import('@renderer/lib/layout/workspace-
 const { setAppConversationPanelCollapsed } = await import('@renderer/features/apps/app-conversation-panel');
 const { installedExtensions } = await import('@renderer/features/extensions/installed-extensions');
 const { installAppConversationSurfaceBridge, publishAppConversationSurfaces } = await import('@/lib/appConversationSurfaceBridge');
-const { installAssistantShellBridge, publishAssistantShell } = await import('@/lib/assistantShellBridge');
+const { installShellIdentityBridge, publishShellIdentity } = await import('@/lib/shellIdentity');
 const { installShellSlots } = await import('@/lib/shellSlots');
 const { EXTENSION_API_VERSION } = await import('@shared/extensions/manifest');
 
@@ -101,7 +101,7 @@ beforeEach(async () => {
   localStorage.clear();
   installShellSlots();
   installAppConversationSurfaceBridge();
-  installAssistantShellBridge();
+  installShellIdentityBridge();
   installedExtensions.set(['local'], {
     extensions: [{
       id: APP, name: 'Gugu', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', entry: 'index.html',
@@ -109,10 +109,7 @@ beforeEach(async () => {
     }],
     invalid: [], icons: {}, appIcons: {}, disabled: [], disclosure: {}, dock: [APP],
   } as never);
-  publishAssistantShell({
-    cloudAvailable: false, canHostHere: true, cloud: null, loadError: null, assistant: { id: 'a1', display_name: '小咕', avatar: null, created_at: null },
-    assistantState: 'found', ownerName: 'U', ownerId: OWNER, chatId: CHAT, home: null, setup: null, member: false, preparing: false,
-  } as never);
+  publishShellIdentity({ ownerId: OWNER, ownerName: 'U', ownerAvatar: null, retiredAssistant: { id: 'a1', display_name: '小咕', avatar: null }, retiredAssistantState: 'found', retiredAssistantChatId: CHAT } as never);
   publishAppConversationSurfaces({ [APP]: CHAT });
   host = document.createElement('div');
   host.className = 'emlight gugu-skin';

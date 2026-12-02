@@ -139,6 +139,160 @@ export function openMachineSessionHostPipe(deviceId: string): SessionHostPipeOpe
   return openRemoteSessionHostPipe(deviceId, defaultDeps, { heartbeatReplyTimeoutMs: HEARTBEAT_REPLY_TIMEOUT_MS })
 }
 
+type RemoteFrameWindow = {
+  deviceId: string
+  client: string
+  deps: DeviceRpcDeps
+  closed(): boolean
+  heard(): number
+  notePeerActivity(): void
+  shut(reason: string): void
+}
+
+async function sendRemoteFrameBatch(
+  window: RemoteFrameWindow, batch: SessionHostFrameBatch, timeoutMs: number,
+  probe: boolean, heardAtSend: number, onSettled: () => void,
+): Promise<void> {
+  const { client, deps, deviceId } = window
+  try {
+    for (let attempt = 1; !window.closed(); attempt += 1) {
+      try {
+        const reply = await deps.call(deviceId, SESSION_HOST_RPC.frame, batch, { timeoutMs })
+        // 那台机器已经不认这条窗口(重启过 / 频道换过):断开,客户端会重开一条。
+        if (reply.error) window.shut(`frame rejected: ${reply.error.code} (client ${client})`)
+        else window.notePeerActivity()
+        return
+      } catch (error) {
+        const deviceLink = deps.usesDeviceLink?.(deviceId) === true
+        // ACK 可能丢了:只补同一个 client/seq,宿主对已交付的 seq 回成功而不再执行。
+        // 不能跳过这批:后面的 seq 会一直等着缺口。普通业务 RPC 不在这里重放。
+        if (error instanceof DeviceRpcTimeoutError && deviceLink && attempt < DEVICE_LINK_FRAME_ATTEMPTS) continue
+        // 云端探活照旧:期间听到过那台机器就留到下一拍。设备连接补发仍无确认时不能丢掉这个 seq。
+        if (probe && !deviceLink && window.heard() !== heardAtSend) return
+        window.shut(`frame not delivered: ${String(error)} (client ${client})`)
+        return
+      }
+    }
+  } finally {
+    onSettled()
+  }
+}
+
+function createRemoteFrameSender(window: RemoteFrameWindow, options: RemoteSessionHostPipeOptions): SessionHostPipe['send'] {
+  const { client } = window
+  let outSeq = 0
+  let outbox: (string | Uint8Array)[] = []
+  let outboxOnlyHeartbeats = true
+  let flushScheduled = false
+  /** 发出去还没回的批数。 */
+  let unanswered = 0
+  const flush = () => {
+    flushScheduled = false
+    const frames = outbox
+    // 探活:只装着心跳、前面也没有还没回的批。排在一大批后面的心跳回得慢是在排队,❌ 当成对面没了把正在传的线掐断。
+    const probe = options.heartbeatReplyTimeoutMs !== undefined && outboxOnlyHeartbeats && unanswered === 0
+    const timeoutMs = probe ? options.heartbeatReplyTimeoutMs! : FRAME_TIMEOUT_MS
+    const heardAtSend = window.heard()
+    outbox = []
+    outboxOnlyHeartbeats = true
+    for (const pieces of toPieces(frames)) {
+      const batch: SessionHostFrameBatch = { client, seq: outSeq++, frames: pieces }
+      unanswered += 1
+      void sendRemoteFrameBatch(window, batch, timeoutMs, probe, heardAtSend, () => { unanswered -= 1 })
+    }
+  }
+  return (frame, kind) => {
+    if (window.closed()) throw new Error('session host link closed')
+    outbox.push(frame)
+    if (kind !== 'heartbeat') outboxOnlyHeartbeats = false
+    if (!flushScheduled) {
+      flushScheduled = true
+      queueMicrotask(flush)
+    }
+  }
+}
+
+function requestCompatibleSessionHost(deps: DeviceRpcDeps, deviceId: string): never {
+  if (deps.isSshMachine(deviceId)) void deps.requestUpgrade(deviceId)
+  else void deps.requestCloudUpgrade?.(deviceId)
+  throw new SessionHostTooOldError()
+}
+
+function rethrowRemoteOpenFailure(error: unknown, deps: DeviceRpcDeps, deviceId: string): never {
+  // The attach can refuse the protocol before taskhost.open. Use the same installation upgrade path.
+  if ((error as { code?: unknown } | null)?.code === 'server_outdated') requestCompatibleSessionHost(deps, deviceId)
+  // An unanswered open has the same outcome as an unreachable channel, even if the directory lease is still live.
+  if (error instanceof DeviceRpcTimeoutError || (error instanceof DeviceRpcChannelError && error.reason === 'unreachable')) {
+    throw Object.assign(error, { code: 'timeout' })
+  }
+  throw error
+}
+
+function requireCompatibleSessionHostReply(
+  opened: Awaited<ReturnType<DeviceRpcDeps['call']>>, deps: DeviceRpcDeps, deviceId: string, client: string,
+  retire: () => void,
+): void {
+  if (opened.error) {
+    retire()
+    if (opened.error.code === 'unknown_method' || opened.error.code === 'server_outdated') {
+      requestCompatibleSessionHost(deps, deviceId)
+    }
+    throw Object.assign(new Error(`${opened.error.code}: ${opened.error.message}`), { code: opened.error.code })
+  }
+  const said = (opened.result as { protocol?: unknown } | undefined)?.protocol
+  if (typeof said !== 'number' || said < MIN_SERVER_PROTOCOL) {
+    retire()
+    void deps.call(deviceId, SESSION_HOST_RPC.close, { client }, { timeoutMs: FRAME_TIMEOUT_MS }).catch(() => undefined)
+    requestCompatibleSessionHost(deps, deviceId)
+  }
+}
+
+type RemoteHostSubscription = {
+  closed(): boolean
+  live(): boolean
+  abandon(reason: string, code: string): void
+  acceptBatch(batch: SessionHostFrameBatch): void
+  shut(reason: string, handoff?: boolean): void
+}
+
+function subscribeRemoteHostPipe(deps: DeviceRpcDeps, deviceId: string, client: string, state: RemoteHostSubscription): () => void {
+  return deps.subscribe(
+    deviceId,
+    (payload) => {
+      if (state.closed()) return
+      if (isHostReady(payload)) {
+        // 那台机器上的宿主刚起来:还在开 = 这一问是对着没起来的它发的,放弃它(迟到成功的窗口照旧关掉)。
+        // 重开由客户端经 watchPeerRestart 做(它在整段「想连」上都听着,不只在这条管道活着时)。
+        state.abandon('session host restarted while opening', 'host_restarted')
+        return
+      }
+      const batch = batchFor(payload, client)
+      if (!batch) return
+      state.acceptBatch(batch)
+    },
+    {
+      // 线开好之后频道又(重)接上 = 中间断过:断着的那段推送丢了,关掉重开一条(重开会重新订阅、重新取快照)。
+      // 还在开:开线那一问可能是断着时发的,放弃它,由客户端按退避马上再开(手机断网恢复实测:干等要 15 s)。
+      // 只有同一条管道断过又订上(`rejoin`)才放弃:频道头一回订上时开线那一问还没发出去,丢不了(冷启动实撞:放弃它 ⇒ 第一条列表晚 5 s)。
+      onChannelResubscribed: (rejoin: boolean) => {
+        if (state.live()) state.shut('channel resubscribed')
+        else if (rejoin) state.abandon('channel resubscribed while opening', 'channel_resubscribed')
+      },
+      // 频道要换到另一条通道上了(新的那条已经接好,deviceRpc 先接后断):开着的窗口先交接 —— 客户端当场开新窗口,
+      // 界面照「通着」;旧通道随后撤掉,这条窗口上没回的问一起失败(此时已关,❌ 再关一次)。还在开的那一问发在旧通道上,
+      // 放弃它当场再开(与重订上同一条路)。
+      // #625 交接的这条窗口让旧通道撤掉前替它说一声关:那台机器按通道收窗口,新通道上的关它对不上号,不说就要等心跳丢了(约 30 s)。
+      onChannelSwitching: () => {
+        if (state.live()) {
+          state.shut('channel switching transport', true)
+          return { type: SESSION_HOST_RPC.close, payload: { client } }
+        }
+        state.abandon('channel switching transport while opening', 'channel_resubscribed')
+      },
+    },
+  )
+}
+
 export function openRemoteSessionHostPipe(
   deviceId: string,
   deps: DeviceRpcDeps = defaultDeps,
@@ -171,43 +325,14 @@ export function openRemoteSessionHostPipe(
       unsubscribe()
       onClose(reason, handoff ? { handoff } : undefined)
     }
-    const unsubscribe = deps.subscribe(
-      deviceId,
-      (payload) => {
-        if (closed) return
-        if (isHostReady(payload)) {
-          // 那台机器上的宿主刚起来:还在开 = 这一问是对着没起来的它发的,放弃它(迟到成功的窗口照旧关掉)。
-          // 重开由客户端经 watchPeerRestart 做(它在整段「想连」上都听着,不只在这条管道活着时)。
-          abandonOpen?.(Object.assign(new Error('session host restarted while opening'), { code: 'host_restarted' }))
-          return
-        }
-        const batch = batchFor(payload, client)
-        if (!batch) return
-        heard += 1
-        order(batch.seq, batch.frames)
-      },
-      {
-        // 线开好之后频道又(重)接上 = 中间断过:断着的那段推送丢了,关掉重开一条(重开会重新订阅、重新取快照)。
-        // 还在开:开线那一问可能是断着时发的,放弃它,由客户端按退避马上再开(手机断网恢复实测:干等要 15 s)。
-        // 只有同一条管道断过又订上(`rejoin`)才放弃:频道头一回订上时开线那一问还没发出去,丢不了(冷启动实撞:放弃它 ⇒ 第一条列表晚 5 s)。
-        onChannelResubscribed: (rejoin: boolean) => {
-          if (live) shut('channel resubscribed')
-          else if (rejoin) abandonOpen?.(Object.assign(new Error('channel resubscribed while opening'), { code: 'channel_resubscribed' }))
-        },
-        // 频道要换到另一条通道上了(新的那条已经接好,deviceRpc 先接后断):开着的窗口先交接 —— 客户端当场开新窗口,
-        // 界面照「通着」;旧通道随后撤掉,这条窗口上没回的问一起失败(此时已关,❌ 再关一次)。还在开的那一问发在旧通道上,
-        // 放弃它当场再开(与重订上同一条路)。
-        // #625 交接的这条窗口让旧通道撤掉前替它说一声关:那台机器按通道收窗口,新通道上的关它对不上号,不说就要等心跳丢了(约 30 s)。
-        onChannelSwitching: () => {
-          if (live) {
-            shut('channel switching transport', true)
-            return { type: SESSION_HOST_RPC.close, payload: { client } }
-          }
-          abandonOpen?.(Object.assign(new Error('channel switching transport while opening'), { code: 'channel_resubscribed' }))
-        },
-      },
-    )
-    let opened
+    const unsubscribe = subscribeRemoteHostPipe(deps, deviceId, client, {
+      closed: () => closed,
+      live: () => live,
+      abandon: (reason, code) => abandonOpen?.(Object.assign(new Error(reason), { code })),
+      acceptBatch: (batch) => { heard += 1; order(batch.seq, batch.frames) },
+      shut,
+    })
+    let opened: Awaited<ReturnType<DeviceRpcDeps['call']>>
     let request: ReturnType<DeviceRpcDeps['call']> | null = null
     try {
       const protocol = await deps.protocol?.(deviceId).catch(() => REMOTE_PROTOCOL_VERSION) ?? REMOTE_PROTOCOL_VERSION
@@ -220,99 +345,23 @@ export function openRemoteSessionHostPipe(
       void request?.then((late) => {
         if (!late.error) void deps.call(deviceId, SESSION_HOST_RPC.close, { client }, { timeoutMs: FRAME_TIMEOUT_MS }).catch(() => undefined)
       }, () => undefined)
-      // The attach can refuse the protocol before taskhost.open. Use the same installation upgrade path.
-      if ((error as { code?: unknown } | null)?.code === 'server_outdated') {
-        if (deps.isSshMachine(deviceId)) void deps.requestUpgrade(deviceId)
-        else void deps.requestCloudUpgrade?.(deviceId)
-        throw new SessionHostTooOldError()
-      }
-      // No answer to the open (or to the attach before it) within its bound: that machine is not there, whatever the
-      // directory still says (its lease outlives a crash or a cut network by minutes). Say so by code, so a page does not
-      // show a spinner meanwhile.
-      if (error instanceof DeviceRpcTimeoutError || (error instanceof DeviceRpcChannelError && error.reason === 'unreachable')) {
-        throw Object.assign(error, { code: 'timeout' })
-      }
-      throw error
+      rethrowRemoteOpenFailure(error, deps, deviceId)
     }
     abandonOpen = null
-    if (opened.error) {
+    requireCompatibleSessionHostReply(opened, deps, deviceId, client, () => {
       closed = true
       unsubscribe()
-      if (opened.error.code === 'unknown_method' || opened.error.code === 'server_outdated') {
-        // 远程 SSH 的机器:这台桌面够得着,当场替它升级(升完自动重连);远程隧道的等它空闲时自己升。
-        if (deps.isSshMachine(deviceId)) void deps.requestUpgrade(deviceId)
-        else void deps.requestCloudUpgrade?.(deviceId)
-        throw new SessionHostTooOldError()
-      }
-      throw Object.assign(new Error(`${opened.error.code}: ${opened.error.message}`), { code: opened.error.code })
-    }
-    const said = (opened.result as { protocol?: unknown } | undefined)?.protocol
-    if (typeof said !== 'number' || said < MIN_SERVER_PROTOCOL) {
-      closed = true
-      unsubscribe()
-      void deps.call(deviceId, SESSION_HOST_RPC.close, { client }, { timeoutMs: FRAME_TIMEOUT_MS }).catch(() => undefined)
-      if (deps.isSshMachine(deviceId)) void deps.requestUpgrade(deviceId)
-      else void deps.requestCloudUpgrade?.(deviceId)
-      throw new SessionHostTooOldError()
-    }
+    })
 
     if (deps.isSshMachine(deviceId)) confirmSshServerVersion(deviceId)
     live = true
     log.info({ deviceId, client }, 'session host window opened')
-    let outSeq = 0
-    let outbox: (string | Uint8Array)[] = []
-    let outboxOnlyHeartbeats = true
-    let flushScheduled = false
-    /** 发出去还没回的批数。 */
-    let unanswered = 0
-    const flush = () => {
-      flushScheduled = false
-      const frames = outbox
-      // 探活:只装着心跳、前面也没有还没回的批。排在一大批后面的心跳回得慢是在排队,❌ 当成对面没了把正在传的线掐断。
-      const probe = options.heartbeatReplyTimeoutMs !== undefined && outboxOnlyHeartbeats && unanswered === 0
-      const timeoutMs = probe ? options.heartbeatReplyTimeoutMs! : FRAME_TIMEOUT_MS
-      const heardAtSend = heard
-      outbox = []
-      outboxOnlyHeartbeats = true
-      for (const pieces of toPieces(frames)) {
-        const batch: SessionHostFrameBatch = { client, seq: outSeq++, frames: pieces }
-        unanswered += 1
-        void (async () => {
-          try {
-            for (let attempt = 1; !closed; attempt += 1) {
-              try {
-                const reply = await deps.call(deviceId, SESSION_HOST_RPC.frame, batch, { timeoutMs })
-                // 那台机器已经不认这条窗口(重启过 / 频道换过):断开,客户端会重开一条。
-                if (reply.error) shut(`frame rejected: ${reply.error.code} (client ${client})`)
-                else heard += 1
-                return
-              } catch (error) {
-                const deviceLink = deps.usesDeviceLink?.(deviceId) === true
-                // ACK 可能丢了:只补同一个 client/seq,宿主对已交付的 seq 回成功而不再执行。
-                // 不能跳过这批:后面的 seq 会一直等着缺口。普通业务 RPC 不在这里重放。
-                if (error instanceof DeviceRpcTimeoutError && deviceLink && attempt < DEVICE_LINK_FRAME_ATTEMPTS) continue
-                // 云端探活照旧:期间听到过那台机器就留到下一拍。设备连接补发仍无确认时不能丢掉这个 seq。
-                if (probe && !deviceLink && heard !== heardAtSend) return
-                shut(`frame not delivered: ${String(error)} (client ${client})`)
-                return
-              }
-            }
-          } finally {
-            unanswered -= 1
-          }
-        })()
-      }
-    }
+    const send = createRemoteFrameSender({
+      deviceId, client, deps, closed: () => closed, heard: () => heard,
+      notePeerActivity: () => { heard += 1 }, shut,
+    }, options)
     const pipe: SessionHostPipe = {
-      send: (frame, kind) => {
-        if (closed) throw new Error('session host link closed')
-        outbox.push(frame)
-        if (kind !== 'heartbeat') outboxOnlyHeartbeats = false
-        if (!flushScheduled) {
-          flushScheduled = true
-          queueMicrotask(flush)
-        }
-      },
+      send,
       close: () => {
         if (closed) return
         void deps.call(deviceId, SESSION_HOST_RPC.close, { client }, { timeoutMs: FRAME_TIMEOUT_MS }).catch(() => undefined)

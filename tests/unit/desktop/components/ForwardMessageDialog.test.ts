@@ -7,6 +7,7 @@ import { forwardPreview, sendableConversations, sendablePeople, sendablePickRows
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import messagingZhCN from '../../../../apps/desktop/src/i18n/locales/zh-CN/messaging'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import { unread } from '../../../support/testHarness'
 
 // The note's editor and @ are the composer's (ForwardNoteEditor); here it is a plain field saying which chat it may @ in.
 vi.mock('../../../../apps/desktop/src/components/chat/ForwardNoteEditor', async () => {
@@ -27,7 +28,7 @@ function chat(overrides: Partial<ChatItem> = {}): ChatItem {
     created_at: '2026-01-01T00:00:00.000Z',
     last_message_at: null,
     last_message_preview: null,
-    unread_count: 0,
+    ...unread(0),
     pinned_message_id: null,
     last_read_seq: 0,
     next_message_seq: 1,
@@ -116,7 +117,7 @@ describe('forward helpers', () => {
   })
   it('folds a group\'s topics past the latest few behind 「更多话题」, opened by the group; a search shows every topic it finds', () => {
     const topics = Array.from({ length: 6 }, (_, i) => chat({ id: `t${i}`, kind: 'topic', name: `Topic ${i}`, source_chat_id: 'g', last_message_at: `2026-09-0${i + 1}T00:00:00Z` }))
-    const chats = [chat({ id: 'g', kind: 'group', name: 'Group' }), ...topics, chat({ id: 't-unread', kind: 'topic', name: 'Unread', source_chat_id: 'g', unread_count: 2 })]
+    const chats = [chat({ id: 'g', kind: 'group', name: 'Group' }), ...topics, chat({ id: 't-unread', kind: 'topic', name: 'Unread', source_chat_id: 'g', ...unread(2) })]
     const name = (item: ChatItem) => item.name ?? ''
     const sendable = (query: string) => sendableConversations(chats, { ownerId: 'me', query, displayName: name, identitiesById: {} })
     const [group] = sendablePickRows(sendable(''), name, {})

@@ -9,35 +9,17 @@ export type { AgentType } from '@gugu/core/agentTypes'
 
 // @@@1514 channel 概念已抹除(collapse 进 group)：公开 agent 好友会话原是独立 'channel' kind，
 // 因其本就多成员 + owner/admin/member 角色 + 共用 group_agent_states(结构即 group)而并入 group。
-// 'ai' = 本机自己的 agent 1:1 会话，与 channel 无关，保留。
 // @@@5856 'topic' = 话题：从一条已有消息长出来的独立工作线，有自己的成员名单（product spec）。
 // 它在会话列表里**缩进挂在来源那条线底下**，❌ 不占一行平级的会话——source_chat_id 既是溯源指针也是归属。
-export type ChatKind = 'dm' | 'group' | 'ai' | 'topic'
+export type ChatKind = 'dm' | 'group' | 'topic'
 export type ChatStatus = 'active' | 'stopped' | 'paused' | 'archived'
 export type MessageContentType = 'text' | 'card' | 'system' | 'attachment' | 'widget'
 export type MessageDeliveryStatus = 'delivered' | 'read'
 export type GroupMemberType = 'human' | 'agent'
 export type NotificationLevel = 'all' | 'important' | 'none'
 
-export type ChatUnreadLocator = {
-  stream_id: string
-  stream_kind: 'main' | 'thread'
-  thread_root_id: string | null
-  message_id: string | null
-  message_seq: number | null
-  unread_count: number
-  /**
-   * 未读里叫到你的条数:点名你、@all,或回复你说的那条(服务端 list_unread_locators.addressed_count)。手动标未读算 1。
-   * 必有:缺这一列是协议错误(chatProjection 读到就抛);本机缓存里缺它的行按无效缓存重建(localSyncDb)。
-   */
-  addressed_count: number
-  /** 第一条未读里叫到你的消息:打开话题落在这里。手动标未读、老后端没有这一条(null/缺席),照常落在最新处。 */
-  first_addressed_message_id?: string | null
-  first_addressed_seq?: number | null
-  cursor_seq: number
-  version: number
-  is_marked_unread: boolean
-}
+/** A message position in a conversation's main line. */
+export type ChatMessagePosition = { message_id: string; seq: number }
 
 export interface ChatItem {
   id: string
@@ -67,14 +49,18 @@ export interface ChatItem {
   last_message_preview: string | null
   /** The last message is a system row with a marker: the list says it in the viewer's language, not as stored. */
   last_message_notice?: SystemNotice | null
-  unread_count: number
-  /** The server-owned stream/message locator for the first unread projection. */
-  unread_locator?: ChatUnreadLocator | null
+  /** The first unread message after my read position (delivery contract §2); null = nothing unread. */
+  first_unread: ChatMessagePosition | null
+  /**
+   * The unread messages that call on me: in a room, naming me, @all or a reply to what I said; in a dm every
+   * message from the other side.
+   */
+  calls: number
+  /** The first unread message that names me, @all or replies to me (in any kind); opening lands here. */
+  first_call: ChatMessagePosition | null
   pinned_message_id: string | null
   last_read_seq: number
-  /** Durable manual-unread bit from this member's read-state row. */
-  is_marked_unread?: boolean
-  /** Monotonic version selecting the whole {cursor, manual mark, unread projection} tuple. */
+  /** Monotonic version selecting the whole {cursor, unread projection} tuple. */
   read_state_version?: number
   member_updated_at?: string | null
   next_message_seq: number
@@ -125,6 +111,8 @@ export interface MessageItem {
   /** Public AI-sent marker; the source identity is visible only to the human sender. */
   sent_by_agent?: boolean
   agent_sender?: { id: string | null; name: string } | null
+  /** The conversation's event number of this message's latest change, as the server read it (absent on local drafts). */
+  ev?: number
   /** #7290 附件消息指向群文件夹的条目与版本(新式附件;老式的字节在正文的 [URL] 里)。条目删了 ⇒ item 为 null、正文还在。 */
   file_item_id?: string | null
   file_version?: number | null
@@ -246,8 +234,6 @@ export interface GroupChatSettings {
   agent_join_approval: boolean
   // @@@group-join-mode (#1018 step3 #858) — open(直接加入) / approval(需审批) / invite_only(仅邀请)
   join_mode: GroupJoinMode
-  // @@@hide-history (#1018 step4 #860) — 开启后仅对此后入群者隐藏加入前历史（future-only）
-  hide_history: boolean
   // @@@group-avatar (#1164 G1) — 群头像公共 URL（chats.avatar_url）；null = 未设，回落首字母占位。
   avatar_url: string | null
   // @@@1175 — 群主 opt-in「公开到广场」：true 才进 Explore 公开群发现（按名称/简介/创建者可被搜到）。默认 false=私有。
@@ -287,8 +273,6 @@ export interface UpdateGroupChatSettingsInput {
   invite_link_enabled?: boolean
   agent_join_approval?: boolean
   join_mode?: GroupJoinMode
-  // @@@hide-history (#1018 step4 #860) — 切换 future-only 历史门控
-  hide_history?: boolean
   // @@@1175 — 切换「公开到广场」（Explore 公开群发现 opt-in）
   is_discoverable?: boolean
   // @@@5856 改这条线自己的 agent 数量线；null = 交回去继承。DB 触发器会当场按新线过一遍。

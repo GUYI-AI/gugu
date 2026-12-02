@@ -9,8 +9,6 @@ import { resolveAgentHomeEnv } from '@main/core/agents/agent-home';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 
-export { resolveLocalAgentSpawnEnv } from './agent-spawn-env';
-
 /**
  * 「这一家跑起来是什么样」—— 本机的**唯一**算法(#5702)。
  *

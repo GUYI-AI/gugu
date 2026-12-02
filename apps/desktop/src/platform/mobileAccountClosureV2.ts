@@ -50,42 +50,51 @@ function policy(value: unknown): AccountClosureV2Policy {
     consent_version: 'immediate-forfeit-v1', device_preparation_required: true }
 }
 
+const pendingEffectInvalid = (value: unknown) => value !== null && (typeof value !== 'string' || !pendingEffects.has(value))
+const retainedNamesInvalid = (names: unknown[], retained: ReadonlySet<string>) =>
+  !names.every(name => typeof name === 'string' && retained.has(name)) || new Set(names).size !== names.length
+
+function serverOperationFrom(value: unknown): NonNullable<AccountClosureV2Snapshot['serverOperation']> {
+  const rawOperation = object(value)
+  const hasExpiry = Object.hasOwn(rawOperation, 'challengeExpiresAt')
+  const operation = exact(rawOperation, ['operationId', 'state', 'operationRevision', 'challengeGeneration', ...(hasExpiry ? ['challengeExpiresAt'] : [])])
+  if (!uuid(operation.operationId) || typeof operation.state !== 'string' || !serverStates.has(operation.state)
+    || !integer(operation.operationRevision) || operation.operationRevision < 1 || !integer(operation.challengeGeneration)
+    || operation.challengeGeneration > 2147483647
+    || (hasExpiry && operation.challengeExpiresAt !== null && (typeof operation.challengeExpiresAt !== 'string'
+      || !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(operation.challengeExpiresAt)
+      || !Number.isFinite(Date.parse(operation.challengeExpiresAt))))) throw invalid()
+  return { operationId: operation.operationId, state: operation.state as NonNullable<AccountClosureV2Snapshot['serverOperation']>['state'],
+    operationRevision: operation.operationRevision, challengeGeneration: operation.challengeGeneration,
+    ...(hasExpiry ? { challengeExpiresAt: operation.challengeExpiresAt as string | null } : {}) }
+}
+
+function snapshotFrom(value: unknown, retained: ReadonlySet<string>): AccountClosureV2Snapshot {
+  const hasBlocked = Object.hasOwn(object(value), 'confirmCancellationBlocked')
+  const s = exact(value, ['handle', 'ownerId', 'phase', 'serverOperation', 'serverPreparationGeneration', 'recoveryOnly',
+    'pendingEffect', 'agentsPaused', 'retainedUnattributed', ...(hasBlocked ? ['confirmCancellationBlocked'] : [])])
+  if (!uuid(s.ownerId) || typeof s.phase !== 'string' || !phases.has(s.phase)
+    || (s.serverPreparationGeneration !== null && !uuid(s.serverPreparationGeneration))
+    || typeof s.recoveryOnly !== 'boolean' || typeof s.agentsPaused !== 'boolean'
+    || (hasBlocked && typeof s.confirmCancellationBlocked !== 'boolean')
+    || pendingEffectInvalid(s.pendingEffect)
+    || !Array.isArray(s.retainedUnattributed) || retainedNamesInvalid(s.retainedUnattributed, retained)) throw invalid()
+  let serverOperation: AccountClosureV2Snapshot['serverOperation'] = null
+  if (s.serverOperation !== null) {
+    serverOperation = serverOperationFrom(s.serverOperation)
+  }
+  return { handle: handle(s.handle), ownerId: s.ownerId, phase: s.phase as AccountClosureV2Snapshot['phase'], serverOperation,
+    serverPreparationGeneration: s.serverPreparationGeneration, recoveryOnly: s.recoveryOnly,
+    pendingEffect: s.pendingEffect as AccountClosureV2Snapshot['pendingEffect'], agentsPaused: s.agentsPaused,
+    ...(hasBlocked ? { confirmCancellationBlocked: s.confirmCancellationBlocked as boolean } : {}),
+    retainedUnattributed: [...s.retainedUnattributed] as string[] }
+}
+
 export function mobileAccountClosureV2(
   bridge: MobileAccountClosureV2Bridge, retainedNames: readonly string[] = androidRetained,
 ): AccountClosureV2Native {
   const retained = new Set(retainedNames)
-  const snapshot = (value: unknown): AccountClosureV2Snapshot => {
-    const hasBlocked = Object.hasOwn(object(value), 'confirmCancellationBlocked')
-    const s = exact(value, ['handle', 'ownerId', 'phase', 'serverOperation', 'serverPreparationGeneration', 'recoveryOnly',
-      'pendingEffect', 'agentsPaused', 'retainedUnattributed', ...(hasBlocked ? ['confirmCancellationBlocked'] : [])])
-    if (!uuid(s.ownerId) || typeof s.phase !== 'string' || !phases.has(s.phase)
-      || (s.serverPreparationGeneration !== null && !uuid(s.serverPreparationGeneration))
-      || typeof s.recoveryOnly !== 'boolean' || typeof s.agentsPaused !== 'boolean'
-      || (hasBlocked && typeof s.confirmCancellationBlocked !== 'boolean')
-      || (s.pendingEffect !== null && (typeof s.pendingEffect !== 'string' || !pendingEffects.has(s.pendingEffect)))
-      || !Array.isArray(s.retainedUnattributed) || !s.retainedUnattributed.every(name => typeof name === 'string' && retained.has(name))
-      || new Set(s.retainedUnattributed).size !== s.retainedUnattributed.length) throw invalid()
-    let serverOperation: AccountClosureV2Snapshot['serverOperation'] = null
-    if (s.serverOperation !== null) {
-      const rawOperation = object(s.serverOperation)
-      const hasExpiry = Object.hasOwn(rawOperation, 'challengeExpiresAt')
-      const operation = exact(rawOperation, ['operationId', 'state', 'operationRevision', 'challengeGeneration', ...(hasExpiry ? ['challengeExpiresAt'] : [])])
-      if (!uuid(operation.operationId) || typeof operation.state !== 'string' || !serverStates.has(operation.state)
-        || !integer(operation.operationRevision) || operation.operationRevision < 1 || !integer(operation.challengeGeneration)
-        || operation.challengeGeneration > 2147483647
-        || (hasExpiry && operation.challengeExpiresAt !== null && (typeof operation.challengeExpiresAt !== 'string'
-          || !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(operation.challengeExpiresAt)
-          || !Number.isFinite(Date.parse(operation.challengeExpiresAt))))) throw invalid()
-      serverOperation = { operationId: operation.operationId, state: operation.state as NonNullable<AccountClosureV2Snapshot['serverOperation']>['state'],
-        operationRevision: operation.operationRevision, challengeGeneration: operation.challengeGeneration,
-        ...(hasExpiry ? { challengeExpiresAt: operation.challengeExpiresAt as string | null } : {}) }
-    }
-    return { handle: handle(s.handle), ownerId: s.ownerId, phase: s.phase as AccountClosureV2Snapshot['phase'], serverOperation,
-      serverPreparationGeneration: s.serverPreparationGeneration, recoveryOnly: s.recoveryOnly,
-      pendingEffect: s.pendingEffect as AccountClosureV2Snapshot['pendingEffect'], agentsPaused: s.agentsPaused,
-      ...(hasBlocked ? { confirmCancellationBlocked: s.confirmCancellationBlocked as boolean } : {}),
-      retainedUnattributed: [...s.retainedUnattributed] as string[] }
-  }
+  const snapshot = (value: unknown): AccountClosureV2Snapshot => snapshotFrom(value, retained)
   return {
     readPolicy: async () => policy(await bridge.readPolicy()),
     async discover() {

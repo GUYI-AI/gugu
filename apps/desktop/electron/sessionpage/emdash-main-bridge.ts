@@ -6,8 +6,10 @@
 // → dist-electron/taskpage/emdash-main-bridge.cjs. The host (gugu main.ts) requires that .cjs and calls
 // the ONE entry + bridges IPC — it never reaches into the session backend's DB / pty / services individually.
 import { wireProvidedTools } from './provided-tools-wiring'
+import { wireAppCloudRealtime } from './app-cloud-realtime'
 // 资源库 → MCP: the host's gugu / connected-apps tool listers, handed in when this module loads, before any boot.
 wireProvidedTools()
+wireAppCloudRealtime()
 export { injectEmdashPromptDetached } from '../session/main/core/acp/inject-prompt'
 export { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collector'
@@ -41,7 +43,7 @@ export {
   startSessionpageSearchBackfill,
   startNativeConversationInboxHost,
   setSessionAdmissionPreparation,
-  assistantPanelLocal,
+  connectionLocal,
   readCurrentActivityInput,
   disposeEmdashModule,
   emdashRpcRouter,

@@ -69,15 +69,7 @@ export type ListeningPortsDeps = {
   isOwnProcess: (proc: { pid: number; exe: string; cmdline: string }) => boolean;
 };
 
-export function listListeningPorts(deps: ListeningPortsDeps): SessionpageWorkspacePortsResult {
-  if (deps.platform !== 'linux') return { supported: false, ports: [] };
-  const sockets = [
-    ...parseProcNetTcp(deps.readFile('/proc/net/tcp') ?? '', deps.uid),
-    ...parseProcNetTcp(deps.readFile('/proc/net/tcp6') ?? '', deps.uid),
-  ];
-  if (sockets.length === 0) return { supported: true, ports: [] };
-  const wanted = new Set(sockets.map((socket) => socket.inode));
-  const processes = deps.processes();
+function sessionProcessTree(processes: ReturnType<ListeningPortsDeps['processes']>, deps: ListeningPortsDeps): Set<number> {
   // 会话进程树:从根往下收子孙(父 → 子表一次建好,O(进程数))。
   const children = new Map<number, number[]>();
   for (const proc of processes) {
@@ -93,6 +85,19 @@ export function listListeningPorts(deps: ListeningPortsDeps): SessionpageWorkspa
     inTree.add(pid);
     for (const child of children.get(pid) ?? []) stack.push(child);
   }
+  return inTree;
+}
+
+export function listListeningPorts(deps: ListeningPortsDeps): SessionpageWorkspacePortsResult {
+  if (deps.platform !== 'linux') return { supported: false, ports: [] };
+  const sockets = [
+    ...parseProcNetTcp(deps.readFile('/proc/net/tcp') ?? '', deps.uid),
+    ...parseProcNetTcp(deps.readFile('/proc/net/tcp6') ?? '', deps.uid),
+  ];
+  if (sockets.length === 0) return { supported: true, ports: [] };
+  const wanted = new Set(sockets.map((socket) => socket.inode));
+  const processes = deps.processes();
+  const inTree = sessionProcessTree(processes, deps);
   const owner = new Map<string, { name: string; own: boolean }>();
   const budget = { left: MAX_FD_LINKS };
   for (const proc of processes) {

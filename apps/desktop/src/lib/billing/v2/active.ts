@@ -1,8 +1,9 @@
 import type { QuotaWindows } from '@gugu/core/billing'
 import { CreditReadContractError, priceState, sameCreditMeta, type CreditRead, type CreditUnitMeta } from './contract'
-import type { createCreditV2Reader, QuotaWindowsV2 } from './readers'
+import type { createCreditV2Reader, MembershipV2, QuotaWindowsV2 } from './readers'
 
 type CreditV2State = 'not-active' | 'unknown' | 'account-changed' | 'not-installed' | 'inconsistent'
+type SettledRead<T> = { status: 'fulfilled'; value: T } | { status: 'rejected'; reason: unknown }
 
 export class CreditV2StateError extends Error {
   constructor(readonly state: CreditV2State, cause?: unknown) {
@@ -53,7 +54,7 @@ export function createActiveCreditV2Reader(reader: ReturnType<typeof createCredi
 
   async function account() {
     const read = await rows(async () => {
-      const [membership, quota] = await Promise.allSettled([reader.membership(), reader.quota()])
+      const [membership, quota]: [SettledRead<CreditRead<MembershipV2>>, SettledRead<CreditRead<QuotaWindowsV2>>] = await Promise.allSettled([reader.membership(), reader.quota()])
       if (membership.status === 'rejected' && quota.status === 'rejected') throw membership.reason
       const meta = sameCreditMeta([
         ...(membership.status === 'fulfilled' ? [membership.value] : []),

@@ -5,11 +5,13 @@ import { applyMessageOverlays } from '../chatMessageRevalidation'
 
 /** Canonical network rows enter the store before a caller can publish them to a view. */
 export async function ingestFetchedMessagePage(raw: RawMessageRow[], userId: string, page: {
-  chatId: string; limit: number; beforeSeq?: number; afterSeq?: number; threadRootId?: string
+  /** heldMessageEv read before the query. */
+  ev: number; chatId: string; limit: number; beforeSeq?: number; afterSeq?: number; threadRootId?: string
 }): Promise<MessageItem[]> {
   let rows = raw.map(row => messageItemFromRow(row, userId)).filter((row): row is MessageItem => row !== null)
   if (page.afterSeq === undefined) rows.reverse()
-  if (page.threadRootId) rows = await applyMessageOverlays(rows, userId)
-  await ingestMessagePage(userId, rows, page.chatId, page.limit, page.beforeSeq, page.afterSeq, page.threadRootId ?? null, raw.length)
-  return rows
+  // messages_view carries no reactions / deliveries / blocks: every page read from the network gets them here, or its
+  // put would drop what the conversation's channel already gave the stored row.
+  rows = await applyMessageOverlays(rows, userId)
+  return ingestMessagePage(userId, rows, page.ev, page.chatId, page.limit, page.beforeSeq, page.afterSeq, page.threadRootId ?? null, raw.length)
 }
