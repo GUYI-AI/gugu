@@ -376,7 +376,6 @@ function imageWindowSettings(item: ImageViewerItem | undefined, origin: ViewerWi
   }
 }
 
-
 interface OpenViewer {
   pswp: PhotoSwipe
   root: HTMLElement
@@ -389,8 +388,7 @@ function ViewerButton({ className, ...props }: ComponentProps<typeof IconButton>
 }
 
 function imageFailureLine(error: unknown): string {
-  const message = (error as { message?: unknown } | null | undefined)?.message
-  return safeFailureLine(String(message ?? error))
+  return safeFailureLine(String((error as { message?: unknown } | null | undefined)?.message ?? error))
 }
 
 function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mobile: boolean; onEdit: () => void }) {
@@ -621,19 +619,16 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
       const target = event.target
       const input = target instanceof view.HTMLElement && target.closest('input,textarea,[contenteditable="true"]') ? target : null
       const close = event.key === 'Escape' || matchesKeyboardEvent(event, 'Mod+W', readRendererPlatform() === 'mac' ? 'mac' : 'windows')
-      if (close) {
-        event.stopPropagation()
-        event.preventDefault()
-        if (editing && input) {
-          input.blur()
-          viewer.root.querySelector<HTMLElement>('.ia-editor')?.focus()
-        } else if (editing) setEditing(null)
-        else viewer.pswp.close()
-      } else if (!editing && !input && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'e') {
-        event.preventDefault()
-        event.stopPropagation()
-        setEditing(viewer.items[viewer.index])
-      }
+      const edit = !editing && !input && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'e'
+      if (!close && !edit) return
+      event.stopPropagation()
+      event.preventDefault()
+      if (!close) setEditing(viewer.items[viewer.index])
+      else if (editing && input) {
+        input.blur()
+        viewer.root.querySelector<HTMLElement>('.ia-editor')?.focus()
+      } else if (editing) setEditing(null)
+      else viewer.pswp.close()
     }
     view.addEventListener('keydown', handleKey, true)
     return () => view.removeEventListener('keydown', handleKey, true)
