@@ -74,7 +74,7 @@ export class RemoteTimelineFeed implements TimelineFeed {
         older: (beforeTurnId, limit) => this.machine.older(sessionId, beforeTurnId, limit),
       },
       turns: () => this.state.turns,
-      land: (whole) => { console.info('[rsj-probe] timeline-src', JSON.stringify({ t: Date.now(), src: 'refetch', turns: whole.map(turn => turn.id) })); this.reader?.setTimeline((current) => ({ ...current, turns: withWholeTurns(current.turns, whole) })); },
+      land: (whole) => { console.info('[rsj-probe] timeline-src', JSON.stringify({ t: Date.now(), src: 'refetch', turns: [...whole.keys()] })); this.reader?.setTimeline((current) => ({ ...current, turns: withWholeTurns(current.turns, whole) })); },
       failed,
     });
   }
