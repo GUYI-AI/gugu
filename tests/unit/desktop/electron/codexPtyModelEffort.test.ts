@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 vi.mock('@gugu/core/cloud/agentIdentityReconcile', () => ({
 }))
 import {
@@ -12,6 +15,7 @@ import {
 } from '../../../../apps/desktop/electron/capability-bundle'
 import { codexNotifyConfigValue } from '@gugu/session-plugins/agents'
 import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context'
+const modelObservers: Array<(model: { model: string; modelProvider: string }) => void> = []
 function codexAppServerCapabilities(bundle: SessionCapabilityBundle) {
   return loadCodexAppServerCapabilities(
     {
@@ -64,7 +68,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-registry', (
   unregisterEmdashAgent: vi.fn(),
   emdashAgentRegistry: {
     deliveryTargetName: 'gugu-acp',
-    liveSessionIdByAgent: () => null,
+    boundSessionIdByAgent: () => null,
     releaseAgentClaim: () => {},
     unregisterAgent: (_id: string, onReleased?: () => void) => { onReleased?.() },
   },
@@ -76,7 +80,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/local-session-delivery', 
   unregisterLocalSessionDeliveryForAgent: vi.fn(),
   localSessionDeliveryTarget: {
     deliveryTargetName: 'local-session-pty',
-    liveSessionIdByAgent: () => null,
+    boundSessionIdByAgent: () => null,
   },
 }))
 // 宿主替这一家算的运行上下文(#5702)。这里把它按住:真货会去解析「跑哪一份」并读设置栈,
@@ -97,7 +101,11 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/codex-app-server-delivery
     constructor(
       public agentUserId: string,
       public bin: string,
-    ) {}
+      _lifecycle?: unknown,
+      options?: { onThreadModel?: typeof modelObservers[number] },
+    ) {
+      if (options?.onThreadModel) modelObservers.push(options.onThreadModel)
+    }
     async start(
       cwd: string,
       opts?: {
@@ -277,6 +285,7 @@ describe('codex-app-server loader 的 model 单元', () => {
 })
 describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
   beforeEach(() => {
+    modelObservers.length = 0
     started.length = 0
     initialPrompts.length = 0
     waitedFirstDeliveryThreads.length = 0
@@ -289,6 +298,24 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
     emittedProvisionEvents.length = 0
     waitForFirstDelivery = null
     provisionCalls = 0
+  })
+  it('#2038 reports native PTY model observations and changes to the backend without a startup model', async () => {
+    const sessionId = 'pty-reported-model'
+    const recordModel = vi.fn()
+    const cwd = mkdtempSync(join(tmpdir(), 'codex-model-2038-'))
+    try {
+      await provisionAndOverride({ sessionId, providerId: 'codex', permissionMode: 'edit', cwd, baseCommand: '/x/codex', onProviderModel: recordModel }, deps)
+      expect(recordModel).not.toHaveBeenCalled()
+      modelObservers[0]({ model: 'gpt-6.2-sol', modelProvider: 'openai' })
+      modelObservers[0]({ model: 'gpt-6.2-astra', modelProvider: 'gugu_platform' })
+      expect(recordModel.mock.calls).toEqual([
+        ['gpt-6.2-sol', 'harness'],
+        ['gpt-6.2-astra', 'gugu'],
+      ])
+    } finally {
+      await teardown(sessionId)
+      rmSync(cwd, { recursive: true, force: true })
+    }
   })
   it.each([
     { label: 'missing executable', options: { baseCommand: ' ' }, error: /did not send baseCommand|没传 baseCommand/ },

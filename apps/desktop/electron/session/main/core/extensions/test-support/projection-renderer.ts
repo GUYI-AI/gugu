@@ -12,10 +12,13 @@ const host: ProjectionHost = {
   },
   onProjection: callback => fixture.hear(callback),
 };
-const state = { value: '', error: '' };
-Object.assign(window, { projectionState: state });
+const readiness = Promise.withResolvers<{ live: true } | { error: string }>();
+Object.assign(window, { projectionReady: readiness.promise });
 void mountProjection(host, document.getElementById('projection')!, new URLSearchParams(location.search).get('id')!, {
   decorations: true,
-  state: value => { state.value = value; },
-  error: error => { state.error = String(error); },
-}).catch(error => { state.error = String(error); });
+  state: value => {
+    if (value === 'live') readiness.resolve({ live: true });
+  },
+}).catch(error => {
+  readiness.resolve({ error: String(error) });
+});

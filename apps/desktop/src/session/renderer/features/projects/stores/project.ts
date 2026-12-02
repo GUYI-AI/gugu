@@ -54,7 +54,7 @@ export class MountedProject {
       prSync: false,
     });
 
-    this._snapshotDisposer = snapshotRegistry.register(`project:${data.id}`, () => this.snapshot);
+    this._snapshotDisposer = snapshotRegistry.register(`projectRoot:${data.id}`, () => this.snapshot);
   }
 
   dispose(): void {

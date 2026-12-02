@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { compareCountBaseline, readCountBaseline, ruleCountKey, writeCountBaseline } from './count-baseline.mts'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
@@ -107,56 +107,12 @@ export function countTree(ref: string, rootArgs: string | string[], rootDirector
   return { entries, total, scanned, roots }
 }
 
-const entryKey = (entry: { rule: string; file: string }): string => `${entry.rule}\0${entry.file}`
-
-/** NEW catches growth; STALE forces every reduction to be registered in the generated baseline. */
-export function compareToBaseline(
-  actualEntries: ConsoleUsageEntry[],
-  baselineEntries: ConsoleUsageEntry[],
-): {
-  added: Array<ConsoleUsageEntry & { baselineCount: number }>
-  stale: Array<ConsoleUsageEntry & { actualCount: number }>
-} {
-  const actualByKey = new Map(actualEntries.map((entry) => [entryKey(entry), entry]))
-  const baselineByKey = new Map(baselineEntries.map((entry) => [entryKey(entry), entry]))
-  const added: Array<ConsoleUsageEntry & { baselineCount: number }> = []
-  const stale: Array<ConsoleUsageEntry & { actualCount: number }> = []
-  for (const [key, entry] of actualByKey) {
-    const expected = baselineByKey.get(key)
-    if (!expected || entry.count > expected.count) added.push({ ...entry, baselineCount: expected?.count ?? 0 })
-  }
-  for (const [key, entry] of baselineByKey) {
-    const observed = actualByKey.get(key)
-    if (!observed || observed.count < entry.count) stale.push({ ...entry, actualCount: observed?.count ?? 0 })
-  }
-  return { added, stale }
+export function compareToBaseline(actualEntries: ConsoleUsageEntry[], baselineEntries: ConsoleUsageEntry[]) {
+  return compareCountBaseline(actualEntries, baselineEntries, ruleCountKey)
 }
 
-function validateBaseline(parsed: unknown, baselineFile: string): ConsoleUsageEntry[] {
-  if (!Array.isArray(parsed)) throw new Error(`${baselineFile}: baseline must be a JSON array`)
-  const seen = new Set<string>()
-  return parsed.map((entry, index): ConsoleUsageEntry => {
-    const at = `${baselineFile}[${index}]`
-    if (!entry || typeof entry !== 'object') throw new Error(`${at}: entry must be an object`)
-    if (entry.rule !== RULE) throw new Error(`${at}: unknown rule ${JSON.stringify(entry.rule)}`)
-    if (typeof entry.file !== 'string' || entry.file.length === 0) throw new Error(`${at}: missing file`)
-    if (!Number.isInteger(entry.count) || entry.count <= 0) throw new Error(`${at}: count must be a positive integer`)
-    const key = entryKey(entry)
-    if (seen.has(key)) throw new Error(`${at}: duplicate entry for ${entry.rule} ${entry.file}`)
-    seen.add(key)
-    return { rule: entry.rule, file: entry.file, count: entry.count }
-  })
-}
-
-function readBaseline(baselineFile: string, rootDirectory: string): ConsoleUsageEntry[] {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(readFileSync(path.resolve(rootDirectory, baselineFile), 'utf8'))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`baseline not found: ${baselineFile}`)
-    throw new Error(`${baselineFile}: invalid JSON: ${(error as Error).message}`)
-  }
-  return validateBaseline(parsed, baselineFile)
+function readBaseline(baselineFile: string, rootDirectory: string) {
+  return readCountBaseline(baselineFile, rootDirectory, [RULE])
 }
 
 interface CliOptions {
@@ -221,7 +177,7 @@ export function run(argv: string[], output: Pick<Console, 'log' | 'error'> = con
         output.error('::error::--write refuses to record NEW console debt; migrate the call to the structured logger.')
         return 1
       }
-      writeFileSync(path.resolve(rootDirectory, options.baseline), `${JSON.stringify(actual.entries, null, 2)}\n`)
+      writeCountBaseline(path.resolve(rootDirectory, options.baseline), actual.entries)
       output.log(`baseline updated: ${options.baseline} (${actual.entries.length} entries)`)
       return 0
     }

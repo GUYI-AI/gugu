@@ -157,103 +157,94 @@ export type ChatContext = {
 /** How long actor updates are gathered before the rows are rebuilt once for all of them. */
 const ACTORS_BUMP_MS = 50;
 
-export function createChatContext(opts: ChatContextOptions): ChatContext {
-  const config = opts.config ?? DEFAULT_CONFIG;
-  const initialTheme = opts.theme ?? buildChatTheme(config, opts.layout ?? DEFAULT_LAYOUT);
-  let themeSignal!: ReturnType<typeof createThemeSignal>;
-  const sharedCaches = createSharedCaches(opts.highlighter);
-
-  let measureEpoch!: () => number;
-  let bumpEpoch!: () => void;
-  let translate!: ChatTranslator;
-  let locale!: () => SupportedLocale;
-  let selfIdentity!: () => SelfIdentity | null;
-  let senderAvatar!: (fromId: string | null) => string | null;
-  let appName!: (appId: string) => string | null | undefined;
-  let chatName!: (chatId: string) => string | null;
-  let chatKind!: (chatId: string) => string | null;
-  let actor!: (address: string) => ChatActor | null;
-  let bumpActors!: () => void;
-  let disposeRoot!: () => void;
-  let bumpTranslation!: () => void;
-  let bumpSelfIdentity!: () => void;
-  let bumpSenderAvatars!: () => void;
-  let bumpAppNames!: () => void;
-  let bumpChatNames!: () => void;
-
-  createRoot((dispose) => {
-    disposeRoot = dispose;
+function createContextSignals(opts: ChatContextOptions, initialTheme: ChatTheme) {
+  return createRoot((disposeRoot) => {
     const [actorsEpoch, setActorsEpoch] = createSignal(0);
-    bumpActors = () => setActorsEpoch(value => value + 1);
-    actor = address => { actorsEpoch(); return opts.actor?.(address) ?? null; };
-    const [epoch, setEpoch] = createSignal(0);
+    const bumpActors = () => setActorsEpoch(value => value + 1);
+    const actor = (address: string) => { actorsEpoch(); return opts.actor?.(address) ?? null; };
+    const [measureEpoch, setEpoch] = createSignal(0);
     const [translationEpoch, setTranslationEpoch] = createSignal(0);
-    themeSignal = createThemeSignal(initialTheme);
-    measureEpoch = epoch;
-    bumpEpoch = () => setEpoch((e) => e + 1);
-    bumpTranslation = () => setTranslationEpoch((value) => value + 1);
-    locale = () => {
+    const themeSignal = createThemeSignal(initialTheme);
+    const bumpEpoch = () => setEpoch((e) => e + 1);
+    const bumpTranslation = () => setTranslationEpoch((value) => value + 1);
+    const locale = () => {
       translationEpoch();
       return opts.locale();
     };
     const translator = opts.translator ?? defaultChatTranslator;
-    translate = (key, values) => {
+    const translate: ChatTranslator = (key, values) => {
       translationEpoch();
       return translator(key, values);
     };
     const [selfEpoch, setSelfEpoch] = createSignal(0);
-    bumpSelfIdentity = () => setSelfEpoch((value) => value + 1);
+    const bumpSelfIdentity = () => setSelfEpoch((value) => value + 1);
     const readSelf = opts.selfIdentity ?? (() => null);
-    selfIdentity = () => {
+    const selfIdentity = () => {
       selfEpoch();
       return readSelf();
     };
     const [avatarEpoch, setAvatarEpoch] = createSignal(0);
-    bumpSenderAvatars = () => setAvatarEpoch((value) => value + 1);
+    const bumpSenderAvatars = () => setAvatarEpoch((value) => value + 1);
     const readAvatar = opts.senderAvatar ?? (() => null);
-    senderAvatar = (fromId) => {
+    const senderAvatar = (fromId: string | null) => {
       avatarEpoch();
       return readAvatar(fromId);
     };
     const [appNameEpoch, setAppNameEpoch] = createSignal(0);
-    bumpAppNames = () => setAppNameEpoch((value) => value + 1);
+    const bumpAppNames = () => setAppNameEpoch((value) => value + 1);
     const readAppName = opts.appName ?? (() => null);
-    appName = (appId) => {
+    const appName = (appId: string) => {
       appNameEpoch();
       return readAppName(appId);
     };
     const [chatNameEpoch, setChatNameEpoch] = createSignal(0);
-    bumpChatNames = () => setChatNameEpoch((value) => value + 1);
+    const bumpChatNames = () => setChatNameEpoch((value) => value + 1);
     const readChatName = opts.chatName ?? (() => null);
-    chatName = (chatId) => {
+    const chatName = (chatId: string) => {
       chatNameEpoch();
       return readChatName(chatId);
     };
-    chatKind = (chatId) => { chatNameEpoch(); return opts.chatKind?.(chatId) ?? null; };
+    const chatKind = (chatId: string) => { chatNameEpoch(); return opts.chatKind?.(chatId) ?? null; };
+    return {
+      actor, themeSignal, measureEpoch, bumpEpoch, translate, locale, selfIdentity, senderAvatar, appName, chatName, chatKind,
+      bumpActors, bumpTranslation, bumpSelfIdentity, bumpSenderAvatars, bumpAppNames, bumpChatNames, disposeRoot,
+    };
   });
+}
 
-  let disposed = false;
+function subscribeContextChanges(opts: ChatContextOptions, signals: ReturnType<typeof createContextSignals>, isDisposed: () => boolean) {
+  const whenLive = (bump: () => void) => () => { if (!isDisposed()) bump(); };
+  const bumpActors = whenLive(signals.bumpActors);
   // Names arrive in bursts while older pages load (each page asks for the identities it meets), and every bump
   // rebuilds the committed rows. One rebuild answers all of a burst.
   let actorsBump: ReturnType<typeof setTimeout> | undefined;
   const unsubscribeActors = opts.subscribeActors?.(() => {
-    actorsBump ??= setTimeout(() => { actorsBump = undefined; if (!disposed) bumpActors(); }, ACTORS_BUMP_MS);
+    actorsBump ??= setTimeout(() => { actorsBump = undefined; bumpActors(); }, ACTORS_BUMP_MS);
   });
-  const unsubscribeTranslator = opts.subscribeTranslator?.(() => {
-    if (!disposed) bumpTranslation();
-  });
-  const unsubscribeSelfIdentity = opts.subscribeSelfIdentity?.(() => {
-    if (!disposed) bumpSelfIdentity();
-  });
-  const unsubscribeSenderAvatars = opts.subscribeSenderAvatars?.(() => {
-    if (!disposed) bumpSenderAvatars();
-  });
-  const unsubscribeAppNames = opts.subscribeAppNames?.(() => {
-    if (!disposed) bumpAppNames();
-  });
-  const unsubscribeChatNames = opts.subscribeChatNames?.(() => {
-    if (!disposed) bumpChatNames();
-  });
+  const unsubscribeTranslator = opts.subscribeTranslator?.(whenLive(signals.bumpTranslation));
+  const unsubscribeSelfIdentity = opts.subscribeSelfIdentity?.(whenLive(signals.bumpSelfIdentity));
+  const unsubscribeSenderAvatars = opts.subscribeSenderAvatars?.(whenLive(signals.bumpSenderAvatars));
+  const unsubscribeAppNames = opts.subscribeAppNames?.(whenLive(signals.bumpAppNames));
+  const unsubscribeChatNames = opts.subscribeChatNames?.(whenLive(signals.bumpChatNames));
+  return () => {
+    unsubscribeActors?.();
+    clearTimeout(actorsBump);
+    unsubscribeTranslator?.();
+    unsubscribeSelfIdentity?.();
+    unsubscribeSenderAvatars?.();
+    unsubscribeAppNames?.();
+    unsubscribeChatNames?.();
+  };
+}
+
+export function createChatContext(opts: ChatContextOptions): ChatContext {
+  const config = opts.config ?? DEFAULT_CONFIG;
+  const initialTheme = opts.theme ?? buildChatTheme(config, opts.layout ?? DEFAULT_LAYOUT);
+  const sharedCaches = createSharedCaches(opts.highlighter);
+  const signals = createContextSignals(opts, initialTheme);
+  const { actor, themeSignal, measureEpoch, bumpEpoch, translate, locale, selfIdentity, senderAvatar, appName, chatName, chatKind, disposeRoot } = signals;
+  let disposed = false;
+  const unsubscribe = subscribeContextChanges(opts, signals, () => disposed);
 
   registerFontsReadyClear(initialTheme.fonts, () => {
     if (disposed) return;
@@ -284,13 +275,7 @@ export function createChatContext(opts: ChatContextOptions): ChatContext {
     },
     dispose() {
       disposed = true;
-      unsubscribeActors?.();
-      clearTimeout(actorsBump);
-      unsubscribeTranslator?.();
-      unsubscribeSelfIdentity?.();
-      unsubscribeSenderAvatars?.();
-      unsubscribeAppNames?.();
-      unsubscribeChatNames?.();
+      unsubscribe();
       disposeRoot();
     },
   };

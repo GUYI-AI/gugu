@@ -79,6 +79,7 @@ import type { Session, SessionMessage } from '@shared/core/sessions/sessions';
 import { sessionDeliveryFailedChannel, sessionStartStageChannel } from '@shared/core/sessions/sessionEvents';
 import { makePtySessionId, parsePtySessionId } from '@shared/core/pty/ptySessionId';
 import { sessionPlatformModel } from '../platform-model-selection';
+import { recordReportedSessionModel } from '../session-reported-model';
 import {
   closeRuntimeForkOwnershipForRuntimeSession,
   recordRuntimeForkOwnership,
@@ -611,7 +612,7 @@ export class LocalSessionProvider implements SessionProvider {
     // A person's first line from the task page is a personal input, as each later line sent through sendMessage is,
     // and as the ACP leg's first turn is (enqueueCreationTurns): published to the owner's conversation with the
     // agent under the same input id, so the task is listed as soon as it starts. Only `session-page` starts carry a
-    // person's line; automations and agent spawns do not, and a task card's first line lands as that card.
+    // person's line; automations and agent spawns do not, and an Agent card's first line lands as that card.
     if (isSessionAppPageFirstTurn(session, agentSession, initialPrompt)) {
       const context = await nativePublicationContext(session.id);
       if (context) queueNativeInput(context, session.id, creationMessageId(session, 0), new Date().toISOString(), db);
@@ -874,6 +875,11 @@ export class LocalSessionProvider implements SessionProvider {
               sessionId: session.id,
               error: String(error),
             });
+          });
+        },
+        onProviderModel: (modelId, source) => {
+          void recordReportedSessionModel(session.id, modelId, source).catch((error: unknown) => {
+            log.error('LocalSession: failed to record the native session model', { sessionId: session.id, error: String(error) });
           });
         },
         onProviderSessionId: async (providerSessionId) => {

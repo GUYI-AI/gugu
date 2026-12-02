@@ -1,11 +1,11 @@
-// gugu-dev#181「派任务」:派出去的任务首句落成那个对话里的一张任务卡(宿主以主人身份写、不叫醒人),
+// gugu-dev#181「派任务」:派出去的任务首句落成那个对话里的一张Agent 卡(宿主以主人身份写、不叫醒人),
 // agent 拿到的第一轮按落点不同:群 = 这个群的投递信封(回群、引用卡);还没进群 = 信封里多一句「回在你自己的会话里」;
 // 和人的私聊 = 原话(agent 进不去私聊)。项目群与普通群同一套:卡在群里、agent 的座位不动、不开话题。
-// 群里的首轮总带派活说明(卡不点名,不说就是一条没 @ 它的群消息);在群里的再带群规并记为已送达(hello 8,11-26)。
+// 群里的首轮总带派活说明(卡不点名,不说就是一条没 @ 它的群消息)。群规不由首轮带:agent 入群时后端写的 group-rules 通知随它下一轮进去
+// (GUYI-AI/gugu-dev#1992),首轮不另读群规。
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { parseComposerCard } from '../../../../packages/core/src/shared/ui/taskCardModels'
+import { parseComposerCard } from '../../../../packages/core/src/shared/ui/agentCardModels'
 import { renderFirstTurn } from '../../../../packages/core/src/local/agent/firstTurnRender'
-import { groupRulesVersion, memoryGroupRulesLedger, type GroupRulesLedger } from '../../../../packages/core/src/local/agent/groupRulesDelivery'
 import type { TurnFileRef } from '@gugu/session-core/session-record/contract'
 
 const roster = [{ name: 'Claude 7', gugu_user_id: 'agent-7', agent_type: 'claude-code', path: '', prompt: '', created_at: 0 }]
@@ -17,7 +17,6 @@ const rpcs: Array<{ name: string; args: Record<string, unknown> }> = []
 const factReads: Array<Record<string, unknown>> = []
 const pendingRequests = new Set<string>()
 const factsHidden = new Set<string>()
-let ledger: GroupRulesLedger = memoryGroupRulesLedger()
 let writeFailure: { message: string } | null = null
 
 vi.mock('@gugu/core', () => ({ listAgents: vi.fn(async () => roster) }))
@@ -74,11 +73,11 @@ vi.mock('../../../../apps/desktop/electron/supabase', () => ({
   }),
 }))
 
-const { landTaskCardFirstTurn, TASK_CARD_DISPATCH, TASK_CARD_NOT_MEMBER_HINT } = await import('../../../../apps/desktop/electron/sessionpage/task-card-first-turn')
+const { landAgentCardFirstTurn, AGENT_CARD_DISPATCH, AGENT_CARD_NOT_MEMBER_HINT } = await import('../../../../apps/desktop/electron/sessionpage/agent-card-first-turn')
 const CARD = 'msg:00000000-0000-4000-8000-000000000004'
 
 function land(chatId: string, text = '  登录页闪一下，看看为什么  ', files?: TurnFileRef[]) {
-  return landTaskCardFirstTurn({
+  return landAgentCardFirstTurn({
     auth: { accessToken: 'token', userId: 'owner-1' },
     sessionId: 'session-1',
     projectId: 'project-1',
@@ -92,7 +91,6 @@ function land(chatId: string, text = '  登录页闪一下，看看为什么  ',
     senderIdentities: new Map([['owner-1', { guguNumber: 1001, displayName: '主人' }]]),
     timestamp: '2026-10-22 20:00',
     env: {},
-    groupRulesLedger: ledger,
   })
 }
 
@@ -105,10 +103,9 @@ beforeEach(() => {
   pendingRequests.clear()
   factsHidden.clear()
   writeFailure = null
-  ledger = memoryGroupRulesLedger()
 })
 
-describe('task card first turn (gugu-dev#181)', () => {
+describe('Agent card first turn (gugu-dev#181)', () => {
   it('writes the owner\'s card once the identity settled, names nobody, and hands the agent the group envelope', async () => {
     chats.set('00000000-0000-4000-8000-000000000001', { kind: 'group', public_id: 4242, name: '官网', members: ['owner-1', 'agent-7'] })
     const turn = await land('00000000-0000-4000-8000-000000000001')
@@ -128,39 +125,22 @@ describe('task card first turn (gugu-dev#181)', () => {
     expect(rendered.text).toContain(CARD)
     expect(rendered.text).toContain('登录页闪一下，看看为什么')
     // The card names nobody, so the envelope itself says it is the agent's task and where the answer goes.
-    expect(rendered.text).toContain(`<message_context><![CDATA[${TASK_CARD_DISPATCH}\n在本群回复并引用这张卡（reply_to_message_id = ${CARD}）。]]></message_context>`)
-    expect(rendered.text).not.toContain(TASK_CARD_NOT_MEMBER_HINT)
-    // No rules in this group: the envelope says so as a fact, carries no rules text, records nothing.
-    expect(rendered.text).toContain('rules="none"')
+    expect(rendered.text).toContain(`<message_context><![CDATA[${AGENT_CARD_DISPATCH}\n在本群回复并引用这张卡（reply_to_message_id = ${CARD}）。]]></message_context>`)
+    expect(rendered.text).not.toContain(AGENT_CARD_NOT_MEMBER_HINT)
+    // The rules reach it through its inbox (a group-rules notice), not through this turn: no rules read, none carried.
     expect(rendered.text).not.toContain('<group_rules')
-    expect(await ledger.read('agent-7', '00000000-0000-4000-8000-000000000001')).toBeNull()
-    expect(factReads).toEqual([{ p_chat_id: '00000000-0000-4000-8000-000000000001', p_as_user_id: 'agent-7' }])
+    expect(rendered.text).not.toContain('rules="')
+    expect(factReads).toEqual([])
     // A group (project group or not) keeps the agent's seat as it is and opens no topic.
     expect(rpcs).toEqual([])
   })
 
-  it('a group with rules: the first turn carries them whole, and they are recorded so the first send goes through', async () => {
-    const rules = '只在被 @ 时发言。\n回复用中文，三行以内。'
-    chats.set('00000000-0000-4000-8000-000000000006', { kind: 'group', public_id: 9, name: '有规矩的群', members: ['owner-1', 'agent-7'], rules })
-    // Whatever an earlier session of this agent left in the ledger, a first turn is a fresh context.
-    await ledger.write('agent-7', '00000000-0000-4000-8000-000000000006', { version: groupRulesVersion(rules), contextKey: 'old-session:old-provider' })
-    const turn = await land('00000000-0000-4000-8000-000000000006')
-    const rendered = renderFirstTurn('登录页闪一下，看看为什么', turn.render)
-    const version = groupRulesVersion(rules)
-    expect(rendered.text).toContain(`rules="${version}"`)
-    expect(rendered.text).toContain(`<group_rules version="${version}"><![CDATA[${rules}]]></group_rules>`)
-    expect(rendered.text).toContain(TASK_CARD_DISPATCH)
-    // message_send's gate reads the version; the entry names no provider context, so the reader's next delivery
-    // from this room (keyed `<session>:<provider>`) carries the rules once more instead of never.
-    expect(await ledger.read('agent-7', '00000000-0000-4000-8000-000000000006')).toEqual({ version, contextKey: null })
-  })
-
-  it('fails loud when a seated agent cannot see its own room\'s facts, rather than telling it there are no rules', async () => {
-    // Seated by the owner's read, invisible to the agent's own read: the two disagree, so nothing is claimed.
-    chats.set('00000000-0000-4000-8000-000000000007', { kind: 'group', public_id: 10, name: '看不见', members: ['owner-1', 'agent-7'], rules: '规矩' })
-    factsHidden.add('00000000-0000-4000-8000-000000000007')
-    await expect(land('00000000-0000-4000-8000-000000000007')).rejects.toThrow(/chat_facts has no row/)
-    expect(await ledger.read('agent-7', '00000000-0000-4000-8000-000000000007')).toBeNull()
+  it('a group with rules: the first turn carries none of them; the inbox notice does', async () => {
+    chats.set('00000000-0000-4000-8000-000000000006', { kind: 'group', public_id: 9, name: '有规矩的群', members: ['owner-1', 'agent-7'], rules: '只在被 @ 时发言。' })
+    const rendered = renderFirstTurn('登录页闪一下，看看为什么', (await land('00000000-0000-4000-8000-000000000006')).render)
+    expect(rendered.text).toContain(AGENT_CARD_DISPATCH)
+    expect(rendered.text).not.toContain('只在被 @ 时发言')
+    expect(factReads).toEqual([])
   })
 
   it('an agent not in the group yet (approval pending) is told to answer in its own session', async () => {
@@ -170,10 +150,9 @@ describe('task card first turn (gugu-dev#181)', () => {
     expect(writes).toHaveLength(1)
     const rendered = renderFirstTurn('登录页闪一下，看看为什么', turn.render)
     expect(rendered.origin).toBe('communication')
-    expect(rendered.text).toContain(`<message_context><![CDATA[${TASK_CARD_DISPATCH}\n${TASK_CARD_NOT_MEMBER_HINT}你的入群申请正在等待群管理员同意。]]></message_context>`)
-    // It cannot post there and cannot see the room yet: no reply instruction, no rules claimed either way.
+    expect(rendered.text).toContain(`<message_context><![CDATA[${AGENT_CARD_DISPATCH}\n${AGENT_CARD_NOT_MEMBER_HINT}你的入群申请正在等待群管理员同意。]]></message_context>`)
+    // It cannot post there and cannot see the room yet: no reply instruction.
     expect(rendered.text).not.toContain('reply_to_message_id =')
-    expect(rendered.text).not.toContain('rules="')
     expect(factReads).toEqual([])
   })
 
@@ -182,7 +161,7 @@ describe('task card first turn (gugu-dev#181)', () => {
     const turn = await land('00000000-0000-4000-8000-000000000005')
     const rendered = renderFirstTurn('登录页闪一下，看看为什么', turn.render)
     expect(rendered.origin).toBe('communication')
-    expect(rendered.text).toContain(TASK_CARD_NOT_MEMBER_HINT)
+    expect(rendered.text).toContain(AGENT_CARD_NOT_MEMBER_HINT)
     expect(rendered.text).not.toContain('等待群管理员同意')
     expect(rendered.text).not.toContain('要等群主同意')
   })
@@ -218,13 +197,11 @@ describe('task card first turn (gugu-dev#181)', () => {
     expect(writes[0]?.p_content).not.toContain('requiredPlacement')
   })
 
-  it('surfaces a rejected card write before reading or recording group rules', async () => {
+  it('surfaces a rejected card write', async () => {
     const chatId = '00000000-0000-4000-8000-000000000006'
     chats.set(chatId, { kind: 'group', public_id: 9, name: 'Rules', members: ['owner-1', 'agent-7'], rules: 'Stay on topic.' })
     writeFailure = { message: 'write rejected' }
-    await expect(land(chatId)).rejects.toThrow('task card for session-1: write failed: write rejected')
+    await expect(land(chatId)).rejects.toThrow('Agent card for session-1: write failed: write rejected')
     expect(writes).toHaveLength(1)
-    expect(factReads).toEqual([])
-    expect(await ledger.read('agent-7', chatId)).toBeNull()
   })
 })

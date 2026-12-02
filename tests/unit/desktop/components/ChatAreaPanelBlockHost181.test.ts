@@ -77,7 +77,7 @@ afterEach(() => {
   title.remove()
 })
 
-async function renderPanel(blockHost?: { actions: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'agent' = 'group', mobile = false, project = false, hideRunningStatus = false) {
+async function renderPanel(blockHost?: { actions: HTMLElement | null; icon?: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'agent' = 'group', mobile = false, project = false, hideRunningStatus = false) {
   shell.mobile = mobile
   const chrome = hideRunningStatus ? { placeholder: 'Chat', attachGlyph: null, hideRunningStatus: true } : undefined
   const panel = createNode(ChatAreaPanel, { openNonce: 0, blockHost, mobile, ...(chrome ? { chrome } : {}) })
@@ -301,12 +301,14 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
   it('keeps the agent avatar and title in the block strip; the folder is in 详情 (第 16 版)', async () => {
     const slot = document.body.appendChild(document.createElement('div'))
     const infoSlot = document.body.appendChild(document.createElement('div'))
+    // The face is the tab's icon, in a slot of its own beside the title (the tab's icon slot, like every tab's).
+    const icon = document.body.appendChild(document.createElement('span'))
     installShellSlots()
     let folder: string | undefined
     try {
-      await renderPanel({ actions, title, tabs: null }, 'agent')
+      await renderPanel({ actions, icon, title, tabs: null }, 'agent')
       expect(title.textContent).toBe('设计评审')
-      expect(title.querySelector('[data-agent]'), 'the tab keeps the agent avatar').not.toBeNull()
+      expect(icon.querySelector('[data-agent]'), 'the tab keeps the agent avatar, as its icon').not.toBeNull()
       expect(header(), 'the strip is the only header').toBeNull()
       expect(actions.childElementCount, 'no icon row beside the name').toBe(0)
       await openDetailsFromCapsule()
@@ -326,6 +328,7 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
       })
       slot.remove()
       infoSlot.remove()
+      icon.remove()
     }
   })
 

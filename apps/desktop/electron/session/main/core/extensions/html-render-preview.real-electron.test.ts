@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { HTML_RENDER_BUBBLE_WIDTH } from '@gugu/session-chat-ui/html-render';
 
 const electron = process.env.GUGU_BROWSER_REAL_ELECTRON;
 let temporary = '';
@@ -21,6 +22,7 @@ describe.skipIf(!electron)('html_preview with real Electron', () => {
     fs.writeFileSync(entry, `
 import { app, nativeImage } from 'electron';
 import { previewHtmlRender } from ${JSON.stringify(path.join(repo, 'apps/desktop/electron/html-render-preview'))};
+import { HTML_RENDER_BUBBLE_WIDTH } from ${JSON.stringify(path.join(repo, 'packages/session-chat-ui/src/core/html-render/page'))};
 const PAGE = '<div style="height:300px"><div id="bar" style="width:200px;height:40px;background:var(--c1)"></div></div><script>console.error("page says hi"); setTimeout(() => { location.href = "https://example.org/"; }, 0);</script>';
 const pixel = (image, x, y) => { const bitmap = image.toBitmap(); const at = (y * image.getSize().width + x) * 4; return [bitmap[at + 2], bitmap[at + 1], bitmap[at]]; };
 app.on('window-all-closed', () => {}); // the fixture's windows come and go; it exits itself
@@ -28,9 +30,9 @@ app.whenReady().then(async () => {
   const results = {};
   for (const appearance of ['light', 'dark']) {
     try {
-      const preview = await previewHtmlRender({ html: PAGE, width: 560, appearance }, new AbortController().signal);
+      const preview = await previewHtmlRender({ html: PAGE, width: HTML_RENDER_BUBBLE_WIDTH, appearance }, new AbortController().signal);
       const image = nativeImage.createFromBuffer(Buffer.from(preview.picture.data, 'base64'));
-      results[appearance] = { ...preview, picture: { ...image.getSize(), corner: pixel(image, 400, 200), bar: pixel(image, 100, 28) } };
+      results[appearance] = { ...preview, picture: { ...image.getSize(), corner: pixel(image, HTML_RENDER_BUBBLE_WIDTH - 20, 200), bar: pixel(image, 100, 28) } };
     } catch (error) {
       results[appearance] = { error: String(error && error.stack || error) };
     }
@@ -47,7 +49,8 @@ app.whenReady().then(async () => {
     await build({ entryPoints: [entry], outfile: path.join(temporary, 'main.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron'], plugins: [shared], logLevel: 'silent' });
     const env: NodeJS.ProcessEnv = { ...process.env, GUGU_HOME: path.join(temporary, 'home'), GUGU_USER_DATA_DIR: path.join(temporary, 'user-data') };
     delete env.ELECTRON_RUN_AS_NODE;
-    const args = process.platform === 'linux' ? ['--no-sandbox', path.join(temporary, 'main.cjs')] : [path.join(temporary, 'main.cjs')];
+    // Pixel assertions use sRGB on every host, including displays with a wider colour profile.
+    const args = ['--force-color-profile=srgb', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.join(temporary, 'main.cjs')];
     const child = spawn(electron!, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '', stderr = '';
     child.stdout.on('data', chunk => { stdout += chunk.toString(); });
@@ -68,10 +71,10 @@ app.whenReady().then(async () => {
     expect(preview, JSON.stringify(results[appearance])).not.toHaveProperty('error');
     expect(preview.contentHeight).toBe(316);
     expect(preview.height).toBe(316);
-    expect({ width: preview.picture.width, height: preview.picture.height }).toEqual({ width: 560, height: 316 });
+    expect({ width: preview.picture.width, height: preview.picture.height }).toEqual({ width: HTML_RENDER_BUBBLE_WIDTH, height: 316 });
     // The theme's background and its first chart colour, within a JPEG's error: the page stayed on itself, themed.
     preview.picture.corner.forEach((channel, index) => expect(Math.abs(channel - background[index]!)).toBeLessThanOrEqual(4));
-    preview.picture.bar.forEach((channel, index) => expect(Math.abs(channel - bar[index]!)).toBeLessThanOrEqual(4));
+    preview.picture.bar.forEach((channel, index) => expect(Math.abs(channel - bar[index]!), JSON.stringify(preview.picture)).toBeLessThanOrEqual(4));
     expect(preview.consoleMessages).toContainEqual({ level: 'error', text: 'page says hi' });
   });
 });

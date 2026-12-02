@@ -10,7 +10,6 @@ import {
   unreadRowFromRpc,
   resetAgentInboxReaderStateForTests,
 } from '@gugu/core/local/agent/agentInboxReader'
-import { memoryGroupRulesLedger } from '@gugu/core/local/agent/groupRulesDelivery'
 
 interface DatabaseClient {
   connect(): Promise<void>
@@ -330,8 +329,7 @@ describe('#6077 场景(话题里两个 active agent,人只 @A)经真 reader', ()
     const seen: string[] = []
     await pullAgentInbox(agent, {
       accessToken: 'owner-authorized-sql-fixture',
-      groupRulesLedger: memoryGroupRulesLedger(),
-      fetchUnread: async () => {
+            fetchUnread: async () => {
         await db.query('SET LOCAL role TO authenticated')
         await db.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: room.owner, role: 'authenticated' })])
         try {

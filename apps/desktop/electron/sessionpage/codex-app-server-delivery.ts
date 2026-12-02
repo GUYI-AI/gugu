@@ -95,6 +95,17 @@ function codexTurnSignInRequired(message: Pick<RpcMessage, 'method' | 'params'>)
   })
 }
 
+export type CodexThreadModel = { model: string; modelProvider: string }
+
+/** Only native thread responses/settings are evidence of the model actually selected. */
+function codexThreadModel(value: unknown): CodexThreadModel | null {
+  if (!value || typeof value !== 'object') return null
+  const { model, modelProvider } = value as Record<string, unknown>
+  return typeof model === 'string' && model.trim() && typeof modelProvider === 'string' && modelProvider.trim()
+    ? { model: model.trim(), modelProvider: modelProvider.trim() }
+    : null
+}
+
 interface CodexAppServerRuntimeOptions {
   platform?: NodeJS.Platform
   startupTimeoutMs?: number
@@ -110,6 +121,7 @@ interface CodexAppServerRuntimeOptions {
   tmuxBackendDeps?: TmuxBackendDeps
   /** codex 给这条 thread 起了名(见 `observeThreadName`)。 */
   onThreadName?: (name: string) => void
+  onThreadModel?: (model: CodexThreadModel) => void
 }
 
 const trackedCodexAppServerSessions = new Set<CodexAppServerSession>()
@@ -1014,6 +1026,7 @@ export async function openCodexThread(
   developerInstructions?: string,
   config?: Readonly<Record<string, unknown>>,
   threadStart?: Readonly<Record<string, unknown>>,
+  onThreadModel?: (model: CodexThreadModel) => void,
 ): Promise<string> {
   const method = forkFromThreadId
     ? 'thread/fork'
@@ -1047,6 +1060,8 @@ export async function openCodexThread(
           ...(threadStart ? { ...threadStart } : {}),
         }
   const started = (await client.rpc(method, params)) as { thread: { id: string } }
+  const model = codexThreadModel(started)
+  if (model) onThreadModel?.(model)
   return started.thread.id
 }
 
@@ -1179,6 +1194,7 @@ export class CodexAppServerSession {
   private readonly turnStarts = new CodexTurnStartTracker()
   private readonly onThreadIdChanged?: (threadId: string) => Promise<void>
   private readonly onThreadName?: CodexAppServerRuntimeOptions['onThreadName']
+  private readonly onThreadModel?: CodexAppServerRuntimeOptions['onThreadModel']
   /** 新建与重开都给 TUI 的 `-c`:模型窗口 + 工作目录的按次信任(codexTuiSessionConfigArgs)+ 模型目录。 */
   private modelMetadataArgs: string[] = []
   /** 新建与重开都给 TUI 的 code mode 直接命名空间(codexTuiDirectOnlyArgs);resume 那条放进子命令里。 */
@@ -1190,7 +1206,7 @@ export class CodexAppServerSession {
   readonly sessionId: string
   /**
    * 这条会话服务的**产品** conversation(会话页那条会话的 id),没声明就是 null。
-   * @@@4629 它与上面那个的区别是 fail-loud 的分界:`liveSessionIdByAgent` 只认这一格 ——
+   * @@@4629 它与上面那个的区别是 fail-loud 的分界:`boundSessionIdByAgent` 只认这一格 ——
    * 退化成 agentKey 的那个**不是** conversation id,拿它去查按 conversation 键控的本机 outbox
    * 会稳定查空,而那正是本次修的那类静默空手。
    */
@@ -1219,7 +1235,7 @@ export class CodexAppServerSession {
   private adoptedFromTui = false
   /** 咕咕接入 TUI 载入的 thread 的那一次按序动作;非 tuiLoads 模式恒为 null。 */
   private adoptedThreadAttached: Promise<void> | null = null
-  /** threadId 到位(= 这条会话成为可投递的认领,见 registry.liveSessionIdByAgent)时要通知的人。 */
+  /** threadId 到位(= 这条会话成为可投递的认领,见 registry.boundSessionIdByAgent)时要通知的人。 */
   private threadLiveListeners: Array<() => void> = []
   /**
    * @@@6112 tuiLoads='create':threadId 由 TUI 建出后,咕咕还要按序接入(attachToAdoptedThread)才算可投递。
@@ -1263,6 +1279,7 @@ export class CodexAppServerSession {
     this.turnCompletions = new CodexTurnCompletionTracker(runtimeOptions.turnCompletionTimeoutMs)
     this.onThreadIdChanged = runtimeOptions.onThreadIdChanged
     this.onThreadName = runtimeOptions.onThreadName
+    this.onThreadModel = runtimeOptions.onThreadModel
     this.sessionId = runtimeOptions.sessionId ?? agentKey
     this.productSessionId = runtimeOptions.sessionId ?? null
     this.pidfileEnabled = runtimeOptions.sessionId !== undefined
@@ -1289,6 +1306,12 @@ export class CodexAppServerSession {
   private observeThreadName(message: RpcMessage, threadId: string): void {
     const name = codexThreadName(message, threadId)
     if (name) this.onThreadName?.(name)
+  }
+
+  private observeThreadModel(message: RpcMessage, threadId: string): void {
+    if (message.method !== 'thread/settings/updated' || message.params?.threadId !== threadId) return
+    const model = codexThreadModel(message.params.threadSettings)
+    if (model) this.onThreadModel?.(model)
   }
 
   belongsToSession(sessionId: string): boolean {
@@ -1517,6 +1540,8 @@ export class CodexAppServerSession {
     // 刚被 TUI 新建的 thread 还没落盘,resume 认不到 —— 先写盘;TUI resume 进来的本就在盘上。
     if (opts.materialize) await client.rpc('thread/section/move', { threadId, sectionId: null })
     const resumed = await client.rpc('thread/resume', { threadId })
+    const model = codexThreadModel(resumed)
+    if (model) this.onThreadModel?.(model)
     this.threadMaterialization = 'materialized'
     if (opts.materialize) {
       // TUI 建的这条日后若要重拉 TUI(崩溃重拉 / 重开),走的是 `resume <tid>`,同样得把 thread 自己的
@@ -1882,6 +1907,7 @@ export class CodexAppServerSession {
         opts?.developerInstructions,
         opts?.threadConfig,
         opts?.threadStart,
+        this.onThreadModel,
       )
       this.threadMaterialization = opts?.forkFromThreadId || opts?.resumeThreadId
         ? 'unknown'
@@ -1991,6 +2017,7 @@ export class CodexAppServerSession {
       this.observeTuiLoadedThread(message)
       if (!this.threadId) return
       this.observeThreadName(message, this.threadId)
+      this.observeThreadModel(message, this.threadId)
       this.observeQueuedDispatch(message)
       const action = codexRecentActionFromEvent(message, this.threadId)
       if (action) {
@@ -2389,7 +2416,7 @@ export function killAllCodexAppServerProcessGroupsSync(): void {
 /**
  * codex-TUI agent 的投递目标(delivery-bridge 的第二 driver 用):把 gugu agentUserId 映射到它的 codex
  * app-server 会话,`injectMessage` = 往该会话投一条新一轮(闲时排进 codex 队列,忙时 steer;见 deliver)。实现 SessionpageDeliveryTarget:
- * 未映射 → `liveSessionIdByAgent` 返回 null(delivery-bridge 透传给下一 target / inner);映射了但会话死 →
+ * 未映射 → `boundSessionIdByAgent` 返回 null(delivery-bridge 透传给下一 target / inner);映射了但会话死 →
  * `tryInjectMessage` 返回 false,上层保留本机债务(❌ 无 pty 兜底)。回复由 agent 经注入的
  * gugu MCP 自发回(与 ACP 路一致),此处不写回、不做 NO_REPLY。
  */
@@ -2463,7 +2490,7 @@ export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
    * 首轮投递,在 `settle` 挂满 `waitForNextInjectedTurnLive` 的 90s 后被补偿删除。
    * conversation → provider session 的那把钥匙在 `sessionIdForConversation`,两个方向各归各的。
    */
-  liveSessionIdByAgent(guguAgentUserId: string): string | null {
+  boundSessionIdByAgent(guguAgentUserId: string): string | null {
     // #6531 登记即认领(与 claude / opencode / droid 同口径),❌ 不以 threadId 为准:@@@6112 新会话登记时
     // TUI 还没建出 thread,而 promoteSessionpageDeliveryOwner 已在同一回合摘掉离线占位 —— 这里若答 null,
     // 本机就有约 1s「无属主」,注入口 THROW「has no local session-page runtime」、读者向聊天披露失败,
@@ -2510,7 +2537,7 @@ export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
 
   /**
    * @@@4526B SessionpageDeliveryTarget.cancelTurn —— 取消本管理器为这个 agent 认领的会话里在飞的轮。
-   * 按 agentUserId 键入,与同接口的 `liveSessionIdByAgent` / `unregisterAgent` 同一把钥匙。
+   * 按 agentUserId 键入,与同接口的 `boundSessionIdByAgent` / `unregisterAgent` 同一把钥匙。
    * 没认领 / 没有在飞的轮都返回 false(no-op);`turn/interrupt` 本身失败照常抛。
    */
   async cancelTurn(agentUserId: string): Promise<boolean> {

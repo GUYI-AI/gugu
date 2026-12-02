@@ -10,6 +10,8 @@ import { useProjectGroupChats } from '../lib/projectGroupChatsBridge'
 import { useChatStore, useStoreValueBy } from '../store/chatContext'
 import { useTheme } from '../store/theme'
 import { SessionUiTheme } from './sessionpage/SessionUiTheme'
+import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives'
+import { auxLayerOf } from '@renderer/app/aux-layers'
 
 installShellSlots()
 
@@ -51,10 +53,12 @@ export const ChatSlotHost = memo(function ChatSlotHost(handlers: ChatSlotHandler
         const privateChat = chat.kind === 'dm'
         // Wait only while the initial directory read is unfinished. Missing identities can be permanent for human DMs.
         if (privateChat && !chatsRead && !chatsLoadFailed && (!chat.peer_user_id || !identitiesById[chat.peer_user_id])) return []
+        // A slot in a window of its own (aux-window-host): its popups open in that window's layer, not behind it (aux-layers).
+        const layer = auxLayerOf(element.ownerDocument)
         return [createPortal(
           // A block is session-page content the shell draws, in this React tree: its popups portal out of the mount, so they need
           // the session page's theme layer (the +, a file's ⋯, an App's menus).
-          <SessionUiTheme theme={theme}>
+          <UiPortalContainerProvider value={layer ?? undefined}><SessionUiTheme theme={theme}>
             <InChatSlot.Provider value={{ projectName: projectGroupChats.has(chatId) ? chats.find((chat) => chat.id === chatId)?.name ?? null : null }}>
               <ChatSlotScope chatId={chatId}>
                 <ChatAreaPanel
@@ -62,6 +66,7 @@ export const ChatSlotHost = memo(function ChatSlotHost(handlers: ChatSlotHandler
                   navigationTarget={sidebarView.focusedChatId === chatId}
                   blockHost={{
                     actions: entries.get(chatPartSlotKey('actions', chatId)) ?? null,
+                    icon: entries.get(chatPartSlotKey('icon', chatId)) ?? null,
                     title: entries.get(chatPartSlotKey('title', chatId)) ?? null,
                     tabs: entries.get(chatPartSlotKey('tabs', chatId)) ?? null,
                   }}
@@ -69,7 +74,7 @@ export const ChatSlotHost = memo(function ChatSlotHost(handlers: ChatSlotHandler
                 />
               </ChatSlotScope>
             </InChatSlot.Provider>
-          </SessionUiTheme>,
+          </SessionUiTheme></UiPortalContainerProvider>,
           element,
           key,
         )]

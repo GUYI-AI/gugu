@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Settlement } from '@gugu/session-core/session-record/contract'
-import type { QuestionCardResult } from '@gugu/core/shared/ui/taskCardModels'
+import type { QuestionCardResult } from '@gugu/core/shared/ui/agentCardModels'
 import { createQuestionCardSync } from '../../../../apps/desktop/electron/sessionpage/question-card-sync'
 
 const auth = { userId: 'owner', accessToken: 'token' }

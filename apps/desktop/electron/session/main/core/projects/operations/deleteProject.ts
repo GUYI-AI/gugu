@@ -31,10 +31,10 @@ export async function deleteProject(id: string): Promise<void> {
     // tasks. Restore must expose those same memberships rather than reconstructing them.
     await db.update(projects).set({ archivedAt: new Date().toISOString() }).where(eq(projects.id, id));
     await db.update(automations).set({ projectId: null }).where(eq(automations.projectId, id));
-    void viewStateService.del(`project:${id}`);
+    void viewStateService.del(`projectRoot:${id}`);
     projectEvents._emit('project:deleted', id);
     return;
   }
-  void viewStateService.del(`project:${id}`);
+  void viewStateService.del(`projectRoot:${id}`);
   if (current.deleted.length > 0) projectEvents._emit('project:deleted', id);
 }

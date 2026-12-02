@@ -71,7 +71,7 @@ describe('desktop startup delegates', () => {
     }) => void>()
     const noop = () => undefined
     const globals = {
-      createMainWindow, mainWindow: null as object | null, WINDOW_TONE_BG: {}, readWindowTone: noop,
+      createMainWindow, mainWindow: null as object | null, windowBackground: noop,
       IS_TEST_MODE: true, isQuitting: false, trayHost: { currentTray: noop },
       maybeShowCloseToTrayHint: noop, mainRendererDocument: 0, menuCloseRouting: {},
       handleMainRendererGone: noop, mainRendererResponsiveness: {}, loadMainWindowContents: noop,

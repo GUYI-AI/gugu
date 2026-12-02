@@ -9,8 +9,11 @@
 import { useEffect } from 'react'
 import { useReleaseNotes } from '../hooks/useReleaseNotes'
 import { UI_EVENTS } from '../lib/uiEvents'
+import { initializeGroupDetailsEntryHint } from '../lib/messages/groupDetailsEntryHint'
 
 export function ReleaseNotesOpener() {
+  // Resolve old installation / fresh installation before useReleaseNotes advances the remembered version.
+  useEffect(initializeGroupDetailsEntryHint, [])
   const { open } = useReleaseNotes()
 
   useEffect(() => {

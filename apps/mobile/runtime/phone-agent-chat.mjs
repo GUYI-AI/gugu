@@ -1,5 +1,5 @@
 import { windowResult, matchesAgentStatus } from '../../../packages/core/src/shared/listWindow.mjs'
-import { effectiveGroupRules, groupRulesLedgerFor, groupRulesVersion } from '../../../packages/core/src/local/agent/groupRulesDelivery.ts'
+import { effectiveGroupRules } from '../../../packages/core/src/local/agent/groupRules.ts'
 import { uuid } from './phone-agent-store.mjs'
 import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../packages/core/src/shared/idPrefix.ts'
 
@@ -22,7 +22,7 @@ function encodePhoneChatRows(value, messageRows = false) {
   return out
 }
 
-export function createPhoneChatAccess({ agent, cloud, store, env }) {
+export function createPhoneChatAccess({ agent, cloud, store }) {
   const chats = async () => {
     const data = await cloud.rpc('chat', 'list_my_chats_as', { p_as_user_id: agent.agentUserId })
     if (!Array.isArray(data)) throw new Error('The Agent chat list did not return a list')
@@ -30,10 +30,12 @@ export function createPhoneChatAccess({ agent, cloud, store, env }) {
   }
   const chatId = async (address) => {
     if (typeof address !== 'string' || !address.trim()) throw new Error("chat_id is required; take it from message_conversations or this turn's envelope")
+    // A public_id resolves with the agent's own visibility (chat_facts, the desktop resolver's read): a bare `chats`
+    // read is judged by the owner's token, so a group the agent is in without its owner named no chat by number.
     if (/^\d+$/.test(address)) {
-      const { data, error } = await cloud.chat.from('chats').select('id').eq('public_id', Number(address)).single()
-      if (error) throw new Error(error.message)
-      return uuid(data.id, 'chat_id')
+      const row = await facts(address)
+      if (typeof row?.id !== 'string') throw new Error(`chat_id ${address}: no conversation you can see has this public_id. Either no chat has this number, or neither you nor your owner is in it (for a topic: in its group). Use an id from message_conversations`)
+      return uuid(row.id, 'chat_id')
     }
     return uuid(address, 'chat_id')
   }
@@ -93,21 +95,18 @@ export function createPhoneChatAccess({ agent, cloud, store, env }) {
   }
   const facts = async (id) => row(await cloud.rpc('chat', 'chat_facts', { p_chat_id: id, p_as_user_id: agent.agentUserId }))
   const rules = (id) => effectiveGroupRules(id, facts)
-  const ledger = groupRulesLedgerFor(env)
   const beforeWrite = async (id, recipients = null) => {
     const membersHere = await members(id)
     if (!membersHere.some((member) => member.user_id === agent.agentUserId)) throw new Error('You are not a member of this chat; check available chats with message_conversations')
     const missing = (recipients ?? []).filter((uid) => !membersHere.some((member) => member.user_id === uid))
     if (missing.length) throw new Error(`Recipients not in this chat: ${missing.map((uid) => `user:${uid}`).join(', ')}. Call message_members for valid members.`)
-    const current = await rules(id)
-    if (current.trim() && (await ledger.read(agent.agentUserId, id))?.version !== groupRulesVersion(current)) throw new Error('Call message_rules to read the current group rules before sending')
   }
-  return { chats, chatId, userId, messageId, replyTarget, members, facts, rules, ledger, beforeWrite }
+  return { chats, chatId, userId, messageId, replyTarget, members, facts, rules, beforeWrite }
 }
 
 /** Reads always use the agent-as RPCs; the owner JWT never broadens the agent's history. */
-export function phoneChatReadTools({ agent, cloud, store, env }) {
-  const access = createPhoneChatAccess({ agent, cloud, store, env })
+export function phoneChatReadTools({ agent, cloud, store }) {
+  const access = createPhoneChatAccess({ agent, cloud, store })
   const identityRows = async (ids) => {
     const all = []
     for (let offset = 0; offset < ids.length; offset += 50) {

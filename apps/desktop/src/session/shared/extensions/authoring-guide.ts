@@ -353,11 +353,11 @@ source-chat preference; omit options to read it.
 
 ## Which files you may open
 
-Topic file addresses resolve to their source chat; messages keep the topic's.
+Topic file addresses go to the source chat; messages keep the topic's.
 
-Each call names a file: an entry, \`ctx.file\`, or \`{ chat | workspace, name }\`; or a place:
+A call names a file (an entry, \`ctx.file\`, \`{ chat | workspace, name }\`) or a place:
 \`{ chat: ctx.chat.id }\` / \`{ workspace: ctx.workspace.id }\`. A session tab has both.
-\`gugu.projects.list()\` → \`{ projects: [{ id, name, workspace }] }\`.
+\`gugu.projects.list()\` → \`{ projects: [{ id, name, workspace }] }\`, ids as agents say.
 
 - \`ctx.file\`: no capability. The host picked your claim (\`opensFiles\`, e.g. \`{"chat":[".vote.json"]}\`, most
   specific wins) or "open with". Session claims: \`"session"\`.
@@ -376,7 +376,7 @@ Each call names a file: an entry, \`ctx.file\`, or \`{ chat | workspace, name }\
   \`gugu.files.move(entry, { folder, name })\`; remove takes a whole folder. A name the folder has (any case):
   a new file gets \` (2)\`, a rename or move is \`name-taken\`. 「附件」 (\`systemRole\`) stays put.
   \`files.create(place, content, { ifExists: 'use' })\` (API 39): the file already there instead (two at once: both get one).
-- A session's working copy, listing and changing it on its own machine: \`apps-working-copy\` doc.
+- Listing and changing a session's working copy, on its machine: \`apps-working-copy\` doc.
 - \`gugu.files.onChanged(place, fn)\` → unsubscribe. Chat: \`{ kind: 'entries', entries, gone }\`.
 - \`gugu.files.openWith(entry)\`: claim or "always use"; \`{ ask: true }\`: pick among all.
   \`intent\`: \`'navigate'\` (default), \`'newTab'\` (double-click), \`'beside'\`.
