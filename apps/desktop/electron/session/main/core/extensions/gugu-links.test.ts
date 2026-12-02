@@ -85,9 +85,9 @@ function deps(overrides: Partial<LinkOpenDeps> = {}) {
 }
 
 describe('opening a link (#6387)', () => {
-  it('a session named: its tab there, handed the rest of the link', async () => {
+  it.each(['app', 'ext'])('opens the named session tab through the %s host', async (host) => {
     const { value, delivered } = deps();
-    await expect(openLinkWith(value, 'gugu://ext/notes/inbox/p/7?x=1&gugu.session=s1'))
+    await expect(openLinkWith(value, `gugu://${host}/notes/inbox/p/7?x=1&gugu.session=s1`))
       .resolves.toMatchObject({ kind: 'opened', target: { kind: 'app', extensionId: 'notes', tab: 'inbox' } });
     expect(value.reveal).toHaveBeenCalledWith({ sessionId: 's1', projectId: 'p1', tabKind: 'notes.inbox' });
     expect(delivered).toEqual([{ id: 'notes', event: { type: 'link', tab: 'inbox', path: 'p/7', query: { x: '1' }, file: null }, opened: { session: 's1' } }]);
@@ -113,6 +113,8 @@ describe('opening a link (#6387)', () => {
   it('says why a link did nothing', async () => {
     const open = (overrides: Partial<LinkOpenDeps>, url = 'gugu://ext/notes/main?gugu.session=s1') =>
       openLinkWith(deps(overrides).value, url);
+    await expect(open({}, 'gugu://app/ghost/main')).resolves.toMatchObject({ reason: 'not-installed' });
+    await expect(open({ isEnabled: () => false }, 'gugu://app/notes/main')).resolves.toMatchObject({ reason: 'disabled' });
     await expect(open({}, 'gugu://ext/ghost/main')).resolves.toMatchObject({ kind: 'failed', reason: 'not-installed', name: 'ghost' });
     await expect(open({ isEnabled: () => false })).resolves.toMatchObject({ reason: 'disabled', name: 'Notes' });
     // 名字按界面语言取 manifest 的 localized。

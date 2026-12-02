@@ -410,11 +410,17 @@ export function parseGuguLink(raw: string, options: { supabaseUrl?: string } = {
   try { url = new URL(raw) } catch { return null }
   const login = serverLoginLink(url, options)
   if (login) return login
+  const scheme = url.protocol
   const read = readGuguUrl(raw)
   if (!read) return null
   const { host, port } = read
   url = read.url
-  if (host === 'app') return readAppDetail(url, port)
+  if (host === 'app') {
+    // One segment names the App detail. A tab link belongs to a build, never to a bundle or renderer origin.
+    if (/^gugu(?:-dev|-beta)?:$/.test(scheme) && !url.username && !url.password && !port && !url.hash
+      && /^\/[a-z0-9][a-z0-9-]{1,63}\/[a-z0-9][a-z0-9-]{0,31}(?:\/|$)/.test(url.pathname)) return readExtensionLink(raw, url)
+    return readAppDetail(url, port)
+  }
   if (host === 'agent-app') return readAgentAppDetail(url, port)
   if (host === 'ext') return readExtensionLink(raw, url)
   if (host === 'chat') return readExternalChatLink(url)

@@ -49,6 +49,18 @@ describe.each([['a current browser', false], ['an old WebView', true]])('parseGu
     expect(parse('gugu://ext/kanban')).toBeNull()
   })
 
+  it('opens a named App tab under either build-link host while keeping the single-segment detail', () => {
+    for (const scheme of ['gugu', 'gugu-beta', 'gugu-dev']) {
+      const tail = '/kanban/board/card%201?view=team&gugu.chat=' + CHAT
+      expect(parse(scheme + '://app' + tail)).toEqual(parse(scheme + '://ext' + tail))
+      expect(parse(scheme + '://app/kanban')).toEqual({ kind: 'app-detail', extensionId: 'kanban' })
+    }
+    for (const raw of ['gugu-app://app/kanban/board', 'gugu-ext://app/kanban/board', 'gugu-ext://kanban/index.html',
+      'gugu-app://app/index.html', 'gugu-file://app/kanban/board', 'gugu://user@app/kanban/board', 'gugu://app:443/kanban/board']) {
+      expect(parse(raw)?.kind).not.toBe('app')
+    }
+  })
+
   it('round-trips an agent detail without treating it as an extension', () => {
     const target = { kind: 'agent-app-detail', agentId: 'kiro-cli', deviceId: 'device-1' } as const
     expect(parse(guguLink(target, 'gugu-beta'))).toEqual(target)
