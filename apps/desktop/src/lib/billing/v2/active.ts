@@ -56,10 +56,7 @@ export function createActiveCreditV2Reader(reader: ReturnType<typeof createCredi
     const read = await rows(async () => {
       const [membership, quota]: [SettledRead<CreditRead<MembershipV2>>, SettledRead<CreditRead<QuotaWindowsV2>>] = await Promise.allSettled([reader.membership(), reader.quota()])
       if (membership.status === 'rejected' && quota.status === 'rejected') throw membership.reason
-      const meta = sameCreditMeta([
-        ...(membership.status === 'fulfilled' ? [membership.value] : []),
-        ...(quota.status === 'fulfilled' ? [quota.value] : []),
-      ])
+      const meta = sameCreditMeta([membership, quota].flatMap<CreditRead<unknown>>(read => read.status === 'fulfilled' ? [read.value] : []))
       const plan = membership.status === 'fulfilled' ? membership.value.rows[0] ?? null : null
       const window = quota.status === 'fulfilled' ? quota.value.rows[0] ?? null : null
       if (!plan && !window) throw new CreditV2StateError('unknown')
@@ -67,8 +64,8 @@ export function createActiveCreditV2Reader(reader: ReturnType<typeof createCredi
       // Publish only this batch's confirmed data. A failed pool stays unknown, never cached/zero.
       return { rows: [{
         balance: plan?.balanceCredits ?? null, windows: window ? quotaProjection(window) : null, plan,
-        balanceError: membership.status === 'rejected' ? membership.reason as unknown : plan ? null : new CreditV2StateError('unknown'),
-        windowsError: quota.status === 'rejected' ? quota.reason as unknown : window ? null : new CreditV2StateError('unknown'),
+        balanceError: membership.status === 'rejected' ? membership.reason : plan ? null : new CreditV2StateError('unknown'),
+        windowsError: quota.status === 'rejected' ? quota.reason : window ? null : new CreditV2StateError('unknown'),
       }], meta }
     })
     return { ...read.rows[0], meta: read.meta! }
