@@ -297,7 +297,7 @@ export const Markdown = memo(function Markdown({
           // While its code loads, the box the picture will have (pictureBox): the same answer, so nothing moves.
           const waiting = (key: string) => {
             const box = pictureBox(key)
-            return <span className={box ? 'gg-md-picture' : 'gg-md-picture gg-md-picture--waiting'} data-picture="waiting" style={box} />
+            return <span className="gg-md-picture-slot"><span className={box ? 'gg-md-picture' : 'gg-md-picture gg-md-picture--waiting'} data-picture="waiting" style={box} /></span>
           }
           if (groupFile) return <Suspense fallback={waiting(filePictureKey(groupFile))}><FilePicture link={groupFile} alt={alt ?? ''} message={messageRef.current} /></Suspense>
           if (publicWebUrl(src)) return <Suspense fallback={waiting(webPictureKey(src))}><WebPicture url={src} alt={alt ?? ''} /></Suspense>

@@ -2,7 +2,6 @@
 .gg-md-picture {
   display: block;
   overflow: hidden;
-  margin: 4px 0;
   border-radius: var(--radius-document);
   background: var(--muted);
 }
@@ -20,4 +19,6 @@
   object-fit: contain;
   cursor: zoom-in;
 }
-.gg-md-picture-slot { display: block; }
+/* The space around a picture is the slot's padding, never a margin: a margin collapses differently around the
+   placeholder and the picture, and the text below would move (owner 12-02: the height must not move). */
+.gg-md-picture-slot { display: block; padding: 4px 0; }
