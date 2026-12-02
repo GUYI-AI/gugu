@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act } from 'react';
 import { page } from 'vitest/browser';
 import { createReactHarness, deferred } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
@@ -29,6 +30,26 @@ beforeEach(async () => {
   harness = createReactHarness();
 });
 afterEach(() => harness.cleanup());
+
+it('releases a surface while its mount is pending and ignores the late mount reply', async () => {
+  const mounted = {
+    success: true, reused: false, ready: true,
+    state: { url: 'https://example.com', title: 'late page', canGoBack: false, canGoForward: false },
+  };
+  const pending = deferred<typeof mounted>();
+  const onHandle = vi.fn();
+  api.mountPage.mockReturnValueOnce(pending.promise);
+  await harness.render(<BrowserPageSurface browserId="pending-page" partition="persist:test" initialUrl="https://example.com" visible onHandle={onHandle} />);
+  expect(api.mountPage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ browserId: 'pending-page' }));
+
+  await harness.render(null);
+  expect(api.releasePage).toHaveBeenCalledExactlyOnceWith('pending-page');
+  await act(async () => { pending.resolve(mounted); });
+
+  expect(onHandle).toHaveBeenCalledExactlyOnceWith(null);
+  expect(api.layoutPage).not.toHaveBeenCalled();
+  expect(api.snapshotPage).not.toHaveBeenCalled();
+});
 
 async function mountCoveredPage() {
   await harness.render(<div style={{ position: 'fixed', inset: 0 }}>
