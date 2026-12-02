@@ -123,7 +123,7 @@ describe('App program → dedicated host resource → bound App page', () => {
     let resolveProject!: (project: string) => void;
     const project = new Promise<string>(resolve => { resolveProject = resolve; });
     const projectOf = vi.fn(() => project);
-    const bridge = new ExtensionProjectionBridge(noop, projectOf);
+    const bridge = new AppProjectionBridge(noop, projectOf);
     const creating = bridge.call(program(), 'projectionCreate', {});
     expect(projectOf).toHaveBeenCalledExactlyOnceWith('task-a');
     bridge.closeScope({ sessionId: 'task-a' });
