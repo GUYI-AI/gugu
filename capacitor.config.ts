@@ -13,7 +13,7 @@ const config: CapacitorConfig = {
   ios: {
     path: 'apps/mobile/ios',
     // iOS uses one local foreground notification outlet plus native visible APNs.
-    includePlugins: ['@capacitor/app', '@capacitor/clipboard', '@capacitor/local-notifications'],
+    includePlugins: ['@capacitor/app', '@capacitor/clipboard', '@capacitor/local-notifications', 'capacitor-native-settings'],
   },
   android: {
     path: 'apps/mobile/android',
