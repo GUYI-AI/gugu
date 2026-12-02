@@ -388,7 +388,8 @@ export function useCreateSessionCallback({
     if (pendingAttachmentCount > 0 && !pendingMessage()) {
       const deviceId = selectedProjectId ? machineRegistry.machineOf(selectedProjectId) : null;
       if (deviceId) {
-        try { assertSessionAttachmentProtocol(readCachedDevices().find(device => device.device_id === deviceId)?.capabilities?.remote_protocol); }
+        const device = readCachedDevices().find(device => device.device_id === deviceId);
+        try { assertSessionAttachmentProtocol(device?.capabilities.remote_protocol); }
         catch (error) {
           const detail = error instanceof Error ? error.message : String(error);
           log.warn('Attachment protocol check failed', { machineId: deviceId, error: detail });
