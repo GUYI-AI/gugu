@@ -53,41 +53,6 @@ type DeviceFlowModalCallbacks = Omit<GithubDeviceFlowModalProps, 'host'>;
 type Translate = ReturnType<typeof useSessionMessages>['translate'];
 type Toast = ReturnType<typeof useToast>['toast'];
 
-function useDeviceCodeCopy(toast: Toast, translate: Translate) {
-  const [copied, setCopied] = useState(false);
-
-  const copyToClipboard = useCallback(
-    async (code: string, isAutomatic = false) => {
-      try {
-        await platform.writeClipboardText(code);
-
-        setCopied(true);
-
-        if (!isAutomatic) {
-          toast({
-            title: translate('github.deviceCodeCopied'),
-            description: translate('github.devicePasteHint'),
-          });
-        }
-
-        setTimeout(() => setCopied(false), 2000);
-      } catch (err) {
-        log.error('Failed to copy:', err);
-        if (!isAutomatic) {
-          toast({
-            title: translateSessionMessage('task.copyFailed'),
-            description: messageForUser(err),
-            variant: 'destructive',
-          });
-        }
-      }
-    },
-    [toast, translate]
-  );
-
-  return { copied, setCopied, copyToClipboard };
-}
-
 function useDeviceCodeExpiration(
   success: boolean,
   error: string | null,
@@ -118,30 +83,6 @@ function useDeviceCodeExpiration(
       }
     };
   }, [success, error, translate, setTimeRemaining, setError]);
-}
-
-function useDeviceFlowShortcuts(
-  copyToClipboard: (code: string) => Promise<void>,
-  openGitHub: () => void,
-  userCode: string,
-) {
-  // Keyboard shortcuts (Escape is handled by DialogContent's onEscapeKeyDown)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'c') {
-        e.preventDefault();
-        void copyToClipboard(userCode);
-      } else if (e.key === 'Enter') {
-        openGitHub();
-      } else if ((e.metaKey || e.ctrlKey) && e.key === 'r') {
-        e.preventDefault();
-        openGitHub();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [copyToClipboard, openGitHub, userCode]);
 }
 
 function reportDeviceFlowError(
@@ -193,7 +134,7 @@ function useGithubDeviceFlow({ onSuccess, onClose, onError }: DeviceFlowModalCal
   const [userCode, setUserCode] = useState<string>('');
   const [verificationUri, setVerificationUri] = useState<string>('');
   const [timeRemaining, setTimeRemaining] = useState<number>(900);
-  const { copied, setCopied, copyToClipboard } = useDeviceCodeCopy(toast, translate);
+  const [copied, setCopied] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<GitHubUser | null>(null);
@@ -225,10 +166,37 @@ function useGithubDeviceFlow({ onSuccess, onClose, onError }: DeviceFlowModalCal
     hasOpenedBrowser.current = false;
   }, []);
 
+  const copyToClipboard = useCallback(
+    async (code: string, isAutomatic = false) => {
+      try {
+        await platform.writeClipboardText(code);
+
+        setCopied(true);
+
+        if (!isAutomatic) {
+          toast({
+            title: translate('github.deviceCodeCopied'),
+            description: translate('github.devicePasteHint'),
+          });
+        }
+
+        setTimeout(() => setCopied(false), 2000);
+      } catch (err) {
+        log.error('Failed to copy:', err);
+        if (!isAutomatic) {
+          toast({
+            title: translateSessionMessage('task.copyFailed'),
+            description: messageForUser(err),
+            variant: 'destructive',
+          });
+        }
+      }
+    },
+    [toast, translate]
+  );
+
   const openGitHub = useCallback(() => {
-    if (verificationUri) {
-      void rpc.app.openExternal(verificationUri);
-    }
+    openVerificationPage(verificationUri);
   }, [verificationUri]);
 
   // Subscribe to auth events from main process
@@ -297,12 +265,32 @@ function useGithubDeviceFlow({ onSuccess, onClose, onError }: DeviceFlowModalCal
     };
   }, [copyToClipboard, events, onError, onSuccess, toast,library.connectionMetadataExpected,library.connectionMetadata?.ownerId,onClose]);
 
-  useDeviceFlowShortcuts(copyToClipboard, openGitHub, userCode);
+  // Keyboard shortcuts (Escape is handled by DialogContent's onEscapeKeyDown)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'c') {
+        e.preventDefault();
+        void copyToClipboard(userCode);
+      } else if (e.key === 'Enter') {
+        openGitHub();
+      } else if ((e.metaKey || e.ctrlKey) && e.key === 'r') {
+        e.preventDefault();
+        openGitHub();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [copyToClipboard, openGitHub, userCode]);
 
   return {
     translate, userCode, verificationUri, timeRemaining, copied, success, error, user,
     browserOpening, browserOpenCountdown, copyToClipboard, openGitHub,
   };
+}
+
+function openVerificationPage(verificationUri: string): void {
+  if (verificationUri) void rpc.app.openExternal(verificationUri);
 }
 
 function formatTime(seconds: number) {
