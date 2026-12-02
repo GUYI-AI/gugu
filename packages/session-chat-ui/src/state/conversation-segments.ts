@@ -131,6 +131,7 @@ function leaves(items: readonly ChatItem[]): ChatItem[] {
  * the process after choosing a turn-wide reply: that moves pre-steer words below the input.
  * Successful send projections are inserted next to their calls by withSentReplies.
  */
+const rsjProbeShapes = new Map<string, string>();
 export function planConversationSegments(turn: TranscriptTurn, active: boolean): ConversationBlock[] {
   const blocks: ConversationBlock[] = [];
   let segment: ConversationSegment | undefined;
@@ -244,5 +245,10 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     open().live = true;
   }
   if (active && !blocks.length) open().live = true;
+  {
+    // [rsj-probe] One line per change of a turn's item sequence or Stop ownership (not merged).
+    const shape = JSON.stringify({ items: turn.items.map(item => `${item.kind === 'message' ? `${item.role[0]}msg` : item.kind}:${item.id.slice(-12)}`), full: blocks.flatMap(block => block.kind === 'segment' && block.fullReply ? [block.id.slice(-16)] : []) });
+    if (rsjProbeShapes.get(turn.id) !== shape) { rsjProbeShapes.set(turn.id, shape); console.info(`[rsj-probe] turn-shape ${JSON.stringify({ t: Date.now(), turn: turn.id, active })} ${shape}`); }
+  }
   return blocks;
 }

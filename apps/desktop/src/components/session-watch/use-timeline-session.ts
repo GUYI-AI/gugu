@@ -533,6 +533,7 @@ function applyFollowResult(run: FollowRun, result: TimelineAfterResult): boolean
     timelineLog.info({ reason: result.reset }, 'Timeline snapshot reset')
   }
   run.follow.cursor = next.cursor
+  console.info('[rsj-probe] timeline-src', JSON.stringify({ t: Date.now(), src: result.ok ? 'batch' : 'reset', turns: next.turns.length, last: next.turns.at(-1)?.id ?? null }))
   run.setTimeline(() => next)
   return true
 }
@@ -715,6 +716,7 @@ function loadFollowSnapshot(
       follow.cursor = snapshot.cursor
       follow.ready = true
       follow.synced = true
+      console.info('[rsj-probe] timeline-src', JSON.stringify({ t: Date.now(), src: 'snapshot', turns: snapshot.turns?.length ?? null }))
       setTimeline((current) => applySnapshot(current, snapshot))
       write({ waitingForRecord: false, error: null, phase: 'ready' })
       await client.subscribeSession(deviceId, sessionId, subscriptionId, snapshot.cursor, lean)
