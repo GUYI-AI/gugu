@@ -1,11 +1,10 @@
 import { BrowserWindow, screen, type WebPreferences } from 'electron';
-import { log, projectEvents, sessionEvents } from '../session-extension-services';
+import { hardenExtensionWebviewPreferences, isAllowedExtensionNavigation, log, projectEvents, resolveExtensionBridgePreload, sessionEvents } from '../session-extension-services';
 import { extensionPartition, extensionResourceUrl } from '@shared/extensions/partition';
 import { surfaceScreenSchema, type AppSurfaceBounds, type AppSurfaceScreen } from '@shared/extensions/app-surface';
 import { ExtensionAppSurfaces } from './extension-app-surfaces';
 import { extensionsService } from './extensions-root';
 import { configureExtensionSession } from './extension-session';
-import { hardenExtensionWebviewPreferences, isAllowedExtensionNavigation, resolveExtensionBridgePreload } from '../extension-pages/webview';
 import { presentAppSurface } from './app-surface-presentation';
 import type { bindExtensionSurface, unbindExtensionSurface, updateExtensionSurfaceLayout, updateAppSurfaceData } from './extension-bridge';
 

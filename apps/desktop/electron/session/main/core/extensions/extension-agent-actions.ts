@@ -35,7 +35,6 @@ import { createAppFork, prepareForkVariant } from './app-forks';
 import { extensionVariants, removeExtensionVariant, prepareVariant, switchExtensionVariant } from './extension-variants';
 import { installPrepared, notGivenNoteOf } from './install-prepared';
 import { resolvesInside } from './path-containment';
-import { readExtensionSkills } from '../agents/extension-skills';
 import { appLine, skillLine, skillUseLine } from './extension-agent-lines';
 import { EXTENSION_ARCHIVE_MIME, EXTENSION_ARCHIVE_SUFFIX, packExtensionArchive, packInstalledExtension, unpackExtensionArchive } from './extension-archive';
 import type { CloudExtensionMarket, CloudMarketListing } from './market-catalog';
@@ -144,7 +143,7 @@ function forAgentsNote(installed: { manifest: ExtensionManifest; rootDir: string
     parts.push(appLine({ extensionId: manifest.id, name: manifest.name, instructions: manifest.contributes.instructions }));
   }
   if (manifest.contributes.skills) {
-    const skills = readExtensionSkills(manifest.id, path.join(rootDir, manifest.contributes.skills), () => {});
+    const skills = sessionServices.readExtensionSkills(manifest.id, path.join(rootDir, manifest.contributes.skills), () => {});
     parts.push(...skills.map(skillLine), ...skills.map(skillUseLine));
   }
   if (servers.length > 0) {
@@ -190,7 +189,7 @@ function skillsNote(skills: string | undefined): string {
 function skillsLeftOut(installed: { manifest: ExtensionManifest; rootDir: string }): string[] {
   const skills = installed.manifest.contributes.skills;
   const leftOut: string[] = [];
-  if (skills) readExtensionSkills(installed.manifest.id, path.join(installed.rootDir, skills), (message) => leftOut.push(message));
+  if (skills) sessionServices.readExtensionSkills(installed.manifest.id, path.join(installed.rootDir, skills), (message) => leftOut.push(message));
   return leftOut;
 }
 

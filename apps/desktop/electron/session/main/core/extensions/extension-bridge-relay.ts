@@ -1,4 +1,4 @@
-import { setExtensionBridgeHost, type ExtensionBridgeHost } from '../extension-pages/bridge-host';
+import { setExtensionBridgeHost, type ExtensionBridgeHost } from '../session-extension-services';
 import { setProjectionViewerOpener, type ProjectionViewerClient } from './projection-viewer-provider';
 import { setProjectionRemoteCaller, type ProjectionRemoteCaller } from './projection-remote-viewer';
 import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';
@@ -14,30 +14,9 @@ import {
   type ExtensionHostActionOrigin,
 } from '@shared/extensions/host-actions';
 /**
- * Carries an allowed action from the bridge to the renderer that draws it.
- *
- * Rides the existing main→renderer command channel rather than one of its own:
- * two push mechanisms drift, and the newer one is the one nobody remembers to
- * maintain. That channel already carries a **result** back, which is why this
- * awaits — an extension that asked to rename its tab and got silence would have
- * no way to tell "done" from "went nowhere". Refs #2374.
- *
- * The channel is **injected by the host**, not imported. This file is bundled
- * into dist-electron/taskpage/emdash-main-bridge.cjs; `electron/ipc-bridge` is
- * bundled into main.js. Importing it from here (`../../../../ipc-bridge`, as
- * this did) does not reach the host's copy — esbuild pulls a SECOND copy into
- * the sessionpage bundle, whose module-level `_window` nothing ever assigns
- * because `setMainWindow` is only called on the host's copy (and is tree-shaken
- * out of this one for having no caller). Every host action therefore rejected
- * with「Renderer not ready」from the day it shipped: setTabTitle, setTabBadge,
- * openBrowserTab, reportError, compose — all five, always. It stayed
- * hidden because the examples swallow that rejection with `.catch(() => {})`,
- * and because the unit test mocked `'../../../../ipc-bridge'` — mocking away
- * the exact boundary that was broken, so the judge stayed green through the
- * whole outage. ❌ 别把宿主模块相对 import 进会话页这一侧。
+ * Relay allowed actions through the injected host renderer channel and await their results. Refs #2374.
+ * Main and Session are separate bundles. A direct IPC bridge import creates an unbound copy that rejects every action.
  */
-
-/** What this relay needs from the host process's own renderer channel. */
 export type ExtensionHostWindowChannel = {
   /** Authenticated outer-host media entry; no proof or key crosses into App HTML. */
   openProjectionViewer?: (pageId: number) => Promise<ProjectionViewerClient>;

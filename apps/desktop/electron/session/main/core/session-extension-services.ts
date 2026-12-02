@@ -16,6 +16,7 @@ export { findRepoRoot } from './session-history/repo-root';
 export { getMainWindow } from '../app/window';
 export { loginShellEnv } from '../utils/userEnv';
 export { activitySignal } from './activity/signals';
+export { readExtensionSkills } from './agents/extension-skills';
 export { isSupportedBrowserNavigationUrl } from './browser/browser-navigation';
 export { type PageProtocol } from './browser/page-protocol';
 export { pageProtocolMaintenance } from './browser/page-protocol-maintenance';
@@ -27,6 +28,7 @@ export { getGitExecutable } from './utils/exec';
 export { removeTreeSync } from './utils/remove-tree';
 export { claimBeforeRequest, releaseBeforeRequest } from './shared/before-request';
 export { applyEmbeddedPagePermissions } from './shared/embedded-page-permissions';
+export { registerExtensionSessionCall } from './sessions/extension-session-calls';
 export { changedOnItsMachine, MACHINE_FILE_STREAM, machineFileStreams, openStreamVersion, streamedRange, streamGoesOn } from './files/machine-file-streams';
 export { createWorkspaceUploads, inWorkspace, readWorkspaceChunk, streamFileRange, WorkspaceTransferError, type WorkspaceWriteChunk } from './files/workspace-transfer';
 
@@ -195,5 +197,10 @@ export async function acpAgentHistory(sessionId: string, limit: number, before?:
   return (await getAcpRuntimeClient()).getHistory({ sessionId, limit, ...(before === undefined ? {} : { before }) });
 }
 
-export { bindings, configuredExtensionSessions, extensionPagePresentation, type SurfaceBinding } from './extension-pages/bridge-host';
+export {
+  bindings, configuredExtensionSessions, deliver, extensionIdForSession, extensionPagePresentation, extensionPresentation,
+  recentExtensionErrors, reportBlockedNavigation, reportFrom, requireHost, sayAboutPage, setExtensionBridgeHost, watchExtensionSurfaceErrors,
+  type ExtensionBridgeHost, type ExtensionBundle, type ExtensionCallerOrigin, type SurfaceBinding,
+} from './extension-pages/bridge-host';
+export { hardenExtensionWebviewPreferences, isAllowedExtensionNavigation, resolveExtensionBridgePreload } from './extension-pages/webview';
 export type SessionExtensionServices = typeof import('./session-extension-services');

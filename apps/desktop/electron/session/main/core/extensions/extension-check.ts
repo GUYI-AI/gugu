@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BrowserWindow } from 'electron';
-import { log } from '../session-extension-services';
+import { isAllowedExtensionNavigation, log, readExtensionSkills, resolveExtensionBridgePreload } from '../session-extension-services';
 import { CHECK_PAGE_ARG, type CheckReadings } from '@shared/extensions/bridge-protocol';
 import {
   EXTENSION_CHECK_PAGE_IDLE_MS,
@@ -17,7 +17,6 @@ import {
 } from '@shared/extensions/extension-check';
 import { opensInChats, type ExtensionTabContribution } from '@shared/extensions/manifest';
 import { extensionPartition, extensionResourceUrl } from '@shared/extensions/partition';
-import { isAllowedExtensionNavigation, resolveExtensionBridgePreload } from '../extension-pages/webview';
 import { sourceLine, staticHints } from './extension-check-source';
 import {
   bindExtensionSurface,
@@ -34,7 +33,6 @@ import { endPictures, GROUP_PANEL, keepPainting, PHONE, PICTURE_MAX_HEIGHT, pict
 import { agentToolsOf, extensionPrograms, programFailureReason } from './extension-programs';
 import { configureExtensionSession } from './extension-session';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
-import { readExtensionSkills } from '../agents/extension-skills';
 import { extensionsService } from './extensions-root';
 import type { InstalledExtension } from './extensions-service';
 import { phoneWidgetWidth } from '@gugu/core/shared/ui/messageBubbleLayout';

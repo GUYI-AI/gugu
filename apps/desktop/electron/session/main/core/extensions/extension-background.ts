@@ -1,12 +1,11 @@
 import { BrowserWindow } from 'electron';
-import { log } from '../session-extension-services';
+import { log, resolveExtensionBridgePreload } from '../session-extension-services';
 import { extensionPartition, extensionResourceUrl } from '@shared/extensions/partition';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { BACKGROUND_PAGE_ARG, EXTENSION_BRIDGE_EVENT_CHANNEL } from '@shared/extensions/bridge-protocol';
 import { serverExtensionBackground } from './server-extension-background';
 import { configureExtensionSession } from './extension-session';
 import { extensionsService } from './extensions-root';
-import { resolveExtensionBridgePreload } from '../extension-pages/webview';
 import type { ExtensionBundle } from './extension-protocol';
 import { backgrounds } from './extension-background-registry';
 
