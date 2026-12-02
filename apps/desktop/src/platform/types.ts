@@ -174,6 +174,8 @@ export interface AppPlatform {
    * 安卓的 WebView 不接下载,交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
    */
   saveFile: (blob: Blob, filename: string) => Promise<{ saved: boolean }>
+  /** A picture a message names by a web address, fetched for the reader without their cookies or Referer (a public host only). */
+  fetchWebImage: (url: string) => Promise<Blob>
   writeClipboardText: (value: string) => Promise<void>
   setBadge: (count: number) => void
   // @@@scan (#537-A) - native camera QR/barcode scan; resolves the decoded raw string a user would

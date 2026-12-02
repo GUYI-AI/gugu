@@ -324,6 +324,7 @@ import { hostCopy } from './host-locale-store'
 import { createDesktopTrayHost } from './desktop-tray-host'
 import '../shared/host-localization' // load order only: used by ./main-window-presentation
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
+import { registerWebImageHost } from './web-image-host'
 import { createCloudComputerClientHost } from './cloud-computer-client-host'
 import { createWechatHandoffHost } from './wechat/handoff-host'
 
@@ -691,6 +692,7 @@ function deviceActionsRuntime(): DeviceActionsRuntime {
 }
 
 const claimFreeCreditsForOwner = registerDeviceFreeCreditsHost(() => authProvider)
+registerWebImageHost()
 
 const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   SERVER_MODE,
