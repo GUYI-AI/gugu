@@ -10,6 +10,7 @@ it('does not record recent child actions without a timestamp after restoring a c
     parentToolCallId: null, subagentSessionId: 'child' }, 10);
   parser.pushEvent({ kind: 'subagent_stream', subagentSessionId: 'child', event: {
     kind: 'tool_call', toolCallId: 'inspect', title: 'Inspect files', toolKind: 'read', status: 'completed',
+    parentToolCallId: null, locations: [],
   } }, 10);
   const source: SessionRecordSource = {
     locator: { harness: 'codex', providerSessionId: 'record', roots: [] },
