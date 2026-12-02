@@ -37,20 +37,20 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const details = reading.state === 'value' ? reading.value : undefined;
   const { auth } = useAgentAuthStatus(agent.id, undefined, { machine, probe: false });
   const status = connection.current && auth?.status.kind === 'unauthenticated' && auth.status.reason === 'expired' ? auth.status : details?.status;
-  const account = status?.kind === 'authenticated' ? status.account : undefined;
+  const signedIn = status?.kind === 'authenticated' ? status : undefined;
   const { plan, payer } = details?.plan ?? {};
   const native = connection.kind === 'native';
-  const provider = agent.id === 'antigravity' ? 'antigravity' : agent.id === 'claude' ? 'claude' : 'codex';
+  const provider = agent.id === 'antigravity' || agent.id === 'claude' ? agent.id : 'codex';
   const expired = status?.kind === 'unauthenticated' && status.reason === 'expired';
   const statusLabel = status?.kind === 'unauthenticated' ? (expired ? 'expired' : 'signedOut')
-    : native && status?.kind === 'authenticated' ? 'signedIn' : undefined;
+    : native && signedIn ? 'signedIn' : undefined;
   const state = statusLabel && <span className={expired ? 'gg-model-expired' : 'text-xs text-foreground-muted'}>
     {translate(`subscriptions.connections.${statusLabel}`)}</span>;
-  const signIn = !(status?.kind === 'authenticated' && status.credentialKind === 'api-key') &&
+  const signIn = signedIn?.credentialKind !== 'api-key' &&
     <Button size="sm" variant="outline" disabled={busy} data-testid={`model-sign-in-${connection.id}`} onClick={() => onSignIn(connection.id)}>
       {translate('subscriptions.connections.signInAgain')}</Button>;
   return <SubscriptionModelQuota machine={machine} provider={provider} connectionId={connection.id}
-    account={account} plan={plan} enabled={status?.kind === 'authenticated' && payer !== 'api-key' && payer !== 'custom-endpoint'}>
+    account={signedIn?.account} plan={plan} enabled={!!signedIn && payer !== 'api-key' && payer !== 'custom-endpoint'}>
     {(quota, brand) => <SettingsRow data-subscription-model={`${agent.id}:${connection.id}`}
       title={<InlineConnectionName name={connection.name || defaultName(brand)} busy={busy} onRename={name => onRename(connection.id, name)} />}
       description={refreshFailure(reading)
@@ -75,7 +75,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
         </div>
       </div>} />}</SubscriptionModelQuota>;
   function defaultName(brand: string) {
-    if (provider === 'antigravity') return account || plan || agent.name;
+    if (provider === 'antigravity') return signedIn?.account || plan || agent.name;
     if (native) return translate('subscriptions.connections.existing');
     if (plan) return plan.toLowerCase().includes(brand.toLowerCase()) ? plan : `${brand} ${plan}`;
     return translate(provider === 'claude' ? 'customModels.claudeAccount' : 'customModels.codexAccount');
