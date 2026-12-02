@@ -1,6 +1,6 @@
 import { action, computed, makeObservable, observable, reaction } from 'mobx';
 import { MIN_PANE_HEIGHT_PX, MIN_PANE_WIDTH_PX, PaneStore } from '@renderer/features/tabs/pane-store';
-import type { ChatToolLayoutMode, DisplacedTab, TabGroupsSnapshot } from '@shared/view-state';
+import type { ChatToolLayoutMode, DisplacedTab, TabGroupsSnapshot, TabManagerSnapshot } from '@shared/view-state';
 import type { TabEntry, TabViewContext } from './core/tab-provider';
 import type {
   AnyTabProvider,
