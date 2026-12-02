@@ -111,16 +111,7 @@ function withoutPageDialogs(): void {
   }
 }
 
-/**
- * 摩擦单 F63: an App's own uncaught error, or a promise it let reject unhandled, is its error — recorded the way
- * `gugu.reportError` records one (the App's error record, which `app_check` reads back; the slot shows the App
- * has one). Each distinct one once. Silent, a broken 「提交」 looked fine to the person and to the agent that wrote it.
- */
-/**
- * Where in the App's own code an error thrown in the runtime's file came from: the first frame of its stack outside the
- * runtime (`/_gugu/`). An error the runtime throws for the App's call (F96's `confirm()`, a refused `gugu.files` call)
- * says `gugu.js:1`; the line the author can act on is the one that called it. Null when the stack names no file of the App's.
- */
+/** For a runtime error, locate the App's calling frame outside `/_gugu/`. */
 function appFrameOf(error: unknown): { file: string; line: number } | null {
   const stack = (error as { stack?: unknown } | null)?.stack;
   if (typeof stack !== 'string') return null;
@@ -132,7 +123,9 @@ function appFrameOf(error: unknown): { file: string; line: number } | null {
 
 interface UncaughtErrorEvent extends ErrorEvent { readonly error: unknown }
 interface UncaughtRejectionEvent extends PromiseRejectionEvent { readonly reason: unknown }
+const fileName = (url: string) => url.slice(url.lastIndexOf('/') + 1);
 
+/** F63: Record each distinct uncaught App error once, where app_check and the slot can read it. */
 function reportUncaught(report: (message: string) => Promise<unknown>): void {
   const said = new Set<string>();
   const say = (message: string) => {
@@ -148,7 +141,7 @@ function reportUncaught(report: (message: string) => Promise<unknown>): void {
     const thrownAt = event.filename ? { file: event.filename, line: event.lineno } : null;
     // Thrown in the runtime's own file: the App's line that called it instead (below).
     const at = thrownAt?.file.includes(APP_RUNTIME_PREFIX) ? (appFrameOf(event.error) ?? thrownAt) : thrownAt;
-    const where = at ? ` (${at.file.slice(at.file.lastIndexOf('/') + 1)}:${at.line})` : '';
+    const where = at ? ` (${fileName(at.file)}:${at.line})` : '';
     say(`Uncaught ${described(event.error, event.message)}${where}`);
   });
   window.addEventListener('unhandledrejection', (event: UncaughtRejectionEvent) => {
@@ -162,7 +155,7 @@ function reportUncaught(report: (message: string) => Promise<unknown>): void {
       const script = target instanceof HTMLScriptElement;
       const url = script ? target.src : target instanceof HTMLLinkElement && target.rel === 'stylesheet' ? target.href : null;
       if (url === null) return;
-      const name = url ? url.slice(url.lastIndexOf('/') + 1) : 'a module script of the page';
+      const name = url ? fileName(url) : 'a module script of the page';
       say(`Could not load ${name}${script ? ' (or a module it imports): it did not run' : ''}. Is a file missing from the App?`);
     },
     true,
