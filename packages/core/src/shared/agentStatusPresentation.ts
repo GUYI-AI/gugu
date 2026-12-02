@@ -1,4 +1,5 @@
-/** Shared status vocabulary for chat, session and phone surfaces. */
+/** Spec agent-status-vocabulary. Reachability, the host’s reading, and the viewer’s unread state
+ * are independent. Chat, session and phone render different densities of this same presentation. */
 import type { AgentAttention, AgentStatusView, AgentWaitKind } from './agentStatus'
 
 /** 可达:只有聊天侧有这一轴(会话页与手机会话行上的会话就在那台机器上)。 */
@@ -98,6 +99,7 @@ export function presentAgentStatus(input: AgentStatusInput & { hostOnline?: bool
   const { reading, reachability, unseen = false, hostOnline = true, lifecycle } = input
   if (reachability === 'removed' || reachability === 'archived' || reachability === 'offline' || reachability === 'pending') return still(reachability)
   if (lifecycle) return still(lifecycle)
+  // A disconnected host cannot confirm work is still running. Keep the state unknown.
   if (!hostOnline && reading?.status === 'working') return null
   const online = reachability === 'online'
   return reading === null ? still(online ? 'online' : 'none') : presentReading(reading, online, unseen)

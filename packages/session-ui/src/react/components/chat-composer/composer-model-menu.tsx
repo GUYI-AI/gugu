@@ -476,6 +476,7 @@ export function ComposerModelMenu({
   phoneActions,
 }: ComposerModelMenuProps) {
   const { translate, locale } = useMessages();
+  // Keep the harness’s order and count. Codex advertised 6 levels and live Claude 7, beyond the three-level demo.
   const effortItems = allEffortItems.filter(({ id }) => id.toLowerCase() !== 'default');
 
   const { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen } = useComposerModelMenuOpen({ onOpen, panel, disabled, registerOpenCommand, openRequest });
@@ -622,6 +623,7 @@ export function ComposerModelMenu({
       <ChevronDown size={11} className={styles.modelTriggerChevron} aria-hidden />
     </Combobox.Trigger>;
   }
+  // The host supplies branded artwork because this package has no access to app assets. Unknown vendors use a common icon.
   function renderComposerModelRow(m: ComposerModelItem) {
     return <Combobox.Item
       key={m.id}

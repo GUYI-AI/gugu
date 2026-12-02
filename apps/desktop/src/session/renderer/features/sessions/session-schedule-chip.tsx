@@ -36,7 +36,8 @@ export function SessionScheduleSlot({ machine, reading }: { machine: string | nu
   return reading.state === 'value' ? <><SessionScheduleChip machine={machine} schedules={reading.value} />{failed}</> : failed;
 }
 
-/** Show the nearest schedule in the composer tray and every schedule in its popover. */
+/** #7221 Keep the nearest schedule and the popover in the fixed composer or terminal tray.
+ * In output it would scroll away; a new row would push the terminal up (owner 10-19). */
 function SessionScheduleChip({ machine, schedules }: { machine: string | null; schedules: readonly SessionSchedule[] }) {
   const { locale, translate } = useSessionMessages();
   const [open, setOpen] = useState(false);

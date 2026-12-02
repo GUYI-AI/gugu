@@ -132,6 +132,7 @@ function MachineNotice({ machine, problem, prompt }: { machine: Device; problem:
 
     // Clearing this notice in the inbox cancels its outstanding prompt. The deck close button only defers the notice.
     const close = () => prompt ? answerSshSignInPrompt({ deviceId: shown.deviceId, promptId: prompt.id, value: null }) : dismiss()
+    // The machine name and server icon belong to the notice title. Keep its body and actions flat.
     const description = () => (
       <div data-testid="ssh-link-sign-in">
         {pendingRestart ? (

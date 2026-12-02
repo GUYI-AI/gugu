@@ -43,6 +43,7 @@ export function createSessionReloadHandler(loadEmdashBridge: () => ReloadBridge 
         ...(Array.isArray(row.mcpDisabledServers)
           ? { mcpDisabledServers: row.mcpDisabledServers.filter((v): v is string => typeof v === 'string') }
           : {}),
+        // The reload path owns permission validation. Pass the requested mode through so an unknown mode fails there.
         ...(row.permissionMode !== undefined ? { permissionMode: row.permissionMode as GuguPermissionMode } : {}),
         ...(row.contextChoice !== undefined ? { contextChoice: sessionContextChoiceSchema.parse(row.contextChoice) } : {}),
       })

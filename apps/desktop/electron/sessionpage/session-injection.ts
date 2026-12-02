@@ -218,7 +218,8 @@ export class SessionpageLocalDeliveryRouter {
     if (this.options.archivalState?.(sessionId)?.archivedAt) throw new SessionArchivedError()
   }
 
-  /** Reopen through the host unless a process already owns this conversation. */
+  /** All delivery wakes reopen through the conversation owner. A running process may still be
+   * starting or reconnecting MCP; reopening it would duplicate that owner. Read paths never wake it. */
   wakeSession(sessionId: string): Promise<'reopened' | 'already-running'> {
     // 同一条会话的并发唤醒(收件箱几路触发、几个发送方)合并成一次。
     const existing = this.wakeFlights.get(sessionId)
