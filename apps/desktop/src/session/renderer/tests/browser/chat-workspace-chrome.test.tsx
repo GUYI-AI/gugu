@@ -381,9 +381,11 @@ it('full view and narrow: one strip led by the conversation\'s own tab, one page
   await until('full: the tool takes the page', () => tool()?.closest('[inert]') === null);
   expect(inside('[data-chat-workspace-chat-header]'), 'full: no capsule row over the strip').toBeNull();
   const firstTab = () => inside('[data-chat-workspace-header] [data-tabid]');
+  // The conversation's tab itself (its chip), ❌ any button with its name: with a card, the card's trigger wraps the chip.
+  const conversationTab = () => inside('[data-chat-workspace-conversation-tab] [data-tab-label]')!;
   expect(firstTab()?.hasAttribute('data-chat-workspace-conversation-tab'), 'full: the conversation\'s tab leads the strip').toBe(true);
   // Its tab shows the conversation in the same single page, ❌ a page's own 「返回对话」.
-  await userEvent.click(page.getByRole('button', { name: '聊天标题', exact: true }));
+  await userEvent.click(conversationTab());
   await until('the conversation occupies the single page', () => width(chat()), value => value === 800);
   expect(workspace.chatWorkspaceMode).toBe('full');
   expect(chat()).toBe(originalChat);
@@ -394,7 +396,7 @@ it('full view and narrow: one strip led by the conversation\'s own tab, one page
   await act(() => { inside('[data-chat-workspace-test-main]')!.style.width = '380px'; });
   await until('narrow: the conversation leads the one strip', () => firstTab()?.hasAttribute('data-chat-workspace-conversation-tab') ?? false);
   expect(workspace.narrow).toBe(true);
-  await userEvent.click(page.getByRole('button', { name: '聊天标题', exact: true }));
+  await userEvent.click(conversationTab());
   await until('narrow: the same conversation returns', () => chat()?.closest('[inert]') === null);
   expect(chat()).toBe(originalChat);
   expect(tool()).toBe(originalTool);
