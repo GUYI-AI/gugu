@@ -104,8 +104,7 @@ function responseMessage(error: unknown): string | undefined {
 }
 
 function firstGraphQlErrorMessage(error: unknown): string | undefined {
-  const errors = graphQlErrors(error);
-  const first = errors[0];
+  const first = graphQlErrors(error).at(0);
   if (!first || typeof first !== 'object' || !('message' in first)) return undefined;
   const message = (first as { message?: unknown }).message;
   return typeof message === 'string' && message.trim() ? message : undefined;
@@ -209,44 +208,13 @@ function repositoryTarget(host: string, nameWithOwner?: string): string {
 }
 
 function rateLimitedOrForbidden(error: unknown, host: string | undefined, status: number | null, message: string): GitHubApiOperationError | null {
-  if (host && status && isRateLimitError(error, status, message)) {
-    return {
-      type: 'rate_limited',
-      host,
-      status: status === 200 || status === 429 ? status : 403,
-      resetAt: rateLimitResetAt(error),
-      message,
-    };
+  if (!host) return null;
+  const rateLimited = status ? isRateLimitError(error, status, message) : isRateLimitMessage(error, message);
+  if (rateLimited) {
+    const code = status || 200;
+    return { type: 'rate_limited', host, status: code === 200 || code === 429 ? code : 403, resetAt: rateLimitResetAt(error), message };
   }
-
-  if (host && !status && isRateLimitMessage(error, message)) {
-    return {
-      type: 'rate_limited',
-      host,
-      status: 200,
-      resetAt: rateLimitResetAt(error),
-      message,
-    };
-  }
-
-  if (host && !status && hasGraphQlForbiddenError(error)) {
-    return {
-      type: 'forbidden',
-      host,
-      status: 403,
-      message,
-    };
-  }
-
-  if (host && status === 403) {
-    return {
-      type: 'forbidden',
-      host,
-      status,
-      message,
-    };
-  }
-
+  if (status === 403 || (!status && hasGraphQlForbiddenError(error))) return { type: 'forbidden', host, status: 403, message };
   return null;
 }
 
