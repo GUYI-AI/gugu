@@ -88,7 +88,8 @@ it('keeps a previous verification result on metadata edits and clears it when th
 it('rejects a new provider without a device key before storing an account', async () => {
   await expect(saveCustomModel({ name: 'No key', preset: null, endpoints, models: [{ id: 'm' }] }))
     .rejects.toThrow('An API key is required on this device');
-  expect(await listCustomModels()).toEqual([]);
+  expect(state.fixture!.db.select().from(providerAccounts).all()).toEqual([]);
+  expect(state.fixture!.secretStore.secrets.size).toBe(0);
 });
 
 it('groups Pi providers by route and keeps model IDs bound to older sessions', async () => {
