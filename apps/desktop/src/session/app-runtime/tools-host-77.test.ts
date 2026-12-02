@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { EXTENSION_GUIDE_PROGRAMS } from '../shared/extensions/authoring-guide';
+import { APP_GUIDE_PROGRAMS } from '../shared/extensions/authoring-guide';
 import { mapProxy } from './json-proxy';
 import { serveTools, toolsOf } from './tools-host';
 
@@ -121,7 +121,7 @@ describe('an App\'s tools module, served as MCP by gugu (F77)', () => {
    * proxy can mend it: an assignment answers what was assigned.
    */
   it("the guide's follow example keeps the follow in the file; the ??= spelling it had loses it", async () => {
-    const example = /```js\n(export const follow = [\s\S]*?)\n```/.exec(EXTENSION_GUIDE_PROGRAMS)![1]!;
+    const example = /```js\n(export const follow = [\s\S]*?)\n```/.exec(APP_GUIDE_PROGRAMS)![1]!;
     const follow = async (code: string) => {
       const data = openData();
       data.followers = {};

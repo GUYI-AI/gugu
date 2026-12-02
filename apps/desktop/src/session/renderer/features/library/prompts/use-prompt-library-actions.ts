@@ -7,7 +7,7 @@
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@renderer/features/apps/installed-apps';
 import { withOverrides, type PromptLibraryPrompt, type PromptOverride, type PromptState } from '@shared/prompt-library';
 import type { PromptFormResult } from './prompt-modal';
 import { deletePrompt, overridePrompt, savePrompt, usePromptLibrary } from './use-prompt-library';

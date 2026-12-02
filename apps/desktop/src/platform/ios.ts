@@ -3,6 +3,7 @@ import { saveToDevice } from './capacitorShare'
 import { schedulePhoneNotification } from './phoneNotificationOutlet'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { IOSSettings, NativeSettings } from 'capacitor-native-settings'
 import type { IOSOwnerBinding } from '../mobile/ios-runtime/iosOwnerClient'
 import { App } from '@capacitor/app'
 import { Clipboard } from '@capacitor/clipboard'
@@ -43,6 +44,10 @@ export const iosPlatform: AppPlatform = {
     const result = await push.requestAuthorization({ expectedBinding: owner.binding })
     window.dispatchEvent(new Event('gugu:ios-push-permission'))
     return result.visibleAlertsAllowed ? 'granted' : 'blocked'
+  },
+  async openSystemPermissionSettings(permission) {
+    if (permission !== 'notifications') return false
+    return (await NativeSettings.openIOS({ option: IOSSettings.App })).status
   },
   async showNotification(payload) {
     if ((await LocalNotifications.checkPermissions()).display !== 'granted') {

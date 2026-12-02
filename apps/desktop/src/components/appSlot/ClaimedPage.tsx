@@ -1,8 +1,8 @@
 import { useContext, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useInstalledApps } from '../../session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { LISTED_HOST } from './hereHost'
-import { extensionViewStore } from '../../session/renderer/features/extensions/extension-view-store'
+import { appViewStore } from '../../session/renderer/features/apps/app-view-store'
 import { PeekCovered } from './peekCovered'
 import type { PreparedChatFile } from '../../session/shared/extensions/app-runtime-protocol'
 import { isElementVisible } from '@/lib/elementVisibility'
@@ -43,10 +43,10 @@ export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, snapsh
       const want = isClaimedPageVisible(element)
       if (want === (token !== null) || (!want && coveredRef.current)) return
       if (want) {
-        token = extensionViewStore.claim(kind, { tabId: slotId, chatId, resourceChat, viewState, navigation: navigationRef.current, element, ...(itemId ? { itemId } : {}), ...(snapshot !== undefined ? { snapshot } : {}), takeOpening: () => openingRef.current?.() })
+        token = appViewStore.claim(kind, { tabId: slotId, chatId, resourceChat, viewState, navigation: navigationRef.current, element, ...(itemId ? { itemId } : {}), ...(snapshot !== undefined ? { snapshot } : {}), takeOpening: () => openingRef.current?.() })
       }
       else if (token !== null) {
-        extensionViewStore.release(kind, token)
+        appViewStore.release(kind, token)
         token = null
       }
     }
@@ -54,7 +54,7 @@ export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, snapsh
     const stopObserving = observeClaimedPageVisibility(element, sync)
     return () => {
       stopObserving()
-      if (token !== null) extensionViewStore.release(kind, token)
+      if (token !== null) appViewStore.release(kind, token)
     }
   }, [chatId, resourceChat, kind, itemId, snapshot, slotId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation])
   return (

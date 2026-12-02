@@ -17,7 +17,7 @@ vi.mock('./idle-reclaim', async (original) => {
 });
 vi.mock('@main/core/acp/agent-status-bridge', () => ({ acpAgentStatusBridge: { current: () => new Map() } }));
 vi.mock('./session-life', () => ({ sessionLife: () => ({ running: () => [] }) }));
-vi.mock('@main/core/extensions/extension-bridge', () => ({ currentOrLastSession: () => null }));
+vi.mock('@main/core/apps/app-bridge', () => ({ currentOrLastSession: () => null }));
 vi.mock('@main/core/execution-context/local-execution-context', () => ({ LocalExecutionContext: class {} }));
 vi.mock('@main/core/pty/pty-session-registry', () => ({ ptySessionRegistry: { listActiveSessions: () => state.ptys } }));
 vi.mock('@main/core/pty/tmux-session-name', async (original) => ({

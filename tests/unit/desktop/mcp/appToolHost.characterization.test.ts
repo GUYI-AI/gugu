@@ -4,7 +4,7 @@ import { runAppAction } from '../../../../apps/desktop/electron/mcp/app-tool-hos
 
 const chat = vi.hoisted(() => ({ sendCard: vi.fn(), widgetScope: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/mcp/gugu-im-server.mjs', () => ({
-  sendExtensionCardOf: chat.sendCard,
+  sendAppCardOf: chat.sendCard,
   widgetCheckScopeOf: chat.widgetScope,
 }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/host-api/app-tool-host', () => ({

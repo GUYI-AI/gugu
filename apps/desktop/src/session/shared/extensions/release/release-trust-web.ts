@@ -1,1 +1,1 @@
-export * from '@renderer/lib/extensions/release/release-trust-web';
+export * from '@renderer/lib/apps/release/release-trust-web';

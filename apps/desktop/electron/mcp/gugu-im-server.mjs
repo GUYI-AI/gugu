@@ -853,7 +853,7 @@ async function currentAuthUserId(deps) {
 // ── 群文件(#6492)── agent 碰群文件夹,只经 chat.workspace_*_as:按 **agent 自己**是不是来源群/私聊的成员判,
 // created_by 写 agent。❌ 以主人的 JWT 直读直写 workspace_items —— 那是主人的可见域,agent 不在的群也读得到。
 // 读写文件本身是群文件夹 App 的工具(preinstalled-apps/workspace/folder.mjs);这里只剩 App 平台以 agent 身份做的两件事:
-// app_install 的数据文件(groupDataFileOf)、app_check 的范围(extensionCheckScopeOf)。
+// app_install 的数据文件(groupDataFileOf)、app_check 的范围(appCheckScopeOf)。
 // CI 闸 scripts/checks/check-im-server-direct-access.mts 钉着:本文件不许出现 workspace_items 的 REST 路径。
 async function workspaceRpcRows(deps, name, body, label) {
   const rows = await deps.restRpc(name, { ...body, p_as_user_id: deps.context.agentId })
@@ -909,7 +909,7 @@ async function memberRowsOfMyChat(chatId, deps) {
   return rows
 }
 /**
- * F15 app_install / app_pack { chat_id }: the packed .guguext goes into that group as an extension card in
+ * F15 app_install / app_pack { chat_id }: the packed .guguext goes into that group as an App card in
  * the same call — message_send's own file path (group rules, size, the attachment message), sent as this agent.
  *
  * F31 (L5 S1, third round): an agent reinstalling with chat_id sent a second card of the same version. A card is one
@@ -918,10 +918,10 @@ async function memberRowsOfMyChat(chatId, deps) {
  * its version did not), `differs`: a second card of the same version would not reach anyone who has the first.
  * Ids come back bare: the tool layer types them once (sessionpage-tool-registrar encodes `message_id`).
  */
-export async function sendExtensionCardOf(context, { chatId, filePath, fileName, sha256 }, injected = {}) {
+export async function sendAppCardOf(context, { chatId, filePath, fileName, sha256 }, injected = {}) {
   const deps = createDeps(context, injected)
   const chat = await requireChat({ chat_id: String(chatId) }, deps)
-  const existing = await extensionCardIn(deps, chat, fileName)
+  const existing = await appCardIn(deps, chat, fileName)
   if (existing) {
     // Its bytes decide whether it is this App; a card that cannot be fetched is answered as there, contents unknown
     // (differs: null) — never a second card on a guess. A new card's link is signed as this agent (#7290).
@@ -932,7 +932,7 @@ export async function sendExtensionCardOf(context, { chatId, filePath, fileName,
     }).catch(() => null)
     return { messageId: existing.id, alreadyThere: true, differs }
   }
-  // No mime_type: the .guguext name gives the extension archive type, which is what makes the chat draw a card.
+  // No mime_type: the .guguext name gives the App archive type, which is what makes the chat draw a card.
   await assertNotOwnerFriendDm(deps, chat, 'app_install', 'message_send_as_owner')
   const out = await sendFileMessage({ file_path: filePath, file_name: fileName }, deps, { chatId: chat, messageId: randomUUID(), toUserIds: [], threadRootId: null })
   const id = String(JSON.parse(out).message_id ?? '').replace(/^msg:/, '')
@@ -973,8 +973,8 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
   return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: false }
 }
 
-/** The newest extension card named `fileName` in `chatId`, read as the owner (who is in every group its agent is). */
-async function extensionCardIn(deps, chatId, fileName) {
+/** The newest App card named `fileName` in `chatId`, read as the owner (who is in every group its agent is). */
+async function appCardIn(deps, chatId, fileName) {
   const rows = await deps.restGet(
     `messages?chat_id=eq.${enc(chatId)}&content_type=eq.attachment&content=like.${enc(`*${fileName}*`)}` +
       '&select=id,content,file_item_id,file_version,file_blob_id&order=created_at.desc&limit=20',
@@ -995,7 +995,7 @@ async function extensionCardIn(deps, chatId, fileName) {
  * hands the agent what the page shows — so only for a group this agent is in and a file of it the agent may read (the
  * workspace_*_as rule: the agent itself, not its owner). A file names its group; given both, they must agree.
  */
-export async function extensionCheckScopeOf(context, { chatId, itemId }, injected = {}) {
+export async function appCheckScopeOf(context, { chatId, itemId }, injected = {}) {
   const deps = createDeps(context, injected)
   // L5 S1 rerun: an agent passed the group's public_id ("208920") and was told the file is in some other chat. chat_id
   // reads here the way every other tool reads it — one resolver — so either spelling of the same group is that group.
@@ -1030,7 +1030,7 @@ const messageAs = async (deps, id, options) => (await messagesAs(deps, id, optio
  * #6646 app_install { source_message_id }: the host reads the message, and only for a chat this agent is in — the agent
  * names a message, never a URL. Who published it the install reads itself (app-identity.ts).
  */
-export async function extensionAttachmentOf(context, messageId, injected = {}) {
+export async function appAttachmentOf(context, messageId, injected = {}) {
   const deps = createDeps(context, injected)
   messageId = await fullMessageId(deps, messageId)
   const message = await messageAs(deps, messageId)

@@ -14,7 +14,7 @@ import { claimantOf } from '../../session/shared/extensions/file-openers'
 import { type ExtensionCapability, type ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { memberFaces } from '../../lib/memberFaces'
-import { peekInstalledApps, PHONE_HOST, type InstalledApps } from '../../session/renderer/features/extensions/installed-extensions'
+import { peekInstalledApps, PHONE_HOST, type InstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { fileIconKey } from '../../session/shared/extensions/app-icon'
 import { phoneApps } from './phoneApps'
 import { rendererFileServiceUrl } from '../../lib/chatFolder'
@@ -86,8 +86,8 @@ export const relay = new FileSyncRelay({
     }
   },
   token: async () => getRendererAccessToken(),
-  hasCapability: (extensionId, capability) =>
-    [...frames.values()].some((hosted) => hosted.binding.extensionId === extensionId && hosted.binding.capabilities.includes(capability)),
+  hasCapability: (appId, capability) =>
+    [...frames.values()].some((hosted) => hosted.binding.extensionId === appId && hosted.binding.capabilities.includes(capability)),
   warn: (message, data) => log.warn(data ?? {}, message),
 })
 
@@ -152,8 +152,8 @@ export const files = createAppFiles({
     if (!token || !userId) throw new AppFileError('failed', 'Not signed in')
     return { token, userId }
   },
-  hasCapability: (extensionId, capability) =>
-    [...frames.values()].some((hosted) => hosted.binding.extensionId === extensionId && hosted.binding.capabilities.includes(capability)),
+  hasCapability: (appId, capability) =>
+    [...frames.values()].some((hosted) => hosted.binding.extensionId === appId && hosted.binding.capabilities.includes(capability)),
   // Who people are, read the way the rest of this page reads them (the IM's one identity reader).
   identities: async (_token, ids) =>
     (await readDisplayIdentities(ids)).map((identity) => ({ id: identity.id, name: identity.display_name, avatar: identity.avatar, kind: identity.type })),

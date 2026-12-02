@@ -12,14 +12,14 @@ const h = vi.hoisted(() => ({
   folderEnabled: true,
   chats: [{ id: 'dm', kind: 'dm' }, { id: 'group', kind: 'group' }],
   tabs: [
-    { kind: 'workspace.main', extensionId: 'workspace', title: 'Folder', iconDataUrl: 'data:image/png;base64,folder' },
-    { kind: 'notes.main', extensionId: 'notes', title: 'Notes', iconDataUrl: null },
+    { kind: 'workspace.main', appId: 'workspace', title: 'Folder', iconDataUrl: 'data:image/png;base64,folder' },
+    { kind: 'notes.main', appId: 'notes', title: 'Notes', iconDataUrl: null },
   ],
 }));
 
-vi.mock('@renderer/features/extensions/installed-extensions', () => {
+vi.mock('@renderer/features/apps/installed-apps', () => {
   const apps = {
-    get enabledTabContributions() { return h.tabs.filter((tab) => h.folderEnabled || tab.extensionId !== 'workspace'); },
+    get enabledTabContributions() { return h.tabs.filter((tab) => h.folderEnabled || tab.appId !== 'workspace'); },
     get allTabContributions() { return h.tabs; },
     appsIn: () => [{ extensionId: 'notes', name: 'Notes', kind: 'notes.main', iconDataUrl: null }],
     tabTitle: (kind: string) => h.tabs.find((tab) => tab.kind === kind)?.title,
@@ -49,7 +49,7 @@ vi.mock('@renderer/lib/commands/use-command-provider', () => ({
   useCommandProvider: ({ getCommands }: { getCommands: () => { execute: () => void }[] }) => { h.command = getCommands()[0]?.execute; },
 }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({
-  translate: (key: string) => ({ 'workspace.sideTask': 'Side chat', 'workspace.review': 'Review', 'workspace.terminal': 'Terminal', 'workspace.browser': 'Browser', 'remotePorts.tool': 'Ports', 'extensions.appsSection': 'Apps', 'extensions.addAction': 'Add App', 'session.addPanel': 'Add panel' } as Record<string, string>)[key] ?? key,
+  translate: (key: string) => ({ 'workspace.sideTask': 'Side chat', 'workspace.review': 'Review', 'workspace.terminal': 'Terminal', 'workspace.browser': 'Browser', 'remotePorts.tool': 'Ports', 'apps.appsSection': 'Apps', 'apps.addAction': 'Add App', 'session.addPanel': 'Add panel' } as Record<string, string>)[key] ?? key,
 }) }));
 vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => ({ 'header.folder': 'Folder' } as Record<string, string>)[key] ?? key }) }));
 vi.mock('@/store/chatContext', () => ({ useChatStore: () => ({ chats: h.chats }) }));
@@ -71,14 +71,14 @@ vi.mock('@renderer/lib/ui/dropdown-menu', async () => {
   };
 });
 vi.mock('@renderer/lib/ui/shortcut', () => ({ BoundShortcut: () => null }));
-vi.mock('@renderer/features/extensions/extension-commands', () => ({ declaredMenuCommands: () => [], runExtensionCommand: vi.fn() }));
-vi.mock('@renderer/features/extensions/extension-tab-pane', () => ({ ExtensionTabPane: () => null }));
-vi.mock('@renderer/features/extensions/extension-shared-slot', () => ({ ExtensionSharedSlot: () => null }));
+vi.mock('@renderer/features/apps/app-commands', () => ({ declaredMenuCommands: () => [], runAppCommand: vi.fn() }));
+vi.mock('@renderer/features/apps/app-tab-pane', () => ({ AppTabPane: () => null }));
+vi.mock('@renderer/features/apps/app-shared-slot', () => ({ AppSharedSlot: () => null }));
 vi.mock('@renderer/app/screen-layout-actions', () => ({ placeOnScreen: vi.fn(), takeAppOffScreen: vi.fn() }));
 vi.mock('@renderer/features/sessions/stores/open-file-in-file-editor', () => ({ openFileInBuiltInEditor: vi.fn() }));
-vi.mock('@renderer/features/extensions/extension-surface-store', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../extensions/extension-surface-store')>(),
-  extensionSurfaceStore: { state: () => ({ error: null, badge: null }), sharedState: () => ({ title: null, error: null, badge: null }), said: () => ({ title: null, error: null, badge: null }) },
+vi.mock('@renderer/features/apps/app-surface-store', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../apps/app-surface-store')>(),
+  appSurfaceStore: { state: () => ({ error: null, badge: null }), sharedState: () => ({ title: null, error: null, badge: null }), said: () => ({ title: null, error: null, badge: null }) },
 }));
 vi.mock('@/lib/fileHost', () => ({ useFileHost: () => null, openFileStorageSettings: vi.fn() }));
 vi.mock('@renderer/features/tabs/tab-bar/generic-tab-item', () => ({
@@ -87,7 +87,7 @@ vi.mock('@renderer/features/tabs/tab-bar/generic-tab-item', () => ({
 }));
 
 const { TabBarAddMenu } = await import('./tab-bar-actions');
-const { createExtensionTabProvider, ExtensionTabResource } = await import('../extensions/extension-tab-provider');
+const { createAppTabProvider, AppTabResource } = await import('../apps/app-tab-provider');
 const { chatPanelTabProvider, ChatTabResource } = await import('../chats/chat-tabs/chat-tab-providers');
 
 let root: Root;
@@ -130,9 +130,9 @@ describe('folder entry E1-E3', () => {
     const items = await menu(place === 'task' ? undefined : place);
     const item = items.find((row) => text(row) === ('Folder'))!;
     const label = text(item);
-    const provider = place === 'task' ? createExtensionTabProvider('workspace', 'main') : chatPanelTabProvider;
+    const provider = place === 'task' ? createAppTabProvider('workspace', 'main') : chatPanelTabProvider;
     const entry = { tabId: 'folder', kind: place === 'task' ? 'workspace.main' : 'chat-panel', isPreview: false, state: { kind: 'workspace.main', title: '' } };
-    const resource = place === 'task' ? new ExtensionTabResource('workspace') : new ChatTabResource(entry);
+    const resource = place === 'task' ? new AppTabResource('workspace') : new ChatTabResource(entry);
     const tab = { ...entry, resource, isActive: true };
     const Tab = provider.TabBarItem!;
     await act(async () => root.render(React.createElement(Tab as unknown as React.ComponentType<Record<string, unknown>>, { tab, host: { resolvedTabs: [tab] }, ctx: { place: place === 'task' ? { kind: 'session', projectId: 'project', sessionId: 'task' } : { kind: 'chat', chatId: place } } })));

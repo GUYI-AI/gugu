@@ -3,8 +3,8 @@ import type { SessionPaneTabsResult } from '@gugu/session-core/session-record/co
 import { events } from '@main/lib/events';
 import {
   sessionManageTabsResultChannel,
-  sessionOpenExtensionInPaneChannel,
-  sessionOpenExtensionInPaneResultChannel,
+  sessionOpenAppInPaneChannel,
+  sessionOpenAppInPaneResultChannel,
   sessionOpenFileInPaneResultChannel,
 } from '@shared/events/appEvents';
 
@@ -61,14 +61,14 @@ export async function requestPaneOpen(
  * task and reuses a tab of that kind already open there; resolves once the renderer
  * says the tab is showing, so a caller can hand the tab what the click was about.
  */
-export async function revealExtensionTabInSession(target: {
+export async function revealAppTabInSession(target: {
   projectId: string;
   sessionId: string;
   tabKind: string;
   tabId?: string;
 }): Promise<void> {
-  await requestPaneOpen(sessionOpenExtensionInPaneResultChannel, 'App tab', (requestId) => {
-    events.emit(sessionOpenExtensionInPaneChannel, {
+  await requestPaneOpen(sessionOpenAppInPaneResultChannel, 'App tab', (requestId) => {
+    events.emit(sessionOpenAppInPaneChannel, {
       requestId,
       projectId: target.projectId,
       sessionId: target.sessionId,

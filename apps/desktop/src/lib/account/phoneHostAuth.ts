@@ -29,7 +29,8 @@ async function rememberSessionResult(work: () => Promise<SessionResult>): Promis
   const source = getRendererSession()
   const result = await work()
   const next = result.data.session
-  if (!result.error && source && next && next.user.id === source.user.id && !closedOwners.has(source.user.id)) {
+  if (!result.error && source && getRendererSession()?.refresh_token === source.refresh_token
+    && next && next.user.id === source.user.id && !closedOwners.has(source.user.id)) {
     returnedSession = { sourceRefreshToken: source.refresh_token, session: next }
   }
   return result
@@ -72,17 +73,14 @@ export function phoneHostRestoreSession(fallback: () => Promise<SessionResult>):
 }
 
 export function phoneHostSignOut(fallback: () => Promise<{ error: unknown }>): Promise<{ error: unknown; signedOutSession?: Session }> {
+  // The coordinator commits RETIRED_EMPTY and publishes the local exit. Neither
+  // an expired token's verification nor an offline SDK logout may block it.
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios') {
+    returnedSession = null
+    return Promise.resolve({ error: null })
+  }
   if (!available()) return fallback()
   return ordered(async () => {
-    if (Capacitor.getPlatform() === 'ios') {
-      const { prepareIOSSignOut } = await import('../../mobile/ios-runtime/iosOwnerClient')
-      const ownerId = getRendererSession()?.user.id
-      if (!ownerId) throw new Error('Current login is required before native sign-out')
-      await prepareIOSSignOut(ownerId)
-      const result = await fallback()
-      if (!result.error) returnedSession = null
-      return result
-    }
     const host = await native.authSession({ action: 'sign_out' })
     if (!host.available) {
       const result = await fallback()

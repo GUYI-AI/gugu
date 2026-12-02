@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { awaitFact } from '../../../../../../../tests/support/awaitFact';
 import * as asks from '../asks';
 import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';
-import { askInstallInSession } from '../extensions/consent-in-session';
-import { answerAppInstall } from '@renderer/features/extensions/app-install-approval';
+import { askInstallInSession } from '../apps/consent-in-session';
+import { answerAppInstall } from '@renderer/features/apps/app-install-approval';
 import { EXTENSION_API_VERSION_MIN_SUPPORTED } from '@shared/extensions/manifest';
 import type { AppInstallAsk } from '@shared/extensions/host-actions';
 import type { QueuedPrompt } from '@gugu/session-core/acp/client';
@@ -91,8 +91,8 @@ vi.mock('../sessions/session-journal', () => ({
   journalHasTurns: () => false,
   journalLocator: (sessionId: string) => ({ harness: 'gugu', providerSessionId: sessionId, roots: [] }),
 }));
-vi.mock('../extensions/extension-bridge-relay', () => ({ requestExtensionInstallConsent: vi.fn(), closeExtensionInstallConsent: vi.fn() }));
-vi.mock('@renderer/features/extensions/install-consent', () => ({ askInShell: vi.fn(), installConsentPrompt: vi.fn() }));
+vi.mock('../apps/app-bridge-relay', () => ({ requestAppInstallConsent: vi.fn(), closeAppInstallConsent: vi.fn() }));
+vi.mock('@renderer/features/apps/install-consent', () => ({ askInShell: vi.fn(), installConsentPrompt: vi.fn() }));
 vi.mock('../sessions/agent-question-store', () => ({
   readAgentQuestionRecords: (id: string) => persistedQuestions.get(id) ?? [],
   rememberAgentQuestion: (id: string, item: PendingRequest | Settlement) => {

@@ -1,11 +1,11 @@
 import { UI_EVENTS } from '@/lib/uiEvents';
 import React, { useMemo } from 'react';
-import { MarketConnectorDetail } from '@renderer/features/extensions/panel/market-detail-connector';
+import { MarketConnectorDetail } from '@renderer/features/apps/panel/market-detail-connector';
 import { IntegrationIcon } from '@renderer/features/integrations/integration-icon';
 import { integrationErrorText } from '@renderer/features/integrations/integration-display';
 import { keptByPlatform } from '@renderer/features/integrations/integration-setup-model';
 import { integrationSections } from '@renderer/features/integrations/integration-sections';
-import { ConnectorMarketCatalog } from '@renderer/features/extensions/panel/connector-market-catalog';
+import { ConnectorMarketCatalog } from '@renderer/features/apps/panel/connector-market-catalog';
 import { connectorState } from '@/components/connections/connector-status';
 import { useIntegrationsContext, type IntegrationMetadata } from '@renderer/features/integrations/integrations-provider';
 import { PageLoading } from '@renderer/lib/components/page-layout';
@@ -346,7 +346,7 @@ function renderConnectorCatalog({
 }) {
   return listError && !hasList ? (
     <div className="mk-status" role="alert">
-      {translate('extensions.connectorDirectoryUnavailable')}
+      {translate('apps.connectorDirectoryUnavailable')}
     </div>
   ) : (
     <ConnectorMarketCatalog

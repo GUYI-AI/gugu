@@ -7,7 +7,7 @@ import { sessionConversationTabId } from '@renderer/features/sessions/view/sessi
 //  · 会话输出里冒出 `localhost:5173` ⇒ 核实不是咕咕自己的端口后记进那台机器的端口表(machine-port-scanner.ts);
 // 只装一次(启动时)。触发:进出会话页、换任务、那台机器连上 / 断开 —— 都是事件,❌ 定时查。
 import { closeSessionPaneTab, sessionPaneTabs } from '@renderer/features/sessions/stores/session-pane-tabs';
-import { openHostRequestedExtensionInSessionWhenReady } from '@renderer/features/extensions/open-session-tab';
+import { openHostRequestedAppInSessionWhenReady } from '@renderer/features/apps/open-session-tab';
 import { comparer, reaction } from 'mobx';
 import { openLink } from '@/lib/guguLinks';
 import type { SessionpagePaneOpenRequest } from '@gugu/session-core/session-record/contract';
@@ -106,7 +106,7 @@ function openRequested(session: ViewedMachineSession, request: SessionpagePaneOp
     // the App, its program calls and pictures going to that machine — the same tab as for a task on this computer.
     const { tabKind, ifAbsent } = request.target;
     return new Promise<PaneOpenResult>((resolve) => {
-      openHostRequestedExtensionInSessionWhenReady({
+      openHostRequestedAppInSessionWhenReady({
         projectId: session.projectId,
         sessionId: session.sessionId,
         tabKind,

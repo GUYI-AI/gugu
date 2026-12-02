@@ -688,15 +688,15 @@ export function parseAgentSessionRequest(
     if (name !== 'message' && name !== 'spawn' && name !== 'app_call') {
       return { error: `an App may only send a message, start an agent, or have a page's call done on another machine, not ${name}` }
     }
-    const extensionId = text('extensionId')
-    const extensionName = text('extensionName')
-    if (!extensionId || !extensionName) return { error: 'an App caller needs extensionId and extensionName' }
+    const appId = text('extensionId')
+    const appName = text('extensionName')
+    if (!appId || !appName) return { error: 'an App caller needs extensionId and extensionName' }
     if (name === 'spawn') {
       try {
         const checked = dispatchCallOf({ text: action.prompt, to: { new: true }, spawn: action.spawn })
         if (checked.spawn.device !== undefined) return { error: 'an App spawn is already routed to its device; spawn.device must be absent' }
         return {
-          caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId, extensionName },
+          caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId: appId, extensionName: appName },
           action: { action: 'spawn', prompt: checked.text, spawn: checked.spawn },
         }
       } catch (error) {
@@ -717,7 +717,7 @@ export function parseAgentSessionRequest(
         return { error: 'app_call handed is the file a person opened in the page: { workspace, id }' }
       }
       return {
-        caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId, extensionName },
+        caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId: appId, extensionName: appName },
         action: {
           action: 'app_call', call_id: callId, ...target, version, method, args: args as Record<string, unknown>,
           ...(file ? { handed: { workspace: file.workspace as string, id: file.id as string } } : {}),
@@ -732,7 +732,7 @@ export function parseAgentSessionRequest(
     if (delivery !== undefined && delivery !== 'queue' && delivery !== 'defer') return { error: 'delivery is queue or defer' }
     if (key !== undefined && (typeof key !== 'string' || !key)) return { error: 'key is a non-empty string' }
     return {
-      caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId, extensionName },
+      caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId: appId, extensionName: appName },
       action: {
         action: 'message',
         session_ids: [ids[0]],

@@ -8,10 +8,10 @@ import { SurfaceBox } from '@renderer/lib/layout/place-in';
 import { Settings } from '@/lib/icons';
 import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';
 import { participantSplitSizes } from '@renderer/features/chats/group-participant-width';
-import { TabKindMark } from '@renderer/features/extensions/extension-mark';
-import { ExtensionSharedSlot } from '@renderer/features/extensions/extension-shared-slot';
-import { extensionSurfaceStore } from '@renderer/features/extensions/extension-surface-store';
-import { useAppPageTab } from '@renderer/features/extensions/extension-tab-provider';
+import { TabKindMark } from '@renderer/features/apps/app-mark';
+import { AppSharedSlot } from '@renderer/features/apps/app-shared-slot';
+import { appSurfaceStore } from '@renderer/features/apps/app-surface-store';
+import { useAppPageTab } from '@renderer/features/apps/app-tab-provider';
 import { Unknown } from '@/components/ui/Unknown';
 import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 import type { PaneLayoutNode } from '@renderer/features/tabs/pane-layout-tree';
@@ -200,7 +200,7 @@ export const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { bloc
  */
 const AppBlock = observer(function AppBlock({ blockId, tabKind }: { blockId: string; tabKind: string }) {
   const { translate } = useSessionMessages();
-  const { contribution, label, tooltip, unknown, failed } = useAppPageTab(extensionSurfaceStore.said(null, `screen:${blockId}`), tabKind);
+  const { contribution, label, tooltip, unknown, failed } = useAppPageTab(appSurfaceStore.said(null, `screen:${blockId}`), tabKind);
   const focused = screenLayout.focusedBlockId === blockId;
   const takeAway = () => takeAppOffScreen(tabKind);
   return (
@@ -211,7 +211,7 @@ const AppBlock = observer(function AppBlock({ blockId, tabKind }: { blockId: str
         actionsSlot={
           <TabBarActionRow>
             {contribution ? (
-              <button type="button" aria-label={translate('extensions.appSettings')} title={translate('extensions.appSettings')} data-testid="app-block-settings"
+              <button type="button" aria-label={translate('apps.appSettings')} title={translate('apps.appSettings')} data-testid="app-block-settings"
                 className="flex size-6 items-center justify-center rounded-md text-foreground-muted hover:bg-row-hover hover:text-foreground"
                 onClick={() => void followLink({ kind: 'app-detail', extensionId: contribution.extensionId })}>
                 <Settings className="size-3.5" />
@@ -234,7 +234,7 @@ const AppBlock = observer(function AppBlock({ blockId, tabKind }: { blockId: str
         </TabSlot>
       </TabStripShell>
       <div className="min-h-0 flex-1">
-        <ExtensionSharedSlot tabKind={tabKind} tabId={`screen:${blockId}`} />
+        <AppSharedSlot tabKind={tabKind} tabId={`screen:${blockId}`} />
       </div>
     </>
   );
@@ -243,9 +243,9 @@ const AppBlock = observer(function AppBlock({ blockId, tabKind }: { blockId: str
 /** An App block's ⋮⋮ menu: its own window, its settings. */
 function AppGripMenu({ blockId, tabKind }: { blockId: string; tabKind: string }) {
   const { translate } = useSessionMessages();
-  const { contribution } = useAppPageTab(extensionSurfaceStore.said(null, `screen:${blockId}`), tabKind);
+  const { contribution } = useAppPageTab(appSurfaceStore.said(null, `screen:${blockId}`), tabKind);
   return <><MenuItem onClick={() => openInWindow({ kind: 'app', tabKind })}>{translate('screen.openInWindow')}</MenuItem>
-    {contribution ? <MenuItem onClick={() => void followLink({ kind: 'app-detail', extensionId: contribution.extensionId })}>{translate('extensions.appSettings')}</MenuItem> : null}</>;
+    {contribution ? <MenuItem onClick={() => void followLink({ kind: 'app-detail', extensionId: contribution.extensionId })}>{translate('apps.appSettings')}</MenuItem> : null}</>;
 }
 
 /**
@@ -256,7 +256,7 @@ const ChatAppBlock = observer(function ChatAppBlock({ blockId, content }: { bloc
   const { translate } = useSessionMessages();
   const { chatId, tabKind, itemId, title } = content;
   const slot = `screen:${blockId}`;
-  const { label, tooltip, unknown } = useAppPageTab(extensionSurfaceStore.said(null, slot), tabKind, itemId ? title : undefined, title);
+  const { label, tooltip, unknown } = useAppPageTab(appSurfaceStore.said(null, slot), tabKind, itemId ? title : undefined, title);
   const putBack = () => {
     closeScreenBlock(blockId);
     openPanelItem(chatId, { kind: tabKind, title, ...(itemId ? { itemId, fileName: title } : {}) });
@@ -282,7 +282,7 @@ const ChatAppBlock = observer(function ChatAppBlock({ blockId, content }: { bloc
         </TabSlot>
       </TabStripShell>
       <div className="min-h-0 flex-1">
-        <ExtensionSharedSlot tabKind={tabKind} tabId={slot} chatId={chatId} {...(itemId ? { itemId } : {})} />
+        <AppSharedSlot tabKind={tabKind} tabId={slot} chatId={chatId} {...(itemId ? { itemId } : {})} />
       </div>
     </>
   );
