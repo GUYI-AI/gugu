@@ -1,5 +1,5 @@
 import type { App } from 'electron'
-import { holdSessionStartsForDesktopQuit } from './desktop-owned-shutdown'
+import { holdSessionStartsForDesktopQuit, runDesktopOwnedShutdown, type DesktopOwnedShutdownDeps } from './desktop-owned-shutdown'
 import { noteExitReason } from './lib/exit-reason'
 import type { createLogger } from './lib/logger'
 import { createRuntimeBeforeQuitHandler, type ShutdownPhaseEvent } from './runtime-quit'
@@ -59,4 +59,10 @@ export function installDesktopQuitLifecycle(deps: DesktopQuitLifecycleDeps): voi
     stopOwnedResources: deps.stopOwnedResources,
     flushDurableStorage: deps.flushDurableStorage,
   }))
+}
+
+export function createDesktopOwnedResourceStopper(readDeps: () => DesktopOwnedShutdownDeps) {
+  return function stopDesktopOwnedResources(): Promise<void> {
+    return runDesktopOwnedShutdown(readDeps())
+  }
 }
