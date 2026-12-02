@@ -310,10 +310,12 @@ function decideMode(
   return ok([]);
 }
 
+type Evolution = { state: SessionMachineState; effects: Effect[] };
+
 function evolve(
   s: SessionMachineState,
   ev: DomainEvent
-): { state: SessionMachineState; effects: Effect[] } {
+): Evolution {
   switch (ev.type) {
     case 'ReplayStarted': {
       if (s.phase.kind !== 'starting') return warn(s, `ReplayStarted in phase '${s.phase.kind}'`);
@@ -323,26 +325,8 @@ function evolve(
       };
     }
 
-    case 'ReplayEnded': {
-      if (s.phase.kind !== 'replaying') return warn(s, `ReplayEnded in phase '${s.phase.kind}'`);
-      const { queuedPrompts, effects: queueEffects } = dequeuePromptEffects(s.queuedPrompts);
-      return {
-        state: {
-          ...s,
-          phase: { kind: 'ready' },
-          queuedPrompts,
-          ...(ev.status === 'error' ? { lastTurnOutcome: 'errored' as const } : {}),
-        },
-        effects: [
-          { type: 'state' },
-          ...(ev.status === 'error'
-            ? [{ type: 'agentEvent' as const, phase: 'error' as const }]
-            : []),
-          { type: 'settleAgents', scope: 'turn', status: 'completed' },
-          ...queueEffects,
-        ],
-      };
-    }
+    case 'ReplayEnded':
+      return evolveReplayEnd(s, ev);
 
     case 'ReplayAbandoned': {
       if (s.phase.kind !== 'replaying') return warn(s, `ReplayAbandoned in phase '${s.phase.kind}'`);
@@ -391,55 +375,33 @@ function evolve(
       // 插进 agent 正在干的活:状态不变;实际发送由 sendPromptInternal 认这个 effect 标记后同步接手。
       return { state: s, effects: [{ type: 'promptSteered', prompt: ev.prompt }] };
 
+    default:
+      return evolveQueueOrActivity(s, ev);
+  }
+}
+
+function evolveQueueOrActivity(
+  s: SessionMachineState,
+  ev: Extract<DomainEvent, { type:
+    | 'PromptQueued'
+    | 'QueuedPromptReserved'
+    | 'QueuedPromptReleased'
+    | 'QueuedPromptEdited'
+    | 'QueuedPromptRemoved'
+    | 'QueueReordered'
+    | 'WorkEnded'
+    | 'AgentsChanged'
+    | 'BackgroundCommandsChanged'
+    | 'CancellationRequested'
+    | 'PermissionRequested'
+    | 'PermissionResolved'
+    | 'AdmissionReady'
+    | 'ProcessClosed'
+  }>,
+): Evolution {
+  switch (ev.type) {
     case 'PromptQueued':
-      if (!ev.prompt.origin) {
-        throw new Error(`Queued prompt ${ev.prompt.id} has no explicit origin`);
-      }
-      // ❌ 这里**不**做「空闲就立刻出队」。试过,代价是把 queuePrompt 的语义从「排进去」改成
-      // 「排进去顺便发」,于是空闲时排的条目无法编辑/重排 —— 那是 composer 队列带子的既有能力。
-      // #4660 的滞留由「失败不回队列」根除(队列只装还没试过的);空闲会话上的队列由**入口**封住(#6762):
-      // 产品的排队入口(`SessionCell.queueBehindTurn`)与发送同一个准入,空闲时当场开轮,不落这里。
-      // 原样 `QueuePrompt` 只剩启动队列 / 设置闸 / 队列快照恢复在用,它们各有自己的抽干边界。
-      {
-        // A promptRequired/preparation race may return this same retained input to the queue.
-        if (ev.retainIdentity && s.queuedPrompts.some(prompt => prompt.id === ev.prompt.id)) {
-          return { state: { ...s, queuedPrompts: s.queuedPrompts.map(prompt => prompt.id === ev.prompt.id
-            ? { ...prompt, coalesceKey: undefined } : prompt) }, effects: [{ type: 'state' }] };
-        }
-        if (s.queuedPrompts.some(prompt => prompt.id === ev.prompt.id && (ev.retainIdentity || prompt.queueDispatching))) {
-          return { state: s, effects: [] };
-        }
-        if (ev.retainIdentity) {
-          // A previously admitted input is not a new same-key update. Return it ahead of the
-          // newer waiting input, preserving earlier fences and excluding it from future coalescing.
-          const { coalesceKey, ...retained } = ev.prompt;
-          const index = coalesceKey === undefined ? -1 : s.queuedPrompts.findIndex(prompt =>
-            prompt.coalesceKey === coalesceKey && !prompt.queueDispatching);
-          const queuedPrompts = [...s.queuedPrompts];
-          queuedPrompts.splice(index < 0 ? queuedPrompts.length : index, 0, retained);
-          return { state: { ...s, queuedPrompts }, effects: [{ type: 'state' }] };
-        }
-        // #6387 同键替换:还在排的那条换成新内容,位置与 id 不变(它仍是「那一条」,只是内容新了)。
-        const key = ev.prompt.coalesceKey;
-        const index = key === undefined
-          ? -1
-          : s.queuedPrompts.findIndex((prompt) => prompt.coalesceKey === key && !prompt.queueEdit && !prompt.queueDispatching);
-        if (index >= 0) {
-          const existing = s.queuedPrompts[index];
-          const replaced = { ...ev.prompt, id: existing.id, createdAt: existing.createdAt };
-          return {
-            state: {
-              ...s,
-              queuedPrompts: s.queuedPrompts.map((prompt, at) => (at === index ? replaced : prompt)),
-            },
-            effects: [{ type: 'state' }],
-          };
-        }
-      }
-      return {
-        state: { ...s, queuedPrompts: [...s.queuedPrompts, ev.prompt] },
-        effects: [{ type: 'state' }],
-      };
+      return evolveQueuedPrompt(s, ev);
 
     case 'QueuedPromptReserved':
       return { state: { ...s, queuedPrompts: s.queuedPrompts.map(prompt => prompt.id === ev.id
@@ -482,43 +444,27 @@ function evolve(
       };
     }
 
-    case 'WorkEnded': {
-      const stopReason = ev.outcome.kind === 'stopped' ? ev.outcome.stopReason : null;
-      // A prompt can end before its provider ever reported running (refused, cancelled before insertion):
-      // the ending is still the last turn's outcome. Nothing started, so nothing stops and nothing drains.
-      if (s.phase.kind === 'ready') {
-        return { state: { ...s, lastStopReason: stopReason,
-          lastTurnOutcome: ev.outcome.kind === 'errored' ? 'errored' : 'stopped' }, effects: [{ type: 'state' }] };
-      }
-      if (s.phase.kind !== 'working' && s.phase.kind !== 'cancelling') {
-        return warn(s, `WorkEnded in phase '${s.phase.kind}'`);
-      }
-      // agent 停下就抽干队列:后台子代理不是在干的活,不挡下一句。
-      const { queuedPrompts, effects: queueEffects } =
-        ev.dequeueQueuedPrompt !== false
-          ? dequeuePromptEffects(s.queuedPrompts)
-          : { queuedPrompts: s.queuedPrompts, effects: [] as Effect[] };
-      return {
-        state: {
-          ...s,
-          phase: { kind: 'ready' },
-          lastStopReason: stopReason,
-          // 异常终结在 lastStopReason 里没有档(它是 ACP 协议枚举),所以那条投影成 null。
-          // 这一格是**并列**记录「怎么停下的」,让下游能把它与「尚未开始」分开(#4618)。
-          lastTurnOutcome: ev.outcome.kind === 'errored' ? 'errored' : 'stopped',
-          queuedPrompts,
-        },
-        effects: [
-          { type: 'state' },
-          { type: 'agentEvent', phase: ev.outcome.kind === 'errored' ? 'error' : 'stop' },
-          { type: 'settleAgents', scope: 'turn', status: 'completed' },
-          ...(ev.outcome.kind === 'errored' || stopReason === 'cancelled'
-            ? ([{ type: 'settleAgents', scope: 'all', status: 'failed' }] as Effect[])
-            : []),
-          ...queueEffects,
-        ],
-      };
-    }
+    default:
+      return evolveActivity(s, ev);
+  }
+}
+
+function evolveActivity(
+  s: SessionMachineState,
+  ev: Extract<DomainEvent, { type:
+    | 'WorkEnded'
+    | 'AgentsChanged'
+    | 'BackgroundCommandsChanged'
+    | 'CancellationRequested'
+    | 'PermissionRequested'
+    | 'PermissionResolved'
+    | 'AdmissionReady'
+    | 'ProcessClosed'
+  }>,
+): Evolution {
+  switch (ev.type) {
+    case 'WorkEnded':
+      return evolveWorkEnded(s, ev);
 
     case 'AgentsChanged': {
       const { queuedPrompts, effects: queueEffects } =
@@ -537,31 +483,8 @@ function evolve(
         effects: [{ type: 'state' }],
       };
 
-    case 'CancellationRequested': {
-      if (s.phase.kind !== 'working' && s.backgroundAgentCount === 0) {
-        return warn(s, `CancellationRequested in phase '${s.phase.kind}'`);
-      }
-      const drainEffects: Effect[] = s.pendingPermissions.map((p) => ({
-        type: 'permissionResolved' as const,
-        requestId: p.requestId,
-        cancelled: true,
-      }));
-      if (s.phase.kind !== 'working') {
-        // 只剩后台在跑:取消的是后台,不是一次停下。
-        return {
-          state: { ...s, pendingPermissions: [] },
-          effects: [
-            ...drainEffects,
-            { type: 'settleAgents', scope: 'all', status: 'failed' },
-            { type: 'state' },
-          ],
-        };
-      }
-      return {
-        state: { ...s, phase: { kind: 'cancelling' }, pendingPermissions: [] },
-        effects: [...drainEffects, { type: 'state' }],
-      };
-    }
+    case 'CancellationRequested':
+      return evolveCancellation(s);
 
     case 'PermissionRequested':
       return {
@@ -611,6 +534,153 @@ function evolve(
       };
     }
   }
+}
+
+function evolveReplayEnd(
+  s: SessionMachineState,
+  ev: Extract<DomainEvent, { type: 'ReplayEnded' }>,
+): Evolution {
+  if (s.phase.kind !== 'replaying') return warn(s, `ReplayEnded in phase '${s.phase.kind}'`);
+  const { queuedPrompts, effects: queueEffects } = dequeuePromptEffects(s.queuedPrompts);
+  return {
+    state: {
+      ...s,
+      phase: { kind: 'ready' },
+      queuedPrompts,
+      ...(ev.status === 'error' ? { lastTurnOutcome: 'errored' as const } : {}),
+    },
+    effects: [
+      { type: 'state' },
+      ...(ev.status === 'error'
+        ? [{ type: 'agentEvent' as const, phase: 'error' as const }]
+        : []),
+      { type: 'settleAgents', scope: 'turn', status: 'completed' },
+      ...queueEffects,
+    ],
+  };
+}
+
+function evolveQueuedPrompt(
+  s: SessionMachineState,
+  ev: Extract<DomainEvent, { type: 'PromptQueued' }>,
+): Evolution {
+  if (!ev.prompt.origin) {
+    throw new Error(`Queued prompt ${ev.prompt.id} has no explicit origin`);
+  }
+  // ❌ 这里**不**做「空闲就立刻出队」。试过,代价是把 queuePrompt 的语义从「排进去」改成
+  // 「排进去顺便发」,于是空闲时排的条目无法编辑/重排 —— 那是 composer 队列带子的既有能力。
+  // #4660 的滞留由「失败不回队列」根除(队列只装还没试过的);空闲会话上的队列由**入口**封住(#6762):
+  // 产品的排队入口(`SessionCell.queueBehindTurn`)与发送同一个准入,空闲时当场开轮,不落这里。
+  // 原样 `QueuePrompt` 只剩启动队列 / 设置闸 / 队列快照恢复在用,它们各有自己的抽干边界。
+  {
+    // A promptRequired/preparation race may return this same retained input to the queue.
+    if (ev.retainIdentity && s.queuedPrompts.some(prompt => prompt.id === ev.prompt.id)) {
+      return { state: { ...s, queuedPrompts: s.queuedPrompts.map(prompt => prompt.id === ev.prompt.id
+        ? { ...prompt, coalesceKey: undefined } : prompt) }, effects: [{ type: 'state' }] };
+    }
+    if (s.queuedPrompts.some(prompt => prompt.id === ev.prompt.id && (ev.retainIdentity || prompt.queueDispatching))) {
+      return { state: s, effects: [] };
+    }
+    if (ev.retainIdentity) {
+      // A previously admitted input is not a new same-key update. Return it ahead of the
+      // newer waiting input, preserving earlier fences and excluding it from future coalescing.
+      const { coalesceKey, ...retained } = ev.prompt;
+      const index = coalesceKey === undefined ? -1 : s.queuedPrompts.findIndex(prompt =>
+        prompt.coalesceKey === coalesceKey && !prompt.queueDispatching);
+      const queuedPrompts = [...s.queuedPrompts];
+      queuedPrompts.splice(index < 0 ? queuedPrompts.length : index, 0, retained);
+      return { state: { ...s, queuedPrompts }, effects: [{ type: 'state' }] };
+    }
+    // #6387 同键替换:还在排的那条换成新内容,位置与 id 不变(它仍是「那一条」,只是内容新了)。
+    const key = ev.prompt.coalesceKey;
+    const index = key === undefined
+      ? -1
+      : s.queuedPrompts.findIndex((prompt) => prompt.coalesceKey === key && !prompt.queueEdit && !prompt.queueDispatching);
+    if (index >= 0) {
+      const existing = s.queuedPrompts[index];
+      const replaced = { ...ev.prompt, id: existing.id, createdAt: existing.createdAt };
+      return {
+        state: {
+          ...s,
+          queuedPrompts: s.queuedPrompts.map((prompt, at) => (at === index ? replaced : prompt)),
+        },
+        effects: [{ type: 'state' }],
+      };
+    }
+  }
+  return {
+    state: { ...s, queuedPrompts: [...s.queuedPrompts, ev.prompt] },
+    effects: [{ type: 'state' }],
+  };
+}
+
+function evolveWorkEnded(
+  s: SessionMachineState,
+  ev: Extract<DomainEvent, { type: 'WorkEnded' }>,
+): Evolution {
+  const stopReason = ev.outcome.kind === 'stopped' ? ev.outcome.stopReason : null;
+  // A prompt can end before its provider ever reported running (refused, cancelled before insertion):
+  // the ending is still the last turn's outcome. Nothing started, so nothing stops and nothing drains.
+  if (s.phase.kind === 'ready') {
+    return { state: { ...s, lastStopReason: stopReason,
+      lastTurnOutcome: ev.outcome.kind === 'errored' ? 'errored' : 'stopped' }, effects: [{ type: 'state' }] };
+  }
+  if (s.phase.kind !== 'working' && s.phase.kind !== 'cancelling') {
+    return warn(s, `WorkEnded in phase '${s.phase.kind}'`);
+  }
+  // agent 停下就抽干队列:后台子代理不是在干的活,不挡下一句。
+  const { queuedPrompts, effects: queueEffects } =
+    ev.dequeueQueuedPrompt !== false
+      ? dequeuePromptEffects(s.queuedPrompts)
+      : { queuedPrompts: s.queuedPrompts, effects: [] as Effect[] };
+  return {
+    state: {
+      ...s,
+      phase: { kind: 'ready' },
+      lastStopReason: stopReason,
+      // 异常终结在 lastStopReason 里没有档(它是 ACP 协议枚举),所以那条投影成 null。
+      // 这一格是**并列**记录「怎么停下的」,让下游能把它与「尚未开始」分开(#4618)。
+      lastTurnOutcome: ev.outcome.kind === 'errored' ? 'errored' : 'stopped',
+      queuedPrompts,
+    },
+    effects: [
+      { type: 'state' },
+      { type: 'agentEvent', phase: ev.outcome.kind === 'errored' ? 'error' : 'stop' },
+      { type: 'settleAgents', scope: 'turn', status: 'completed' },
+      ...(ev.outcome.kind === 'errored' || stopReason === 'cancelled'
+        ? ([{ type: 'settleAgents', scope: 'all', status: 'failed' }] as Effect[])
+        : []),
+      ...queueEffects,
+    ],
+  };
+}
+
+function evolveCancellation(
+  s: SessionMachineState,
+): Evolution {
+  if (s.phase.kind !== 'working' && s.backgroundAgentCount === 0) {
+    return warn(s, `CancellationRequested in phase '${s.phase.kind}'`);
+  }
+  const drainEffects: Effect[] = s.pendingPermissions.map((p) => ({
+    type: 'permissionResolved' as const,
+    requestId: p.requestId,
+    cancelled: true,
+  }));
+  if (s.phase.kind !== 'working') {
+    // 只剩后台在跑:取消的是后台,不是一次停下。
+    return {
+      state: { ...s, pendingPermissions: [] },
+      effects: [
+        ...drainEffects,
+        { type: 'settleAgents', scope: 'all', status: 'failed' },
+        { type: 'state' },
+      ],
+    };
+  }
+  return {
+    state: { ...s, phase: { kind: 'cancelling' }, pendingPermissions: [] },
+    effects: [...drainEffects, { type: 'state' }],
+  };
 }
 
 function warn(
