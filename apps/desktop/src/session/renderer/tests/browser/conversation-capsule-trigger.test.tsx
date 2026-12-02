@@ -18,13 +18,14 @@ afterEach(() => harness?.cleanup());
 
 const chat = { id: 'chat-1', kind: 'group', name: 'w' } as unknown as ChatItem;
 
-function Capsule() {
+function Capsule({ role = 'capsule', initiallyActive = true }: { role?: 'capsule' | 'conversation'; initiallyActive?: boolean }) {
   // The chat's title slot (ChatPartSlot part="title"): the element the chat's head portals its name into.
   const [title, setTitle] = useState<HTMLElement | null>(null);
+  const [active, setActive] = useState(initiallyActive);
   return (
-    <ChatWorkspaceTabContext.Provider value={{ role: 'capsule', layout: null as never }}>
+    <ChatWorkspaceTabContext.Provider value={{ role, layout: { showChatWorkspaceConversation: () => setActive(true) } as never }}>
       <div style={{ position: 'relative', width: 600, height: 48 }}>
-        <ChatTabChip tab={{ isActive: true } as never} host={null as never} focused label="w" menu={undefined}
+        <ChatTabChip tab={{ isActive: active } as never} host={null as never} focused label="w" menu={undefined}
           labelSlot={<span ref={setTitle} className="flex min-w-0 flex-1" data-chat-part="title" />} />
       </div>
       <ChatBlockHead host={{ title }} chat={chat} name="w" avatar={null} isAgent={false} />
@@ -42,6 +43,16 @@ it('a one-letter name: the trigger covers the whole capsule, so its empty sides 
   // A point near the capsule's left end, well clear of the name, hits the trigger.
   const hit = document.elementFromPoint(capsule.left + 4, capsule.top + capsule.height / 2);
   expect(hit?.closest('[data-testid="conversation-capsule"]')).not.toBeNull();
+});
+
+it.each(['capsule', 'conversation'] as const)('an away %s returns to the conversation before its name can open the card', async (role) => {
+  harness = createReactHarness();
+  await renderWithAppProviders(harness, <Capsule role={role} initiallyActive={false} />);
+  const trigger = document.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')!;
+  await userEvent.click(trigger);
+  expect(document.querySelector('[data-testid="conversation-card"]')).toBeNull();
+  await userEvent.click(trigger);
+  await waitFor(() => document.querySelector('[data-testid="conversation-card"]'));
 });
 
 // Owner 11-26: 「点 Search chat history 到 prompt 最终出现」 — the search panel mounts with its input focused in the same

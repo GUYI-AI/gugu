@@ -3,7 +3,7 @@ import { OwnedAgentChatBoundary } from '../owned-agent-chat-boundary';
 import { DndContext } from '@dnd-kit/core';
 import { observer } from 'mobx-react-lite';
 import { makesPaneCurrent } from '../../tabs/pane-activation';
-import { useContext, useEffect, useMemo, type ReactNode, type ComponentProps, type MouseEvent } from 'react';
+import { useCallback, useContext, useEffect, useMemo, type ReactNode, type ComponentProps } from 'react';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { openChatTabInWindow, revealTabWindow } from '@renderer/app/screen-layout-actions';
 import { ChatPartSlot } from '@renderer/lib/chat-slot';
@@ -120,15 +120,23 @@ export const ChatTabChip = observer(function ChatTabChip({
 }) {
   const workspace = useContext(ChatWorkspaceTabContext);
   const workspaceRole = workspace?.role;
+  const away = !tab.isActive && (workspaceRole === 'capsule' || workspaceRole === 'conversation');
+  const awayRef = useCallback((node: HTMLDivElement | null) => {
+    if (!node || !away || !workspace) return;
+    // ChatBlockHead portals the name here from another React tree. Capture on the DOM ancestor so returning also
+    // intercepts that trigger; a React onClickCapture here only sees children in this component's own React tree.
+    const returnToConversation = (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); workspace.layout.showChatWorkspaceConversation(); };
+    node.addEventListener('click', returnToConversation, true);
+    return () => node.removeEventListener('click', returnToConversation, true);
+  }, [away, workspace]);
   if (workspaceRole === 'capsule') {
-    const away = tab.isActive ? undefined : (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); workspace!.layout.showChatWorkspaceConversation(); };
     // 第 16 版 #8:对话卡片顶上只剩这一颗胶囊;名字由 ChatBlockHead 画进 labelSlot(点它出名片),胶囊里不放头像。
     // The name's trigger fills the whole capsule (slot stretched, title flex-1), so a click anywhere on it opens the card,
     // ❌ only on the text (a short name in the capsule's minimum width left its sides dead).
     return (
       // 按整张卡居中(设计稿 .capbar):相对页签条的 padding box 绝对居中。
       <div className={CONVERSATION_CAPSULE_LAYER_CLASS} {...data}>
-        <div className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto !px-0 [&_[data-chat-block-avatar]]:hidden [&_[data-chat-block-title]]:flex-1 [&_[data-chat-block-title]]:px-4 [&_[data-chat-block-title]]:justify-center [&>[data-chat-part]]:self-stretch`} data-chat-workspace-title="" data-tab-away={away ? '' : undefined} onClickCapture={away}>
+        <div ref={awayRef} className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto !px-0 [&_[data-chat-block-avatar]]:hidden [&_[data-chat-block-title]]:flex-1 [&_[data-chat-block-title]]:px-4 [&_[data-chat-block-title]]:justify-center [&>[data-chat-part]]:self-stretch`} data-chat-workspace-title="" data-tab-away={away ? '' : undefined}>
           {labelSlot ?? <span className="truncate" title={label}>{label}</span>}
         </div>
       </div>
@@ -150,7 +158,7 @@ export const ChatTabChip = observer(function ChatTabChip({
     onKeyDown={(event) => { if (workspaceRole === 'conversation' && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); workspace!.layout.showChatWorkspaceConversation(); } }}
   />;
   return (
-    <TabSlot data-tabid={tab.tabId} data-tab-pair={tab.pairRole} data-chat-workspace-conversation-tab={workspaceRole === 'conversation' ? '' : undefined} {...data}>
+    <TabSlot ref={awayRef} data-tabid={tab.tabId} data-tab-pair={tab.pairRole} data-chat-workspace-conversation-tab={workspaceRole === 'conversation' ? '' : undefined} {...data}>
       {menu ? <ContextMenu.Root>
         <ContextMenu.Trigger className="flex h-full w-full min-w-0">{chip}</ContextMenu.Trigger>
         <ContextMenu.Content finalFocus={false} className="min-w-40">{menu}</ContextMenu.Content>
