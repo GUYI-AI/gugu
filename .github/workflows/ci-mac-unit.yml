@@ -91,42 +91,95 @@ jobs:
           mkdir -p "$profile/home" "$profile/user-data"
           chmod 700 "$profile" "$profile/home" "$profile/user-data"
           printf '%s\n' "GUGU_HOME=$profile/home" "GUGU_USER_DATA_DIR=$profile/user-data" >> "$GITHUB_ENV"
-      - name: Install dependencies in the runner's private store
+      - name: Prepare dependencies in the runner's private workspace
         shell: bash
         run: |
           node scripts/build/node-version-preflight.mts
           test "$(pnpm --version)" = 10.28.2
           lock=$(shasum -a 256 pnpm-lock.yaml apps/desktop/session-tooling/node-deps/package-lock.json | shasum -a 256)
           locksha=${lock%% *}
+          # Match the trusted prewarm inputs even when neither lock changed.
+          inputs=$(git ls-files -s -z -- .node-version .pnpmfile.cjs pnpmfile.cjs pnpm-workspace.yaml \
+            ':(glob)**/.npmrc' ':(glob)**/package.json' patches scripts/build | shasum -a 256)
+          inputsha=${inputs%% *}
           root=/opt/gugu-pr-ci/cache
-          cache="$root/$locksha"
+          modules="$root/$locksha/$inputsha/modules"
           test ! -w "$root"
-          local_cache=$(mktemp -d "$HOME/gugu-unit-cache.XXXXXX")
-          if [ ! -e "$cache" ]; then
-            printf 'cache miss %s\n' "$locksha"
-            electron_config_cache="$local_cache/electron-downloads" \
-              npm_config_cache="$local_cache/npm" \
-              pnpm install --frozen-lockfile --store-dir "$local_cache/pnpm"
+          printf 'cache install inputs %s\n' "$inputsha"
+          if [ -e "$modules" ] || [ -L "$modules" ]; then
+            /opt/gugu-pr-ci/bin/python3 -I - "$modules" "$locksha" "$inputsha" <<'PY'
+          import ctypes
+          import json
+          import os
+          from pathlib import Path
+          import stat
+          import sys
+          import tempfile
+          import time
+
+          modules = Path(sys.argv[1])
+          locksha, inputs_sha = sys.argv[2:]
+
+          def require_shared(path, kind):
+              info = path.lstat()
+              if info.st_uid != 0 or not kind(info.st_mode) or os.access(path, os.W_OK):
+                  raise ValueError(f"Expected a root-owned, read-only cache entry: {path}")
+
+          for directory in (*reversed(modules.parents[:3]), modules, modules / "tree"):
+              require_shared(directory, stat.S_ISDIR)
+          manifest_path = modules / "MANIFEST.json"
+          require_shared(manifest_path, stat.S_ISREG)
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          if manifest.get("cacheKey") != locksha or manifest.get("installInputsSha256") != inputs_sha:
+              raise ValueError("Module cache manifest does not match both cache keys")
+
+          workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+          source = modules / "tree"
+          directories = set()
+          for entry in manifest["moduleDirectories"]:
+              relative = Path(entry)
+              if relative.is_absolute() or relative.name != "node_modules" or ".." in relative.parts:
+                  raise ValueError(f"Invalid module directory: {entry}")
+              if relative in directories:
+                  raise ValueError(f"Duplicate module directory: {entry}")
+              directories.add(relative)
+          if Path("node_modules") not in directories:
+              raise ValueError("Module cache is missing the root node_modules directory")
+
+          for relative in directories:
+              if any(parent in directories for parent in relative.parents):
+                  raise ValueError(f"Overlapping cached module directories: {relative}")
+              cached = source / relative
+              require_shared(cached, stat.S_ISDIR)
+              target = workspace / relative
+              if target.parent.resolve(strict=True) != target.parent or os.path.lexists(target):
+                  raise ValueError(f"Module destination must be absent with a real parent: {target}")
+
+          clonefile = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True).clonefile
+          clonefile.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int)
+          clonefile.restype = ctypes.c_int
+          with tempfile.TemporaryDirectory(prefix=".gugu-modules-", dir=workspace) as staging:
+              tree = Path(staging) / "tree"
+              started = time.monotonic()
+              if clonefile(os.fsencode(source), os.fsencode(tree), 0) != 0:
+                  error = ctypes.get_errno()
+                  raise OSError(error, os.strerror(error), str(source))
+              cloned = time.monotonic()
+              for relative in sorted(directories):
+                  (tree / relative).rename(workspace / relative)
+              installed = time.monotonic()
+          print(f"cache hit {locksha}")
+          print(f"module clone {cloned - started:.3f}s; placement {installed - cloned:.3f}s")
+          PY
             exit 0
           fi
-          test ! -w "$cache"
-          clone_cache() {
-            test -d "$cache/$1"
-            test ! -w "$cache/$1"
-            cp -cR "$cache/$1" "$2"
-            chmod -R u+rwX "$2"
-          }
-          clone_cache pnpm "$local_cache/pnpm"
-          clone_cache electron "$local_cache/electron"
-          clone_cache npm "$local_cache/npm"
-          test -x "$local_cache/electron/Electron.app/Contents/MacOS/Electron"
-          ELECTRON_OVERRIDE_DIST_PATH="$local_cache/electron" ELECTRON_SKIP_BINARY_DOWNLOAD=1 \
+          printf 'cache miss %s\n' "$locksha"
+          cold_started=$SECONDS
+          local_cache=$(mktemp -d "$HOME/gugu-unit-cache.XXXXXX")
+          electron_config_cache="$local_cache/electron-downloads" \
             npm_config_cache="$local_cache/npm" \
-            pnpm install --offline --frozen-lockfile --store-dir "$local_cache/pnpm"
-          printf '%s\n' "ELECTRON_OVERRIDE_DIST_PATH=$local_cache/electron" >> "$GITHUB_ENV"
-          if [ -d "$cache/vitest" ]; then
-            clone_cache vitest node_modules/.experimental-vitest-cache
-          fi
+            pnpm install --frozen-lockfile --store-dir "$local_cache/pnpm"
+          printf 'cold install %ss\n' "$((SECONDS - cold_started))"
       - name: Run the unit shard
         shell: bash
         run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/${{ inputs.shards }}
