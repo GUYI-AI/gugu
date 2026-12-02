@@ -7,7 +7,6 @@ import { log } from '@renderer/utils/logger';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 
 /**
  * The two pickers above an agent-creation composer: which computer the agent works on, then which folder on it
@@ -19,6 +18,7 @@ export type ComposerFolder = { deviceId: string; projectId: string; workspaceId:
 export const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 
 const selectedMenuRow = 'aria-checked:bg-(--em-surface-base-hover)';
+const pickerTrigger = 'inline-flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)] hover:text-(--em-foreground)';
 
 /** The computers this account can create an agent on: this one first, then the pickable machines. */
 export function composerDeviceIds(): (string | null)[] {
@@ -58,7 +58,7 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
-        className={`${sessionComposerTrayTriggerClassName} max-w-[45%]`}
+        className={`${pickerTrigger} max-w-[45%]`}
         data-testid="group-agent-device-trigger"
         aria-label={translate('groupAgent.chooseDevice')}
         disabled={disabled}
@@ -115,7 +115,7 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
   return (
     <DropdownMenu.Root onOpenChange={(open) => { if (!open) setSearch(''); }}>
       <DropdownMenu.Trigger
-        className={`${sessionComposerTrayTriggerClassName}${choice ? ' text-(--em-foreground)' : ''}`}
+        className={`${pickerTrigger}${choice ? ' text-(--em-foreground)' : ''}`}
         data-testid="group-agent-folder-trigger"
         aria-label={translate('groupAgent.chooseFolder')}
         title={choice?.path}
@@ -172,7 +172,7 @@ export function useComposerFolderBrowse(
   const [failed, setFailed] = useState(false);
   const selecting = useRef(false);
   const localDeviceId = accountProjectsStore.localDeviceId;
-  const browse = async (machine: string | null) => {
+  const select = async (machine: string | null, selectedPath?: string) => {
     if (selecting.current || !localDeviceId) return;
     selecting.current = true;
     setBrowsing(true);
@@ -180,9 +180,9 @@ export function useComposerFolderBrowse(
     try {
       if (machine && remoteHostsStore.connectionState(machine) === 'asleep' &&
         !await remoteHostsStore.wakeCloudComputer(machine)) throw new Error('Could not wake the selected computer');
-      const path = machine
+      const path = selectedPath ?? (machine
         ? await remoteHostsStore.pickFolder(machine, '~')
-        : await rpc.app.openSelectDirectoryDialog({ title: translate('groupAgent.otherFolder'), message: translate('groupAgent.chooseFolder') });
+        : await rpc.app.openSelectDirectoryDialog({ title: translate('groupAgent.otherFolder'), message: translate('groupAgent.chooseFolder') }));
       if (!path) return;
       const folder = await open(machine, path);
       onPicked({ ...folder, deviceId: machine ?? localDeviceId });
@@ -197,5 +197,10 @@ export function useComposerFolderBrowse(
   const canBrowse = (machine: string | null) => machine
     ? ['connected', 'asleep'].includes(remoteHostsStore.connectionState(machine) ?? '')
     : Boolean(localDeviceId);
-  return { browsing, failed, clearFailed: () => setFailed(false), browse, canBrowse };
+  return {
+    browsing, failed, clearFailed: () => setFailed(false), canBrowse,
+    browse: (machine: string | null) => select(machine),
+    // Listed folders must pass the same opening and group-binding checks as a browsed path.
+    pick: (folder: ComposerFolder) => select(folder.deviceId === localDeviceId ? null : folder.deviceId, folder.path),
+  };
 }

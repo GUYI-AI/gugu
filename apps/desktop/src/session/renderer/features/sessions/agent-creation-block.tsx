@@ -101,13 +101,16 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   const homeFailure = home.state === 'error' ? describeImplicitProjectFailure(home.error, translate) : null;
   const host = context?.host ?? machineLibraryHost(null);
 
-  const { browsing, failed: browseFailed, clearFailed, browse, canBrowse } = useComposerFolderBrowse(openFolder, (picked) => {
+  const { browsing, failed: browseFailed, clearFailed, browse, pick, canBrowse } = useComposerFolderBrowse(openFolder, (picked) => {
     setSelection({ deviceId: picked.deviceId, folder: picked });
     rows.reload();
   });
   const pickFolder = (folder: ComposerFolder | null) => {
-    setSelection({ deviceId, folder });
-    clearFailed();
+    if (folder) void pick(folder);
+    else {
+      setSelection({ deviceId, folder: null });
+      clearFailed();
+    }
   };
   const pickDevice = (nextId: string | null) => {
     setSelection({ deviceId: nextId, folder: defaultFolder?.deviceId === nextId ? defaultFolder : null });

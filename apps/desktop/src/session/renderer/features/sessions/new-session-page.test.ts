@@ -12,6 +12,7 @@ import { homeView } from '@renderer/app/home-view';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { ProjectHome } from '@renderer/features/projects/components/main-panel/project-home';
 import { NewSessionComposer, NewSessionPage } from './new-session-page';
+import { openFolderProject } from './open-folder-project';
 import { remoteInstallNote } from './remote-install-before-create';
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
 import { machineRegistry } from '@renderer/lib/machine-routing';
@@ -282,6 +283,7 @@ vi.mock('@/components/ui/Menu', async (importOriginal) => {
 
 // The creation block remembers the last computer and folder in the account's own settings (no backend here).
 const folderMemory = vi.hoisted(() => ({ remember: vi.fn(async () => ({})), value: undefined as undefined | { deviceId: string; projectId?: string; workspaceId?: string } }));
+vi.mock('./open-folder-project', () => ({ openFolderProject: vi.fn() }));
 vi.mock('./group-agent-folder', () => ({
   useGroupFolderMemory: () => ({ userId: 'tester', memory: { state: 'value', value: folderMemory.value, error: null } }),
   rememberGroupFolder: folderMemory.remember,
@@ -358,6 +360,10 @@ describe('NewSessionPage', () => {
     mocks.handleCreateSession.mockReset();
     mocks.sessionSettings = { state: 'value', value: { autoApproveByDefault: false, includeIssueContextByDefault: false }, stale: false, error: null };
     mocks.reloadSettings.mockReset();
+    vi.mocked(openFolderProject).mockReset().mockImplementation(async (_machine, path) => {
+      const projectId = path.split('/').pop()!;
+      return { projectId, folder: { projectId, workspaceId: `ws-${projectId}`, path } } as Awaited<ReturnType<typeof openFolderProject>>;
+    });
     composerDrafts.set(NEW_SESSION_DRAFT_KEY, '');
     composerDrafts.set(projectDraftKey('project-1'), '');
     dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -882,6 +888,41 @@ describe('NewSessionPage', () => {
     await act(async () => container.querySelector<HTMLButtonElement>('[role="menuitem"][title="/work/project-1"]')!.click());
     expect(container.textContent).toContain('讲讲这个文件夹');
     expect(container.textContent).not.toContain('查个资料');
+    await act(async () => Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((item) => item.textContent === '不用文件夹')!.click());
+    for (const label of ['查个资料', '写一段发布说明', '想几个名字']) expect(container.textContent).toContain(label);
+    expect(container.textContent).not.toContain('讲讲这个文件夹');
+  });
+
+  it('waits for a listed folder to open before selecting it and blocks submission until it succeeds', async () => {
+    mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }];
+    mocks.prompt = 'Explain the folder';
+    let finish!: (result: Awaited<ReturnType<typeof openFolderProject>>) => void;
+    vi.mocked(openFolderProject).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await renderPage();
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+    const previousProject = mocks.createSessionCallbackProjectId;
+    await act(async () => container.querySelector<HTMLButtonElement>('[role="menuitem"][title="/work/project-1"]')!.click());
+    expect(openFolderProject).toHaveBeenCalledExactlyOnceWith(null, '/work/project-1');
+    expect(mocks.createSessionCallbackProjectId).toBe(previousProject);
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('不用文件夹');
+    await act(async () => finish({ projectId: 'project-1', folder: { projectId: 'project-1', workspaceId: 'ws-project-1', path: '/work/project-1' } } as Awaited<ReturnType<typeof openFolderProject>>));
+    expect(mocks.createSessionCallbackProjectId).toBe('project-1');
+    expect(mocks.createSessionStateWorkspaceId).toBe('ws-project-1');
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+  });
+
+  it('keeps a listed folder unselected and blocks submission when opening or binding it fails', async () => {
+    mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }];
+    mocks.prompt = 'Explain the folder';
+    vi.mocked(openFolderProject).mockRejectedValueOnce(new Error('Folder unavailable'));
+    await renderPage();
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+    const previousProject = mocks.createSessionCallbackProjectId;
+    await act(async () => container.querySelector<HTMLButtonElement>('[role="menuitem"][title="/work/project-1"]')!.click());
+    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('不用文件夹');
+    expect(mocks.createSessionCallbackProjectId).toBe(previousProject);
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
   });
 
   it('the folder used last comes first and says so; a send remembers the one picked', async () => {
