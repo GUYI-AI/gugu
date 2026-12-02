@@ -2365,7 +2365,9 @@ export function InitialSessionField({
   const modelOptions = useComposerModelOptions(
     harnessModelOptions,
     state.platformModels,
-    state.provider
+    state.provider,
+    null,
+    composerSelectedOptionId(state)
   );
   const agentOptions = useInitialSessionAgentOptions(agents, state, remoteCreateForActions, translate);
   const defaultIssueContext = useMemo(
