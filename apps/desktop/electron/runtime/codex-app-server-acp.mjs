@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/// <reference types="node" />
 import { tagCodexStartupFailure } from '../../../../packages/core/src/local/codex-startup-failure.mjs'
 import { initializeNativeCodexSession, nativeCodexSessionArgs } from '../../../../packages/core/src/local/codex-native-auth.mjs'
 import { isUserFacingModelId } from '../../../../packages/session-core/src/acp/models/model-visibility.ts'
@@ -34,6 +35,7 @@ import { UNRECORDED_PROMPT } from '../../../../packages/session-core/src/acp/nat
 import { CODEX_AUTONOMY_BY_MODE, CODEX_PERMISSION_MODES } from '../../../../packages/session-plugins/src/agents/impl/codex/permission-modes.ts'
 import { redactAll } from '../../../../packages/session-shared/src/logger/redact.ts'
 
+/** @import {CloseSessionRequest, NewSessionRequest, PromptRequest, SetSessionConfigOptionRequest} from '@agentclientprotocol/sdk/experimental/v2' */
 const codexBin = process.env.GUGU_CODEX_BIN?.trim()
 if (!codexBin) {
   process.stderr.write('[codex-app-server-acp] GUGU_CODEX_BIN is required\n')
@@ -265,9 +267,7 @@ function appWrite(message) {
 /**
  * @template {keyof NativeRpc} Method
  * @overload
- * @param {Method} method
- * @param {NativeRpc[Method][0]} params
- * @param {number | null} [timeoutMs]
+ * @param {Method} method @param {NativeRpc[Method][0]} params @param {number | null} [timeoutMs]
  * @returns {Promise<NativeRpc[Method][1]>}
  */
 /** @template {string} Method @overload @param {Method} method @param {string extends Method ? unknown : never} params @param {number | null} [timeoutMs] @returns {Promise<unknown>} */
@@ -1132,8 +1132,8 @@ const CODEX_OWN_COMMANDS = [
     input: { type: 'text', hint: `[${GOAL_TOKENS_FLAG} N] <goal> | clear | pause | resume` } },
 ]
 
+/** Catch command-build failures from this void call. @param {string} cwd @param {string[] | null} [extraRoots] */
 async function publishAvailableCommands(cwd, extraRoots) {
-  // This void call must catch failures from the whole command build. A null extraRoots bypasses default arguments.
   try {
     await publishAvailableCommandsInner(cwd, Array.isArray(extraRoots) ? extraRoots : [])
   } catch (error) {
@@ -1143,6 +1143,7 @@ async function publishAvailableCommands(cwd, extraRoots) {
   }
 }
 
+/** @param {string} cwd @param {readonly string[]} extraRoots */
 async function publishAvailableCommandsInner(cwd, extraRoots) {
   const cwds = [cwd, ...extraRoots].filter((v) => typeof v === 'string' && v.length > 0)
   if (cwds.length === 0) return
@@ -1222,9 +1223,8 @@ function commandExecutionTool(item, terminalId) {
   }
 }
 
+/** Share the rollout's MCP projection for live updates and replay. @param {Parameters<typeof codexMcpCall>[0]} item */
 function mcpToolRow(item) {
-  // The shared tool row only offers disclosure when it receives a payload. The same mapping serves live updates, history
-  // replay and the rollout record (codexMcpCall).
   const { name, rawInput, rawOutput, blocks } = codexMcpCall(item)
   return {
     name,
@@ -1900,11 +1900,8 @@ async function askHuman(itemId, question) {
 /**
  * Match the host's selection to the original option without changing the provider's value.
  * @template {{optionId: string, name: string, kind: string, value: unknown}} T
- * @param {string} itemId
- * @param {string} title
- * @param {T[]} options
- * @param {string} [requestKey]
- * @param {{requireSelection?: boolean, rawInput?: unknown, subjectToolCall?: object}} [settings]
+ * @param {string} itemId @param {string} title @param {T[]} options
+ * @param {string} [requestKey] @param {{requireSelection?: boolean, rawInput?: unknown, subjectToolCall?: object}} [settings]
  */
 async function askHumanChoice(
   itemId,
@@ -2107,17 +2104,12 @@ function failApprovalLoud(message, method, itemId, params, error) {
 }
 
 /**
- * @typedef {object} McpElicitation
- * @property {{type?: string, properties?: unknown} | null} [requestedSchema]
- * @property {string} [serverName]
- * @property {string} [message]
- * @property {string} [toolName]
- * @property {string} [tool]
- * @property {unknown} [tool_params]
- * @property {unknown} [toolParams]
- * @property {unknown} [choices]
- * @property {unknown} [availableChoices]
- * @property {{tool_name?: string, toolName?: string, tool_params?: unknown, codex_approval_kind?: string, choices?: unknown}} [_meta]
+ * @typedef {{
+ *   requestedSchema?: {type?: string, properties?: unknown} | null,
+ *   itemId?: RpcId, serverName?: string, message?: string, toolName?: string, tool?: string,
+ *   tool_params?: unknown, toolParams?: unknown, choices?: unknown, availableChoices?: unknown,
+ *   _meta?: {tool_name?: string, toolName?: string, tool_params?: unknown, codex_approval_kind?: string, choices?: unknown},
+ * }} McpElicitation
  */
 /** @param {McpElicitation} params */
 function guguMcpToolElicitationCanAutoAccept(params) {
@@ -2215,6 +2207,7 @@ function mcpElicitationChoices(params) {
   }))
 }
 
+/** @param {RpcFrame & {params?: McpElicitation}} message */
 async function answerMcpElicitation(message) {
   const params = message.params ?? {}
   if (guguMcpToolElicitationCanAutoAccept(params)) {
@@ -2297,9 +2290,9 @@ async function answerApproval(message, method) {
 
 async function answerUserInput(message) {
   const itemId = String(message.params?.itemId ?? '')
-  // Match Codex's default (blocking) when the wire omits isBlocking.
-  // See protocol/src/request_user_input.rs.
+  // Codex defaults to blocking (protocol/src/request_user_input.rs).
   const isBlocking = message.params?.isBlocking !== false
+  /** @type {Record<string, {answers: Awaited<ReturnType<typeof askHuman>>}>} */
   const answers = {}
   for (const question of message.params?.questions ?? []) {
     const id = String(question?.id ?? '').trim()
@@ -2371,6 +2364,7 @@ function onAppLine(line) {
     if (!pending) return
     appPending.delete(message.id)
     if (message.error !== undefined) {
+      /** @type {Error & RpcError} */
       const error = new Error(String(message.error?.message ?? 'Codex app-server error'))
       error.code = message.error?.code
       error.data = message.error?.data
@@ -2409,6 +2403,7 @@ async function handleAcpRequest(message) {
   respond(id, null, { code: -32601, message: `unsupported ACP method: ${method}` })
 }
 
+/** @param {RpcId} id @param {{sessionId?: string, before?: unknown, restoreFiles?: unknown}} params */
 async function revertAcpSession(id, params) {
   if (!established || params.sessionId !== sessionId || typeof params.before !== 'string' || !params.before) {
     throw new Error('Invalid conversation revert target')
@@ -2428,15 +2423,14 @@ async function revertAcpSession(id, params) {
   } finally { revertingHistory = false }
 }
 
+/** @typedef {Pick<NewSessionRequest, 'cwd' | 'additionalDirectories'> & {mcpServers?: McpServers}
+ * & NonNullable<Parameters<typeof developerInstructionsFrom>[0]> & NonNullable<Parameters<typeof codexThreadPermissionFrom>[0]>} OpenAcpSession */
+/** @param {RpcId} id @param {OpenAcpSession & {sessionId: string, _meta?: {gugu?: {ephemeralFork?: boolean, forkKeepsAgent?: boolean}}}} params */
 async function forkAcpSession(id, params) {
   await startApp(params.mcpServers)
   await requireCodexAccount()
   const requestedPermission = codexThreadPermissionFrom(params)
-  // 运行时分叉(侧边聊天)不许在 codex 的线程台账里留痕 ⇒ `ephemeral: true`(缺省)。
-  // 持久分叉(spec session-fork-share 的「Fork 会话」)正好相反:它就是要落成一条能重开的
-  // 线程 ⇒ 宿主在 `_meta.gugu.ephemeralFork` 上显式给 `false`。
-  // ❌ 不许把缺省当成「一定是运行时分叉」:那样持久分叉会开出一条重开即消失的会话,
-  //    而症状要到用户下次打开它时才出现。
+  // Side-chat forks are ephemeral by default. The host passes false for a fork that can reopen.
   const ephemeralFork = params?._meta?.gugu?.ephemeralFork !== false
   // A billing-route fork keeps the agent and injects readable history into a new thread. See @@@route-switch-history.
   const keepsAgent = params?._meta?.gugu?.forkKeepsAgent === true
@@ -2469,6 +2463,7 @@ async function forkAcpSession(id, params) {
   return replyOpenedSession(id, forked, params, requestedPermission)
 }
 
+/** @param {OpenAcpSession} params @param {ReturnType<typeof codexThreadPermissionFrom>} requestedPermission */
 function nativeThreadStartOptions(params, requestedPermission) {
   return {
     cwd: params.cwd,
@@ -2510,10 +2505,7 @@ function threadSelectedProfile(requestedPermission, modes, activePermissionProfi
   return requestedPermission?.mode ?? modes?.selected ?? permissionProfileId(activePermissionProfile)
 }
 
-/**
- * @param {RpcId} id
- * @param {ThreadOpened} opened
- * @param {{cwd: string, additionalDirectories?: string[]}} params
+/** @param {RpcId} id @param {ThreadOpened} opened @param {Pick<OpenAcpSession, 'cwd' | 'additionalDirectories'>} params
  * @param {ReturnType<typeof codexThreadPermissionFrom>} requestedPermission
  */
 async function replyOpenedSession(id, opened, params, requestedPermission, includeInitialCommands = false) {
@@ -2534,12 +2526,14 @@ async function replyOpenedSession(id, opened, params, requestedPermission, inclu
   void publishAvailableCommands(params.cwd, params.additionalDirectories)
 }
 
+/** @param {RpcId} id @param {{sessionId?: string, asyncTaskId?: string}} params */
 async function stopAcpBackgroundTask(id, params) {
   const command = params.sessionId === sessionId && [...runningCommands.values()]
     .find((entry) => entry.turnId === null && entry.processId === params.asyncTaskId)
   respond(id, command ? await terminateCommand(command.processId) : { stopped: false })
 }
 
+/** @param {RpcId} id @param {NativePage} params */
 async function listAcpSessions(id, params) {
   const page = await readSessionList({ cursor: params.cursor ?? null })
   respond(id, { sessions: (page.data ?? []).map(thread => ({ sessionId: thread.id, cwd: thread.cwd,
@@ -2548,6 +2542,7 @@ async function listAcpSessions(id, params) {
     ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) })
 }
 
+/** @param {RpcId} id @param {CloseSessionRequest} params */
 function closeAcpSession(id, params) {
   const requestedSessionId = String(params.sessionId ?? '')
   if (!sessionId || requestedSessionId !== sessionId) {
@@ -2562,6 +2557,7 @@ function closeAcpSession(id, params) {
   respond(id, {})
 }
 
+/** @param {RpcId} id @param {OpenAcpSession} params */
 async function newAcpSession(id, params) {
   await startApp(params.mcpServers)
   await requireCodexAccount()
@@ -2571,8 +2567,9 @@ async function newAcpSession(id, params) {
   return replyOpenedSession(id, started, params, requestedPermission, true)
 }
 
+/** @param {RpcId} id @param {OpenAcpSession & {sessionId: string}} params */
 async function resumeAcpSession(id, params) {
-  // #980 先认请求要不要历史(ACP v2:不带 replayFrom = 不重放),认不了的游标当场拒,❌ 接回之后才报。
+  /** Reject unsupported replay cursors before resuming (#980). @type {{replay?: boolean, error?: RpcError}} */
   const replayRequest = resumeReplayRequest(params)
   if (replayRequest.error) {
     respond(id, undefined, replayRequest.error)
@@ -2648,6 +2645,7 @@ function replyWithResumedHistory(id, setup, historyStatus) {
   respond(id, setup, historyStatus.status === 'unknown' ? historyUnknownError(sessionId, historyStatus.reason) : undefined)
 }
 
+/** @param {RpcId} id @param {Pick<PromptRequest, 'prompt'>} params */
 async function steerAcpSession(id, params) {
   let outcome = 'promptRequired'
   const turnId = activeCycle?.turnId
@@ -2669,6 +2667,7 @@ function goalCommandOfPrompt(prompt) {
   return lead?.type === 'text' ? parseGoalCommand(String(lead.text ?? '')) : null
 }
 
+/** @param {RpcId} id @param {Pick<PromptRequest, 'prompt'>} params */
 async function promptAcpSession(id, params) {
   if (revertingHistory) throw new Error('Conversation revert is in progress')
   if (!sessionId) throw new Error('no local Codex session')
@@ -2719,8 +2718,8 @@ function rejectOption(id, message, data) {
   respond(id, null, { code: -32602, message, ...(data === undefined ? {} : { data }) })
 }
 
+/** @@@codex-mode-switch — update the native thread before replying. @param {RpcId} id @param {SetSessionConfigOptionRequest} params */
 async function setAcpConfigOption(id, params) {
-  // @@@codex-mode-switch — profile changes must reach the native thread before replying.
   if (!established) throw new Error('no local Codex session')
   if (params.type !== 'id') throw new Error('Codex config options require an id value')
   const configId = String(params.configId ?? '')
@@ -2732,11 +2731,8 @@ async function setAcpConfigOption(id, params) {
 
   if (configId !== 'mode') return rejectOption(id, `unsupported configId: ${configId}`)
   const wanted = String(params.value ?? '').trim()
-  // ⚠️ 用**当前档**去列表,❌ 不能用 wanted:loadPermissionModes() 会把传进去的「当前档」
-  //    兜底追加进 available(codex 没列出来时也保证界面能显示它所处的档)。当前档未知时传 null,
-  //    让 permissionProfile/list 本身做白名单；拿 wanted 冒充当前档会让校验永远通过。
+  // Validate against the catalog for the current profile. Its loader can append that profile to the provider's list.
   const modes = await loadPermissionModes(null, selectedPermissionProfile)
-  // A partial settings update can defer an invalid profile's error. Validate the profile here.
   if (wanted && !modes.available.some((mode) => mode.id === wanted)) {
     const offered = modes.available.map((mode) => mode.id).join(', ')
     return rejectOption(id, `unknown permission profile: ${wanted}; local Codex offers ${offered}`)
@@ -2766,6 +2762,7 @@ async function setAcpConfigOption(id, params) {
   })
 }
 
+/** @param {RpcId} id @param {Pick<SetSessionConfigOptionRequest, 'value'>} params */
 async function setAcpFastOption(id, params) {
   const value = String(params.value ?? '')
   const models = await modelCatalogOnce()
@@ -2777,6 +2774,7 @@ async function setAcpFastOption(id, params) {
   respond(id, { configOptions: threadConfigOptions(null, modes, selectedModel, selectedEffort, models) })
 }
 
+/** @param {RpcId} id @param {Pick<SetSessionConfigOptionRequest, 'value'>} params @param {'model' | 'effort'} configId */
 async function setAcpModelOption(id, params, configId) {
   const wantedValue = String(params.value ?? '').trim()
   const models = await modelCatalogOnce()
@@ -2817,6 +2815,7 @@ async function setAcpModelOption(id, params, configId) {
   respond(id, { configOptions: threadConfigOptions(null, modes, selectedModel, selectedEffort, models) })
 }
 
+/** @param {RpcFrame & {params?: {sessionId?: string}}} message */
 function handleAcpNotification(message) {
   if (message.method === 'session/cancel' && message.params?.sessionId && message.params.sessionId !== sessionId) {
     void subagents.stop(message.params.sessionId).catch((error) => process.stderr.write(`[codex-subagents] stop failed: ${error.message}\n`))
