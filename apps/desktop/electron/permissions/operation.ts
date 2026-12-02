@@ -18,6 +18,17 @@ export function canonicalJson(value: unknown): string {
 export const operationDigest = (caller: PermissionCaller, tool: string, args: unknown): string =>
   createHash('sha256').update(canonicalJson({ caller, tool, args })).digest('hex')
 
+function permissionResource(caller: PermissionCaller, name: string, args: Record<string, unknown>, core: boolean): Record<string, string> {
+  const resource: Record<string, string> = {}
+  if (core && name === 'group_webhook') {
+    if (typeof args.action === 'string') resource.action = args.action
+    if (typeof args.webhook_id === 'string') resource.webhook_id = args.webhook_id
+  }
+  for (const key of targetKeys) if (args[key] !== undefined) resource[key] = typeof args[key] === 'string' ? args[key] as string : canonicalJson(args[key])
+  if (!Object.keys(resource).length) resource.session = caller.sessionId
+  return resource
+}
+
 /** The envelope is host-owned. Only the resource selector and wrapper payload come from model arguments. */
 export function permissionOperation(caller: PermissionCaller, name: string, raw: unknown): PermissionOperation {
   let args = object(raw)
@@ -43,12 +54,6 @@ export function permissionOperation(caller: PermissionCaller, name: string, raw:
   // Dynamic tools are never trusted as read-only because of an App's name or MCP annotations.
   const dynamic = !core || namespace === 'gugu' && name.includes('__')
   if (dynamic && core) namespace = `app:${name.split('__')[0]}`
-  const resource: Record<string, string> = {}
-  if (core && name === 'group_webhook') {
-    if (typeof args.action === 'string') resource.action = args.action
-    if (typeof args.webhook_id === 'string') resource.webhook_id = args.webhook_id
-  }
-  for (const key of targetKeys) if (args[key] !== undefined) resource[key] = typeof args[key] === 'string' ? args[key] as string : canonicalJson(args[key])
-  if (!Object.keys(resource).length) resource.session = caller.sessionId
+  const resource = permissionResource(caller, name, args, core)
   return { tool: name, namespace, resource, ...(risk ?? { risk: 'high', effect: 'execute' }), classified: Boolean(risk), ...(dynamic ? { dynamic: true } : {}) }
 }

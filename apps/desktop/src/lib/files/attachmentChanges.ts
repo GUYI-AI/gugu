@@ -1,26 +1,31 @@
 import { useSyncExternalStore } from 'react'
 
-// A declared attachment's bytes arrived (or were refused) after its message: the server tells every reader of the
-// message (message_file_changed, a durable account revision, replayed after being offline). Bubbles read it again on
-// that signal; none of them asks on a timer. Counted per message for this account's run.
-const changes = new Map<string, number>()
+// A declared attachment's bytes arrived (or were refused) after its message, counted per message for this account's run:
+// - `local`: this device's own copy of a file it is sending became readable (attachmentUploads);
+// - `account`: the server says the bytes arrived (message_file_changed, a durable account revision, replayed after being
+//   offline). An open conversation's bubble does not listen to it: its row comes again on chat:<id> with the file's new
+//   state (file_metadata). A reader drawn outside a conversation (a task's transcript) waits for either.
+// None of them asks on a timer.
+const local = new Map<string, number>()
+const any = new Map<string, number>()
 const listeners = new Set<() => void>()
 
-export function noteAttachmentChanged(messageId: string): void {
-  changes.set(messageId, (changes.get(messageId) ?? 0) + 1)
+export function noteAttachmentChanged(messageId: string, from: 'local' | 'account'): void {
+  if (from === 'local') local.set(messageId, (local.get(messageId) ?? 0) + 1)
+  any.set(messageId, (any.get(messageId) ?? 0) + 1)
   for (const listener of listeners) listener()
 }
 
-/** How many times this message's file changed since the run began: 0 means what the message said still holds. */
-function attachmentChangeCount(messageId: string | undefined): number {
-  return messageId ? changes.get(messageId) ?? 0 : 0
+/** How many times this device's copy of this message's file changed since the run began: 0 means none. */
+export function attachmentChangeCount(messageId: string | undefined): number {
+  return messageId ? local.get(messageId) ?? 0 : 0
 }
 
-/** The next time this message's file changes: a reader drawn outside React (a task's transcript) reads it again then. */
+/** The next time this message's file changes, either way: a reader drawn outside React (a task's transcript) reads it again then. */
 export function nextAttachmentChange(messageId: string): Promise<void> {
-  const seen = attachmentChangeCount(messageId)
+  const seen = any.get(messageId) ?? 0
   return new Promise(resolve => {
-    const listener = () => { if (attachmentChangeCount(messageId) !== seen) { listeners.delete(listener); resolve() } }
+    const listener = () => { if ((any.get(messageId) ?? 0) !== seen) { listeners.delete(listener); resolve() } }
     listeners.add(listener)
   })
 }

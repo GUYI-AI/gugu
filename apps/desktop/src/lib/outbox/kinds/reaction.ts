@@ -8,7 +8,7 @@ import { invalidateReactions, persistMessagePatches } from '../../chatMessageRev
 type ReactionWish = { chatId: string; messageId: string; userId: string; emoji: string; on: boolean }
 const REACTION = 'reaction'
 
-function reactionOutboxKind(onAck: (wish: ReactionWish) => void): OutboxKind<ReactionWish> {
+function reactionOutboxKind(): OutboxKind<ReactionWish> {
   return {
     name: REACTION,
     lane: (wish) => `reaction:${wish.messageId}`,
@@ -24,7 +24,7 @@ function reactionOutboxKind(onAck: (wish: ReactionWish) => void): OutboxKind<Rea
       }
     },
     // A reaction read begun before this write may not see it (@@@reaction-read-order).
-    onAck: (item) => { invalidateReactions([item.payload.messageId]); onAck(item.payload) },
+    onAck: (item) => { invalidateReactions([item.payload.messageId]) },
   }
 }
 
@@ -38,9 +38,9 @@ export async function enqueueReaction(wish: ReactionWish, reactions: ReactionGro
   return outbox().enqueue(REACTION, wish, { id: `reaction:${wish.messageId}:${wish.emoji}` })
 }
 
-/** Registered by the chat store, which re-reads the confirmed counts. */
-export function registerReactions(onAck: (wish: ReactionWish) => void): () => void {
-  return outbox().register(reactionOutboxKind(onAck))
+/** Registered by the chat store; the confirmed counts come back as an event of the message on its conversation's channel. */
+export function registerReactions(): () => void {
+  return outbox().register(reactionOutboxKind())
 }
 
 /** The groups as the wish shows them until the confirmed counts are read back. */

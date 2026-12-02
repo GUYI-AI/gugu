@@ -45,7 +45,7 @@ import { buildSubmitKeymap } from './extensions/submit-keymap';
 import { buildPromptHistoryKeymap } from './extensions/prompt-history-keymap';
 import { InlineImage, INLINE_IMAGE_NODE } from './extensions/inline-image';
 import { compactMentionPath } from './mention-pill-helpers';
-import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, serializeDoc, serializeNode, type InlineImageAttrs } from './serialize';
+import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, serializeDoc, serializeNode, type InlineImageAttrs, type MentionAttrs } from './serialize';
 import type {
   CommandItem,
   MentionItem,
@@ -55,12 +55,6 @@ import type {
 } from './types';
 import * as styles from './prompt-editor.css';
 import { FileMark } from '../../../file-mark';
-
-function mentionPopupDescription(item: MentionItem, name: string, isStackedAgent: boolean, filePath?: string): string | undefined {
-  if (filePath !== undefined) return filePath;
-  if (item.role === 'agent') return isStackedAgent ? `${name}: agent` : undefined;
-  return item.description ?? item.role ?? (item.name && item.label !== item.name ? item.label : undefined);
-}
 
 function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMentionIcon): ComboboxPopupItem {
   if (item.disabled) return { id: item.id, label: item.name ?? item.label, disabled: true };
@@ -79,7 +73,13 @@ function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMention
     // information and make same-name files look like duplicates.
     avatarLabel: icon || isFile ? undefined : firstInitial(name),
     icon,
-    description: mentionPopupDescription(item, name, isStackedAgent, filePath),
+    description: isFile
+      ? filePath
+      : item.role === 'agent'
+      ? isStackedAgent
+        ? `${name}: agent`
+        : undefined
+      : item.description ?? item.role ?? (item.name && item.label !== item.name ? item.label : undefined),
     stacked: isStackedAgent || isFile,
     descriptionMono: isStackedAgent || isFile,
   };
@@ -218,6 +218,8 @@ function makeSuggestionRender<T>(
 
 /** A transaction the host made (clear, setText, image sync), as opposed to the person's own editing. */
 const HOST_EDIT = 'guguHostEdit';
+
+type NodeWithAttrs<A> = Omit<ProseMirrorNode, 'attrs'> & { attrs: Partial<A> };
 
 function inlineImageIdsOf(doc: ProseMirrorNode): string[] {
   const ids: string[] = [];
@@ -553,7 +555,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       if (!editor || item.insertText !== undefined) return;
       const tr = editor.state.tr;
       const ranges: Array<{ from: number; to: number }> = [];
-      editor.state.doc.descendants((node, pos) => {
+      editor.state.doc.descendants((node: NodeWithAttrs<MentionAttrs>, pos) => {
         if (node.type.name !== 'mention' || node.attrs.id !== item.id) return;
         ranges.push({ from: pos, to: pos + node.nodeSize });
       });
@@ -567,7 +569,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       if (!editor) return;
       const tr = editor.state.tr;
       const ranges: Array<{ from: number; to: number }> = [];
-      editor.state.doc.descendants((node, pos) => {
+      editor.state.doc.descendants((node: NodeWithAttrs<MentionAttrs>, pos) => {
         if (node.type.name !== 'mention' || node.attrs.id !== id) return;
         ranges.push({ from: pos, to: pos + node.nodeSize });
       });
@@ -598,7 +600,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       const byId = new Map(images.map((image) => [image.id, image]));
       const tr = editor.state.tr;
       const gone: Array<{ from: number; to: number }> = [];
-      editor.state.doc.descendants((node, pos) => {
+      editor.state.doc.descendants((node: NodeWithAttrs<InlineImageAttrs>, pos) => {
         if (node.type.name !== INLINE_IMAGE_NODE) return;
         const image = byId.get((node.attrs as InlineImageAttrs).id);
         if (!image) { gone.push({ from: pos, to: pos + node.nodeSize }); return; }
@@ -616,7 +618,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       if (!editor) return;
       let changed = false;
       const tr = editor.state.tr;
-      editor.state.doc.descendants((node, pos) => {
+      editor.state.doc.descendants((node: NodeWithAttrs<MentionAttrs>, pos) => {
         if (node.type.name !== 'mention' || node.attrs.id !== id) return;
         if (node.attrs.pending === pending) return;
         tr.setNodeMarkup(pos, undefined, { ...node.attrs, pending });

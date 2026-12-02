@@ -19,7 +19,7 @@ export function useResolveTargets() {
     for (const id of ids) {
       if (!id.startsWith(PERSON_ROW)) { resolved.push(id); continue }
       const peer = id.slice(PERSON_ROW.length)
-      const existing = readChats().chats.find((chat) => (chat.kind === 'dm' || chat.kind === 'ai') && chat.peer_user_id === peer)
+      const existing = readChats().chats.find((chat) => chat.kind === 'dm' && chat.peer_user_id === peer)
       if (existing) { resolved.push(existing.id); continue }
       if (!user) throw new Error('Not signed in')
       const chatId = await chatService.getOrCreateDM(user.id, peer)

@@ -7,6 +7,10 @@ const h = vi.hoisted(() => ({
   watchers: new Map<string, (summary: Summary | undefined) => void>(),
   gone: null as ((cause: string) => void) | null,
   client: { tag: 'worker-client' },
+  get lease() {
+    return { client: this.client, running: () => true,
+      onGone: (cb: (cause: string) => void) => { this.gone = cb; return () => { this.gone = null; }; } };
+  },
   stopAndSettle: vi.fn(async (_client: unknown, _id: string) => undefined),
   inject: vi.fn(),
   logError: vi.fn(),
@@ -38,7 +42,7 @@ vi.mock('./runtime-process/host', () => ({
   persistProviderSessionMissing: vi.fn(),
   persistReturnedProviderSessionId: vi.fn(),
   persistSessionMcpServers: vi.fn(async () => undefined),
-  acpWorkerLease: async () => ({ client: h.client, onGone: (cb: (cause: string) => void) => { h.gone = cb; return () => { h.gone = null; }; } }),
+  acpWorkerLease: async () => h.lease,
   stopAcpSessionAndSettle: h.stopAndSettle,
   readSessionInjectionFacts: async () => ({ agentDisplayName: undefined, platformModel: h.platformModel }),
   provisionStartIdentity: async (input: { cwd: string }) => { h.identityCwd = input.cwd; return h.identity; },
@@ -79,6 +83,13 @@ const gen = { auth: 1, attempt: 1 } as unknown as Gen;
 const ctx = () => ({ gen, signal: new AbortController().signal });
 const row = { seq: 1, sessionId: 's', kind: 'ordinary', state: 'dispatching', message: { id: 'm', text: 'hi' }, sources: [], turn: { kind: 'prompt' } } as never;
 const processLease = async () => (await acpWorkerLease()) as unknown as ProcessLease;
+const goalCatalog = { kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null, commands: [{ name: 'goal', description: 'Set a goal' }] };
+const taskCardTurn = (text: string) => ({ ...(row as object), message: { id: 'm', text }, turn: { kind: 'chat-page-first-turn' } }) as never;
+function taskCardCapabilities() {
+  const envelope = { kind: 'envelope', envelope: { guguUserId: '11111111-1111-4111-8111-111111111111', chatId: '22222222-2222-4222-8222-222222222222', messageId: '33333333-3333-4333-8333-333333333333', senderUserId: '44444444-4444-4444-8444-444444444444', replyTo: null, threadRootId: null },
+    identities: new Map(), chat: { publicId: 1, name: 'group', kind: 'group' }, timestamp: '2026-11-27 09:00 UTC+0' };
+  return { capabilities: { injection: { firstTurn: envelope } } } as never;
+}
 /** An attempt past its identity stage: dispatch reads the session's harness from it. */
 async function boundAdapter() {
   h.identity = { guguAgentUserId: 'agent-1', chatId: 'dm' };
@@ -185,7 +196,7 @@ describe('Pi ACP shared startup settings', () => {
       await failed;
       expect(h.piWrites.mock.calls).toEqual([['first']]);
       await first.adapter.teardown({ process: await processLease() } as StageOut, { gen });
-      expect(h.stopAndSettle).toHaveBeenCalledWith(h.client, 'first');
+      expect(h.stopAndSettle).toHaveBeenCalledWith(expect.objectContaining({ client: h.client }), 'first');
       await subsequent;
       await next.adapter.teardown({} as StageOut, { gen });
       expect(h.piWrites.mock.calls).toEqual([['first'], ['next']]);
@@ -383,14 +394,11 @@ describe('session-life ACP leg', () => {
   it('sends a task card that opens with a harness command as the command, then the card\'s envelope', async () => {
     const adapter = await boundAdapter();
     h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
-    const envelope = { kind: 'envelope', envelope: { guguUserId: '11111111-1111-4111-8111-111111111111', chatId: '22222222-2222-4222-8222-222222222222', messageId: '33333333-3333-4333-8333-333333333333', senderUserId: '44444444-4444-4444-8444-444444444444', replyTo: null, threadRootId: null },
-      identities: new Map(), chat: { publicId: 1, name: 'group', kind: 'group' }, timestamp: '2026-11-27 09:00 UTC+0' };
-    const first = (text: string) => ({ ...(row as object), message: { id: 'm', text }, turn: { kind: 'chat-page-first-turn' } }) as never;
-    const have = { capabilities: { injection: { firstTurn: envelope } } } as never;
-    h.catalog = { kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null, commands: [{ name: 'goal', description: 'Set a goal' }] };
+    const have = taskCardCapabilities();
+    h.catalog = goalCatalog;
 
     h.inject.mockClear();
-    await adapter.dispatch(have, first('/goal ship it'), ctx());
+    await adapter.dispatch(have, taskCardTurn('/goal ship it'), ctx());
     expect(h.inject.mock.calls.map((call) => [call[1].startsWith('<gugu_delivery') ? 'envelope' : call[1], call[2].origin])).toEqual([
       ['/goal ship it', 'manual'], ['envelope', 'communication']]);
 
@@ -398,10 +406,22 @@ describe('session-life ACP leg', () => {
     for (const [text, catalog] of [['ship it', h.catalog], ['/Users/me/a.txt look', h.catalog], ['/goal ship it', { kind: 'unknown' }]] as const) {
       h.catalog = catalog;
       h.inject.mockClear();
-      await adapter.dispatch(have, first(text), ctx());
+      await adapter.dispatch(have, taskCardTurn(text), ctx());
       expect(h.inject).toHaveBeenCalledOnce();
       expect(h.inject.mock.calls[0]![2].origin).toBe('communication');
     }
+  });
+
+  it.each([
+    { outcome: 'declined', result: 'rejected-before-admission' },
+    { outcome: 'missing', result: 'channel-lost' },
+  ])('keeps the task card envelope unsent after a $outcome first command', async ({ outcome, result }) => {
+    const adapter = await boundAdapter();
+    h.catalog = goalCatalog;
+    h.inject.mockResolvedValueOnce({ outcome, reason: 'command did not run' });
+
+    await expect(adapter.dispatch(taskCardCapabilities(), taskCardTurn('/goal ship it'), ctx())).resolves.toMatchObject({ result });
+    expect(h.inject).toHaveBeenCalledExactlyOnceWith('s', '/goal ship it', { clientMessageId: 'm:command', origin: 'manual' });
   });
 
   it('#2558 a turn whose files are still being placed waits for them before preparing them; a stop while it waits refuses it', async () => {
@@ -536,7 +556,7 @@ describe('session-life ACP leg', () => {
   it('teardown uses the one ACP stop; without a process it only settles the ticket; a failed stop fails loudly', async () => {
     const process = await processLease();
     await createAcpLegAdapter('s', null).teardown({ process, platform: {} as never }, { gen });
-    expect(h.stopAndSettle).toHaveBeenCalledWith(h.client, 's');
+    expect(h.stopAndSettle).toHaveBeenCalledWith(expect.objectContaining({ client: h.client }), 's');
     expect(h.release).not.toHaveBeenCalled();
     await createAcpLegAdapter('s', null).teardown({ platform: {} as never }, { gen });
     expect(h.release).toHaveBeenCalledWith('s');

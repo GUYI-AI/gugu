@@ -37,6 +37,27 @@ export type FileDownloadSession = ReturnType<typeof createFileDownloadSession>
 // Shared by providers in this JS runtime; restarting the client forgets the preference.
 export const fileDownloadSession = createFileDownloadSession()
 
+async function fetchByteHop(fetch: typeof globalThis.fetch, hop: ByteHop, init: RequestInit | undefined,
+  signal: AbortSignal | undefined, active: AbortController): Promise<Response> {
+  const response = await fetch(hop.url, { ...init, signal: anySignal([signal, active.signal]) })
+  if (active.signal.aborted || signal?.aborted) {
+    void response.body?.cancel().catch(() => undefined)
+    signal?.throwIfAborted(); active.signal.throwIfAborted()
+  }
+  return response
+}
+
+function waitForByteRead<T>(work: Promise<T>, signal: AbortSignal | undefined,
+  detach: (cleanup: () => void) => void): Promise<T> {
+  if (!signal) return work
+  return Promise.race([work, new Promise<never>((_, reject) => {
+    const aborted = () => reject(signal.reason)
+    signal.addEventListener('abort', aborted, { once: true })
+    detach(() => signal.removeEventListener('abort', aborted))
+    if (signal.aborted) aborted()
+  })])
+}
+
 /** Deadline each CDN network wait, not an actively progressing transfer's total duration. */
 export function createFileDownloadTransport(target: () => ByteHop, fetcher: () => Promise<typeof globalThis.fetch>,
   session: FileDownloadSession, signal?: AbortSignal) {
@@ -49,13 +70,7 @@ export function createFileDownloadTransport(target: () => ByteHop, fetcher: () =
     let detachDeadline: (() => void) | undefined, detachAbort: (() => void) | undefined
     const run = () => {
       const work = Promise.resolve().then(() => { signal?.throwIfAborted(); active?.signal.throwIfAborted(); return operation() })
-      if (!signal) return work
-      return Promise.race([work, new Promise<never>((_, reject) => {
-        const aborted = () => reject(signal.reason)
-        signal.addEventListener('abort', aborted, { once: true })
-        detachAbort = () => signal.removeEventListener('abort', aborted)
-        if (signal.aborted) aborted()
-      })])
+      return waitForByteRead(work, signal, cleanup => { detachAbort = cleanup })
     }
     try {
       return await (hop.stage === 'cdn' ? withBoundedOperation(session.cdnIdleMs,
@@ -75,14 +90,7 @@ export function createFileDownloadTransport(target: () => ByteHop, fetcher: () =
       signal?.throwIfAborted()
       const hop = target(), active = new AbortController()
       connection?.abort(); connection = active
-      return receive(async () => {
-        const response = await fetch(hop.url, { ...init, signal: anySignal([signal, active.signal]) })
-        if (active.signal.aborted || signal?.aborted) {
-          void response.body?.cancel().catch(() => undefined)
-          signal?.throwIfAborted(); active.signal.throwIfAborted()
-        }
-        return response
-      }, hop, active)
+      return receive(() => fetchByteHop(fetch, hop, init, signal, active), hop, active)
     },
     read(reader: ReadableStreamDefaultReader<Uint8Array>) { return receive(() => reader.read(), target()) },
     refuse(error: Error): never { failed(target(), error); throw error },

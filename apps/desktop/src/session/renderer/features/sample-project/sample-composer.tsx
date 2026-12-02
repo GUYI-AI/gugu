@@ -1,6 +1,6 @@
 import { observer } from 'mobx-react-lite';
 import { useMemo } from 'react';
-import { readAssistantShellBridge } from '@/lib/assistantShellBridge';
+import { readShellIdentityBridge } from '@/lib/shellIdentity';
 import { setComposerVerb } from '@/lib/composerVerbBridge';
 import {
   dismissSampleProject,
@@ -149,7 +149,7 @@ function sampleConversionFailureLine(failure: SampleConversionFailure, translate
 function sampleConversionHost(userId: string, turn: ComposerHandoff, translate: Translate): SampleConversionDeps {
   return {
     owner: userId,
-    signedIn: () => readAssistantShellBridge()?.getSnapshot()?.ownerId === userId,
+    signedIn: () => readShellIdentityBridge()?.getSnapshot()?.ownerId === userId,
     readKey: () => readSampleProject(userId),
     recordProject: (projectId) => recordSampleProjectConversion(userId, { projectId }),
     recordGroup: (projectId, chatId) => recordSampleProjectConversion(userId, { projectId, chatId }),

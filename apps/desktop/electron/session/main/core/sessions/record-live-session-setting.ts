@@ -123,7 +123,7 @@ export async function recordLiveSessionSetting(
 
 /** provider 原生档 id → 咕咕四档;该 id 代表不了它归到的那一档时返回 null。 */
 function permissionModeForProviderMode(provider: string | null, modeId: string): GuguPermissionMode | null {
-  let modeMap;
+  let modeMap: Parameters<typeof classifyProviderPermissionMode>[1];
   try {
     // provider 缺席/未知 ⇒ 没有声明表,退回按名字归类(与运行时同一条回落)。
     const autoApprove = provider ? getPlugin(provider).capabilities.autoApprove : undefined;

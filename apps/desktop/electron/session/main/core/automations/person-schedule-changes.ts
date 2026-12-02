@@ -1,6 +1,6 @@
 import type { UpdateAutomationSettingsPatch } from '@shared/core/automations/automation';
 import { log } from '@main/lib/logger';
-import { tellAgentScheduleChanged, type AgentScheduleChange } from './agent-schedules';
+import { tellAgentScheduleChanged, type AgentScheduleChange } from './agent-schedule-notice';
 import { automationsService } from './automations-service';
 import { getAutomation } from './repo';
 

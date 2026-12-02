@@ -80,7 +80,6 @@ export default {
     "dissolveGroup": "解散群聊",
     "enableNotifications": "开启通知",
     "leaveGroup": "退出群聊",
-    "markUnread": "标记未读",
     "pin": "置顶",
     "setAlias": "设置备注",
     "startChat": "发消息",

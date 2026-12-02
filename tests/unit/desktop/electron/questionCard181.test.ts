@@ -72,7 +72,7 @@ describe('a question asked from a group goes into that group (gugu-dev#181 ⑨)'
     expect(writes.map((write) => parseComposerCard(write.p_content as string))).toMatchObject([{ options: [] }, { options: [] }])
   })
 
-  it.each(['dm', 'ai'])('a %s chat gets no duplicate card', async kind => {
+  it.each(['dm'])('a %s chat gets no duplicate card', async kind => {
     kinds.set(DM, kind)
     await ask(DM, one)
     expect(writes).toHaveLength(0)

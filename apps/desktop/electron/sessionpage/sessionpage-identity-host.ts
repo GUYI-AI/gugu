@@ -43,7 +43,6 @@ import { agentNamesFromPeers } from '../../src/session/shared/lib/ipc/shell-port
 import type { LocalSessionFacts } from './emdash-agent-registry'
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage-agent-identity'
 import { archiveIdentity, purgeOwnedAgentHistory } from '@gugu/core/cloud/agentIdentityRemoval'
-import type { RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival'
 import type { SessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 import { releaseAgentLocalFootprint } from './agent-local-footprint'
 import { createNativePublicationTransport } from './native-publication-transport'
@@ -114,144 +113,6 @@ function requireAddressInput(input: unknown): SessionShellAgentAddressInput {
   return { projectId: target.projectId, sessionId: target.sessionId }
 }
 
-async function probeAgentOwnership(deps: SessionpageIdentityHostDeps, agentUserId: string): Promise<boolean> {
-  const auth = await deps.getAuth()
-  if (!auth) throw new Error('session-page agent ownership probe: owner not authenticated')
-  const { data, error } = await makeIdentityClient(auth.accessToken)
-    .from('users')
-    .select('id')
-    .eq('id', agentUserId)
-    .eq('owner_user_id', auth.userId)
-    .maybeSingle()
-  if (error) throw new Error(`session-page agent ownership probe failed for ${agentUserId}: ${error.message}`)
-  return Boolean(data)
-}
-
-/**
- * Publish an agent's pending local name to its cloud identity. Offline / transient answers keep it
- * pending (publishPendingNames retries when the backend answers again). A refusal (not owned, not
- * authorized, invalid) cannot change by retrying: the local name is dropped for the cloud's, loudly.
- */
-async function publishTaskName(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv, agentUserId: string): Promise<void> {
-  const auth = await deps.getAuth()
-  if (!auth) return
-  const agent = (await listAgents(env, { includeGuests: true })).find((row) => row.gugu_user_id === agentUserId)
-  if (!agent || agent.cache?.name_pending !== true) return
-  const client = makeIdentityClient(auth.accessToken)
-  const { data, error, status } = await client.from('users')
-    .update({ display_name: agent.name })
-    .eq('id', agentUserId).eq('type', 'agent').eq('owner_user_id', auth.userId)
-    .select('display_name').maybeSingle()
-  const transient = !status || status >= 500 || [401, 408, 429].includes(status)
-  if (error && transient) {
-    log.warn({ agentUserId, status, error: error.message }, 'Task name publish deferred; it stays pending on this device')
-    return
-  }
-  if (error || !data) {
-    log.error({ agentUserId, status, error: error?.message ?? 'not owned' }, 'Task name refused by the backend; adopting the cloud name')
-    const cloud = await client.from('users').select('display_name').eq('id', agentUserId).maybeSingle()
-    const cloudName = typeof cloud.data?.display_name === 'string' ? cloud.data.display_name : ''
-    if (!cloudName) throw new Error(`Task name for ${agentUserId} was refused and its cloud name cannot be read`)
-    await writeAgentName(agentUserId, agent.name, 'published', env)
-    await writeAgentName(agentUserId, cloudName, 'cloud', env)
-    return
-  }
-  await writeAgentName(agentUserId, agent.name, 'published', env)
-  if (data.display_name !== agent.name) await writeAgentName(agentUserId, data.display_name, 'cloud', env)
-}
-
-async function archiveTaskIdentity(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv, sessionId: string, confirmedRemoval?: RemovedSessionIdentity): Promise<RemovedSessionIdentity | null> {
-  const auth = await deps.getAuth()
-  if (!auth) {
-    const bound = await localAgentForSession(sessionId, env)
-    if (!bound?.gugu_user_id && !confirmedRemoval) return null
-    throw new Error('Removing the identity needs a connection; retry, or archive without removing it.')
-  }
-  const agent = await localAgentForSession(sessionId, env, auth.userId, Boolean(confirmedRemoval))
-  if (confirmedRemoval) {
-    if (agent?.gugu_user_id !== confirmedRemoval.userId) throw new Error('Confirmed removal no longer matches the task identity');
-    const settle = await deps.beforeIdentityRemoval?.(confirmedRemoval.userId)
-    settle?.(true)
-    return confirmedRemoval
-  }
-  if (!agent?.gugu_user_id) return null
-  const settle = await deps.beforeIdentityRemoval?.(agent.gugu_user_id)
-  let removed = false
-  try {
-    const receipt = await archiveIdentity(makeIdentityClient(auth.accessToken), agent.gugu_user_id)
-    removed = true
-    return { userId: receipt.userId, removedAt: receipt.removedAt! }
-  } catch (error) {
-    throw new Error(`${error instanceof Error ? error.message : String(error)}. Removing the identity needs a connection; retry, or archive without removing it.`, { cause: error })
-  } finally {
-    settle?.(removed)
-  }
-}
-
-async function restoreTaskIdentity(
-  deps: SessionpageIdentityHostDeps,
-  env: NodeJS.ProcessEnv,
-  provisionDeps: SessionpageProvisionDeps,
-  target: SessionShellAgentAddressInput,
-  removedIdentity: RemovedSessionIdentity,
-): Promise<void> {
-  if (!(await deps.getAuth())) throw new Error('Restoring this task needs a connection and a signed-in account')
-  const info = await deps.sessionFacts(target, { includeArchived: true })
-  if (!info) throw new Error('Session-page session not found')
-  // Retry cleanup before provisioning: a partial local teardown must never reuse the removed binding.
-  await releaseAgentLocalFootprint({ agentUserId: removedIdentity.userId, identityRemoved: true, env })
-  const provisioned = await provisionSessionpageAgentForSession({ ...info, replacesRemovedIdentity: removedIdentity.userId }, provisionDeps)
-  if (!provisioned || provisioned.guguAgentUserId === removedIdentity.userId) {
-    throw new Error('Restoring this task requires a new identity')
-  }
-}
-
-async function adoptOwnerTaskNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {
-  const auth = await deps.getAuth()
-  if (!auth) return
-  const bound = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId)
-    .filter((agent) => agent.gugu_user_id && typeof agent.cache?.[SESSION_CACHE_KEY] === 'string')
-  const cloud = await loadSessionpageCanonicalAgentIdentities(auth, bound.map((agent) => agent.gugu_user_id))
-  for (const identity of cloud) await writeAgentName(identity.id, identity.display_name, 'cloud', env)
-}
-
-async function publishPendingTaskNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {
-  const auth = await deps.getAuth()
-  if (!auth) return
-  const pending = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId)
-    .filter((agent) => agent.gugu_user_id && agent.cache?.name_pending === true)
-  for (const agent of pending) await publishTaskName(deps, env, agent.gugu_user_id)
-}
-
-async function resolveTaskAddress(
-  deps: SessionpageIdentityHostDeps,
-  env: NodeJS.ProcessEnv,
-  provisionDeps: SessionpageProvisionDeps,
-  input: SessionShellAgentAddressInput,
-): Promise<SessionShellAgentAddress> {
-  const target = requireAddressInput(input)
-  const info = await deps.sessionFacts(target)
-  if (!info) throw new Error('Session-page session not found')
-  // 这个入口回答的是「这个会话的**地址**是什么」—— 只交回 `{chatId, agentUserId}`,一个目的地,
-  // 不是一张发送许可证,所以闸判的是**可寻址性**(❌ 再判一遍 transport,#4653 的教训)。
-  if (!isSessionpageAddressable(info.providerId, info.surface)) {
-    throw new Error(
-      `Session-page session ${info.sessionId} declares no addressable identity on ${info.surface}`,
-    )
-  }
-  const provisioned = await provisionSessionpageAgentForSession(info, provisionDeps)
-  if (!provisioned) {
-    throw new Error(`Session-page router for ${info.sessionId} has no addressable identity`)
-  }
-  let chatId = provisioned.chatId
-  if (!chatId) {
-    const auth = await deps.getAuth()
-    if (!auth) throw new Error('Session-page agent address: owner not authenticated')
-    chatId = await openOwnerDirectChatForAgent(provisioned.guguAgentUserId, auth.accessToken, env)
-  }
-  return { chatId, agentUserId: provisioned.guguAgentUserId }
-}
-
 export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps): SessionpageIdentityHost {
   const env = deps.env ?? process.env
   const peersForAuth = (auth: SessionpageIdentityAuthSnapshot, sessionId?: string) => resolveSessionpageSessionPeers({
@@ -275,9 +136,53 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
     // 两种宿主都有。留在 main.ts 就等于让网页版形态自己再接一遍 —— 而缺席这一格是**静默**的(可选字段,
     // 缺了照样编译、照样跑),后果是网页版退回 #4277 修掉的那个行为:同一台无头宿主上换个账号登录,
     // 别家的名册行被当成「归我」认领。网页版比桌面版更容易撞上它:浏览器那头换账号不需要重启宿主。
-    isAgentOwnedByCurrentUser: (agentUserId) => probeAgentOwnership(deps, agentUserId),
+    isAgentOwnedByCurrentUser: async (agentUserId: string) => {
+      const auth = await deps.getAuth()
+      if (!auth) throw new Error('session-page agent ownership probe: owner not authenticated')
+      const { data, error } = await makeIdentityClient(auth.accessToken)
+        .from('users')
+        .select('id')
+        .eq('id', agentUserId)
+        .eq('owner_user_id', auth.userId)
+        .maybeSingle()
+      if (error) throw new Error(`session-page agent ownership probe failed for ${agentUserId}: ${error.message}`)
+      return Boolean(data)
+    },
     env,
   }
+  /**
+   * Publish an agent's pending local name to its cloud identity. Offline / transient answers keep it
+   * pending (publishPendingNames retries when the backend answers again). A refusal (not owned, not
+   * authorized, invalid) cannot change by retrying: the local name is dropped for the cloud's, loudly.
+   */
+  const publishName = async (agentUserId: string): Promise<void> => {
+    const auth = await deps.getAuth()
+    if (!auth) return
+    const agent = (await listAgents(env, { includeGuests: true })).find((row) => row.gugu_user_id === agentUserId)
+    if (!agent || agent.cache?.name_pending !== true) return
+    const client = makeIdentityClient(auth.accessToken)
+    const { data, error, status } = await client.from('users')
+      .update({ display_name: agent.name })
+      .eq('id', agentUserId).eq('type', 'agent').eq('owner_user_id', auth.userId)
+      .select('display_name').maybeSingle()
+    const transient = !status || status >= 500 || [401, 408, 429].includes(status)
+    if (error && transient) {
+      log.warn({ agentUserId, status, error: error.message }, 'Task name publish deferred; it stays pending on this device')
+      return
+    }
+    if (error || !data) {
+      log.error({ agentUserId, status, error: error?.message ?? 'not owned' }, 'Task name refused by the backend; adopting the cloud name')
+      const cloud = await client.from('users').select('display_name').eq('id', agentUserId).maybeSingle()
+      const cloudName = typeof cloud.data?.display_name === 'string' ? cloud.data.display_name : ''
+      if (!cloudName) throw new Error(`Task name for ${agentUserId} was refused and its cloud name cannot be read`)
+      await writeAgentName(agentUserId, agent.name, 'published', env)
+      await writeAgentName(agentUserId, cloudName, 'cloud', env)
+      return
+    }
+    await writeAgentName(agentUserId, agent.name, 'published', env)
+    if (data.display_name !== agent.name) await writeAgentName(agentUserId, data.display_name, 'cloud', env)
+  }
+
   // Local first: the roster is this device's mirror of the identity name, pending until published.
   // #4007 the name is the addressing name: a rename (a person's or the automatic title) is made unique among the
   // owner's other agents by the same rule minting uses, so two agents never answer to one name.
@@ -287,7 +192,7 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
     const others = agentsForOwner(roster, owner).filter((row) => row.gugu_user_id !== agentUserId)
     const name = uniqueAgentDisplayName(others.map((row) => ({ display_name: row.name })), requested)
     await writeAgentName(agentUserId, name, 'local', env)
-    await publishTaskName(deps, env, agentUserId)
+    await publishName(agentUserId)
   }
 
   return {
@@ -302,7 +207,33 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
       if (!deviceId) throw new Error('Attachment creation requires the actual host device')
       return { ownerId: auth.userId, deviceId }
     },
-    archive: (sessionId, confirmedRemoval) => archiveTaskIdentity(deps, env, sessionId, confirmedRemoval),
+    async archive(sessionId, confirmedRemoval) {
+      const auth = await deps.getAuth()
+      if (!auth) {
+        const bound = await localAgentForSession(sessionId, env)
+        if (!bound?.gugu_user_id && !confirmedRemoval) return null
+        throw new Error('Removing the identity needs a connection; retry, or archive without removing it.')
+      }
+      const agent = await localAgentForSession(sessionId, env, auth.userId, Boolean(confirmedRemoval))
+      if (confirmedRemoval) {
+        if (agent?.gugu_user_id !== confirmedRemoval.userId) throw new Error('Confirmed removal no longer matches the task identity');
+        const settle = await deps.beforeIdentityRemoval?.(confirmedRemoval.userId)
+        settle?.(true)
+        return confirmedRemoval
+      }
+      if (!agent?.gugu_user_id) return null
+      const settle = await deps.beforeIdentityRemoval?.(agent.gugu_user_id)
+      let removed = false
+      try {
+        const receipt = await archiveIdentity(makeIdentityClient(auth.accessToken), agent.gugu_user_id)
+        removed = true
+        return { userId: receipt.userId, removedAt: receipt.removedAt! }
+      } catch (error) {
+        throw new Error(`${error instanceof Error ? error.message : String(error)}. Removing the identity needs a connection; retry, or archive without removing it.`, { cause: error })
+      } finally {
+        settle?.(removed)
+      }
+    },
     async release(identity) {
       await releaseAgentLocalFootprint({ agentUserId: identity.userId, identityRemoved: true, env })
     },
@@ -323,7 +254,17 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
         'Purged the private history of removed agent identities')
       return receipt.purged
     },
-    restore: (target, removedIdentity) => restoreTaskIdentity(deps, env, provisionDeps, target, removedIdentity),
+    async restore(target, removedIdentity) {
+      if (!(await deps.getAuth())) throw new Error('Restoring this task needs a connection and a signed-in account')
+      const info = await deps.sessionFacts(target, { includeArchived: true })
+      if (!info) throw new Error('Session-page session not found')
+      // Retry cleanup before provisioning: a partial local teardown must never reuse the removed binding.
+      await releaseAgentLocalFootprint({ agentUserId: removedIdentity.userId, identityRemoved: true, env })
+      const provisioned = await provisionSessionpageAgentForSession({ ...info, replacesRemovedIdentity: removedIdentity.userId }, provisionDeps)
+      if (!provisioned || provisioned.guguAgentUserId === removedIdentity.userId) {
+        throw new Error('Restoring this task requires a new identity')
+      }
+    },
     async defaultTaskName(providerId, taken) {
       return defaultTaskAgentName(providerId, taken, (await deps.getAuth())?.userId ?? null, env)
     },
@@ -350,9 +291,44 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
       return peersForAuth(auth, sessionId)
     },
     renameBound: (_sessionId, agentUserId, name) => renameBound(agentUserId, name),
-    adoptCloudNames: () => adoptOwnerTaskNames(deps, env),
-    publishPendingNames: () => publishPendingTaskNames(deps, env),
-    ensureAgentAddress: (input) => resolveTaskAddress(deps, env, provisionDeps, input),
+    async adoptCloudNames() {
+      const auth = await deps.getAuth()
+      if (!auth) return
+      const bound = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId)
+        .filter((agent) => agent.gugu_user_id && typeof agent.cache?.[SESSION_CACHE_KEY] === 'string')
+      const cloud = await loadSessionpageCanonicalAgentIdentities(auth, bound.map((agent) => agent.gugu_user_id))
+      for (const identity of cloud) await writeAgentName(identity.id, identity.display_name, 'cloud', env)
+    },
+    async publishPendingNames() {
+      const auth = await deps.getAuth()
+      if (!auth) return
+      const pending = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId)
+        .filter((agent) => agent.gugu_user_id && agent.cache?.name_pending === true)
+      for (const agent of pending) await publishName(agent.gugu_user_id)
+    },
+    async ensureAgentAddress(input) {
+      const target = requireAddressInput(input)
+      const info = await deps.sessionFacts(target)
+      if (!info) throw new Error('Session-page session not found')
+      // 这个入口回答的是「这个会话的**地址**是什么」—— 只交回 `{chatId, agentUserId}`,一个目的地,
+      // 不是一张发送许可证,所以闸判的是**可寻址性**(❌ 再判一遍 transport,#4653 的教训)。
+      if (!isSessionpageAddressable(info.providerId, info.surface)) {
+        throw new Error(
+          `Session-page session ${info.sessionId} declares no addressable identity on ${info.surface}`,
+        )
+      }
+      const provisioned = await provisionSessionpageAgentForSession(info, provisionDeps)
+      if (!provisioned) {
+        throw new Error(`Session-page router for ${info.sessionId} has no addressable identity`)
+      }
+      let chatId = provisioned.chatId
+      if (!chatId) {
+        const auth = await deps.getAuth()
+        if (!auth) throw new Error('Session-page agent address: owner not authenticated')
+        chatId = await openOwnerDirectChatForAgent(provisioned.guguAgentUserId, auth.accessToken, env)
+      }
+      return { chatId, agentUserId: provisioned.guguAgentUserId }
+    },
     provisionSessionStart(facts) {
       const info: SessionpageSessionInfo = {
         sessionId: facts.sessionId,
