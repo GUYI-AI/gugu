@@ -62,6 +62,12 @@ describe('session peer sidebar titles', () => {
     })])[0]?.project).toBe('任务工作区');
   });
 
+  it('#2038 carries the recorded model into each session_peers row', () => {
+    const model = { source: 'harness' as const, id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' };
+    const peers = resolveLocalSessionPeers([binding], [identity], [facts(binding.sessionId, 'Codex', { model })]);
+    expect(peers[0]?.model).toEqual(model);
+  });
+
   it('orders rows most recently active first; never-active rows go last', () => {
     const second = { guguAgentUserId: '22222222-2222-4222-8222-222222222222', sessionId: 'conversation-2' }
     const third = { guguAgentUserId: '33333333-3333-4333-8333-333333333333', sessionId: 'conversation-3' }

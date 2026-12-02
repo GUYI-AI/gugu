@@ -35,6 +35,7 @@ import remarkParse from 'remark-parse';
 import { unified, type Pluggable, type PluggableList } from 'unified';
 import { normalizeWindowsMarkdownFileLinks } from './mention-grammar';
 import { remarkPandocDollarMath } from './pandoc-dollar-math';
+import { remarkHtmlRenderFenceSources } from './html-render-fence';
 
 export { hookLinkIconFallback, rehypeLinkIcons } from './link-icons';
 
@@ -380,6 +381,7 @@ export function markdownRemarkPlugins(options: MarkdownDialectOptions): Pluggabl
   return [
     ...(options.frontmatter ? [remarkFrontmatter, remarkFrontmatterAsCode] : []),
     ...GRAMMAR,
+    remarkHtmlRenderFenceSources,
     ...(options.trust === 'chat' ? [literalize] : []),
     ...(options.hardBreaks ? [remarkHardBreaks] : []),
     ...(options.messageChat ? [[remarkShortRefLinks, options.messageChat] as Pluggable] : []),

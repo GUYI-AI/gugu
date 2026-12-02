@@ -909,13 +909,15 @@ const {
   isBooted: () => sessionLifeBooted,
   markBooted: () => { sessionLifeBooted = true },
 })
-// 「帮助改进咕咕」开关在所有桌面版上都记;真正发送仍只在配好接收地址的已发布 Beta 上(下一段)。
+// 「帮助改进咕咕」开关在所有桌面版上都记;发送由已发布桌面构建、接收地址和同一个本机开关共同控制。
 const errorSummaryConsent = registerErrorSummaryConsent({
   eligible: !SERVER_MODE,
   owner: () => pushedHumanAuth === undefined ? undefined : accountId(),
 })
 registerErrorSummaryReporting({
-  eligible: !SERVER_MODE && __GUGU_TIER__ === 'beta' && __GUGU_BUILD_DISTRIBUTION__ === 'published',
+  serverMode: SERVER_MODE,
+  tier: __GUGU_TIER__,
+  distribution: __GUGU_BUILD_DISTRIBUTION__,
   owner: () => pushedHumanAuth === undefined ? undefined : accountId(),
 })
 const humanAuthSessionIpc = createHumanAuthSessionIpc({

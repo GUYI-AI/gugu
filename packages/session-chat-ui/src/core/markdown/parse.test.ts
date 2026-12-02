@@ -290,7 +290,19 @@ describe('text runs', () => {
     expect(height(' height=5')).toBe(80);
     expect(height(' height=99999')).toBe(2000);
     expect(height('')).toBeUndefined();
-    expect(height(' height=abc')).toBeUndefined();
+    expect(height(' height=abc')).toBe('not a page');
+  });
+
+  it.each([
+    ['', ''],
+    ['', 'This is plain English.'],
+    ['', '<!-- an empty document -->'],
+    [' for a chart', '<div>bars</div>'],
+    [' height=320 extra', '<div>bars</div>'],
+    [' height=320 height=640', '<div>bars</div>'],
+  ])('keeps invalid html-render fences as source code (%s, %s)', (meta, source) => {
+    const block = parseMarkdownToBlocks('t', `\`\`\`html-render${meta}\n${source}\n\`\`\``)[0]!;
+    expect(block).toMatchObject({ kind: 'code', lang: 'text', code: `html-render${meta}\n${source}` });
   });
 
   it('leads a web link with its site icon, GitHub with its mark and a private address with the globe, neither requested', () => {

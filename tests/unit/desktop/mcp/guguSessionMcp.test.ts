@@ -457,7 +457,8 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
       { session_id: 'c4', title: 'four', status: 'working', detail: 'running', pinned: false },
       { session_id: 'c5', title: 'five', status: 'idle', detail: 'done', pinned: false },
     ]
-    const details = (id: string) => ({ ...children.find(row => row.session_id === id), ...(id === 'c3' ? {} : { preview: id === 'c5'
+    const model = { source: 'harness', id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' }
+    const details = (id: string) => ({ ...children.find(row => row.session_id === id), model, ...(id === 'c3' ? {} : { preview: id === 'c5'
       ? { error: { code: 'record_unreadable', message: 'record did not answer' } }
       : { running: false, now: null, ended: { kind: 'done', reason: id === 'c1' ? 'refusal' : 'end_turn' }, entries: [] } }) })
     const client = await connectTo({ kind: 'session-only', expectedOwnerUserId: 'owner-1', subjectId: 'agent-1',
@@ -476,6 +477,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     const first = await call({ rows: '1' })
     expect(first.total).toBe(4)
     expect(first.items[0]!.preview?.ended).toEqual({ kind: 'done', reason: 'refusal' })
+    expect(first.items[0]).toHaveProperty('model', model)
     expect(seen).toEqual([{ action: 'children', metadata_only: true }, { action: 'get_many', session_ids: ['c1'] }])
     seen.length = 0
     const rest = await call({ rows: '2-5' })
