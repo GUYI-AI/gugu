@@ -44,3 +44,22 @@ it('does not expose an unsupported resend on an older host or with no command', 
   expect(old.querySelector('button')).toBeNull(); expect(detached.querySelector('button')).toBeNull();
   expect(old.textContent).toContain('Failed to send'); expect(detached.textContent).toContain('Failed to send');
 });
+
+it('mounts only the manual failure controls and releases them with the row', async () => {
+  const release = vi.fn();
+  const mount = vi.fn(() => release);
+  const resend = vi.fn();
+  const host = status('unknown', true, {
+    canDiscardSend: () => true, onInputSendFailureMount: mount, onRetrySend: resend,
+  });
+
+  await vi.waitFor(() => expect(mount).toHaveBeenCalledOnce());
+  expect(mount).toHaveBeenCalledWith(expect.objectContaining({
+    root: host.querySelector('[role=alert] span'), itemId: 'input-one', unknown: true, retryable: true,
+  }));
+  expect(host.querySelector('button')).toBeNull();
+  expect(release).not.toHaveBeenCalled();
+  cleanup.pop()?.();
+  expect(release).toHaveBeenCalledOnce();
+  expect(resend).not.toHaveBeenCalled();
+});
