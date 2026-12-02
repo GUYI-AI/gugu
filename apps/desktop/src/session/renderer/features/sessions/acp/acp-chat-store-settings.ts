@@ -165,9 +165,7 @@ export async function setModel(store: SettingsHost, model: string): Promise<Live
 }
 
 export async function setMode(store: SettingsHost, modeId: string): Promise<LiveSettingOutcome> {
-  // #7342 停下了:没有进程可设,记录就是下一次起的那一档 —— 直接记下,与活会话确认后记的是同一个写者。
-  // ❌ 拿「not connected」拦:停下时摆出来的下拉点了就报错,是个假控件。
-  // 还在起时不走这里:启动参数已经发出去了,此刻改记录 = 记录说一档、进程跑另一档。
+  // A stopped session records its next permission mode without starting a process.
   if (store.detachedPermissionTier !== null) {
     await recordLiveSetting(store, { dimension: 'permission', modeId });
     return null;
@@ -180,36 +178,29 @@ export async function setMode(store: SettingsHost, modeId: string): Promise<Live
   if (activeTurnId) {
     store.pendingPermissionMode = { modeId, turnId: activeTurnId, requestId };
   }
+  const clearPending = () => {
+    if (store.pendingPermissionMode?.requestId === requestId) store.pendingPermissionMode = null;
+  };
   try {
     const result = await session.setModeOption(modeId);
+    if (result.success && result.data.status === 'pending_next_turn') return null;
+    clearPending();
     if (!result.success) {
-      if (store.pendingPermissionMode?.requestId === requestId) store.pendingPermissionMode = null;
-      // 这一家在回复进行中不收权限改动(`busy: 'reject'`):说人话,告诉他等这一轮结束 —— ❌ 弹运行时的英文原话。
       if ((result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
         toast({ title: translateSessionMessage('acpNotice.permissionBusy') });
-        return null;
-      }
-      store._toastError('acpFailure.changeSetting', result.error);
+      } else store._toastError('acpFailure.changeSetting', result.error);
       return null;
     }
     if (result.data.status === 'restart_required') {
-      if (store.pendingPermissionMode?.requestId === requestId) store.pendingPermissionMode = null;
       return { kind: 'restart-required', requestedValue: result.data.requestedValue };
     }
-    if (result.data.status === 'applied') {
-      if (store.pendingPermissionMode?.requestId === requestId) store.pendingPermissionMode = null;
-      // 落库的是 provider **确认回来的**那一档(effectiveValue),❌ 不是我们发出去的那个。
-      await recordLiveSetting(store, { dimension: 'permission', modeId: result.data.effectiveValue });
-    }
-    if (result.data.status === 'pending_next_turn') {
-      return null;
-    }
-    return null;
+    // Save the provider's applied value.
+    await recordLiveSetting(store, { dimension: 'permission', modeId: result.data.effectiveValue });
   } catch (error: unknown) {
-    if (store.pendingPermissionMode?.requestId === requestId) store.pendingPermissionMode = null;
+    clearPending();
     store._toastError('acpFailure.changeSetting', error);
-    return null;
   }
+  return null;
 }
 
 export async function setEffort(store: SettingsHost, effort: string): Promise<LiveSettingOutcome> {
