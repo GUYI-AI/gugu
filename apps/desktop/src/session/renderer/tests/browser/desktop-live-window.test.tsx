@@ -111,3 +111,32 @@ it('measures the shared composer inside the full-height composer region', async 
     root.unmount(); root = null; chat.dispose(); context.dispose();
   }
 });
+
+it('repositions the floating picture when a composer is inserted and removed', async () => {
+  await page.viewport(1440, 960);
+  const model = new LiveWindowModel('desktop');
+  const context = { conversationId: 'chat', deviceId: 'device', sessionId: 'task', agentId: 'agent', privateAgentChat: true, shown: true };
+  const source = { ...context, id: 'web', kind: 'browser' as const, title: 'Page', size: { width: 1280, height: 900 }, status: 'operating' as const };
+  model.activate(context);
+  model.observe(context, [source]);
+  host = document.createElement('div');
+  host.className = 'gugu-skin emlight';
+  host.style.cssText = 'position:relative;width:1000px;height:800px';
+  document.body.append(host);
+  root = createRoot(host);
+  root.render(<div data-live-window-conversation style={{ position: 'relative', height: '100%' }}>
+    <div data-composer-fixture />
+    <DesktopLiveWindow source={{ ...source, picture: <div /> }} state={model.getSnapshot().presentation!} dispatch={action => model.dispatch(action)} />
+  </div>);
+  const picture = () => host!.querySelector('[data-live-window="floating"]')?.getBoundingClientRect();
+  await vi.waitFor(() => expect(picture()?.width).toBe(240));
+  const initialBottom = picture()!.bottom;
+  const composer = document.createElement('div');
+  composer.setAttribute('data-chat-composer-placement', 'bottom');
+  composer.style.cssText = 'position:absolute;left:0;top:440px;width:600px;height:56px';
+  host.querySelector('[data-composer-fixture]')!.append(composer);
+
+  await vi.waitFor(() => expect(picture()?.bottom).toBeCloseTo(composer.getBoundingClientRect().top - 16));
+  composer.remove();
+  await vi.waitFor(() => expect(picture()?.bottom).toBeCloseTo(initialBottom));
+});
