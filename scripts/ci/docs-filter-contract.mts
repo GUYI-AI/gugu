@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 
 type Parsed = ReturnType<typeof JSON.parse>
 
-// Paths whose change makes a pull request run every job (`full=true`): CI, toolchain, dependencies,
+// Paths whose change makes a pull request run the full non-browser checks (`full=true`): CI, toolchain, dependencies,
 // native code (Swift helper, Go media), repository scripts and their tests (the tooling project), test
 // configuration and the e2e specs.
 // Other source PRs run Source checks and the unit shards only.
@@ -22,6 +22,8 @@ export const DOCS_CLASSIFIER_RUN = [
   "android=true",
   "tests=true",
   "full=true",
+  "browser=false",
+  "if [ \"$EVENT_NAME\" = workflow_dispatch ]; then browser=true; fi",
   "native=true",
   "# Preserve the approved exact same-repository integration full-validation window.",
   "if [ \"$EVENT_NAME\" = pull_request ] && {",
@@ -46,7 +48,7 @@ export const DOCS_CLASSIFIER_RUN = [
   "    esac",
   "    tests=true",
   "    build=true",
-  "    # CI, toolchain, dependency, native-code, script and test-configuration changes run every job.",
+  "    # CI, toolchain, dependency, native-code, script and test-configuration changes run the full non-browser checks.",
   "    case \"$file\" in",
   "      .github/*|.node-version|.npmrc|package.json|*/package.json|*/package-lock.json|pnpm-lock.yaml|pnpm-workspace.yaml|patches/*|apps/desktop/native/*|scripts/*|tests/unit/scripts/*|vitest.config.ts|playwright.config.mts|tests/e2e/*)",
   "        full=true",
@@ -103,13 +105,14 @@ export const DOCS_CLASSIFIER_RUN = [
   "  echo \"android=$android\"",
   "  echo \"tests=$tests\"",
   "  echo \"full=$full\"",
+  "  echo \"browser=$browser\"",
   "  echo \"native=$native\"",
   "  echo \"unit-hosted=$unit_hosted\"",
   "  echo \"unit-mac=$unit_mac\"",
   "  echo \"policy-hosted=$policy_hosted\"",
   "  echo \"policy-mac=$policy_mac\"",
   "} >> \"$GITHUB_OUTPUT\"",
-  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac policy-hosted=$policy_hosted policy-mac=$policy_mac\"",
+  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full browser=$browser native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac policy-hosted=$policy_hosted policy-mac=$policy_mac\"",
 ].join("\n") + "\n"
 
 const WORKFLOW_ENV = {
@@ -143,6 +146,7 @@ const CHANGES_JOB = {
     "tests": "${{ steps.classify.outputs.tests }}",
     "android": "${{ steps.classify.outputs.android }}",
     "full": "${{ steps.classify.outputs.full }}",
+    "browser": "${{ steps.classify.outputs.browser }}",
     "native": "${{ steps.classify.outputs.native }}",
     "unit-hosted": "${{ steps.classify.outputs.unit-hosted }}",
     "unit-mac": "${{ steps.classify.outputs.unit-mac }}",

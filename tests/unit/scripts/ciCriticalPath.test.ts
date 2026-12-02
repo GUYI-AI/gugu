@@ -163,6 +163,8 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
       build.steps.push({
         name: 'Compile the Swift mac helper', if: "${{ inputs.native-required == 'true' }}", run: 'node scripts/build/build-mac-native.mjs',
       })
+    } else {
+      for (const step of previous.jobs.session.steps.slice(5)) step.if = "github.event_name == 'workflow_dispatch'"
     }
     expect(current).toEqual(previous)
   }
