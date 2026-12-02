@@ -113,6 +113,7 @@ it('keeps a version-13 resume point when the reported location names the same ph
   await first.start({ onEntries: () => {}, onReset: () => {} });
   const point = await first.resumePoint?.({ remainingBytes: 2 * 1024 * 1024 });
   expect(point).not.toBeNull();
+  expect(point).toMatchObject({ data: { root: { data: { version: 13 } } } });
   first.stop();
   const resumed = createSessionRecordSource(after.locator);
   cleanups.push(() => resumed.stop());
