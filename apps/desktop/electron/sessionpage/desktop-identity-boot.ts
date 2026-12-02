@@ -16,7 +16,7 @@ interface DesktopSessionIdentityDeps {
   localDeviceId: () => Promise<string | null>
   getDeviceRuntimeHost: () => Pick<DeviceRuntimeHost, 'beginAgentRemoval'> | null
   tellRenamedAgentsSession: RenameNotice
-  notifyAgentRenamed: RenameNotice
+  notifyAgentRenamed: (renamed: { agentUserId: string; displayName: string }) => void
 }
 
 export function installDesktopSessionIdentity(deps: DesktopSessionIdentityDeps): IdentityHost {

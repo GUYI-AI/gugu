@@ -143,7 +143,7 @@ describe('session-page inbox admission', () => {
     const boot = deferred()
     const inject = vi.fn(async () => true)
     const router = new SessionpageLocalDeliveryRouter([{
-      liveSessionIdByAgent: (agentId) => agentId === AGENT ? SESSION : null,
+      boundSessionIdByAgent: (agentId) => agentId === AGENT ? SESSION : null,
       deliveryKeyForSession: (sessionId) => sessionId === SESSION ? SESSION : null,
       sessionProviderSurface: () => ({ providerId: 'codex', surface: 'tui' }),
       tryInjectSessionMessage: inject,
