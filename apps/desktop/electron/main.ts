@@ -135,7 +135,7 @@ import '@gugu/core/cloud/cloudComputer' // load order only: used by ./cloud-comp
 import '@gugu/core/cloud/optionalServices' // load order only: used by ./cloud-computer-client-host, ./device-free-credits-host, ./wechat/handoff-host
 import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
 import '@shared/window-chrome-native' // load order only: used by ./main-window
-import { isOwnPage } from './aux-window'
+import { isOwnPage, registerAuxWindowShow } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
 import './phone-device-file' // load order only: used by ./local-session-actions
 import '@gugu/session-plugins/agents' // load order only: used by ./session-test-hooks, ./sessionpage-platform-recovery-host
@@ -173,7 +173,6 @@ import {
 import './sessionpage/codex-app-server-transport' // load order only: used by ./desktop-startup-maintenance
 import './sessionpage/agent-local-footprint' // load order only: used by ./sessionpage/session-agent-roster-host
 import './sessionpage/emdash-agent-provisioning' // load order only: used by ./sessionpage-ready-stages
-import './sessionpage/sessionpage-rename-announcement' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/agent-rename-notice' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/sessionpage-delivery-owner-registry' // load order only: used by ./sessionpage/desktop-local-delivery-host
 import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
@@ -356,7 +355,7 @@ import './password-vault/desktop-host-wiring' // load order only: used by ./sess
 import { createSessionMcpPersistence } from './mcp-startup-host'
 import { configureDesktopLaunchSwitches, configureDesktopRuntimeEnvironment, configureDesktopUserData } from './desktop-startup-environment'
 import './mac-webauthn-host' // load order only: used by ./desktop-ready-stages
-import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-presentation'
+import { createMainWindowPresentation } from './main-window-presentation'
 import { createDesktopServerAuth, serverDeviceRemovedHandler } from './server/desktop-server-boot'
 import { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
 import { createDesktopMenuHost } from './desktop-menu-host'
@@ -432,6 +431,7 @@ installDevtoolsLock((url) => {
 installPageFullscreen()
 registerContentContextMenus(ipcMain)
 registerHostLayer(ipcMain)
+registerAuxWindowShow(ipcMain)
 registerFileViewerMenus(app, () => hostCopy().fileViewerMenu, (error) => {
   processGoneLogger.error({ error: String(error) }, 'Content context menu failed')
 }, (host) => isOwnPage(host.getURL(), mainWindow?.webContents.getURL() ?? ''))
@@ -610,9 +610,10 @@ const writeAppState = (state: Record<string, unknown>): void => writeStateFile(a
 
 let hostThemeColors: Record<string, string> | undefined
 const {
-  readWindowTone, syncWindowTone, loadMainWindowContents, askAfterRepeatedRendererCrashes, contentsRequested,
+  readWindowTone, windowBackground, syncWindowTone, loadMainWindowContents, askAfterRepeatedRendererCrashes, contentsRequested,
 } = createMainWindowPresentation({
   get mainWindow() { return mainWindow },
+  hostThemeColors: () => hostThemeColors,
   IS_TEST_MODE,
   readAppState,
   writeAppState,
@@ -651,8 +652,7 @@ const mainRendererResponsiveness = createMainRendererResponsivenessLog({
 const createWindow = createMainWindowHost(() => ({
   mainWindow: () => mainWindow,
   assignMainWindow: (win) => { mainWindow = win },
-  WINDOW_TONE_BG,
-  readWindowTone,
+  windowBackground,
   IS_TEST_MODE,
   isQuitting: () => isQuitting,
   tray: trayHost.currentTray,
@@ -1264,8 +1264,6 @@ installSessionTitleNaming(desktopAuthProvider)
 const { tellRenamedAgentsSession } = installSessionIdentityEvents({
   sendToWindow: (channel, payload) => mainWindow?.webContents.send(channel, payload),
   emdashBridge: () => emdashBridge,
-  loadEmdashBridge,
-  getSessionpageLocalDelivery,
   onSessionpageSessionLive,
 })
 

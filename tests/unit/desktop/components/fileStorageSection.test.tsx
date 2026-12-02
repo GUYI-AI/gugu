@@ -75,6 +75,22 @@ describe('「文件存储与读取」: this device\'s files are one choice of it
     expect(f.write).toHaveBeenLastCalledWith({ temporary_retention: '1d' })
   })
 
+  it('shows a refused retention save, then clears the error when a later save succeeds', async () => {
+    f.stored = { ...DEFAULT_FILE_STORAGE, temporary_retention: '30d' }
+    f.write.mockImplementationOnce(() => { throw new Error('Could not save file retention') })
+    await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))
+    await vi.waitFor(() => expect($('settings-kept-retention')?.value).toBe('30d'))
+
+    await choose('settings-kept-retention', '1d')
+    await vi.waitFor(() => expect(harness.container.textContent).toContain('Could not save file retention'))
+    expect($('settings-kept-retention')?.value).toBe('30d')
+
+    await choose('settings-kept-retention', '1d')
+    await vi.waitFor(() => expect($('settings-kept-retention')?.value).toBe('1d'))
+    expect(harness.container.textContent).not.toContain('Could not save file retention')
+    expect(f.write.mock.calls).toEqual([[{ temporary_retention: '1d' }], [{ temporary_retention: '1d' }]])
+  })
+
   it('the three phone sheets keep saved values and the same storage writes', async () => {
     vi.stubGlobal('innerWidth', 390)
     await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))

@@ -39,6 +39,8 @@ class SecretRequiredError extends Error {}
 type ConnectResult =
   | { success: true; accountId?: string; displayName?: string; displayDetail?: string }
   | { success: false; error: string; errorType?: IntegrationError['type'] };
+type ConnectFailure = Extract<ConnectResult, { success: false }>;
+type ConnectionPlugin = NonNullable<ReturnType<typeof integrationPluginRegistry.get>>;
 
 type CliLoginStartResult =
   | { success: true; prompt: CliLoginPrompt }
@@ -95,6 +97,27 @@ function mcpOAuthServerUrl(integrationId: string): string | null {
   const methods = integrationPluginRegistry.get(integrationId)?.capabilities.auth.methods ?? [];
   const method = methods.find((candidate) => candidate.kind === 'mcp-oauth');
   return method?.kind === 'mcp-oauth' ? method.serverUrl : null;
+}
+
+function connectionCheckFailure(
+  error: unknown, capabilities: ConnectionStatus['capabilities'], duringRefresh = false,
+): ConnectionStatus {
+  return {
+    connected: false,
+    error: error instanceof Error ? error.message : 'Connection check failed.',
+    // 续不上(被拒,或这家根本不发续期令牌,如滴答清单):界面说「授权已失效,请重新连接」,
+    // ❌ 落成一句英文原话,也 ❌ 当成还连着。
+    ...(duringRefresh && error instanceof McpReauthorizationRequiredError
+      ? { errorType: 'authorization_expired' as const }
+      : {}),
+    capabilities,
+  };
+}
+
+async function cliConnectionStillSignedIn(tool: IntegrationCliTool): Promise<boolean> {
+  // 记录说连着不算数,要工具自己说还登着(对方那边撤了授权、登录过期,都只有它知道)。
+  const recipe = cliToolRecipe(tool);
+  return isCliToolInstalled(tool) && (await readCliLoginStatus(recipe, installedCliTool(tool)));
 }
 
 export class IntegrationConnectionService {
@@ -298,24 +321,9 @@ export class IntegrationConnectionService {
     try {
       const installed = await ensureCliTool(method.tool);
       if (!current()) return superseded;
-      // 上一次已经完成个人授权、但尚未写入咕咕记录时，重试复用经服务端验证的用户登录。
-      if (method.tool === 'lark-cli' && await fs.stat(path.join(installed.homeDir, 'config', 'config.json')).then(() => true, (error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return false;
-        throw error;
-      }) && await readCliLoginStatus(recipe, installed) && await verifyFeishuLogin(installed)) {
-        if (!current()) return superseded;
-        // 只改咕咕专属配置；后续默认以用户身份操作。
-        await setFeishuUserIdentity(installed);
-        if (!current()) return superseded;
-        const connected = await this.connect(integrationId, { tool: recipe.tool, connectedAt: Date.now() }, undefined, includeAccountId);
-        if (!connected.success) return { success: false, error: cliFailureMessage(connected.error, 'verify') };
-        try {
-          await publishCliLauncher(recipe, installed);
-        } catch (error) {
-          await integrationCredentialStore.delete(integrationId);
-          throw error;
-        }
-        return { success: true, connected: true, ...(includeAccountId ? { accountId: connected.accountId } : {}) };
+      if (method.tool === 'lark-cli') {
+        const reused = await this.reuseVerifiedFeishuLogin(integrationId, recipe, installed, { current, superseded, includeAccountId });
+        if (reused) return reused;
       }
       // 每一次登录一个自己的工作目录(企业微信的二维码就写在这里),结束就删。
       await fs.mkdir(path.join(cliToolsRoot(), method.tool), { recursive: true });
@@ -348,6 +356,34 @@ export class IntegrationConnectionService {
       if (this.cliStarts.get(integrationId) === attempt) this.cliStarts.delete(integrationId);
       if (!entry) this.stopAuthorizationActivity(attempt);
     }
+  }
+
+  private async reuseVerifiedFeishuLogin(
+    integrationId: string,
+    recipe: CliToolRecipe,
+    installed: InstalledCliTool,
+    attempt: { current: () => boolean; superseded: Extract<CliLoginStartResult, { success: false }>; includeAccountId: boolean },
+  ): Promise<CliLoginStartResult | undefined> {
+    // 上一次已经完成个人授权、但尚未写入咕咕记录时，重试复用经服务端验证的用户登录。
+    const hasConfig = await fs.stat(path.join(installed.homeDir, 'config', 'config.json')).then(() => true, (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    });
+    if (!hasConfig || !await readCliLoginStatus(recipe, installed) || !await verifyFeishuLogin(installed)) return undefined;
+    const { current, superseded, includeAccountId } = attempt;
+    if (!current()) return superseded;
+    // 只改咕咕专属配置；后续默认以用户身份操作。
+    await setFeishuUserIdentity(installed);
+    if (!current()) return superseded;
+    const connected = await this.connect(integrationId, { tool: recipe.tool, connectedAt: Date.now() }, undefined, includeAccountId);
+    if (!connected.success) return { success: false, error: cliFailureMessage(connected.error, 'verify') };
+    try {
+      await publishCliLauncher(recipe, installed);
+    } catch (error) {
+      await integrationCredentialStore.delete(integrationId);
+      throw error;
+    }
+    return { success: true, connected: true, ...(includeAccountId ? { accountId: connected.accountId } : {}) };
   }
 
   /** 第二半:登录进程结束了没有;结束了就问工具「登上了吗」,登上了才记成已连接、把命令放上 agent 的 PATH。 */
@@ -454,6 +490,16 @@ export class IntegrationConnectionService {
       const kept = await platformCredentials.connect(integrationId, input, { editing: !!editAccountId });
       if (!('keepHere' in kept)) return kept.success && includeAccountId ? { ...kept, accountId: DEFAULT_INTEGRATION_ACCOUNT_ID } : kept;
     }
+    return this.connectLocally(integrationId, input, plugin, editAccountId, includeAccountId);
+  }
+
+  private async connectLocally(
+    integrationId: string,
+    input: IntegrationCredentials,
+    plugin: ConnectionPlugin,
+    editAccountId: string | undefined,
+    includeAccountId: boolean,
+  ): Promise<ConnectResult> {
     let credentials = input;
     if (editAccountId) {
       try {
@@ -479,22 +525,12 @@ export class IntegrationConnectionService {
     const accountId = result.account
       ? `${result.account.host ?? integrationId}:${result.account.id}`
       : DEFAULT_INTEGRATION_ACCOUNT_ID;
-    try {
-      await integrationCredentialStore.upsertAccount(integrationId, {
-        accountId,
-        ...(result.displayName ? { displayName: result.displayName } : {}),
-        credentials: result.credentials ?? credentials,
-      });
-    } catch (error) {
-      // 没有系统钥匙串:说成界面语言的一句话、告诉他怎么办,❌ 把 IPC 的英文原话甩给他。
-      if (!(error instanceof SecureStorageUnavailableError)) throw error;
-      return { success: false, error: error.message, errorType: 'secure_storage_unavailable' };
-    }
-    // 编辑时改了服务器:新的那份已存好,旧的那份是同一个邮箱的过时记录,删掉 ——
-    // ❌ 留着两条同一地址的账号(agent 点名用它时会挑到旧的那条)。
-    if (editAccountId && editAccountId !== accountId) {
-      await integrationCredentialStore.delete(integrationId, editAccountId);
-    }
+    const storageFailure = await this.persistConnectedAccount(integrationId, {
+      accountId,
+      ...(result.displayName ? { displayName: result.displayName } : {}),
+      credentials: result.credentials ?? credentials,
+    }, editAccountId);
+    if (storageFailure) return storageFailure;
 
     return {
       success: true,
@@ -502,6 +538,24 @@ export class IntegrationConnectionService {
       displayName: result.displayName,
       displayDetail: result.displayDetail,
     };
+  }
+
+  private async persistConnectedAccount(
+    integrationId: string, account: IntegrationAccountRecord, editAccountId: string | undefined,
+  ): Promise<ConnectFailure | undefined> {
+    try {
+      await integrationCredentialStore.upsertAccount(integrationId, account);
+    } catch (error) {
+      // 没有系统钥匙串:说成界面语言的一句话、告诉他怎么办,❌ 把 IPC 的英文原话甩给他。
+      if (!(error instanceof SecureStorageUnavailableError)) throw error;
+      return { success: false, error: error.message, errorType: 'secure_storage_unavailable' };
+    }
+    // 编辑时改了服务器:新的那份已存好,旧的那份是同一个邮箱的过时记录,删掉 ——
+    // ❌ 留着两条同一地址的账号(agent 点名用它时会挑到旧的那条)。
+    if (editAccountId && editAccountId !== account.accountId) {
+      await integrationCredentialStore.delete(integrationId, editAccountId);
+    }
+    return undefined;
   }
 
   /** 表单里留空的保密项 → 那个账号存着的同名一项(提示「%s已保存,留空则保留」)。 */
@@ -658,16 +712,7 @@ export class IntegrationConnectionService {
     try {
       account = await this.getFreshAccount(integrationId, accountId);
     } catch (error) {
-      return {
-        connected: false,
-        error: error instanceof Error ? error.message : 'Connection check failed.',
-        // 续不上(被拒,或这家根本不发续期令牌,如滴答清单):界面说「授权已失效,请重新连接」,
-        // ❌ 落成一句英文原话,也 ❌ 当成还连着。
-        ...(error instanceof McpReauthorizationRequiredError
-          ? { errorType: 'authorization_expired' as const }
-          : {}),
-        capabilities,
-      };
+      return connectionCheckFailure(error, capabilities, true);
     }
     if (!account) return { connected: false, capabilities };
 
@@ -682,19 +727,13 @@ export class IntegrationConnectionService {
         };
       }
       const cli = cliMethodOf(integrationId);
-      if (cli) {
-        // 记录说连着不算数,要工具自己说还登着(对方那边撤了授权、登录过期,都只有它知道)。
-        const recipe = cliToolRecipe(cli.tool);
-        const loggedIn =
-          isCliToolInstalled(cli.tool) && (await readCliLoginStatus(recipe, installedCliTool(cli.tool)));
-        if (!loggedIn) {
-          return {
-            connected: false,
-            error: sessionHostCopy().integrations.authorizationInvalid,
-            errorType: 'authorization_expired',
-            capabilities,
-          };
-        }
+      if (cli && !await cliConnectionStillSignedIn(cli.tool)) {
+        return {
+          connected: false,
+          error: sessionHostCopy().integrations.authorizationInvalid,
+          errorType: 'authorization_expired',
+          capabilities,
+        };
       }
       if (result.credentials
         && !(await integrationCredentialStore.compareAndSwapAccount(integrationId, account, result.credentials))) {
@@ -708,11 +747,7 @@ export class IntegrationConnectionService {
         capabilities,
       };
     } catch (error) {
-      return {
-        connected: false,
-        error: error instanceof Error ? error.message : 'Connection check failed.',
-        capabilities,
-      };
+      return connectionCheckFailure(error, capabilities);
     }
   }
 }

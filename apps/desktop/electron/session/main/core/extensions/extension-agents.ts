@@ -121,9 +121,12 @@ export async function listAgentsForExtension(
     const custom = customModelRefFromOption(model);
     return [id, { model, modelLabel: custom ? custom.modelId ?? 'CLI default model' : await sessionModelLabel(id, decision, harness, runtime) }] as const;
   })));
-  const agents = rows.flatMap((row) => {
+  const { outwardProjectIdsOnMachines } = await import('@main/core/projects/project-public-id');
+  const outward = await outwardProjectIdsOnMachines();
+  const projectIds = await Promise.all(rows.map((row) => (row.session.projectId ? outward(row.session.projectId, row.deviceId) : null)));
+  const agents = rows.flatMap((row, index) => {
     const id = row.session.conversationId;
-    return agentViewOf(row, agentOf, options.extensionId, row.deviceId === null ? { summary: summaries[id], model: models.get(id)?.model ?? null, modelLabel: models.get(id)?.modelLabel ?? null } : null) ?? [];
+    return agentViewOf(row, agentOf, options.extensionId, row.deviceId === null ? { summary: summaries[id], model: models.get(id)?.model ?? null, modelLabel: models.get(id)?.modelLabel ?? null } : null, projectIds[index] ?? null) ?? [];
   });
   return { agents, unreached: elsewhere.unreached };
 }

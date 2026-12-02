@@ -9,7 +9,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { usePaneContext } from '../pane-context';
 import { DraggableTab } from './draggable-tab';
 import { PairSeparator } from './pair-separator';
-import { TabChip } from './tab-chip';
+import { TabChip, TabSlot } from './tab-chip';
 import type { TabCommand } from './tab-commands';
 import { TabContextMenu } from './tab-context-menu';
 import { ChatWorkspaceTabContext } from '../chat-workspace-context';
@@ -48,6 +48,8 @@ interface GenericTabItemProps {
   closeDisabled?: boolean;
   /** The conversation's card (第 16 版名片): clicking its tab once it is showing opens this beside the tab. */
   card?: (close: () => void) => ReactNode;
+  /** The conversation's own face where its tab sits in a shared strip (第 16 版 convTab: avatar + name, ❌ harness mark). */
+  conversationMark?: ReactNode;
 }
 
 /**
@@ -78,6 +80,7 @@ export const GenericTabItem = observer(function GenericTabItem({
   renameOnDoubleClick,
   closeDisabled,
   card,
+  conversationMark,
 }: GenericTabItemProps) {
   const { translate } = useSessionMessages();
   const { isFocusedPane, pane } = usePaneContext();
@@ -221,6 +224,19 @@ export const GenericTabItem = observer(function GenericTabItem({
         </div>)}
       </TabContextMenu>)
     );
+  }
+
+  if (workspace?.role === 'conversation') {
+    const select = () => { workspace.layout.showChatWorkspaceConversation(); pane.focusActiveContent(); };
+    return withCard(<TabSlot data-chat-workspace-conversation-tab="" data-tabid={tab.tabId}>
+      {/* With a card its actions are in the card and Details: a plain tab, ❌ the ⋯ of a title menu. */}
+      <TabContextMenu tab={tab} host={host} ctx={ctx} kindCommands={menuCommands} titleMenu={!card}>
+        {chipCardTrigger(<TabChip isActive={tab.isActive} isFocusedPane={isFocusedPane} label={label} title={tooltip ?? label}
+          preSlot={conversationMark ?? preSlot} labelSlot={editableTitle} statusSlot={statusSlot} onClick={selectUnlessCard(select)}
+          onDoubleClick={renameOnDoubleClick && !isEditing ? startRename : undefined}
+          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); } }} />)}
+      </TabContextMenu>
+    </TabSlot>);
   }
 
   const base = tooltip ?? label;

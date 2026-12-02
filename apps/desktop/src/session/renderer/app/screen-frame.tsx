@@ -42,6 +42,7 @@ import { GroupAgentChatBody } from '@renderer/features/sessions/group-agent-crea
 import { ProjectBlock } from './project-block';
 import { SampleProjectBlock } from '@renderer/features/sample-project/sample-project-block';
 import { screenLayout, type ScreenBlockContent } from './screen-layout';
+import { useScreenBlock } from './screen-block-context';
 import { getDraggedScreenContent, hasDraggedScreenContent } from '@renderer/lib/drag-screen-content';
 
 /**
@@ -159,10 +160,12 @@ const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) 
  * 对话块(gugu-dev#181:对话也是一块,⌘ 点拼到右边):和项目块同一条页签条,第一枚是这个对话(头像 + 名字,关不掉);
  * 对话由壳画进格子,头像和名字、右端那排图标(搜索、群文件夹、成员、历史)也由壳画进页签条留的几格。
  * 公告、设置、在本群打开 App 在这枚页签的右键菜单里(右端没有 ⋯)。屏上不止一块时左上是它的 ⋮⋮(BlockGrip)。
+ * 单独成窗时那扇窗画的也是它(aux-window-host,没有 blockId,焦点跟着那扇窗)。
  */
-const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId: string; chatId: string }) {
+export const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId?: string; chatId: string }) {
   const { translate } = useSessionMessages();
-  const focused = screenLayout.focusedBlockId === blockId;
+  const place = useScreenBlock();
+  const focused = place.windowId ? place.focused : screenLayout.focusedBlockId === blockId;
   const actions = <ChatPartSlot chatId={chatId} part="actions" className="flex items-center" />;
   return (
     <ChatPanes
@@ -177,6 +180,7 @@ const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId: st
           focused={focused}
           data-chat-block-tab={chatId}
           label={translate('sidebar.chats')}
+          iconSlot={<ChatPartSlot chatId={chatId} part="icon" className="flex shrink-0" />}
           labelSlot={<ChatPartSlot chatId={chatId} part="title" className="flex min-w-0 flex-1" />}
           menu={chatTabHasActions(chatId) ? <ChatTabMenuItems chatId={chatId} /> : null}
         />

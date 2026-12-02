@@ -30,8 +30,11 @@ import { chatIsAgent } from './chatListRowModel'
 export interface ChatRowActions {
   /** `beside`: a Ctrl/Cmd-click: opens beside what the screen view shows, as a sidebar or topic row's does (desktop sidebar only). */
   activate: (chat: ChatItem, beside?: boolean) => void
-  /** A double-click: an agent of mine opens in a window of its own (its task's 在新窗口打开); other rows have no window. */
-  openInWindow: (chat: ChatItem) => void
+  /**
+   * A double-click: the conversation opens in a window of its own — an agent of mine as its task's 在新窗口打开. Only in
+   * the desktop sidebar (absent elsewhere, where there are no windows).
+   */
+  openInWindow?: (chat: ChatItem) => void
   pin: (chat: ChatItem) => void
   /** #2548 取消固定到左侧栏: the pinned session of an agent pinned to the one list. */
   unpinFromSidebar: (sessionId: string) => void
@@ -100,7 +103,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = fals
         aria-selected={isActive}
         tabIndex={tabIndex}
         onClick={(event) => actions.activate(chat, event.metaKey || event.ctrlKey)}
-        onDoubleClick={() => actions.openInWindow(chat)}
+        onDoubleClick={actions.openInWindow ? () => actions.openInWindow!(chat) : undefined}
         onFocus={() => actions.focus(chat.id)}
         onKeyDown={(event) => { if (event.target === event.currentTarget) actions.keyDown(event, chat) }}
         onContextMenu={menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}

@@ -35,7 +35,7 @@ import { useChatUnreadStreamNavigation } from '../lib/chatUnreadStreamNavigation
 import { ChatStoreProvider, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftMentionsStore, useTextDraftStore, useDraftQuotesStore, useDraftWhispersStore } from './chatContext'
 import { advanceReadWatermark, advanceSeenReadWatermark, chatReadsWhole, wholeReadSeq, applyThreadSnapshot, patchChatRows, reconcileMemberReadSeqs, type PatchChat } from './chatRealtimeMutations'
 import { attachChatLine } from '../lib/chatLineChannel'
-import { chatOnScreen, isChatOnScreen, isChatShown, isAppActive, useWatchAppActive } from '../lib/onScreenChat'
+import { isChatOnScreen, isChatShown, isAppActive, useWatchAppActive } from '../lib/onScreenChat'
 import { useMessageReadFailures, useMessageSnapshotEpochs } from './chatMessageReads'
 import { useChatLine, type ChatConversationAccess } from './useChatConversation'
 import { useActiveChatTransitionState } from './activeChatTransition'
@@ -316,7 +316,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
 
   const noteCommittedMessages = useCallback((chatId: string, messages: readonly MessageItem[]) => {
     const seq = wholeReadSeq(chatsRef.current, chatId, maxMainlineSeq(messages))
-    if (userId && cache.isObserved(chatId) && chatOnScreen() === chatId && canAcknowledgeOpenChat(chatId) && seq > 0) advanceReadWatermark(chatsRef.current, chatId, seq, patchChat)
+    if (userId && cache.isObserved(chatId) && isChatOnScreen(chatId) && canAcknowledgeOpenChat(chatId) && seq > 0) advanceReadWatermark(chatsRef.current, chatId, seq, patchChat)
   }, [cache, canAcknowledgeOpenChat, chatsRef, patchChat, userId])
 
   /** 返回 false = 未落窗(未登录或快照 epoch 已变被拒收)。 */

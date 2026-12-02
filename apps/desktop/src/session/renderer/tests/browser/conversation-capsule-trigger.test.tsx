@@ -24,10 +24,10 @@ function Capsule() {
   return (
     <ChatWorkspaceTabContext.Provider value={{ role: 'capsule', layout: null as never }}>
       <div style={{ position: 'relative', width: 600, height: 48 }}>
-        <ChatTabChip tab={{ isActive: true } as never} host={null as never} focused label="w" menu={undefined}
+        <ChatTabChip tab={null as never} host={null as never} focused label="w" menu={undefined}
           labelSlot={<span ref={setTitle} className="flex min-w-0 flex-1" data-chat-part="title" />} />
       </div>
-      <ChatBlockHead host={{ title }} chat={chat} name="w" avatar={null} isAgent={false} />
+      <ChatBlockHead host={{ icon: null, title }} chat={chat} name="w" avatar={null} isAgent={false} />
     </ChatWorkspaceTabContext.Provider>
   );
 }

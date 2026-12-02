@@ -135,7 +135,7 @@ export async function authorizedPhoneArtifact({ agent, job, store, authorize }, 
 function phoneSendFileTool({ access, agent, job, cloud, store, authorize, emit }) {
   const artifact = (path) => authorizedPhoneArtifact({ agent, job, store, authorize }, path)
   return {
-    name: 'message_send_file', label: 'Send phone file', description: 'Send, as your own Agent identity, a complete private file returned by a phone media read or message_download_file as a Gugu attachment. Pass only file_path, never file content or base64; permissions, group rules, membership and the file hash are rechecked before sending.',
+    name: 'message_send_file', label: 'Send phone file', description: 'Send, as your own Agent identity, a complete private file returned by a phone media read or message_download_file as a Gugu attachment. Pass only file_path, never file content or base64; permissions, membership and the file hash are rechecked before sending.',
     parameters: { type: 'object', required: ['chat_id', 'file_path'], properties: { chat_id: { type: 'string' }, file_path: { type: 'string' }, file_name: { type: 'string' }, mime_type: { type: 'string' }, caption: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string' } } },
     execute: async (_callId, args) => {
       const id = await access.chatId(args.chat_id)
@@ -213,8 +213,8 @@ function phoneDownloadFileTool({ agent, cloud, store, files, liveDocument }) {
   }
 }
 
-export function phoneFileTools({ agent, job, cloud, store, env, authorize, emit }) {
-  const access = createPhoneChatAccess({ agent, cloud, store, env })
+export function phoneFileTools({ agent, job, cloud, store, authorize, emit }) {
+  const access = createPhoneChatAccess({ agent, cloud, store })
   const files = createNodeFileResolver(join(store.directory, 'file-cache'), () => cloud.attachmentEndpoint())
   /** A folder file that is a live text file, as it is now: its text from the file service with its stamp (null otherwise). */
   const liveDocument = async (itemId) => {
