@@ -15,6 +15,10 @@ export const sessionExtensionServices = {
     const settings = () => appSettingsService.get('notifications').then(({ enabled, sound }) => ({ enabled, sound }));
     return { settings, log, systemUsable: systemNotificationsUsable };
   },
+  async consentTimeline() {
+    const [{ ask }, { respond }] = await Promise.all([import('./asks'), import('./session-timeline/service')]);
+    return { ask, respond };
+  },
 };
 
 export type SessionExtensionServices = typeof sessionExtensionServices;
