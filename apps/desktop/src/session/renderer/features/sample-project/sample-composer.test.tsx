@@ -41,7 +41,7 @@ const io = vi.hoisted(() => ({
   signedIn: 'u' as string | null,
 }));
 
-vi.mock('@renderer/features/sessions/new-session-page', () => ({
+vi.mock('@renderer/features/sessions/new-session-composer', () => ({
   NewSessionComposer: (props: ComposerProps) => {
     io.composer = props;
     return <div data-testid="new-session-composer" />;
