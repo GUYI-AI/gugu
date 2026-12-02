@@ -2735,7 +2735,7 @@ function savedDownloadDetails(saved, item) {
     ...(item ? {
       link: groupFileLink(item.itemId),
       ...(item.stamp ? { file: groupFileLink(item.itemId, { stamp: item.stamp }) } : {}),
-      next: attachmentFolderLine(item.itemId, item.version, item.stamp),
+      next: attachmentFolderLine(item.itemId, item.stamp),
     } : {}),
   }
 }

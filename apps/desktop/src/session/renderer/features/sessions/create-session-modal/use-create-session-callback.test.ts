@@ -441,10 +441,10 @@ describe('useCreateSessionCallback ordinary messaging', () => {
       const prompt = mocks.createSession.mock.calls.at(-1)?.[0].sessionConfig.initialSession.initialPrompt as string;
       expect(prompt).toContain('make one task');
       expect(prompt).toContain('brief.txt');
-      expect(prompt).toContain('gugu-file://brief?v=1');
+      expect(prompt).toContain('[Folder file gugu-file://brief —');
       if (taskChatId) {
         expect(prompt).not.toContain(ref.path);
-        expect(prompt).toContain('message_download_file {file: "gugu-file://brief?v=1"}');
+        expect(prompt).toContain('message_download_file {file: "gugu-file://brief"}');
       } else expect(prompt).toContain(ref.path);
     } finally {
       initialSession.attachments = [];
@@ -652,7 +652,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     initialSession.promptCapability = { kind: 'keystroke' };
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());
-    expect(mocks.localSendMessage.mock.calls[0]?.[0].text).toContain('gugu-file://brief?v=1');
+    expect(mocks.localSendMessage.mock.calls[0]?.[0].text).toContain('[Folder file gugu-file://brief —');
     expect(initialSession.prompt).toBe('');
   });
 

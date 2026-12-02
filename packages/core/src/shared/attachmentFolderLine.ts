@@ -6,10 +6,9 @@ import { groupFileLink } from './ui/guguLink'
  * message_download_file alike: which file it is, the link to give people (the file as it is now: a link never pins an
  * old version for a reader), and how to send a changed one, so a change becomes that file's next version and never a new
  * copy. A change starts from the file as it is now, whose file link carries the stamp file_put hands back (gugu-dev#1865).
- * `version`, the one a message carries, is not written: the message itself reads it (message_download_file
- * {source_message_id}).
+ * No version is written (owner 12-02 msg:ea27f6ee, msg:cdbda35e): a file in the folder is the folder's, however it came.
  */
-export function attachmentFolderLine(itemId: string, _version?: number, stamp?: string): string {
+export function attachmentFolderLine(itemId: string, stamp?: string): string {
   const link = groupFileLink(itemId)
   if (stamp) {
     const file = groupFileLink(itemId, { stamp })
@@ -33,7 +32,7 @@ export const SHARED_READ_ONLY_COPY = 'shared read-only copy: to change it, copy 
  * `where` null: nothing to say (an old URL attachment, whose body carries its link).
  */
 export function attachmentLocationLines(item: { itemId: string; version: number } | null, where: AttachmentWhere | null): string {
-  const folder = item ? `\n${attachmentFolderLine(item.itemId, item.version)}` : ''
+  const folder = item ? `\n${attachmentFolderLine(item.itemId)}` : ''
   if (!where) return folder
   if (where === 'gone') return `${folder}\n[Deleted: there are no bytes to fetch]`
   if ('localPath' in where) return `${folder}\n[File at local path: ${where.localPath}${where.readOnly ? ` (${SHARED_READ_ONLY_COPY})` : ''}]`
@@ -47,6 +46,7 @@ export function attachmentLocationLines(item: { itemId: string; version: number 
  */
 export function turnAttachmentText(file: { itemId: string; version: number; name: string; mimeType: string; sizeBytes: number }, local: { localPath: string; readOnly?: boolean } | null): string {
   const head = file.mimeType.startsWith('image/') ? `[Image attached: ${file.name}]` : attachmentEnvelope(file.name, file.sizeBytes, file.mimeType)
-  const where = local ?? { fetch: { file: groupFileLink(file.itemId, { version: file.version }) } }
+  // A file in the folder is the folder's, however it came (owner 12-02 msg:cdbda35e): fetched as it is now, as any attachment.
+  const where = local ?? { fetch: { file: groupFileLink(file.itemId) } }
   return `${head}${attachmentLocationLines({ itemId: file.itemId, version: file.version }, where)}`
 }

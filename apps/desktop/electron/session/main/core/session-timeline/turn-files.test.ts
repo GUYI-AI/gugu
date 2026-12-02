@@ -95,7 +95,7 @@ describe('turnFileText (P3 task turn attachments)', () => {
     mocks.resolveAccountFile.mockResolvedValue({ status: 'gone' });
     const turn = await turnFileText('deleted-cache', [doc], false);
     expect(mocks.warn).toHaveBeenCalledWith('Task attachment could not be saved', { sessionId: 'deleted-cache', itemId: doc.itemId, reason: 'File is no longer available' });
-    expect(turn.text).toContain('[Not on this computer. To read or change it: message_download_file {file: "gugu-file://item-doc?v=2"}]');
+    expect(turn.text).toContain('[Not on this computer. To read or change it: message_download_file {file: "gugu-file://item-doc"}]');
   });
 
   it('reports a disabled transfer and does not cache its failed prefetch', async () => {
@@ -117,7 +117,7 @@ describe('turnFileText (P3 task turn attachments)', () => {
     expect(here.dispose).toHaveBeenCalled();
     expect(mocks.saveFileHandle).not.toHaveBeenCalled();
     expect(text.split('\n')[0]).toContain('brief.txt');
-    expect(text).toContain('gugu-file://item-doc?v=2');
+    expect(text).toContain('[Folder file gugu-file://item-doc —');
     expect(text).toContain('[File at local path: /Users/me/brief.txt]');
     expect(text).not.toContain('read-only');
     expect(images).toEqual([]);
@@ -146,8 +146,8 @@ describe('turnFileText (P3 task turn attachments)', () => {
     mocks.resolveAccountFile.mockResolvedValue({ status: 'gone', sha256: null });
     const { text, images } = await turnFileText('task-1', [png], true);
     expect(text.split('\n')[0]).toBe('[Image attached: shot.png]');
-    expect(text).toContain('gugu-file://item-png?v=1');
-    expect(text).toContain('[Not on this computer. To read or change it: message_download_file {file: "gugu-file://item-png?v=1"}]');
+    expect(text).toContain('[Folder file gugu-file://item-png —');
+    expect(text).toContain('[Not on this computer. To read or change it: message_download_file {file: "gugu-file://item-png"}]');
     expect(images).toEqual([]);
   });
 
@@ -155,7 +155,7 @@ describe('turnFileText (P3 task turn attachments)', () => {
     mocks.agentOf.mockResolvedValue(null);
     const { text } = await turnFileText('task-1', [doc], true);
     expect(mocks.resolveAccountFile).not.toHaveBeenCalled();
-    expect(text).toContain('[Not on this computer. To read or change it: message_download_file {file: "gugu-file://item-doc?v=2"}]');
+    expect(text).toContain('[Not on this computer. To read or change it: message_download_file {file: "gugu-file://item-doc"}]');
   });
 
   it('inlines an image only for an ACP turn and only a supported image type', async () => {
