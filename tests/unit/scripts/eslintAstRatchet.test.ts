@@ -53,6 +53,14 @@ afterEach(() => rmSync(root, { force: true, recursive: true }))
 
 describe('ESLint syntax ratchets', () => {
   test('counts the approved classes once per file and reuses cached debt', () => {
+    const parses = join(root, 'parser-invocations')
+    write('parser.cjs', `
+      exports.parseForESLint = (...args) => {
+        require('node:fs').appendFileSync(${JSON.stringify(parses)}, '.')
+        return require('@typescript-eslint/parser').parseForESLint(...args)
+      }
+    `)
+    write('.eslintrc.cjs', "module.exports = { root: true, parser: './parser.cjs', parserOptions: { sourceType: 'module' } }")
     write(testFile, `
       type Explicit = any
       const values = [undefined as any, <any>undefined]
@@ -78,8 +86,9 @@ describe('ESLint syntax ratchets', () => {
       { rule: 'renderer-main-import', file: testFile, count: 1 },
       { rule: 'test-tmp-path', file: testFile, count: 2 },
     ])
+    expect(readFileSync(parses, 'utf8')).toBe('..')
     expect(lint()).toEqual({ status: 0, output: '' })
-    expect(lint()).toEqual({ status: 0, output: '' })
+    expect(readFileSync(parses, 'utf8')).toBe('..')
   }, 20_000)
 
   test('warns when a count decreases and lets prune record the reduction', () => {
