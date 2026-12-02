@@ -24,26 +24,25 @@ export function sameInput(a: InputAdmissionPayload, b: InputAdmissionPayload): b
     && isDeepStrictEqual(a.annotations ?? [], b.annotations ?? []);
 }
 
-/** Message metadata as written by the send path (`sourceInput`) and the pending queue (`delivery`). */
-type ReceiptMetadata = {
-  kind: string;
-  sourceInput?: { text: string; files?: SessionMessageDelivery['files']; attachments?: SessionMessageDelivery['attachments']; annotations?: SessionMessageDelivery['annotations'] };
-  delivery?: SessionMessageDelivery;
-};
+type ReceiptMetadata = { kind: string; delivery?: SessionMessageDelivery;
+  sourceInput?: Pick<InputAdmissionPayload, 'text' | 'files' | 'attachments' | 'annotations'> };
+
+function matchReceipt(input: InputAdmissionPayload, text: string, delivery?: SessionMessageDelivery, source?: ReceiptMetadata['sourceInput']) {
+  const original = source ?? { text, files: delivery?.files, attachments: delivery?.attachments, annotations: delivery?.annotations };
+  return sameInput(input, { ...input, ...original, steerIfBusy: delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';
+}
 
 /** A lost ACK cannot undo custody. Check the original receipt before refusing a replay. */
 export function priorInputAdmission(input: InputAdmissionPayload): 'accepted' | 'uncertain' | null {
   if (!input.clientMessageId) return null;
   const fork = runtimeForkInput(input.conversationId, input.clientMessageId);
-  if (fork) return sameInput(input, { ...input, text: fork.message.text,
-    files: fork.message.delivery?.files, attachments: fork.message.delivery?.attachments, annotations: fork.message.delivery?.annotations, steerIfBusy: fork.message.delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';
+  if (fork) return matchReceipt(input, fork.message.text, fork.message.delivery);
   const receipt = readAcceptedMessage(input.clientMessageId);
   if (!receipt) return null;
   if (receipt.sessionId !== input.conversationId || receipt.sender !== 'user') return 'uncertain';
   const metadata: ReceiptMetadata | null = receipt.metadata ? JSON.parse(receipt.metadata) : null;
   if (metadata?.kind !== 'ordinary-message' && metadata?.kind !== 'session-direct') return 'uncertain';
-  const original = metadata.sourceInput ?? { text: receipt.content, files: metadata.delivery?.files, attachments: metadata.delivery?.attachments, annotations: metadata.delivery?.annotations };
-  return sameInput(input, { ...input, ...original, steerIfBusy: metadata.delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';
+  return matchReceipt(input, receipt.content, metadata.delivery, metadata.sourceInput);
 }
 
 /** Creation recovery must read durable ownership, not an in-memory fork or a caller reply. */
