@@ -34,8 +34,8 @@ function setup({ browserFeatures = true, server = false } = {}) {
     setSubscriptionMigrationPreparation: vi.fn(), prepareSubscriptionMigration: vi.fn(),
     setAgentScheduleDelivery: vi.fn(), messageSessionDeliveryFrom: vi.fn(),
     setProgramSurfaceBridge: vi.fn(), answerCall: vi.fn(), stopPageWatches: vi.fn(),
-    captureAgentHomeUpgradeProfile, firstRunAtBoot, installClearDataPolyfill, registerWebviewAttachPolicy,
-    setupPreviewProtocol, registerExtensionBridge: registerAppBridge, setSessionAcpSessionStopper, installExtensionBridgeRelay: installAppBridgeRelay,
+    captureAgentHomeUpgradeProfile, firstRunAtBoot, migrateAppInstallDirectory: mark('app-directory'), installClearDataPolyfill, registerWebviewAttachPolicy,
+    setupPreviewProtocol, registerAppBridge, setSessionAcpSessionStopper, installAppBridgeRelay,
     db: { select: () => ({ from: () => ({ where: () => ({ limit: readRuntime }) }) }) },
     sessions: { id: 'id', runtime: 'runtime' }, eq: vi.fn(),
     sessionLife: () => ({ interrupt }),
@@ -62,7 +62,7 @@ describe('embedded session host preparation', () => {
     expect(f.setHostIpc).toHaveBeenCalledExactlyOnceWith(f.hostIpc)
     expect(f.hostIpc.onConnectionClosed.mock.calls).toEqual([[f.releaseSubscriptionsOf], [f.releasePlacementsOf]])
     expect(f.order).toEqual([
-      'host-ipc', 'capture-profile', 'first-run-profile', 'clear-data-shim', 'webview-admission',
+      'host-ipc', 'capture-profile', 'first-run-profile', 'app-directory', 'clear-data-shim', 'webview-admission',
       'preview-protocol', 'extension-bridge', 'extension-relay', 'bundled-node',
     ])
   })
@@ -73,7 +73,7 @@ describe('embedded session host preparation', () => {
     expect(f.run().migrateAgentHomes).toBe(true)
     expect(f.firstRunAtBoot).toHaveBeenCalledExactlyOnceWith(false)
     expect(f.warn).toHaveBeenCalledOnce()
-    expect(f.order).toEqual(['host-ipc', 'capture-profile', 'first-run-profile'])
+    expect(f.order).toEqual(['host-ipc', 'capture-profile', 'first-run-profile', 'app-directory'])
     const web = setup({ browserFeatures: false })
     expect(web.run().priorProfile).toBe(false)
     expect(web.captureAgentHomeUpgradeProfile).not.toHaveBeenCalled()

@@ -29,17 +29,17 @@ function setup(headless: boolean) {
   const globals = {
     ...path.posix, createHash,
     process: { env: {} }, app: { getPath: () => '/profile' },
-    appSourcesRoot: '/sources', extensionDataRoot: (id: string) => '/data/' + id, appKey: vi.fn(),
-    extensionsService: () => service,
-    extensionPrograms: { agentToolsRefusal: (id: string) => id === 'refused' },
+    appSourcesRoot: '/sources', appDataRoot: (id: string) => '/data/' + id, appKey: vi.fn(),
+    appsService: () => service,
+    appProgramRegistry: { agentToolsRefusal: (id: string) => id === 'refused' },
     bundleContentDigest: (dir: string) => 'digest:' + dir,
     sessionSnapshotDir: (_root: string, id: string, _digest: string) => '/frozen/' + id,
     ensureSessionSnapshot: vi.fn((_installed: string, snapshot: string) => snapshot),
     log: { warn: vi.fn() },
     localAgentForSession: vi.fn(async () => ({ name: 'Agent Here', gugu_user_id: 'agent-1' })),
     agentIdsBySession: async () => new Map([['session-1', 'agent-1']]),
-    runExtensionAgentAction: runAppAgentAction, askInstallInSession, requestExtensionInstallConsent: requestAppInstallConsent,
-    checkExtensionSurface: vi.fn(), runHumanTool, humanToolPending: vi.fn(),
+    runAppAgentAction, askInstallInSession, requestAppInstallConsent,
+    checkAppSurface: vi.fn(), runHumanTool, humanToolPending: vi.fn(),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/core/apps/host-app-management.ts', import.meta.url), 'utf8')
   const exports = {} as typeof import('../../../../apps/desktop/electron/session/main/core/apps/host-app-management')
@@ -72,9 +72,9 @@ describe('embedded session host extension wiring', () => {
     await expect(f.runEmdashExtensionAction(action, { sessionId: 'session-1', signal })).resolves.toBe('session decision')
     expect(f.runHumanTool).toHaveBeenCalledExactlyOnceWith('session-1', 'app_install', signal, expect.any(Function), f.humanToolPending)
     expect(f.askInstallInSession).toHaveBeenCalledExactlyOnceWith('session-1', 'install request', { name: 'Agent Here', agentUserId: 'agent-1' }, undefined, signal)
-    const [[, options]] = f.runExtensionAgentAction.mock.calls
+    const [[, options]] = f.runAppAgentAction.mock.calls
     await expect(options.notifyInstalledChanged?.()).resolves.toBeUndefined()
-    expect(f.requestExtensionInstallConsent).not.toHaveBeenCalled()
+    expect(f.requestAppInstallConsent).not.toHaveBeenCalled()
     await expect(f.runEmdashExtensionAction(action)).resolves.toBe('window decision')
     expect(f.runHumanTool).toHaveBeenCalledOnce()
   })

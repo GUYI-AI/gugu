@@ -26,7 +26,7 @@ function setup() {
     sessionMcpDeliveryOn: vi.fn(() => ({ channel: 'stdio' as string | null })),
     mcpService: { listForAgent: vi.fn(async () => [{ name: 'existing' }]) },
     planLibraryMcpDelivery: vi.fn((_input: { own: ReadonlySet<string> }) => ({ servers: [], leftOut: [] })),
-    LIBRARY_SKILL_EXTENSION_ID: 'skills-id',
+    LIBRARY_SKILL_APP_ID: 'skills-id',
     skillLibraryService: { forSession: vi.fn(async () => ({ skills: [{ name: 'Skill', description: 'Description', dir: '/skills' }] })) },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/core/sessions/host-session-capabilities.ts', import.meta.url), 'utf8')
