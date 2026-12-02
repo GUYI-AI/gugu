@@ -30,8 +30,8 @@ export function outlineOf(preview) {
   return headings.map((heading) => ({ heading, depth: Number(heading.tagName[1]) - top, text: wordsOf(heading) }))
 }
 
-/** The outline in `nav`, of the document `preview` scrolls. */
-export function mountOutline(nav, preview) {
+/** The outline in `nav`, of the document `doc` (the rendered page) that `preview` scrolls. */
+export function mountOutline(nav, preview, doc) {
   let items = []
   let at = -1
   // A press's heading stays marked while the page scrolls to it, and after.
@@ -75,7 +75,7 @@ export function mountOutline(nav, preview) {
   // Drawn from what the preview shows, whenever that changes: the file rendered again, the document drawn again for a
   // theme, the page cleared for another file. Kept as it is while the preview has the same headings (code being coloured).
   const draw = () => {
-    const outline = outlineOf(preview) ?? []
+    const outline = outlineOf(doc) ?? []
     if (outline.length === items.length && outline.every(({ heading, text }, i) => items[i].heading === heading && items[i].button.textContent === text)) return
     items = []
     at = -1
@@ -100,6 +100,6 @@ export function mountOutline(nav, preview) {
     }))
     follow()
   }
-  new MutationObserver(draw).observe(preview, { childList: true, subtree: true })
+  new MutationObserver(draw).observe(doc, { childList: true, subtree: true })
   draw()
 }
