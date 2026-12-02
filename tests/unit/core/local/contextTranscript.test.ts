@@ -65,6 +65,49 @@ describe('the existing transcript parser context view', () => {
     expect(conversation.turns.map((turn) => turn.content)).toEqual(['Inspect the project'])
   })
 
+  it('prefers top-level rendering and uses basename fallback only for unqualified warnings', async () => {
+    const rendered = 'WARNING: /project/CLAUDE.md was truncated\nWarning: NOTES.md exceeds the limit'
+    const { path, options } = await fixture('claude-code', [
+      { type: 'attachment', sessionId: 'claude-main', rendered, attachment: {
+        type: 'instructions',
+        rendered: 'WARNING: /home/CLAUDE.md was truncated',
+        files: [
+          { path: '/project/CLAUDE.md', type: 'Project', content: 'project' },
+          { path: '/home/CLAUDE.md', content: 'home' },
+          { path: 'C:\\project\\NOTES.md', type: 45, content: 'windows' },
+          { path: '/home/NOTES.md', content: 'notes' },
+        ],
+      } },
+    ])
+
+    const context = await readLocalTranscript(path, 'claude-code', { ...options, view: 'context' })
+    expect(context.loaded).toEqual([
+      { path: '/project/CLAUDE.md', kind: 'instruction-file', scope: 'Project', chars: 7, truncated: true, at },
+      { path: '/home/CLAUDE.md', kind: 'instruction-file', scope: null, chars: 4, truncated: false, at },
+      { path: 'C:\\project\\NOTES.md', kind: 'instruction-file', scope: null, chars: 7, truncated: true, at },
+      { path: '/home/NOTES.md', kind: 'instruction-file', scope: null, chars: 5, truncated: true, at },
+      { path: null, kind: 'rendered-total', scope: null, chars: rendered.length, truncated: true, at },
+    ])
+  })
+
+  it('retains explicit empty rendering and skips malformed instructions and nested memory entries', async () => {
+    const { path, options } = await fixture('claude-code', [
+      { type: 'attachment', sessionId: 'claude-main', rendered: '', attachment: {
+        type: 'instructions',
+        rendered: 'WARNING: SHOULD-NOT-LEAK.md was truncated',
+        files: [false, { path: '/invalid', content: 3 }, { path: '/empty', content: '' }],
+      } },
+      { type: 'attachment', sessionId: 'claude-main', attachment: { type: 'nested_memory', path: 3 } },
+    ])
+
+    const context = await readLocalTranscript(path, 'claude-code', { ...options, view: 'context' })
+    expect(context.loaded).toEqual([
+      { path: '/empty', kind: 'instruction-file', scope: null, chars: 0, truncated: false, at },
+      { path: null, kind: 'rendered-total', scope: null, chars: 0, truncated: false, at },
+    ])
+    expect(context.nested).toEqual([])
+  })
+
   it('uses Codex base instructions and world-state metadata, with distinct shell input refs only', async () => {
     const { path, options } = await fixture('codex', [
       { type: 'session_meta', payload: { id: 'codex-main', cwd: '/project', base_instructions: { text: 'base private text' } } },
