@@ -20,7 +20,6 @@ import {
 } from './shared';
 import { createTreeJsonlSource, type TreeNode } from './tree-jsonl';
 
-
 /** pi 的会话文件(pi `docs/session-format.md`):条目经 `id` / `parentId` 成树，文件头(`type: session`)不在树上。 */
 export function createPiJsonlSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions): SessionRecordSource {
   return createTreeJsonlSource(locator, options, () => resolveSessionFile(locator), {
@@ -35,8 +34,6 @@ export function createPiJsonlSource(locator: SessionRecordLocator, options?: Ses
     decode
   });
 }
-
-// ─── 定位 ────────────────────────────────────────────────────────────────────
 
 /**
  * 终端腿上咕咕记下的是会话文件的绝对路径(pi 扩展报 `ctx.sessionManager.getSessionFile()`);
@@ -58,7 +55,6 @@ async function resolveSessionFile(locator: SessionRecordLocator): Promise<string
   );
 }
 
-// ─── 映射 ────────────────────────────────────────────────────────────────────
 // 消息形状见 pi `docs/message-types.md`:user / assistant / toolResult 三种进时间线;
 // system、自定义这些是给模型看的上下文，不是谁说的话;压缩条目读成那次压缩。
 
@@ -76,30 +72,27 @@ function decode(entry: TreeNode): RecordEntry[] {
   const at = typeof message.timestamp === 'number' ? message.timestamp : parseTimestamp(entry.raw.timestamp);
   const stamp = at !== undefined ? { at } : {};
   const key = (index: number) => `pi:${entry.id}#${index}`;
-  const out: RecordEntry[] = [];
-
   if (message.role === 'user') {
-    blocksOf(message.content).forEach((block, index) => {
-      out.push({ key: key(index), ...stamp, event: messageEvent('user', block, piUserMessageId(entry.id)) });
-    });
-    return out;
+    return blocksOf(message.content).map((block, index) => ({
+      key: key(index), ...stamp, event: messageEvent('user', block, piUserMessageId(entry.id)),
+    }));
   }
 
   if (message.role === 'toolResult') {
     const toolCallId = typeof message.toolCallId === 'string' ? message.toolCallId : entry.id;
     const blocks = blocksOf(message.content);
-    out.push({
+    return [{
       key: key(0),
       ...stamp,
       event: toolCallResult(toolCallId, message.isError === true ? 'failed' : 'completed', {
         text: blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n'),
         images: blocks.filter((block) => block.type === 'image'),
       })
-    });
-    return out;
+    }];
   }
 
   if (message.role !== 'assistant') return [];
+  const out: RecordEntry[] = [];
   const blocks = Array.isArray(message.content) ? message.content : [];
   blocks.forEach((value: unknown, index) => {
     const event = assistantBlock(asRecord(value), key(index));
