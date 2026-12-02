@@ -3,10 +3,10 @@ import { chatDb } from './supabase'
 /** Released community backends support the previous RPC signatures. Only an
  * absent entry point negotiates that protocol; transport and SQL errors propagate. */
 export async function readListRows(ids: readonly string[], signal: AbortSignal) {
-  const args = { p_chat_ids: [...ids], p_limit: ids.length }
-  const answer = await chatDb.rpc('list_rows_v2', args).abortSignal(signal)
+  const chatIds = [...ids]
+  const answer = await chatDb.rpc('list_rows_v2', { p_chat_ids: chatIds, p_limit: ids.length }).abortSignal(signal)
   return answer.error?.code === 'PGRST202'
-    ? chatDb.rpc('list_rows', args).abortSignal(signal) : answer
+    ? chatDb.rpc('list_rows', { p_chat_ids: chatIds, p_limit: ids.length }).abortSignal(signal) : answer
 }
 
 export async function readListSnapshot(signal: AbortSignal) {
