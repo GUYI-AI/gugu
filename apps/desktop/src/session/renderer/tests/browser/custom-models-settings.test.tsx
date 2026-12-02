@@ -1012,8 +1012,10 @@ it('manages connection settings and stages catalog changes until the connection 
   await until('the connection editor closes', () => dialog.query() === null);
   expect(state.saved?.models).toEqual([...connection.models, { id: 'catalog-model' }]);
   expect(state.saved?.disabledModels).toEqual([]);
-  // As editing one model does (dev): the saved key at the saved address is asked about the connection's first model.
-  expect(state.probes[0]).toEqual({ connectionId: connection.id, baseUrl: 'https://provider.test/v1', modelId: 'enabled-model' });
+  // As editing one model does (dev): the saved key at the saved address is asked about the connection's first model, with
+  // its list read on its own beside the check.
+  const check = { connectionId: connection.id, baseUrl: 'https://provider.test/v1', modelId: 'enabled-model' };
+  expect(state.probes.slice(0, 2)).toEqual([{ ...check, listOnly: true }, check]);
 });
 
 
