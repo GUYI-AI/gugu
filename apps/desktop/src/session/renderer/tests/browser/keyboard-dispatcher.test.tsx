@@ -236,6 +236,27 @@ describe('⌘W over a modal', () => {
 });
 
 describe('the mark-all-read shortcut belongs to the workspace', () => {
+  it('leaves an auxiliary window and an IME composition in charge of their keys', () => {
+    const mark = vi.fn();
+    provide({ scopeId: 'app', getCommands: () => [{ id: 'chat.markAllRead', execute: mark }] });
+    const escape = (isComposing = false) => new KeyboardEvent('keydown', {
+      key: 'Escape', code: 'Escape', shiftKey: true, cancelable: true, view: window, isComposing,
+    });
+
+    const auxiliary = escape();
+    expect(dispatchKey(auxiliary, 'aux')).toBe(false);
+    expect(auxiliary.defaultPrevented).toBe(false);
+    const composition = escape(true);
+    expect(dispatchKey(composition, 'bubble')).toBe(false);
+    expect(composition.defaultPrevented).toBe(false);
+    expect(mark).not.toHaveBeenCalled();
+
+    const workspace = escape();
+    expect(dispatchKey(workspace, 'bubble')).toBe(true);
+    expect(workspace.defaultPrevented).toBe(true);
+    expect(mark).toHaveBeenCalledOnce();
+  });
+
   it('leaves fields and overlays alone and takes the key again on the conversation pane', async () => {
     const mark = vi.fn();
     provide({ scopeId: 'app', getCommands: () => [{ id: 'chat.markAllRead', execute: mark }] });
