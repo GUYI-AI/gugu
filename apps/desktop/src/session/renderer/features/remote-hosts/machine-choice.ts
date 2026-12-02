@@ -64,59 +64,42 @@ function localPlatform(): string | null {
   }
 }
 
+const updateLabels = new Map<HostConnectionState | null, MachineChoice['outdated']>([
+  ['updating', 'updating'], ['update-failed', 'failed'], ['outdated', 'idle'],
+]);
 /** 名下别的一台机器 → 选择器里的一行。各处(资源库、已安排、设置、导入、新建框)同一份换算。 */
 export function machineChoiceFromHost(
   device: RemoteHostDevice,
   connection: HostConnectionState | null,
   hint?: string | null
 ): MachineChoice {
+  const outdated = updateLabels.get(connection);
+  const attention = isSshAttention(connection) ? connection : null;
   return {
     id: device.id,
     label: device.label,
     isLocal: false,
-    isOnline: device.isOnline && !isSshAttention(connection),
-    ...(isSshAttention(connection) ? { sshAttention: connection } : {}),
+    isOnline: device.isOnline && attention === null,
+    ...(attention ? { sshAttention: attention } : {}),
     notResponding: connection === 'reconnecting',
     ...(connection === 'sign-in' ? { needsSignIn: true } : {}),
-    ...outdatedOf(connection),
-    ...cloudComputerOf(device, connection),
+    ...(outdated ? { outdated } : {}),
+    // 云电脑没醒着:连接状态说得最全(含这一端叫醒没成);调用方没给连接状态时,照设备行上管家说的。
+    ...(connection === 'asleep' || connection === 'waking' || connection === 'wake-failed'
+      ? { cloudComputer: connection }
+      : device.cloudComputer === 'asleep' || device.cloudComputer === 'waking'
+        ? { cloudComputer: device.cloudComputer }
+        : {}),
     platform: device.platform,
     lastSeenAt: device.lastSeenAt,
-    kind: kindOf(device),
-    link: linkOf(device),
+    // 老宿主不报种类 = 老的咕咕桌面(咕咕 server 从第一版起就报)。云电脑也是 server,但它是平台开的那一台,单说。
+    kind: device.cloudComputer ? 'cloudComputer' : device.hostKind === 'server' ? 'server' : 'computer',
+    // 云电脑 ❌ 标连法:它不是「添加一台机器」加进来的。
+    link: device.cloudComputer
+      ? null
+      : (device.directTerminal && !device.viaTunnel) || device.connectVia === 'ssh' ? 'ssh' : device.hostKind === 'server' ? 'tunnel' : null,
     hint: hint ?? null,
   };
-}
-
-function outdatedOf(connection: HostConnectionState | null) {
-  return connection === 'updating'
-    ? { outdated: 'updating' as const }
-    : connection === 'update-failed'
-      ? { outdated: 'failed' as const }
-      : connection === 'outdated'
-        ? { outdated: 'idle' as const }
-        : {};
-}
-
-// 云电脑没醒着:连接状态说得最全(含这一端叫醒没成);调用方没给连接状态时,照设备行上管家说的。
-function cloudComputerOf(device: RemoteHostDevice, connection: HostConnectionState | null) {
-  return connection === 'asleep' || connection === 'waking' || connection === 'wake-failed'
-    ? { cloudComputer: connection }
-    : device.cloudComputer === 'asleep' || device.cloudComputer === 'waking'
-      ? { cloudComputer: device.cloudComputer }
-      : {};
-}
-
-// 老宿主不报种类 = 老的咕咕桌面(咕咕 server 从第一版起就报)。云电脑也是 server,但它是平台开的那一台,单说。
-function kindOf(device: RemoteHostDevice): MachineChoice['kind'] {
-  return device.cloudComputer ? 'cloudComputer' : device.hostKind === 'server' ? 'server' : 'computer';
-}
-
-// 云电脑 ❌ 标连法:它不是「添加一台机器」加进来的。
-function linkOf(device: RemoteHostDevice): MachineChoice['link'] {
-  return device.cloudComputer
-    ? null
-    : (device.directTerminal && !device.viaTunnel) || device.connectVia === 'ssh' ? 'ssh' : device.hostKind === 'server' ? 'tunnel' : null;
 }
 
 /**
