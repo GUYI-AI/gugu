@@ -33,7 +33,7 @@ import { appKey } from '@shared/extensions/app-identity'
 import './core/extensions/preinstalled-apps' // load order only: used by ./boot-services
 import './core/extensions/first-run-apps' // load order only: used by ./boot-prepare
 import './core/extensions/first-run-record' // load order only: used by ./boot-prepare
-import { initializeAgentHomeUpgrade } from './core/agents/agent-homes'
+import './core/agents/agent-homes' // load order only: used by ./boot-lifecycle
 import './core/extensions/auto-update-apps' // load order only: used by ./boot-services
 import { extensionPrograms, type ExtensionPrograms } from './core/extensions/extension-programs'
 import type { ExtensionManifest, ExtensionMcpServerContribution } from '@shared/extensions/manifest'
@@ -48,7 +48,7 @@ import {
 // import 只会拿到复制品。
 import '@main/core/secrets/encrypted-app-secrets-store' // load order only: used by ./boot-services
 import { interruptTuiTurn } from '@main/core/sessions/interrupt-tui-turn'
-import { resolveSystemProxy } from '../../foundation/egress/harness-proxy'
+import '../../foundation/egress/harness-proxy' // load order only: used by ./boot-lifecycle
 export { setUserPathRefresher } from './utils/userEnv'
 // #5873 同一个属主的另一半:整份登录 shell 环境的快照。PATH 早就在补,而 key / 代理
 // 一直没人送 —— 终端腿靠 `-il` 自己 source 到,TUI 腿(`zsh -c`)与聊天腿(裸 spawn)读不到。
@@ -65,7 +65,7 @@ export { setSessionHostLocale } from './core/host-locale'
 export { startNativeConversationInboxHost } from './core/sessions/native-conversation-inbox'
 import { createHash } from 'node:crypto'
 import 'node:perf_hooks' // load order only: used by ./boot-shutdown
-import { app, BrowserWindow, MessageChannelMain, session as electronSession, type IpcMain } from 'electron'
+import { app, BrowserWindow, MessageChannelMain, type IpcMain } from 'electron'
 import { installDevicePaneRelay } from './host-ws/device-pane-relay'
 import { installDeviceSessionHost } from './host-ws/device-session-host'
 import {
@@ -344,9 +344,9 @@ export function setExtensionHostWindowChannel(channel: ExtensionHostWindowChanne
     pushContext: pushContextToAllSurfaces,
   })
 }
-import { reconcileResourceSampler } from '@main/core/resource-monitor/resource-sampler'
-import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers'
-import { warmBundledMise } from '@main/core/dependencies/mise-installer'
+import '@main/core/resource-monitor/resource-sampler' // load order only: used by ./boot-lifecycle
+import '@main/core/dependencies/dependency-managers' // load order only: used by ./boot-lifecycle
+import '@main/core/dependencies/mise-installer' // load order only: used by ./boot-lifecycle
 import { ensureAgentInstalled } from '@main/core/agents/ensure-agent-installed'
 import '@main/core/projects/project-manager' // load order only: used by ./agent-session-start
 import '@main/core/runtime/runtime-manager' // load order only: used by ./boot-shutdown
@@ -358,17 +358,17 @@ import {
   type SessionScope,
 } from '@shared/core/sessions/sessionEvents'
 import { log } from '@main/lib/logger'
-import { events } from '@main/lib/events'
-import { installSessionLife, sessionLife } from '@main/core/sessions/session-life'
+import '@main/lib/events' // load order only: used by ./boot-lifecycle
+import { sessionLife } from '@main/core/sessions/session-life'
 import '@main/core/sessions/session-life-creation' // load order only: used by ./agent-session-start
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./agent-session-start
-import { isLifeSession, lifeSessions, lifeStore } from '@main/core/sessions/session-pending'
-import { sessionLifeSources } from '@main/core/sessions/session-life-host'
-import { nativePendingInputLookup } from '@main/core/sessions/session-pending-history'
-import { createAcpLegAdapter } from '@main/core/acp/session-life-acp'
-import { forkStore, runtimeFork, runtimeForks, runtimeForksOf } from '@main/core/sessions/session-life-forks'
-import { sessionOwnedBy } from '@main/core/sessionpage/sessionpage-session-agent'
-import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents'
+import { isLifeSession } from '@main/core/sessions/session-pending'
+import '@main/core/sessions/session-life-host' // load order only: used by ./boot-lifecycle
+import '@main/core/sessions/session-pending-history' // load order only: used by ./boot-lifecycle
+import '@main/core/acp/session-life-acp' // load order only: used by ./boot-lifecycle
+import '@main/core/sessions/session-life-forks' // load order only: used by ./boot-lifecycle
+import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./boot-lifecycle
+import '@shared/core/sessions/sessionEvents' // load order only: used by ./boot-lifecycle
 import type { LifeStatus, LifeView } from '@shared/core/sessions/session-life'
 import './core/pty/gugu-node' // load order only: used by ./boot-prepare
 import { createStageLedger } from '@main/lib/stage-ledger'
@@ -382,6 +382,7 @@ import { initializeSessionHostDatabase } from './boot-database'
 import { prepareSessionHost, type SessionHostBootOptions } from './boot-prepare'
 import { connectSessionHostServices, initializeSessionHostSettings, prepareSessionHostApps } from './boot-services'
 import { createSessionHostShutdown } from './boot-shutdown'
+import { initializeSessionHostProxy, installSessionHostLifecycle, startSessionHostReconciliation } from './boot-lifecycle'
 
 // The full router, re-exported so the host's renderer IPC bridge can type the surface.
 export const emdashRpcRouter = rpcRouter
@@ -444,35 +445,12 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   const { ipcMain, firstRun, migrateAgentHomes, priorProfile, browserFeatures } = prepareSessionHost(options, HEADLESS_SERVER)
 
   await initializeSessionHostDatabase()
-  // session-life: the single owner of ACP session lifecycle. Installed before any entry can deliver; the host signs
-  // it in once its account is known.
-  installSessionLife({
-    sessions: lifeSessions,
-    store: sessionId => runtimeFork(sessionId) ? forkStore : lifeStore,
-    adapter: sessionId => createAcpLegAdapter(sessionId, runtimeFork(sessionId)),
-    forks: runtimeForksOf,
-    allForks: runtimeForks,
-    parentOf: sessionId => runtimeFork(sessionId)?.parentId ?? null,
-    ownedBy: (sessionId, userId) => sessionOwnedBy(sessionId, process.env, userId),
-    markRead: row => sessionLifeSources.markRead(row),
-    reportFailure: (rows, cause) => sessionLifeSources.reportFailure(rows, cause),
-    nativeInputs: sessionId => nativePendingInputLookup(sessionId),
-    publish: view => {
-      events.emit(sessionLifeViewChannel, view)
-      for (const cb of lifeViewSubscribers) cb(view)
-    },
-    removed: sessionId => log.info('session-life: session removed', { sessionId }),
-    failed: (sessionId, error) => log.error('session-life: failure', { sessionId, error: String(error) }),
-    logger: log,
-    now: Date.now,
-  })
-  if (migrateAgentHomes) initializeAgentHomeUpgrade(priorProfile)
+  installSessionHostLifecycle(lifeViewSubscribers, migrateAgentHomes, priorProfile)
   // Task names: a bound task is named by its roster identity (task-name.ts). The roster keys were just
   // renamed above, and every reader of a name below (search backfill first) needs the projection.
   await loadTaskNames()
   await loadAcpForkHandshakes()
-  // #6892 起任何 agent / worker 之前问一次系统代理,只补给 agent 与安装器(egress/harness-proxy.ts)。
-  log.info('[session-host] system proxy for agent processes', await resolveSystemProxy((url) => electronSession.defaultSession.resolveProxy(url)))
+  await initializeSessionHostProxy()
 
   const { updateInterrupted, lastExit, presenceReconciliation } = await recoverInterruptedSessionHostWork()
   prepareSessionHostApps(browserFeatures, firstRun, sweepExtensionSessionLeftovers)
@@ -486,21 +464,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   // --- Surface #1: the RPC router registration (index.ts:183). ---
   registerRPCRouter(rpcRouter, app.isPackaged ? ipcMain : withRpcLogging(ipcMain))
 
-  // --- Post-registration reconcilers (index.ts:185-215). Fire-and-forget. ---
-  void reconcileResourceSampler()
-  const discover = () => {
-    // Optional startup work, like the inventory: the first agent install should not pay mise's first launch.
-    void warmBundledMise()
-    return ensureAgentDependenciesProbed(localDependencyManager)
-  }
-  discover().catch((e: unknown) => {
-    log.error('Failed to probe dependencies:', e)
-  })
-  // @@@3130 GitHub 账号对账**不在这里跑**。它三步里任何一步碰到已有数据都会写加密存储 →
-  // safeStorage → macOS 钥匙串,而开机时用户可能连登录都还没做,系统会弹窗要开机密码(全新
-  // profile 上那把钥匙其实没有任何东西要解)。改由 githubController.getAccountState 惰性触发
-  // 且只跑一次 —— renderer 的 GithubContext 在 mount 时就查这个 RPC,功能没有损失。
-  // ❌ 别把 reconcile 挪回开机。
+  startSessionHostReconciliation()
 
   await resumeHostUpdate(updateInterrupted, lastExit, app.getVersion())
   // Only arms a timer after boot: no maintenance SQL, connection or worker here.
