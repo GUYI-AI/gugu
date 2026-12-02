@@ -770,27 +770,32 @@ export const ComposerForStore = observer(function ComposerForStore({
   }, [store, platformCatalog, reportInputFailure, translate, onModelMenuRequest]);
 
   const writingModel = useRef(false);
-  const contextThresholds = useContextThresholds(providerId, machineRegistry.machineOf(store.projectId), sessionRecord?.contextChoice,
-    store.isTransient ? undefined : async (choice: SessionContextChoice, effort) => {
-      if (writingModel.current || reloading) throw new Error('A session setting is already changing');
-      const selection = composerModelSelection(choice.model);
-      const source = selection.source === 'platform' ? 'platform' : 'own';
-      const label = sessionModelOptions?.[choice.model]?.name ?? selection.modelId;
-      const reply = store.session?.sessionState.current().lifecycle === 'working' ? store.session.activeTurn.current() : null;
-      writingModel.current = true;
-      try {
-        if (reply) toast({ tier: 'info', title: translate('chat.modelSwitchContinuing', { model: label }), position: 'bottom-right' });
-        const target: RestartTarget = {
-          dimension: 'model', value: selection.modelId, source, label, contextChoice: choice,
-          ...(sessionRecord?.providerSessionId && effort !== undefined ? { effort } : {}),
-        };
-        if (!await applyReload(target, reply?.id)) {
-          throw new Error('The session did not apply the context choice');
-        }
-      } finally {
-        writingModel.current = false;
+  /** Restart onto `model` so a context choice or a saved auto-compaction point applies now, continuing a running reply. */
+  const restartForContext = async (model: string, choice: SessionContextChoice | undefined, effort?: string) => {
+    if (writingModel.current || reloading) throw new Error('A session setting is already changing');
+    const selection = composerModelSelection(model);
+    const source = selection.source === 'platform' ? 'platform' : 'own';
+    const label = sessionModelOptions?.[model]?.name ?? selection.modelId;
+    const reply = store.session?.sessionState.current().lifecycle === 'working' ? store.session.activeTurn.current() : null;
+    writingModel.current = true;
+    try {
+      if (reply) toast({ tier: 'info', title: translate('chat.modelSwitchContinuing', { model: label }), position: 'bottom-right' });
+      const target: RestartTarget = {
+        dimension: 'model', value: selection.modelId, source, label, ...(choice && { contextChoice: choice }),
+        ...(sessionRecord?.providerSessionId && effort !== undefined ? { effort } : {}),
+      };
+      if (!await applyReload(target, reply?.id)) {
+        throw new Error('The session did not apply the context choice');
       }
-    });
+    } finally {
+      writingModel.current = false;
+    }
+  };
+  const contextThresholds = useContextThresholds(providerId, machineRegistry.machineOf(store.projectId), sessionRecord?.contextChoice,
+    store.isTransient ? undefined : (choice, effort) => restartForContext(choice.model, choice, effort),
+    // A saved point reaches the harness only at spawn: a session that has started restarts onto it now.
+    store.isTransient || !sessionRecord?.providerSessionId ? undefined
+      : model => restartForContext(model, sessionRecord.contextChoice?.model === model ? sessionRecord.contextChoice : undefined));
   // #3992 owner 2026-11-26「直接省事不问就好了……切模型后可以程序化让他续跑」: a model switch that needs a restart restarts
   // right away, with no confirm. A reply running by then is interrupted and continued on the new model, the same path as
   // a switch made while replying (`applyReload` with its id, 1b361b96). The MCP, permission and manual restarts still ask.

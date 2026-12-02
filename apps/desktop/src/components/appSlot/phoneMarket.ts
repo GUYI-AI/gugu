@@ -53,8 +53,10 @@ interface PhoneMarket {
   onRefreshed(listener: (refreshed: MarketRefreshed) => void): () => void
 }
 
+type MarketRead = (relativePath: string, maxBytes?: number) => Promise<Uint8Array>
+
 export function phoneMarket(
-  read: (relativePath: string, maxBytes?: number) => Promise<Uint8Array>,
+  read: MarketRead,
   host: () => MarketHost,
   store: MarketSnapshotStore,
   onRefreshFailure?: (error: unknown) => void,
@@ -64,38 +66,9 @@ export function phoneMarket(
 ): PhoneMarket {
   const snapshot = marketSnapshotSource({ readIndex: async () => new TextDecoder().decode(await read('index.json')), store, onFailure: onRefreshFailure })
   const index = async (fresh: boolean): Promise<MarketIndex> => (await (fresh ? snapshot.fresh() : snapshot.current())).index
-  /**
-   * #1931 An App the trust table names comes only as its signed release, as on the desktop (market-catalog.ts
-   * `materialize`): `release.json` and its signature fetched and verified — the market's own contract, the shipped keys,
-   * scope and revocation, this App and version, the very package the index names, this gugu inside its range — before the
-   * package is. A version listed without one is refused. Every other App is fetched as before.
-   */
-  const signedRelease = async (appId: string, row: MarketIndexVersion) => {
-    if (!releaseRequired(trust, appId)) return undefined
-    if (!row.release) throw new Error(`${appId}@${row.version} is listed without the signed release gugu requires for it`)
-    try {
-      const raw = await read(row.release.manifest, MAX_RELEASE_MANIFEST_BYTES)
-      const signature = await read(row.release.signature, RELEASE_SIGNATURE_BYTES)
-      const release = verifyMarketRelease(
-        { appId, version: row.version, keyId: row.release.keyId, raw, signature, appZip: { sha256: row.sha256, bytes: row.bytes }, appVersion: host().appVersion },
-        trust,
-      )
-      return { release, proof: releaseProof(row.release.keyId, raw, signature) }
-    } catch (error) {
-      throw new Error(`${appId}@${row.version} failed the release check: ${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
-  const download = async (appId: string, row: MarketIndexVersion): Promise<MarketPackage> => {
-    const signed = await signedRelease(appId, row)
-    // No more than the row says it is: the shell stops a bigger one while it comes (it is held in memory whole, twice).
-    const bytes = await read(row.bundle, row.bytes)
-    if (bytes.byteLength !== row.bytes) throw new Error(`${appId}@${row.version}: got ${bytes.byteLength} bytes, the market recorded ${row.bytes}`)
-    const sha256 = hex(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>))
-    // Consent binds a manifest, not code: anyone able to swap the file on the download site could put other code under
-    // a list of permissions already agreed to. This is what stops that.
-    if (sha256 !== row.sha256) throw new Error(`${appId}@${row.version}: the file does not match what was published`)
-    return { bytes, version: row.version, sha256, source: row.source, releaseNotes: row.releaseNotes, ...(signed ? { release: signed } : {}) }
-  }
+  const download = (appId: string, row: MarketIndexVersion) =>
+    downloadPhoneMarketPackage(read, host, trust, appId, row)
+
   return {
     entries: async (fresh = false, platform) => {
       const snapshot = await index(fresh)
@@ -117,18 +90,7 @@ export function phoneMarket(
     onRefreshed: (listener) => snapshot.onRefreshed(listener),
     fetch: async (appId, version) => {
       const snapshot = await index(true)
-      const app = snapshot.apps.find((entry) => entry.id === appId)
-      if (!app) throw new Error(`The market has no App "${appId}"`)
-      const row: MarketIndexVersion | null = version
-        ? (app.versions.find((entry) => entry.version === version) ?? null)
-        : pickForHost(app.versions.filter((entry) => appPlatformDeclarationProblems(entry.manifest, 'phone').length === 0), host(), snapshot.hostApi).chosen
-      if (!row) throw new Error(`${appId}${version ? `@${version}` : ''} is no longer available in the market`)
-      if (row.yanked) throw new Error(`${appId}@${row.version} was withdrawn: ${row.yanked.reason}`)
-      requireAppPlatform(row.manifest, 'phone')
-      const compat = compatOf(row, host(), snapshot.hostApi)
-      if (compat) {
-        throw new Error(`${appId}@${row.version} ${marketCompatText(compat)}`)
-      }
+      const row = phoneInstallVersion(snapshot, appId, version, host)
       return download(appId, row)
     },
     fetchData: async (appId) => {
@@ -139,6 +101,56 @@ export function phoneMarket(
       return download(appId, row)
     },
   }
+}
+
+function phoneInstallVersion(snapshot: MarketIndex, appId: string, version: string | undefined, host: () => MarketHost): MarketIndexVersion {
+  const app = snapshot.apps.find((entry) => entry.id === appId)
+  if (!app) throw new Error(`The market has no App "${appId}"`)
+  const row: MarketIndexVersion | null = version
+    ? (app.versions.find((entry) => entry.version === version) ?? null)
+    : pickForHost(app.versions.filter((entry) => appPlatformDeclarationProblems(entry.manifest, 'phone').length === 0), host(), snapshot.hostApi).chosen
+  if (!row) throw new Error(`${appId}${version ? `@${version}` : ''} is no longer available in the market`)
+  if (row.yanked) throw new Error(`${appId}@${row.version} was withdrawn: ${row.yanked.reason}`)
+  requireAppPlatform(row.manifest, 'phone')
+  const compat = compatOf(row, host(), snapshot.hostApi)
+  if (compat) {
+    throw new Error(`${appId}@${row.version} ${marketCompatText(compat)}`)
+  }
+  return row
+}
+
+/**
+ * #1931 An App the trust table names comes only as its signed release, as on the desktop (market-catalog.ts
+ * `materialize`): `release.json` and its signature fetched and verified — the market's own contract, the shipped keys,
+ * scope and revocation, this App and version, the very package the index names, this gugu inside its range — before the
+ * package is. A version listed without one is refused. Every other App is fetched as before.
+ */
+async function readPhoneMarketRelease(read: MarketRead, host: () => MarketHost, trust: ReleaseTrustTable, appId: string, row: MarketIndexVersion) {
+  if (!releaseRequired(trust, appId)) return undefined
+  if (!row.release) throw new Error(`${appId}@${row.version} is listed without the signed release gugu requires for it`)
+  try {
+    const raw = await read(row.release.manifest, MAX_RELEASE_MANIFEST_BYTES)
+    const signature = await read(row.release.signature, RELEASE_SIGNATURE_BYTES)
+    const release = verifyMarketRelease(
+      { appId, version: row.version, keyId: row.release.keyId, raw, signature, appZip: { sha256: row.sha256, bytes: row.bytes }, appVersion: host().appVersion },
+      trust,
+    )
+    return { release, proof: releaseProof(row.release.keyId, raw, signature) }
+  } catch (error) {
+    throw new Error(`${appId}@${row.version} failed the release check: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+async function downloadPhoneMarketPackage(read: MarketRead, host: () => MarketHost, trust: ReleaseTrustTable, appId: string, row: MarketIndexVersion): Promise<MarketPackage> {
+  const signed = await readPhoneMarketRelease(read, host, trust, appId, row)
+  // No more than the row says it is: the shell stops a bigger one while it comes (it is held in memory whole, twice).
+  const bytes = await read(row.bundle, row.bytes)
+  if (bytes.byteLength !== row.bytes) throw new Error(`${appId}@${row.version}: got ${bytes.byteLength} bytes, the market recorded ${row.bytes}`)
+  const sha256 = hex(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>))
+  // Consent binds a manifest, not code: anyone able to swap the file on the download site could put other code under
+  // a list of permissions already agreed to. This is what stops that.
+  if (sha256 !== row.sha256) throw new Error(`${appId}@${row.version}: the file does not match what was published`)
+  return { bytes, version: row.version, sha256, source: row.source, releaseNotes: row.releaseNotes, ...(signed ? { release: signed } : {}) }
 }
 
 function hex(buffer: ArrayBuffer): string {

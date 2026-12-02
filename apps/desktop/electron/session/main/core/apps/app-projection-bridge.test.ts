@@ -119,6 +119,38 @@ describe('App program → dedicated host resource → bound App page', () => {
     bridge.closePage(owner.pageId);
   });
 
+  it('rechecks the program lifecycle after looking up its project', async () => {
+    let resolveProject!: (project: string) => void;
+    const project = new Promise<string>(resolve => { resolveProject = resolve; });
+    const projectOf = vi.fn(() => project);
+    const bridge = new ExtensionProjectionBridge(noop, projectOf);
+    const creating = bridge.call(program(), 'projectionCreate', {});
+    expect(projectOf).toHaveBeenCalledExactlyOnceWith('task-a');
+    bridge.closeScope({ sessionId: 'task-a' });
+    resolveProject('project-test');
+    await expect(creating).rejects.toThrow('Projection task lifecycle changed');
+    expect(bridge.count(owner.pageId)).toBe(0);
+  });
+
+  it('preserves the watch-key error order and reports a closed viewer after unwatch', async () => {
+    const { bridge, runtime } = setup();
+    const source = await runtime.create({ input: async () => {}, disconnect: async () => {}, refresh() {}, close() {} });
+    const viewer = page(96);
+    try {
+      await expect(bridge.call(viewer, 'projectionWatch', { watchId: '' }))
+        .rejects.toThrow('Projection viewer needs a bound task page');
+      await expect(bridge.call(viewer, 'projectionWatch', { watchId: 'valid' }))
+        .rejects.toThrow('Projection id is required');
+      await bridge.call(viewer, 'projectionWatch', { id: source.id, watchId: 'valid' });
+      await bridge.call(viewer, 'projectionUnwatch', { watchId: 'valid' });
+      await expect(bridge.call(viewer, 'projectionSend', { watchId: 'valid', packet: {} }))
+        .rejects.toThrow('Projection viewer is closed');
+    } finally {
+      bridge.closePage(viewer.pageId);
+      await source.close();
+    }
+  });
+
   it('watches a remote task\'s projection on its machine, over this computer\'s device connection to it', async () => {
     const { bridge } = setup();
     const { setProjectionRemoteCaller } = await import('./projection-remote-viewer');

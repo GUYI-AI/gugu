@@ -37,7 +37,8 @@ function main() {
       console.log(`Local pnpm cache bootstrap: ${seedCacheDirectory(previous, next)}`)
     } catch { console.warn('Local pnpm cache unavailable; normal install retained') }
   }
-  if (process.env.ELECTRON_CACHE_HIT !== 'true') {
+  // A job that skips Electron (setup-community `electron: 'false'`) restores no Electron cache and needs no seed.
+  if (process.env.ELECTRON_CACHE_WANTED !== 'false' && process.env.ELECTRON_CACHE_HIT !== 'true') {
     const previous = process.platform === 'darwin' ? resolve(homedir(), 'Library/Caches/electron')
       : process.platform === 'linux' ? resolve(process.env.XDG_CACHE_HOME ?? resolve(homedir(), '.cache'), 'electron') : null
     console.log(`Local Electron cache bootstrap: ${seedCacheDirectory(previous, resolve(root, '.ci-cache/electron'))}`)
