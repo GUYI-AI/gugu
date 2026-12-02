@@ -588,6 +588,47 @@ describe('桌面那一头:状态机', () => {
     }
   })
 
+  it.each([
+    { stage: 'binary', problem: 'local', detail: '这台电脑的咕咕里缺 frpc', keyCalls: 0, cloudCalls: 0 },
+    { stage: 'key', problem: 'local', detail: 'key fixture failed', keyCalls: 1, cloudCalls: 0 },
+    { stage: 'cloud', problem: 'unreachable', detail: 'cloud fixture failed', keyCalls: 1, cloudCalls: 1 },
+  ])('stops establishing at the first unavailable port ($stage)', async ({
+    stage, problem, detail, keyCalls, cloudCalls,
+  }) => {
+    const ensureKey = vi.fn(async () => {
+      if (stage === 'key') throw new Error(detail)
+      return { keyPath: '/fixture-key', publicKey: 'ssh-ed25519 AAAA' }
+    })
+    const callCloud = vi.fn(async () => {
+      if (stage === 'cloud') throw new Error(detail)
+      return okResponse
+    })
+    const freePort = vi.fn(async () => 5555)
+    const runSsh = vi.fn(async () => ({ code: 0, stderr: '' }))
+    const log = vi.fn()
+    const { deps: d, configs } = deps({
+      frpcBinary: () => stage === 'binary' ? null : '/bin/frpc',
+      ensureKey, callCloud, freePort, runSsh, log,
+    })
+    const machines = createTunnelMachines(d)
+    try {
+      machines.want([{ deviceId: 'd1', label: 'L' }])
+      await vi.waitFor(() => {
+        expect(machines.state()).toEqual({ ready: [], problems: { d1: problem } })
+      })
+      expect(machines.linkMachine('d1')).toBeNull()
+      expect(log).toHaveBeenCalledWith('tunnel: could not connect', { deviceId: 'd1', problem, detail })
+      expect(ensureKey).toHaveBeenCalledTimes(keyCalls)
+      expect(callCloud).toHaveBeenCalledTimes(cloudCalls)
+      expect(freePort).not.toHaveBeenCalled()
+      expect(runSsh).not.toHaveBeenCalled()
+      expect(configs).toEqual([])
+    } finally {
+      machines.closeAll()
+      fs.rmSync(d.stateDir(), { recursive: true, force: true })
+    }
+  })
+
   it('登录态一时没就绪:登录一到当场连上(❌ 等退避);没人通知也会按退避自己重试', async () => {
     vi.useFakeTimers()
     try {
