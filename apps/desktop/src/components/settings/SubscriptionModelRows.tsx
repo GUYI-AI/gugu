@@ -39,12 +39,11 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const failed = refreshFailure(reading);
   const { auth } = useAgentAuthStatus(agent.id, undefined, { machine, probe: false });
   const status = connection.current && auth?.status.kind === 'unauthenticated' && auth.status.reason === 'expired' ? auth.status : details?.status;
-  const expired = status?.kind === 'unauthenticated' && status.reason === 'expired';
   const { name, plan, provider } = describeSubscriptionModel(agent, connection, status, details, translate);
-  const subscription = status?.kind === 'authenticated' && details?.plan?.payer !== 'api-key' && details?.plan?.payer !== 'custom-endpoint';
+  const subscription = hasSubscriptionQuota(status, details);
   // The quota column shows the quota; without one it shows the account's state and its sign-in instead.
   const quota = useQuotaWindows(machine, provider, connection.id, subscription).windows.length > 0;
-  const state = renderSubscriptionModelStatus(status, connection, expired, translate);
+  const state = renderSubscriptionModelStatus(status, connection, translate);
   const signIn = renderSubscriptionSignIn(status, connection.id, busy, onSignIn, translate);
   return <SubscriptionModelQuota machine={machine} provider={provider} connectionId={connection.id}
     account={status?.kind === 'authenticated' ? status.account : undefined} plan={plan} enabled={subscription}>
@@ -70,7 +69,12 @@ function describeSubscriptionModel(agent: AgentPayload, connection: HarnessConne
   return { name, plan, provider };
 }
 
-function renderSubscriptionModelStatus(status: SubscriptionStatus, connection: HarnessConnection, expired: boolean, translate: SubscriptionTranslate) {
+function hasSubscriptionQuota(status: SubscriptionStatus, details: SubscriptionDetails | undefined) {
+  return status?.kind === 'authenticated' && details?.plan?.payer !== 'api-key' && details?.plan?.payer !== 'custom-endpoint';
+}
+
+function renderSubscriptionModelStatus(status: SubscriptionStatus, connection: HarnessConnection, translate: SubscriptionTranslate) {
+  const expired = status?.kind === 'unauthenticated' && status.reason === 'expired';
   return status?.kind === 'unauthenticated'
     ? <span className={expired ? 'gg-model-expired' : 'text-xs text-foreground-muted'}>{translate(expired ? 'subscriptions.connections.expired' : 'subscriptions.connections.signedOut')}</span>
     : connection.kind === 'native' && status?.kind === 'authenticated' ? <span className="text-xs text-foreground-muted">{translate('subscriptions.connections.signedIn')}</span> : null;
