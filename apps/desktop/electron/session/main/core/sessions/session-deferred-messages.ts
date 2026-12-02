@@ -114,7 +114,8 @@ async function flushNow(sessionId: string): Promise<boolean> {
   for (const row of pending) {
     if (!setState(row.id, 'deferred', 'dispatching')) continue;
     try {
-      const receipt = await router(sessionId, { id: row.id, text: row.content, kind: 'session-direct' });
+      // The edge's own dispatch: a terminal injection must not claim (and wait on) the rows this flush is sending.
+      const receipt = await router(sessionId, { id: row.id, text: row.content, kind: 'session-direct', deferredDispatch: true });
       if (receipt.status === 'accepted') {
         setState(row.id, 'dispatching', 'accepted', receipt.nativeReceiptId ? { nativeReceiptId: receipt.nativeReceiptId } : {});
         continue;

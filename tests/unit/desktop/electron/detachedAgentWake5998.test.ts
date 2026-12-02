@@ -267,3 +267,41 @@ describe('#6546 session-direct to a cold target', () => {
     expect(wakeSession).not.toHaveBeenCalled()
   })
 })
+
+// GUYI-AI/gugu-dev#1992 rules changed, then a message: on a terminal session the waiting notice must reach the TUI in the
+// same input, ahead of the message (an ACP request's admission already does this). Before, the message opened the turn
+// and the working edge typed the notice in after it, so the agent's first reply missed the new rule.
+describe('a terminal injection carries what waits for the next turn ahead of the message', () => {
+  const TERMINAL = 'terminal-conversation-1992'
+  function terminal(inputs: string[]): SessionpageDeliveryTarget {
+    return {
+      boundSessionIdByAgent: () => TERMINAL,
+      deliveryKeyForSession: (id) => id === TERMINAL ? TERMINAL : null,
+      sessionProviderSurface: () => ({ providerId: 'claude', surface: 'tui' }),
+      tryInjectSessionMessage: async (_id, message) => { inputs.push(message.text); return true },
+    }
+  }
+  // What `withDeferredMessagesBeforeAdmission` does with one waiting row (its own db tests pin the order and claims).
+  const waiting = (pending: string[], skips: boolean[]) =>
+    async <T extends { declined: boolean; requestId: string }>(_s: string, text: string, admit: (t: string) => Promise<T>, skipClaim?: boolean) => {
+      skips.push(skipClaim === true)
+      const claimed = skipClaim ? [] : pending.splice(0)
+      return admit([...claimed, text].join('\n\n'))
+    }
+
+  it('types the notice and then the message, as one input', async () => {
+    const inputs: string[] = []; const skips: boolean[] = []
+    const router = new SessionpageLocalDeliveryRouter([terminal(inputs)], { withDeferredMessages: waiting(['<group_rules>PLUM</group_rules>'], skips) })
+    expect(await router.tryInjectSessionMessage(TERMINAL, { id: 'm1', text: 'introduce yourself' })).toBe(true)
+    expect(inputs).toEqual(['<group_rules>PLUM</group_rules>\n\nintroduce yourself'])
+    expect(skips).toEqual([false])
+  })
+
+  it("the working edge's own dispatch does not claim (it is the one sending them)", async () => {
+    const inputs: string[] = []; const skips: boolean[] = []
+    const router = new SessionpageLocalDeliveryRouter([terminal(inputs)], { withDeferredMessages: waiting(['<group_rules>PLUM</group_rules>'], skips) })
+    await router.tryInjectSessionMessage(TERMINAL, { id: 'd1', text: 'deferred row', deferredDispatch: true })
+    expect(inputs).toEqual(['deferred row'])
+    expect(skips).toEqual([true])
+  })
+})

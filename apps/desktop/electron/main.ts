@@ -233,6 +233,7 @@ import { SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port
 import '../src/session/shared/lib/ipc/sessionpage-identity-contract' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/sessionpage-birth-group-join' // load order only: used by ./sessionpage/session-identity-events
 import { installSessionIdentityEvents } from './sessionpage/session-identity-events'
+import { withDeferredMessagesBeforeTerminalInput } from './sessionpage/device-delivery-bridge'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { createSessionpageIdentityHost } from './sessionpage/sessionpage-identity-host'
@@ -812,6 +813,7 @@ function getSessionpageLocalDelivery(): SessionpageLocalDeliveryRouter {
     processRunning: (sessionId) => loadEmdashBridge()?.sessionProcess(sessionId) != null,
     runtimeUpgradeRequired: (sessionId) => loadEmdashBridge()?.getRuntimeUpgradeRequirement(sessionId) != null,
     onWakeComplete: (agentUserId) => kickInboxForAgent(agentUserId, 'wake-complete'),
+    withDeferredMessages: withDeferredMessagesBeforeTerminalInput,
   }))
 }
 

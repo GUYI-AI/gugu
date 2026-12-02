@@ -196,6 +196,15 @@ export class SessionpageLocalDeliveryRouter {
       runtimeUpgradeRequired?: (sessionId: string) => boolean;
       now?: () => number;
       onWakeComplete?: (agentUserId: string, sessionId: string) => void;
+      /**
+       * A terminal session takes a message as text typed into its TUI. What waits for its next turn (deferred messages:
+       * a group-rules or rename notice, an App's `delivery: 'defer'`) goes ahead of the message in that same text, as an
+       * ACP request's admission does it (`withDeferredMessagesBeforeAdmission`); otherwise the working edge the message
+       * opens would type them in after it. `skipClaim`: the edge's own flush, which must not wait on itself.
+       */
+      withDeferredMessages?: <T extends { declined: boolean; requestId: string }>(
+        sessionId: string, text: string, admit: (text: string) => Promise<T>, skipClaim?: boolean,
+      ) => Promise<T>;
     } = {},
   ) {}
 
@@ -461,9 +470,22 @@ export class SessionpageLocalDeliveryRouter {
     )
     this.assertNotArchived(sessionId)
     beforeAdmission?.()
-    const accepted = await (beforeAdmission
-      ? owner.target.tryInjectSessionMessage(owner.deliveryKey, message, beforeAdmission)
-      : owner.target.tryInjectSessionMessage(owner.deliveryKey, message))
+    const inject = (text: string) => beforeAdmission
+      ? owner.target.tryInjectSessionMessage(owner.deliveryKey, { ...message, text }, beforeAdmission)
+      : owner.target.tryInjectSessionMessage(owner.deliveryKey, { ...message, text })
+    let accepted: Awaited<ReturnType<typeof inject>>
+    if (capability.surface === 'tui' && this.options.withDeferredMessages) {
+      let typed: Awaited<ReturnType<typeof inject>> = false
+      await this.options.withDeferredMessages(sessionId, message.text, async (text) => {
+        typed = await inject(text)
+        return typed === false
+          ? { declined: true, requestId: '' }
+          : { declined: false, requestId: typed === true ? message.id : typed.turnId ?? message.id }
+      }, message.deferredDispatch === true)
+      accepted = typed
+    } else {
+      accepted = await inject(message.text)
+    }
     if (typeof accepted === 'object' && accepted.queued && !accepted.turnId) {
       throw new Error(
         `session injection for ${capability.providerId}×${capability.surface} returned queued without an admission identity`,
