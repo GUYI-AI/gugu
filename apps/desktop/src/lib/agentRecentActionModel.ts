@@ -8,13 +8,12 @@ const RECENT_ACTIVITY_WINDOW_MS = 5 * 60 * 1000
 
 function isRecentActivity(
   iso: string | null | undefined,
-  nowMs: number = serverNow(),
-  windowMs: number = RECENT_ACTIVITY_WINDOW_MS
+  nowMs: number = serverNow()
 ): boolean {
   if (!iso) return false
   const t = Date.parse(iso)
   if (!Number.isFinite(t)) return false
-  return nowMs - t <= windowMs
+  return nowMs - t <= RECENT_ACTIVITY_WINDOW_MS
 }
 
 // @@@agent-action-tag (#791) - the current tool action = latest chronological non-empty entry, but only

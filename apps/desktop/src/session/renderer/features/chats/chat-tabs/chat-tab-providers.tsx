@@ -1,5 +1,5 @@
 import { observer } from 'mobx-react-lite';
-import { createContext, useCallback, useContext, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Users } from '@/lib/icons';
 import { AppFileMark } from '@renderer/features/apps/app-file-mark';
@@ -177,10 +177,10 @@ const ShellTabSlots = observer(function ShellTabSlots({ host, ctx, kind }: TabCo
   );
 });
 
-function ShellTabSlot({ chatId, tab, style }: { chatId: string; tab: ResolvedTab; style?: CSSProperties }) {
+function ShellTabSlot({ chatId, tab }: { chatId: string; tab: ResolvedTab }) {
   const { tabId } = tab;
   const ref = useCallback((element: HTMLDivElement | null) => readShellSlots()?.setSlot(chatTabSlotKey(chatId, tabId), element), [chatId, tabId]);
-  return <RetainedTabContent ref={ref} visible={tab.isActive} style={style} className="absolute inset-0 flex min-h-0 min-w-0 flex-col" data-chat-tab-slot={tabId} data-pane-tab={tabId} />;
+  return <RetainedTabContent ref={ref} visible={tab.isActive} className="absolute inset-0 flex min-h-0 min-w-0 flex-col" data-chat-tab-slot={tabId} data-pane-tab={tabId} />;
 }
 
 function PanelTabContent(props: TabContentProps) {

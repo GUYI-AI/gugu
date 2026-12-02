@@ -61,17 +61,12 @@ interface RailItemProps extends Omit<React.ComponentPropsWithRef<'button'>, 'tit
   active?: boolean
   onClick?: () => void
   title: string
-  testId?: AutomationTestId
   badge?: number | null
-  /** Which entry this is (`tasks` / `chats` / …): its own small move on hover hangs off this (Sidebar.css). */
-  rail?: string
   /** An App that is running: a dot below its icon, as the macOS dock marks one (#7050). */
   running?: boolean
   onContextMenu?: (event: React.MouseEvent) => void
   /** Its right-click menu is open: it stays lit like under the pointer, so the menu reads as this one's. */
   menuOpen?: boolean
-  /** A different box than the 40px icon tile. */
-  className?: string
 }
 
 function RailItem({
@@ -79,13 +74,10 @@ function RailItem({
   active = false,
   onClick,
   title,
-  testId,
   badge = 0,
-  rail,
   running = false,
   onContextMenu,
   menuOpen = false,
-  className,
   ...button
 }: RailItemProps) {
   return (
@@ -93,12 +85,10 @@ function RailItem({
       <ButtonPrimitive
         {...button}
         type="button"
-        className={cn('gg-sidebar-item', className)}
+        className="gg-sidebar-item"
         aria-label={title}
         aria-current={active ? 'page' : undefined}
-        data-testid={testId}
         data-on={active || undefined}
-        data-rail={rail}
         data-menu-open={menuOpen || undefined}
         onClick={onClick}
         onContextMenu={onContextMenu}

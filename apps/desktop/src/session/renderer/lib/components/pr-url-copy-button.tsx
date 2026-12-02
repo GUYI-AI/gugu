@@ -7,10 +7,9 @@ import { copyExternalLink } from '@renderer/lib/open-web-link';
 
 interface PrUrlCopyButtonProps {
   url: string;
-  className?: string;
 }
 
-export function PrUrlCopyButton({ url, className }: PrUrlCopyButtonProps) {
+export function PrUrlCopyButton({ url }: PrUrlCopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const resetTimerRef = useRef<number | null>(null);
 
@@ -50,7 +49,7 @@ export function PrUrlCopyButton({ url, className }: PrUrlCopyButtonProps) {
             aria-label={copied ? 'PR URL copied' : 'Copy PR URL'}
             variant="ghost"
             size="icon-xs"
-            className={cn('cursor-pointer', className, copied && 'opacity-100')}
+            className={cn('cursor-pointer', 'opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100', copied && 'opacity-100')}
             onClick={handleCopy}
           >
             {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}

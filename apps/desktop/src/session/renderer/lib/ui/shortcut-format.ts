@@ -158,7 +158,8 @@ export function describeShortcut(
   return parts.join(' ');
 }
 
-export function describeHotkey(hotkey: Hotkey, platform: Platform = detectPlatform()): string {
+export function describeHotkey(hotkey: Hotkey): string {
+  const platform = detectPlatform();
   return describeShortcut(parseHotkey(hotkey, platform), platform);
 }
 

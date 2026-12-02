@@ -16,7 +16,6 @@ interface AgentStatusIndicatorProps {
   status: AgentIndicatorStatus;
   /** 附属态(spec agent-status-vocabulary):只改画法与那一句 —— 后台在跑画停住的字形、需要你写出在等什么。 */
   detail?: AgentStatusDetail | null;
-  className?: string;
   disableTooltip?: boolean;
 }
 
@@ -30,7 +29,6 @@ interface AgentStatusIndicatorProps {
 export function AgentStatusIndicator({
   status,
   detail = null,
-  className,
   disableTooltip,
 }: AgentStatusIndicatorProps) {
   const { translate } = useSessionMessages();
@@ -45,7 +43,7 @@ export function AgentStatusIndicator({
       data-status-detail={detail ?? undefined}
       data-agent-tone={presentation.tone}
     >
-      <AgentStatusGlyph presentation={presentation} label={label} className={className} />
+      <AgentStatusGlyph presentation={presentation} label={label} />
     </span>
   );
 
