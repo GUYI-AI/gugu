@@ -125,23 +125,15 @@ function canonicalMcpServersToSessionServers(
     if (unsupported.length > 0) {
       throw new Error(`MCP '${server.name}' has unsupported headers: ${unsupported.join(', ')}`)
     }
+    const headers = Object.entries(server.headers ?? {})
     converted.push({
       name: server.name,
       transport: 'http',
       url,
-      headers: server.headers
-        ? Object.entries(server.headers).map(([name, value]) => ({
-            name,
-            value: name.toLowerCase() === 'authorization'
-              ? `\${${sessionMcpEnvRef(server.name, 'AUTH')}}`
-              : value,
-          }))
-        : [],
+      headers: headers.map(([name]) => ({ name, value: `\${${sessionMcpEnvRef(server.name, 'AUTH')}}` })),
       owner: 'user',
     })
-    const authorization = Object.entries(server.headers ?? {}).find(
-      ([name]) => name.toLowerCase() === 'authorization',
-    )
+    const [authorization] = headers
     if (authorization) env[sessionMcpEnvRef(server.name, 'AUTH')] = authorization[1]
   }
   return { servers: converted, env }
@@ -854,21 +846,12 @@ function toCoreHttpServer(
   server: Exclude<AcpMcpServer, { transport: 'stdio' }>,
   env: Record<string, string | undefined>,
 ): CoreSessionCapabilityBundle['mcpServers'][number] {
-  const unsupportedHeaders = server.headers.filter(
-    (header) => header.name.toLowerCase() !== 'authorization',
-  )
-  if (unsupportedHeaders.length > 0) {
-    throw new Error(
-      `Session MCP '${server.name}' has unsupported headers: ${unsupportedHeaders.map((header) => header.name).join(', ')}`,
-    )
-  }
-  const authorization = server.headers.find(
-    (header) => header.name.toLowerCase() === 'authorization',
-  )
+  const isAuthorization = (header: { name: string }) => header.name.toLowerCase() === 'authorization'
+  const unsupportedHeaders = server.headers.filter(header => !isAuthorization(header)).map(header => header.name)
+  if (unsupportedHeaders.length) throw new Error(`Session MCP '${server.name}' has unsupported headers: ${unsupportedHeaders.join(', ')}`)
+  const authorization = server.headers.find(isAuthorization)
   const reference = authorization?.value.match(/^\$\{([A-Za-z0-9_]+)\}$/)?.[1]
-  const authorizationEnv = authorization
-    ? (reference ?? mcpAuthorizationEnv(server.name))
-    : undefined
+  const authorizationEnv = authorization ? reference ?? mcpAuthorizationEnv(server.name) : undefined
   if (authorization && !reference && authorizationEnv) env[authorizationEnv] = authorization.value
   return {
     name: server.name,
