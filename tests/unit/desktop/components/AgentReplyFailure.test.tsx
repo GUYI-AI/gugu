@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentReplyFailureBody, ReplyFailureRecovery } from '../../../../apps/desktop/src/components/chat/AgentReplyFailure'
 import zh from '../../../../apps/desktop/src/i18n/locales/zh-CN/messaging'
+import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { turnFailureMarker } from '@gugu/core/shared/ui/systemNotice'
 import { clickElement, createNode, createReactHarness, message } from '../../../support/testHarness'
 
@@ -15,7 +16,7 @@ vi.mock('react-i18next', async original => ({ ...await original<typeof import('r
   return String(result ?? key).replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(values?.[name] ?? ''))
 } }) }))
 let harness: ReturnType<typeof createReactHarness>
-beforeEach(() => { harness = createReactHarness(); state.owner = 'me'; state.session = { projectId: 'project', sessionId: 'offline-session' }; state.follow.mockClear() })
+beforeEach(() => { setLocalePreference('zh-CN'); harness = createReactHarness(); state.owner = 'me'; state.session = { projectId: 'project', sessionId: 'offline-session' }; state.follow.mockClear() })
 afterEach(() => harness.cleanup())
 function row(reason: Parameters<typeof turnFailureMarker>[1] = 'quota') {
   return message({ id: 'failure', content_type: 'system', sender_user_id: 'agent', client_message_id: turnFailureMarker('failure', reason), reply_to_message_id: 'source' })
@@ -34,7 +35,7 @@ describe('approved failure reply copy and session entry', () => {
     const link = harness.container.querySelector<HTMLButtonElement>('[data-testid="turn-failure-open-session"]')!
     expect(link.textContent).toBe('打开会话')
     await clickElement(link)
-    expect(state.follow).toHaveBeenCalledWith({ kind: 'session', agentId: 'agent' })
+    expect(state.follow).toHaveBeenCalledWith({ kind: 'session', sessionId: 'offline-session' })
     state.owner = 'other'
     await harness.render(createNode(AgentReplyFailureBody, { message: row(reason) }))
     expect(harness.container.querySelector('button')).toBeNull()

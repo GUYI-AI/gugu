@@ -9,6 +9,7 @@ import type { TurnFailureGroup } from '../../lib/projectTurnFailureMessages'
 import { useAgentSessionEntry } from '../session-watch/useAgentSessionRow'
 import { InlineAction } from '../settings/addServer/InlineAction'
 import { Button } from '../ui/Button'
+import { agentReplyFailureParts } from '../../lib/agentTurnFailure'
 
 /** Body only: the ordinary MessageBubble supplies avatar, name, quote and time. */
 export function AgentReplyFailureBody({ message }: { message: MessageItem & { turnFailure?: TurnFailureGroup } }) {
@@ -16,15 +17,14 @@ export function AgentReplyFailureBody({ message }: { message: MessageItem & { tu
   const { user } = useAuth()
   const { contacts } = useContactsStore()
   const reason = replyFailureReason(message)!
-  const { cause, session: needsSession } = replyFailureCopy(reason)
+  const { session: needsSession } = replyFailureCopy(reason)
   const mine = !!user && contacts.some(agent => agent.id === message.sender_user_id && agent.owner_user_id === user.id)
   const session = useAgentSessionEntry(mine && needsSession ? message.sender_user_id : null)
   const plural = (message.turnFailure?.count ?? 1) > 1 || !message.reply_to_message_id
+  const text = agentReplyFailureParts(reason, { owner: mine, plural })
   return <span data-agent-reply-failure="" className="gg-md-tail-room-inline text-[var(--fg)]">
-    {t(`agent.turnFailure.reply.${cause}.lead`)}<span className="text-[var(--warn-fg)]">{t(`agent.turnFailure.reply.${cause}.cause`)}</span>
-    {t(`agent.turnFailure.reply.${cause}.tail`)}{t(`agent.turnFailure.reply.${plural ? 'many' : 'one'}`)}
-    {t(`agent.turnFailure.reply.${needsSession ? (mine ? 'changeModel' : 'afterRecovery') : cause === 'rateLimited' ? 'afterRecovery' : 'tryAgain'}`)}
-    {mine && needsSession && session ? <> <InlineAction testId="turn-failure-open-session" onClick={() => followLink({ kind: 'session', agentId: message.sender_user_id! })}>{t('agent.turnFailure.reply.openSession')}</InlineAction></> : null}
+    {text.lead}<span className="text-[var(--warn-fg)]">{text.cause}</span>{text.tail}
+    {mine && needsSession && session ? <> <InlineAction testId="turn-failure-open-session" onClick={() => followLink({ kind: 'session', sessionId: session.sessionId })}>{t('agent.turnFailure.reply.openSession')}</InlineAction></> : null}
   </span>
 }
 
