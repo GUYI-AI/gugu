@@ -31,12 +31,12 @@ export type ConversationEvent = NumberedEvent
 const CHAT_EVENTS = ['message', 'hidden', 'read', 'room'] as const
 const log = rendererLogger('chat/conversation-channel')
 
-function record(payload: unknown, what: string): Record<string, unknown> {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error(`${what} payload is malformed`)
-  return payload as Record<string, unknown>
+export function requireConversationRecord(value: unknown, what: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${what} is malformed`)
+  return value as Record<string, unknown>
 }
 
-function count(raw: Record<string, unknown>, field: string, what: string): number {
+export function requireConversationCount(raw: Record<string, unknown>, field: string, what: string): number {
   const value = raw[field]
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`${what} requires a numeric ${field}`)
   return value
@@ -45,23 +45,23 @@ function count(raw: Record<string, unknown>, field: string, what: string): numbe
 /** One event of `chat:<id>`, or one event of events_since's answer (the same shapes, its name in `event`). */
 export function readConversationEvent(chatId: string, event: string, payload: unknown, viewerId: string): ConversationEvent {
   const what = `conversation channel ${event}`
-  const raw = record(payload, what)
+  const raw = requireConversationRecord(payload, `${what} payload`)
   switch (event) {
     case 'message': {
       const message = messageFromChannelRow(raw.row, viewerId)
       if (message.chat_id !== chatId) throw new Error(`${what} belongs to another conversation`)
-      if (message.ev !== count(raw, 'ev', what)) throw new Error(`${what} ev differs from its row's`)
+      if (message.ev !== requireConversationCount(raw, 'ev', what)) throw new Error(`${what} ev differs from its row's`)
       return { kind: 'message', ev: message.ev, message }
     }
     case 'hidden':
-      return { kind: 'hidden', ev: count(raw, 'ev', what), seq: count(raw, 'seq', what) }
+      return { kind: 'hidden', ev: requireConversationCount(raw, 'ev', what), seq: requireConversationCount(raw, 'seq', what) }
     case 'read': {
       if (typeof raw.user_id !== 'string' || !raw.user_id) throw new Error(`${what} requires user_id`)
-      return { kind: 'read', user_id: raw.user_id, last_read_seq: count(raw, 'last_read_seq', what) }
+      return { kind: 'read', user_id: raw.user_id, last_read_seq: requireConversationCount(raw, 'last_read_seq', what) }
     }
     case 'room': {
       if (!(ROOM_KINDS as readonly unknown[]).includes(raw.kind)) throw new Error(`${what} has an unknown kind: ${String(raw.kind)}`)
-      return { kind: 'room', room: raw.kind as RoomKind, v: count(raw, 'v', what) }
+      return { kind: 'room', room: raw.kind as RoomKind, v: requireConversationCount(raw, 'v', what) }
     }
     default:
       throw new Error(`unknown conversation channel event: ${event}`)
@@ -217,15 +217,15 @@ export function channelMessageWrite(message: ChannelMessage): ImMessageWrite {
  */
 export function readMyCopy(event: string, payload: unknown, viewerId: string): ImMessageWrite[] {
   const what = `user channel ${event}`
-  const raw = record(payload, what)
+  const raw = requireConversationRecord(payload, `${what} payload`)
   if (event === 'call' || (event === 'sent' && raw.row !== undefined)) {
-    const row = record(raw.row, `${what} row`)
+    const row = requireConversationRecord(raw.row, `${what} row payload`)
     if (row.is_whisper !== true) return []
     const message = messageFromChannelRow(row, viewerId)
     return [channelMessageWrite(message)]
   }
   if (event === 'sent') {
-    const sender = record(raw.agent_sender, `${what} agent_sender`)
+    const sender = requireConversationRecord(raw.agent_sender, `${what} agent_sender payload`)
     if (typeof sender.name !== 'string' || !sender.name) throw new Error(`${what} agent_sender requires a name`)
     if (typeof raw.chat_id !== 'string' || typeof raw.message_id !== 'string') throw new Error(`${what} requires chat_id and message_id`)
     return [{ type: 'agentSender', chatId: raw.chat_id, id: raw.message_id,

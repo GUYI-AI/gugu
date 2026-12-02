@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocale } from '@/i18n/useLocale';
 import { formatRelativeTimeParts } from '@/i18n/format';
+import { parseTimestamp } from './parse-timestamp';
 
 type RelativeTimeProps = {
   value: string | number | Date;
@@ -9,19 +10,6 @@ type RelativeTimeProps = {
   compact?: boolean;
   ago?: boolean;
 };
-
-function parseTimestamp(input: string | number | Date): Date | null {
-  if (input instanceof Date) return input;
-  if (typeof input === 'number') {
-    const d = new Date(input);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
-  const raw = String(input).trim();
-  if (!raw) return null;
-  const normalized = raw.includes('Z') || raw.includes('+') ? raw : raw.replace(' ', 'T') + 'Z';
-  const d = new Date(normalized);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
 
 export function RelativeTime({ value, className, compact, ago }: RelativeTimeProps) {
   const { resolvedLocale } = useLocale();
