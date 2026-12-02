@@ -19,7 +19,7 @@
 
 /* @@@image-window-surface - in a window of its own (owner 12-02, as WeChat's) the viewer is the window, not a scrim over a
    conversation: it is drawn on the theme's surface — white in light, the dark surface in dark — the same --bg the window
-   itself is created with (electron WINDOW_TONE_BG), so nothing of another colour shows as it opens or closes. Its controls
+   itself is created with (electron windowBackground), so nothing of another colour shows as it opens or closes. Its controls
    follow the theme's foreground so they read on either. */
 .pswp.gg-image-viewer[data-own-window] {
   --pswp-bg: var(--bg);

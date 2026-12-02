@@ -356,7 +356,7 @@ import './password-vault/desktop-host-wiring' // load order only: used by ./sess
 import { createSessionMcpPersistence } from './mcp-startup-host'
 import { configureDesktopLaunchSwitches, configureDesktopRuntimeEnvironment, configureDesktopUserData } from './desktop-startup-environment'
 import './mac-webauthn-host' // load order only: used by ./desktop-ready-stages
-import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-presentation'
+import { createMainWindowPresentation } from './main-window-presentation'
 import { createDesktopServerAuth, serverDeviceRemovedHandler } from './server/desktop-server-boot'
 import { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
 import { createDesktopMenuHost } from './desktop-menu-host'
@@ -611,9 +611,10 @@ const writeAppState = (state: Record<string, unknown>): void => writeStateFile(a
 
 let hostThemeColors: Record<string, string> | undefined
 const {
-  readWindowTone, syncWindowTone, loadMainWindowContents, askAfterRepeatedRendererCrashes, contentsRequested,
+  readWindowTone, windowBackground, syncWindowTone, loadMainWindowContents, askAfterRepeatedRendererCrashes, contentsRequested,
 } = createMainWindowPresentation({
   get mainWindow() { return mainWindow },
+  hostThemeColors: () => hostThemeColors,
   IS_TEST_MODE,
   readAppState,
   writeAppState,
@@ -652,8 +653,7 @@ const mainRendererResponsiveness = createMainRendererResponsivenessLog({
 const createWindow = createMainWindowHost(() => ({
   mainWindow: () => mainWindow,
   assignMainWindow: (win) => { mainWindow = win },
-  WINDOW_TONE_BG,
-  readWindowTone,
+  windowBackground,
   IS_TEST_MODE,
   isQuitting: () => isQuitting,
   tray: trayHost.currentTray,
