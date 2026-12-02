@@ -4,7 +4,7 @@ import { workspaceFolder } from '@shared/extensions/app-runtime-protocol';
 import { notOnSessionMachine, overCallLimit } from '@shared/extensions/machine-call';
 import { machineVerbs } from './machine-verbs';
 import { callRefusal, verbFacts, type MachineVerb, type PlaceVerb } from '@shared/extensions/bridge-protocol';
-import { sessionExtensionServices as sessionServices } from '../session-extension-services';
+import * as sessionServices from '../session-extension-services';
 
 /** Calls answered here for another machine, by the id that machine gave each: a call sent again joins its first. */
 const answered = new Map<string, { at: number; result: Promise<unknown> }>();

@@ -2,7 +2,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { canonicalPath } from '@gugu/session-core/files';
 import { gitErrorMessage, isNotRepositoryInspectionError } from '@gugu/session-core/git';
 import { TRANSCRIPT_SOURCE_IDS, type TranscriptSource } from '@gugu/core/shared/types/transcripts';
-import { sessionExtensionServices } from '../session-extension-services';
+import * as sessionServices from '../session-extension-services';
 import { getLocalSessionSource } from '@main/core/session-import/host-source';
 import { createLocalGroupOf } from '@main/core/session-history/local-session-group';
 import { findRepoRoot } from '@main/core/session-history/repo-root';
@@ -43,7 +43,7 @@ export async function indexSessionsForApp(args: Record<string, unknown>): Promis
   }
   const [page, [sessionProjects, registeredRemotes]] = await Promise.all([
     getLocalSessionSource().list({ engine: source, cwd, offset, limit }),
-    sessionExtensionServices.sessionIndexFacts(),
+    sessionServices.sessionIndexFacts(),
   ]);
   const localGroupOf = createLocalGroupOf(sessionProjects);
   const remotes = new Map<string, string | null>(registeredRemotes.map(({ path, url }) => [path, url]));
@@ -54,15 +54,7 @@ export async function indexSessionsForApp(args: Record<string, unknown>): Promis
     if (remotes.has(key)) return { repositoryUrl: parseRepositoryRef(remotes.get(key))?.repositoryUrl };
     if (!isAbsolute(key) || findRepoRoot(key) !== key) return {};
     try {
-      const { runtimeManager } = await import('@main/core/runtime/runtime-manager');
-      const runtime = await runtimeManager.acquire();
-      try {
-        const repository = await runtime.value.git.openRepository(key);
-        try {
-          const url = (await repository.value.getRemotes()).remotes.find((remote) => remote.name === 'origin')?.url;
-          return { repositoryUrl: parseRepositoryRef(url)?.repositoryUrl };
-        } finally { await repository.release(); }
-      } finally { await runtime.release(); }
+      return { repositoryUrl: await (await sessionServices.fileRuntime()).repositoryOrigin(key) };
     } catch (error) {
       return isNotRepositoryInspectionError(error) ? {} : { repositoryError: gitErrorMessage(error) };
     }

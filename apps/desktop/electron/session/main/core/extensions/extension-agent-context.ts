@@ -1,7 +1,7 @@
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import fs from 'node:fs/promises';
 import type { CanonicalPath } from '@gugu/session-core/files';
-import { sessionExtensionServices } from '../session-extension-services';
+import * as sessionServices from '../session-extension-services';
 import { persistedWorkspacePath } from '@main/core/projects/utils';
 import { sessionModelLabel, sessionPlatformModel } from '@main/core/sessions/platform-model-selection';
 import { sessionModelFromDecision } from '@main/core/sessions/session-model-fact';
@@ -38,7 +38,7 @@ const isFolder = (path: string) => fs.stat(path).then((found) => found.isDirecto
  * for an App tool call's `_meta` and for every `gugu.files` call naming `{ session }` (真源原则 13). Null: no such session here.
  */
 export async function agentSessionContext(agentId: string): Promise<AgentSessionContext | null> {
-  const session = await sessionExtensionServices.agentRecord(agentId);
+  const session = await sessionServices.agentRecord(agentId);
   if (!session) return null;
   const recorded = session.workspaceId ? persistedWorkspacePath(session.workspaceId) : null;
   const workspaceRoot = recorded && (await isFolder(recorded)) ? recorded : null;

@@ -3,7 +3,7 @@ import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatMo
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
-import { sessionExtensionServices as sessionServices } from '../session-extension-services';
+import * as sessionServices from '../session-extension-services';
 import { sessionModelLabel, sessionPlatformModel } from '@main/core/sessions/platform-model-selection';
 import { sessionModelFromDecision } from '@main/core/sessions/session-model-fact';
 import { refuseItself } from '@main/core/sessions/utils';

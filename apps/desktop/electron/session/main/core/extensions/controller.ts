@@ -58,8 +58,7 @@ import { installExtensionFromAttachment, type AttachmentInstall } from '@main/co
 import { installExtensionFromMarket, type MarketInstall } from '@main/core/extensions/extension-market-install';
 import { autoUpdateApps } from '@main/core/extensions/auto-update-apps';
 import { cloudExtensionMarket } from '@main/core/extensions/market-catalog-root';
-import { events } from '@main/lib/events';
-import { log } from '@main/lib/logger';
+import { events, log } from '../session-extension-services';
 import { renderExtensionIcon } from '@main/core/extensions/extension-icon';
 import { APP_ICON_PIXELS, fileIconKey } from '@shared/extensions/app-icon';
 import { extensionPartition, extensionResourceUrl } from '@shared/extensions/partition';

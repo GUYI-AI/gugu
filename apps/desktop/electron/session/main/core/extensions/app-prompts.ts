@@ -1,7 +1,7 @@
 import { localizedManifestText, localizedPromptText } from '@shared/extensions/catalog';
 import { promptsChangedChannel, withOverrides, type PromptLibraryPrompt } from '@shared/prompt-library';
 import { extensionsService } from '@main/core/extensions/extensions-root';
-import { sessionExtensionServices as sessionServices } from '../session-extension-services';
+import * as sessionServices from '../session-extension-services';
 import { promptLibraryService } from '@main/core/prompt-library/service';
 
 /**

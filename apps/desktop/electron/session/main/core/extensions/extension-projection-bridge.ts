@@ -1,5 +1,5 @@
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
-import { log } from '@main/lib/logger';
+import { log } from '../session-extension-services';
 import { sessionEvents } from '../sessions/session-events';
 import { projectEvents } from '../projects/project-events';
 import { randomUUID } from 'node:crypto';

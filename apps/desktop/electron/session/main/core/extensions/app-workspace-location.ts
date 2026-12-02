@@ -5,7 +5,7 @@ import { AppFileError } from '@shared/extensions/app-files-core';
 import { workspaceTarget, type WorkspacePlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import { appFileHeardElsewhereChannel, appFileWatchElsewhereChannel } from '@shared/events/appEvents';
-import { sessionExtensionServices as sessionServices } from '../session-extension-services';
+import * as sessionServices from '../session-extension-services';
 
 /**
  * Resolve a canonical folder that exists on this computer. Sessions use the App tool's context lookup and projects
