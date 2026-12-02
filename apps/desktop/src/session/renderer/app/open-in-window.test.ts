@@ -2,8 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { appState } from '@renderer/lib/stores/app-state';
 import { auxWindows } from './aux-windows';
-import { focusScreenBlock, openInWindow, returnToScreen, showBesideOnScreen, showOnScreen, windowFocused } from './screen-layout-actions';
+import { focusScreenBlock, openInWindow, placeOnScreen, resolveBlockDrop, returnToScreen, showBesideOnScreen, showOnScreen, windowFocused } from './screen-layout-actions';
 import { screenLayout, windowableContent } from './screen-layout';
+import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 
 // jsdom has no CSS.escape (block lookups escape their ids).
 globalThis.CSS ??= { escape: (value: string) => value } as typeof CSS;
@@ -138,5 +139,44 @@ describe('一个对话单独成窗(群、话题、私聊;刘威、yangchichi 12-
   it('拖到窗口外松手的那份带着标题:成窗的只认它是哪一样', () => {
     expect(windowableContent({ ...chat('g'), title: 'G' } as never)).toEqual(chat('g'));
     expect(windowableContent({ kind: 'project', projectId: 'p' })).toBeNull();
+  });
+});
+
+
+describe('split messages stay inside their screen group', () => {
+  beforeEach(() => {
+    reset();
+    publishChatSummaries([
+      { id: 'group-a', kind: 'group', name: 'A', first_unread: null, calls: 0 },
+      { id: 'group-b', kind: 'group', name: 'B', first_unread: null, calls: 0 },
+      { id: 'topic-a', kind: 'topic', source_chat_id: 'group-a', name: 'Topic', first_unread: null, calls: 0 },
+    ]);
+  });
+  afterEach(() => { reset(); publishChatSummaries([]); });
+  it('Cmd-click splits a topic from this group, but opens a different group on its own screen', () => {
+    showOnScreen(chat('group-a'));
+    showBesideOnScreen(chat('topic-a'));
+    expect(blocksOn()).toHaveLength(2);
+    expect(screenLayout.entry).toBe('chat:group-a');
+    showBesideOnScreen(chat('group-b'));
+    expect(blocksOn()).toEqual([chat('group-b')]);
+    expect(screenLayout.entry).toBe('chat:group-b');
+  });
+  it('a group App still belongs to that group when another group is Cmd-clicked', () => {
+    screenLayout.show({ kind: 'chat-app', chatId: 'group-a', tabKind: 'fixture.file', title: 'File' });
+    showBesideOnScreen(chat('group-b'));
+    expect(blocksOn()).toEqual([chat('group-b')]);
+  });
+  it('an unread conversation opens normally until its group is known', () => {
+    showOnScreen(chat('group-a'));
+    showBesideOnScreen(chat('unread'));
+    expect(blocksOn()).toEqual([chat('unread')]);
+  });
+  it('a different group has neither a drag preview nor a split mutation', () => {
+    showOnScreen(chat('group-a'));
+    const first = screenLayout.order[0];
+    expect(resolveBlockDrop(0, 0, chat('group-b'))).toBeNull();
+    expect(placeOnScreen(chat('group-b'), first, 'right')).toBe(false);
+    expect(blocksOn()).toEqual([chat('group-a')]);
   });
 });

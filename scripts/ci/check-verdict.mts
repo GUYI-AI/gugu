@@ -392,7 +392,7 @@ function pathFilterCondition(workflow: Parsed, jobId: string, job: Parsed, label
   if (decider.strategy?.matrix !== undefined) {
     throw new Error(`${label} job ${jobId} is conditioned on matrix job ${deciderId}`)
   }
-  if (['tests', 'full', 'browser', 'unit-hosted', 'unit-mac', 'policy-hosted', 'policy-mac'].includes(output)
+  if (['tests', 'full', 'browser', 'unit-hosted', 'unit-mac', 'policy-hosted', 'policy-mac', 'db', 'contract'].includes(output)
     && (deciderId !== 'changes' || !hasVerifiedDocsClassifier(workflow))) {
     throw new Error(`${label} job ${jobId}: ${output} filter lacks the verified documentation classifier`)
   }

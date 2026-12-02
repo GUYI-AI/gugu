@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util'
 import picomatch from 'picomatch'
 import ts from 'typescript'
 import { pinnedWorkflow } from './check-verdict.mts'
-import { fullRunDue, hasVerifiedDocsClassifier, selfClassifies } from './docs-filter-contract.mts'
+import { contractRunDue, dbRunDue, fullRunDue, hasVerifiedDocsClassifier, selfClassifies } from './docs-filter-contract.mts'
 
 /** Parsed workflow YAML / manifest / reporter JSON: untyped input, validated where each field is read. */
 type Parsed = ReturnType<typeof JSON.parse>
@@ -438,7 +438,7 @@ function resolvedEnvironment(assignment: Record<string, unknown>, label: string,
 // required test graph. A job that runs the same classifier as its own second step (selfClassifies) may guard
 // its later steps on that step's outputs instead of waiting for `changes`.
 type UnitRoute = 'unit-hosted' | 'unit-mac'
-type ClassifierGuard = 'tests' | 'full' | 'browser' | UnitRoute
+type ClassifierGuard = 'tests' | 'full' | 'browser' | UnitRoute | 'db' | 'contract'
 const MANUAL_BROWSER_STEP = "github.event_name == 'workflow_dispatch'"
 
 function classifierGuard(workflow: Parsed, job: Parsed, condition = job.if): ClassifierGuard | undefined {
@@ -450,6 +450,8 @@ function classifierGuard(workflow: Parsed, job: Parsed, condition = job.if): Cla
   if (!needs.includes('changes') || !hasVerifiedDocsClassifier(workflow)) return undefined
   if (condition === "needs.changes.outputs.tests == 'true'") return 'tests'
   if (condition === "needs.changes.outputs.full == 'true'") return 'full'
+  if (condition === "needs.changes.outputs.db == 'true'") return 'db'
+  if (condition === "needs.changes.outputs.contract == 'true'") return 'contract'
   if (condition === "needs.changes.outputs.browser == 'true'") return 'browser'
   if (condition === "needs.changes.outputs.unit-hosted == 'true'") return 'unit-hosted'
   if (condition === "needs.changes.outputs.unit-mac == 'true'") return 'unit-mac'
@@ -480,6 +482,9 @@ export function collectAutomaticRunnerCommands({
   const commands: RunnerCommand[] = []
   const dispatch = event === 'workflow_dispatch'
   const fullDue = dispatch || fullRunDue(changedPaths)
+  // `db` and `contract` are lower bounds from the paths alone (the classifier may also set them from file content).
+  const dbDue = dispatch || dbRunDue(changedPaths)
+  const contractDue = dispatch || contractRunDue(changedPaths)
   const alternateUnitRoute = unitRoute === 'unit-hosted' ? 'unit-mac' : 'unit-hosted'
   const visit = (
     entry: WorkflowEntry,
@@ -504,7 +509,7 @@ export function collectAutomaticRunnerCommands({
           (triggers && typeof triggers === 'object' && Object.hasOwn(triggers, 'workflow_call'))
         if (!callable) throw new Error(`${job.uses} is not callable`)
         const needs = typeof job.needs === 'string' ? [job.needs] : (job.needs ?? [])
-        const binding = /^\$\{\{ needs\.changes\.outputs\.(tests|full|unit-hosted|unit-mac) \}\}$/.exec(String(job.with?.['tests-required']))
+        const binding = /^\$\{\{ needs\.changes\.outputs\.(tests|full|unit-hosted|unit-mac|db|contract) \}\}$/.exec(String(job.with?.['tests-required']))
         const childInput = binding && needs.includes('changes') && hasVerifiedDocsClassifier(entry.workflow)
           ? binding[1] as ClassifierGuard
           : undefined
@@ -527,6 +532,8 @@ export function collectAutomaticRunnerCommands({
         }
         // A `full`-guarded command runs on this pull request only if the classifier sets full=true for its paths.
         if ((jobGuard === 'full' || stepGuard === 'full') && !fullDue) continue
+        if ((jobGuard === 'db' || stepGuard === 'db') && !dbDue) continue
+        if ((jobGuard === 'contract' || stepGuard === 'contract') && !contractDue) continue
         if ((jobGuard === 'browser' || stepGuard === 'browser') && !dispatch) continue
         if (jobGuard === alternateUnitRoute || stepGuard === alternateUnitRoute) continue
         const workingDirectory =

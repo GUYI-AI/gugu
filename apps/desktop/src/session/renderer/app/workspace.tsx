@@ -1,5 +1,5 @@
 import { LeftSidebar } from '@renderer/features/sidebar/left-sidebar';
-import { homeColumnBeside, useHomeColumnSwitch } from '@renderer/features/sidebar/home-column';
+import { ScreenHomeColumn, screenColumnBeside, useHomeColumnSwitch } from '@renderer/features/sidebar/home-column';
 import { PinnedSidebarAgentsPublisher } from '@renderer/features/sidebar/sidebar-pinned-agents';
 import { SessionKeyboardNavListener } from '@renderer/features/sidebar/session-keyboard-nav-listener';
 import { SESSION_NAV_FOCUS_REGION } from '@renderer/features/sidebar/session-navigation-focus';
@@ -143,7 +143,7 @@ const ScreenArea = observer(function ScreenArea({
       <div style={onSessionView ? SHOWN_IN_PLACE : hiddenStyle}>
         {/* The frame itself hidden (another of gugu's tabs) hides the screen with it. */}
         <SurfaceShown shown={onSessionView && embedVisible}>
-          <ScreenFrame />
+          <ScreenHomeColumn><ScreenFrame /></ScreenHomeColumn>
         </SurfaceShown>
       </div>
       {recentSessions.map(({ projectId, sessionId }) => {
@@ -158,7 +158,7 @@ const ScreenArea = observer(function ScreenArea({
             blockId={blockId}
             peekBox={peeked && peek ? peek.box : null}
             focused={peeked || (blockId !== null && mainFocused && screenLayout.focusedBlockId === blockId)}
-            beside={homeColumnBeside(blockId)}
+            beside={screenColumnBeside(blockId)}
             multi={multi}
           />
         );

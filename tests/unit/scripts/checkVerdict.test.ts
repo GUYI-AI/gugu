@@ -896,8 +896,8 @@ if (args[0] === 'pr') {
         ...Object.fromEntries([
           'Session database, chat UI browser and tooling / Route',
           'Session database, chat UI browser and tooling / Session database, chat UI browser and tooling',
-          'Client and community database contracts',
-        ].map(name => [name, { decider: DECIDER, output: 'full' }])),
+        ].map(name => [name, { decider: DECIDER, output: 'db' }])),
+        'Client and community database contracts': { decider: DECIDER, output: 'contract' },
         ...Object.fromEntries([
           ...[1, 2, 3, 4].map(group => `Session browser project (${group}/4)`), 'Projection native media', 'Web E2E (local)',
         ].map(name => [name, { decider: DECIDER, output: 'browser' }]))
