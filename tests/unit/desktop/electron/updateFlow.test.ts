@@ -25,7 +25,7 @@ function rig(options: {
   confirmInterrupt?: (count: number | null) => Promise<boolean>
   enabled?: boolean
   dmg?: boolean
-  rejectTarget?: (info: UpdateInfoLike) => boolean
+  rejectTarget?: Parameters<typeof createUpdateFlow>[0]['rejectTarget']
 } = {}) {
   const listeners = new Map<string, Array<(arg?: unknown) => void>>()
   const on = (event: string) => (listener: (arg: never) => void) => {
@@ -309,7 +309,10 @@ describe('update target and progress handling', () => {
   })
 
   it('does not start a background download when disabled and clears a refused feed target', async () => {
-    const r = rig({ enabled: false, rejectTarget: (info) => info.version === 'refused' })
+    const r = rig({
+      enabled: false,
+      rejectTarget: (info) => typeof info === 'object' && info !== null && 'version' in info && info.version === 'refused',
+    })
     r.setFeed('1.2.3')
     await r.periodicCheck()
     expect(r.status).toBe('available')
