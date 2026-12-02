@@ -195,3 +195,68 @@ test('a phone clock 4 h 17 min fast refreshes the owner token once, not on every
     assert.ok((await cloud.session()).expires_at * 1000 > Date.now() + 3_000_000, 'the session handed on is on this phone’s clock')
   } finally { await cloud.close() }
 })
+
+test('configure keeps the owner and endpoint fixed and ignores delayed session inputs', async () => {
+  const calls = []
+  const sessions = []
+  const cloud = createPhoneAgentCloud(config, (session) => { sessions.push(session) }, async (url, init) => {
+    calls.push(String(url))
+    assert.match(init.headers.Authorization, /^Bearer /)
+    return response({ id: ownerId })
+  })
+  try {
+    await cloud.start()
+    await assert.rejects(cloud.configure({ ...config, ownerId: 'other-owner' }), /cannot change account or endpoint/)
+    await assert.rejects(cloud.configure({ ...config, supabaseUrl: 'https://other-phone-fixture.invalid' }), /cannot change account or endpoint/)
+    await cloud.configure({ ...config, accessToken: jwt(claims, 'old-same-second') })
+    await cloud.configure({ ...config, accessToken: jwt({ ...claims, iat: claims.iat - 1 }, 'older') })
+    assert.equal(await cloud.token(), config.accessToken)
+    assert.equal(calls.length, 1)
+    assert.equal(sessions.length, 1)
+
+    const next = jwt({ ...claims, iat: claims.iat + 1 }, 'newer')
+    await cloud.configure({ ...config, accessToken: next })
+    assert.equal(await cloud.token(), next)
+    assert.equal(calls.length, 2)
+    assert.equal(sessions.at(-1).access_token, next)
+  } finally { await cloud.close() }
+})
+
+test('a failed sign-out resumes the current session', async () => {
+  const calls = []
+  const cloud = createPhoneAgentCloud(config, () => undefined, async (url, init) => {
+    const address = new URL(url)
+    calls.push([address.pathname, address.search])
+    if (address.pathname === '/auth/v1/user') return response({ id: ownerId })
+    assert.equal(init.method, 'POST')
+    return response({ error_code: 'fixture_unavailable', message: 'try again' }, 503)
+  })
+  try {
+    await cloud.start()
+    await assert.rejects(cloud.signOut(), (error) => error.status === 503 && error.code === 'fixture_unavailable')
+    assert.equal(await cloud.token(), config.accessToken)
+    assert.deepEqual(calls, [['/auth/v1/user', ''], ['/auth/v1/logout', '?scope=local']])
+  } finally { await cloud.close() }
+})
+
+test('includes a measured retry window in safe runtime rate-limit diagnostics', async () => {
+  const failures = []
+  const cloud = createPhoneAgentCloud(config, () => undefined, async (url) => {
+    if (String(url).endsWith('/auth/v1/user')) return response({ id: ownerId })
+    return new Response(JSON.stringify({ error: 'fixture service message', reason: 'fixture_quota' }), {
+      status: 429, headers: { 'Content-Type': 'application/json', 'retry-after': '7' },
+    })
+  }, { onRequestFailure: (value) => failures.push(value) })
+  try {
+    await cloud.start()
+    const before = Date.now()
+    await assert.rejects(cloud.modelAccess({ action: 'issue' }), (error) => error.status === 429 && error.code === 'fixture_quota')
+    assert.equal(failures.length, 1)
+    const [{ retryAt, ...fields }] = failures
+    assert.deepEqual(fields, {
+      operation: 'model-access.issue', phase: 'runtime', category: 'quota', status: 429, retryable: false,
+    })
+    assert.ok(retryAt >= before + 7_000 && retryAt <= Date.now() + 7_000)
+    assert.doesNotMatch(JSON.stringify(failures), /fixture service message|fixture_quota|phone-host/)
+  } finally { await cloud.close() }
+})
