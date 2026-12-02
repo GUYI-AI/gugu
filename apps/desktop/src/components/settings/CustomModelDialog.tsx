@@ -82,7 +82,6 @@ type ConnectionTest = { kind: 'idle' } | { kind: 'testing' } | { kind: 'ok' } | 
 
 /** How long saving waits for its own check of the address; past it the connection is saved unverified (owner 2026-11-27). */
 const SAVE_CHECK_MS = 6_000;
-// Bound the settings host reply separately so an unresponsive host cannot leave Save spinning.
 const SAVE_ANSWER_MS = 20_000;
 const LATE = Symbol('late');
 function within<T>(work: Promise<T>, ms: number): Promise<T | typeof LATE> {
@@ -151,7 +150,6 @@ function useModelConnectionSource({
   catch { addressProblem = translate('customModels.addressInvalid'); }
   const address = preset ? null : normalized?.[0]?.baseUrl ?? null;
   const keySource = typedKey ? { apiKey: typedKey } : connection?.keySaved ? { connectionId: connection.id } : null;
-  // gugu-dev#1617 Ask about the chosen model; connection-wide checks use its first entry as an edit would.
   const namedModel = catalog ? connection?.models[0]?.id ?? '' : modelName.trim();
   const source: ConnectionModelSource | null = !keySource || !normalized ? null
     : address ? { ...keySource, baseUrl: address, ...(namedModel ? { modelId: namedModel } : {}) } : { ...keySource, endpoints: normalized };
@@ -174,7 +172,6 @@ function modelConnectionReading(
   tested: TestedModelList | null,
 ) {
   // Keep saved protocols for the same address until a check decides whether they work.
-  // An explicit test supersedes the background read only for the exact address/key/model it tested.
   const reading = tested?.source === JSON.stringify(source) ? tested.reading : list;
   const fresh = reading.kind === 'listed' || reading.kind === 'unlisted' ? reading : null;
   const confirmed = fresh?.endpoints ?? [];
@@ -305,7 +302,6 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     return endpoint?.baseUrl === normalized?.[0]?.baseUrl ? translate('customModels.sameApiAddress') : endpoint?.baseUrl;
   };
   const protocolLabel = (protocol: ModelProtocol) => translate(`customModels.${protocol}`);
-  // Owner 2026-11-27 03:17: choose the route automatically and show in preference order what the address actually accepts.
   const recognized = address && probed.length ? translate('customModels.recognized', {
     protocols: new Intl.ListFormat(locale, { style: 'narrow', type: 'conjunction' }).format([...new Set(probed.map(({ protocol }) => protocol))]
       .sort((a, b) => CONVERSION_PREFERENCE.indexOf(a) - CONVERSION_PREFERENCE.indexOf(b)).map(protocolLabel)),
@@ -368,12 +364,10 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       const client = await getAgentConfigRuntimeClient(machine);
       const named = checkedModel ? { modelId: checkedModel } : {};
       if (address) {
-        // Also bound the renderer wait. The host may go away before returning its own deadline result.
         const probe = await within(client.detectCustomModelProtocols({ ...keySource, baseUrl: address, ...named }), CUSTOM_MODEL_PROBE_DEADLINE_MS + 5_000);
         if (probe === LATE) { setTest({ kind: 'failed', message: probeTimeout }); return; }
         if (!probe.success) throw new Error(errorText(probe.error));
         const reading = probeModelList(probe.data);
-        // gugu-dev#1617 An explicit test updates the address line by the same rule as the background read.
         setTested({ source: JSON.stringify(source), reading });
         setTest(probeTestStatus(probe.data, reading, { model, preset, translate, probeTimeout }));
         return;
@@ -422,8 +416,6 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     validateLimits(limitText);
     const { maxContext } = limits;
     validateMaxContext(maxContext, limits.contextWindow);
-    // Owner 11-27 02:35: start the preset menu at 300K and include the model window.
-    // Owner 11-27 02:38: a saved list is shown as its largest length in Max context.
     const context = maxContext ? contextTierChoice(maxContext) : undefined;
     const entry = {
       ...(editedModel && stored(editedModel)), ...declared, id: model,
@@ -470,8 +462,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     };
   }
   async function checkBeforeSave(client: AgentConfigRuntimeRpcClient, address: string, key: KeySource) {
-    // Owner 2026-11-27: “an error means something is wrong, but it must not stop the person saving”.
-    // Keep the reason for diagnosis. A chat with a model that fails reports the failure itself.
+    // An unreachable address still saves, with the reason recorded on the connection.
     const probe = await within(client.detectCustomModelProtocols({ ...key, baseUrl: address, modelId: checkedModel }), SAVE_CHECK_MS).catch(() => null);
     return checkedOnSave(probe && probe !== LATE && probe.success ? probe.data : null, address, checkedModel);
   }
@@ -512,9 +503,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         {translate('customModels.dropRoutes', { count: droppingRoutes })}</p>}
     </div>;
   })();
-  // Turning off Custom protocol drops the saved routes. The form explains it inline instead of opening a second dialog.
   const routesFieldset = renderRoutes();
-  // Clamp max context only when an edit settles. Changing it during typing would reinterpret incomplete input.
   function settleLimit(input = limits.contextWindow) {
     const capped = capMaxContext(limits.maxContext, input);
     if (capped === limits.maxContext) return;

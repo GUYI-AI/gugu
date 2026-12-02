@@ -324,7 +324,6 @@ export interface ComposerModelMenuProps {
   modelItems: ComposerModelItem[];
   selectedModel?: string;
   /** @@@unknown-slot Reserves the model label while the options or persisted choice load. */
-  // ❌ Opening on the harness default would show a model the caller never chose before the saved selection arrives.
   modelUnknown?: boolean;
   /** `effortPicked`: the person picked `effortId` themselves while switching (gugu-dev#1579), not carried over. */
   onModelChange?: (modelId: string, effortId?: string, effortPicked?: boolean) => void;
@@ -349,7 +348,6 @@ export interface ComposerModelMenuProps {
   selectedEffort?: string;
   onEffortChange?: (effortId: string) => void;
   defaultEffort?: string;
-  // gugu-dev#1579 An effort supplied by the old model's default is not a personal choice.
   /** Only an explicitly chosen effort follows a model switch. */
   pickedEffort?: string;
   /** Undefined means the current model/route does not offer Fast. */
@@ -386,7 +384,6 @@ function useComposerModelMenuOpen({
     if (trigger && panel.kind === 'shown' && !disabled) return registerOpenCommand?.(trigger, openModelPanel);
   }, [registerOpenCommand, openModelPanel, panel.kind, disabled]);
   useEffect(() => {
-    // #7056 The host can open this panel directly; a DOM click would make a test selector a product API.
     if (openRequest) openModelPanel();
   }, [openRequest, openModelPanel]);
   return { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen };
@@ -424,7 +421,6 @@ function useComposerModelListFocus(
     if (!target) return;
     focusListOnOpen.current = false;
     // @@@open-focus-no-scroll Let the combobox place the panel before the list scrolls to the focused row.
-    // A focused row far down can scroll the clip before placement and leave page content shifted. Place the popup before requesting the list scroll.
     target.focus({ preventScroll: true });
   }, [modelPanelOpen, panelEl, selectedRowId, modelCount, focusListOnOpen]);
 }
@@ -477,7 +473,6 @@ export function ComposerModelMenu({
   phoneActions,
 }: ComposerModelMenuProps) {
   const { translate, locale } = useMessages();
-  // Keep the harness’s order and count. Codex advertised 6 levels and live Claude 7, beyond the three-level demo.
   const effortItems = allEffortItems.filter(({ id }) => id.toLowerCase() !== 'default');
 
   const { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen } = useComposerModelMenuOpen({ onOpen, panel, disabled, registerOpenCommand, openRequest });
@@ -624,7 +619,6 @@ export function ComposerModelMenu({
       <ChevronDown size={11} className={styles.modelTriggerChevron} aria-hidden />
     </Combobox.Trigger>;
   }
-  // The host supplies branded artwork because this package has no access to app assets. Unknown vendors use a common icon.
   function renderComposerModelRow(m: ComposerModelItem) {
     return <Combobox.Item
       key={m.id}
@@ -634,7 +628,6 @@ export function ComposerModelMenu({
       data-model-option-id={m.id}
       data-route-repair-target={m.id === repairTarget || undefined}
       // Enabled rows use the detail card. Disabled rows also give a native reason.
-      // Owner 2026-08-21: always say why a row cannot be picked. An enabled row already explains its specs in the detail card.
       title={m.disabled ? (m.disabledReason ?? modelTitle(m, locale)) : undefined}
       disabled={m.disabled}
       className={`${styles.composerPanelItem} ${styles.modelPanelItemCompact}`}
@@ -660,7 +653,7 @@ export function ComposerModelMenu({
   }
   function renderComposerModelRows() {
     return <>
-      {/* Owner 2026-08-28 had to scroll past 15 platform models to find sign-in. Keep it first and outside the options, since it cannot set the model. */}
+      {/* Sign-in precedes the list and stays outside the model options. */}
       {modelUnlock ? (
         <div className={styles.modelFilterRow}>
           <span className={styles.modelEffortLabel}>{modelUnlock.groupLabel}</span>

@@ -16,7 +16,6 @@ function vendorTag(baseUrl: string | undefined): string | undefined {
 }
 
 /** Coding plans use the vendor's Settings label. Metered connections use the address's domain tag. */
-// Owner 11-19: Gugu's own models carry no tag. The 11-24 draft and 11-25 decisions distinguish the vendor's coding plan from a metered connection.
 export function connectionTag(preset: ProviderPreset | undefined, baseUrl: string | undefined): string | undefined {
   return preset?.group === 'coding-plan' && preset.vendor ? vendorName(preset.vendor) : vendorTag(baseUrl);
 }
