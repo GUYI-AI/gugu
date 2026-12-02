@@ -175,10 +175,7 @@ export type AgentHostAcpSpawn = AcpSpawnResult & {
 
 type AgentHostAcpSpawnOptions = {
   cwd: string;
-  /**
-   * 宿主替这次会话定好的 CLI(#5681)。必填:worker 侧已经没有自己探测的那一路(#5702),看不见用户在
-   * 设置里选的那份拷贝,❌ 缺席时退回它 —— 那正是「终端跑 A、Chat UI 跑 B」的由来。
-   */
+  /** The host-selected CLI for this session (#5681, #5702). */
   runContext: AgentRunContext;
   sessionProgram?: string | null;
   authProgram?: string | null;
@@ -189,46 +186,17 @@ type AgentHostAcpSpawnOptions = {
   signal?: AbortSignal;
 };
 
-function resolveHeadlessLoginCommand(
-  providerId: string,
-  methodId: string,
-  auth: ResolvedProgramAuth,
-  method: Extract<AgentAuthMethod, { kind: 'cli-login' }>,
-  cli: string,
-  env: Record<string, string>,
-): Result<AgentHostLoginCommand, AgentHostError> {
-  if (!method.headlessArgs) {
-    return err({
-      type: 'invalid-state',
-      message: `Auth method '${methodId}' of provider '${providerId}' has no headless sign-in`,
-    });
-  }
-  const override = auth.behavior?.buildHeadlessLoginCommand?.({ cli, env }, methodId);
-  return ok({ command: override?.command ?? cli, args: override?.args ?? method.headlessArgs, env });
-}
-
-function acpSpawnContext(
-  ctx: AgentHostAcpSpawnOptions,
-  program: string | null,
-  cli: string,
-): AcpSpawnContext {
+function acpSpawnContext(ctx: AgentHostAcpSpawnOptions, program: string | null, cli: string): AcpSpawnContext {
+  const { runContext, capabilitySpawnEnv, capabilitySpawnArgs } = ctx;
+  const { programs, connectionArgs, acpAdapterEntry } = runContext;
   return {
-    cwd: ctx.cwd,
-    sessionProgram: program,
-    authProgram: ctx.authProgram,
-    programs: ctx.runContext.programs,
-    env: composeAgentSpawnEnv(ctx.runContext),
-    cli,
-    platform: ctx.platform,
-    // 见 `AcpSpawnContext.capabilityEnv`:递进去是为了让 buildSpawn 能**读**物化器决定的事实,
-    // 而不是让物化器去复制一份 buildSpawn 的输出。下面那行 `...ctx.capabilitySpawnEnv`
-    // 仍然叠在最上面,顺序没变。
-    ...(ctx.capabilitySpawnEnv ? { capabilityEnv: ctx.capabilitySpawnEnv } : {}),
-    ...(ctx.capabilitySpawnArgs ? { capabilityArgs: ctx.capabilitySpawnArgs } : {}),
-    // #2507 选中连接的启动参数:终端腿并在 extraArgs 里,这条腿从前一个都没递 —— Codex 的 API Key 连接
-    // 于是只剩 OPENAI_API_KEY,codex 内置的 openai provider 不读它,每一轮都是「Missing bearer」。
-    ...(ctx.runContext.connectionArgs?.length ? { connectionArgs: ctx.runContext.connectionArgs } : {}),
-    ...(ctx.runContext.acpAdapterEntry ? { adapterEntry: ctx.runContext.acpAdapterEntry } : {}),
+    cwd: ctx.cwd, sessionProgram: program, authProgram: ctx.authProgram, programs,
+    env: composeAgentSpawnEnv(runContext), cli, platform: ctx.platform,
+    // buildSpawn reads materialization inputs. The caller still applies their env last.
+    ...(capabilitySpawnEnv ? { capabilityEnv: capabilitySpawnEnv } : {}),
+    ...(capabilitySpawnArgs ? { capabilityArgs: capabilitySpawnArgs } : {}),
+    ...(connectionArgs?.length ? { connectionArgs } : {}),
+    ...(acpAdapterEntry ? { adapterEntry: acpAdapterEntry } : {}),
   };
 }
 
@@ -261,15 +229,10 @@ export class AgentPluginHost {
       dependencies: this.descriptors,
       getDependencyDescriptor: (id) => this.descriptors.find((descriptor) => descriptor.id === id),
       logger: this.scope.log,
-      // 账 / 探测器 / 探测环境全部由属主递进来(#6101)。一个都不给时它仍然能探,
-      // 但那时它答的是「这台机器上 PATH 赢家是什么」,而不是「咕咕在用哪一份」。
-      ...(deps.hostDependencies?.ledger ? { ledger: deps.hostDependencies.ledger } : {}),
-      ...(deps.hostDependencies?.installMethodDetector
-        ? { installMethodDetector: deps.hostDependencies.installMethodDetector }
-        : {}),
-      ...(deps.hostDependencies?.resolveProbeEnv
-        ? { resolveProbeEnv: deps.hostDependencies.resolveProbeEnv }
-        : {}),
+      // The owner supplies dependency facts. Absent a probe environment, dependencies use the default PATH.
+      ledger: deps.hostDependencies?.ledger,
+      installMethodDetector: deps.hostDependencies?.installMethodDetector,
+      resolveProbeEnv: deps.hostDependencies?.resolveProbeEnv,
     });
     this.scope.use(deps.exec);
     // 在途去重按「这一家 × 这一份运行上下文」(#5683 / #5702):换了拷贝、改了设置里的 env
@@ -305,12 +268,7 @@ export class AgentPluginHost {
     return this.deps.homeDir;
   }
 
-  /**
-   * 这一家配置该往哪儿读写。声明了 `configRoot` 的家给它**影子 home** 那把,其余给 `this.fs`。
-   *
-   * ⚠️ 异步是因为第一次会顺带把用户那份**复制过来**(见 `helpers/agent-home.ts` 的时机那一段);
-   *    之后 memo 命中,不再碰盘。
-   */
+  /** Open the provider's managed home after its first copy. Other providers use the shared home. */
   async fsFor(providerId: string): Promise<PluginFs> {
     const home = await this.provisionAgentHome(providerId);
     if (!home || !this.deps.agentHome) return this.fs;
@@ -332,11 +290,9 @@ export class AgentPluginHost {
     if (cached) return cached;
     const task = (async (): Promise<ResolvedAgentHome | null> => {
       const provisioner = this.deps.agentHome;
-      if (!provisioner) return null;
       const bundle = this.registry.get(providerId)?.capabilities.sessionBundle;
-      if (!bundle) return null;
-      // ❌ 别退回「有 configRoot 就算托管」的隐式推导(#4834):走哪一侧由这家自己声明。
-      if (bundle.injectionMode !== 'managed-config-root') return null;
+      // A provider explicitly opts into a managed config root (#4834).
+      if (!provisioner || bundle?.injectionMode !== 'managed-config-root') return null;
       return provisioner.provision(providerId, bundle.injectionMode, bundle.configRoot);
     })().then((home) => {
       // No managed home yet (its import has not settled): ask again next time instead of pinning the user's root.
@@ -492,8 +448,7 @@ export class AgentPluginHost {
     signIn: AgentAuthStatus
   ): Promise<Result<SubscriptionUsageReading, AgentHostError>> {
     if (!this.registry.get(providerId)) return err({ type: 'unknown-provider', providerId });
-    if (runContext.vendorKeyAccount) return ok({ kind: 'unavailable', reason: 'not-reported', readAt: Date.now() });
-    const behavior = this.subscriptionBehavior(providerId);
+    const behavior = runContext.vendorKeyAccount ? undefined : this.subscriptionBehavior(providerId);
     if (!behavior) return ok({ kind: 'unavailable', reason: 'not-reported', readAt: Date.now() });
     const ctx = await this.credentialContext(providerId, runContext);
     if (!ctx.success) return ctx;
@@ -505,7 +460,7 @@ export class AgentPluginHost {
   private subscriptionBehavior(providerId: string) {
     const provider = this.registry.get(providerId);
     if (provider?.capabilities.subscription.kind !== 'supported') return undefined;
-    return provider.behavior?.subscription;
+    return provider.behavior.subscription;
   }
 
   /** The version the session-start gate reads for this CLI on the chat leg (its cache is shared), or null. */
@@ -580,9 +535,7 @@ export class AgentPluginHost {
   /**
    * 登录命令跑的是宿主定的那份 CLI(#5683):登进哪个账号,由它指向的配置根决定。
    *
-   * `headless`(#6264):这次登录是从**别的电脑**发起的,浏览器不在这台机器上 —— 只能用这家声明的
-   * `headlessArgs`(设备码 / 把码贴回终端);没声明就拒,❌ 退回 `args`(那条回跳 localhost 的登录在
-   * 这里完成不了,人会在浏览器里停在一个连不上的页)。
+   * Remote login (#6264) requires headless arguments so the other device's browser can finish sign-in.
    */
   async buildLoginCommand(
     providerId: string,
@@ -592,8 +545,6 @@ export class AgentPluginHost {
     program?: string,
     options: { headless?: boolean } = {}
   ): Promise<Result<AgentHostLoginCommand, AgentHostError>> {
-    const provider = this.resolveAuthProvider(providerId);
-    if (!provider) return err({ type: 'unknown-provider', providerId });
     const programAuth = this.resolveProgramAuth(providerId, program);
     if (!programAuth.success) return programAuth;
 
@@ -605,17 +556,8 @@ export class AgentPluginHost {
     // Login changes the CLI's own authority; conversations keep the managed history root.
     Object.assign(env, runContext.loginConfigRootEnv);
 
-    if (programAuth.data === null) {
-      if (methodId !== 'cli-login') {
-        return err({
-          type: 'invalid-state',
-          message: `Auth method '${methodId}' was not found for provider '${providerId}'`,
-        });
-      }
-      return ok({ command: cli.data, args: [], env });
-    }
-
-    const method = programAuth.data.methods.find((candidate) => candidate.id === methodId);
+    if (!programAuth.data && methodId === 'cli-login') return ok({ command: cli.data, args: [], env });
+    const method = programAuth.data?.methods.find(candidate => candidate.id === methodId);
     if (!method) {
       return err({
         type: 'invalid-state',
@@ -630,15 +572,14 @@ export class AgentPluginHost {
     }
 
     Object.assign(env, method.env);
-    if (options.headless) {
-      return resolveHeadlessLoginCommand(providerId, methodId, programAuth.data, method, cli.data, env);
+    const args = options.headless ? method.headlessArgs : method.args;
+    if (!args) {
+      return err({ type: 'invalid-state', message: `Auth method '${methodId}' of provider '${providerId}' has no headless sign-in` });
     }
-    const override = programAuth.data.behavior?.buildLoginCommand?.({ cli: cli.data, env }, methodId);
-    return ok({
-      command: override?.command ?? cli.data,
-      args: override?.args ?? method.args,
-      env,
-    });
+    const behavior = programAuth.data?.behavior;
+    const build = options.headless ? behavior?.buildHeadlessLoginCommand : behavior?.buildLoginCommand;
+    const override = build?.call(behavior, { cli: cli.data, env }, methodId);
+    return ok({ command: override?.command ?? cli.data, args: override?.args ?? args, env });
   }
 
   async readMcpServers(
