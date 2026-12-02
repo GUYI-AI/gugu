@@ -12,7 +12,6 @@ import './password-vault/beta-policy-reader' // load order only: used by ./passw
 import { registerDesktopClosureIpc } from './account-closure/ipc'
 import './account-closure/v2-auth' // load order only: used by ./account-closure-host
 import { registerDesktopClosureAgentResumeIpc, registerDesktopClosureV2Ipc } from './account-closure/v2-ipc'
-import type { createDesktopClosureV2Service } from './account-closure/v2-service'
 import { createClosureAuthChange } from './account-closure/auth-change'
 import './account-closure/receipts' // load order only: used by ./account-closure-host
 import type { createDesktopClosureService } from './account-closure/service'
@@ -362,7 +361,7 @@ import { createSessionpageBootContinuation } from './sessionpage-boot-continuati
 import { installSessionTestHooks } from './session-test-hooks'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
-import { getDesktopClosureHost, getDesktopClosureV2Host, createAccountClosureV2Recovery, createDesktopClosureAuthMutation, createDesktopSessionAdmission } from './account-closure-host'
+import { getDesktopClosureHost, createDesktopClosureV2Host, createAccountClosureV2Recovery, createDesktopClosureAuthMutation, createDesktopSessionAdmission } from './account-closure-host'
 import { createDesktopNotificationGate, createNativeAppNotifications, showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
 import { createRunSessionpageReap } from './sessionpage-platform-recovery-host'
 import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
@@ -893,24 +892,19 @@ function desktopClosureHost() {
   })
 }
 if (!SERVER_MODE) registerDesktopClosureIpc(ipcMain, () => mainWindow, desktopClosureHost)
-let desktopClosureV2Service: ReturnType<typeof createDesktopClosureV2Service> | undefined
-function desktopClosureV2Host(): Promise<ReturnType<typeof createDesktopClosureV2Service>> {
-  return getDesktopClosureV2Host({
-    desktopClosureReady,
-    loadEmdashBridge,
-    desktopClosureV2Service: () => desktopClosureV2Service,
-    setDesktopClosureV2Service: (service) => (desktopClosureV2Service = service),
-    desktopClosureHost,
-    pushedHumanAuth: () => pushedHumanAuth,
-    localDeviceId,
-    sessionLifeBooted: () => sessionLifeBooted,
-    bootedSessionLife,
-    humanAuthUserId: accountId,
-    humanAuthRevision: () => humanAuthRevision,
-    setHumanAuthRevision: (revision) => { humanAuthRevision = revision },
-    deviceRuntimeHost: () => deviceRuntimeHost,
-  })
-}
+const desktopClosureV2Host = createDesktopClosureV2Host(() => ({
+  desktopClosureReady,
+  loadEmdashBridge,
+  desktopClosureHost,
+  pushedHumanAuth: () => pushedHumanAuth,
+  localDeviceId,
+  sessionLifeBooted: () => sessionLifeBooted,
+  bootedSessionLife,
+  humanAuthUserId: accountId,
+  humanAuthRevision: () => humanAuthRevision,
+  setHumanAuthRevision: (revision) => { humanAuthRevision = revision },
+  deviceRuntimeHost: () => deviceRuntimeHost,
+}))
 if (!SERVER_MODE) registerDesktopClosureV2Ipc(ipcMain, () => mainWindow, desktopClosureV2Host)
 if (!SERVER_MODE) registerDesktopClosureAgentResumeIpc(ipcMain, () => mainWindow, desktopClosureV2Host)
 const resumeAccountClosureV2 = createAccountClosureV2Recovery({

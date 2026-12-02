@@ -209,3 +209,14 @@ export function createDesktopClosureAuthMutation(deps: {
     })
   }
 }
+
+export function createDesktopClosureV2Host(
+  readDeps: () => Omit<DesktopClosureV2HostDeps, 'desktopClosureV2Service' | 'setDesktopClosureV2Service'>,
+): () => Promise<DesktopClosureV2Service> {
+  let service: DesktopClosureV2Service | undefined
+  return () => getDesktopClosureV2Host({
+    ...readDeps(),
+    desktopClosureV2Service: () => service,
+    setDesktopClosureV2Service: value => (service = value),
+  })
+}
