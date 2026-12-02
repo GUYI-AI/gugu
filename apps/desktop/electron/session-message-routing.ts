@@ -160,7 +160,6 @@ export interface UnifiedSessionMessageDeps {
   crossMachine: () => CrossMachineSessions
   localSessionPeers: (emdash: EmdashBridgeModule, auth: RuntimeAuth, sessionId?: string) => Promise<LocalSessionPeer[]>
   /** The callback's local helpers declared above this one. */
-  senderBinding: ReturnType<typeof createSenderBinding>
   remoteCaller: ReturnType<typeof createRemoteCaller>
   localSessionsOfAgents: ReturnType<typeof createLocalSessionsOfAgents>
   resolvePrefixes: ReturnType<typeof createResolvePrefixes>
@@ -169,7 +168,7 @@ export interface UnifiedSessionMessageDeps {
 // #4562 —— 本机直投唯一入口 session_message 的宿主收敛点。寻址解析在 unified-session-message.ts(可单测);
 // 投递只有一条:会话页后端编排的 message 动作(身份写法先换成它那条会话)。
 export function createUnifiedSessionMessage(deps: UnifiedSessionMessageDeps) {
-  const { emdash, crossMachine, localSessionPeers, senderBinding, remoteCaller, localSessionsOfAgents, resolvePrefixes } = deps
+  const { emdash, crossMachine, localSessionPeers, remoteCaller, localSessionsOfAgents, resolvePrefixes } = deps
   return async (
     auth: RuntimeAuth,
     context: LocalSessionBridgeContext,

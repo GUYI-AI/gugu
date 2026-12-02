@@ -2627,8 +2627,12 @@ async function attachmentReaderOf(deps, messageId) {
   return message && await ownerFriendOfDm(deps, message.chat_id) ? ownerUserId : null
 }
 
+const SESSION_ATTACHMENTS_RETIRED = 'Session attachments (source_attachment_id) were retired: ask the sender for its local path, or for a gugu-file:// link in a group you share'
+
 /** message_download_file 的两种来源,各自变成 resolver 的一个 FileRef 和读者:消息、群文件夹的那一版。 */
 async function downloadSourceOf(args, deps) {
+  // 直接分派不过 schema(MCP 那条路由 schema 剥掉这个参数后落到 refine 上):两条入口说同一句话。
+  if (args.source_attachment_id) throw new Error(`message_download_file: ${SESSION_ATTACHMENTS_RETIRED}`)
   if (args.source_message_id) {
     const messageId = String(args.source_message_id)
     const reader = await attachmentReaderOf(deps, messageId)
@@ -3153,7 +3157,7 @@ export const TOOL_DEFS = [
     // source_attachment_id 随会话附件退役(gugu-dev#2033):读者工具的多余参数被剥掉,落到这句话上。
     schema: z.object({ source_message_id: z.string().optional(), file: z.string().optional().describe('gugu-file://<item_id>?v=<n>') })
       .refine(args => [args.source_message_id, args.file].filter(Boolean).length === 1,
-        'Give exactly one of source_message_id, file. Session attachments (source_attachment_id) were retired: ask the sender for its local path, or for a gugu-file:// link in a group you share'),
+        `Give exactly one of source_message_id, file. ${SESSION_ATTACHMENTS_RETIRED}`),
     handler: (args, deps) => downloadFile(args, deps),
   },
   // ── topic_ ── 话题:从一条已有消息长出来的独立工作线。它本身就是一条 chat,所以收发/读历史仍走
