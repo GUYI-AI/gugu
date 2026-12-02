@@ -11,6 +11,17 @@ import './selected-text-menu.css'
 type Item = Exclude<ContentMenuItem, { type: 'separator' }>
 const selectionGap = 12
 
+function selectionMenuAnchorRect(selected: Range, doc: Document, popup: HTMLDivElement | null): DOMRect {
+  const rect = selected.getBoundingClientRect()
+  const view = doc.defaultView
+  const top = view?.visualViewport?.offsetTop ?? 0
+  const height = view?.visualViewport?.height ?? view?.innerHeight ?? 0
+  const menuHeight = popup?.offsetHeight ?? 0
+  if (rect.top - top >= menuHeight + selectionGap || top + height - rect.bottom >= menuHeight + selectionGap) return rect
+  // A range spanning the viewport has no outside space. Its middle leaves both endpoints clear.
+  return new DOMRect(rect.x, top + height / 2 + menuHeight / 2 + selectionGap, rect.width, 0)
+}
+
 /** Selection handles re-hit-test their fixed endpoint: never cover it or take its focus. */
 export function SelectedTextMenu({ range, item, onClose, onCopy }: {
   range: Range
@@ -26,16 +37,7 @@ export function SelectedTextMenu({ range, item, onClose, onCopy }: {
   const popup = useRef<HTMLDivElement>(null)
   const rangeAnchor = useCallback((selected: Range) => ({
     contextElement: contextElement ?? undefined,
-    getBoundingClientRect: () => {
-      const rect = selected.getBoundingClientRect()
-      const view = doc.defaultView
-      const top = view?.visualViewport?.offsetTop ?? 0
-      const height = view?.visualViewport?.height ?? view?.innerHeight ?? 0
-      const menuHeight = popup.current?.offsetHeight ?? 0
-      if (rect.top - top >= menuHeight + selectionGap || top + height - rect.bottom >= menuHeight + selectionGap) return rect
-      // A range spanning the viewport has no outside space. Its middle leaves both endpoints clear.
-      return new DOMRect(rect.x, top + height / 2 + menuHeight / 2 + selectionGap, rect.width, 0)
-    },
+    getBoundingClientRect: () => selectionMenuAnchorRect(selected, doc, popup.current),
   }), [contextElement, doc])
   const [anchor, setAnchor] = useState(() => rangeAnchor(range))
   const close = useRef(onClose)
