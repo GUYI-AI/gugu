@@ -59,12 +59,18 @@ export function SkillFileView({ dir, projectId, name, meta, onBack }: {
   const reading = useReplica(skillFile, [host.key, dir, projectId ?? ''], { read: host.remote?.online !== false })
   return (
     <div className="gg-installed-skill-file" data-testid="skill-file-view">
-      <MessageFilePreviewPanel fill kind="markdown"
-        file={{ fileName: name, mimeType: 'text/markdown', sizeBytes: reading.state === 'value' ? new TextEncoder().encode(reading.value).length : 0 }}
-        content={reading.state === 'value' ? reading.value : null} loading={reading.state === 'unknown'}
-        error={reading.state === 'error' ? t('installedManager.skillReadFailed') : undefined}
-        onReadAgain={reading.state === 'error' ? retryOf(reading) : undefined}
-        connection={meta} onBack={onBack} onClose={onBack} />
+      {reading.state === 'value' ? (
+        <MessageFilePreviewPanel fill kind="markdown" content={reading.value} loading={false}
+          file={{ fileName: name, mimeType: 'text/markdown', sizeBytes: new TextEncoder().encode(reading.value).length }}
+          connection={meta} onBack={onBack} onClose={onBack} />
+      ) : (
+        // Not read yet, or unreadable: the panel says which; size 0 is the panel's own "no size yet" (no size line while loading or failed).
+        <MessageFilePreviewPanel fill kind="markdown" content={null} loading={reading.state === 'unknown'}
+          file={{ fileName: name, mimeType: 'text/markdown', sizeBytes: 0 }}
+          error={reading.state === 'error' ? t('installedManager.skillReadFailed') : undefined}
+          onReadAgain={reading.state === 'error' ? retryOf(reading) : undefined}
+          connection={meta} onBack={onBack} onClose={onBack} />
+      )}
     </div>
   )
 }
