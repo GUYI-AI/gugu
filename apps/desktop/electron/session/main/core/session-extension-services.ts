@@ -9,9 +9,6 @@ const loadDatabase = () => Promise.all([import('../db/client'), import('../db/sc
 export { events, log };
 export { projectEvents } from './projects/project-events';
 export { sessionEvents } from './sessions/session-events';
-export { getLocalSessionSource } from './session-import/host-source';
-export { createLocalGroupOf } from './session-history/local-session-group';
-export { findRepoRoot } from './session-history/repo-root';
 import '../app/window';
 import '../utils/userEnv';
 export { activitySignal } from './activity/signals';
@@ -23,6 +20,8 @@ export { removeTreeSync } from './utils/remove-tree';
 export { MACHINE_FILE_STREAM } from './files/machine-file-streams';
 export { createWorkspaceUploads, inWorkspace, readWorkspaceChunk, streamFileRange, WorkspaceTransferError, type WorkspaceWriteChunk } from './files/workspace-transfer';
 
+export const getLocalSessionSource = async () => (await import('./session-import/host-source')).getLocalSessionSource();
+export const sessionHistoryGrouping = () => Promise.all([import('./session-history/local-session-group'), import('./session-history/repo-root')]);
 export const fileRuntime = () => import('./extension-file-runtime');
 export const remoteMachines = async () => (await import('./sessions/session-family')).otherMachines;
 export const machineLocalProject = async () => (await import('./projects/project-public-id')).machineLocalProjectOf;
