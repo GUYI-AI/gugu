@@ -5,7 +5,7 @@ import { getProjectStore, projectViewKind } from '@renderer/features/projects/st
 import { machineLibraryHost } from '@renderer/features/library/library-host';
 import { ComposerProjectPicker } from '@renderer/features/sessions/composer-context-tray';
 import { ComposerTray } from '@renderer/features/sessions/composer-tray';
-import { NewSessionComposer } from '@renderer/features/sessions/new-session-page';
+import { NewSessionComposer } from '@renderer/features/sessions/new-session-composer';
 import { NEW_SESSION_DRAFT_KEY, composerDrafts, projectDraftKey } from '@renderer/features/sessions/composer-drafts';
 import { machineComposerProps } from '@renderer/features/sessions/use-machine-create-target';
 import {

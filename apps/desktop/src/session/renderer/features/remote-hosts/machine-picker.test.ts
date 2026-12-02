@@ -391,8 +391,11 @@ describe('每个按机器的页面都挂在模块层、没有第二个选择器(
 
   it('选机器的地方全用同一个组件:新建框也是它;会话历史不再选机器(全部机器一起列,机器只是筛选)', () => {
     expect(read('features/session-history/session-history-view.tsx')).not.toContain('<MachinePicker');
-    // 新建页的机器选择器在 use-new-session-machine.tsx(新建页经它拿选择器)。
-    expect(read('features/sessions/new-session-page.tsx')).toContain('useNewSessionMachine(');
+    // 新建页与群里建 Agent 是同一块(agent-creation-block.tsx),电脑选择器是那一块里的 ComposerDevicePicker;
+    // 对话里派任务经 use-new-session-machine.tsx 拿选择器。
+    expect(read('features/sessions/new-session-page.tsx')).toContain('<AgentCreationBlock');
+    expect(read('features/sessions/group-agent-creation.tsx')).toContain('<AgentCreationBlock');
+    expect(read('features/sessions/agent-creation-block.tsx')).toContain('<ComposerDevicePicker');
     expect(read('features/remote-hosts/use-new-session-machine.tsx')).toMatch(/<MachinePicker\s+size="compact"/);
   });
 });
