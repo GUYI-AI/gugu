@@ -10,7 +10,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { MarketCodeSource, MarketInstallRecord, MarketReleaseProof } from '@shared/extensions/market';
 // Main has Node, so it runs the mirrored contract itself (the page runs its web copy: release-trust-web.ts).
-import { verifyReleaseSignature } from './release-contract.mjs';
+import { verifyReleaseSignature } from '@shared/extensions/release/release-contract.mjs';
 import { releaseChecks, signedFileProblems, withinScope, type FileDigest, type SignedRelease } from '@shared/extensions/release/release-trust';
 
 export {

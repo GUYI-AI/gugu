@@ -3,8 +3,9 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-export const RELEASE_CONTRACT_FILE = fileURLToPath(new URL('../../apps/desktop/electron/session/main/core/extensions/release/release-contract.mjs', import.meta.url))
-export const RELEASE_CONTRACT_WEB_FILE = fileURLToPath(new URL('../../apps/desktop/src/session/renderer/lib/extensions/release/release-contract-web.mjs', import.meta.url))
+const releaseDir = new URL('../../apps/desktop/src/session/shared/extensions/release/', import.meta.url)
+export const RELEASE_CONTRACT_FILE = fileURLToPath(new URL('release-contract.mjs', releaseDir))
+export const RELEASE_CONTRACT_WEB_FILE = fileURLToPath(new URL('release-contract-web.mjs', releaseDir))
 
 export const NODE_CRYPTO_IMPORT = "import { createHash, createPublicKey, verify } from 'node:crypto';"
 export const WEB_CRYPTO_IMPORT =

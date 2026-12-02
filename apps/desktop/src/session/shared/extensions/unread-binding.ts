@@ -11,17 +11,21 @@ import type { AppFileEntry } from './app-runtime-protocol';
  * is collapsed. The personal assistant's actions (resources, its status and pages, voice notes) retired with it
  * (retired-words.ts).
  */
-export const CONVERSATION_BINDING_ACTIONS = ['unread', 'files', 'draft', 'surface'] as const;
+// #1928 (API 43, bound-schedules.ts): `schedules` / `schedules:control`, the schedules of the agent the conversation is with.
+export const CONVERSATION_BINDING_ACTIONS = ['unread', 'files', 'draft', 'surface', 'schedules', 'schedules:control'] as const;
 export type ConversationBindingAction = (typeof CONVERSATION_BINDING_ACTIONS)[number];
 export const BINDING_ACTION_CAPABILITY = {
   unread: 'chat:unread', files: 'chat:files', draft: 'chat:draft', surface: 'chat:surface',
+  schedules: 'chat:schedules', 'schedules:control': 'chat:schedules:control',
 } as const;
 /** The first App API that lets a binding declare more than `unread`. */
 export const BINDING_ACTIONS_API_VERSION = 40;
-/** The first App API of each action beyond `unread` (40 files and draft, 41 surface). */
+/** The first App API of each action beyond `unread` (40 files and draft, 41 surface, 43 schedules). */
 export const BINDING_ACTION_API_VERSION = {
   files: BINDING_ACTIONS_API_VERSION, draft: BINDING_ACTIONS_API_VERSION,
   surface: 41,
+  // bound-schedules.ts's BOUND_SCHEDULES_API_VERSION (it imports BINDING_NAME from here, so not imported back).
+  schedules: 43, 'schedules:control': 43,
 } as const satisfies Record<Exclude<ConversationBindingAction, 'unread'>, number>;
 export const BINDING_NAME = /^[a-z][a-z0-9-]{0,47}$/;
 

@@ -3,9 +3,10 @@ import type { BridgeCaller, SurfaceBinding } from './extension-bridge-types';
 type BindingDispatchPorts = {
   thePage(caller: BridgeCaller): SurfaceBinding;
   setPanel(page: SurfaceBinding, collapsed: boolean): Promise<unknown>;
+  watchSchedules(caller: BridgeCaller, args: Record<string, unknown>): Promise<void>;
 };
 
-export function bindingDispatchHandlers({ thePage, setPanel }: BindingDispatchPorts) {
+export function bindingDispatchHandlers({ thePage, setPanel, watchSchedules }: BindingDispatchPorts) {
   return {
     async bindingsGet(caller: BridgeCaller, args: Record<string, unknown>) {
       const { appUnreadBinding } = await import('./app-unread-bindings');
@@ -36,6 +37,22 @@ export function bindingDispatchHandlers({ thePage, setPanel }: BindingDispatchPo
       return await setBindingSurfacePanel(caller.extensionId, page, args, async (collapsed) => {
         await setPanel(page, collapsed);
       });
+    },
+    async bindingsSchedules(caller: BridgeCaller, args: Record<string, unknown>) {
+      // #1928 The person's own agent, by the person's grant: an agent working the page (app_check) reaches none of it.
+      if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reaches none of its agent\'s schedules'), { code: 'denied' });
+      const { appBoundSchedules } = await import('./app-bound-schedules');
+      return await appBoundSchedules(caller.extensionId, args);
+    },
+    async bindingsSchedulesWatch(caller: BridgeCaller, args: Record<string, unknown>) {
+      if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reaches none of its agent\'s schedules'), { code: 'denied' });
+      await watchSchedules(caller, args);
+      return undefined;
+    },
+    async bindingsScheduleControl(caller: BridgeCaller, args: Record<string, unknown>) {
+      if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reaches none of its agent\'s schedules'), { code: 'denied' });
+      const { appBoundScheduleControl } = await import('./app-bound-schedules');
+      return await appBoundScheduleControl(caller.extensionId, args);
     },
   };
 }

@@ -8,8 +8,6 @@ const ASSISTANT = '2026-12-01: the retired personal assistant’s';
 
 export const RETIRED_CAPABILITIES: Readonly<Record<string, string>> = {
   'chat:work': `${ASSISTANT} work list (API 46)`,
-  'chat:schedules': `${ASSISTANT} schedule list and change notifications (API 43)`,
-  'chat:schedules:control': `${ASSISTANT} schedule management (API 43)`,
   'assistant:status': `${ASSISTANT} status (API 44)`,
   'assistant:open': `${ASSISTANT} host pages (API 44)`,
   'assistant:rename': `${ASSISTANT} rename (API 44)`,
@@ -22,8 +20,6 @@ export const RETIRED_CAPABILITIES: Readonly<Record<string, string>> = {
 /** The binding actions of the same retirements (unread-binding.ts `BINDING_ACTION_CAPABILITY`). */
 export const RETIRED_BINDING_ACTIONS: Readonly<Record<string, string>> = {
   work: RETIRED_CAPABILITIES['chat:work']!,
-  schedules: RETIRED_CAPABILITIES['chat:schedules']!,
-  'schedules:control': RETIRED_CAPABILITIES['chat:schedules:control']!,
   'assistant-status': RETIRED_CAPABILITIES['assistant:status']!,
   'assistant-open': RETIRED_CAPABILITIES['assistant:open']!,
   'assistant-rename': RETIRED_CAPABILITIES['assistant:rename']!,

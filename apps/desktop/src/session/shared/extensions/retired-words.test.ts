@@ -14,7 +14,7 @@ describe('retired manifest words', () => {
     if (!parsed.ok) throw new Error(parsed.issues.join('\n'));
     const capabilities = parsed.manifest.permissions?.capabilities ?? [];
     const actions = parsed.manifest.permissions?.bindings?.flatMap((binding) => binding.actions) ?? [];
-    expect(assistantApp.permissions.capabilities).toEqual(expect.arrayContaining(['chat:work', 'chat:schedules', 'chat:schedules:control']));
+    expect(assistantApp.permissions.capabilities).toContain('chat:work');
     for (const word of Object.keys(RETIRED_CAPABILITIES)) expect(capabilities).not.toContain(word);
     for (const word of Object.keys(RETIRED_BINDING_ACTIONS)) expect(actions).not.toContain(word);
     // Its retired fields are gone too; what it keeps (its page beside the chat) is still there.

@@ -8,7 +8,7 @@ import type { Readable, Writable } from 'node:stream';
 import { promisify } from 'node:util';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginStatus } from './server-private-login';
-import { browserPageFeedback } from './browser-page-feedback';
+import { browserPageFeedback } from '@shared/browser-page-feedback';
 import { FALLBACK_LOCALE } from '../../../../../shared/locale';
 import { SessionAppPageCapture } from './server-session-app-page-capture';
 
@@ -27,7 +27,7 @@ type CdpMessage = { id?: number; method?: string; params?: Record<string, unknow
 
 /** One painted picture of a task page: JPEG, and the page's CSS pixel size it maps input to. */
 export type SessionAppPageScreenFrame = { data: string; width: number; height: number;
-  feedback?: ReturnType<typeof import('./browser-page-feedback').browserFrameFeedback> };
+  feedback?: ReturnType<typeof import('@shared/browser-page-feedback').browserFrameFeedback> };
 
 /** The subset of Electron's `WebContents` / `Debugger` that `createPageProtocol` uses. */
 interface SessionAppPageContents {
@@ -346,7 +346,7 @@ export function sessionBrowserArguments(profile: string, userAgent: string, root
 
 /** A task page as another computer watches and drives it. */
 export interface SessionAppPageScreenTarget {
-  feedback?: import('./browser-page-feedback').BrowserPageFeedback;
+  feedback?: import('@shared/browser-page-feedback').BrowserPageFeedback;
   startScreen(onFrame: (frame: SessionAppPageScreenFrame) => void): Promise<void>;
   stopScreen(): Promise<void>;
   input(method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText', params: Record<string, unknown>): Promise<unknown>;

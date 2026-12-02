@@ -22,7 +22,12 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
     surface?(name: string): Promise<import('@shared/extensions/unread-binding').AppBindingSurface>;
     setPanel?(name: string, options: { collapsed: boolean }): Promise<import('@shared/extensions/unread-binding').AppBindingSurface>;
     onSurface?(listener: (surface: import('@shared/extensions/unread-binding').AppBindingSurface) => void): () => void;
+    /** #1928 (43): the bound agent's schedules; `onSchedulesChanged` is composed of `watchSchedules` and the event. */
+    schedules?(name: string): Promise<import('@shared/extensions/bound-schedules').AppBoundSchedules>;
+    watchSchedules?(name: string, on: boolean): Promise<unknown>;
+    controlSchedule?(name: string, change: Record<string, unknown>): Promise<import('@shared/extensions/bound-schedules').AppScheduleReceipt>;
   };
+  onSchedulesChanged?(handler: (binding: string) => void): () => void;
   taskMessage?(args: { intent: 'pause' | 'continue' }): Promise<void>;
   /** The same call as `taskMessage`, under the session word. */
   sessionMessage?(args: { intent: 'pause' | 'continue' }): Promise<void>;

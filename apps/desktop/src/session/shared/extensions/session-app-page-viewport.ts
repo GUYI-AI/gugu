@@ -1,4 +1,4 @@
-import type { ExtensionSurfaceMetrics } from '@shared/extensions/bridge-protocol';
+import type { ExtensionSurfaceMetrics } from './bridge-protocol';
 export type NativePageRect = { x: number; y: number; width: number; height: number };
 
 /** Intersect App-local CSS geometry with host-measured visible bounds, including App zoom and clipping. */

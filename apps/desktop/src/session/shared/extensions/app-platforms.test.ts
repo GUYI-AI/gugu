@@ -32,7 +32,7 @@ describe('App platform boundaries', () => {
   });
 
   it('keeps the conversation binding on the desktop: a phone App declaring its capabilities is refused, saying which', () => {
-    const binding = ['chat:unread', 'chat:files', 'chat:draft', 'chat:surface'];
+    const binding = ['chat:unread', 'chat:files', 'chat:draft', 'chat:surface', 'chat:schedules', 'chat:schedules:control'];
     for (const capability of binding) {
       expect(appPlatformProblems({ ...manifest('1.0.0', ['desktop', 'phone']), permissions: { capabilities: [capability] } }))
         .toEqual([`platforms: phone does not support ${capability}`]);

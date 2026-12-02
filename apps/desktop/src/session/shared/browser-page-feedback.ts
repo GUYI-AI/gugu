@@ -1,6 +1,6 @@
-import type { ProjectionPresentation, ProjectionTarget } from '@shared/extensions/projection-presentation';
-import { FALLBACK_LOCALE, matchSupportedLocale } from '../../../../../shared/locale';
-import { hostCatalog } from '../../../../../shared/host-localization';
+import type { ProjectionPresentation, ProjectionTarget } from './extensions/projection-presentation';
+import { FALLBACK_LOCALE, matchSupportedLocale } from '../../../shared/locale';
+import { hostCatalog } from '../../../shared/host-localization';
 
 type Point = { x: number; y: number; click?: string };
 type Snapshot = { target: ProjectionTarget; stamp: number; cursor?: Point; action?: NonNullable<ProjectionPresentation['action']> };

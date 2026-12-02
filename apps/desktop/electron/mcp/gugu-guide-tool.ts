@@ -14,11 +14,11 @@ export const GUIDE_TOPICS: readonly { topic: string; about: string; text: string
 
 /** Topics that left guide_read (MCP surface review 11-16), so an agent remembering one learns where it went. */
 const MOVED_TO_DOCS = ['apps-agents', 'apps-settings', 'apps-projection', 'apps-task-messages', 'apps-page-presentation', 'apps-page-files',
-  'apps-surface-decoration', 'apps-working-copy', 'apps-editors', 'apps-bindings',
+  'apps-surface-decoration', 'apps-working-copy', 'apps-editors', 'apps-bindings', 'apps-bindings-agent',
   'apps-messages', 'apps-sessions', 'apps-cloud', 'widgets']
 const GUIDE_MOVED: Readonly<Record<string, string>> = {
   ...Object.fromEntries(MOVED_TO_DOCS.map((topic) => [topic, `It is now ${APP_REFERENCE_DOCS_URL}/${topic === 'widgets' ? 'apps-widgets' : topic}.md`])),
-  ...Object.fromEntries(['apps-assistant', 'apps-bindings-manage', 'apps-bindings-assistant', 'apps-bindings-phone', 'apps-bindings-agent']
+  ...Object.fromEntries(['apps-assistant', 'apps-bindings-manage', 'apps-bindings-assistant', 'apps-bindings-phone']
     .map((topic) => [topic, 'It retired with the personal assistant (12-01); the binding is apps-bindings'])),
   'apps-together': 'It is now part of apps',
   visuals: 'Its rules are in your instructions',

@@ -85,7 +85,10 @@ type Api = Readonly<Record<string, unknown>> & Readers & Record<keyof typeof DIS
   markdown(): Promise<unknown>;
   bindings: {
     get: Request;
+    schedules: Request;
+    controlSchedule: Request;
     onSurface(listener: unknown): Dispose;
+    onSchedulesChanged(name: unknown, handler: unknown): Dispose;
   };
   cloud: { read: Request; write: Request; on(topic: unknown, event: unknown, handler: unknown): Dispose };
 };
@@ -222,7 +225,7 @@ describe('the gugu object', () => {
         navigationGo: vi.fn<Spy>(), navigationClaimBack: vi.fn<Spy>(), onBack: vi.fn<Spy>(),
         pages: {}, onTaskPage: vi.fn<Spy>(), surfaces: {}, onSurface: vi.fn<Spy>(), projection: {}, onProjection: vi.fn<Spy>(), projectionMedia: {},
         modal: {}, onModalFocus: vi.fn<Spy>(),
-        clipboard: { writeText: vi.fn<Spy>() }, bindings: { get: vi.fn<Spy>() },
+        clipboard: { writeText: vi.fn<Spy>() }, bindings: { get: vi.fn<Spy>() }, onSchedulesChanged: vi.fn<Spy>(),
         messages: { history: vi.fn<Spy>(), search: vi.fn<Spy>() }, chats: { list: vi.fn<Spy>(), members: vi.fn<Spy>() },
         prompts: { list: vi.fn<Spy>(), save: vi.fn<Spy>(), delete: vi.fn<Spy>() }, credentials: { read: vi.fn<Spy>(), write: vi.fn<Spy>() },
         projects: { list: vi.fn<Spy>() }, sessions: { index: vi.fn<Spy>(), read: vi.fn<Spy>() }, cloud: { read: vi.fn<Spy>() }, onCloudHeard: vi.fn<Spy>(),
@@ -259,7 +262,7 @@ describe('the gugu object', () => {
     const onContext = vi.fn<Spy>();
     const halves = {
       navigationClaimBack: vi.fn<Spy>(), onBack: vi.fn<Spy>(), checkPage: { report: vi.fn<Spy>() }, framed: true, theme: 'light',
-      onDownloadProgress: vi.fn<Spy>(), onCloudHeard: vi.fn<Spy>(), onModalFocus: vi.fn<Spy>(), onProjection: vi.fn<Spy>(),
+      onDownloadProgress: vi.fn<Spy>(), onCloudHeard: vi.fn<Spy>(), onSchedulesChanged: vi.fn<Spy>(), onModalFocus: vi.fn<Spy>(), onProjection: vi.fn<Spy>(),
       onProjectionSource: vi.fn<Spy>(), onTaskPage: vi.fn<Spy>(), onSurface: vi.fn<Spy>(), projectionMedia: {},
     };
     const { gugu, raw } = build({ host: { getContext: vi.fn(bridgeRefusal('denied', 'not yours')), onContext, ...halves } });
@@ -832,6 +835,43 @@ describe('gugu.bindings', () => {
     expect(Object.keys(partial.gugu.bindings)).toEqual(['get']);
   });
 
+  it('watches a binding’s schedules once per name, reports a refused watch on the raw host, and lets go', async () => {
+    let tell!: (binding: string) => void;
+    const watchSchedules = vi.fn(async (_name: string, _on: boolean) => undefined);
+    const { gugu, raw } = build({
+      host: {
+        bindings: { get: vi.fn<Spy>(), schedules: vi.fn(async () => []), controlSchedule: vi.fn(async () => 'ok'), watchSchedules },
+        onSchedulesChanged: vi.fn((hear: (binding: string) => void) => { tell = hear; return () => undefined; }),
+      },
+    });
+    expect(Object.keys(gugu.bindings)).toEqual(['get', 'schedules', 'controlSchedule', 'onSchedulesChanged']);
+    await expect(gugu.bindings.schedules('helper')).resolves.toEqual([]);
+    await expect(gugu.bindings.controlSchedule('helper', { pause: true })).resolves.toBe('ok');
+    expect(thrown(() => gugu.bindings.onSchedulesChanged('', vi.fn<Spy>()))).toMatchObject({ code: 'invalid' });
+    expect(thrown(() => gugu.bindings.onSchedulesChanged('helper', 'no'))).toMatchObject({ code: 'invalid' });
+    const first = vi.fn<Spy>(), second = vi.fn<Spy>();
+    const offFirst = gugu.bindings.onSchedulesChanged('helper', first);
+    const offSecond = gugu.bindings.onSchedulesChanged('helper', second);
+    expect(raw.onSchedulesChanged).toHaveBeenCalledTimes(1);
+    expect(watchSchedules.mock.calls).toEqual([['helper', true]]);
+    tell('helper');
+    tell('someone else');
+    expect(first.mock.calls).toEqual([[{ name: 'helper' }]]);
+    expect(second.mock.calls).toEqual([[{ name: 'helper' }]]);
+    offFirst();
+    expect(watchSchedules).toHaveBeenCalledTimes(1);
+    offSecond();
+    offSecond();
+    expect(watchSchedules.mock.calls).toEqual([['helper', true], ['helper', false]]);
+
+    watchSchedules.mockImplementationOnce(() => Promise.reject(new Error('not bound')));
+    gugu.bindings.onSchedulesChanged('stranger', vi.fn<Spy>());
+    await settle();
+    expect(raw.reportError).toHaveBeenCalledWith('gugu.bindings.onSchedulesChanged(stranger): not bound');
+
+    const unheard = build({ host: { bindings: { get: vi.fn<Spy>(), watchSchedules } } });
+    expect(unheard.gugu.bindings).not.toHaveProperty('onSchedulesChanged');
+  });
 });
 
 describe('gugu.cloud', () => {

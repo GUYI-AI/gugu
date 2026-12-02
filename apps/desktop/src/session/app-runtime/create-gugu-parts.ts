@@ -13,6 +13,45 @@ import { appSurfacesApi } from './app-surfaces';
 
 type RawHost = GuguHost & Record<string, unknown>;
 
+/**
+ * #1928 (43) `gugu.bindings.schedules` / `controlSchedule` / `onSchedulesChanged(name, fn)`, where the host has them (a
+ * page, `chat:schedules`). `onSchedulesChanged` keeps one host watch per binding name however many handlers, as `cloud.on`
+ * does per topic; a watch the host refuses is reported as the App's error — the call returns the unsubscribe.
+ */
+function boundSchedules(raw: GuguHost): Record<string, unknown> {
+  const { schedules, watchSchedules, controlSchedule } = raw.bindings ?? {};
+  const heard = raw.onSchedulesChanged;
+  const listeners = new Map<string, Set<(change: { name: string }) => void>>();
+  let hearing: (() => void) | null = null;
+  const onSchedulesChanged = watchSchedules && heard ? (name: unknown, handler: (change: { name: string }) => void): (() => void) => {
+    if (typeof name !== 'string' || !name) throw guguError('invalid', 'bindings.onSchedulesChanged(name, fn) names a binding');
+    if (typeof handler !== 'function') throw guguError('invalid', 'bindings.onSchedulesChanged(name, fn) takes a function');
+    hearing ??= heard((binding) => {
+      for (const fn of listeners.get(binding) ?? []) fn({ name: binding });
+    });
+    let handlers = listeners.get(name);
+    if (!handlers) {
+      handlers = new Set();
+      listeners.set(name, handlers);
+      watchSchedules(name, true).catch((error: unknown) => {
+        void raw.reportError(`gugu.bindings.onSchedulesChanged(${name}): ${error instanceof Error ? error.message : String(error)}`).catch(() => undefined);
+      });
+    }
+    handlers.add(handler);
+    return () => {
+      const current = listeners.get(name);
+      if (!current?.delete(handler) || current.size > 0) return;
+      listeners.delete(name);
+      void watchSchedules(name, false).catch(() => undefined);
+    };
+  } : undefined;
+  return {
+    ...(schedules ? { schedules: coded(schedules) } : {}),
+    ...(controlSchedule ? { controlSchedule: coded(controlSchedule) } : {}),
+    ...(onSchedulesChanged ? { onSchedulesChanged } : {}),
+  };
+}
+
 /** `gugu.navigation`, where the host has `navigationGo`. */
 export function navigationPart(raw: RawHost): Record<string, unknown> {
   const api: Record<string, unknown> = {};
@@ -94,6 +133,7 @@ export function readersPart(raw: RawHost): Record<string, unknown> {
           return onSurface(listener as Parameters<typeof onSurface>[0]);
         },
       } : {}),
+      ...boundSchedules(raw),
     });
   }
   // `gugu.messages` (`chat:read`): a chat's timeline or thread, and the messages holding a text or naming a file.

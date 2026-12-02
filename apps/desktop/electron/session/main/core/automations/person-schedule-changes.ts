@@ -5,7 +5,7 @@ import { automationsService } from './automations-service';
 import { getAutomation } from './repo';
 
 /**
- * 人那条路上对「已安排」的改动(「已安排」页、任务页的托盘、手机经控制器):
+ * 人那条路上对「已安排」的改动(「已安排」页、任务页的托盘、手机经控制器;#1928 起还有人授权的 App 经 app-agent-schedules.ts):
  * 改的是 agent 排的那条,就告诉它(owner 10-19 B)。通知没存进去不回滚人的操作 —— 那一下已经做成了,响亮记日志。
  * 从 controller.ts 原样搬来,两条入口共用这一份,❌ 各写一遍。
  */
