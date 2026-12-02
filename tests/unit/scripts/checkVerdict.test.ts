@@ -881,6 +881,13 @@ if (args[0] === 'pr') {
       const [profile] = realCiProfiles()
 
       expect(profile.pathFiltered).toEqual({
+        ...Object.fromEntries([1, 2, 3].map(shard => [
+          `Unit tests (${shard}/3)`, { decider: DECIDER, output: 'unit-hosted' },
+        ])),
+        ...Object.fromEntries([
+          'macOS unit tests / Route',
+          ...Array.from({ length: 8 }, (_, i) => `macOS unit tests / Unit shard (${i + 1})`),
+        ].map(name => [name, { decider: DECIDER, output: 'unit-mac' }])),
         'Renderer build (web target)': { decider: DECIDER, output: 'build' },
         'Desktop app build (ubuntu-24.04)': { decider: DECIDER, output: 'desktop-linux' },
         [MAC]: { decider: DECIDER, output: 'desktop-mac' },
@@ -936,10 +943,13 @@ if (args[0] === 'pr') {
         verdict: 'RED',
         failed: [`pull_request/${ANDROID} (skipped; ${DECIDER} failure)`, `pull_request/${DECIDER} (failure)`]
       })
-      // Test skips are rejected without the original docs-only decision.
+      // Unit skips require the original routing decision.
       expect(
         verdict({ [DECIDER]: { outputs: typicalSourcePr }, 'Unit tests (1/3)': skipped })
-      ).toMatchObject({ verdict: 'RED', failed: ['pull_request/Unit tests (1/3) (skipped)'] })
+      ).toMatchObject({
+        verdict: 'RED',
+        failed: [`pull_request/Unit tests (1/3) (skipped; ${DECIDER} published no ci-job-outputs unit-hosted)`]
+      })
       // Decider still running: not decided yet.
       expect(
         verdict({ [DECIDER]: { status: 'in_progress', conclusion: null }, [MAC]: skipped })

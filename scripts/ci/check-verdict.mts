@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util'
 import picomatch from 'picomatch'
 import YAML from 'yaml'
 import { hasVerifiedDocsClassifier } from './docs-filter-contract.mts'
+import { macUnitShardAssignments, macUnitShardCount } from './mac-unit-contract.mts'
 import { inheritedJobSource, type WorkflowJob } from './inherited-job-source.mts'
 
 /** Parsed workflow YAML / GitHub JSON: untyped input, validated where each field is read. */
@@ -390,7 +391,8 @@ function pathFilterCondition(workflow: Parsed, jobId: string, job: Parsed, label
   if (decider.strategy?.matrix !== undefined) {
     throw new Error(`${label} job ${jobId} is conditioned on matrix job ${deciderId}`)
   }
-  if ((output === 'tests' || output === 'full') && (deciderId !== 'changes' || !hasVerifiedDocsClassifier(workflow))) {
+  if (['tests', 'full', 'unit-hosted', 'unit-mac'].includes(output)
+    && (deciderId !== 'changes' || !hasVerifiedDocsClassifier(workflow))) {
     throw new Error(`${label} job ${jobId}: ${output} filter lacks the verified documentation classifier`)
   }
   return {
@@ -505,7 +507,11 @@ function jobCheckNames(
       if: `${match[1]} == 'true'`, needs: caller.job.needs
     }, label)
   }
-  const names = matrixAssignments(job, `${label} job ${id}`).map((assignment) =>
+  const count = macUnitShardCount(entry.path, ownWorkflow, id, caller?.job)
+  const assignments = count === undefined
+    ? matrixAssignments(job, `${label} job ${id}`)
+    : macUnitShardAssignments(count)
+  const names = assignments.map((assignment) =>
     expandJobName(String(job.name ?? id), assignment, `${label} job ${id} name`))
   if (job.uses === undefined) return names.map((name) => ({ name, condition }))
   // A skipped caller may not register child checks at all. Keep calls unconditional and gate
