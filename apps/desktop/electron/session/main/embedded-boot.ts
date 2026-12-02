@@ -122,7 +122,7 @@ import '@main/db/path' // load order only: used by ./boot-database
 import './migrations/task-to-session' // load order only: used by ./boot-database
 import './migrations/session-naming' // load order only: used by ./boot-database
 import './core/pty/tmux-backend-startup-sweep' // load order only: used by ./boot-database
-import { sessions, workspaces as workspacesTable } from '@main/db/schema'
+import { workspaces as workspacesTable } from '@main/db/schema'
 import { eq } from 'drizzle-orm'
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
 import './core/agent-hooks/notification' // load order only: used by ./boot-services
