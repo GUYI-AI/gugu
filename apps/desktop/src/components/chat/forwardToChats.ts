@@ -57,6 +57,27 @@ export function pieceSender(piece: Extract<ForwardPiece, { kind: 'text' }>, name
   return (piece.senderId ? names.knownName(piece.senderId) : undefined) ?? piece.sender ?? nameOf(null, names)
 }
 
+function collectForwardedWordsAndMessages(pieces: readonly ForwardPiece[], names: Names) {
+  const words: { quote: ForwardQuoteItem; message?: MessageItem }[] = []
+  const own: MessageItem[] = []
+  for (const piece of pieces) {
+    if (piece.kind === 'files' || piece.kind === 'folder') continue
+    if (piece.kind === 'text') {
+      if (piece.text.trim()) words.push({ quote: { sender: pieceSender(piece, names), text: piece.text } })
+      continue
+    }
+    const { message } = piece
+    if (message.content_type !== 'text') { own.push(message); continue }
+    if (message.retracted_at || !message.content?.trim()) continue
+    words.push({ message, quote: {
+      sender: piece.sender ?? nameOf(message.sender_user_id, names),
+      text: message.content,
+      replyTo: message.reply_to_content ? { sender: message.reply_to_sender_user_id ? nameOf(message.reply_to_sender_user_id, names) : names.unknownName, text: markdownPlainText(message.reply_to_content) } : null,
+    } })
+  }
+  return { words, own }
+}
+
 /**
  * One forward into each picked chat. Words (text messages and plain text) go as one message: the note, then each piece
  * quoted under who said it, one piece too (a line forwarded alone is the one that most needs its speaker). Files, widgets
@@ -68,25 +89,9 @@ export function pieceSender(piece: Extract<ForwardPiece, { kind: 'text' }>, name
  */
 async function forwardToChats(pieces: readonly ForwardPiece[], targetChatIds: readonly string[], note: ForwardNote, io: Send & Names,
   sent: (chatId: string) => void = () => {}): Promise<void> {
-  const words: { quote: ForwardQuoteItem; message?: MessageItem }[] = []
-  const own: MessageItem[] = []
   // Made before the first write: a failure to make them (an App that will not pack) sends nothing anywhere.
   const uploads = (await Promise.all(pieces.flatMap((piece) => piece.kind === 'files' ? [piece.files()] : []))).flat()
-  for (const piece of pieces) {
-    if (piece.kind === 'files' || piece.kind === 'folder') continue
-    if (piece.kind === 'text') {
-      if (piece.text.trim()) words.push({ quote: { sender: pieceSender(piece, io), text: piece.text } })
-      continue
-    }
-    const { message } = piece
-    if (message.content_type !== 'text') { own.push(message); continue }
-    if (message.retracted_at || !message.content?.trim()) continue
-    words.push({ message, quote: {
-      sender: piece.sender ?? nameOf(message.sender_user_id, io),
-      text: message.content,
-      replyTo: message.reply_to_content ? { sender: message.reply_to_sender_user_id ? nameOf(message.reply_to_sender_user_id, io) : io.unknownName, text: markdownPlainText(message.reply_to_content) } : null,
-    } })
-  }
+  const { words, own } = collectForwardedWordsAndMessages(pieces, io)
   const quoted = words.length > 0
   const body = quoted ? forwardQuote(words.map(word => word.quote), note.text) : null
   const addressed = { toUserIds: note.toUserIds }
