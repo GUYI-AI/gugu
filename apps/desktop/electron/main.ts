@@ -53,7 +53,6 @@ import type { RuntimeAuthProvider } from '@gugu/core'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
 import './device-actions/runtime' // load order only: used by ./device-actions-runtime-host
-import type { DeviceActionsRuntime } from './device-actions/runtime'
 import './device-actions/screen-capture' // load order only: used by ./device-actions-runtime-host
 import './native-appearance' // load order only: used by ./desktop-host-presentation
 import '@gugu/core/cloud/deviceActionCaller' // load order only: used by ./cross-machine-host
@@ -344,7 +343,7 @@ import './sessionpage/boot-roster' // load order only: used by ./sessionpage-rea
 import './sessionpage-boot-continuation' // load order only: used by ./sessionpage-ready-stages
 import './session-test-hooks' // load order only: used by ./sessionpage-ready-stages
 import './session-message-routing' // load order only: used by ./sessionpage-ready-stages
-import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
+import { createDeviceActionsRuntimeHost } from './device-actions-runtime-host'
 import { getDesktopClosureHost, createDesktopClosureV2Host, createAccountClosureV2Recovery, createDesktopClosureAuthMutation } from './account-closure-host'
 import { createDesktopNotificationGate, createNativeAppNotifications, showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
 import './sessionpage-platform-recovery-host' // load order only: used by ./sessionpage-ready-stages
@@ -663,22 +662,10 @@ const serverTunnelHost = createServerTunnelHost({
 })
 const { ensureServerTunnelEndpoint, tunnelRpcHandlers } = serverTunnelHost
 
-/**
- * #7199 第二步:这台电脑能被调用的动作(授权、Mac 动作、被调用方的收发)。一个进程一份,第一次用到时装。
- * 授权一变就立刻跑一轮心跳,把新的动作清单登记上去(❌ 等下一个 30 秒)。
- */
-let deviceActionsRuntimeInstance: DeviceActionsRuntime | null = null
-installResourceMonitorHost(() => deviceActionsRuntimeInstance)
-
-function deviceActionsRuntime(): DeviceActionsRuntime {
-  if (deviceActionsRuntimeInstance) return deviceActionsRuntimeInstance
-  return buildDeviceActionsRuntime({
-    localDeviceId: () => localDeviceId(),
-    deviceRuntimeHost: () => deviceRuntimeHost,
-    SERVER_MODE,
-    setDeviceActionsRuntimeInstance: (runtime) => { deviceActionsRuntimeInstance = runtime },
-  })
-}
+const { deviceActionsRuntime, deviceActionsRuntimeInstance } = createDeviceActionsRuntimeHost({
+  localDeviceId: () => localDeviceId(), deviceRuntimeHost: () => deviceRuntimeHost, SERVER_MODE,
+})
+installResourceMonitorHost(deviceActionsRuntimeInstance)
 
 const claimFreeCreditsForOwner = registerDeviceFreeCreditsHost(() => authProvider)
 registerWebImageHost()
@@ -1288,7 +1275,7 @@ function stopDesktopOwnedResources(): Promise<void> {
     setLocalSessionActionDispatcher,
     primaryGuguMcpHost: () => primaryGuguMcpHost,
     setPrimaryGuguMcpHost: (value) => { primaryGuguMcpHost = value },
-    deviceActionsRuntimeInstance: () => deviceActionsRuntimeInstance,
+    deviceActionsRuntimeInstance,
     closeTunnelMachines: () => closeTunnelMachines,
     tunnelEndpoint: serverTunnelHost.currentEndpoint,
     sessionpageLocalSessionSource: () => sessionpageLocalSessionSource,

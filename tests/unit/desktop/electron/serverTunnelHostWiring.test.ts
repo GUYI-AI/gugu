@@ -21,9 +21,10 @@ function setup(SERVER_MODE: boolean) {
   })
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const serverTunnelHost = createServerTunnelHost(')
-  const end = source.indexOf('/**\n * #7199', start)
+  const binding = 'const { ensureServerTunnelEndpoint, tunnelRpcHandlers } = serverTunnelHost'
+  const end = source.indexOf(binding, start)
   if (start < 0 || end < 0) throw new Error('Missing server tunnel wiring')
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
+  const { outputText } = ts.transpileModule(source.slice(start, end + binding.length), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const TUNNEL_OPEN_RPC_TYPE = 'tunnel.open'
