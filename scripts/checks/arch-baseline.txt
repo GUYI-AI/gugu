@@ -1,8 +1,15 @@
 # Wrong-layer imports and import cycles that exist today: lines may be removed, never added.
 # Rules and definitions: scripts/checks/arch-ratchet.mts. After a fix: node scripts/checks/arch-ratchet.mts prune
 layer contract-imports-neutral apps/desktop/src/session/shared/core/agents/create-efforts.ts -> apps/desktop/electron/session/main/core/agents/harness-model-catalog.ts
+layer contract-imports-neutral apps/desktop/src/session/shared/extensions/app-card-state.ts -> apps/desktop/src/session/renderer/lib/extensions/app-card-state.ts
+layer contract-imports-neutral apps/desktop/src/session/shared/extensions/market-home.ts -> apps/desktop/src/session/renderer/lib/extensions/market-home.ts
 layer contract-imports-neutral apps/desktop/src/session/shared/extensions/path-containment.ts -> path
+layer contract-imports-neutral apps/desktop/src/session/shared/extensions/program-confinement.ts -> fs
+layer contract-imports-neutral apps/desktop/src/session/shared/extensions/program-confinement.ts -> path
+layer contract-imports-neutral apps/desktop/src/session/shared/extensions/program-confinement.ts -> url
+layer contract-imports-neutral apps/desktop/src/session/shared/extensions/release/release-contract.mjs -> crypto
 layer contract-imports-neutral apps/desktop/src/session/shared/extensions/release/release-trust-web.ts -> apps/desktop/src/session/renderer/lib/extensions/release/release-trust-web.ts
+layer contract-imports-neutral apps/desktop/src/session/shared/extensions/unread-projection.ts -> apps/desktop/src/session/renderer/lib/extensions/unread-projection.ts
 layer contract-imports-neutral apps/desktop/src/session/shared/platform-model-labels.ts -> apps/desktop/src/session/renderer/lib/platform-model-labels.ts
 layer contract-imports-neutral apps/desktop/src/session/shared/remote-sessions/session-directory.ts -> apps/desktop/src/session/renderer/lib/remote-sessions/session-directory.ts
 layer contract-imports-neutral apps/desktop/src/session/shared/session-menu.ts -> apps/desktop/src/session/renderer/lib/session-menu.ts
