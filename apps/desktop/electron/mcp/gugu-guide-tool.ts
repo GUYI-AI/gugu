@@ -21,7 +21,7 @@ const GUIDE_MOVED: Readonly<Record<string, string>> = {
   ...Object.fromEntries(['apps-assistant', 'apps-bindings-manage', 'apps-bindings-assistant', 'apps-bindings-phone', 'apps-bindings-agent']
     .map((topic) => [topic, 'It retired with the personal assistant (12-01); the binding is apps-bindings'])),
   'apps-together': 'It is now part of apps',
-  visuals: 'Its rules are in your instructions: mermaid for flows, svg for anything drawn by hand, html-render for charts and pages',
+  visuals: 'Its rules are in your instructions',
 }
 
 const GUIDE_DESCRIPTIONS = {
