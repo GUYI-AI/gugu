@@ -90,6 +90,10 @@ function scheduleIdleDispose(entry: TimelineEntry): void {
   entry.idleTimer.unref?.();
 }
 
+function recordMoved(cached: TimelineEntry, providerSessionId: string | undefined, recordPath: string | undefined): boolean {
+  return cached.recordPath !== recordPath || Boolean(cached.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId);
+}
+
 export async function acquire(conversationId: string): Promise<SessionTimelineResult<TimelineEntry>> {
   const row = readSessionRow(conversationId);
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
@@ -98,7 +102,7 @@ export async function acquire(conversationId: string): Promise<SessionTimelineRe
   // (reloadEmdashSession); the cached timeline still reads the old one and would never show the next turn.
   const providerSessionId = row.providerSessionId?.trim();
   const recordPath = row.config?.nativeRecord?.providerSessionId === providerSessionId ? row.config?.nativeRecord?.path : undefined;
-  if (cached && ((cached.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId) || cached.recordPath !== recordPath)) {
+  if (cached && recordMoved(cached, providerSessionId, recordPath)) {
     evict(cached);
     cached = undefined;
   }

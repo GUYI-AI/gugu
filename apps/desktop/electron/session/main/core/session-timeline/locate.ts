@@ -138,6 +138,12 @@ function candidates(paths: Array<string | null | undefined>): string[] {
   return out;
 }
 
+function reportedCodexLocation(providerSessionId: string, path: string | undefined): SessionRecordLocation {
+  const recordPath = path ?? '';
+  const roots = recordPath ? [codexRolloutRoot(codexRolloutPath(providerSessionId, recordPath))] : [];
+  return { supported: true, locator: { harness: 'codex', providerSessionId, recordPath, roots } };
+}
+
 export function locateSessionRecord(input: LocateSessionRecordInput): SessionRecordLocation {
   const provider = input.provider?.trim() || '(未记录)';
   const row = formatRowFor(input.provider);
@@ -158,9 +164,7 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
   }
 
   if (row.format === 'codex') {
-    const recordPath = input.recordPath ?? '';
-    const roots = recordPath ? [codexRolloutRoot(codexRolloutPath(providerSessionId, recordPath))] : [];
-    return { supported: true, locator: { harness: 'codex', providerSessionId, recordPath, roots } };
+    return reportedCodexLocation(providerSessionId, input.recordPath);
   }
   const env = input.env ?? process.env;
   const where: Where = { env, home: input.homeDir ?? homedir(), guguHome: resolveGuguHome(env) };

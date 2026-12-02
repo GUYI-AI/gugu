@@ -58,6 +58,7 @@ export class AcpTimelineFeed implements TimelineFeed {
     /** A read the feed started itself (a new snapshot after a gap) failed. */
     private readonly failed: (error: unknown) => void,
     private readonly eventDriven: () => boolean = () => false,
+    private readonly locationReady: () => void = () => {},
   ) {}
 
   get opened(): boolean {
@@ -187,14 +188,14 @@ export class AcpTimelineFeed implements TimelineFeed {
   /** An old session learns its location on resume; one native observation wakes the existing reader. */
   private watchReportedLocation(): void {
     this.stopLocationWatch = onMachineEvent<{ sessionId: string; changes?: { nativeRecordPath?: true } }>(null, sessionChangedChannel, event => {
-      if (event.sessionId === this.sessionId && event.changes?.nativeRecordPath) void this.follow(true).catch(this.failed);
+      if (event.sessionId === this.sessionId && event.changes?.nativeRecordPath) void this.follow(true).then(() => { if (this.subscription) this.locationReady(); }).catch(this.failed);
     });
   }
 
   private apply(next: AgentWatchTimeline): void {
     // A batch of another generation, or one after a gap: what is held cannot be continued, read the snapshot again.
     if (next.needsSnapshot) {
-      void this.follow(true).catch(this.failed);
+      void this.follow(true).then(() => { if (this.subscription) this.locationReady(); }).catch(this.failed);
       return;
     }
     this.state = next;
