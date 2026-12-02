@@ -15,7 +15,7 @@ function setup({ browserFeatures = true, server = false } = {}) {
   const setHostIpc = vi.fn(mark('host-ipc'))
   const captureAgentHomeUpgradeProfile = vi.fn(() => { order.push('capture-profile'); return 'old-profile' })
   const firstRunAtBoot = vi.fn(() => firstRun)
-  const installSessionClearDataShim = vi.fn(mark('clear-data-shim'))
+  const installClearDataPolyfill = vi.fn(mark('clear-data-shim'))
   const registerWebviewAttachPolicy = vi.fn(mark('webview-admission'))
   const setupPreviewProtocol = vi.fn(mark('preview-protocol'))
   const registerExtensionBridge = vi.fn(mark('extension-bridge'))
@@ -27,15 +27,14 @@ function setup({ browserFeatures = true, server = false } = {}) {
   const readRuntime = vi.fn(async () => [{ runtime: 'acp' }])
   const warn = vi.fn()
   const globals = {
-    options: { hostIpc: originalIpc, browserFeatures },
-    HEADLESS_SERVER: server, withDatabaseActivity, setHostIpc, releaseSubscriptionsOf, releasePlacementsOf,
-    app: { getPath: () => '/test/data' },
+    withDatabaseActivity, setHostIpc, releaseSubscriptionsOf, releasePlacementsOf,
+    app: { getPath: () => '/test/data' }, session: { defaultSession: {} },
     setWorkspaceRestorer: vi.fn(), markAgentAuthExpired: vi.fn(), clearAgentAuthExpired: vi.fn(),
     agentHookService: { setAuthExpiryWriter: vi.fn() }, setAcpRuntimePorts: vi.fn(), revertPointStartedAt: vi.fn(),
     setSubscriptionMigrationPreparation: vi.fn(), prepareSubscriptionMigration: vi.fn(),
     setAgentScheduleDelivery: vi.fn(), messageSessionDeliveryFrom: vi.fn(),
     setProgramSurfaceBridge: vi.fn(), answerCall: vi.fn(), stopPageWatches: vi.fn(),
-    captureAgentHomeUpgradeProfile, firstRunAtBoot, installSessionClearDataShim, registerWebviewAttachPolicy,
+    captureAgentHomeUpgradeProfile, firstRunAtBoot, installClearDataPolyfill, registerWebviewAttachPolicy,
     setupPreviewProtocol, registerExtensionBridge, setSessionAcpSessionStopper, installExtensionBridgeRelay,
     db: { select: () => ({ from: () => ({ where: () => ({ limit: readRuntime }) }) }) },
     sessions: { id: 'id', runtime: 'runtime' }, eq: vi.fn(),
@@ -43,24 +42,22 @@ function setup({ browserFeatures = true, server = false } = {}) {
     guguNodeTarget: vi.fn(), installGuguNode: vi.fn(mark('bundled-node')),
     log: { info: vi.fn(), warn }, process: { env: {}, execPath: '/app/binary' },
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('  options = { ...options, hostIpc: withDatabaseActivity(')
-  const end = source.indexOf('  await initializeSessionHostDatabase()', start)
-  if (start < 0 || end < 0) throw new Error('Missing embedded host preparation')
-  const { outputText } = ts.transpileModule(`(() => {
-    ${source.slice(start, end)}
-    return { ipcMain, firstRun, migrateAgentHomes, priorProfile }
-  })\n`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
-  const run = runInNewContext(outputText, globals) as () => {
-    ipcMain: object; firstRun: object; migrateAgentHomes: boolean; priorProfile: string | false
-  }
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/boot-prepare.ts', import.meta.url), 'utf8')
+  const exports = {} as { prepareSessionHost: (options: { hostIpc: object; browserFeatures: boolean }, server: boolean) => {
+    ipcMain: object; firstRun: object; migrateAgentHomes: boolean; priorProfile: string | false; browserFeatures: boolean
+  } }
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  runInNewContext(outputText, { exports, process: globals.process, require: () => globals })
+  const run = () => exports.prepareSessionHost({ hostIpc: originalIpc, browserFeatures }, server)
   return { ...globals, run, originalIpc, hostIpc, order, firstRun, interrupt, readRuntime, warn }
 }
 
 describe('embedded session host preparation', () => {
   it('attaches host connection cleanup, records a new desktop profile and sets browser policy before the relay', () => {
     const f = setup()
-    expect(f.run()).toEqual({ ipcMain: f.hostIpc.ipcMain, firstRun: f.firstRun, migrateAgentHomes: true, priorProfile: 'old-profile' })
+    expect(f.run()).toEqual({ ipcMain: f.hostIpc.ipcMain, firstRun: f.firstRun, migrateAgentHomes: true, priorProfile: 'old-profile', browserFeatures: true })
     expect(f.withDatabaseActivity).toHaveBeenCalledExactlyOnceWith(f.originalIpc)
     expect(f.setHostIpc).toHaveBeenCalledExactlyOnceWith(f.hostIpc)
     expect(f.hostIpc.onConnectionClosed.mock.calls).toEqual([[f.releaseSubscriptionsOf], [f.releasePlacementsOf]])

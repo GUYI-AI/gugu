@@ -24,15 +24,15 @@ import { installActivityCollector } from '@main/core/activity/collector'
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
 import { openLink } from './core/extensions/gugu-links'
 import { resolveCreateModelChoice } from './core/sessions/spawn-model-selection'
-import { setAgentScheduleDelivery } from './core/automations/actions/deliverToAgent'
+import './core/automations/actions/deliverToAgent' // load order only: used by ./boot-prepare
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
 import * as path from 'node:path'
 import { appSourcesRoot, extensionDataRoot, extensionsService } from './core/extensions/extensions-root'
 import { appKey } from '@shared/extensions/app-identity'
 import { ensurePreinstalledApps } from './core/extensions/preinstalled-apps'
-import { firstRunAtBoot } from './core/extensions/first-run-apps'
-import { captureAgentHomeUpgradeProfile } from './core/extensions/first-run-record'
+import './core/extensions/first-run-apps' // load order only: used by ./boot-prepare
+import './core/extensions/first-run-record' // load order only: used by ./boot-prepare
 import { initializeAgentHomeUpgrade } from './core/agents/agent-homes'
 import { autoUpdateAtBoot } from './core/extensions/auto-update-apps'
 import { extensionPrograms, stopAllExtensionPrograms, type ExtensionPrograms } from './core/extensions/extension-programs'
@@ -71,7 +71,6 @@ import { installDeviceSessionHost } from './host-ws/device-session-host'
 import {
   composeHostIpc,
   createElectronHostIpc,
-  setHostIpc,
   type HostIpc,
 } from '@main/lib/host-ipc'
 import type { SessionSummary } from '@gugu/session-core/acp'
@@ -84,23 +83,19 @@ import { registerRPCRouter } from '@shared/lib/ipc/rpc'
 export { setPlatformRecoveryReadyGate } from './core/sessions/platform-recovery-gate'
 export { setSessionAdmissionPreparation } from './core/sessions/session-admission-preparation'
 export { connectionLocal } from './core/app/connection-local'
-import { registerWebviewAttachPolicy } from '@main/app/webview-policy'
-import { setupPreviewProtocol } from '@main/core/files/preview-protocol'
+import '@main/app/webview-policy' // load order only: used by ./boot-prepare
+import '@main/core/files/preview-protocol' // load order only: used by ./boot-prepare
 import {
-  installExtensionBridgeRelay,
   requestExtensionInstallConsent,
   setExtensionHostWindowChannel as bindExtensionHostWindowChannel,
   type ExtensionHostWindowChannel,
 } from '@main/core/extensions/extension-bridge-relay'
 import {
-  answerCall,
   notifyExtensionAgentsChanged,
   pushAppStateToAllSurfaces,
   pushContextToAllSurfaces,
-  registerExtensionBridge,
-  stopPageWatches,
 } from '@main/core/extensions/extension-bridge'
-import { setProgramSurfaceBridge } from './core/extensions/extension-program-surface'
+import './core/extensions/extension-program-surface' // load order only: used by ./boot-prepare
 import { runExtensionAgentAction } from '@main/core/extensions/extension-agent-actions'
 import { heardAgentEvent } from '@main/core/extensions/extension-agents'
 import { askInstallInSession } from '@main/core/extensions/consent-in-session'
@@ -115,7 +110,7 @@ import {
 import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
-import { noteDatabaseActivity, withDatabaseActivity } from '@main/db/maintenance-activity'
+import { noteDatabaseActivity } from '@main/db/maintenance-activity'
 import { stopTaskTurnSearch } from '@main/core/search/task-turn-search'
 import { indexSessionsInBackground, stopSessionIndexBackfill, type SessionIndexLogger } from '@main/core/session-index/background'
 import { stopSessionIndex } from '@main/core/session-index/session-index'
@@ -152,8 +147,8 @@ import { resolveAgentSessionProject } from '@main/core/projects/operations/resol
 import { resolveAssistantSessionWorkspace } from '@main/core/projects/operations/task-directory-workspace'
 import '@main/core/projects/operations/assistant-project-cleanup' // load order only: used by ./boot-database
 export { setAssistantProjectCleanupOwner, runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
-import { persistedWorkspacePath, resolveSession, setWorkspaceRestorer } from '@main/core/projects/utils'
-import { workspaceBootstrapService } from './core/workspaces/workspace-bootstrap-service'
+import { persistedWorkspacePath, resolveSession } from '@main/core/projects/utils'
+import './core/workspaces/workspace-bootstrap-service' // load order only: used by ./boot-prepare
 import { RETIRED_REMOTE_WORKSPACE_MESSAGE } from '@main/core/workspaces/resolve-workspace-kind'
 import { archiveSession } from '@main/core/sessions/archiveSession'
 import { getSessions } from '@main/core/sessions/getSessions'
@@ -169,7 +164,7 @@ import type { SessionLibraryMcpFact } from '@shared/core/sessions/session-config
 import { setSessionLibraryMcp } from '@main/core/sessions/set-session-mcp-servers'
 import { sessionMcpDeliveryOn } from '@gugu/session-core/agents/plugins'
 import { projectEvents } from '@main/core/projects/project-events'
-import { installClearDataPolyfill } from '@main/app/session-clear-data-polyfill'
+import '@main/app/session-clear-data-polyfill' // load order only: used by ./boot-prepare
 import { sessionService } from '@main/core/sessions/session-service'
 import { attachAgentToSession } from '@main/core/sessions/attach-agent-to-session'
 import { rollbackAgentSessionStartup } from '@main/core/sessions/agent-session-startup'
@@ -187,7 +182,6 @@ import { pluginRegistry, type AgentProviderId } from '@gugu/session-plugins/agen
 import {
   localSessionIds,
   assertOutboundProjectIds,
-  messageSessionDeliveryFrom,
   runRemoteSessionAction,
   runSessionAction,
   sessionCallerFacts,
@@ -197,9 +191,9 @@ import {
   type SessionCallerContext,
 } from '@main/core/sessions/session-orchestration'
 import { sharedRemotePaneRoute } from '@main/core/session-timeline/remote-pane'
-import { releaseSubscriptionsOf } from '@main/core/session-timeline/controller'
-import { releasePlacementsOf } from '@main/core/sessions/first-turn-placement'
-import { setSessionAcpSessionStopper } from '@main/core/sessions/session-workspace-manager'
+import '@main/core/session-timeline/controller' // load order only: used by ./boot-prepare
+import '@main/core/sessions/first-turn-placement' // load order only: used by ./boot-prepare
+import '@main/core/sessions/session-workspace-manager' // load order only: used by ./boot-prepare
 import { prSyncScheduler } from '@main/core/pull-requests/pr-sync-scheduler'
 import { disposeLocalPtySessions } from '@main/core/pty/local-pty'
 import '@main/core/pty/tmux-session-name' // load order only: used by ./boot-recovery
@@ -223,17 +217,15 @@ import {
   disposeAgentConfigRuntimeProcess,
   initializeAgentConfigRuntimeProcess,
 } from '@main/core/agent-config/controller'
-import { clearAgentAuthExpired, markAgentAuthExpired } from '@main/core/agent-config/runtime-process/host'
-import { setAcpRuntimePorts } from '@main/core/acp/runtime-process/host'
-import type { AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns'
+import '@main/core/agent-config/runtime-process/host' // load order only: used by ./boot-prepare
+import '@main/core/acp/runtime-process/host' // load order only: used by ./boot-prepare
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
 import {
-  revertPointStartedAt,
   setConnectionConfigRootResolver,
   setSessionStatusFeed,
 } from '@main/core/session-timeline/service'
-import { connectionConfigRoot, setSubscriptionMigrationPreparation } from '@main/core/agents/harness-connections'
-import { prepareSubscriptionMigration } from './core/sessions/subscription-migration'
+import { connectionConfigRoot } from '@main/core/agents/harness-connections'
+import './core/sessions/subscription-migration' // load order only: used by ./boot-prepare
 import { setSessionCancel, setSessionWake } from '@main/core/session-timeline/write-bridge'
 import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
@@ -392,7 +384,7 @@ import { forkStore, runtimeFork, runtimeForks, runtimeForksOf } from '@main/core
 import { sessionOwnedBy } from '@main/core/sessionpage/sessionpage-session-agent'
 import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents'
 import type { LifeStatus, LifeView } from '@shared/core/sessions/session-life'
-import { guguNodeTarget, installGuguNode } from './core/pty/gugu-node'
+import './core/pty/gugu-node' // load order only: used by ./boot-prepare
 import { createStageLedger } from '@main/lib/stage-ledger'
 import { createHostSessionControls } from './core/sessions/host-session-controls'
 import { openProject } from '@main/core/projects/operations/openProject'
@@ -401,32 +393,11 @@ import { pluginIdForAgentType } from '@gugu/core/agentTypes'
 import { reloadEmdashSession, type ReloadNativeSession } from './core/sessions/session-reload'
 import { recoverInterruptedSessionHostWork } from './boot-recovery'
 import { initializeSessionHostDatabase } from './boot-database'
+import { prepareSessionHost, type SessionHostBootOptions } from './boot-prepare'
 
 // The full router, re-exported so the host's renderer IPC bridge can type the surface.
 export const emdashRpcRouter = rpcRouter
 export type EmdashRpcRouter = typeof rpcRouter
-
-/**
- * ELECTRON-28 API GAP SHIM. The session backend's browser-webcontents-registry calls `Session.clearData(...)` — an
- * API added in Electron 37. On the host's Electron 28 it is `undefined`, so the in-app browser's "clear
- * browsing data" path would throw at runtime. We feature-detect it once and, if absent, install a
- * best-effort polyfill on the Session PROTOTYPE mapping `clearData` onto the Electron-28 primitives
- * `clearStorageData` + `clearCache`.
- *
- * ADDITIVE + app-global-safe: Electron 28 genuinely lacks `clearData`, and the host never calls it, so
- * adding the method to the shared prototype can only enable the session backend's path — it cannot change host
- * behavior. Shims RUNTIME behavior WITHOUT editing the calling site (the typecheck side is handled by
- * emdash-ambient.d.ts). The one accepted degradation is LOUD.
- */
-function installSessionClearDataShim(): void {
-  if (installClearDataPolyfill(electronSession.defaultSession)) {
-    log.warn(
-      '[sessionpage] Session.clearData absent (Electron < 37) — installed best-effort polyfill ' +
-        '(clearStorageData + clearCache). The in-app browser data-clear degrades gracefully; some ' +
-        'site-data types may be over/under-cleared until the host upgrades Electron.',
-    )
-  }
-}
 
 /**
  * Boots the session backend MODULE inside the host's already-ready main process — its ordered
@@ -476,94 +447,13 @@ async function maybeStartDevWsHost(): Promise<HostIpc | null> {
   return server.hostIpc
 }
 
-export type SessionHostBootOptions = {
-  hostIpc: HostIpc
-  /** 只有 Electron 窗口宿主为 true:<webview> 准入、扩展桥、内置浏览器分区。无头宿主 false。 */
-  browserFeatures: boolean
-}
+export type { SessionHostBootOptions } from './boot-prepare'
 
 /**
  * 宿主无关的 boot 核心:Electron 桌面 app 与无头宿主共用同一序列,只在 browserFeatures 上分叉。
  */
 export async function bootSessionHostCore(options: SessionHostBootOptions): Promise<void> {
-  options = { ...options, hostIpc: withDatabaseActivity(options.hostIpc) }
-  setHostIpc(options.hostIpc)
-  setWorkspaceRestorer((projectId, workspaceId) =>
-    workspaceBootstrapService.ensureWorkspaceSetupForWorkspace(projectId, workspaceId)
-  )
-  const authExpiryWriter: AuthExpiryWriter = {
-    mark: markAgentAuthExpired,
-    clear: clearAgentAuthExpired,
-    log: (message, detail) => log.warn(message, detail),
-  }
-  agentHookService.setAuthExpiryWriter(authExpiryWriter)
-  setAcpRuntimePorts({ authExpiryWriter, revertBoundary: revertPointStartedAt })
-  setSubscriptionMigrationPreparation(prepareSubscriptionMigration)
-  setAgentScheduleDelivery(messageSessionDeliveryFrom)
-  setProgramSurfaceBridge({ answerCall, stopPageWatches })
-  // 经网络连进来的线(别的电脑、手机)开的时间线 / 会话列表订阅,线断了一并拆:寿命跟着连接走,❌ 另设保活。
-  options.hostIpc.onConnectionClosed?.(releaseSubscriptionsOf)
-  // #2558 一条线断了,它正在放的首轮附件不会再放完:那几句照已放好的发出,❌ 一直等。
-  options.hostIpc.onConnectionClosed?.(releasePlacementsOf)
-  const { ipcMain } = options.hostIpc
-  const { browserFeatures } = options
-  const migrateAgentHomes = browserFeatures || HEADLESS_SERVER
-  const priorProfile = migrateAgentHomes && captureAgentHomeUpgradeProfile(app.getPath('userData'))
-  // 首启默认组(161 10-15):这个 profile 是不是第一次启动,只有在任何东西建出 App 的记录目录之前才看得出来 —— 所以最先。
-  // 只归桌面和咕咕 server(first-run-apps.ts `firstRunAtBoot`):网页版的无头宿主不记、不装。
-  const firstRun = firstRunAtBoot(browserFeatures)
-  firstRun.noteProfile(app.getPath('userData'))
-  // --- Electron-28 API gap shim FIRST — before any code path can touch a Session (index.ts:0). ---
-  if (browserFeatures) installSessionClearDataShim()
-
-  // --- Webview admission control (#2374). Idempotent: the host installs it as soon as it loads
-  // this module (main.ts), because a policy that only exists once an optional boot succeeds would
-  // turn deny-by-default into allow-by-default exactly when something has already gone wrong.
-  // Repeated here so any caller of this entry gets it regardless of how it was reached.
-  if (browserFeatures) registerWebviewAttachPolicy()
-
-  // --- 网页预览的文件供给(#6156)。scheme 在宿主 main.ts 里早于 app ready 注册,handler 装在
-  // 这儿,因为只有到这一步才拿得到工作区。无头宿主没有 protocol,所以跟着 browserFeatures 走。
-  if (browserFeatures) setupPreviewProtocol()
-
-  // --- The half of the bridge that ANSWERS (#2374). Every `window.gugu.*` call is an
-  // `ipcRenderer.invoke` on this channel, so without this line the handler does not exist and
-  // EVERY call fails with「No handler registered for 'gugu-ext:call'」—— which is exactly what
-  // shipped: the function was defined and never called, so no extension could read a file, set
-  // its title, or learn its own context. It went unnoticed because a surface that can draw its
-  // own HTML still LOOKS fine, and the examples' empty states ("这个工作副本里没有 .sql 文件")
-  // are the same words they print when every call fails. ❌ 别把「面画出来了」当成「桥通了」。
-  if (browserFeatures) registerExtensionBridge()
-
-  // @@@4467 任务结束的**第二条腿**:PTY 会话归 SessionMount 自己 destroyAll,ACP 会话活在 ACP worker 里,
-  // 只认它自己的 stopSession —— 而平台令牌的结清正挂在那个 stop 上(runtime 停记录 → 通知宿主 release →
-  // 删 0600 settings 文档 + 清续期定时器)。少这条腿,归档在用户眼里结束了,凭证还留在盘上。
-  // 由组合根接线(与 setEmdashPlatform* 那批同形):session-main 的中心件不该静态引 ACP host 的模块级 scope。
-  // ⚠️ worker 没起就什么都不做:那意味着一条 ACP 会话都不存在,把它叫醒等于收尾自己制造出要收的东西。
-  setSessionAcpSessionStopper(async ({ sessionId }, mode) => {
-    const [row] = await db
-      .select({ runtime: sessions.runtime })
-      .from(sessions)
-      .where(eq(sessions.id, sessionId))
-      .limit(1)
-    // Archive already went through session-life (archiveOneLocked) before the workspace is torn down.
-    if (row?.runtime !== 'acp' || mode === 'archive') return
-    await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'user-stop' })
-  })
-
-  // --- The half of the bridge that acts (#2374). Installed here rather than beside the attach
-  // policy because it is not a gate: with it missing, an allowed action throws「host is not
-  // installed」and the extension is told it failed. ❌ 别把它挪到能静默缺席的地方。
-  if (browserFeatures) installExtensionBridgeRelay()
-
-  // --- 咕咕自带的 Node 摆上 agent 的 PATH(gugu-node.ts):早于任何会话起来。装不上只少了这一样,响亮记一笔、不挡启动。
-  try {
-    const target = guguNodeTarget(process.env, process.execPath)
-    installGuguNode(target)
-    log.info('gugu-node installed', target)
-  } catch (error) {
-    log.warn('gugu-node could not be installed: agents here get no gugu-node to run scripts with', { error: String(error) })
-  }
+  const { ipcMain, firstRun, migrateAgentHomes, priorProfile, browserFeatures } = prepareSessionHost(options, HEADLESS_SERVER)
 
   await initializeSessionHostDatabase()
   // session-life: the single owner of ACP session lifecycle. Installed before any entry can deliver; the host signs
@@ -747,7 +637,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
 
   await resumeHostUpdate(updateInterrupted, lastExit, app.getVersion())
   // Only arms a timer after boot: no maintenance SQL, connection or worker here.
-  stopDatabaseMaintenance = installDatabaseMaintenance(options.browserFeatures)
+  stopDatabaseMaintenance = installDatabaseMaintenance(browserFeatures)
 
 }
 
