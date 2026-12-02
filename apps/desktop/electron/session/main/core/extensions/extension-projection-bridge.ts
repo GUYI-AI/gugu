@@ -138,46 +138,7 @@ export class ExtensionProjectionBridge {
   }
 
   async call(caller: BridgeCaller, method: string, args: Record<string, unknown>): Promise<unknown> {
-    if (method === 'projectionCreate') {
-      if (caller.kind !== 'program' || !caller.callingSession) throw new Error('Create a projection inside a task tool call');
-      if (this.count(caller.pageId) >= 16) throw new Error('Too many projections in this program');
-      const epoch = this.lifecycle;
-      const projectId = await this.projectOf(caller.callingSession);
-      if (epoch !== this.lifecycle) throw new Error('Projection task lifecycle changed');
-      if (this.count(caller.pageId) >= 16) throw new Error('Too many projections in this program');
-      const hear = (event: ProjectionSourceEvent) => caller.hear({ type: 'projectionSource', event });
-      const handle = this.resources.open({ extensionId: caller.extensionId, sessionId: caller.callingSession, projectId }, {
-        refresh: () => hear({ type: 'refresh', id: handle.id }),
-        close: () => {
-          for (const [requestId, pending] of this.inputs) {
-            if (pending.source === source) {
-              this.inputs.delete(requestId);
-              pending.reject(new Error('Projection closed'));
-            }
-          }
-          if (!source.alive) { this.sources.delete(handle.id); return; }
-          return new Promise<void>((resolve, reject) => {
-            const finish = (error?: Error) => {
-              clearTimeout(timer);
-              this.sources.delete(handle.id);
-              if (error) reject(error); else resolve();
-            };
-            const timer = setTimeout(() => finish(new Error('Projection cleanup timed out')), 10_000);
-            source.closed = { resolve: () => finish(), reject: finish };
-            try { hear({ type: 'close', id: handle.id }); }
-            catch (error) { finish(error instanceof Error ? error : new Error(String(error))); }
-          });
-        },
-        input: (input, { frame, signal, viewer }) => this.command(source,
-          { type: 'input', viewer, input, frame: { sequence: frame.sequence, width: frame.width, height: frame.height } }, signal),
-        disconnect: async viewer => {
-          if (source.alive) await this.command(source, { type: 'disconnect', viewer });
-        },
-      });
-      const source: Source = { pageId: caller.pageId, extensionId: caller.extensionId, handle, alive: true, hear };
-      this.sources.set(handle.id, source);
-      return { id: handle.id };
-    }
+    if (method === 'projectionCreate') return this.createProjection(caller);
     if (method === 'projectionPublish') return this.source(caller, args.id).handle.publish(args.frame);
     if (method === 'projectionPresent') {
       const source = this.source(caller, args.id);
@@ -186,77 +147,130 @@ export class ExtensionProjectionBridge {
       return source.handle.present(args.presentation);
     }
     if (method === 'projectionClose') return await this.source(caller, args.id).handle.close();
-    if (method === 'projectionClosed') {
-      const source = this.source(caller, args.id);
-      if (!source.closed) throw new Error('Projection is not closing');
-      if (typeof args.error === 'string') source.closed.reject(new Error(args.error.slice(0, 1000)));
-      else source.closed.resolve();
-      return;
-    }
-    if (method === 'projectionInputResult') {
-      const source = this.source(caller, args.id);
-      const pending = typeof args.requestId === 'string' ? this.inputs.get(args.requestId) : undefined;
-      if (!pending || pending.source !== source) throw new Error('Unknown projection input');
-      if (typeof args.error === 'string') pending.reject(new Error(args.error.slice(0, 1000)));
-      else pending.resolve(projectionInputOutcome(args.outcome));
-      return;
-    }
+    if (method === 'projectionClosed') return this.finishSourceClose(caller, args);
+    if (method === 'projectionInputResult') return this.finishSourceInput(caller, args);
     const key = this.watchKey(caller, args.watchId);
-    if (method === 'projectionWatch') {
-      if (typeof args.id !== 'string') throw new Error('Projection id is required');
-      this.viewers.get(key)?.close();
-      this.viewers.delete(key);
-      const prefix = `${caller.pageId}:`;
-      if (!this.watches.has(key) && [...this.watches.keys()].filter(watch => watch.startsWith(prefix)).length >= 16) {
-        throw new Error('Too many projection viewers');
-      }
-      const token = randomUUID();
-      this.watches.set(key, token);
-      // A session on another of the person's computers is watched there, over this computer's device connection to it.
-      const epoch = this.epochs.get(caller.pageId) ?? 0;
-      const sessionId = workspaceSession(caller.binding)!;
-      try {
-        const { knownSessionMachine } = await import('./app-programs-elsewhere');
-        if (epoch !== (this.epochs.get(caller.pageId) ?? 0) || workspaceSession(caller.binding) !== sessionId
-          || this.watches.get(key) !== token) throw new Error('Projection page changed');
-        const machine = knownSessionMachine(sessionId)?.deviceId;
-        const deliver = (packet: ProjectionHostPacket) => {
-          if (packet.type === 'state' && packet.state === 'closed' && this.watches.get(key) === token) {
-            this.viewers.delete(key); this.watches.delete(key);
-          }
-          caller.hear({ type: 'projection', watchId: args.watchId as string, packet });
-        };
-        const viewer = machine ? await this.watchElsewhere(caller.extensionId, machine, sessionId, args.id, deliver, args.presentation === 1) : this.resources.connect({ extensionId: caller.extensionId, sessionId }, args.id, {
-          transport: 'local', presentation: args.presentation === 1, send: deliver, onClose: () => () => {},
-        });
-        if (epoch !== (this.epochs.get(caller.pageId) ?? 0) || this.watches.get(key) !== token) { viewer.close(); throw new Error('Projection page changed'); }
-        this.viewers.set(key, { pageId: caller.pageId, sessionId, epoch, ...viewer });
-        return;
-      } catch (error) {
-        if (this.watches.get(key) === token) this.watches.delete(key);
-        throw error;
-      }
-    }
+    if (method === 'projectionWatch') return this.watchProjection(caller, key, args);
     const viewer = this.viewers.get(key);
     if (method === 'projectionUnwatch') { viewer?.close(); this.viewers.delete(key); this.watches.delete(key); return; }
-    if (method === 'projectionSend') {
-      if (!viewer) throw new Error('Projection viewer is closed');
-      if (viewer.sessionId !== workspaceSession(caller.binding) || viewer.epoch !== (this.epochs.get(caller.pageId) ?? 0)) {
-        viewer.close(); this.viewers.delete(key); this.watches.delete(key);
-        throw new Error('Projection page changed');
-      }
-      try {
-        await viewer.receive(args.packet);
-        return { status: 'applied' };
-      } catch (error) {
-        if ((args.packet as { type?: unknown })?.type !== 'input') throw error;
-        if (error instanceof ProjectionInputFailure && error.outcome) return error.outcome;
-        log.warn('Projection input failed', { error });
-        return error instanceof ProjectionInputFailure && error.uncertain
-          ? { status: 'unknown', reason: PROJECTION_UNCONFIRMED } : { status: 'rejected', reason: PROJECTION_NOT_SENT };
+    if (method === 'projectionSend') return this.sendProjection(caller, key, args, viewer);
+    throw new Error('Unknown projection call');
+  }
+
+  private async createProjection(caller: BridgeCaller) {
+    if (caller.kind !== 'program' || !caller.callingSession) throw new Error('Create a projection inside a task tool call');
+    if (this.count(caller.pageId) >= 16) throw new Error('Too many projections in this program');
+    const epoch = this.lifecycle;
+    const projectId = await this.projectOf(caller.callingSession);
+    if (epoch !== this.lifecycle) throw new Error('Projection task lifecycle changed');
+    if (this.count(caller.pageId) >= 16) throw new Error('Too many projections in this program');
+    const hear = (event: ProjectionSourceEvent) => caller.hear({ type: 'projectionSource', event });
+    const handle = this.resources.open({ extensionId: caller.extensionId, sessionId: caller.callingSession, projectId }, {
+      refresh: () => hear({ type: 'refresh', id: handle.id }),
+      close: () => this.closeSource(source, handle.id, hear),
+      input: (input, { frame, signal, viewer }) => this.command(source,
+        { type: 'input', viewer, input, frame: { sequence: frame.sequence, width: frame.width, height: frame.height } }, signal),
+      disconnect: async viewer => {
+        if (source.alive) await this.command(source, { type: 'disconnect', viewer });
+      },
+    });
+    const source: Source = { pageId: caller.pageId, extensionId: caller.extensionId, handle, alive: true, hear };
+    this.sources.set(handle.id, source);
+    return { id: handle.id };
+  }
+
+  private closeSource(source: Source, id: string, hear: Source['hear']) {
+    for (const [requestId, pending] of this.inputs) {
+      if (pending.source === source) {
+        this.inputs.delete(requestId);
+        pending.reject(new Error('Projection closed'));
       }
     }
-    throw new Error('Unknown projection call');
+    if (!source.alive) { this.sources.delete(id); return; }
+    return new Promise<void>((resolve, reject) => {
+      const finish = (error?: Error) => {
+        clearTimeout(timer);
+        this.sources.delete(id);
+        if (error) reject(error); else resolve();
+      };
+      const timer = setTimeout(() => finish(new Error('Projection cleanup timed out')), 10_000);
+      source.closed = { resolve: () => finish(), reject: finish };
+      try { hear({ type: 'close', id }); }
+      catch (error) { finish(error instanceof Error ? error : new Error(String(error))); }
+    });
+  }
+
+  private finishSourceClose(caller: BridgeCaller, args: Record<string, unknown>) {
+    const source = this.source(caller, args.id);
+    if (!source.closed) throw new Error('Projection is not closing');
+    if (typeof args.error === 'string') source.closed.reject(new Error(args.error.slice(0, 1000)));
+    else source.closed.resolve();
+  }
+
+  private finishSourceInput(caller: BridgeCaller, args: Record<string, unknown>) {
+    const source = this.source(caller, args.id);
+    const pending = typeof args.requestId === 'string' ? this.inputs.get(args.requestId) : undefined;
+    if (!pending || pending.source !== source) throw new Error('Unknown projection input');
+    if (typeof args.error === 'string') pending.reject(new Error(args.error.slice(0, 1000)));
+    else pending.resolve(projectionInputOutcome(args.outcome));
+  }
+
+  private async watchProjection(caller: BridgeCaller, key: string, args: Record<string, unknown>) {
+    if (typeof args.id !== 'string') throw new Error('Projection id is required');
+    this.viewers.get(key)?.close();
+    this.viewers.delete(key);
+    const prefix = `${caller.pageId}:`;
+    if (!this.watches.has(key) && [...this.watches.keys()].filter(watch => watch.startsWith(prefix)).length >= 16) {
+      throw new Error('Too many projection viewers');
+    }
+    const token = randomUUID();
+    this.watches.set(key, token);
+    // A session on another of the person's computers is watched there, over this computer's device connection to it.
+    const epoch = this.epochs.get(caller.pageId) ?? 0;
+    const sessionId = workspaceSession(caller.binding)!;
+    try {
+      const { knownSessionMachine } = await import('./app-programs-elsewhere');
+      if (epoch !== (this.epochs.get(caller.pageId) ?? 0) || workspaceSession(caller.binding) !== sessionId
+        || this.watches.get(key) !== token) throw new Error('Projection page changed');
+      const machine = knownSessionMachine(sessionId)?.deviceId;
+      const deliver = (packet: ProjectionHostPacket) => this.deliverProjection(caller, key, token, args, packet);
+      const viewer = machine ? await this.watchElsewhere(caller.extensionId, machine, sessionId, args.id, deliver, args.presentation === 1) : this.resources.connect({ extensionId: caller.extensionId, sessionId }, args.id, {
+        transport: 'local', presentation: args.presentation === 1, send: deliver, onClose: () => () => {},
+      });
+      if (epoch !== (this.epochs.get(caller.pageId) ?? 0) || this.watches.get(key) !== token) { viewer.close(); throw new Error('Projection page changed'); }
+      this.viewers.set(key, { pageId: caller.pageId, sessionId, epoch, ...viewer });
+      return;
+    } catch (error) {
+      if (this.watches.get(key) === token) this.watches.delete(key);
+      throw error;
+    }
+  }
+
+  private deliverProjection(
+    caller: BridgeCaller, key: string, token: string, args: Record<string, unknown>, packet: ProjectionHostPacket,
+  ) {
+    if (packet.type === 'state' && packet.state === 'closed' && this.watches.get(key) === token) {
+      this.viewers.delete(key); this.watches.delete(key);
+    }
+    caller.hear({ type: 'projection', watchId: args.watchId as string, packet });
+  }
+
+  private async sendProjection(caller: BridgeCaller, key: string, args: Record<string, unknown>, viewer: Viewer | undefined) {
+    if (!viewer) throw new Error('Projection viewer is closed');
+    if (viewer.sessionId !== workspaceSession(caller.binding) || viewer.epoch !== (this.epochs.get(caller.pageId) ?? 0)) {
+      viewer.close(); this.viewers.delete(key); this.watches.delete(key);
+      throw new Error('Projection page changed');
+    }
+    try {
+      await viewer.receive(args.packet);
+      return { status: 'applied' };
+    } catch (error) {
+      if ((args.packet as { type?: unknown })?.type !== 'input') throw error;
+      if (error instanceof ProjectionInputFailure && error.outcome) return error.outcome;
+      log.warn('Projection input failed', { error });
+      return error instanceof ProjectionInputFailure && error.uncertain
+        ? { status: 'unknown', reason: PROJECTION_UNCONFIRMED } : { status: 'rejected', reason: PROJECTION_NOT_SENT };
+    }
   }
 
   /** The session is on another of the person's computers: its program publishes there, so watch it there. */

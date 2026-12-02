@@ -54,7 +54,7 @@ export {
   ensureEmdashSession,
   reloadEmdashSession,
   applyEmdashSessionModelSelection,
-  // #6396 宿主往活会话里递一件事(改名告知一行 + agent 下一轮开头的新身份)。
+  // 宿主往活会话里递一件事(见 SessionManager.announce)。
   announceEmdashSession,
   exportEmdashRawAcpLog,
   emdashSessionSummaries,

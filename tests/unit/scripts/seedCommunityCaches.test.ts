@@ -49,7 +49,11 @@ it('pre-fills between remote restores and the real frozen install', () => {
   const install = steps.findIndex((step: { run?: string }) => step.run?.includes('pnpm install --frozen-lockfile'))
   expect(seed).toBeGreaterThan(steps.findIndex((step: { id?: string }) => step.id === 'electron-cache'))
   expect(seed).toBeLessThan(install)
-  expect(steps[seed].env).toEqual({ PNPM_CACHE_HIT: '${{ steps.pnpm-cache.outputs.cache-hit }}', ELECTRON_CACHE_HIT: '${{ steps.electron-cache.outputs.cache-hit }}' })
+  expect(steps[seed].env).toEqual({
+    PNPM_CACHE_HIT: '${{ steps.pnpm-cache.outputs.cache-hit }}',
+    ELECTRON_CACHE_HIT: '${{ steps.electron-cache.outputs.cache-hit }}',
+    ELECTRON_CACHE_WANTED: '${{ inputs.electron }}',
+  })
 })
 it('does not query pnpm or read a legacy cache after exact remote hits', () => {
   const { from, to } = fixture()

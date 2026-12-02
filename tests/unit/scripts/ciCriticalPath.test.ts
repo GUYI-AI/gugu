@@ -14,7 +14,7 @@ function due(step: Step, local: boolean) {
   return Function('return (' + (step.if ?? 'true')
     .replace(/steps\.[\w-]+\.outputs\.local-cache/g, JSON.stringify(String(local)))
     .replace(/steps\.[\w-]+\.outputs\.cache-hit/g, "'false'")
-    .replaceAll('inputs.container-image', "''").replaceAll('inputs.save-cache', "'true'")
+    .replaceAll('inputs.container-image', "''").replaceAll('inputs.save-cache', "'true'").replaceAll('inputs.electron', "'true'")
     .replaceAll('github.event_name', "'push'").replaceAll('github.ref', "'refs/heads/dev'") + ')')() as boolean
 }
 
@@ -114,8 +114,8 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   const ci = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
   const warm = YAML.parse(readFileSync('.github/workflows/ci-cache.yml', 'utf8'))
   const units = ci.jobs.unit.strategy.matrix.shard
-  expect(units).toEqual([1, 2, 3, 4, 5, 6])
-  expect(ci.jobs.unit.steps.find((step: Step) => step.run?.includes('vitest run')).run).toContain('--shard=${{ matrix.shard }}/6')
+  expect(units).toEqual([1, 2, 3])
+  expect(ci.jobs.unit.steps.find((step: Step) => step.run?.includes('vitest run')).run).toContain('--shard=${{ matrix.shard }}/3')
   expect(warm.jobs.unit.strategy.matrix.shard).toEqual(units)
   // Every cache stage runs even after an earlier failure, but never overlaps it.
   expect(warm.jobs.unit.needs).toBe('eslint')
@@ -124,8 +124,8 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   // Each reusable Mac call uses one hosted route, then at most one hosted fork child.
   const jobs = Object.entries(ci.jobs) as [string, { uses?: string; strategy?: { matrix?: { shard?: number[] } } }][]
   const peak = jobs.filter(([id]) => !['changes', 'gate'].includes(id)).reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
-  // 19 = the PR's hosted jobs with four browser groups; one more and a dev push's seeder would queue a PR job.
-  expect(peak).toBe(19)
+  // 16 = the PR's hosted jobs with four browser groups and three unit shards; the dev seeder fits beside them.
+  expect(peak).toBe(16)
   expect(peak + 1 /* serial cache producer */).toBeLessThanOrEqual(20)
 })
 
@@ -145,6 +145,9 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
     const checkout = current.jobs[id].steps.find((step: Step) => step.uses === 'actions/checkout@v4')
     expect(checkout.with.clean).toBe("${{ runner.environment != 'self-hosted' }}")
     delete checkout.with.clean
+    // The route starts only when the child it routes is due (the same caller input as the child's own condition).
+    expect(current.jobs.route.if).toBe(current.jobs[id].if)
+    delete current.jobs.route.if
     if (id === 'build') {
       // The Mac build keeps only its macOS-specific payload: darwin tool bundles and the native rebuild.
       const build = previous.jobs.build

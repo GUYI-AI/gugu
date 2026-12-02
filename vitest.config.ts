@@ -10,6 +10,7 @@ import { playwright } from '@vitest/browser-playwright'
 import { emdashAliasEntries } from './apps/desktop/electron/sessionpage/emdash-aliases.mjs'
 import { WorkerAttributionReporter } from './scripts/test-infra/vitest-worker-attribution-reporter'
 import { lockfileScopedModuleCacheDir } from './scripts/test-infra/vitest-module-cache-dir'
+import { DurationSequencer } from './scripts/test-infra/vitest-duration-sequencer'
 import { LAZY_LANG_MODULES } from './packages/session-chat-ui/src/core/highlight/lazy-langs'
 import { pdfjsResources } from './scripts/build/pdfjs-resources.mts'
 
@@ -206,6 +207,8 @@ export default defineConfig({
   plugins: [vanillaExtractPlugin()],
   test: {
     reporters: ['default', new WorkerAttributionReporter()],
+    // `--shard` over the four unit projects splits by measured duration (the file's header); other runs keep vitest's.
+    sequence: { sequencer: DurationSequencer },
     // Direct `vitest`/IDE launches must enforce the same exact Node pin as the package scripts.
     // The setup only validates the process; it never switches toolchains or changes PATH.
     // 第二项:每次运行一个专属临时根,结束删净(#6272),原因见文件头。
