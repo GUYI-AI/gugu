@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { expect, it, vi } from 'vitest'
+import { followRendererSession } from '@/lib/replica'
+import { useGroupNotificationRules } from '@/components/chat/groupNotificationRules'
+import { createReactHarness } from '../../../support/testHarness'
+
+const read = vi.hoisted(() => vi.fn<(table: string, id: string) => Promise<unknown>>())
+vi.mock('@/lib/supabase', async original => ({
+  ...await original<typeof import('@/lib/supabase')>(),
+  chatDb: {
+    from: (table: string) => ({
+      select: () => ({
+        eq: (_column: string, id: string) => table === 'chats' ? { single: () => read(table, id) } : read(table, id),
+      }),
+    }),
+  },
+}))
+
+function Rules({ id }: { id: string }) {
+  const { rules } = useGroupNotificationRules(id)
+  return <output>{rules ? JSON.stringify(rules) : ''}</output>
+}
+
+it.each([
+  { kind: 'topic', joinedOnMention: ['source-only'] },
+  { kind: 'group', joinedOnMention: [] },
+])('uses the existing rows for a $kind', async ({ kind, joinedOnMention }) => {
+  read.mockReset().mockImplementation(async (table, id) => ({
+    error: null,
+    data: table === 'chats' ? { creator_user_id: 'creator', kind, source_chat_id: 'source' }
+      : id === 'source' ? [{ user_id: 'muted' }, { user_id: 'source-only' }]
+      : [{ user_id: 'muted', notification_level: 'none' }],
+  }))
+  followRendererSession('SIGNED_IN', 'notification-owner')
+  const harness = createReactHarness()
+  try {
+    await harness.render(<Rules id={kind} />)
+    await act(async () => { await vi.waitFor(() => expect(harness.container.textContent).toBe(JSON.stringify({
+      creatorId: 'creator', levels: { muted: 'none' }, joinOnMention: joinedOnMention,
+    }))) })
+    expect(read.mock.calls).toEqual([
+      ['chat_members', kind], ['chats', kind], ...(kind === 'topic' ? [['chat_members', 'source']] : []),
+    ])
+  } finally {
+    harness.cleanup()
+    followRendererSession('SIGNED_OUT', null)
+  }
+})
