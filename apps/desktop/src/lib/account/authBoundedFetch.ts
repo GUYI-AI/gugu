@@ -99,6 +99,19 @@ async function withLocalClockExpiry(response: Response): Promise<Response> {
   return new Response(JSON.stringify(localized), { status: response.status, statusText: response.statusText, headers })
 }
 
+/** End this read's wait without cancelling the coordinator's shared refresh. */
+async function waitForRecovery(recovery: Promise<string | null>, signals: AbortSignal[]): Promise<string | null> {
+  const signal = anySignal(signals)
+  let onAbort: () => void = () => {}
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(signal.reason)
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  })
+  try { return await Promise.race([recovery, aborted]) }
+  finally { signal.removeEventListener('abort', onAbort) }
+}
+
 export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestInit, transport: typeof globalThis.fetch = egress.fetch): Promise<Response> {
   const path = requestPath(input)
   if (path.startsWith('/auth/v1/')) {
@@ -129,7 +142,10 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   const sent = bearerOf(init?.headers)
   if (!recoverRejectedAccessToken || !sent || !isUserAccessToken(sent) || input instanceof Request) return response
   if (!(await isRejectedTokenResponse(input, response))) return response
-  const next = await recoverRejectedAccessToken(sent)
+  const next = await waitForRecovery(recoverRejectedAccessToken(sent),
+    [...(callerSignal ? [callerSignal] : []), boundary, ...(deadline ? [deadline] : [])]).catch((error: unknown) => {
+    throw deadline?.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error
+  })
   // 换证期间会话没了(永久错误转登录页、登出):这条请求属于已结束的那一代,按边界的生命周期取消收场,
   // ❌ 不把 401 当数据失败交给登录页去报错(#7172)。
   if (boundary.aborted) throw new DOMException('Auth session ended during token recovery', 'AbortError')

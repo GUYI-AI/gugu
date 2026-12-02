@@ -356,6 +356,7 @@ async function renderChatArea(chatState: {
   activeChat: ReturnType<typeof chat>
   messages: MessageItem[]
   messagesError?: Error | null
+  loadingMessages?: boolean
   refreshMessages?: (chatId?: string) => Promise<void>
   activeChatId?: string
   setActiveChatId?: ChatContextValue['setActiveChatId']
@@ -400,6 +401,22 @@ function mineMessage(overrides: Partial<MessageItem>): MessageItem {
 // #7199 读不出来 ≠ 没聊过:这条线这次没读出来(读库报错)时,消息区说读不到 + 原因 + 重试,❌ 落进首次对话欢迎页。
 describe('消息读失败', () => {
   const agentChat = () => chat({ id: 'chat-1', kind: 'dm', name: 'E2E Agent', avatar: null, peer_user_id: 'agent-1' })
+
+  it('首屏读消息先显示读取状态，失败后给重试；缓存中的消息继续可见', async () => {
+    await renderChatArea({ activeChat: agentChat(), messages: [], loadingMessages: true })
+    expect(harness.container.querySelector('[role="status"]')?.textContent).toContain('正在读取消息')
+    expect(harness.container.querySelector('[data-testid="chat-load-failed"]')).toBeNull()
+
+    const refreshMessages = vi.fn(async () => {})
+    await renderChatArea({ activeChat: agentChat(), messages: [], loadingMessages: false, messagesError: new Error('deadline'), refreshMessages })
+    expect(harness.container.querySelector('[role="status"]')).toBeNull()
+    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="chat-load-retry"]')!)
+    expect(refreshMessages).toHaveBeenCalledWith('chat-1')
+
+    await renderChatArea({ activeChat: agentChat(), messages: [mineMessage({ content: '保留已读到的消息' })], loadingMessages: true })
+    expect(harness.container.textContent).toContain('保留已读到的消息')
+    expect(harness.container.textContent).not.toContain('正在读取消息')
+  })
 
   it('一行都没有:占满列表说读不到与重试,原文收在「查看详情」里;欢迎页不出现;点重试按这条线重读', async () => {
     const refreshMessages = vi.fn(async () => {})
