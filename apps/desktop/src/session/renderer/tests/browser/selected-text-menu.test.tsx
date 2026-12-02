@@ -63,6 +63,15 @@ it('keeps the copy action available and preserves the adjusted selection on pres
   expect(selection.toString()).toBe('The harbor');
 });
 
+it('dismisses the menu when the selection moves to a different message', async () => {
+  const { selection, onAction, onClose } = await openSelectedTextMenu();
+  const unrelated = harness.container.querySelector('[data-testid="previous"]')!.firstChild!;
+  await act(async () => selection.setBaseAndExtent(unrelated, 0, unrelated, 8));
+  await until('menu is dismissed for an unrelated selection', () => onClose.mock.calls.length > 0);
+  expect(selection.toString()).toBe('Previous');
+  expect(onAction).not.toHaveBeenCalled();
+});
+
 it('keeps endpoints available for a viewport-spanning range', async () => {
   const { selection, node } = await openSelectedTextMenu();
   const previous = harness.container.querySelector<HTMLElement>('[data-testid="previous"]')!;
