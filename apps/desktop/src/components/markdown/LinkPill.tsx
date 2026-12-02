@@ -94,6 +94,7 @@ function FilePill({ href, onClick, children, rest, itemId, version }: DrawProps 
 function MessagePrefixPill({ href, onClick: _unresolved, children, rest, accountId, chatId, prefix }: DrawProps & { accountId: string; chatId: string; prefix: string }) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
+  const identities: Partial<typeof identitiesById> = identitiesById
   const reading = useReplica(linkedMessagePrefix, [chatId, prefix])
   const found = reading.state === 'value' ? reading.value : null
   if (found?.length === 1) {
@@ -104,7 +105,7 @@ function MessagePrefixPill({ href, onClick: _unresolved, children, rest, account
   if (!found) return <>{children}</>
   return <SeveralPill href={href} icon={MESSAGE_MARK} title={t('linkPill.severalMessages', { count: found.length, prefix: `msg:${prefix}` })}
     label={t('linkPill.messages', { count: found.length })}
-    choices={found.map((row) => ({ key: row.id, label: messageLabel(row, t, identitiesById[row.sender_user_id ?? '']?.display_name), open: () => openMessage(row) }))} />
+    choices={found.map((row) => ({ key: row.id, label: messageLabel(row, t, identities[row.sender_user_id ?? '']?.display_name), open: () => openMessage(row) }))} />
 }
 
 /** Several a short id names: the same pill as one, saying how many; it opens the candidates (owner 2026-11-16: one look). */

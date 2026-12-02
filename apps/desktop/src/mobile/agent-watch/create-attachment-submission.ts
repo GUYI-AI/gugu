@@ -24,7 +24,7 @@ const attempts = new Map<string, Attempt>()
 
 function intent(request: SessionpageSessionCreateRequest & { attachments?: unknown }): string {
   const { clientRequestId: _requestId, initialMessageId: _messageId, attachments: _manifest, ...options } = request
-  return JSON.stringify(Object.entries(options).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b)))
+  return JSON.stringify(Object.entries<unknown>(options).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b)))
 }
 
 export function readAttachmentCreation(key: string): SessionCreateAttachmentDraftRequest | null {
