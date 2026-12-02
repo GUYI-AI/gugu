@@ -1,5 +1,6 @@
 import type { ExtensionInstallConsentRequest, ExtensionInstallConsentResult } from '@shared/extensions/host-actions';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
+import type { ExtensionVariant } from '@shared/extensions/variants';
 import { isOfficialMarketSource } from '@shared/extensions/market';
 import { pinsAutoUpdate } from '@shared/extensions/market-entries';
 import { marketDownloadProgressChannel } from '@shared/extensions/marketEvents';
@@ -66,6 +67,17 @@ function validateAutomaticMarketInstall(
   }
 }
 
+function retainedUpstreamVariant(
+  service: ReturnType<typeof extensionsService>,
+  manifest: Pick<ExtensionManifest, 'id' | 'version'>,
+  prepared: MarketPrepared,
+  displaced: boolean,
+): ExtensionVariant | undefined {
+  if (!displaced || service.variants(manifest.id).variants.length === 0) return undefined;
+  const { commit, repo, path } = prepared.source;
+  return { name: 'upstream', base: manifest.version, commit, repo, path, dir: null, sha256: prepared.sha256, bytes: prepared.bytes };
+}
+
 export interface MarketInstallDependencies extends InstallDependencies {
   market?: Pick<CloudExtensionMarket, 'entry' | 'materialize' | 'hold' | 'held' | 'discard'>;
 }
@@ -129,7 +141,7 @@ export async function installExtensionFromMarket(
     const { manifest, manifestDigest } = service.inspectDirectory(prepared.sourceDir);
     const summary: MarketInstallSummary = { id: manifest.id, name: manifest.name, version: manifest.version };
     const plan = installPlan(service, manifest, 'market');
-    const variant = plan.displaced && service.variants(manifest.id).variants.length > 0 ? { name: 'upstream', base: manifest.version, commit: prepared.source.commit, repo: prepared.source.repo, path: prepared.source.path, dir: null, sha256: prepared.sha256, bytes: prepared.bytes } : undefined;
+    const variant = retainedUpstreamVariant(service, manifest, prepared, !!plan.displaced);
     if (install.consent?.kind === 'gugu') {
       validateAutomaticMarketInstall(service, prepared, manifest, !!plan.displaced, install.consent);
       const installed = service.installFromDirectory(prepared.sourceDir, manifestDigest, 'market', undefined, variant, marketInstallRecord(prepared));
