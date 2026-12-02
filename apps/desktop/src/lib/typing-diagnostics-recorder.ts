@@ -11,7 +11,6 @@ export function createTypingDiagnosticsRecorder(win: Window & typeof globalThis,
   const now = () => win.performance.now()
   const freshStats = () => ({ keyCallbacks: 0, taskCallbacks: 0, taskEntries: 0, keyCallbackMs: 0, taskCallbackMs: 0, flushCallbacks: 0, flushCallbackMs: 0, accountingCallbacks: 0, accountingCallbackMs: 0 })
   let stats = freshStats(), accountingStart = now()
-  let accountingTimer: ReturnType<typeof setInterval> | null = null
   const stamp = (value: number) => value > 1e12 ? value - win.performance.timeOrigin : value
   const schedule = () => { if (!stopped && timer === null) timer = setTimeout(() => { timer = null; void flush() }, 0) }
   const emit = (record: TypingDiagnosticRecord) => {
@@ -93,7 +92,7 @@ export function createTypingDiagnosticsRecorder(win: Window & typeof globalThis,
     // This timer runs in the newly opened window; charge its work there.
     stats.accountingCallbacks++; stats.accountingCallbackMs += Math.max(0, now() - began)
   }
-  accountingTimer = setInterval(() => reportAccounting(false), 60_000)
+  const accountingTimer = setInterval(() => reportAccounting(false), 60_000)
   win.addEventListener('keydown', keydown, true)
   emit({ event: 'start', startMs: now(), longTaskSupported, typingWindowMs: TYPING_DIAGNOSTICS_TYPING_WINDOW, visible: win.document.visibilityState === 'visible' })
   function stop(finalFlush = false) {
@@ -104,8 +103,7 @@ export function createTypingDiagnosticsRecorder(win: Window & typeof globalThis,
       try { void send([summary]).catch(() => undefined) } catch { /* Teardown never waits on diagnostics. */ }
     }
     stopped = true
-    if (accountingTimer !== null) clearInterval(accountingTimer)
-    accountingTimer = null
+    clearInterval(accountingTimer)
     if (timer !== null) clearTimeout(timer)
     timer = null; observer?.disconnect(); observer = null
     win.removeEventListener('keydown', keydown, true)
