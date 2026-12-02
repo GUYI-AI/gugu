@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 import { AppsService } from './apps-service';
 import type { MarketIndexVersion } from '@shared/extensions/market';
@@ -21,31 +21,43 @@ const { createAppFork, prepareForkVariant } = await import('./app-forks');
 const { prepareVariant, switchAppVariant } = await import('./app-variants');
 const { installPrepared } = await import('./install-prepared');
 
-const git = (...args: string[]) => execFileSync('git', args, { cwd: state.repo, encoding: 'utf8' }).trim();
-beforeEach(() => {
-  state.connected = false; state.forkExists = false; state.forkParent = 'shuxueshuxue/gugu-apps'; state.createForks = 0; state.pendingObjects = 0; state.objectReads = [];
-  state.work = mkdtempSync(path.join(tmpdir(), 'gugu-fork-source-'));
-  state.repo = path.join(state.work, 'upstream');
-  mkdirSync(state.repo);
+const gitAt = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const git = (...args: string[]) => gitAt(state.repo, ...args);
+let fixture: string;
+let releaseCommit: string;
+beforeAll(() => {
+  fixture = mkdtempSync(path.join(tmpdir(), 'gugu-fork-fixture-'));
+  const repo = path.join(fixture, 'upstream');
+  const git = (...args: string[]) => gitAt(repo, ...args);
+  mkdirSync(repo);
   git('init', '-q');
   git('config', 'user.name', 'App author');
   git('config', 'user.email', 'app@example.com');
-  const source = path.join(state.repo, 'sources', 'demo');
+  const source = path.join(repo, 'sources', 'demo');
   mkdirSync(source, { recursive: true });
   writeFileSync(path.join(source, 'manifest.json'), JSON.stringify({ id: 'demo', name: 'Demo', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', platforms: ['desktop'], entry: 'index.html', contributes: { tabs: [{ name: 'main', title: 'Demo' }] } }));
   writeFileSync(path.join(source, 'index.html'), 'installed release');
-  mkdirSync(path.join(state.repo, 'sources', 'other'));
-  writeFileSync(path.join(state.repo, 'sources', 'other', 'private.html'), 'not part of this App');
+  mkdirSync(path.join(repo, 'sources', 'other'));
+  writeFileSync(path.join(repo, 'sources', 'other', 'private.html'), 'not part of this App');
   git('add', '.');
   git('commit', '-qm', 'Original release');
-  const commit = git('rev-parse', 'HEAD');
-  state.rows = [{ version: '1.0.0', source: { repo: 'shuxueshuxue/gugu-apps', path: 'sources/demo', commit }, sha256: 'a'.repeat(64), bytes: 42, yanked: null } as MarketIndexVersion];
-  state.service = new AppsService(path.join(state.work, 'apps'));
-  state.service.installFromDirectory(source, state.service.inspectDirectory(source).manifestDigest, 'market');
+  releaseCommit = git('rev-parse', 'HEAD');
+  cpSync(source, path.join(fixture, 'release'), { recursive: true });
   // The default branch is now newer; a fork must still start from the installed release's commit.
   writeFileSync(path.join(source, 'index.html'), 'uninstalled newer code');
   git('add', '.');
   git('commit', '-qm', 'Newer code');
+});
+afterAll(() => rmSync(fixture, { recursive: true, force: true }));
+beforeEach(() => {
+  state.connected = false; state.forkExists = false; state.forkParent = 'shuxueshuxue/gugu-apps'; state.createForks = 0; state.pendingObjects = 0; state.objectReads = [];
+  state.work = mkdtempSync(path.join(tmpdir(), 'gugu-fork-source-'));
+  state.repo = path.join(state.work, 'upstream');
+  cpSync(path.join(fixture, 'upstream'), state.repo, { recursive: true });
+  state.rows = [{ version: '1.0.0', source: { repo: 'shuxueshuxue/gugu-apps', path: 'sources/demo', commit: releaseCommit }, sha256: 'a'.repeat(64), bytes: 42, yanked: null } as MarketIndexVersion];
+  state.service = new AppsService(path.join(state.work, 'apps'));
+  const source = path.join(fixture, 'release');
+  state.service.installFromDirectory(source, state.service.inspectDirectory(source).manifestDigest, 'market');
 });
 afterEach(() => rmSync(state.work, { recursive: true, force: true }));
 

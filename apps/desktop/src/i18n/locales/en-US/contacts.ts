@@ -67,6 +67,7 @@ export default {
   "confirmations": {
     "archiveAgent": "Archive agent “{{name}}”? Its conversation history, files and configuration are kept.",
     "archiveAgentNoTask": "This agent no longer runs on any device. It will only be removed from groups and contacts.",
+    "archiveRetiredAssistant": "This assistant is retired. Archiving keeps its identity, group memberships and contact relationships.",
     "deleteAgent": "Archive agent",
     "deleteContact": "Delete contact “{{name}}”? This also removes them from your friends.",
     "dissolveGroup": "Dissolving this group removes every member. Continue?",
