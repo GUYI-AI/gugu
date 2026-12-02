@@ -32,110 +32,112 @@ function record(value: unknown, operation: string): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
+type GroupRpcResponse = ReturnType<GroupAdminRpcClient['rpc']>
+
+async function readGroupRpcData(response: GroupRpcResponse): Promise<unknown> {
+  const { data, error } = await response
+  // The SQLSTATE travels with the message: a caller can tell a transient rollback (40P01) from a refusal.
+  if (error) throw Object.assign(new Error(error.message), error.code ? { code: error.code } : {})
+  return data
+}
+async function groupRpcObject(name: string, response: GroupRpcResponse, expected: Record<string, unknown> = {}) {
+  const row = record(await readGroupRpcData(response), name)
+  for (const [key, value] of Object.entries(expected)) {
+    if (row[key] !== value) throw new Error(`${name}: database did not confirm ${key}`)
+  }
+  return row
+}
+async function groupRpcList(name: string, response: GroupRpcResponse) {
+  const rows = await readGroupRpcData(response)
+  if (!Array.isArray(rows)) throw new Error(`${name}: database returned no list`)
+  return rows.map((row) => record(row, name))
+}
+function groupInfoResult(row: Record<string, unknown>): GroupInfo {
+  if (typeof row.can_manage !== 'boolean' || typeof row.can_dissolve !== 'boolean' || typeof row.can_archive_topic !== 'boolean') {
+    throw new Error('group_info_as: database returned no capabilities')
+  }
+  if (row.my_role !== null && !['owner', 'admin', 'member'].includes(String(row.my_role))) {
+    throw new Error('group_info_as: database returned no actor role')
+  }
+  return row as GroupInfo
+}
+
 /** actor is supplied by the authenticated app or trusted MCP session, never a model argument. */
 export function createGroupAdmin(client: GroupAdminRpcClient, actor: string) {
   if (!actor.trim()) throw new Error('A group operation requires an explicit actor')
 
-  async function call(response: ReturnType<GroupAdminRpcClient['rpc']>): Promise<unknown> {
-    const { data, error } = await response
-    // The SQLSTATE travels with the message: a caller can tell a transient rollback (40P01) from a refusal.
-    if (error) throw Object.assign(new Error(error.message), error.code ? { code: error.code } : {})
-    return data
-  }
-  async function object(name: string, response: ReturnType<GroupAdminRpcClient['rpc']>, expected: Record<string, unknown> = {}) {
-    const row = record(await call(response), name)
-    for (const [key, value] of Object.entries(expected)) {
-      if (row[key] !== value) throw new Error(`${name}: database did not confirm ${key}`)
-    }
-    return row
-  }
-  async function list(name: string, response: ReturnType<GroupAdminRpcClient['rpc']>) {
-    const rows = await call(response)
-    if (!Array.isArray(rows)) throw new Error(`${name}: database returned no list`)
-    return rows.map((row) => record(row, name))
-  }
-  function infoResult(row: Record<string, unknown>): GroupInfo {
-    if (typeof row.can_manage !== 'boolean' || typeof row.can_dissolve !== 'boolean' || typeof row.can_archive_topic !== 'boolean') {
-      throw new Error('group_info_as: database returned no capabilities')
-    }
-    if (row.my_role !== null && !['owner', 'admin', 'member'].includes(String(row.my_role))) {
-      throw new Error('group_info_as: database returned no actor role')
-    }
-    return row as GroupInfo
-  }
-
   return {
     async info(chatId: string): Promise<GroupInfo> {
-      return infoResult(await object('group_info_as', client.rpc('group_info_as', { p_chat_id: chatId, p_as_user_id: actor }), { id: chatId }))
+      return groupInfoResult(await groupRpcObject('group_info_as', client.rpc('group_info_as', { p_chat_id: chatId, p_as_user_id: actor }), { id: chatId }))
     },
     async remove(chatId: string, member: string) {
-      const row = await object('remove_group_member_as', client.rpc('remove_group_member_as', { p_chat_id: chatId, p_member_user_id: member, p_as_user_id: actor }), { chat_id: chatId, user_id: member })
+      const row = await groupRpcObject('remove_group_member_as', client.rpc('remove_group_member_as', { p_chat_id: chatId, p_member_user_id: member, p_as_user_id: actor }), { chat_id: chatId, user_id: member })
       if (!['removed', 'already_absent'].includes(String(row.status))) throw new Error('remove_group_member_as: removal was not confirmed')
       return row
     },
     async setRole(chatId: string, member: string, role: GroupMemberRole) {
-      return object('set_group_member_role_as', client.rpc('set_group_member_role_as', { p_chat_id: chatId, p_member_user_id: member, p_role: role, p_as_user_id: actor }), { chat_id: chatId, user_id: member, role })
+      return groupRpcObject('set_group_member_role_as', client.rpc('set_group_member_role_as', { p_chat_id: chatId, p_member_user_id: member, p_role: role, p_as_user_id: actor }), { chat_id: chatId, user_id: member, role })
     },
     /** Only the current owner, acting as themself, hands the group to a live human member; they become an admin. */
     async transferOwner(chatId: string, newOwner: string) {
-      return object('transfer_group_owner_as', client.rpc('transfer_group_owner_as', { p_chat_id: chatId, p_new_owner_user_id: newOwner, p_as_user_id: actor }), { chat_id: chatId, owner_user_id: newOwner })
+      return groupRpcObject('transfer_group_owner_as', client.rpc('transfer_group_owner_as', { p_chat_id: chatId, p_new_owner_user_id: newOwner, p_as_user_id: actor }), { chat_id: chatId, owner_user_id: newOwner })
     },
     async setListenMode(chatId: string, agent: string, mode: 'active' | 'passive') {
-      return object('set_agent_listen_mode_as', client.rpc('set_agent_listen_mode_as', { p_chat_id: chatId, p_agent_user_id: agent, p_mode: mode, p_as_user_id: actor }), { chat_id: chatId, user_id: agent, listen_mode: mode })
+      return groupRpcObject('set_agent_listen_mode_as', client.rpc('set_agent_listen_mode_as', { p_chat_id: chatId, p_agent_user_id: agent, p_mode: mode, p_as_user_id: actor }), { chat_id: chatId, user_id: agent, listen_mode: mode })
     },
     async update(chatId: string, changes: Record<string, unknown>): Promise<GroupInfo> {
-      return infoResult(await object('update_group_as', client.rpc('update_group_as', { p_chat_id: chatId, p_changes: changes, p_as_user_id: actor }), { id: chatId }))
+      return groupInfoResult(await groupRpcObject('update_group_as', client.rpc('update_group_as', { p_chat_id: chatId, p_changes: changes, p_as_user_id: actor }), { id: chatId }))
     },
     async archive(chatId: string) {
-      return object('archive_group_as', client.rpc('archive_group_as', { p_chat_id: chatId, p_as_user_id: actor }), { chat_id: chatId, status: 'archived' })
+      return groupRpcObject('archive_group_as', client.rpc('archive_group_as', { p_chat_id: chatId, p_as_user_id: actor }), { chat_id: chatId, status: 'archived' })
     },
     async restore(chatId: string) {
-      return object('restore_group_as', client.rpc('restore_group_as', { p_chat_id: chatId, p_as_user_id: actor }), { chat_id: chatId, status: 'active' })
+      return groupRpcObject('restore_group_as', client.rpc('restore_group_as', { p_chat_id: chatId, p_as_user_id: actor }), { chat_id: chatId, status: 'active' })
     },
     async joinRequests(chatId: string, includeDecided = true) {
-      return list('list_group_join_requests', client.rpc('list_group_join_requests', { p_chat_id: chatId, p_include_decided: includeDecided, p_as_user_id: actor }))
+      return groupRpcList('list_group_join_requests', client.rpc('list_group_join_requests', { p_chat_id: chatId, p_include_decided: includeDecided, p_as_user_id: actor }))
     },
     /** Join requests of every group the actor manages, in one read (same rows and authority as `joinRequests`). */
     async managedJoinRequests(includeDecided = true) {
-      return list('list_managed_group_join_requests', client.rpc('list_managed_group_join_requests', { p_include_decided: includeDecided, p_as_user_id: actor }))
+      return groupRpcList('list_managed_group_join_requests', client.rpc('list_managed_group_join_requests', { p_include_decided: includeDecided, p_as_user_id: actor }))
     },
     async decideJoin(requestId: string, accept: boolean) {
-      return object('decide_group_join', client.rpc('decide_group_join', { p_request_id: requestId, p_accept: accept, p_as_user_id: actor }), { request_id: requestId, status: accept ? 'accepted' : 'rejected' })
+      return groupRpcObject('decide_group_join', client.rpc('decide_group_join', { p_request_id: requestId, p_accept: accept, p_as_user_id: actor }), { request_id: requestId, status: accept ? 'accepted' : 'rejected' })
     },
     /** `asTask`:任务座位 —— 不发「加入了群聊」(gugu-dev#181)。 */
     async addAgent(chatId: string, agent: string, { asTask = false }: { asTask?: boolean } = {}): Promise<GroupJoinReceipt> {
-      const row = await object('add_group_agent', client.rpc('add_group_agent', { p_chat_id: chatId, p_agent_user_id: agent, p_message: null, p_as_user_id: actor, p_as_task: asTask }), { chat_id: chatId })
+      const row = await groupRpcObject('add_group_agent', client.rpc('add_group_agent', { p_chat_id: chatId, p_agent_user_id: agent, p_message: null, p_as_user_id: actor, p_as_task: asTask }), { chat_id: chatId })
       if (!['joined', 'pending_approval', 'already_member'].includes(String(row.status))) throw new Error('add_group_agent: unexpected membership result')
       return row as GroupJoinReceipt
     },
     async invite(chatId: string, target: string, text: string): Promise<GroupInvitationReceipt> {
-      const row = await object('request_group_invitation_as', client.rpc('request_group_invitation_as', { p_chat_id: chatId, p_invitee_user_id: target, p_message: text, p_as_user_id: actor }), { chat_id: chatId })
+      const row = await groupRpcObject('request_group_invitation_as', client.rpc('request_group_invitation_as', { p_chat_id: chatId, p_invitee_user_id: target, p_message: text, p_as_user_id: actor }), { chat_id: chatId })
       if (!['joined', 'pending', 'already_member', 'pending_approval'].includes(String(row.status))) throw new Error('request_group_invitation_as: invitation was not confirmed')
       return row as GroupInvitationReceipt
     },
     async invitations(sent: boolean, includeDecided = true) {
-      return list('list_group_invitations_as', client.rpc('list_group_invitations_as', { p_sent: sent, p_include_decided: includeDecided, p_as_user_id: actor }))
+      return groupRpcList('list_group_invitations_as', client.rpc('list_group_invitations_as', { p_sent: sent, p_include_decided: includeDecided, p_as_user_id: actor }))
     },
     async decideInvitation(invitationId: string, accept: boolean) {
-      const row = await object('decide_group_invitation_as', client.rpc('decide_group_invitation_as', { p_invitation_id: invitationId, p_accept: accept, p_as_user_id: actor }), { invitation_id: invitationId })
+      const row = await groupRpcObject('decide_group_invitation_as', client.rpc('decide_group_invitation_as', { p_invitation_id: invitationId, p_accept: accept, p_as_user_id: actor }), { invitation_id: invitationId })
       if (!(accept ? ['accepted', 'pending_approval'] : ['rejected']).includes(String(row.status))) {
         throw new Error('decide_group_invitation_as: invitation decision was not confirmed')
       }
       return row
     },
     async postAnnouncement(chatId: string, text: string) {
-      const row = await object('post_group_announcement_as', client.rpc('post_group_announcement_as', { p_chat_id: chatId, p_text: text, p_as_user_id: actor }), { chat_id: chatId })
+      const row = await groupRpcObject('post_group_announcement_as', client.rpc('post_group_announcement_as', { p_chat_id: chatId, p_text: text, p_as_user_id: actor }), { chat_id: chatId })
       if (typeof row.id !== 'string' || !row.id) throw new Error('post_group_announcement_as: announcement was not confirmed')
       return row
     },
     async updateAnnouncement(id: string, changes: { content?: string; pinned?: boolean }) {
-      return object('update_group_announcement_as', client.rpc('update_group_announcement_as', { p_announcement_id: id, p_changes: changes, p_as_user_id: actor }), { id })
+      return groupRpcObject('update_group_announcement_as', client.rpc('update_group_announcement_as', { p_announcement_id: id, p_changes: changes, p_as_user_id: actor }), { id })
     },
     async deleteAnnouncement(id: string) {
-      return object('delete_group_announcement_as', client.rpc('delete_group_announcement_as', { p_announcement_id: id, p_as_user_id: actor }), { id, status: 'deleted' })
+      return groupRpcObject('delete_group_announcement_as', client.rpc('delete_group_announcement_as', { p_announcement_id: id, p_as_user_id: actor }), { id, status: 'deleted' })
     },
     async undoFlood(id: string) {
-      const rows = await list('undo_agent_flood_adjustment', client.rpc('undo_agent_flood_adjustment', { p_adjustment_id: id, p_as_user_id: actor }))
+      const rows = await groupRpcList('undo_agent_flood_adjustment', client.rpc('undo_agent_flood_adjustment', { p_adjustment_id: id, p_as_user_id: actor }))
       const row = rows[0]
       if (rows.length !== 1 || row?.adjustment_id !== id || typeof row.restored !== 'number') throw new Error('undo_agent_flood_adjustment: restoration was not confirmed')
       return row
