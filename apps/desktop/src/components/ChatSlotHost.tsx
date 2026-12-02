@@ -66,6 +66,7 @@ export const ChatSlotHost = memo(function ChatSlotHost(handlers: ChatSlotHandler
                   navigationTarget={sidebarView.focusedChatId === chatId}
                   blockHost={{
                     actions: entries.get(chatPartSlotKey('actions', chatId)) ?? null,
+                    icon: entries.get(chatPartSlotKey('icon', chatId)) ?? null,
                     title: entries.get(chatPartSlotKey('title', chatId)) ?? null,
                     tabs: entries.get(chatPartSlotKey('tabs', chatId)) ?? null,
                   }}
