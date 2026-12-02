@@ -49,10 +49,10 @@ vi.mock('./app-tab-provider', () => ({
   createAppTabProvider: (appId: string, tabName: string) => ({ kind: `${appId}.${tabName}` }),
 }));
 
-const { createRemoteAppsHost: createRemoteExtensionsHost, LOCAL_APPS_HOST: LOCAL_EXTENSIONS_HOST } = await import('./apps-host');
-const { setAppEnabled: setExtensionEnabled } = await import('./set-app-enabled');
-const { installedApps: installedExtensions, peekInstalledApps } = await import('./installed-apps');
-const { resyncInstalledAppTabs: resyncInstalledExtensionTabs } = await import('./register-app-tabs');
+const { createRemoteAppsHost, LOCAL_APPS_HOST: LOCAL_EXTENSIONS_HOST } = await import('./apps-host');
+const { setAppEnabled } = await import('./set-app-enabled');
+const { installedApps, peekInstalledApps } = await import('./installed-apps');
+const { resyncInstalledAppTabs } = await import('./register-app-tabs');
 
 function manifest(id: string) {
   return ({ id, name: id, version: '1.0.0', contributes: { tabs: [{ name: 'main', title: 'Main' }] } }) as never;
@@ -60,9 +60,9 @@ function manifest(id: string) {
 
 describe('资源库 → 扩展看另一台咕咕桌面(#6264)', () => {
   it('清单、开关、卸载、从市场装都去那台机器;清单是它自己的一份,❌ 动本机那份', async () => {
-    const host = createRemoteExtensionsHost('mac2', async () => null);
+    const host = createRemoteAppsHost('mac2', async () => null);
     expect(host.key).toBe('remote:mac2');
-    await installedExtensions.fetch(host.key);
+    await installedApps.fetch(host.key);
     expect(peekInstalledApps(host.key)?.manifests.map((m) => m.id)).toEqual(['pomodoro']);
     expect(peekInstalledApps('local')).toBeNull();
     expect(local.list).not.toHaveBeenCalled();
@@ -74,14 +74,14 @@ describe('资源库 → 扩展看另一台咕咕桌面(#6264)', () => {
       ['mac2', 'installFromFolder'],
     ]);
     // 同一台机器再建一次(在线状态变了会重建)读的是同一个条目,❌ 从骨架重来。
-    expect(createRemoteExtensionsHost('mac2', async () => null).key).toBe(host.key);
+    expect(createRemoteAppsHost('mac2', async () => null).key).toBe(host.key);
   });
 
   it('开关 / 卸载那台机器的:改的是那台的清单,这个窗口的 tab 一个不动(那台机器自己的窗口跟进)', async () => {
-    const host = createRemoteExtensionsHost('mac3', async () => null);
+    const host = createRemoteAppsHost('mac3', async () => null);
     registry.registered.add('pomodoro.main');
-    await installedExtensions.fetch(host.key);
-    await setExtensionEnabled(manifest('pomodoro'), false, host);
+    await installedApps.fetch(host.key);
+    await setAppEnabled(manifest('pomodoro'), false, host);
     expect(peekInstalledApps(host.key)?.disabled).toEqual(['pomodoro']);
     await host.api.uninstall({ extensionId: 'pomodoro' });
     expect(local.setEnabled).not.toHaveBeenCalled();
@@ -91,7 +91,7 @@ describe('资源库 → 扩展看另一台咕咕桌面(#6264)', () => {
   });
 
   it('下载进度只听那台机器推的那一路', () => {
-    const host = createRemoteExtensionsHost('mac4', async () => null);
+    const host = createRemoteAppsHost('mac4', async () => null);
     host.onEvent({ name: 'extensions.market.download-progress' }, () => undefined);
     expect(machine.events.at(-1)).toMatchObject({ machine: 'mac4', name: 'extensions.market.download-progress' });
   });
@@ -104,7 +104,7 @@ describe('资源库 → 扩展看另一台咕咕桌面(#6264)', () => {
 
   it('「从文件夹安装」挑的是那台机器上的文件夹', async () => {
     const pick = vi.fn(async () => '/home/me/ext');
-    const host = createRemoteExtensionsHost('mac5', pick);
+    const host = createRemoteAppsHost('mac5', pick);
     await expect(host.pickFolder({ title: 't', message: 'm' })).resolves.toBe('/home/me/ext');
     expect(pick).toHaveBeenCalledWith('mac5', '~');
   });
@@ -118,14 +118,14 @@ describe('这台机器的扩展被别的桌面改了:窗口跟上(#6264)', () =>
       success: true,
       data: { extensions: [manifest('a'), manifest('b'), manifest('c')], invalid: [], icons: {}, disabled: [] },
     });
-    await resyncInstalledExtensionTabs();
+    await resyncInstalledAppTabs();
     for (const id of ['a', 'b', 'c']) registry.registered.add(`${id}.main`);
     // 别处:b 被关了、c 被卸了、d 新装了。
     local.list.mockResolvedValueOnce({
       success: true,
       data: { extensions: [manifest('a'), manifest('b'), manifest('d')], invalid: [], icons: {}, disabled: ['b'] },
     });
-    await resyncInstalledExtensionTabs();
+    await resyncInstalledAppTabs();
     expect([...registry.registered].sort()).toEqual(['a.main', 'd.main']);
     expect(registry.closed).toEqual(['b.main']);
   });

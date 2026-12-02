@@ -36,8 +36,8 @@ function deviceDeps(): FirstRunDeps {
     // follows the set (`firstRunAtBoot`).
     required: [],
     install: async (id, version) => {
-      const { installAppFromMarket: installExtensionFromMarket } = await import('./app-market-install');
-      const outcome = await installExtensionFromMarket({ ref: { extensionId: id, version }, consent: { kind: 'gugu' } });
+      const { installAppFromMarket } = await import('./app-market-install');
+      const outcome = await installAppFromMarket({ ref: { extensionId: id, version }, consent: { kind: 'gugu' } });
       if (!outcome.installed) throw new Error(`${id}@${version} did not go in (${outcome.outcome})`);
       log.info('first-run: in', { id, version });
     },

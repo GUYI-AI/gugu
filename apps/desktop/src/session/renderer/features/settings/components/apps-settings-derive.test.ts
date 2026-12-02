@@ -14,7 +14,7 @@ vi.mock('@/store/devicesCache', () => ({
 
 const {
   MARKET_REOPEN_MIN_MS, takenBack, marketStaleTime, appDetailId, installedPlaceOf, marketSearchArgs, shelfStateOf, subjectIn,
-  appDetailOf, canLoadMoreOf, detailIdOf, isOnRail, noticeOf, lifecycleFor, appResourceOf, installedRowsOf, appShelfOf: extensionShelfOf,
+  appDetailOf, canLoadMoreOf, detailIdOf, isOnRail, noticeOf, lifecycleFor, appResourceOf, installedRowsOf, appShelfOf,
   marketRowsOf, searchPlaceholderOf, pendingPermissionsIn, productSubjectOf, isInMarket,
 } = await import('./apps-settings-derive');
 
@@ -145,10 +145,10 @@ describe('the market shelf', () => {
 
   it('extensionShelfOf: loading while the pages in hand are for another query', () => {
     const shelf = ready([row('a')], { query: 'no' });
-    expect(extensionShelfOf(shelf, 'not')).toEqual({ status: 'loading' });
-    expect(extensionShelfOf(shelf, 'no')).toBe(shelf);
+    expect(appShelfOf(shelf, 'not')).toEqual({ status: 'loading' });
+    expect(appShelfOf(shelf, 'no')).toBe(shelf);
     const loading = { status: 'loading' } as const;
-    expect(extensionShelfOf(loading, 'no')).toBe(loading);
+    expect(appShelfOf(loading, 'no')).toBe(loading);
   });
 
   it('marketRowsOf: the items read, none before the shelf is ready', () => {

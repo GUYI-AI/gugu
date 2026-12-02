@@ -14,12 +14,12 @@ vi.mock('@/lib/sessionConversation', () => ({
   useSessionProjectChat: (id: string | null) => id ? 'project-group' : null,
 }));
 
-const { AppSharedSlot: ExtensionSharedSlot } = await import('./app-shared-slot');
+const { AppSharedSlot } = await import('./app-shared-slot');
 
 let root: Root;
 const slot = (shown: boolean) => (
   <SurfaceShownContext.Provider value={shown}>
-    <ExtensionSharedSlot tabKind="omnisearch.settings" sessionId="s" tabId="t" />
+    <AppSharedSlot tabKind="omnisearch.settings" sessionId="s" tabId="t" />
   </SurfaceShownContext.Provider>
 );
 
@@ -51,9 +51,9 @@ describe('ExtensionSharedSlot: the App page goes where the page on screen asks',
   });
 
   it('only Files binds its task chat-file root to the project group', () => {
-    act(() => root.render(<ExtensionSharedSlot tabKind="workspace.main" sessionId="s" tabId="t" />));
+    act(() => root.render(<AppSharedSlot tabKind="workspace.main" sessionId="s" tabId="t" />));
     expect(store.claim).toHaveBeenLastCalledWith('workspace.main', expect.objectContaining({ conversation: 'private-chat', resourceChat: 'project-group' }));
-    act(() => root.render(<ExtensionSharedSlot tabKind="omnisearch.settings" sessionId="s" tabId="t" />));
+    act(() => root.render(<AppSharedSlot tabKind="omnisearch.settings" sessionId="s" tabId="t" />));
     expect(store.claim).toHaveBeenLastCalledWith('omnisearch.settings', expect.objectContaining({ conversation: 'private-chat' }));
     expect(store.claim).toHaveBeenLastCalledWith('omnisearch.settings', expect.not.objectContaining({ resourceChat: 'project-group' }));
   });
@@ -62,7 +62,7 @@ describe('ExtensionSharedSlot: the App page goes where the page on screen asks',
     const viewState = { folder: 'inbox' };
     const navigation = { canBack: false, canForward: true };
     act(() => root.render(
-      <ExtensionSharedSlot tabKind="workspace.main" sessionId="s" chatId="chat" itemId="file"
+      <AppSharedSlot tabKind="workspace.main" sessionId="s" chatId="chat" itemId="file"
         tabId="t" perSession viewState={viewState} navigation={navigation} />,
     ));
     expect(store.claim).toHaveBeenLastCalledWith('workspace.main', expect.objectContaining({
@@ -74,7 +74,7 @@ describe('ExtensionSharedSlot: the App page goes where the page on screen asks',
 
   it('releases and claims again only when the navigation flags change', () => {
     const render = (canBack: boolean) => act(() => root.render(
-      <ExtensionSharedSlot tabKind="omnisearch.settings" sessionId="s" tabId="t" navigation={{ canBack, canForward: false }} />,
+      <AppSharedSlot tabKind="omnisearch.settings" sessionId="s" tabId="t" navigation={{ canBack, canForward: false }} />,
     ));
     render(false);
     render(false);

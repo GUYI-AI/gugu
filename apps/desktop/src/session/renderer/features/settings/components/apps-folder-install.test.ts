@@ -86,7 +86,7 @@ vi.mock('@renderer/features/apps/panel/market-detail-agent', async () => {
 
 const { SessionLocalizationProvider } = await import('@renderer/localization/localization-provider');
 const { translateSessionMessage } = await import('@renderer/localization/locale-store');
-const { AppsSettingsCard: ExtensionsSettingsCard } = await import('./AppsSettingsCard');
+const { AppsSettingsCard } = await import('./AppsSettingsCard');
 const { queryClient: replicas, followRendererSession } = await import('@/lib/replica');
 // The agents library is the account's (the market's Agents page reads it for the signed-in person).
 followRendererSession('SIGNED_IN', 'test-account');
@@ -115,7 +115,7 @@ async function openSettings(extensionId: string) {
 /** The card as the Installed sheet's Apps segment uses it: the installed Apps as items, drawn by the sheet. */
 function inventory() {
   let items: readonly InstalledItem[] = [];
-  const element = React.createElement(ExtensionsSettingsCard, {
+  const element = React.createElement(AppsSettingsCard, {
     renderInstalledApps: (next: readonly InstalledItem[]) => { items = next; return null; },
     onOpenInstalledApp: () => {},
   });
@@ -267,7 +267,7 @@ describe('Desktop marketplace tabs and app details', () => {
     React.createElement(
       QueryClientProvider,
       { client: queryClient },
-      React.createElement(SessionLocalizationProvider, null, React.createElement(ExtensionsSettingsCard))
+      React.createElement(SessionLocalizationProvider, null, React.createElement(AppsSettingsCard))
     );
   const render = async (tab: 'agents' | 'market' = 'market') => {
     await act(async () => {
@@ -362,7 +362,7 @@ describe('App variant switching uses the existing install consent', () => {
 
   async function render() {
     await act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient },
-      React.createElement(SessionLocalizationProvider, null, React.createElement(ExtensionsSettingsCard)))));
+      React.createElement(SessionLocalizationProvider, null, React.createElement(AppsSettingsCard)))));
   }
 
   it('switches without a dialog when no new permission is needed, then reads the active variant again', async () => {

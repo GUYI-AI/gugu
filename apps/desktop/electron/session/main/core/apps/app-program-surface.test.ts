@@ -92,7 +92,7 @@ const messagesHistory = vi.fn(async () => ({ messages: [], next: null }));
 vi.mock('@main/core/apps/app-send', () => ({ dispatchForApp, messagesForApp: { history: messagesHistory, search: vi.fn() } }));
 
 const { attachProgramSurface, endCallsIn, setProgramSurfaceBridge } = await import('./app-program-surface');
-const { answerCall, notifyGroupWorkspaceChanged, setAppBridgeHost: setExtensionBridgeHost, stopPageWatches } = await import('./app-bridge');
+const { answerCall, notifyGroupWorkspaceChanged, setAppBridgeHost, stopPageWatches } = await import('./app-bridge');
 setProgramSurfaceBridge({ answerCall, stopPageWatches });
 const { APP_FRAME_MARKER } = await import('@shared/extensions/app-runtime-protocol');
 
@@ -226,10 +226,10 @@ describe('an App program as a caller of its App (F16)', () => {
     const child = fakeChild(); const surface = attachProgramSurface('board', child as unknown as ChildProcess);
     const release = surface.hand('cleanup-call', 'agent-1', [], [], 'task-cleanup');
     const created = await call(child, 1200, 'projectionCreate', {}, 'cleanup-call') as { value: { id: string } };
-    const { revokeAppProgramAccess: revokeExtensionProgramAccess } = await import('./app-program-access');
+    const { revokeAppProgramAccess } = await import('./app-program-access');
     const { answerCall } = await import('./app-bridge');
     granted.clear();
-    revokeExtensionProgramAccess('board');
+    revokeAppProgramAccess('board');
     const closing = surface.close();
     await closing; // fake child replies through the real surface -> answerCall cleanup path
     expect(surface.openFiles()).toBe(0);
@@ -639,7 +639,7 @@ describe('an App program as a caller of its App (F16)', () => {
   });
 
   it('getContext: who it is for, never where — no tab, no session, no chat', async () => {
-    setExtensionBridgeHost({ deliver: async () => undefined, selfGuguNumber: () => undefined, presentation: () => ({ locale: 'zh-CN', themeMode: 'dark', fullscreen: false, windowFocused: true }) });
+    setAppBridgeHost({ deliver: async () => undefined, selfGuguNumber: () => undefined, presentation: () => ({ locale: 'zh-CN', themeMode: 'dark', fullscreen: false, windowFocused: true }) });
     granted.add('files:read');
     const child = fakeChild();
     attachProgramSurface('board', child as unknown as ChildProcess);

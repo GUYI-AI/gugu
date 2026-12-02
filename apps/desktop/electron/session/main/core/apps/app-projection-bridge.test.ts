@@ -9,7 +9,7 @@ vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 const appApi = vi.hoisted(() => ({ version: 58 }));
 vi.mock('./apps-root', () => ({ appsService: () => ({ get: () => ({ manifest: { version: '1.2.3', apiVersion: appApi.version } }), isEnabled: () => true, hasCapability: () => true }) }));
 vi.mock('./app-programs-elsewhere', () => ({ knownSessionMachine: (id: string) => id === 'remote-task' ? { deviceId: 'remote' } : undefined }));
-const { AppProjectionBridge: ExtensionProjectionBridge } = await import('./app-projection-bridge');
+const { AppProjectionBridge } = await import('./app-projection-bridge');
 const owner = { extensionId: 'projection-bridge-test', kind: 'program', pageId: -400, binding: null, callingSession: 'task-a' };
 const noop = () => {};
 const program = (hear: BridgeCaller['hear'] = noop) => ({ ...owner, hear, filePage: noop, resourcePage: noop }) as unknown as BridgeCaller;
@@ -21,7 +21,7 @@ const turn = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 afterEach(() => { revokeAppProgramAccess(owner.extensionId); appApi.version = 58; vi.useRealTimers(); });
 
 function setup() {
-  const bridge = new ExtensionProjectionBridge(() => {}, async () => 'project-test');
+  const bridge = new AppProjectionBridge(() => {}, async () => 'project-test');
   let sourceEvent: Parameters<NonNullable<ProjectionHost['onProjectionSource']>>[0] = noop;
   const sourceCaller = program(event => { if (event.type === 'projectionSource') sourceEvent(event.event); });
   const call = (verb: string, args: Record<string, unknown>) => bridge.call(sourceCaller, verb, args);

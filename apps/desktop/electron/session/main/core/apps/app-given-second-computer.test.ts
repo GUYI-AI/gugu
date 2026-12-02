@@ -266,16 +266,16 @@ describe('app_install of the same folder App for a chat it is not given at shows
     await install(here);
     state.service = here;
     await given.changeAppPlaces('searcher', [{ id: HERE_ALL, on: false }, { id: 'g', on: true }]);
-    const { runAppAgentAction: runExtensionAgentAction } = await import('./app-agent-actions');
+    const { runAppAgentAction } = await import('./app-agent-actions');
     const requestInstallConsent = vi.fn().mockResolvedValue({ outcome: 'declined' });
     const dependencies = { requestInstallConsent, notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn() };
 
-    await expect(runExtensionAgentAction({ action: 'install', source_dir: source(), chat_id: 'h' }, dependencies))
+    await expect(runAppAgentAction({ action: 'install', source_dir: source(), chat_id: 'h' }, dependencies))
       .resolves.toMatchObject({ installed: false, outcome: 'declined' });
     expect(requestInstallConsent).toHaveBeenCalledTimes(1);
     expect(requestInstallConsent.mock.calls[0]![0].given).toEqual({ first: false, chat: { id: 'h', name: 'H' } });
 
-    await expect(runExtensionAgentAction({ action: 'install', source_dir: source(), chat_id: 'g' }, dependencies))
+    await expect(runAppAgentAction({ action: 'install', source_dir: source(), chat_id: 'g' }, dependencies))
       .resolves.toMatchObject({ installed: true });
     expect(requestInstallConsent).toHaveBeenCalledTimes(1);
   });

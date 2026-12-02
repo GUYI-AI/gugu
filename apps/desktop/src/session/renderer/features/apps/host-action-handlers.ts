@@ -225,8 +225,8 @@ export const appHostActionHandlers: RendererRpcHandlers = {
    * 这份 handler,等于把它塞进每一条走 extensions 通道的路径。❌ 别改成顶层 import。
    */
   [APP_INSTALLED_CHANGED_METHOD]: async (): Promise<{ ok: true }> => {
-    const { resyncInstalledAppTabs: resyncInstalledExtensionTabs } = await import('./register-app-tabs');
-    await resyncInstalledExtensionTabs();
+    const { resyncInstalledAppTabs } = await import('./register-app-tabs');
+    await resyncInstalledAppTabs();
     return { ok: true };
   },
   /** Members' faces (`lib/memberFaces.ts`). Imported when asked, as above. */

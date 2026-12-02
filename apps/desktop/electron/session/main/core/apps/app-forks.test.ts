@@ -18,7 +18,7 @@ vi.mock('../utils/exec', () => ({ getGitExecutable: () => 'git' }));
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => null }));
 vi.mock('../runtime/review-git-env', () => ({ reviewGitEnv: () => ({ ...process.env, GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_2: `url.file://${state.work}/github-fork.git.insteadOf`, GIT_CONFIG_VALUE_2: 'https://github.com/my-user/gugu-apps.git', GIT_CONFIG_KEY_0: `url.file://${state.repo}.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${state.rows[0]!.source.repo}.git`, GIT_CONFIG_KEY_1: 'protocol.file.allow', GIT_CONFIG_VALUE_1: 'always' }) }));
 const { createAppFork, prepareForkVariant } = await import('./app-forks');
-const { prepareVariant, switchAppVariant: switchExtensionVariant } = await import('./app-variants');
+const { prepareVariant, switchAppVariant } = await import('./app-variants');
 const { installPrepared } = await import('./install-prepared');
 
 const git = (...args: string[]) => execFileSync('git', args, { cwd: state.repo, encoding: 'utf8' }).trim();
@@ -40,7 +40,7 @@ beforeEach(() => {
   git('commit', '-qm', 'Original release');
   const commit = git('rev-parse', 'HEAD');
   state.rows = [{ version: '1.0.0', source: { repo: 'shuxueshuxue/gugu-apps', path: 'sources/demo', commit }, sha256: 'a'.repeat(64), bytes: 42, yanked: null } as MarketIndexVersion];
-  state.service = new AppsService(path.join(state.work, 'task-extensions'));
+  state.service = new AppsService(path.join(state.work, 'apps'));
   state.service.installFromDirectory(source, state.service.inspectDirectory(source).manifestDigest, 'market');
   // The default branch is now newer; a fork must still start from the installed release's commit.
   writeFileSync(path.join(source, 'index.html'), 'uninstalled newer code');
@@ -138,8 +138,8 @@ it('uses human consent for new permissions, keeps a declined fork inactive, and 
   expect(afterInstall).not.toHaveBeenCalled();
   const agreed = await installPrepared(prepared, { kind: 'given', digest: prepared.manifestDigest }, dependencies);
   expect(agreed.outcome).toBe('confirmed');
-  expect((await switchExtensionVariant('demo', 'upstream', undefined, dependencies)).installed).toBe(true);
-  expect((await switchExtensionVariant('demo', 'my-fork', undefined, dependencies)).installed).toBe(true);
+  expect((await switchAppVariant('demo', 'upstream', undefined, dependencies)).installed).toBe(true);
+  expect((await switchAppVariant('demo', 'my-fork', undefined, dependencies)).installed).toBe(true);
   expect(requestInstallConsent).toHaveBeenCalledTimes(1);
   expect(afterInstall).toHaveBeenCalledTimes(3);
   expect(state.service.identityOf('demo')).toEqual({ id: 'demo', publisher: 'gugu' });

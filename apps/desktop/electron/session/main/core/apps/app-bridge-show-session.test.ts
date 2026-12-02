@@ -86,14 +86,14 @@ vi.mock('@main/core/apps/app-send', () => ({
   },
 }));
 
-const { bindAppSurface: bindExtensionSurface, registerAppBridge: registerExtensionBridge, setAppBridgeHost: setExtensionBridgeHost } = await import('./app-bridge');
+const { bindAppSurface, registerAppBridge, setAppBridgeHost } = await import('./app-bridge');
 const { actInWindow, listedSessionProject } = await import('@main/core/apps/app-bridge-relay');
 const { events } = await import('@main/lib/events');
 const { notificationFocusSessionChannel } = await import('@shared/events/appEvents');
 const emitted = vi.spyOn(events, 'emit');
 const { EXTENSION_BRIDGE_CHANNEL } = await import('@shared/extensions/bridge-protocol');
 
-registerExtensionBridge();
+registerAppBridge();
 const handle = handlers.get(EXTENSION_BRIDGE_CHANNEL)!;
 const call = (sender: number, method: string, args: Record<string, unknown>) =>
   handle({ sender: { id: sender, session: {} } }, { method, args, gesture: true }) as Promise<{ ok: boolean; value?: unknown; code?: string; message?: string }>;
@@ -113,15 +113,15 @@ beforeEach(async () => {
   vi.mocked(listedSessionProject).mockClear();
   theWindow.listed = new Map([['s-far', 'p-far']]);
   theWindow.cannot = null;
-  setExtensionBridgeHost({
+  setAppBridgeHost({
     deliver,
     selfGuguNumber: () => undefined, presentation: () => ({ locale: 'en', themeMode: 'light' as const, fullscreen: false, windowFocused: true }),
   });
-  await bindExtensionSurface({ webContentsId: GROUP_PAGE, extensionId: 'calendar', tabId: 'slot-1', tabKind: 'calendar.main', conversation: '0b000000-0000-4000-8000-0000000000a1' });
-  await bindExtensionSurface({ webContentsId: SESSION_TAB, extensionId: 'calendar', workspace: sessionWorkspace('s-here'), tabId: 'tab-1', tabKind: 'calendar.main' });
-  await bindExtensionSurface({ webContentsId: DOCK_PAGE, extensionId: 'calendar', tabId: 'dock', tabKind: 'calendar.main' });
-  await bindExtensionSurface({ webContentsId: CHECK_PAGE, extensionId: 'calendar', tabId: 'extension-check:11', tabKind: 'calendar.main', operator: { kind: 'agent', id: 'user:agent-f' } });
-  await bindExtensionSurface({ webContentsId: SURFACE_PAGE, extensionId: 'calendar', workspace: sessionWorkspace('s-here'), tabId: 'bar', tabKind: 'calendar.surface', surface: { id: 'bar' } });
+  await bindAppSurface({ webContentsId: GROUP_PAGE, extensionId: 'calendar', tabId: 'slot-1', tabKind: 'calendar.main', conversation: '0b000000-0000-4000-8000-0000000000a1' });
+  await bindAppSurface({ webContentsId: SESSION_TAB, extensionId: 'calendar', workspace: sessionWorkspace('s-here'), tabId: 'tab-1', tabKind: 'calendar.main' });
+  await bindAppSurface({ webContentsId: DOCK_PAGE, extensionId: 'calendar', tabId: 'dock', tabKind: 'calendar.main' });
+  await bindAppSurface({ webContentsId: CHECK_PAGE, extensionId: 'calendar', tabId: 'extension-check:11', tabKind: 'calendar.main', operator: { kind: 'agent', id: 'user:agent-f' } });
+  await bindAppSurface({ webContentsId: SURFACE_PAGE, extensionId: 'calendar', workspace: sessionWorkspace('s-here'), tabId: 'bar', tabKind: 'calendar.surface', surface: { id: 'bar' } });
 });
 
 describe('gugu.showSession: the session comes up as a click on its row in the task list brings it', () => {

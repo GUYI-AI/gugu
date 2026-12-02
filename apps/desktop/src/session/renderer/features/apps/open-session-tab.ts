@@ -48,10 +48,10 @@ export function openHostRequestedAppInSessionWhenReady({
             // 动态 import:登记模块要拉进整套扩展页签 UI,而这条补登记是**少见分支**(只有
             // 「刚装上、马上打开」才会走)。静态引它等于让每个 import 这个 store 的地方都背上
             // 那棵子树 —— 实测会把它拖进单测的模块图,在 telemetry 的模块级副作用上炸掉。
-            const { registerInstalledAppTabs: registerInstalledExtensionTabs } = await import(
+            const { registerInstalledAppTabs } = await import(
               './register-app-tabs'
             );
-            await registerInstalledExtensionTabs();
+            await registerInstalledAppTabs();
           }
           // ❌ 不许在这里回 success:`paneLayout.open` 对不认识的 kind 只 console.warn 然后
           // 返回,不抛 —— 照原样往下走,宿主会收到一句「开好了」,而屏幕上什么都没有。

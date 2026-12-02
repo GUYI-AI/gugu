@@ -34,11 +34,11 @@ vi.mock('./app-commands', () => ({ declaredMenuCommands: () => [], runAppCommand
 vi.mock('./app-page-unsaved', () => ({ confirmCloseOfUnsaved: vi.fn(), reloadAppPage: vi.fn() }));
 vi.mock('@/lib/guguLinks', () => ({ followLink: vi.fn() }));
 
-const { createAppTabProvider: createExtensionTabProvider, AppTabResource: ExtensionTabResource } = await import('./app-tab-provider');
-const provider = createExtensionTabProvider('test.app', 'main');
+const { createAppTabProvider, AppTabResource } = await import('./app-tab-provider');
+const provider = createAppTabProvider('test.app', 'main');
 const ctx: TabViewContext = { viewId: 'thread', place: { kind: 'chat', chatId: 'thread' } };
 
-function renderContent(resource: InstanceType<typeof ExtensionTabResource>, place: TabViewContext, isActive = true) {
+function renderContent(resource: InstanceType<typeof AppTabResource>, place: TabViewContext, isActive = true) {
   const viewState = { scroll: 42 };
   const host: TabHost = {
     resolvedTabs: [
@@ -88,7 +88,7 @@ it('uses the manifest width and lifetime for app pages, and keeps host-opened fi
 });
 
 it('shows the active app beside the focused conversation with its own history', () => {
-  renderContent(new ExtensionTabResource('test.app'), ctx);
+  renderContent(new AppTabResource('test.app'), ctx);
   expect(surfaces.shared.mock.lastCall?.[0]).toMatchObject({
     tabKind: provider.kind,
     tabId: 'extension',
@@ -102,7 +102,7 @@ it('shows the active app beside the focused conversation with its own history', 
 });
 
 it('sends a host-opened file to the task pane with its stored view state', () => {
-  renderContent(new ExtensionTabResource('test.app', 'docs/index.md', undefined, undefined, true), {
+  renderContent(new AppTabResource('test.app', 'docs/index.md', undefined, undefined, true), {
     viewId: 'task',
     place: { kind: 'session', sessionId: 'task', projectId: 'project' },
   });
@@ -118,8 +118,8 @@ it('sends a host-opened file to the task pane with its stored view state', () =>
 });
 
 it('keeps an inactive or differently owned resource out of this pane', () => {
-  renderContent(new ExtensionTabResource('test.app'), ctx, false);
-  renderContent(new ExtensionTabResource('other.app'), ctx);
+  renderContent(new AppTabResource('test.app'), ctx, false);
+  renderContent(new AppTabResource('other.app'), ctx);
   expect(surfaces.shared).not.toHaveBeenCalled();
   expect(surfaces.file).not.toHaveBeenCalled();
 });

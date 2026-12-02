@@ -134,9 +134,9 @@ export async function dispatchForApp(
     return { to: { session: quoted.session.id } };
   }
   const app = { extensionId: appId, extensionName: appsService().get(appId).manifest.name };
-  const { visibleAgentsForApp: visibleAgentsForExtension, spawnAgentForApp: spawnAgentForExtension } = await import('@main/core/apps/app-agents');
+  const { visibleAgentsForApp, spawnAgentForApp } = await import('@main/core/apps/app-agents');
   // This computer's agents → their sessions: a draft's only composers, and for the sheet the page's own agent, ticked first.
-  const agentsHere = () => visibleAgentsForExtension({ scope: 'all', extensionId: appId });
+  const agentsHere = () => visibleAgentsForApp({ scope: 'all', extensionId: appId });
   const sheet = args.to === undefined || args.to === null ? await agentsHere() : null;
   const here = desktopDispatchHere(page, sheet);
   return dispatchFromApp(
@@ -162,7 +162,7 @@ export async function dispatchForApp(
         },
         async spawn(prompt, spawn, selectedDevice) {
           // Checked where the call is read (app-dispatch-core `spawnOf`): a wrong field is refused there, never dropped here.
-          const { agentId } = await spawnAgentForExtension({ ...app, bySession: effects.from, prompt, ...spawn, ...(selectedDevice ? { device: `device:${selectedDevice}` } : {}) });
+          const { agentId } = await spawnAgentForApp({ ...app, bySession: effects.from, prompt, ...spawn, ...(selectedDevice ? { device: `device:${selectedDevice}` } : {}) });
           return agentId;
         },
       },
@@ -221,8 +221,8 @@ export async function messageAgentFromHostApp(
   const to = args.agentId;
   // Checked where the call is read (`dispatchCallOf`); a built-in App names its own.
   const how: AppMessageOptions = { ...(args.delivery ? { delivery: args.delivery } : {}), ...(args.key ? { key: args.key } : {}) };
-  const { visibleAgentsForApp: visibleAgentsForExtension, sessionsElsewhere } = await import('@main/core/apps/app-agents');
-  const sessionId = (await visibleAgentsForExtension({ scope: reach, extensionId })).get(to);
+  const { visibleAgentsForApp, sessionsElsewhere } = await import('@main/core/apps/app-agents');
+  const sessionId = (await visibleAgentsForApp({ scope: reach, extensionId })).get(to);
   if (sessionId) return tellSessionFromApp(app, sessionId, args.text, { ...how, ...options, to });
   if (reach !== 'all-machines') throw new AppSendError('not-found', `${to} is not an agent this App reaches on this computer`);
   const { rows, unreached } = await sessionsElsewhere();
@@ -250,8 +250,8 @@ export async function messageAgentFromHostApp(
  */
 export async function answerAppMessage(caller: RemoteAppCaller, action: AppMessageAction): Promise<AppMessageReceipt> {
   const [sessionId] = action.session_ids;
-  const { visibleAgentsForApp: visibleAgentsForExtension } = await import('@main/core/apps/app-agents');
-  const agents = await visibleAgentsForExtension({ scope: 'all', extensionId: caller.extensionId });
+  const { visibleAgentsForApp } = await import('@main/core/apps/app-agents');
+  const agents = await visibleAgentsForApp({ scope: 'all', extensionId: caller.extensionId });
   if (![...agents.values()].includes(sessionId)) throw new AppSendError('not-found', `session:${sessionId} is not an agent on this machine`);
   const { delivery, key } = action;
   return tellSessionFromApp(caller, sessionId, action.text, { delivery, key, to: `session:${sessionId}` });

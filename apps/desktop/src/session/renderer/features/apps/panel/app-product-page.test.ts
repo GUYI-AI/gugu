@@ -181,7 +181,7 @@ describe('App 的产品页 (#7059)', () => {
     });
     expect(onManage).toHaveBeenCalledOnce();
     expect(text).not.toContain('apps.revoke');
-    expect(text).toContain('apps.platform.desktop and extensions.platform.phone');
+    expect(text).toContain('apps.platform.desktop and apps.platform.phone');
     expect(text).toContain('v1.2.0');
     expect((await render({ subject: { manifest: pomodoro, installRef: { extensionId: 'pomodoro-log', version: '1.2.0' }, cloud: cloud('1.2.0'), installedVersion: '1.2.0' } })).text).not.toContain('apps.installedVersionNote');
   });
@@ -301,8 +301,8 @@ describe('产品页的语言与去重', () => {
     expect(text.split('apps.addsTabTitle(Office)').length - 1).toBe(1);
     expect(text).toContain('apps.addsTabOpens(.pptx)');
     expect(text).toContain('apps.addsTabPlain');
-    // 技能说明只出现那一句(从前还单起一行,名目 extensions.addsSkills)。
-    expect(text.split('extensions.addsSkills').length - 1).toBe(1);
+    // 技能说明只出现那一句(从前还单起一行,名目 apps.addsSkills)。
+    expect(text.split('apps.addsSkills').length - 1).toBe(1);
     expect(text).toContain('apps.addsSkillsText');
   });
 

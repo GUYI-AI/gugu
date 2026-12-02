@@ -35,15 +35,15 @@ vi.mock('@main/core/apps/file-sync', async (load) => {
   return { ...real, fileSync: new Proxy(real.fileSync, { get: (target, key) => (key === 'revoke' ? hooks.revoke : Reflect.get(target, key)) }) };
 });
 
-const { bindAppSurface: bindExtensionSurface, chatMembersChanged, setAppBridgeHost: setExtensionBridgeHost } = await import('./app-bridge');
+const { bindAppSurface, chatMembersChanged, setAppBridgeHost } = await import('./app-bridge');
 
 beforeEach(async () => {
   hooks.revoke.mockClear(); hooks.endCallsIn.mockClear();
-  setExtensionBridgeHost({
+  setAppBridgeHost({
     deliver: () => Promise.resolve(),
     selfGuguNumber: () => undefined, presentation: () => ({ locale: 'en', themeMode: 'dark' as const, fullscreen: false, windowFocused: true }),
   });
-  await bindExtensionSurface({ webContentsId: PAGE, extensionId: 'workspace', tabId: 'slot-1', tabKind: 'workspace.main', conversation: CHAT });
+  await bindAppSurface({ webContentsId: PAGE, extensionId: 'workspace', tabId: 'slot-1', tabKind: 'workspace.main', conversation: CHAT });
 });
 
 it('the person taken out of the chat: its page there is revoked and its calls handed the chat lose it', async () => {

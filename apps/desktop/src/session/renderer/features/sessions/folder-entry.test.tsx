@@ -87,7 +87,7 @@ vi.mock('@renderer/features/tabs/tab-bar/generic-tab-item', () => ({
 }));
 
 const { TabBarAddMenu } = await import('./tab-bar-actions');
-const { createAppTabProvider: createExtensionTabProvider, AppTabResource: ExtensionTabResource } = await import('../apps/app-tab-provider');
+const { createAppTabProvider, AppTabResource } = await import('../apps/app-tab-provider');
 const { chatPanelTabProvider, ChatTabResource } = await import('../chats/chat-tabs/chat-tab-providers');
 
 let root: Root;
@@ -130,9 +130,9 @@ describe('folder entry E1-E3', () => {
     const items = await menu(place === 'task' ? undefined : place);
     const item = items.find((row) => text(row) === ('Folder'))!;
     const label = text(item);
-    const provider = place === 'task' ? createExtensionTabProvider('workspace', 'main') : chatPanelTabProvider;
+    const provider = place === 'task' ? createAppTabProvider('workspace', 'main') : chatPanelTabProvider;
     const entry = { tabId: 'folder', kind: place === 'task' ? 'workspace.main' : 'chat-panel', isPreview: false, state: { kind: 'workspace.main', title: '' } };
-    const resource = place === 'task' ? new ExtensionTabResource('workspace') : new ChatTabResource(entry);
+    const resource = place === 'task' ? new AppTabResource('workspace') : new ChatTabResource(entry);
     const tab = { ...entry, resource, isActive: true };
     const Tab = provider.TabBarItem!;
     await act(async () => root.render(React.createElement(Tab as unknown as React.ComponentType<Record<string, unknown>>, { tab, host: { resolvedTabs: [tab] }, ctx: { place: place === 'task' ? { kind: 'session', projectId: 'project', sessionId: 'task' } : { kind: 'chat', chatId: place } } })));

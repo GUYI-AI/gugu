@@ -100,16 +100,16 @@ describe('App 设置页', () => {
     let fail = false;
     const failing = <T,>(data: T) => vi.fn(async () => (fail ? { success: false, error: 'machine unreachable' } : { success: true, data }));
     const given = { ...api, agentTools: failing([{ name: 'add', about: 'Add a note' }]), agentSkills: failing(['notes']), appData: failing({ bytes: 2048 }) };
-    const { appAgentTools: extensionAgentTools, appAgentSkills: extensionAgentSkills, appDataBytes: extensionDataBytes } = await import('../market-replicas');
+    const { appAgentTools, appAgentSkills, appDataBytes } = await import('../market-replicas');
     apis.set('manage-refresh', given);
     await render({ api: given, hostKey: 'remote:manage-refresh', onClearData: () => undefined }, async (document) => {
       expect(document.querySelectorAll('[data-refresh-failed]')).toHaveLength(0);
       fail = true;
       await act(async () => {
         await Promise.all([
-          extensionAgentTools.refresh('remote:manage-refresh', 'notes', '1.0.0'),
-          extensionAgentSkills.refresh('remote:manage-refresh', 'notes', '1.0.0'),
-          extensionDataBytes.refresh('remote:manage-refresh', 'notes'),
+          appAgentTools.refresh('remote:manage-refresh', 'notes', '1.0.0'),
+          appAgentSkills.refresh('remote:manage-refresh', 'notes', '1.0.0'),
+          appDataBytes.refresh('remote:manage-refresh', 'notes'),
         ]).catch(() => undefined);
       });
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });

@@ -217,11 +217,11 @@ vi.mock('./app-programs', async (load) => ({
 }));
 
 const {
-  answerCall, bindAppSurface: bindExtensionSurface, checkReadingsOf, appSurfaceBindingForTests: extensionSurfaceBindingForTests, registerAppBridge: registerExtensionBridge, retargetAppSurface: retargetExtensionSurface,
-  setAppBridgeHost: setExtensionBridgeHost, showAgentPageInTheme, unbindAppSurface: unbindExtensionSurface, updateAppSurfaceLayout: updateExtensionSurfaceLayout,
+  answerCall, bindAppSurface, checkReadingsOf, appSurfaceBindingForTests, registerAppBridge, retargetAppSurface,
+  setAppBridgeHost, showAgentPageInTheme, unbindAppSurface, updateAppSurfaceLayout,
 } = await import('./app-bridge');
 
-registerExtensionBridge();
+registerAppBridge();
 
 const deliver = vi.fn<(_origin: unknown, _action: AppHostAction) => Promise<{ navigated: boolean } | undefined>>();
 const call = (id: number, method: string, args: Record<string, unknown> = {}, gesture = false) =>
@@ -234,9 +234,9 @@ const program: BridgeCaller = {
 };
 const ok = (value: unknown = undefined) => ({ ok: true, value });
 
-function bind(id = PAGE, where: Partial<Parameters<typeof bindExtensionSurface>[0]> = {}) {
+function bind(id = PAGE, where: Partial<Parameters<typeof bindAppSurface>[0]> = {}) {
   const appId = contents.get(id)!.session.extensionId;
-  return bindExtensionSurface({ webContentsId: id, extensionId: appId, tabId: 'notes', tabKind: `${appId}.main`, ...where });
+  return bindAppSurface({ webContentsId: id, extensionId: appId, tabId: 'notes', tabKind: `${appId}.main`, ...where });
 }
 
 beforeEach(() => {
@@ -258,15 +258,15 @@ beforeEach(() => {
   contents.set(CHECK_PAGE, makeContents(CHECK_PAGE, APP));
   contents.set(OTHER_PAGE, makeContents(OTHER_PAGE, 'other-app', WINDOW));
   contents.set(BACKGROUND, makeContents(BACKGROUND, APP));
-  setExtensionBridgeHost({
+  setAppBridgeHost({
     deliver, selfGuguNumber: () => undefined,
     presentation: () => ({ locale: 'en', themeMode: 'light', fullscreen: false, windowFocused: true }),
   });
 });
 
 afterEach(() => {
-  for (const id of [PAGE, CHECK_PAGE, OTHER_PAGE, MODAL_PAGE]) unbindExtensionSurface(id);
-  setExtensionBridgeHost(null);
+  for (const id of [PAGE, CHECK_PAGE, OTHER_PAGE, MODAL_PAGE]) unbindAppSurface(id);
+  setAppBridgeHost(null);
   contents.clear();
 });
 
@@ -277,7 +277,7 @@ describe('binding an App surface', () => {
     const navigation = { canBack: false, canForward: true };
     await bind(PAGE, { workspace, filePath: 'docs/index.md', itemId: 'the-file', snapshot: 0, viewState, navigation });
 
-    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({
+    expect(appSurfaceBindingForTests(PAGE)).toMatchObject({
       extensionId: APP, tabName: 'main', tabId: 'notes', workspace,
       conversation: null, resourceChat: null, itemId: 'the-file', snapshot: 0,
       pageId: PAGE, embedderId: WINDOW, operator: { kind: 'person' },
@@ -289,11 +289,11 @@ describe('binding an App surface', () => {
     const original = { id: 'toolbox', decorative: true, data: { caption: 'First' } };
     await bind(PAGE, { surface: original });
     await bind(PAGE);
-    expect(extensionSurfaceBindingForTests(PAGE)?.surface).toEqual(original);
+    expect(appSurfaceBindingForTests(PAGE)?.surface).toEqual(original);
 
     const data = { caption: 'Updated' };
     await bind(PAGE, { surface: { id: original.id, data } });
-    expect(extensionSurfaceBindingForTests(PAGE)?.surface).toEqual({ ...original, data });
+    expect(appSurfaceBindingForTests(PAGE)?.surface).toEqual({ ...original, data });
     expect(contents.get(PAGE)?.on).toHaveBeenCalledTimes(1);
     expect(contents.get(PAGE)?.once).toHaveBeenCalledTimes(1);
   });
@@ -303,7 +303,7 @@ describe('binding an App surface', () => {
     await bind(PAGE, { widget });
     await bind(PAGE, { widget, viewState: { expanded: true } });
 
-    const binding = extensionSurfaceBindingForTests(PAGE);
+    const binding = appSurfaceBindingForTests(PAGE);
     expect(binding?.widget).toEqual(widget);
     expect(binding?.widget).not.toBe(widget);
     expect(binding?.viewState).toEqual({ expanded: true });
@@ -316,7 +316,7 @@ describe('binding an App surface', () => {
       .rejects.toThrow('A native surface cannot change its identity or input mode');
     await expect(bind(PAGE, { surface: { id: 'toolbox', decorative: false } }))
       .rejects.toThrow('A native surface cannot change its identity or input mode');
-    expect(extensionSurfaceBindingForTests(PAGE)?.surface).toEqual({ id: 'toolbox', decorative: true });
+    expect(appSurfaceBindingForTests(PAGE)?.surface).toEqual({ id: 'toolbox', decorative: true });
   });
 
   it('restores the old workspace when the new resource container cannot be read', async () => {
@@ -325,7 +325,7 @@ describe('binding an App surface', () => {
     hooks.resourceChatOf.mockRejectedValueOnce(new Error('Could not read the resource container'));
 
     await expect(bind(PAGE, { conversation: TOPIC })).rejects.toThrow('Could not read the resource container');
-    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ workspace, conversation: null, resourceChat: null });
+    expect(appSurfaceBindingForTests(PAGE)).toMatchObject({ workspace, conversation: null, resourceChat: null });
   });
 
   it('keeps the latest rebind when an earlier resource lookup finishes later', async () => {
@@ -340,7 +340,7 @@ describe('binding an App surface', () => {
       pending.resolve(CHAT);
       await expect(earlier).rejects.toThrow('That surface binding changed');
     }
-    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ conversation: CHAT, resourceChat: CHAT, tabId: 'newer' });
+    expect(appSurfaceBindingForTests(PAGE)).toMatchObject({ conversation: CHAT, resourceChat: CHAT, tabId: 'newer' });
   });
 });
 
@@ -379,7 +379,7 @@ describe('extension bridge registration', () => {
 
   it('uses the host palette at first paint and the assigned palette for an agent page', async () => {
     const colors = { background: '#f8f9fb' };
-    setExtensionBridgeHost({
+    setAppBridgeHost({
       deliver, selfGuguNumber: () => undefined,
       presentation: () => ({ locale: 'en', themeMode: 'light', themeColors: colors, fullscreen: false, windowFocused: true }),
     });
@@ -413,7 +413,7 @@ describe('extension bridge registration', () => {
       ]);
 
       expect(await call(WINDOW, 'modalHost', { type: 'bind', id, webContentsId: MODAL_PAGE })).toEqual(ok());
-      expect(extensionSurfaceBindingForTests(MODAL_PAGE)).toMatchObject({
+      expect(appSurfaceBindingForTests(MODAL_PAGE)).toMatchObject({
         conversation: TOPIC, resourceChat: CHAT, modal: { id, data: { note: 'draft' } }, operator: { kind: 'person' },
       });
       expect(await call(WINDOW, 'modalHost', { type: 'focus', id, edge: 'last' })).toEqual(ok());
@@ -421,7 +421,7 @@ describe('extension bridge registration', () => {
       expect(await call(WINDOW, 'modalHost', { type: 'dismiss', id })).toEqual(ok());
       await expect(opening).resolves.toEqual(ok(null));
     } finally {
-      unbindExtensionSurface(PAGE);
+      unbindAppSurface(PAGE);
       await opening;
       await rm(root, { recursive: true, force: true });
     }
@@ -432,20 +432,20 @@ describe('retargeting an App surface', () => {
   it('keeps the same bound page and dimensions when a file is handed over', async () => {
     const workspace = sessionWorkspace(SESSION);
     await bind(PAGE, { workspace, filePath: 'first.md', itemId: 'previous', snapshot: 9 });
-    const binding = extensionSurfaceBindingForTests(PAGE);
+    const binding = appSurfaceBindingForTests(PAGE);
     const metrics = { visible: true, width: 640, height: 480, x: 8, y: 12 };
-    updateExtensionSurfaceLayout(PAGE, metrics);
+    updateAppSurfaceLayout(PAGE, metrics);
 
-    await retargetExtensionSurface({
+    await retargetAppSurface({
       webContentsId: PAGE, tabId: 'chapter', workspace,
       conversation: TOPIC, resourceChat: CHAT,
       filePath: 'chapter.md', itemId: 'current', snapshot: 0,
     });
-    expect(extensionSurfaceBindingForTests(PAGE)).toBe(binding);
+    expect(appSurfaceBindingForTests(PAGE)).toBe(binding);
     expect(binding).toMatchObject({ tabId: 'chapter', workspace, conversation: TOPIC, resourceChat: CHAT, filePath: 'chapter.md', itemId: 'current', snapshot: 0, metrics });
     expect(contents.get(PAGE)?.once).toHaveBeenCalledTimes(1);
 
-    await retargetExtensionSurface({ webContentsId: PAGE, tabId: 'chapter', workspace, filePath: 'chapter.md' });
+    await retargetAppSurface({ webContentsId: PAGE, tabId: 'chapter', workspace, filePath: 'chapter.md' });
     expect(binding).not.toHaveProperty('snapshot');
     expect(binding).toMatchObject({ conversation: null, resourceChat: null, itemId: null, metrics });
   });
@@ -455,22 +455,22 @@ describe('retargeting an App surface', () => {
     await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT, widget });
     const next = { ...widget, messageId: 'slot-two' };
 
-    await retargetExtensionSurface({
+    await retargetAppSurface({
       webContentsId: PAGE, tabId: 'notes', workspace: null, conversation: TOPIC, resourceChat: CHAT, widget: next,
     });
-    expect(extensionSurfaceBindingForTests(PAGE)?.widget).toEqual(next);
-    expect(extensionSurfaceBindingForTests(PAGE)?.widget).not.toBe(next);
+    expect(appSurfaceBindingForTests(PAGE)?.widget).toEqual(next);
+    expect(appSurfaceBindingForTests(PAGE)?.widget).not.toBe(next);
   });
 
   it('keeps a widget in place when a different widget is assigned to its tab', async () => {
     const widget = { id: 'chart', originMessageId: 'origin', messageId: 'slot-one', data: {}, senderId: null };
     await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT, widget });
 
-    await expect(retargetExtensionSurface({
+    await expect(retargetAppSurface({
       webContentsId: PAGE, tabId: 'notes', workspace: null, conversation: TOPIC, resourceChat: CHAT,
       widget: { ...widget, id: 'other-chart' },
     })).rejects.toThrow('A message view cannot be retargeted to another widget');
-    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ widget, conversation: TOPIC, resourceChat: CHAT });
+    expect(appSurfaceBindingForTests(PAGE)).toMatchObject({ widget, conversation: TOPIC, resourceChat: CHAT });
   });
 
   it('restores the previous place when the replacement context lookup fails', async () => {
@@ -478,10 +478,10 @@ describe('retargeting an App surface', () => {
     await bind(PAGE, { workspace, filePath: 'first.md' });
     hooks.resourceChatOf.mockRejectedValueOnce(new Error('Topic lookup failed'));
 
-    await expect(retargetExtensionSurface({
+    await expect(retargetAppSurface({
       webContentsId: PAGE, tabId: 'notes', conversation: TOPIC,
     })).rejects.toThrow('Topic lookup failed');
-    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ workspace, filePath: 'first.md', conversation: null });
+    expect(appSurfaceBindingForTests(PAGE)).toMatchObject({ workspace, filePath: 'first.md', conversation: null });
   });
 
   it('retains the page opened by the most recent retarget', async () => {
@@ -489,15 +489,15 @@ describe('retargeting an App surface', () => {
     const pending = Promise.withResolvers<string>();
     hooks.resourceChatOf.mockReturnValueOnce(pending.promise);
 
-    const earlier = retargetExtensionSurface({ webContentsId: PAGE, tabId: 'old-intent', conversation: TOPIC });
+    const earlier = retargetAppSurface({ webContentsId: PAGE, tabId: 'old-intent', conversation: TOPIC });
     try {
       await vi.waitFor(() => expect(hooks.resourceChatOf).toHaveBeenCalledWith(TOPIC, { asAgent: null }));
-      await retargetExtensionSurface({ webContentsId: PAGE, tabId: 'new-intent', conversation: CHAT, resourceChat: CHAT });
+      await retargetAppSurface({ webContentsId: PAGE, tabId: 'new-intent', conversation: CHAT, resourceChat: CHAT });
     } finally {
       pending.resolve(CHAT);
       await expect(earlier).rejects.toThrow('That surface binding changed');
     }
-    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ tabId: 'new-intent', conversation: CHAT, resourceChat: CHAT });
+    expect(appSurfaceBindingForTests(PAGE)).toMatchObject({ tabId: 'new-intent', conversation: CHAT, resourceChat: CHAT });
   });
 });
 
@@ -556,13 +556,13 @@ describe('measuring an App surface', () => {
     const clip = { x: 4, y: 5, width: 600, height: 420 };
     const metrics = { visible: true, width: 640, height: 480, x: 0, y: 0, clip };
 
-    updateExtensionSurfaceLayout(PAGE, metrics);
+    updateAppSurfaceLayout(PAGE, metrics);
     expect(page.send).toHaveBeenCalledOnce();
-    updateExtensionSurfaceLayout(PAGE, { ...metrics, clip: { ...clip } });
+    updateAppSurfaceLayout(PAGE, { ...metrics, clip: { ...clip } });
     expect(page.send).toHaveBeenCalledOnce();
 
     const clipped = { ...clip, width: 580 };
-    updateExtensionSurfaceLayout(PAGE, { ...metrics, clip: clipped });
+    updateAppSurfaceLayout(PAGE, { ...metrics, clip: clipped });
     expect(page.send).toHaveBeenCalledTimes(2);
     expect(page.send).toHaveBeenLastCalledWith(expect.any(String),
       expect.objectContaining({ type: 'context', context: expect.objectContaining({ layout: expect.objectContaining({ clip: clipped }) }) }));
@@ -573,7 +573,7 @@ describe('measuring an App surface', () => {
     contents.set(WINDOW, window);
     await bind(PAGE);
 
-    updateExtensionSurfaceLayout(PAGE, { visible: false, width: 640, height: 480, occluded: true });
+    updateAppSurfaceLayout(PAGE, { visible: false, width: 640, height: 480, occluded: true });
 
     expect(window.focus).toHaveBeenCalledOnce();
     const context = await call(PAGE, 'getContext');
@@ -583,8 +583,8 @@ describe('measuring an App surface', () => {
   });
 
   it('has no page to update before the host binds it', () => {
-    updateExtensionSurfaceLayout(PAGE, { visible: true, width: 640, height: 480 });
-    expect(extensionSurfaceBindingForTests(PAGE)).toBeUndefined();
+    updateAppSurfaceLayout(PAGE, { visible: true, width: 640, height: 480 });
+    expect(appSurfaceBindingForTests(PAGE)).toBeUndefined();
     expect(contents.get(PAGE)?.send).not.toHaveBeenCalled();
   });
 });

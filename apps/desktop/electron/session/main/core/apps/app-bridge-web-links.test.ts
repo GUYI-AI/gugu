@@ -16,10 +16,10 @@ vi.mock('@main/core/apps/apps-root', () => ({ appsService: () => ({
 }) }));
 vi.mock('@main/core/apps/app-files', () => ({ resourceChatOf: async (id: string) => id }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-const { bindAppSurface: bindExtensionSurface, registerAppBridge: registerExtensionBridge, setAppBridgeHost: setExtensionBridgeHost } = await import('./app-bridge');
+const { bindAppSurface, registerAppBridge, setAppBridgeHost } = await import('./app-bridge');
 const { EXTENSION_BRIDGE_CHANNEL } = await import('@shared/extensions/bridge-protocol');
 const { HOST_CALLS } = await import('@shared/extensions/host-calls');
-registerExtensionBridge();
+registerAppBridge();
 const handle = handlers.get(EXTENSION_BRIDGE_CHANNEL)!;
 const deliver = vi.fn(async (_origin: unknown, _action: unknown) => undefined);
 const call = (sender: number, url: string, options?: { external?: boolean }) =>
@@ -27,12 +27,12 @@ const call = (sender: number, url: string, options?: { external?: boolean }) =>
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  setExtensionBridgeHost({ deliver, selfGuguNumber: () => undefined,
+  setAppBridgeHost({ deliver, selfGuguNumber: () => undefined,
     presentation: () => ({ locale: 'en', themeMode: 'light', fullscreen: false, windowFocused: true }),
   });
-  await bindExtensionSurface({ webContentsId: 7, extensionId: 'workspace', tabId: 'group-app-slot:chat-1#file-1', tabKind: 'workspace.main', conversation: '0b000000-0000-4000-8000-0000000a1514' });
-  await bindExtensionSurface({ webContentsId: 8, extensionId: 'workspace', tabId: 'file-2', tabKind: 'workspace.main', workspace: sessionWorkspace('task-1') });
-  await bindExtensionSurface({ webContentsId: 9, extensionId: 'workspace', tabId: 'dock', tabKind: 'workspace.main' });
+  await bindAppSurface({ webContentsId: 7, extensionId: 'workspace', tabId: 'group-app-slot:chat-1#file-1', tabKind: 'workspace.main', conversation: '0b000000-0000-4000-8000-0000000a1514' });
+  await bindAppSurface({ webContentsId: 8, extensionId: 'workspace', tabId: 'file-2', tabKind: 'workspace.main', workspace: sessionWorkspace('task-1') });
+  await bindAppSurface({ webContentsId: 9, extensionId: 'workspace', tabId: 'dock', tabKind: 'workspace.main' });
 });
 
 describe('Markdown web links through the App host bridge', () => {

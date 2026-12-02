@@ -7,15 +7,15 @@ vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: { invokeCommand } }, ev
 vi.mock('@renderer/utils/logger', () => ({ log: { warn: vi.fn(), error: vi.fn() } }));
 vi.mock('./open-session-tab', () => ({ openHostRequestedAppInSessionWhenReady: vi.fn() }));
 
-const { createInstalledAppCommandProvider: createExtensionCommandProvider } = await import('./app-command-provider');
-const { installedApps: installedExtensions } = await import('./installed-apps');
+const { createInstalledAppCommandProvider } = await import('./app-command-provider');
+const { installedApps } = await import('./installed-apps');
 const { setLocalePreference } = await import('@/i18n');
 const { appViewStore: views } = await import('./app-view-store');
 const { appSurfaceStore: surfaces } = await import('./app-surface-store');
 const { auxWindows } = await import('@renderer/app/aux-windows');
 const { appState } = await import('@renderer/lib/stores/app-state');
 const { appPlacementStore } = await import('./app-placement-store');
-const provider = createExtensionCommandProvider();
+const provider = createInstalledAppCommandProvider();
 const command = { id: 'new', title: 'New card' };
 const app = (id = 'board') => ({ id, name: 'Board', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en',
   localized: { zh: { name: '看板' } }, entry: 'index.html', contributes: { tabs: [
@@ -24,7 +24,7 @@ const app = (id = 'board') => ({ id, name: 'Board', version: '1.0.0', apiVersion
   ] } });
 function install(apps: unknown[] = [app()], disabled: string[] = []) {
   setLocalePreference('en-US');
-  installedExtensions.set(['local'], { extensions: apps, invalid: [], icons: {}, disabled, disclosure: {} } as never);
+  installedApps.set(['local'], { extensions: apps, invalid: [], icons: {}, disabled, disclosure: {} } as never);
 }
 afterEach(() => {
   invokeCommand.mockClear();
@@ -49,9 +49,9 @@ describe('enabled App commands in the global registry', () => {
     const seen: string[][] = [];
     const dispose = autorun(() => { seen.push(provider.getCommands().map((entry) => entry.label!)); });
     try {
-      installedExtensions.set(['local'], (list) => list && ({ ...list, disabled: ['board'] }));
+      installedApps.set(['local'], (list) => list && ({ ...list, disabled: ['board'] }));
       expect(seen.at(-1)).toEqual([]);
-      installedExtensions.set(['local'], (list) => list && ({ ...list, disabled: [] }));
+      installedApps.set(['local'], (list) => list && ({ ...list, disabled: [] }));
       expect(seen.at(-1)).toEqual(['Board: New card', 'Board: Refresh']);
       const updated = app(); updated.contributes.tabs[0]!.menu = [{ id: 'export', title: 'Export' }];
       updated.contributes.tabs[0]!.toolbar = [];

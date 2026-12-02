@@ -5,7 +5,7 @@ import { AppsService } from './apps-service';
 import { appDataDir } from './app-data';
 
 /**
- * Where installed task extensions live on this machine, and the app-wide
+ * Where installed Apps live on this machine, and the app-wide
  * service reading that directory. Kept apart from apps-service.ts so the
  * service itself stays free of electron and unit-testable against a temp dir.
  *

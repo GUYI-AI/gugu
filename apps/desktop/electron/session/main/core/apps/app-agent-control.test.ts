@@ -175,10 +175,10 @@ vi.mock('@main/core/sessions/session-family', () => ({
 // 告诉一个 agent 一件事不在这里:不在 chat 里的 gugu.send 和 session_message 同一条投递(真源 §4 F16,10-01),见 extension-send。
 const {
   heardAgentEvent,
-  readAgentHistoryForApp: readAgentHistoryForExtension,
-  stopAgentForApp: stopAgentForExtension,
-  listAgentsForApp: listAgentsForExtension,
-  visibleAgentsForApp: visibleAgentsForExtension,
+  readAgentHistoryForApp,
+  stopAgentForApp,
+  listAgentsForApp,
+  visibleAgentsForApp,
 } = await import('./app-agents');
 
 beforeEach(() => {
@@ -230,7 +230,7 @@ describe('范围之外的 agent 一律够不着', () => {
     runtimeTurns = [turn(1, [['user', '密码是…']])];
     recordTurns.set('someone-elses', [turn(1, [['user', '密码是…']])]);
     await expect(
-      readAgentHistoryForExtension({ agentId: 'user:someone-elses', visibleAgents: VISIBLE })
+      readAgentHistoryForApp({ agentId: 'user:someone-elses', visibleAgents: VISIBLE })
     ).rejects.toMatchObject({ code: 'not-found', message: expect.stringMatching(/is visible to this App/) });
     expect(historyCalls).toEqual([]);
     expect(recordCalls).toEqual([]);
@@ -239,7 +239,7 @@ describe('范围之外的 agent 一律够不着', () => {
   it('停 agent:不可见的直接拒,不发出任何停止指令', async () => {
     rows.push({ id: 'someone-elses', runtime: 'acp', projectId: 'p' });
     await expect(
-      stopAgentForExtension({ agentId: 'user:someone-elses', visibleAgents: VISIBLE })
+      stopAgentForApp({ agentId: 'user:someone-elses', visibleAgents: VISIBLE })
     ).rejects.toMatchObject({ code: 'not-found', message: expect.stringMatching(/is visible to this App/) });
     expect(stopped).toEqual([]);
   });
@@ -247,17 +247,17 @@ describe('范围之外的 agent 一律够不着', () => {
   // owner 10-14:App 页面由 agent 操作时,停的若是它自己,与 session_stop 同一道检查、同一句话拒掉,什么都不停。
   it('停 agent:操作页面的 agent 停不了自己,停别的照停', async () => {
     openPanelAgent('mine');
-    await expect(stopAgentForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE, bySession: 'mine' })).rejects.toThrow('a session cannot stop itself');
+    await expect(stopAgentForApp({ agentId: 'user:mine', visibleAgents: VISIBLE, bySession: 'mine' })).rejects.toThrow('a session cannot stop itself');
     expect(stopped).toEqual([]);
-    await stopAgentForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE, bySession: 'other' });
+    await stopAgentForApp({ agentId: 'user:mine', visibleAgents: VISIBLE, bySession: 'other' });
     expect(stopped).toEqual(['mine']);
   });
 
   it('拒绝的话术不泄露存在性 —— 与「查无此 agent」同一句', async () => {
     const refusals: string[] = [];
     for (const run of [
-      () => readAgentHistoryForExtension({ agentId: 'user:x', visibleAgents: VISIBLE }),
-      () => stopAgentForExtension({ agentId: 'user:x', visibleAgents: VISIBLE }),
+      () => readAgentHistoryForApp({ agentId: 'user:x', visibleAgents: VISIBLE }),
+      () => stopAgentForApp({ agentId: 'user:x', visibleAgents: VISIBLE }),
     ]) {
       await run().catch((error: unknown) => refusals.push(String((error as Error).message)));
     }
@@ -274,7 +274,7 @@ describe('没有自己记录的开着的面板 agent:读运行时,不是那张�
       turn(1, [['user', '开工']], Date.UTC(2026, 7, 17, 1)),
       turn(2, [['assistant', '好'], ['assistant', '看完了']]),
     ];
-    const page = await readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE });
+    const page = await readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE });
     expect(page.messages.map((m) => m.text)).toEqual(['开工', '好', '看完了']);
     expect(page.messages.map((m) => m.turnId)).toEqual(['turn-1', 'turn-2', 'turn-2']);
     expect(page.nextCursor).toBeNull();
@@ -294,14 +294,14 @@ describe('没有自己记录的开着的面板 agent:读运行时,不是那张�
         ],
       },
     ];
-    const page = await readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE });
+    const page = await readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE });
     expect(page.messages.map((m) => m.messageId)).toEqual(['m1']);
   });
 
   it('时间给 ISO,问不出来就是 null —— ❌ 不拿当下时间冒充', async () => {
     openPanelAgent('mine');
     runtimeTurns = [turn(1, [['user', 'a']], Date.UTC(2026, 7, 17, 1)), turn(2, [['user', 'b']])];
-    const page = await readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE });
+    const page = await readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE });
     expect(page.messages[0]?.startedAt).toBe('2026-08-17T01:00:00.000Z');
     expect(page.messages[1]?.startedAt).toBeNull();
   });
@@ -310,14 +310,14 @@ describe('没有自己记录的开着的面板 agent:读运行时,不是那张�
     openPanelAgent('mine');
     runtimeTurns = Array.from({ length: 250 }, (_, i) => turn(i + 1, [['user', `第 ${i + 1} 轮`]]));
 
-    const first = await readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE });
+    const first = await readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE });
     expect(first.messages).toHaveLength(100);
     // 一页是最新的那 100 轮(151..250),正序给出。
     expect(first.messages.at(0)?.text).toBe('第 151 轮');
     expect(first.messages.at(-1)?.text).toBe('第 250 轮');
     expect(first.nextCursor).toBe(151);
 
-    const second = await readAgentHistoryForExtension({
+    const second = await readAgentHistoryForApp({
       agentId: 'user:mine',
       visibleAgents: VISIBLE,
       before: first.nextCursor!,
@@ -330,14 +330,14 @@ describe('没有自己记录的开着的面板 agent:读运行时,不是那张�
   it('没打开、也没有读得了的记录:响亮地拒(unavailable),❌ 不回空数组冒充「没说过话」', async () => {
     rows.push({ id: 'mine', runtime: 'acp', projectId: 'p' });
     await expect(
-      readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE })
+      readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE })
     ).rejects.toMatchObject({ code: 'unavailable', message: expect.stringMatching(/not open/) });
     expect(historyCalls).toEqual([]);
   });
 
   it('读一条冷会话不会顺手把它启起来 —— 读权限不该等于开引擎', async () => {
     rows.push({ id: 'mine', runtime: 'acp', projectId: 'p' });
-    await readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE }).catch(
+    await readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE }).catch(
       () => {}
     );
     // 一次 startSession/resumeSession 都不该有:那会让只声明 agents:history 的扩展
@@ -349,7 +349,7 @@ describe('没有自己记录的开着的面板 agent:读运行时,不是那张�
     rows.push({ id: 'mine', runtime: 'pty', provider: 'qwen', projectId: 'p' });
     liveSessions.add('mine');
     await expect(
-      readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE })
+      readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE })
     ).rejects.toMatchObject({ code: 'unavailable', message: expect.stringMatching(/no record gugu reads/) });
     expect(historyCalls).toEqual([]);
   });
@@ -360,7 +360,7 @@ describe('有自己记录的 agent:读它那家引擎的记录,和会话页、�
   it('终端 agent 读得到它说过的话 —— 雷达「做完了」能带上最后一句', async () => {
     rows.push({ id: 'mine', runtime: 'pty', provider: 'claude', projectId: 'p' });
     recordTurns.set('mine', [turn(1, [['user', '修一下']]), turn(2, [['assistant', '修好了,三处']])]);
-    const page = await readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE });
+    const page = await readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE });
     expect(page.messages.map((m) => [m.sender, m.text])).toEqual([['user', '修一下'], ['assistant', '修好了,三处']]);
     expect(page.nextCursor).toBeNull();
     expect(historyCalls).toEqual([]);
@@ -370,7 +370,7 @@ describe('有自己记录的 agent:读它那家引擎的记录,和会话页、�
   it('没打开的面板 agent 也读得到,不开引擎 —— 读权限仍然不等于开引擎', async () => {
     rows.push({ id: 'mine', runtime: 'acp', provider: 'claude', projectId: 'p' });
     recordTurns.set('mine', [turn(1, [['assistant', '空闲回收之前说的']])]);
-    const page = await readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE });
+    const page = await readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE });
     expect(page.messages.map((m) => m.text)).toEqual(['空闲回收之前说的']);
     expect(startedSessions).toEqual([]);
     expect(historyCalls).toEqual([]);
@@ -380,7 +380,7 @@ describe('有自己记录的 agent:读它那家引擎的记录,和会话页、�
     openPanelAgent('mine');
     runtimeTurns = [turn(1, [['assistant', '运行时那份']])];
     recordTurns.set('mine', [turn(1, [['assistant', '记录那份']])]);
-    const page = await readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE });
+    const page = await readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE });
     expect(page.messages.map((m) => m.text)).toEqual(['记录那份']);
     expect(historyCalls).toEqual([]);
   });
@@ -389,11 +389,11 @@ describe('有自己记录的 agent:读它那家引擎的记录,和会话页、�
     rows.push({ id: 'mine', runtime: 'pty', provider: 'codex', projectId: 'p' });
     // Answers, not prompts: a newest page that ends on a prompt waits for its answer (the catch-up cells below).
     recordTurns.set('mine', Array.from({ length: 250 }, (_, i) => turn(i + 1, [['assistant', `第 ${i + 1} 轮`]])));
-    const first = await readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE });
+    const first = await readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE });
     expect([first.messages.length, first.messages.at(0)?.text, first.messages.at(-1)?.text, first.nextCursor]).toEqual([100, '第 151 轮', '第 250 轮', 151]);
-    const second = await readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE, before: first.nextCursor! });
+    const second = await readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE, before: first.nextCursor! });
     expect([second.messages.at(0)?.text, second.messages.at(-1)?.text, second.nextCursor]).toEqual(['第 51 轮', '第 150 轮', 51]);
-    const third = await readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE, before: second.nextCursor! });
+    const third = await readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE, before: second.nextCursor! });
     expect([third.messages.length, third.nextCursor]).toEqual([50, null]);
     expect(recordCalls.map((call) => call.beforeSeq)).toEqual([undefined, 151, 51]);
   });
@@ -402,7 +402,7 @@ describe('有自己记录的 agent:读它那家引擎的记录,和会话页、�
     rows.push({ id: 'mine', runtime: 'pty', provider: 'claude', projectId: 'p' });
     recordTurns.set('mine', [turn(1, [['user', 'a']])]);
     await expect(
-      readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE, before: 999 })
+      readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE, before: 999 })
     ).rejects.toMatchObject({ code: 'invalid' });
   });
 
@@ -411,7 +411,7 @@ describe('有自己记录的 agent:读它那家引擎的记录,和会话页、�
     runtimeTurns = [turn(1, [['assistant', '运行时那份']])];
     recordFailure.set('mine', { code: 'record_unreadable', message: 'EACCES: permission denied' });
     await expect(
-      readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE })
+      readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE })
     ).rejects.toMatchObject({ code: 'failed', message: expect.stringMatching(/EACCES/) });
     expect(historyCalls).toEqual([]);
   });
@@ -423,7 +423,7 @@ describe('有自己记录的 agent:读它那家引擎的记录,和会话页、�
   const answer = (seq: number, text: string) => ({ ...turn(seq, [['assistant', text]]), initiator: 'agent' });
   const hook = (type: 'start' | 'stop', at: number, lastAssistantMessage?: string, origin?: 'subagent') =>
     heardAgentEvent({ type, sessionId: 'mine', projectId: 'p', timestamp: at, payload: { ...(lastAssistantMessage ? { lastAssistantMessage } : {}), ...(origin ? { origin } : {}) } } as never);
-  const read = (before?: number) => readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE, ...(before === undefined ? {} : { before }) });
+  const read = (before?: number) => readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE, ...(before === undefined ? {} : { before }) });
   const asked = [prompt(0, '第一问', 1_000), answer(1, '上一轮的答'), prompt(2, '第二问', 5_000)];
 
   it('记录停在提示上、它停下时 hook 给了这一轮的那句:一读就补上,❌ 再读、❌ 等', async () => {
@@ -496,7 +496,7 @@ describe('有自己记录的 agent:读它那家引擎的记录,和会话页、�
     openPanelAgent('mine');
     runtimeTurns = [turn(1, [['assistant', '运行时那份']])];
     recordFailure.set('mine', { code: 'record_not_found', message: 'no such file' });
-    const page = await readAgentHistoryForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE });
+    const page = await readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE });
     expect(page.messages.map((m) => m.text)).toEqual(['运行时那份']);
   });
 });
@@ -504,7 +504,7 @@ describe('有自己记录的 agent:读它那家引擎的记录,和会话页、�
 describe('可见的 agent 照常能用', () => {
   it('停一个面板 agent 走宿主的 session-life(user-stop)', async () => {
     openPanelAgent('mine');
-    await stopAgentForExtension({ agentId: 'user:mine', visibleAgents: VISIBLE });
+    await stopAgentForApp({ agentId: 'user:mine', visibleAgents: VISIBLE });
     expect(stopped).toEqual(['mine']);
   });
 });
@@ -523,7 +523,7 @@ describe('问题 13:扩展起的 agent 是一条独立会话(#5665),在这个扩
     agentRow('mine-elsewhere', 'agent-notes');
     agentRow('theirs-elsewhere', 'other-ext');
     agentRow('plain-elsewhere');
-    const { agents: listed } = await listAgentsForExtension(ours);
+    const { agents: listed } = await listAgentsForApp(ours);
     expect(listed.map((agent) => [agent.agentId, agent.spawnedByThisExtension])).toEqual([['user:mine-elsewhere', true]]);
   });
 
@@ -531,7 +531,7 @@ describe('问题 13:扩展起的 agent 是一条独立会话(#5665),在这个扩
     agentRow('here');
     agentRow('mine-elsewhere', 'agent-notes');
     agentRow('theirs-elsewhere', 'other-ext');
-    const { agents: listed } = await listAgentsForExtension(everyone);
+    const { agents: listed } = await listAgentsForApp(everyone);
     expect(listed.map((agent) => [agent.agentId, agent.spawnedByThisExtension])).toEqual([
       ['user:here', false],
       ['user:mine-elsewhere', true],
@@ -544,7 +544,7 @@ describe('问题 13:扩展起的 agent 是一条独立会话(#5665),在这个扩
   it('transport 是 spawnAgent / session_spawn 收的 acp / pty', async () => {
     agentRow('chat-ui');
     rows.push({ id: 'tui', runtime: 'pty', provider: 'claude', projectId: 'p', title: 'tui', spawnedByExtensionId: null });
-    const { agents: listed } = await listAgentsForExtension(everyone);
+    const { agents: listed } = await listAgentsForApp(everyone);
     expect(listed.map((agent) => [agent.agentId, agent.transport])).toEqual([
       ['user:chat-ui', 'acp'],
       ['user:tui', 'pty'],
@@ -558,7 +558,7 @@ describe('问题 13:扩展起的 agent 是一条独立会话(#5665),在这个扩
     rows.push({ id: 'tui', runtime: 'pty', provider: 'claude', projectId: 'p', title: 'tui', spawnedByExtensionId: null });
     agentRow('own');
     for (const id of ['chat-a', 'chat-b', 'tui']) platformDecisions.set(id, { modelId: 'glm-5.3-flash' });
-    const { agents: listed } = await listAgentsForExtension(everyone);
+    const { agents: listed } = await listAgentsForApp(everyone);
     expect(listed.map((agent) => [agent.agentId, agent.model, agent.modelLabel])).toEqual([
       ['user:chat-a', 'platform:glm-5.3-flash', 'GLM 5.3 Flash'],
       ['user:chat-b', 'platform:glm-5.3-flash', 'GLM 5.3 Flash'],
@@ -572,7 +572,7 @@ describe('问题 13:扩展起的 agent 是一条独立会话(#5665),在这个扩
     agentRow('cold');
     liveSessions.add('open');
     contextTokensOf.set('open', 412_345);
-    const { agents: listed } = await listAgentsForExtension(everyone);
+    const { agents: listed } = await listAgentsForApp(everyone);
     expect(listed.map((agent) => [agent.agentId, agent.contextTokens])).toEqual([
       ['user:cold', null],
       ['user:open', 412_345],
@@ -587,7 +587,7 @@ describe('问题 13:扩展起的 agent 是一条独立会话(#5665),在这个扩
     liveSessions.add('open');
     liveSessions.add('quiet');
     rateLimitOf.set('open', { status: 'rejected', resetsAt: Date.UTC(2026, 9, 1, 14, 40), window: 'five_hour', utilization: null });
-    const { agents: listed } = await listAgentsForExtension(everyone);
+    const { agents: listed } = await listAgentsForApp(everyone);
     expect(listed.map((agent) => [agent.agentId, agent.rateLimit])).toEqual([
       ['user:cold', null],
       ['user:open', { status: 'rejected', resetsAt: '2026-10-01T14:40:00.000Z', window: 'five_hour', utilization: null }],
@@ -601,7 +601,7 @@ describe('问题 13:扩展起的 agent 是一条独立会话(#5665),在这个扩
     rows.push({ id: 'done', runtime: 'pty', provider: 'claude', projectId: 'p', title: 'done', spawnedByExtensionId: null, agentStatus: 'idle', agentStatusDetail: 'done' });
     rows.push({ id: 'broke', runtime: 'acp', provider: 'claude', projectId: 'p', title: 'broke', spawnedByExtensionId: null, agentStatus: 'error', agentStatusDetail: null });
     agentRow('silent');
-    const { agents: listed } = await listAgentsForExtension(everyone);
+    const { agents: listed } = await listAgentsForApp(everyone);
     expect(listed.map((agent) => [agent.agentId, agent.status, agent.detail])).toEqual([
       ['user:broke', 'error', null],
       ['user:done', 'idle', 'done'],
@@ -618,7 +618,7 @@ describe('问题 13:扩展起的 agent 是一条独立会话(#5665),在这个扩
     for (const id of ['exited', 'never', 'fine']) liveSessions.add(id);
     failureOf.set('exited', { kind: 'adapter-exit', exitCode: null, signal: 'SIGKILL', message: 'ACP adapter exited unexpectedly (signal SIGKILL)' });
     failureOf.set('never', { kind: 'start-failed', message: 'claude: not logged in', error: { code: 'AUTH_REQUIRED', detail: 'x' } });
-    const { agents: listed } = await listAgentsForExtension(everyone);
+    const { agents: listed } = await listAgentsForApp(everyone);
     expect(listed.map((agent) => [agent.agentId, agent.failure])).toEqual([
       ['user:cold', null],
       ['user:exited', { kind: 'adapter-exit', message: 'ACP adapter exited unexpectedly (signal SIGKILL)', exitCode: null, signal: 'SIGKILL' }],
@@ -635,7 +635,7 @@ describe('问题 13:扩展起的 agent 是一条独立会话(#5665),在这个扩
     liveSessions.add('busy');
     liveSessions.add('quiet');
     lastActionAtOf.set('busy', Date.UTC(2026, 9, 8, 13, 5));
-    const { agents: listed } = await listAgentsForExtension(everyone);
+    const { agents: listed } = await listAgentsForApp(everyone);
     expect(listed.map((agent) => [agent.agentId, agent.lastActionAt])).toEqual([
       ['user:busy', '2026-10-08T13:05:00.000Z'],
       ['user:cold', null],
@@ -647,24 +647,24 @@ describe('问题 13:扩展起的 agent 是一条独立会话(#5665),在这个扩
   it('App 看到的 agent id 只有 user:<uuid>(F35):还没有身份的会话不列出、够不着;会话 id 本身也够不着', async () => {
     agentRow('here');
     agentRow('no-identity-yet');
-    expect((await listAgentsForExtension(everyone)).agents.map((agent) => agent.agentId)).toEqual(['user:here']);
-    const visible = await visibleAgentsForExtension(everyone);
+    expect((await listAgentsForApp(everyone)).agents.map((agent) => agent.agentId)).toEqual(['user:here']);
+    const visible = await visibleAgentsForApp(everyone);
     expect([...visible]).toEqual([['user:here', 'here']]);
-    await expect(stopAgentForExtension({ agentId: 'here', visibleAgents: visible })).rejects.toThrow(/No agent "here" is visible/);
+    await expect(stopAgentForApp({ agentId: 'here', visibleAgents: visible })).rejects.toThrow(/No agent "here" is visible/);
     expect(stopped).toEqual([]);
   });
 
   it('控制与读对话用同一个可见集合:自己起的那条停得了,换一个扩展就够不着', async () => {
     agentRow('mine-elsewhere', 'agent-notes');
-    await stopAgentForExtension({
+    await stopAgentForApp({
       agentId: 'user:mine-elsewhere',
-      visibleAgents: await visibleAgentsForExtension(ours),
+      visibleAgents: await visibleAgentsForApp(ours),
     });
     expect(stopped).toEqual(['mine-elsewhere']);
     await expect(
-      stopAgentForExtension({
+      stopAgentForApp({
         agentId: 'user:mine-elsewhere',
-        visibleAgents: await visibleAgentsForExtension({ ...ours, extensionId: 'other-ext' }),
+        visibleAgents: await visibleAgentsForApp({ ...ours, extensionId: 'other-ext' }),
       })
     ).rejects.toThrow(/No agent "user:mine-elsewhere" is visible/);
     expect(stopped).toEqual(['mine-elsewhere']);
@@ -694,7 +694,7 @@ describe(':all-machines:别的机器上的 agent 来自那台机器的会话列�
       sessions: [remote('child-there', { parentConversationId: 'parent-here', spawnedByExtensionId: 'agent-notes' }), remote('no-agent', { agent: null })],
       unreached: [{ deviceId: 'dev-c', label: 'Laptop', detail: 'offline' }],
     };
-    const { agents, unreached } = await listAgentsForExtension(app);
+    const { agents, unreached } = await listAgentsForApp(app);
     expect(agents.map((agent) => [agent.agentId, agent.deviceId, agent.deviceLabel, agent.contextTokens])).toEqual([
       ['user:parent-here', null, null, 7],
       ['user:child-there', 'dev-b', 'Studio', null],
@@ -711,14 +711,14 @@ describe(':all-machines:别的机器上的 agent 来自那台机器的会话列�
   it('老宿主(行上没有 agent 这一格)那台:不列,记成没读到 —— ❌ 当成那台机器上没有 agent', async () => {
     const { agent: _drop, ...noAgentKey } = remote('old-there').session;
     elsewhere = { sessions: [{ deviceId: 'dev-old', label: 'Old Mac', session: noAgentKey, listsAgents: false }, remote('there')], unreached: [] };
-    const { agents, unreached } = await listAgentsForExtension(app);
+    const { agents, unreached } = await listAgentsForApp(app);
     expect(agents.map((agent) => agent.agentId)).toEqual(['user:there']);
     expect(unreached).toEqual([{ deviceId: 'dev-old', label: 'Old Mac', detail: expect.stringContaining('too old to list its agents') }]);
   });
 
   it(':all 只看这台:不去问别的机器', async () => {
     elsewhere = { sessions: [remote('there')], unreached: [] };
-    const { agents } = await listAgentsForExtension({ ...app, scope: 'all' });
+    const { agents } = await listAgentsForApp({ ...app, scope: 'all' });
     expect(agents).toEqual([]);
   });
 });

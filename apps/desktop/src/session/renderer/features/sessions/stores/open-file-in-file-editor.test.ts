@@ -109,7 +109,7 @@ const {
   openHostRequestedBrowserInSessionWhenReady,
   openHostRequestedFileInSessionWhenReady,
 } = await import('./open-file-in-file-editor');
-const { openHostRequestedAppInSessionWhenReady: openHostRequestedExtensionInSessionWhenReady } = await import('../../apps/open-session-tab');
+const { openHostRequestedAppInSessionWhenReady } = await import('../../apps/open-session-tab');
 const { followRendererSession, queryClient } = await import('@/lib/replica');
 
 describe('task file preview routing', () => {
@@ -783,7 +783,7 @@ describe('task file preview routing', () => {
   it('opens an extension tab through the pane layout, which is what takes a runtime kind', async () => {
     mocks.registeredKinds.add('notes.board');
     const onResult = vi.fn();
-    const dispose = openHostRequestedExtensionInSessionWhenReady({
+    const dispose = openHostRequestedAppInSessionWhenReady({
       projectId: 'project-1',
       sessionId: 'session-1',
       tabKind: 'notes.board',
@@ -802,7 +802,7 @@ describe('task file preview routing', () => {
   it('routes an automatic Computer Use preview into its admitted live picture without a duplicate App pane', async () => {
     mocks.registeredKinds.add('computer-use.preview');
     const open = (onResult: (result: { success: boolean }) => void) =>
-      openHostRequestedExtensionInSessionWhenReady({
+      openHostRequestedAppInSessionWhenReady({
         projectId: 'project-1',
         sessionId: 'session-1',
         tabKind: 'computer-use.preview',
@@ -828,7 +828,7 @@ describe('task file preview routing', () => {
   it('does not acknowledge or open a legacy preview when the live source is refused', async () => {
     mocks.revealLiveWindow.mockRejectedValue(new Error('source refused'));
     const onResult = vi.fn();
-    const dispose = openHostRequestedExtensionInSessionWhenReady({ projectId: 'project-1', sessionId: 'session-1',
+    const dispose = openHostRequestedAppInSessionWhenReady({ projectId: 'project-1', sessionId: 'session-1',
       tabKind: 'computer-use.preview', intent: 'newTab', ifAbsent: true, onResult });
     await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: false, error: 'source refused' }));
     expect(mocks.paneLayoutOpen).not.toHaveBeenCalled(); dispose();
@@ -842,7 +842,7 @@ describe('task file preview routing', () => {
       return Promise.resolve();
     });
     const onResult = vi.fn();
-    const dispose = openHostRequestedExtensionInSessionWhenReady({
+    const dispose = openHostRequestedAppInSessionWhenReady({
       projectId: 'project-1',
       sessionId: 'session-1',
       tabKind: 'fresh.panel',
@@ -860,7 +860,7 @@ describe('task file preview routing', () => {
     // `paneLayout.open` 对不认识的 kind 只 console.warn 就返回,不抛 —— 照原样往下走,宿主
     // 会收到「开好了」而屏幕上什么都没有。这条钉住的就是那个假绿。
     const onResult = vi.fn();
-    const dispose = openHostRequestedExtensionInSessionWhenReady({
+    const dispose = openHostRequestedAppInSessionWhenReady({
       projectId: 'project-1',
       sessionId: 'session-1',
       tabKind: 'never-installed.panel',

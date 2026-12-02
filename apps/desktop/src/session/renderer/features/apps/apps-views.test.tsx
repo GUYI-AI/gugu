@@ -178,7 +178,7 @@ describe('an App opened from the far-left rail', () => {
     mocks.main = { kind: 'clock.main', enabled: false, extensionName: 'Clock' };
     // The title bar is a band over the top of the main area: the line sits in the page's own frame, which starts under
     // it — before, a bare line drew from the top edge, over the App's name and the window's buttons.
-    expect(renderToStaticMarkup(<appView.MainPanel />)).toMatch(/data-testid="app-page"[^>]*>[^]*extensions\.turnOnInSettings/);
+    expect(renderToStaticMarkup(<appView.MainPanel />)).toMatch(/data-testid="app-page"[^>]*>[^]*apps\.turnOnInSettings/);
     expect(renderToStaticMarkup(<appView.MainPanel />)).toContain(`padding-top:${WINDOW_CONTROL_BAR_HEIGHT_PX}px`);
     expect(mocks.claims).toEqual([]);
   });

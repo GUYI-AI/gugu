@@ -28,8 +28,8 @@ vi.mock('./projection-session', () => ({ projectionSessionProject: async () => '
 vi.mock('../sessions/session-events', () => ({ sessionEvents: { on: vi.fn() } }));
 vi.mock('../projects/project-events', () => ({ projectEvents: { on: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
-const { createInstalledAppSurfaces: createExtensionAppSurfaces } = await import('./app-surface-host');
-const installedAppSurfaces = createExtensionAppSurfaces(binding);
+const { createInstalledAppSurfaces } = await import('./app-surface-host');
+const installedAppSurfaces = createInstalledAppSurfaces(binding);
 const from = { kind: 'program', pageId: -913, extensionId: 'decoration-app', callingSession: 'task-a',
   signal: new AbortController().signal, hear: vi.fn() } as unknown as BridgeCaller;
 type Window = { options: Record<string, unknown>; setIgnoreMouseEvents: ReturnType<typeof vi.fn>; setFocusable: ReturnType<typeof vi.fn>;

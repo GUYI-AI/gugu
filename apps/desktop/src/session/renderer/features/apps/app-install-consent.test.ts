@@ -43,7 +43,7 @@ vi.mock('./app-surface-store', () => ({
   appSurfaceStore: { say: vi.fn() },
 }));
 
-const { appHostActionHandlers: extensionHostActionHandlers } = await import('./host-action-handlers');
+const { appHostActionHandlers } = await import('./host-action-handlers');
 
 const request: AppInstallConsentRequest = {
   sourceDir: '/tmp/reader',
@@ -62,7 +62,7 @@ const request: AppInstallConsentRequest = {
 
 type Ask = Extract<AppConsentEventDetail, { type: 'ask' }>;
 const ask = (detail: Partial<AppInstallConsentRequest> = {}) =>
-  extensionHostActionHandlers[APP_INSTALL_CONSENT_METHOD]!({ ...request, ...detail }) as Promise<{ outcome: string }>;
+  appHostActionHandlers[APP_INSTALL_CONSENT_METHOD]!({ ...request, ...detail }) as Promise<{ outcome: string }>;
 const answer = (requestId: string, outcome: string) =>
   window.dispatchEvent(new CustomEvent(APP_CONSENT_ANSWER_EVENT, { detail: { requestId, outcome } }));
 const stillOpen = { outcome: 'still open' };
@@ -175,9 +175,9 @@ describe('extension installation consent contract', () => {
     expect(shown.title).toBe('apps.installConfirmTitleBy:Claude 1|Reader');
     expect(shown.requester).toEqual({ name: 'Claude 1', agentUserId: 'agent-1' });
     // Control: closing another ask leaves this one open.
-    extensionHostActionHandlers[APP_INSTALL_CONSENT_CLOSE_METHOD]!({ requestId: 'host-2' });
+    appHostActionHandlers[APP_INSTALL_CONSENT_CLOSE_METHOD]!({ requestId: 'host-2' });
     await expect(settled(promise)).resolves.toEqual(stillOpen);
-    extensionHostActionHandlers[APP_INSTALL_CONSENT_CLOSE_METHOD]!({ requestId: 'host-1' });
+    appHostActionHandlers[APP_INSTALL_CONSENT_CLOSE_METHOD]!({ requestId: 'host-1' });
     await expect(settled(promise)).resolves.toEqual({ outcome: 'timeout' });
     expect(events.at(-1)).toEqual({ type: 'close', requestId: 'host-1' });
   });

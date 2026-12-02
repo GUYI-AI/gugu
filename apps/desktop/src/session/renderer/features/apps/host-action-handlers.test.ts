@@ -149,14 +149,14 @@ vi.mock('@renderer/features/sessions/acp/acp-chat-tab-resource', () => ({
   AcpChatTabResource: class {},
 }));
 
-const { applyAppHostAction: applyExtensionHostAction } = await import('./host-action-handlers');
+const { applyAppHostAction } = await import('./host-action-handlers');
 const { OpenSuperseded } = await import('@/lib/guguLinks');
 
 const page = (over: Partial<AppHostActionOrigin> = {}): AppHostActionOrigin => ({
   extensionId: 'notes', sessionId: 'S1', tabId: 'T1', pageId: null, chatId: null, ...over,
 });
 const run = (action: unknown, origin: AppHostActionOrigin | null = page()) =>
-  applyExtensionHostAction({ origin, action: action as AppHostAction });
+  applyAppHostAction({ origin, action: action as AppHostAction });
 const click = (action: unknown) => run(action, null);
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 

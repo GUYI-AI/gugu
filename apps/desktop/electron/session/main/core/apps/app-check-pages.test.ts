@@ -114,12 +114,12 @@ vi.mock('./apps-root', () => ({
   },
 }));
 
-const { checkAppSurface: checkExtensionSurface, closeCheckPages } = await import('./app-check');
+const { checkAppSurface, closeCheckPages } = await import('./app-check');
 
 /** One app_check, on the fake clock: its answer, or what it threw. */
 async function check(request: Partial<AppCheckRequest> = {}) {
-  let outcome: { report?: Awaited<ReturnType<typeof checkExtensionSurface>>; error?: Error } | undefined;
-  checkExtensionSurface({ extensionId: 'board', tabName: 'main', timeoutMs: 15_000, operator: { kind: 'agent' as const, id: 'user:agent-f' }, ...request }).then(
+  let outcome: { report?: Awaited<ReturnType<typeof checkAppSurface>>; error?: Error } | undefined;
+  checkAppSurface({ extensionId: 'board', tabName: 'main', timeoutMs: 15_000, operator: { kind: 'agent' as const, id: 'user:agent-f' }, ...request }).then(
     (report) => (outcome = { report }),
     (error: Error) => (outcome = { error })
   );
@@ -278,15 +278,15 @@ describe('a check\'s page is kept for its session to go on with (owner 10-13)', 
   it('a page in a check is never the one crowded out: the next least recently used goes; past its check, the limit holds again', async () => {
     const pages = [];
     for (let i = 0; i < 3; i++) pages.push((await check({ caller: 's1' })).page!);
-    let going: Awaited<ReturnType<typeof checkExtensionSurface>> | undefined;
-    void checkExtensionSurface({ extensionId: 'board', tabName: 'main', timeoutMs: 15_000, operator: { kind: 'agent' as const, id: 'user:agent-f' }, caller: 's1', page: pages[0]!, steps: GO }).then((report) => (going = report));
+    let going: Awaited<ReturnType<typeof checkAppSurface>> | undefined;
+    void checkAppSurface({ extensionId: 'board', tabName: 'main', timeoutMs: 15_000, operator: { kind: 'agent' as const, id: 'user:agent-f' }, caller: 's1', page: pages[0]!, steps: GO }).then((report) => (going = report));
     const fourth = await check({ caller: 's1' });
     expect(windows.map(({ destroyed }) => destroyed)).toEqual([false, true, false, false]);
     expect(going).toMatchObject({ loaded: true, page: pages[0], steps: [{ step: 1, ok: true }] });
     // All three in checks at once, and a fourth: opened over the limit, trimmed as soon as one of them is done — never the
     // page an answer has just named, which is there when that answer comes back.
     const answered = (request: Partial<AppCheckRequest>, window: number) =>
-      checkExtensionSurface({ extensionId: 'board', tabName: 'main', timeoutMs: 15_000, operator: { kind: 'agent' as const, id: 'user:agent-f' }, caller: 's1', ...request }).then((report) => ({
+      checkAppSurface({ extensionId: 'board', tabName: 'main', timeoutMs: 15_000, operator: { kind: 'agent' as const, id: 'user:agent-f' }, caller: 's1', ...request }).then((report) => ({
         loaded: report.loaded,
         openWhenAnswered: report.page !== undefined && !windows[window]!.destroyed,
       }));
@@ -298,8 +298,8 @@ describe('a check\'s page is kept for its session to go on with (owner 10-13)', 
 
   it('closed while a check of it runs — its session ended — that check says so, never loaded', async () => {
     const { page } = await check({ caller: 's1' });
-    let answer: Awaited<ReturnType<typeof checkExtensionSurface>> | undefined;
-    void checkExtensionSurface({ extensionId: 'board', tabName: 'main', timeoutMs: 15_000, operator: { kind: 'agent' as const, id: 'user:agent-f' }, caller: 's1', page: page!, steps: GO }).then((report) => (answer = report));
+    let answer: Awaited<ReturnType<typeof checkAppSurface>> | undefined;
+    void checkAppSurface({ extensionId: 'board', tabName: 'main', timeoutMs: 15_000, operator: { kind: 'agent' as const, id: 'user:agent-f' }, caller: 's1', page: page!, steps: GO }).then((report) => (answer = report));
     await vi.advanceTimersByTimeAsync(100);
     closeCheckPages({ sessionId: 's1' });
     await vi.advanceTimersByTimeAsync(20_000);

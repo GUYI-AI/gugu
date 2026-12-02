@@ -76,7 +76,7 @@ describe('the renamed words are asked again on update', () => {
   it('installed with other words: files:read and chat:relay are this version\'s new ones', () => {
     const installed = app({ chat: ['.vote.json'] }, ['agents:read:all']);
     const prompt = consentPrompt(installed, [], { ...next, version: '1.1.0' }, sayKeys, 'en-US');
-    expect(prompt.description).toBe('apps.updateNewPermissions(apps.permissionsFilesRead\nextensions.permissionsChatRelay)');
+    expect(prompt.description).toBe('apps.updateNewPermissions(apps.permissionsFilesRead\napps.permissionsChatRelay)');
   });
 
   // 125 10-06: no table from old words to new ones. An old word is an unknown word, refused naming the words there are.
@@ -92,7 +92,7 @@ describe('the renamed words are asked again on update', () => {
     // Control: the same manifest with this version's word reads.
     expect(safeParseExtensionManifest({ ...old, permissions: { capabilities: ['files:read'] } }).ok).toBe(true);
     expect(consentPrompt(undefined, [], next, sayKeys, 'en-US').description).toBe(
-      'apps.permissionsFilesRead\nextensions.permissionsChatRelay\nextensions.permissionsAgentsReadAll',
+      'apps.permissionsFilesRead\napps.permissionsChatRelay\napps.permissionsAgentsReadAll',
     );
   });
 });

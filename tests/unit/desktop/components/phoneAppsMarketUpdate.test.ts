@@ -37,7 +37,7 @@ const { useOfferedVersions } = await import('../../../../apps/desktop/src/compon
 const { queryClient } = await import('../../../../apps/desktop/src/lib/replica')
 const { notifyManager } = await import('@tanstack/react-query')
 const { PhoneAppManage } = await import('../../../../apps/desktop/src/components/settings/PhoneAppManage')
-const { marketUpdates, installedApps: installedExtensions, useInstalledApps } = await import('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps')
+const { marketUpdates, installedApps, useInstalledApps } = await import('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps')
 const { definePhoneStore } = await import('../../../../apps/desktop/src/session/renderer/features/apps/apps-api')
 
 // What is installed on this phone, as the phone's App store keeps it (phoneApps.ts `listed`), told to the replica on a change.
@@ -64,7 +64,7 @@ definePhoneStore({
 /** phoneApps' `tell` as played here: the list told to the replica, and the market asked again when a version changed (that
  * the store itself asks on a version change is measured on the real store, phoneApps76). */
 const tell = (versionChanged = false) => {
-  installedExtensions.set(['phone'], listed())
+  installedApps.set(['phone'], listed())
   if (versionChanged) void marketUpdates.refresh('phone')
 }
 

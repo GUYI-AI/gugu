@@ -67,11 +67,11 @@ vi.mock('./app-given', async (importOriginal) => ({
   recordInstallGrant: async () => undefined,
 }));
 
-const { runAppAgentAction: runExtensionAgentAction } = await import('./app-agent-actions');
+const { runAppAgentAction } = await import('./app-agent-actions');
 const { setSessionHostLocale } = await import('@main/core/host-locale');
 // app_create writes the person's interface language as a new App's defaultLocale.
 setSessionHostLocale('zh-CN');
-const { CloudAppMarket: CloudExtensionMarket } = await import('./market-catalog');
+const { CloudAppMarket } = await import('./market-catalog');
 const { claimedSuffixes, opensFilesSchema } = await import('@shared/extensions/manifest');
 
 let workDir: string;
@@ -126,12 +126,12 @@ const ownTab = (tab: Record<string, unknown> = {}) => ({
 describe('app_* 的动作分派', () => {
   it.each([null, 'chat:read', [], { capabilities: 'chat:read' }])('a template keeps invalid permissions invalid (%j)', async (permissions) => {
     const target = path.join(workDir, 'invalid-permissions');
-    await expect(runExtensionAgentAction({ action: 'create', target_dir: target, id: 'invalid-permissions', name: 'Invalid', template: 'group-json', manifest: { permissions } })).rejects.toThrow();
+    await expect(runAppAgentAction({ action: 'create', target_dir: target, id: 'invalid-permissions', name: 'Invalid', template: 'group-json', manifest: { permissions } })).rejects.toThrow();
     expect(existsSync(path.join(target, 'manifest.json'))).toBe(false);
   });
 
   it('认领、菜单、工具栏一路走到 manifest —— 改名漏一个就等于没声明', async () => {
-    const created = (await runExtensionAgentAction({
+    const created = (await runAppAgentAction({
       action: 'create',
       target_dir: path.join(workDir, 'sql'),
       id: 'sql-lens',
@@ -153,7 +153,7 @@ describe('app_* 的动作分派', () => {
 
   // 摩擦单 F1(L5):群里的文件要写 { chat: [...] },工具以前只收纯数组 —— agent 只好先 Read 再 Edit 手改 manifest。
   it('opens_files 收 manifest 的整套写法:{ chat } 原样写进 manifest,群里认、任务里不认', async () => {
-    const created = (await runExtensionAgentAction({
+    const created = (await runAppAgentAction({
       action: 'create',
       target_dir: path.join(workDir, 'poll'),
       id: 'poll',
@@ -169,7 +169,7 @@ describe('app_* 的动作分派', () => {
     expect(claimedSuffixes(tab, 'session'), '对照:没说会话的就不认领会话的').toEqual([]);
 
     // Both contexts at once; a second tab claims in its manifest entry.
-    const both = (await runExtensionAgentAction({
+    const both = (await runAppAgentAction({
       action: 'create',
       target_dir: path.join(workDir, 'both'),
       id: 'both',
@@ -193,18 +193,18 @@ describe('app_* 的动作分派', () => {
     ['an unknown context (group is chat now)', { chat: ['.md'], group: ['.md'] }],
   ])('opens_files: %s is refused as the manifest refuses it, and nothing is written', async (_, opensFiles) => {
     expect(opensFilesSchema.safeParse(opensFiles).success).toBe(false);
-    await expect(runExtensionAgentAction({
+    await expect(runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'bad'), id: 'bad', name: 'Bad', template: 'group-json', opens_files: opensFiles,
     })).rejects.toThrow();
     expect(existsSync(path.join(workDir, 'bad', 'manifest.json')), '拒了就什么都没写').toBe(false);
   });
 
   it('opens_files said twice, differently — the parameter and the first tab — is refused; said the same, it is one claim', async () => {
-    await expect(runExtensionAgentAction({
+    await expect(runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'twice'), id: 'twice', name: 'Twice',
       opens_files: { chat: ['.md'] }, ...ownTab({ opensFiles: { session: ['.txt'] } }),
     })).rejects.toThrow(/opens_files says \{"chat":\[".md"\]\} and manifest\.contributes\.tabs\[0\]\.opensFiles says \{"session":\[".txt"\]\}/);
-    const same = (await runExtensionAgentAction({
+    const same = (await runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'same'), id: 'same', name: 'Same',
       opens_files: { chat: ['.md'] }, ...ownTab({ opensFiles: { chat: ['.md'] } }),
     })) as { source_dir: string };
@@ -212,7 +212,7 @@ describe('app_* 的动作分派', () => {
   });
 
   it('要了权限的,当场告诉 agent 装不上 —— 别让它下一步才撞墙', async () => {
-    const created = (await runExtensionAgentAction({
+    const created = (await runAppAgentAction({
       action: 'create',
       target_dir: path.join(workDir, 'reader'),
       id: 'reader',
@@ -238,12 +238,12 @@ describe('app_* 的动作分派', () => {
   it('bump: the patch number goes up by one in the bundle\'s manifest.json, the rest of it as it was', async () => {
     const manifest = { id: 'dinner-vote', name: 'Dinner vote', version: '1.2.9', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', contributes: { tabs: [] } };
     writeFileSync(path.join(workDir, 'manifest.json'), JSON.stringify(manifest));
-    expect(await runExtensionAgentAction({ action: 'bump', source_dir: workDir })).toEqual({ version: '1.2.10' });
+    expect(await runAppAgentAction({ action: 'bump', source_dir: workDir })).toEqual({ version: '1.2.10' });
     expect(JSON.parse(readFileSync(path.join(workDir, 'manifest.json'), 'utf8'))).toEqual({ ...manifest, version: '1.2.10' });
   });
 
   it('不认识的动作报错,❌ 不静静地当成别的动作', async () => {
-    await expect(runExtensionAgentAction({ action: 'locate', tab: 'main' })).rejects.toThrow();
+    await expect(runAppAgentAction({ action: 'locate', tab: 'main' })).rejects.toThrow();
   });
 
   it('权限扩展先把同一份 manifest/digest 交给人工确认,确认后才安装', async () => {
@@ -265,7 +265,7 @@ describe('app_* 的动作分派', () => {
     const notifyInstalledChanged = vi.fn().mockResolvedValue(undefined);
     const afterInstall = vi.fn();
 
-    const result = await runExtensionAgentAction(
+    const result = await runAppAgentAction(
       { action: 'install', source_dir: '/tmp/reader-source' },
       { requestInstallConsent, notifyInstalledChanged, afterInstall }
     ) as { installed: boolean; outcome: string };
@@ -302,7 +302,7 @@ describe('app_* 的动作分派', () => {
       return { outcome: 'confirmed' as const };
     });
 
-    await expect(runExtensionAgentAction({ action: 'install', source_dir: '/tmp/reader-source' }, {
+    await expect(runAppAgentAction({ action: 'install', source_dir: '/tmp/reader-source' }, {
       requestInstallConsent, notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn(),
     })).resolves.toMatchObject({ installed: true, outcome: 'confirmed', version: '2.1.24' });
     expect(olderInterface).toHaveBeenCalledWith('reader');
@@ -329,7 +329,7 @@ describe('app_* 的动作分派', () => {
       const requestInstallConsent = vi.fn().mockResolvedValue({ outcome });
       const notifyInstalledChanged = vi.fn().mockResolvedValue(undefined);
 
-      const result = await runExtensionAgentAction(
+      const result = await runAppAgentAction(
         { action: 'install', source_dir: '/tmp/reader-source' },
         { requestInstallConsent, notifyInstalledChanged }
       ) as { installed: boolean; outcome: string };
@@ -355,13 +355,13 @@ it('#6646 E-05: a folder install that would replace one from the market, a chat 
   const dependencies = { requestInstallConsent, notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn() };
   for (const origin of ['market', 'attachment', undefined]) {
     origins.mockReturnValue(origin ? { notes: origin } : {});
-    await expect(runExtensionAgentAction({ action: 'install', source_dir: '/tmp/notes-source' }, dependencies))
+    await expect(runAppAgentAction({ action: 'install', source_dir: '/tmp/notes-source' }, dependencies))
       .resolves.toMatchObject({ installed: false, outcome: 'declined' });
   }
   expect(requestInstallConsent).toHaveBeenCalledTimes(3);
   expect(installFromDirectory).not.toHaveBeenCalled();
   origins.mockReturnValue({ notes: 'folder' });
-  await expect(runExtensionAgentAction({ action: 'install', source_dir: '/tmp/notes-source' }, dependencies))
+  await expect(runAppAgentAction({ action: 'install', source_dir: '/tmp/notes-source' }, dependencies))
     .resolves.toMatchObject({ installed: true });
   expect(requestInstallConsent).toHaveBeenCalledTimes(3);
   expect(installFromDirectory).toHaveBeenCalledWith('/tmp/notes-source', 'digest-n', 'folder', INSTALLING_ACCOUNT, undefined, undefined);
@@ -387,7 +387,7 @@ describe('reinstalling its own folder extension (quiet upgrade)', () => {
     const requestInstallConsent = vi.fn().mockResolvedValue({ outcome: 'confirmed' });
     const dependencies = { requestInstallConsent, notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn() };
 
-    await expect(runExtensionAgentAction({ action: 'install', source_dir: '/tmp/notes-v2' }, dependencies))
+    await expect(runAppAgentAction({ action: 'install', source_dir: '/tmp/notes-v2' }, dependencies))
       .resolves.toMatchObject({ installed: true, version: '2.0.0', asked: false });
     expect(requestInstallConsent).not.toHaveBeenCalled();
     expect(installFromDirectory).toHaveBeenCalledWith('/tmp/notes-v2', 'digest-2', 'folder', INSTALLING_ACCOUNT, undefined, undefined);
@@ -397,7 +397,7 @@ describe('reinstalling its own folder extension (quiet upgrade)', () => {
 
     const v3 = { ...v1, version: '3.0.0', permissions: { capabilities: ['files:read'], network: ['api.example.com'] } };
     inspectDirectory.mockReturnValue({ manifest: v3, manifestDigest: 'digest-3' });
-    await runExtensionAgentAction({ action: 'install', source_dir: '/tmp/notes-v3' }, dependencies);
+    await runAppAgentAction({ action: 'install', source_dir: '/tmp/notes-v3' }, dependencies);
     expect(requestInstallConsent).toHaveBeenCalledWith(expect.objectContaining({
       manifest: v3,
       installed: v1,
@@ -412,7 +412,7 @@ describe('reinstalling its own folder extension (quiet upgrade)', () => {
     inspectDirectory.mockReturnValue({ manifest: v2, manifestDigest: 'digest-2' });
     installFromDirectory.mockReturnValue({ manifest: v2, rootDir: '/tmp/notes' });
     const run = (notifyInstalledChanged: () => Promise<void>) =>
-      runExtensionAgentAction({ action: 'install', source_dir: '/tmp/notes-v2' }, { notifyInstalledChanged, afterInstall: vi.fn() }) as Promise<{
+      runAppAgentAction({ action: 'install', source_dir: '/tmp/notes-v2' }, { notifyInstalledChanged, afterInstall: vi.fn() }) as Promise<{
         installed: boolean; next?: string;
       }>;
     const note = 'It is installed; the gugu window has not confirmed it yet (it may be busy), so the App shows there in a moment or after a reload.';
@@ -450,14 +450,14 @@ describe('reinstalling its own folder extension (quiet upgrade)', () => {
       ...ownTab(),
       manifest: { permissions, contributes: { tabs: [{ name: 'main', title: 'Notes' }] } },
     });
-    const same = (await runExtensionAgentAction({
+    const same = (await runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'same'), id: 'notes', name: 'Notes',
       ...notes({ capabilities: ['files:read'] }),
     })) as { next: string };
     expect(same.next).toMatch(/Call app_install with this source_dir to make its tabs appear/);
     expect(same.next).not.toMatch(/ask the person/);
 
-    const wider = (await runExtensionAgentAction({
+    const wider = (await runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'wider'), id: 'notes', name: 'Notes',
       ...notes({ capabilities: ['files:read'], network: ['api.example.com'] }),
     })) as { next: string };
@@ -475,11 +475,11 @@ describe('app_create 写得出给 agent 的程序、skills 与后台页 (#6615 �
     const request = { action: 'create', id: 'tool-only', name: 'Tool only', target_dir: target,
       manifest: { permissions: { capabilities: ['agents:tools'] }, contributes: { mcpServers: [{ tools: 'tools.js' }], instructions: 'tool-only tools.' } },
       files: { 'tools.js': 'export const ping = { run: async () => "pong" };' } };
-    await runExtensionAgentAction(request);
+    await runAppAgentAction(request);
     const first = JSON.parse(readFileSync(path.join(target, 'manifest.json'), 'utf8'));
     expect(first.entry).toBeUndefined();
     expect(first.contributes.tabs).toEqual([{ name: 'settings', title: 'Settings', hostPage: 'settings' }]);
-    await runExtensionAgentAction({ ...request, files: { 'tools.js': 'export const ping = { run: async () => "updated" };' } });
+    await runAppAgentAction({ ...request, files: { 'tools.js': 'export const ping = { run: async () => "updated" };' } });
     const updated = JSON.parse(readFileSync(path.join(target, 'manifest.json'), 'utf8'));
     expect(updated.entry).toBeUndefined();
     expect(updated.contributes.tabs).toEqual(first.contributes.tabs);
@@ -506,7 +506,7 @@ describe('app_create 写得出给 agent 的程序、skills 与后台页 (#6615 �
   };
 
   it('一次 create 就是能装的 manifest:mcpServers / skills / background 与手写 bundle 同形', async () => {
-    const created = (await runExtensionAgentAction({ ...withTools, target_dir: path.join(workDir, 'rc') })) as {
+    const created = (await runAppAgentAction({ ...withTools, target_dir: path.join(workDir, 'rc') })) as {
       source_dir: string;
       next: string;
     };
@@ -532,7 +532,7 @@ describe('app_create 写得出给 agent 的程序、skills 与后台页 (#6615 �
       ...withTools,
       manifest: { ...withTools.manifest, contributes: { ...withTools.manifest.contributes, mcpServers: [{ tools: 'tools.js' }] } },
     };
-    const given = (await runExtensionAgentAction({
+    const given = (await runAppAgentAction({
       ...tools,
       files: { ...withTools.files, 'tools.js': 'export const count = {}' },
       target_dir: path.join(workDir, 'rc-tools'),
@@ -542,13 +542,13 @@ describe('app_create 写得出给 agent 的程序、skills 与后台页 (#6615 �
     expect(readFileSync(path.join(given.source_dir, 'tools.js'), 'utf8')).toBe('export const count = {}');
     expect(given.next).not.toMatch(/Write the files its programs run/);
     // Control: the same call without tools.js names it.
-    const missing = (await runExtensionAgentAction({ ...tools, target_dir: path.join(workDir, 'rc-tools-2') })) as { next: string };
+    const missing = (await runAppAgentAction({ ...tools, target_dir: path.join(workDir, 'rc-tools-2') })) as { next: string };
     expect(missing.next).toContain('Write the files its programs run (tools.js)');
   });
 
   it('阴性对照:给了程序却没声明 agents:tools,照旧当场拒 —— 安装单上不会少写一行', async () => {
     await expect(
-      runExtensionAgentAction({
+      runAppAgentAction({
         ...withTools,
         manifest: { ...withTools.manifest, permissions: { capabilities: ['files:read'] } },
         target_dir: path.join(workDir, 'rc2'),
@@ -577,7 +577,7 @@ describe('app_create 写得出给 agent 的程序、skills 与后台页 (#6615 �
     list.mockReturnValue({ extensions: [], invalid: [] });
     revokedPermissions.mockReturnValue([]);
     installFromDirectory.mockReturnValue({ manifest, rootDir: '/tmp/rc' });
-    const result = (await runExtensionAgentAction(
+    const result = (await runAppAgentAction(
       { action: 'install', source_dir: '/tmp/rc-source' },
       {
         requestInstallConsent: vi.fn().mockResolvedValue({ outcome: 'confirmed' }),
@@ -613,7 +613,7 @@ describe('app_create 写得出给 agent 的程序、skills 与后台页 (#6615 �
     inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'digest-s' });
     installFromDirectory.mockReturnValue({ manifest, rootDir: '/tmp/s' });
     disclosure.mockImplementation((id: string) => (id === 'searcher' ? 'full' : 'progressive'));
-    const result = (await runExtensionAgentAction(
+    const result = (await runAppAgentAction(
       { action: 'install', source_dir: '/tmp/s-source' },
       {
         requestInstallConsent: vi.fn().mockResolvedValue({ outcome: 'confirmed' }),
@@ -641,7 +641,7 @@ describe('app_create 写得出给 agent 的程序、skills 与后台页 (#6615 �
     inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'digest-s' });
     installFromDirectory.mockReturnValue({ manifest, rootDir: '/tmp/s' });
     const callerHasApp = vi.fn().mockResolvedValue(false);
-    const result = (await runExtensionAgentAction(
+    const result = (await runAppAgentAction(
       { action: 'install', source_dir: '/tmp/s-source' },
       {
         requestInstallConsent: vi.fn().mockResolvedValue({ outcome: 'confirmed' }),
@@ -687,7 +687,7 @@ describe('app_install says which skill no agent gets, in its reader\'s words', (
     return rootDir;
   }
   const requestInstallConsent = vi.fn();
-  const install = () => runExtensionAgentAction(
+  const install = () => runAppAgentAction(
     { action: 'install', source_dir: '/tmp/stamps-source' },
     { requestInstallConsent, notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn() }
   ) as Promise<{ installed: boolean; next?: string; for_agents?: string }>;
@@ -719,7 +719,7 @@ describe('app_install says which skill no agent gets, in its reader\'s words', (
     }
     expect(requestInstallConsent).toHaveBeenCalledTimes(quiet ? 0 : 1);
 
-    const denied = await runExtensionAgentAction(
+    const denied = await runAppAgentAction(
       { action: 'install', source_dir: '/tmp/stamps-source' },
       { requestInstallConsent, notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn(), callerHasApp: async () => false },
     ) as { for_agents?: string };
@@ -734,7 +734,7 @@ describe('app_install says which skill no agent gets, in its reader\'s words', (
     const rootDir = installedWith({ 'ok-stamp': OK });
     list.mockReturnValue({ extensions: [{ manifest: stamps, rootDir }], invalid: [] });
     installAttachment.mockResolvedValueOnce({ installed: true, outcome: 'confirmed', id: stamps.id });
-    const answer = await runExtensionAgentAction({ action: 'install_attachment', message_id: 'app-card' }) as { for_agents: string };
+    const answer = await runAppAgentAction({ action: 'install_attachment', message_id: 'app-card' }) as { for_agents: string };
     expect(answer.for_agents.startsWith(descriptionLines(rootDir))).toBe(true);
     expect(answer.for_agents.split(useLine)).toHaveLength(2);
     expect(answer.for_agents.indexOf(useLine)).toBeGreaterThan(answer.for_agents.indexOf(path.join(rootDir, 'skills', 'ok-stamp', 'SKILL.md')));
@@ -794,7 +794,7 @@ describe('#6264 咕咕 server(没有窗口)', () => {
     inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'digest-n' });
     installFromDirectory.mockReturnValue({ manifest, rootDir: '/installed/notes' });
     const requestInstallConsent = vi.fn().mockResolvedValue({ outcome: 'confirmed' });
-    const answer = (await runExtensionAgentAction(
+    const answer = (await runAppAgentAction(
       { action: 'install', source_dir: path.join(workDir, 'bundle') },
       { headless: true, requestInstallConsent, notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn(), checkSurface: vi.fn() as never }
     )) as { installed: boolean; next: string };
@@ -812,7 +812,7 @@ describe('#6264 咕咕 server(没有窗口)', () => {
       permissions: { capabilities: ['files:read'] }, contributes: { tabs: [{ name: 'main', title: 'Notes' }] },
     };
     inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'digest-n' });
-    const answer = await runExtensionAgentAction(
+    const answer = await runAppAgentAction(
       { action: 'install', source_dir: path.join(workDir, 'bundle') },
       { headless: true, requestInstallConsent: vi.fn().mockResolvedValue({ outcome: 'declined' }), notifyInstalledChanged: vi.fn() }
     );
@@ -822,7 +822,7 @@ describe('#6264 咕咕 server(没有窗口)', () => {
   });
 
   it('create 照写,下一步提示照常叫它去 install', async () => {
-    const created = (await runExtensionAgentAction(
+    const created = (await runAppAgentAction(
       {
         action: 'create',
         target_dir: path.join(workDir, 'headless'),
@@ -849,7 +849,7 @@ describe('agent 给的相对文件夹按它自己的工作副本解析 (#6634 �
   it('create:相对 target_dir 写进工作副本,❌ 写进咕咕的 cwd', async () => {
     const name = unique();
     const workspaceRoot = vi.fn().mockResolvedValue(workDir);
-    const created = (await runExtensionAgentAction({ ...minimal, target_dir: name }, { callerWorkspaceRoot: workspaceRoot })) as {
+    const created = (await runAppAgentAction({ ...minimal, target_dir: name }, { callerWorkspaceRoot: workspaceRoot })) as {
       source_dir: string;
     };
     expect(created.source_dir).toBe(path.join(workDir, name));
@@ -861,7 +861,7 @@ describe('agent 给的相对文件夹按它自己的工作副本解析 (#6634 �
   it('create:没有工作副本又给了相对路径,当场拒并说清楚,哪儿都不写', async () => {
     const name = unique();
     for (const dependencies of [{ callerWorkspaceRoot: vi.fn().mockResolvedValue(null) }, {}]) {
-      await expect(runExtensionAgentAction({ ...minimal, target_dir: name }, dependencies)).rejects.toThrow(
+      await expect(runAppAgentAction({ ...minimal, target_dir: name }, dependencies)).rejects.toThrow(
         `target_dir "${name}" is relative, and this session has no working copy to take it from; pass an absolute folder`
       );
     }
@@ -870,7 +870,7 @@ describe('agent 给的相对文件夹按它自己的工作副本解析 (#6634 �
 
   it('create:绝对路径照用,也不去查工作副本', async () => {
     const workspaceRoot = vi.fn().mockResolvedValue('/elsewhere');
-    const created = (await runExtensionAgentAction(
+    const created = (await runAppAgentAction(
       { ...minimal, target_dir: path.join(workDir, 'abs') },
       { callerWorkspaceRoot: workspaceRoot }
     )) as { source_dir: string };
@@ -890,7 +890,7 @@ describe('agent 给的相对文件夹按它自己的工作副本解析 (#6634 �
       notifyInstalledChanged: vi.fn().mockResolvedValue(undefined),
       afterInstall: vi.fn(),
     };
-    await runExtensionAgentAction({ action: 'install', source_dir: 'todo-panel' }, dependencies);
+    await runAppAgentAction({ action: 'install', source_dir: 'todo-panel' }, dependencies);
     const resolved = [path.join(workDir, 'todo-panel')];
     expect([...new Set(inspectDirectory.mock.calls.map(([dir]) => dir))]).toEqual(resolved);
     expect(installFromDirectory.mock.calls.map(([dir]) => dir)).toEqual(resolved);
@@ -901,10 +901,10 @@ describe('agent 给的相对文件夹按它自己的工作副本解析 (#6634 �
       throw new Error('inspected');
     });
     await expect(
-      runExtensionAgentAction({ action: 'pack', source_dir: 'todo-panel' }, { callerWorkspaceRoot: vi.fn().mockResolvedValue(workDir) })
+      runAppAgentAction({ action: 'pack', source_dir: 'todo-panel' }, { callerWorkspaceRoot: vi.fn().mockResolvedValue(workDir) })
     ).rejects.toThrow(/not packed/);
     expect(inspectDirectory).toHaveBeenCalledWith(path.join(workDir, 'todo-panel'));
-    await expect(runExtensionAgentAction({ action: 'pack', source_dir: 'todo-panel' })).rejects.toThrow(
+    await expect(runAppAgentAction({ action: 'pack', source_dir: 'todo-panel' })).rejects.toThrow(
       'source_dir "todo-panel" is relative, and this session has no working copy to take it from; pass an absolute folder'
     );
     expect(inspectDirectory).toHaveBeenCalledTimes(1);
@@ -913,11 +913,11 @@ describe('agent 给的相对文件夹按它自己的工作副本解析 (#6634 �
   it('writes an explicitly named package while retaining the generated card filename', async () => {
     const sourceDir = path.join(workDir, 'todo-panel');
     const output = path.join(workDir, 'exports', 'chosen.guguext');
-    await runExtensionAgentAction({ ...minimal, target_dir: sourceDir });
+    await runAppAgentAction({ ...minimal, target_dir: sourceDir });
     const manifest = parseExtensionManifest(JSON.parse(readFileSync(path.join(sourceDir, 'manifest.json'), 'utf8')));
     inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'fixture-digest', rootDir: sourceDir });
 
-    const result = await runExtensionAgentAction({ action: 'pack', source_dir: sourceDir, output_path: output });
+    const result = await runAppAgentAction({ action: 'pack', source_dir: sourceDir, output_path: output });
     expect(result).toMatchObject({
       file_path: output,
       file_name: `${manifest.id}-${manifest.version}.guguext`,
@@ -930,7 +930,7 @@ describe('agent 给的相对文件夹按它自己的工作副本解析 (#6634 �
   // S1: app_create takes the manifest's own fields, so the manifest's names are the ones to say.
   it('声明 agents:tools 却没给程序:报错点名 manifest 字段 —— 也就是 app_create 的 manifest 里要写的', async () => {
     await expect(
-      runExtensionAgentAction({
+      runAppAgentAction({
         ...minimal,
         target_dir: path.join(workDir, 'tools'),
         manifest: { ...minimal.manifest, permissions: { capabilities: ['agents:tools'] } },
@@ -961,7 +961,7 @@ describe('app_check', () => {
     const widget = { id: 'm1', messageId: 'm1', senderId: 'sender-1', text: 'Dinner', data: { poll: 'p1' } };
     const metadata = { id: 'm1', message_id: 'm1', chat_id: 'chat-1' };
     const checkSurface = vi.fn(async () => ({ ...clean, rendered: false, reason: 'missing' as const, text: 'Dinner\nApp is not installed.', widget: metadata }));
-    const result = await runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1', widget, phone: true, look: false }, { checkSurface, ...worker });
+    const result = await runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1', widget, phone: true, look: false }, { checkSurface, ...worker });
     expect(checkSurface).toHaveBeenCalledWith({ extensionId: 'dinner-vote', tabName: 'main', chatId: 'chat-1', widget, phone: true, look: false, timeoutMs: 15_000, ...asked });
     expect(result).toMatchObject({ rendered: false, reason: 'missing', widget: metadata, text: 'Dinner\nApp is not installed.' });
     expect(result).not.toHaveProperty('page');
@@ -971,14 +971,14 @@ describe('app_check', () => {
     list.mockReturnValue({ extensions: [], invalid: [] });
     const widget = { id: 'm1', messageId: 'm1', senderId: 'sender-1', text: 'Dinner', data: { poll: 'p1' }, height: 360 };
     const checkSurface = vi.fn(async () => ({ ...clean, rendered: false, reason: 'missing' as const, text: 'Dinner\nApp is not installed.', widget: { id: 'm1', message_id: 'm1', chat_id: 'chat-1' } }));
-    await runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1', widget }, { checkSurface, ...worker });
+    await runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1', widget }, { checkSurface, ...worker });
     expect(checkSurface).toHaveBeenCalledWith(expect.objectContaining({ widget: expect.objectContaining({ height: 360 }) }));
   });
 
   it('hands the host the tab and the context as asked, and says a clean run is ok', async () => {
     list.mockReturnValue({ extensions: [installed], invalid: [] });
     const checkSurface = vi.fn(async () => clean);
-    const result = (await runExtensionAgentAction(
+    const result = (await runAppAgentAction(
       { action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1', item_id: 'item-1' },
       { checkSurface, ...worker },
     )) as { ok: boolean; snapshot: string; next: string };
@@ -996,7 +996,7 @@ describe('app_check', () => {
       { ...clean, console: [{ level: 'error' as const, message: 'files.open: not-found' }] },
       { ...clean, loaded: false, loadError: 'did-fail-load: main.js 404' },
     ]) {
-      const result = (await runExtensionAgentAction(
+      const result = (await runAppAgentAction(
         { action: 'check', tab_kind: 'dinner-vote.admin' },
         { checkSurface: async () => report, ...worker },
       )) as { ok: boolean; next: string };
@@ -1004,13 +1004,13 @@ describe('app_check', () => {
       expect(result.next).toMatch(/Do not tell the person it is done/);
     }
     // 对照:只有 warning 不算坏。
-    const warned = (await runExtensionAgentAction(
+    const warned = (await runAppAgentAction(
       { action: 'check', tab_kind: 'dinner-vote.main' },
       { checkSurface: async () => ({ ...clean, console: [{ level: 'warning' as const, message: 'slow' }] }), ...worker },
     )) as { ok: boolean };
     expect(warned.ok).toBe(true);
     // 摩擦单 F62:一条 hint(文件每秒被写太多次)给作者看,不算坏 —— 仍在 errors 里、带着级别。
-    const hinted = (await runExtensionAgentAction(
+    const hinted = (await runAppAgentAction(
       { action: 'check', tab_kind: 'dinner-vote.main' },
       {
         checkSurface: async () => ({
@@ -1044,27 +1044,27 @@ describe('app_check', () => {
     const callerSessionId = 'session-1';
     const callerAgent = async () => 'user:agent-1';
     const operator = { kind: 'agent', id: 'user:agent-1' };
-    const first = (await runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface, callerSessionId, callerAgent })) as { page?: string; next: string };
+    const first = (await runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface, callerSessionId, callerAgent })) as { page?: string; next: string };
     expect(checkSurface).toHaveBeenLastCalledWith({ extensionId: 'dinner-vote', tabName: 'main', sessionId: 'session-1', timeoutMs: 15_000, caller: 'session-1', operator });
     expect(first.page).toBe('p-1a2b3c');
     expect(first.next).toContain('app_check again with page "p-1a2b3c" and more steps goes on from here (it closes 10 min after, or when you app_install again)');
     const steps = [{ press: 'Enter' }];
-    await runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', page: 'p-1a2b3c', steps }, { checkSurface, callerSessionId, callerAgent });
+    await runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', page: 'p-1a2b3c', steps }, { checkSurface, callerSessionId, callerAgent });
     expect(checkSurface).toHaveBeenLastCalledWith(expect.objectContaining({ steps, caller: 'session-1', page: 'p-1a2b3c' }));
     // In a chat it is the chat's page, as asked.
-    await runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1' }, { checkSurface, callerSessionId, callerAgent });
+    await runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1' }, { checkSurface, callerSessionId, callerAgent });
     expect(checkSurface).toHaveBeenLastCalledWith({ extensionId: 'dinner-vote', tabName: 'main', chatId: 'chat-1', timeoutMs: 15_000, caller: 'session-1', operator });
     for (const where of [{ chat_id: 'chat-1' }, { item_id: 'item-1' }, { file_path: 'a.md' }, { phone: true }]) {
-      await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', page: 'p-1a2b3c', steps, ...where }, { checkSurface, callerSessionId, callerAgent }))
+      await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', page: 'p-1a2b3c', steps, ...where }, { checkSurface, callerSessionId, callerAgent }))
         .rejects.toThrow('app_check: a page goes on where it opened, at its size — give page with tab_kind and steps alone');
     }
     // A key press takes only its few keys: refused before anything runs, naming them.
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', steps: [{ click: { role: 'button' } }, { press: 'F5' }] }, { checkSurface, callerSessionId, callerAgent }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', steps: [{ click: { role: 'button' } }, { press: 'F5' }] }, { checkSurface, callerSessionId, callerAgent }))
       .rejects.toMatchObject({ code: 'invalid', message: 'app_check: step 2 presses "F5" — press takes Enter, Escape, Tab, Backspace, ArrowUp, ArrowDown, ArrowLeft, ArrowRight' });
     // Owner 10-14: the page is the asking agent's to work; a session with no agent, or no session, opens none — never the
     // person's, whose screen it is not on.
     for (const nobody of [{ callerSessionId, callerAgent: async () => null }, {}]) {
-      await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface, ...nobody }))
+      await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface, ...nobody }))
         .rejects.toThrow('app_check: the page is worked by the agent that asks, and none asks here');
     }
     expect(checkSurface).toHaveBeenCalledTimes(3);
@@ -1075,9 +1075,9 @@ describe('app_check', () => {
     list.mockReturnValue({ extensions: [installed], invalid: [] });
     const checkSurface = vi.fn(async () => clean);
     const steps = [{ click: { role: 'button', name: '新建投票' } }, { waitFor: { text: '周五吃什么' }, look: true }];
-    await runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1', steps, phone: true }, { checkSurface, ...worker });
+    await runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1', steps, phone: true }, { checkSurface, ...worker });
     expect(checkSurface).toHaveBeenCalledWith({ extensionId: 'dinner-vote', tabName: 'main', chatId: 'chat-1', timeoutMs: 15_000, steps, phone: true, ...asked });
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', phone: true }, { checkSurface }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', phone: true }, { checkSurface }))
       .rejects.toThrow('app_check: phone is the size steps run at — give it with steps');
     const { checkResult } = await import('./app-agent-actions');
     const done = checkResult({ ...clean, steps: [{ step: 1, ok: true, did: 'clicked button "新建投票"' }, { step: 2, ok: true, did: 'saw the text "周五吃什么"' }] });
@@ -1170,30 +1170,30 @@ describe('app_check', () => {
     const callerWorkspaceRoot = vi.fn().mockResolvedValue(repo);
     const callerSessionId = 'session-1';
     const callerAgent = async () => 'user:agent-1';
-    const result = (await runExtensionAgentAction(
+    const result = (await runAppAgentAction(
       { action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/TODO.md' },
       { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent },
     )) as { ok: boolean };
     expect(result.ok).toBe(true);
     expect(checkSurface).toHaveBeenCalledWith({ extensionId: 'dinner-vote', tabName: 'main', sessionId: 'session-1', filePath: 'docs/TODO.md', timeoutMs: 15_000, caller: 'session-1', operator: { kind: 'agent', id: 'user:agent-1' } });
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/TODO.md', item_id: 'item-1' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/TODO.md', item_id: 'item-1' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
       .rejects.toThrow('app_check: file_path is a file of your working copy, in a session — give it without chat_id and item_id');
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: '../secrets.txt' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: '../secrets.txt' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
       .rejects.toThrow(/is not a file of your working copy/);
     // L11 R19: the same file by its absolute path (an agent's usual way of naming it) is that file; one outside is not.
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: path.join(repo, 'docs', 'TODO.md') }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: path.join(repo, 'docs', 'TODO.md') }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
       .resolves.toMatchObject({ ok: true });
     expect(checkSurface).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: 'session-1', filePath: 'docs/TODO.md' }));
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: path.join(workDir, 'elsewhere.md') }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: path.join(workDir, 'elsewhere.md') }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
       .rejects.toThrow(/is not a file of your working copy/);
     // L11 R18: a link in the working copy that points outside it is outside it.
     writeFileSync(path.join(workDir, 'outside.md'), 'not the working copy\n');
     symlinkSync(path.join(workDir, 'outside.md'), path.join(repo, 'docs', 'LINK.md'));
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/LINK.md' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/LINK.md' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
       .rejects.toThrow(/is not a file of your working copy/);
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/NOPE.md' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/NOPE.md' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
       .rejects.toThrow('app_check: no file docs/NOPE.md in your working copy');
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/TODO.md' }, { checkSurface }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/TODO.md' }, { checkSurface }))
       .rejects.toThrow('app_check: file_path needs a session with a working copy');
     expect(checkSurface).toHaveBeenCalledTimes(2);
   });
@@ -1201,20 +1201,20 @@ describe('app_check', () => {
   it('says what is wrong before asking the host: not a tab_kind, not installed, switched off, no such tab, no host, a server', async () => {
     const checkSurface = vi.fn(async () => clean);
     // F14 (L7-b) An agent passing the bare id: told what a tab_kind is and where to get one.
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote' }, { checkSurface }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote' }, { checkSurface }))
       .rejects.toThrow(/"dinner-vote" is not a tab_kind .* take it from app_install or app_search/);
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface }))
       .rejects.toThrow(/not installed — app_install it first/);
     list.mockReturnValue({ extensions: [installed], invalid: [] });
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.results' }, { checkSurface }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.results' }, { checkSurface }))
       .rejects.toThrow(/no tab "results"; its tab_kinds: dinner-vote.main, dinner-vote.admin/);
     isEnabled.mockReturnValue(false);
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface }))
       .rejects.toThrow(/switched off/);
     isEnabled.mockReturnValue(true);
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, {}))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, {}))
       .rejects.toThrow(/not available in this build/);
-    await expect(runExtensionAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface, headless: true }))
+    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface, headless: true }))
       .rejects.toThrow(/Gugu server/);
     expect(checkSurface).not.toHaveBeenCalled();
   });
@@ -1227,20 +1227,20 @@ describe('app_create { template: "group-json" }', () => {
     try {
       const target = path.join(workDir, 'retained-template');
       const request = { action: 'create', target_dir: target, id: 'retained-template', name: 'Retained', template: 'group-json' };
-      await runExtensionAgentAction(request);
+      await runAppAgentAction(request);
       const privateRoot = path.join(workDir, 'host-state', 'private', 'password-vault', 'v1');
       mkdirSync(privateRoot, { recursive: true });
       const secret = path.join(privateRoot, 'ciphertext.bin');
       writeFileSync(secret, 'synthetic-retained-template-canary');
       rmSync(path.join(target, 'app.js'));
       symlinkSync(secret, path.join(target, 'app.js'));
-      await expect(runExtensionAgentAction(request)).rejects.toThrow('protected private storage');
+      await expect(runAppAgentAction(request)).rejects.toThrow('protected private storage');
       expect(readFileSync(secret, 'utf8')).toBe('synthetic-retained-template-canary');
     } finally { vi.unstubAllEnvs(); }
   });
 
   it('writes a group App with its explicit roster permission, page, style and app.js skeleton', async () => {
-    const created = (await runExtensionAgentAction({
+    const created = (await runAppAgentAction({
       action: 'create',
       target_dir: path.join(workDir, 'vote'),
       id: 'dinner-vote',
@@ -1280,7 +1280,7 @@ describe('app_create { template: "group-json" }', () => {
   // 摩擦单 F40(S2:8 次调用,时间几乎全在模型往返):app.js 在 create 这一次就写进去,之后不必 Read + Edit 骨架。
   it('files: the App written in the same call — app.js replaces the skeleton, and the answer does not echo one back', async () => {
     const own = "const f = await gugu.files.open((await gugu.getContext()).file)\ndocument.getElementById('shared').textContent = f.data.question\n";
-    const created = (await runExtensionAgentAction({
+    const created = (await runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'written'), id: 'dinner-vote', name: 'Dinner vote', template: 'group-json',
       files: { 'app.js': own },
     })) as { source_dir: string; next: string; app_js?: string };
@@ -1289,7 +1289,7 @@ describe('app_create { template: "group-json" }', () => {
     expect(created.app_js).toBeUndefined();
     expect(created.next).toMatch(/^The \.dinner-vote\.json files of a chat open in it; your app\.js is in place\. Next: app_install \{/);
     // With own tabs too: the page and its script in the same call, a page wherever its entry says.
-    const tabs = (await runExtensionAgentAction({
+    const tabs = (await runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'tabs'), id: 'tabbed', name: 'Tabbed',
       manifest: { contributes: { tabs: [{ name: 'main', title: 'Main', entry: 'pages/main.html' }] } },
       files: { 'pages/main.html': '<script type="module" src="main.js"></script>', 'pages/main.js': 'console.log(1)\n' },
@@ -1301,20 +1301,20 @@ describe('app_create { template: "group-json" }', () => {
   // 摩擦单 F72(S18):第一次就同时给了 template 和 manifest.contributes.tabs,被「exactly one of them」拒掉,白调一次。
   // 以模板为底、manifest 按键盖上去:同名的 tab 合并,新名字加一个 tab。对照组(父提交):两格都拒。
   it('F72: a template and your own tabs are one manifest — the template\'s tab takes yours by name, a new name is a new tab', async () => {
-    const merged = (await runExtensionAgentAction({
+    const merged = (await runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'both'), id: 'board', name: 'Board', template: 'group-json',
       manifest: { contributes: { tabs: [{ name: 'main', title: 'Kanban', toolbar: [{ id: 'reset', title: 'Reset' }] }] } },
     })) as { source_dir: string; tabs: string[] };
     const [main] = manifestAt(merged.source_dir).contributes.tabs;
     expect(main).toMatchObject({ name: 'main', entry: 'main.html', opensFiles: { chat: ['.board.json'] }, toolbar: [{ id: 'reset', title: 'Reset' }] });
     expect((main as { title?: string }).title).toBe('Kanban');
-    const added = (await runExtensionAgentAction({
+    const added = (await runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'two'), id: 'board2', name: 'Board 2', template: 'group-json',
       manifest: { contributes: { tabs: [{ name: 'admin', title: 'Admin' }] } }, files: { 'admin.html': '<!doctype html>' },
     })) as { source_dir: string; tabs: string[] };
     expect(added.tabs).toEqual(['main', 'admin']);
     expect(manifestAt(added.source_dir).contributes.tabs[1]).toMatchObject({ name: 'admin', entry: 'admin.html' });
-    await expect(runExtensionAgentAction({ action: 'create', target_dir: path.join(workDir, 'none'), id: 'none', name: 'None' }))
+    await expect(runAppAgentAction({ action: 'create', target_dir: path.join(workDir, 'none'), id: 'none', name: 'None' }))
       .rejects.toThrow('app_create: give a template (a ready-made App) or your own tabs in manifest.contributes.tabs, or both');
   });
 
@@ -1323,7 +1323,7 @@ describe('app_create { template: "group-json" }', () => {
   it('F81: no target_dir — the App goes to this computer\'s App folder, outside the working copy, and the answer says where', async () => {
     const apps = path.join(workDir, 'app-sources');
     const callerWorkspaceRoot = vi.fn().mockResolvedValue(path.join(workDir, 'repo'));
-    const created = (await runExtensionAgentAction(
+    const created = (await runAppAgentAction(
       { action: 'create', id: 'kanban', name: 'Kanban', template: 'group-json' },
       { appSourcesRoot: () => apps, callerWorkspaceRoot },
     )) as { source_dir: string; next: string };
@@ -1333,13 +1333,13 @@ describe('app_create { template: "group-json" }', () => {
     expect(callerWorkspaceRoot).not.toHaveBeenCalled();
     expect(created.next).toMatch(new RegExp(`^Written to ${path.join(apps, 'kanban').replace(/[\\\\^$.*+?()[\]{}|]/g, '\\\\$&')}, this computer's App folder — outside your working copy\\.`));
     // Again: the same folder, updated in place (F93).
-    const again = (await runExtensionAgentAction(
+    const again = (await runAppAgentAction(
       { action: 'create', id: 'kanban', name: 'Kanban', template: 'group-json', files: { 'app.js': '// mine\n' } },
       { appSourcesRoot: () => apps },
     )) as { source_dir: string; updated?: boolean };
     expect(again).toMatchObject({ source_dir: path.join(apps, 'kanban'), updated: true });
     // A folder named is used as named, as before.
-    const named = (await runExtensionAgentAction(
+    const named = (await runAppAgentAction(
       { action: 'create', target_dir: 'kanban-app', id: 'kanban2', name: 'Kanban 2', template: 'group-json' },
       { appSourcesRoot: () => apps, callerWorkspaceRoot },
     )) as { source_dir: string };
@@ -1350,9 +1350,9 @@ describe('app_create { template: "group-json" }', () => {
   // 同一个 id 原地更新(F72 同一套合并),给了的文件写上、没给的留着;id 不同才拒,并写明怎么办。对照组(父提交):第一格拒。
   it('F93: the same App in the same folder is updated in place — what the call gives laid over what is there', async () => {
     const dir = path.join(workDir, 'vote');
-    await runExtensionAgentAction({ action: 'create', target_dir: dir, id: 'vote', name: 'Vote', version: '0.3.0', template: 'group-json' });
+    await runAppAgentAction({ action: 'create', target_dir: dir, id: 'vote', name: 'Vote', version: '0.3.0', template: 'group-json' });
     writeFileSync(path.join(dir, 'style.css'), '/* the agent\'s own style */\n');
-    const again = (await runExtensionAgentAction({
+    const again = (await runAppAgentAction({
       action: 'create', target_dir: dir, id: 'vote', name: 'Vote', template: 'group-json',
       files: { 'app.js': "import { f } from '/_gugu/1/glue.js'\n" },
       manifest: { contributes: { tabs: [{ name: 'main', title: 'Friday vote' }] } },
@@ -1365,14 +1365,14 @@ describe('app_create { template: "group-json" }', () => {
     expect(manifest.version, 'no version given: the one there').toBe('0.3.0');
     expect((manifest.contributes.tabs[0] as { title?: string }).title).toBe('Friday vote');
     expect(manifest.contributes.tabs[0]?.opensFiles).toEqual({ chat: ['.vote.json'] });
-    await expect(runExtensionAgentAction({ action: 'create', target_dir: dir, id: 'poll', name: 'Poll', template: 'group-json' }))
+    await expect(runAppAgentAction({ action: 'create', target_dir: dir, id: 'poll', name: 'Poll', template: 'group-json' }))
       .rejects.toThrow(`app_create: ${dir} holds the App "vote". To change that App, call app_create with id "vote" — the folder is updated in place; for a new App, give another target_dir.`);
     expect(manifestAt(dir).contributes.tabs).toHaveLength(1);
   });
 
   // S1: the fragment is merged into the manifest create writes — the template's included — and read by its schema.
   it('manifest merges into the template\'s: permissions and a background page join the group App', async () => {
-    const created = (await runExtensionAgentAction({
+    const created = (await runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'relay'), id: 'chess', name: 'Chess', template: 'group-json',
       manifest: { permissions: { capabilities: ['chat:relay'] }, background: { entry: 'bg.html' } },
       files: { 'bg.html': '<!doctype html>' },
@@ -1392,7 +1392,7 @@ describe('app_create { template: "group-json" }', () => {
     ['both named: both', { session: ['.vote.json'], chat: ['.vote.json'] }, ['.vote.json'], ['.vote.json']],
     ['none: the template\'s', undefined, ['.vote.json'], []],
   ])('opens_files on a template: %s', async (_, opensFiles, group, session) => {
-    const created = (await runExtensionAgentAction({
+    const created = (await runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'claims'), id: 'vote', name: 'Vote', template: 'group-json',
       opens_files: opensFiles,
     })) as { source_dir: string };
@@ -1404,13 +1404,13 @@ describe('app_create { template: "group-json" }', () => {
   // 摩擦单 F110(L7 S20 → F105):agent 想认领群里的 catalog.json 和 manual.md,写的是纯数组 —— 纯数组的意思是任务的文件,
   // App 于是也认领了任务文件,F95 那一格就从这里起。只留一种写法:按场合写的对象;纯数组拒掉,说怎么写(apiVersion 2 起 manifest 也一样)。
   it('F110: opens_files as a plain list is refused before anything is written — it says to name the place', async () => {
-    await expect(runExtensionAgentAction({
+    await expect(runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'plain'), id: 'store', name: 'Store', template: 'group-json',
       opens_files: ['catalog.json', 'manual.md'],
     })).rejects.toThrow(/opens_files[\s\S]*say where the files are/);
     expect(existsSync(path.join(workDir, 'plain', 'manifest.json'))).toBe(false);
     // Control: the same claim with its place is taken; a manifest refuses a plain list the same way.
-    const named = (await runExtensionAgentAction({
+    const named = (await runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'named'), id: 'store', name: 'Store', template: 'group-json',
       opens_files: { chat: ['catalog.json', 'manual.md'] },
     })) as { source_dir: string };
@@ -1419,14 +1419,14 @@ describe('app_create { template: "group-json" }', () => {
   });
 
   it('refuses before writing anything: a page the manifest names that is not in files, a field that is its own parameter, one the manifest does not know', async () => {
-    await expect(runExtensionAgentAction({
+    await expect(runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'nopage'), id: 'nopage', name: 'No page',
       manifest: { contributes: { tabs: [{ name: 'main', title: 'Main' }] } },
     })).rejects.toThrow('tab "main"\'s page is main.html, which is not in files');
-    await expect(runExtensionAgentAction({
+    await expect(runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'dup'), id: 'dup', name: 'Dup', template: 'group-json', manifest: { version: '2.0.0' },
     })).rejects.toThrow('app_create: version is its own parameter, not a field of manifest');
-    await expect(runExtensionAgentAction({
+    await expect(runAppAgentAction({
       action: 'create', target_dir: path.join(workDir, 'odd'), id: 'odd', name: 'Odd', template: 'group-json', manifest: { colour: 'red' },
     })).rejects.toThrow(/colour/);
     for (const dir of ['nopage', 'dup', 'odd']) expect(existsSync(path.join(workDir, dir, 'manifest.json'))).toBe(false);
@@ -1440,13 +1440,13 @@ describe('app_create { template } with files', () => {
   it('a template with its page given in files too is refused, saying where the code goes; nothing is written', async () => {
     const template = 'group-json' as const;
     const dir = path.join(workDir, `two-${template}`);
-    await expect(runExtensionAgentAction({
+    await expect(runAppAgentAction({
       action: 'create', target_dir: dir, id: 'r-dice', name: 'Dice', template,
       files: { 'main.html': '<script type="module" src="main.js"></script>', 'main.js': '// mine\n' },
     })).rejects.toThrow(`app_create: template "${template}" writes main.html; put your code in files["app.js"], or leave out template`);
     expect(existsSync(path.join(dir, 'manifest.json'))).toBe(false);
     // Its code and its own CSS are the agent's to give: taken as they are.
-    await runExtensionAgentAction({ action: 'create', target_dir: dir, id: 'r-dice', name: 'Dice', template, files: { 'app.js': '// mine\n', 'style.css': 'p {}\n' } });
+    await runAppAgentAction({ action: 'create', target_dir: dir, id: 'r-dice', name: 'Dice', template, files: { 'app.js': '// mine\n', 'style.css': 'p {}\n' } });
     expect(readFileSync(path.join(dir, 'app.js'), 'utf8')).toBe('// mine\n');
   });
 });
@@ -1466,7 +1466,7 @@ describe('app_install: what comes next', () => {
     const inspected = inspectedOf(tabs);
     inspectDirectory.mockReturnValue(inspected);
     installFromDirectory.mockReturnValue({ manifest: inspected.manifest, rootDir: '/installed/dinner-vote' });
-    return runExtensionAgentAction(
+    return runAppAgentAction(
       { action: 'install', source_dir: path.join(workDir, 'vote'), ...(chatId ? { chat_id: chatId } : {}) },
       { afterInstall: () => undefined, notifyInstalledChanged: async () => undefined, ...(checkSurface ? { checkSurface } : {}) },
     ) as Promise<{ tabs: Array<{ name: string; tab_kind: string }>; next?: string }>;
@@ -1509,11 +1509,11 @@ describe('app_install: what comes next', () => {
   it('an App installed here (app): nothing is installed again, its tabs come back, the next says it is in the chat', async () => {
     installFromDirectory.mockClear();
     list.mockReturnValue({ extensions: [{ manifest: inspectedOf([groupTab]).manifest, rootDir: '/installed/dinner-vote' }], invalid: [] });
-    const result = await runExtensionAgentAction({ action: 'install', app: 'dinner-vote', chat_id: 'chat-1' }, {}) as { installed: boolean; id: string; tabs: unknown; next?: string };
+    const result = await runAppAgentAction({ action: 'install', app: 'dinner-vote', chat_id: 'chat-1' }, {}) as { installed: boolean; id: string; tabs: unknown; next?: string };
     expect(result).toMatchObject({ installed: true, id: 'dinner-vote', tabs: [{ name: 'main', tab_kind: 'dinner-vote.main', chat_files: ['.dinner-vote.json'] }] });
     expect(result.next).toMatch(/has it installed, and it is in the chat as a card now/);
     expect(installFromDirectory).not.toHaveBeenCalled();
-    await expect(runExtensionAgentAction({ action: 'install', app: 'not-here', chat_id: 'chat-1' }, {}))
+    await expect(runAppAgentAction({ action: 'install', app: 'not-here', chat_id: 'chat-1' }, {}))
       .rejects.toThrow('App not-here is not installed on this computer');
   });
 });
@@ -1553,7 +1553,7 @@ describe('app_install { market }', () => {
     origins.mockReturnValue({ reader: 'market' });
     revokedPermissions.mockReturnValue(['agents:tools']);
     const requestInstallConsent = vi.fn();
-    const answer = await runExtensionAgentAction({ action: 'install', market: 'reader' }, { ...quietly, market: marketWith({ reader: offered(app) }), requestInstallConsent }) as { for_agents: string };
+    const answer = await runAppAgentAction({ action: 'install', market: 'reader' }, { ...quietly, market: marketWith({ reader: offered(app) }), requestInstallConsent }) as { for_agents: string };
     expect(requestInstallConsent).not.toHaveBeenCalled();
     expect(answer.for_agents).toContain('- Reader (reader): Read and chart data files.');
     expect(answer.for_agents).toContain(`- read (App reader): Analyse a data file.\n  ${path.join(skillDir, 'SKILL.md')}`);
@@ -1563,13 +1563,13 @@ describe('app_install { market }', () => {
 
   it('reads a device-scoped market App before it is installed (L11)', async () => {
     const market = marketWith({ reader: offered(reader) });
-    expect(await runExtensionAgentAction({ action: 'manage', operation: 'read', url: 'gugu://app/reader?device=00000000-0000-4000-8000-000000000001' }, { market })).toMatchObject({ manifest: reader });
+    expect(await runAppAgentAction({ action: 'manage', operation: 'read', url: 'gugu://app/reader?device=00000000-0000-4000-8000-000000000001' }, { market })).toMatchObject({ manifest: reader });
     expect(market.entry).toHaveBeenCalledWith('reader');
   });
 
   it('reports a missing market entry at an unscoped App URL', async () => {
     const market = marketWith({});
-    await expect(runExtensionAgentAction({
+    await expect(runAppAgentAction({
       action: 'manage', operation: 'read', url: 'gugu://app/reader',
     }, { market })).rejects.toThrow('App reader is not in the market.');
     expect(market.entry).toHaveBeenCalledWith('reader');
@@ -1577,7 +1577,7 @@ describe('app_install { market }', () => {
 
   it('requires a variant on a device-scoped switch before doing market work', async () => {
     const market = marketWith({ reader: offered(reader) });
-    await expect(runExtensionAgentAction({
+    await expect(runAppAgentAction({
       action: 'manage', operation: 'switch', url: 'gugu://app/reader?device=00000000-0000-4000-8000-000000000001',
     }, { market })).rejects.toThrow('Use the variant URL with both device and variant to switch or remove a fork.');
     expect(market.entry).not.toHaveBeenCalled();
@@ -1590,7 +1590,7 @@ describe('app_install { market }', () => {
     installFromDirectory.mockReturnValue({ manifest: reader, rootDir: '/installed/reader' });
     const requestInstallConsent = vi.fn().mockResolvedValue({ outcome: 'confirmed' });
 
-    const result = await runExtensionAgentAction({ action: 'install', market: 'reader' }, { ...quietly, market, requestInstallConsent });
+    const result = await runAppAgentAction({ action: 'install', market: 'reader' }, { ...quietly, market, requestInstallConsent });
 
     expect(market.materialize).toHaveBeenCalledWith('reader', '1.2.0', expect.any(Function));
     expect(requestInstallConsent).toHaveBeenCalledWith(expect.objectContaining({
@@ -1615,7 +1615,7 @@ describe('app_install { market }', () => {
     setAutoUpdate.mockClear();
     const requestInstallConsent = vi.fn().mockResolvedValue({ outcome: 'confirmed' });
 
-    const result = await runExtensionAgentAction({ action: 'install', market: 'reader@1.1.0' }, { ...quietly, market, requestInstallConsent });
+    const result = await runAppAgentAction({ action: 'install', market: 'reader@1.1.0' }, { ...quietly, market, requestInstallConsent });
 
     expect(market.materialize).toHaveBeenCalledWith('reader', '1.1.0', expect.any(Function));
     expect(setAutoUpdate).toHaveBeenCalledWith('reader', false);
@@ -1626,7 +1626,7 @@ describe('app_install { market }', () => {
     installFromDirectory.mockReturnValue({ manifest: reader, rootDir: '/installed/reader' });
     inspectDirectory.mockReturnValue({ manifest: reader, manifestDigest: 'digest-m' });
     setAutoUpdate.mockClear();
-    const plain = await runExtensionAgentAction({ action: 'install', market: 'reader' }, { ...quietly, market: marketWith({ reader: offered(reader) }), requestInstallConsent });
+    const plain = await runAppAgentAction({ action: 'install', market: 'reader' }, { ...quietly, market: marketWith({ reader: offered(reader) }), requestInstallConsent });
     expect(setAutoUpdate).not.toHaveBeenCalled();
     expect((plain as { next?: string }).next ?? '').not.toMatch(/stays at/);
   });
@@ -1636,17 +1636,17 @@ describe('app_install { market }', () => {
     installFromDirectory.mockReturnValue({ manifest: reader, rootDir: '/installed/reader' });
     const requestInstallConsent = vi.fn().mockResolvedValue({ outcome: 'confirmed' });
     const one = marketWith({}, [offered(reader)]);
-    await runExtensionAgentAction({ action: 'install', market: 'Reader' }, { ...quietly, market: one, requestInstallConsent });
+    await runAppAgentAction({ action: 'install', market: 'Reader' }, { ...quietly, market: one, requestInstallConsent });
     expect(one.list).toHaveBeenCalledWith({ search: 'Reader' });
     expect(one.materialize).toHaveBeenCalledWith('reader', '1.2.0', expect.any(Function));
 
     const two = marketWith({}, [offered(reader), offered({ ...reader, id: 'reader-pro', name: 'Reader Pro' })]);
-    await expect(runExtensionAgentAction({ action: 'install', market: 'Reader' }, { ...quietly, market: two, requestInstallConsent }))
+    await expect(runAppAgentAction({ action: 'install', market: 'Reader' }, { ...quietly, market: two, requestInstallConsent }))
       .rejects.toThrow(/matches 2 Apps in the market: reader \(Reader\), reader-pro \(Reader Pro\) — pass market with one of these ids/);
     expect(two.materialize).not.toHaveBeenCalled();
 
     const none = marketWith({}, []);
-    await expect(runExtensionAgentAction({ action: 'install', market: 'Nope' }, { ...quietly, market: none, requestInstallConsent }))
+    await expect(runAppAgentAction({ action: 'install', market: 'Nope' }, { ...quietly, market: none, requestInstallConsent }))
       .rejects.toThrow(/the market has no App "Nope"/);
   });
 
@@ -1666,7 +1666,7 @@ describe('app_install { market }', () => {
       urlOf: (relativePath: string) => relativePath,
     };
     const appsPageThenPublish = async () => {
-      const market = new CloudExtensionMarket(site, {
+      const market = new CloudAppMarket(site, {
         stagingRoot: path.join(workDir, 'staging'),
         heldRoot: path.join(workDir, 'held'),
         resolveHost: async () => ({ platform: 'desktop' as const, appVersion: '0.2.60', apiVersionMin: EXTENSION_API_VERSION, apiVersionMax: EXTENSION_API_VERSION }),
@@ -1686,7 +1686,7 @@ describe('app_install { market }', () => {
 
     for (const asked of ['reader', 'Reader']) {
       const market = await appsPageThenPublish();
-      await expect(runExtensionAgentAction({ action: 'install', market: asked }, { ...quietly, market, requestInstallConsent }))
+      await expect(runAppAgentAction({ action: 'install', market: asked }, { ...quietly, market, requestInstallConsent }))
         .resolves.toMatchObject({ installed: true, id: 'reader', version: '1.2.0' });
       expect(market.materialize).toHaveBeenCalledWith('reader', '1.2.0', expect.any(Function));
     }
@@ -1700,13 +1700,13 @@ describe('app_install { market }', () => {
       publishedAt: '2026-10-14T00:00:00Z', sha256: 'a'.repeat(64), bytes: 1, bundle: `bundles/reader/${reader.version}.zip`,
       icon: null, readme: null, source, yanked: null,
     }] }] };
-    const market = new CloudExtensionMarket({ readText: async () => JSON.stringify(index), download, urlOf: (relativePath: string) => relativePath }, {
+    const market = new CloudAppMarket({ readText: async () => JSON.stringify(index), download, urlOf: (relativePath: string) => relativePath }, {
       stagingRoot: path.join(workDir, 'staging'),
       heldRoot: path.join(workDir, 'held'),
       resolveHost: async () => ({ platform: 'desktop' as const, appVersion: '0.2.60', apiVersionMin: EXTENSION_API_VERSION, apiVersionMax: EXTENSION_API_VERSION }),
       snapshotStore: { read: async () => null, write: async () => undefined },
     });
-    await expect(runExtensionAgentAction({ action: 'install', market: 'reader' }, { ...quietly, market }))
+    await expect(runAppAgentAction({ action: 'install', market: 'reader' }, { ...quietly, market }))
       .rejects.toThrow(/needs gugu 0\.3\.0 or newer — ask the person to update gugu/);
     expect(download).not.toHaveBeenCalled();
     expect(installFromDirectory).not.toHaveBeenCalled();
@@ -1719,21 +1719,21 @@ describe('app_install { market }', () => {
     inspectDirectory.mockReturnValue({ manifest: reader, manifestDigest: 'digest-m' });
     installFromDirectory.mockReturnValue({ manifest: reader, rootDir: '/installed/reader' });
     const requestInstallConsent = vi.fn().mockResolvedValue({ outcome: 'declined' });
-    await expect(runExtensionAgentAction({ action: 'install', market: 'reader' }, { ...quietly, market: marketWith({ reader: offered(reader) }), requestInstallConsent }))
+    await expect(runAppAgentAction({ action: 'install', market: 'reader' }, { ...quietly, market: marketWith({ reader: offered(reader) }), requestInstallConsent }))
       .resolves.toMatchObject({ installed: true, outcome: 'confirmed', asked: false });
     expect(requestInstallConsent).not.toHaveBeenCalled();
     // E-05: a folder over the market's copy is the person's call however little it asks.
-    await expect(runExtensionAgentAction({ action: 'install', source_dir: '/tmp/reader-folder' }, { ...quietly, requestInstallConsent }))
+    await expect(runAppAgentAction({ action: 'install', source_dir: '/tmp/reader-folder' }, { ...quietly, requestInstallConsent }))
       .resolves.toMatchObject({ installed: false, outcome: 'declined' });
     expect(requestInstallConsent).toHaveBeenCalledTimes(1);
   });
 
   it('takes exactly one of a folder, a market App or an installed App', async () => {
-    await expect(runExtensionAgentAction({ action: 'install', source_dir: '/tmp/x', market: 'reader' }, quietly))
+    await expect(runAppAgentAction({ action: 'install', source_dir: '/tmp/x', market: 'reader' }, quietly))
       .rejects.toThrow(/exactly one of source_dir, source_message_id, market or app/);
-    await expect(runExtensionAgentAction({ action: 'install', market: 'reader', app: 'reader', chat_id: 'chat-1' }, quietly))
+    await expect(runAppAgentAction({ action: 'install', market: 'reader', app: 'reader', chat_id: 'chat-1' }, quietly))
       .rejects.toThrow(/exactly one of source_dir, source_message_id, market or app/);
-    await expect(runExtensionAgentAction({ action: 'install' }, quietly))
+    await expect(runAppAgentAction({ action: 'install' }, quietly))
       .rejects.toThrow(/exactly one of source_dir, source_message_id, market or app/);
   });
 
@@ -1744,7 +1744,7 @@ describe('app_install { market }', () => {
     };
     inspectDirectory.mockReturnValue({ manifest: vote, manifestDigest: 'digest-v' });
     installFromDirectory.mockReturnValue({ manifest: vote, rootDir: '/installed/dinner-vote' });
-    const result = await runExtensionAgentAction(
+    const result = await runAppAgentAction(
       { action: 'install', market: 'dinner-vote' },
       { ...quietly, market: marketWith({ 'dinner-vote': offered(vote) }) },
     ) as { next?: string };

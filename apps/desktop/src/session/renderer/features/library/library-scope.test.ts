@@ -72,7 +72,7 @@ const { IntegrationsProvider, useIntegrationsContext } = await import(
 const { useGitHubAccounts } = await import('@renderer/lib/hooks/useGithubAccounts');
 const { useManagementAgents } = await import('@renderer/lib/stores/use-agents');
 const { followRendererSession, queryClient: replicaClient } = await import('@/lib/replica');
-const { AppsLibraryPage: ExtensionsLibraryPage } = await import('./apps-library-page');
+const { AppsLibraryPage } = await import('./apps-library-page');
 
 type Seen = {
   integrations: ReturnType<typeof useIntegrationsContext>;
@@ -196,12 +196,12 @@ describe('资源库的机器选择管整个模块:每一格都跟着它(#6264)',
       lastSeenAt: null,
       hostKind: 'server',
     });
-    await render(React.createElement(LibraryHostProvider, { value: host }, React.createElement(ExtensionsLibraryPage)));
+    await render(React.createElement(LibraryHostProvider, { value: host }, React.createElement(AppsLibraryPage)));
     const doc = dom.window.document;
     expect(doc.querySelector('[data-testid="local-extensions"]')).not.toBeNull();
     expect(doc.querySelector('[data-testid="apps-on-server"]')?.textContent).toContain('Linux 1');
 
-    await render(React.createElement(ExtensionsLibraryPage));
+    await render(React.createElement(AppsLibraryPage));
     expect(doc.querySelector('[data-testid="local-extensions"]')).not.toBeNull();
     expect(doc.querySelector('[data-testid="apps-on-server"]')).toBeNull();
   });
@@ -214,7 +214,7 @@ describe('资源库的机器选择管整个模块:每一格都跟着它(#6264)',
       lastSeenAt: null,
       hostKind: 'desktop',
     });
-    await render(React.createElement(LibraryHostProvider, { value: host }, React.createElement(ExtensionsLibraryPage)));
+    await render(React.createElement(LibraryHostProvider, { value: host }, React.createElement(AppsLibraryPage)));
     const doc = dom.window.document;
     expect(doc.querySelector('[data-testid="local-extensions"]')).not.toBeNull();
     expect(doc.querySelector('[data-testid="apps-on-server"]')).toBeNull();

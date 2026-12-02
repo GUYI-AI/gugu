@@ -97,7 +97,7 @@ vi.mock('../../../../apps/desktop/src/session/renderer/localization/locale-store
   }
 })
 
-const { AppBundleCard: ExtensionBundleCard } = await import('../../../../apps/desktop/src/components/appBundle/AppBundleCard')
+const { AppBundleCard } = await import('../../../../apps/desktop/src/components/appBundle/AppBundleCard')
 const { createReactHarness } = await import('../../../support/testHarness')
 const { followRendererSession } = await import('../../../../apps/desktop/src/lib/replica')
 // The package summary is the account's replica: a signed-in account reads it.
@@ -121,7 +121,7 @@ const OLD_CARD = { source: { kind: 'url' as const, url: URL_ }, messageId: 'm-ol
 async function card(pkg: { source: unknown; messageId: string } = OLD_CARD) {
   const harness = createReactHarness()
   harnesses.push(harness)
-  await harness.render(createElement(ExtensionBundleCard, { meta: { sizeBytes: 1024, fileName: 'reader-1.0.0.guguext' }, card: pkg as never, isMine: false, chatId: 'g1' }))
+  await harness.render(createElement(AppBundleCard, { meta: { sizeBytes: 1024, fileName: 'reader-1.0.0.guguext' }, card: pkg as never, isMine: false, chatId: 'g1' }))
   // The summary arrives a tick later (the package's replica read, then react-query's notify).
   await act(async () => { await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="app-bundle-card-reading"]')).toBeNull()) })
   const q = (selector: string) => harness.container.querySelector<HTMLElement>(selector)

@@ -59,7 +59,7 @@ vi.mock('@renderer/features/library/library-host', async () => ({
 }));
 
 const { SessionLocalizationProvider } = await import('@renderer/localization/localization-provider');
-const { AppsSettingsCard: ExtensionsSettingsCard } = await import('./AppsSettingsCard');
+const { AppsSettingsCard } = await import('./AppsSettingsCard');
 const { appState } = await import('@renderer/lib/stores/app-state');
 const { openAppsLocation } = await import('@renderer/features/apps/apps-location');
 
@@ -76,7 +76,7 @@ describe('the App page when a read fails or cannot be asked', () => {
   async function open(renderInstalledApps?: (items: readonly { id: string }[]) => null) {
     await act(async () => {
       root.render(React.createElement(QueryClientProvider, { client: new QueryClient() }, React.createElement(SessionLocalizationProvider, null,
-        React.createElement(ExtensionsSettingsCard, renderInstalledApps ? { renderInstalledApps } : {}))));
+        React.createElement(AppsSettingsCard, renderInstalledApps ? { renderInstalledApps } : {}))));
     });
   }
 

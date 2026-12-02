@@ -25,7 +25,7 @@ vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { navigation: { nav
 vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 
 const { AppConversationFrame } = await import('./app-conversation-frame');
-const { applyAppHostAction: applyExtensionHostAction } = await import('@renderer/features/apps/host-action-handlers');
+const { applyAppHostAction } = await import('@renderer/features/apps/host-action-handlers');
 const { installShellSlots, readShellSlots } = await import('@/lib/shellSlots');
 const { installAppConversationSurfaceBridge, publishAppConversationSurfaces } = await import('@/lib/appConversationSurfaceBridge');
 const { CONVERSATION_SURFACE_PANEL_INSET: INSET } = await import('@shared/extensions/unread-binding');
@@ -124,11 +124,11 @@ describe('an App\'s main page beside its bound conversation', () => {
     expect(find('app-conversation-panel-expand')).toBeNull();
     expect(lastReport()).toMatchObject({ shown: { chatId: CHAT, collapsed: false } });
     // The App's `gugu.bindings.setPanel`, main having checked the page is drawn there: the window's host action.
-    await act(async () => { await applyExtensionHostAction({ origin: { pageId: null, extensionId: 'today', sessionId: null, tabId: 'dock', chatId: null }, action: { kind: 'conversationPanel', collapsed: true } }); });
+    await act(async () => { await applyAppHostAction({ origin: { pageId: null, extensionId: 'today', sessionId: null, tabId: 'dock', chatId: null }, action: { kind: 'conversationPanel', collapsed: true } }); });
     expect(find('app-conversation-panel')).toBeNull();
     expect(lastReport()).toMatchObject({ shown: { collapsed: true } });
     // Another App's action is that App's panel, not this one's.
-    await act(async () => { await applyExtensionHostAction({ origin: { pageId: null, extensionId: 'other', sessionId: null, tabId: 'dock', chatId: null }, action: { kind: 'conversationPanel', collapsed: false } }); });
+    await act(async () => { await applyAppHostAction({ origin: { pageId: null, extensionId: 'other', sessionId: null, tabId: 'dock', chatId: null }, action: { kind: 'conversationPanel', collapsed: false } }); });
     expect(find('app-conversation-panel')).toBeNull();
     // Opened again later: as it was left.
     await act(async () => root.unmount());

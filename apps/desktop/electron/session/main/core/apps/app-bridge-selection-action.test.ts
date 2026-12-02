@@ -71,29 +71,29 @@ vi.mock('@main/core/apps/app-bridge-relay', async (original) => {
   return { ...(await original<object>()), invokeInEmbedder: (...args: unknown[]) => state.invoke(...args) };
 });
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-const { bindAppSurface: bindExtensionSurface, unbindAppSurface: unbindExtensionSurface, registerAppBridge: registerExtensionBridge, setAppBridgeHost: setExtensionBridgeHost } = await import('./app-bridge');
+const { bindAppSurface, unbindAppSurface, registerAppBridge, setAppBridgeHost } = await import('./app-bridge');
 const { EXTENSION_BRIDGE_CHANNEL } = await import('@shared/extensions/bridge-protocol');
-registerExtensionBridge();
+registerAppBridge();
 
 const place = { rect: { x: 10, y: 20, width: 100, height: 18 }, viewport: { width: 800, height: 600 } };
 const raw = (method: string, args: unknown, gesture: boolean) => handlers.get(EXTENSION_BRIDGE_CHANNEL)!({ sender: { id: 7, session: {} } }, { method, args, gesture });
 const press = (args: Record<string, unknown>, gesture = true) => raw('filesSelectionAction', { action: 'cite', places: [{ at: { lines: '3-4' } }], text: 'words', ...place, ...args }, gesture);
-const bind = (more: Record<string, unknown>) => bindExtensionSurface({ webContentsId: 7, extensionId: 'workspace', tabId: 'files-tab', tabKind: 'workspace.files', ...more });
+const bind = (more: Record<string, unknown>) => bindAppSurface({ webContentsId: 7, extensionId: 'workspace', tabId: 'files-tab', tabKind: 'workspace.files', ...more });
 const asked = () => state.invoke.mock.calls.at(-1)?.[2] as Record<string, unknown>;
 const menuOf = async (ref: Record<string, unknown>) => ((await raw('filesOpen', { ref }, false)) as { value: { selectionMenu: { id: string }[] } }).value.selectionMenu.map(item => item.id);
 
 beforeEach(async () => {
   state.origin = 'market';
   state.invoke.mockClear();
-  unbindExtensionSurface(7);
-  setExtensionBridgeHost({ deliver: vi.fn(), selfGuguNumber: () => undefined, presentation: () => ({ locale: 'zh-CN', themeMode: 'light', fullscreen: false, windowFocused: true }) });
+  unbindAppSurface(7);
+  setAppBridgeHost({ deliver: vi.fn(), selfGuguNumber: () => undefined, presentation: () => ({ locale: 'zh-CN', themeMode: 'light', fullscreen: false, windowFocused: true }) });
 });
 
 describe('an opened file\'s menu on this page', () => {
   it('Comment where the page has a conversation and the file can be named; Copy alone otherwise', async () => {
     await bind({ workspace: sessionWorkspace('bound-task') });
     expect(await menuOf({ workspace: 'session:bound-task', id: 'docs/proof.md' })).toEqual(['copy', 'send']);
-    unbindExtensionSurface(7);
+    unbindAppSurface(7);
     await bind({ workspace: 'project:p-1', filePath: 'a.md' });
     expect(await menuOf({ workspace: 'project:p-1', id: 'a.md' })).toEqual(['copy']);
   });
@@ -146,13 +146,13 @@ it('refuses a press without the person\'s gesture, a malformed one, a file of a 
   expect(await press({ action: 'copy', file: { chat: GROUP, id: ITEM } })).toMatchObject({ ok: false, code: 'invalid' });
   expect(await press({ file: { chat: GROUP, id: ITEM }, rect: { ...place.rect, x: Number.NaN } })).toMatchObject({ ok: false, code: 'invalid' });
   expect(await press({ file: { id: ITEM_ELSEWHERE } })).toMatchObject({ ok: false, code: 'denied' });
-  unbindExtensionSurface(7);
+  unbindAppSurface(7);
   await bind({ workspace: sessionWorkspace('bound-task') });
   expect(await press({ file: { workspace: 'folder:dev-1/ws-1', id: 'AGENTS.md' } })).toMatchObject({ ok: false, code: 'denied' });
-  unbindExtensionSurface(7);
+  unbindAppSurface(7);
   await bind({ workspace: 'project:p-1', filePath: 'a.md' });
   expect(await press({ file: { workspace: 'project:p-1', id: 'a.md' } })).toMatchObject({ ok: false, code: 'denied' });
-  unbindExtensionSurface(7);
+  unbindAppSurface(7);
   await bind({ workspace: sessionWorkspace('bound-task'), operator: { kind: 'agent', id: 'user:agent-1' } });
   expect(await press({ file: { workspace: 'session:bound-task', id: 'a.md' } })).toMatchObject({ ok: false, code: 'denied' });
   expect(state.invoke).not.toHaveBeenCalled();

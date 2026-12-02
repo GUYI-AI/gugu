@@ -32,12 +32,12 @@ vi.mock('../../../../apps/desktop/src/components/appBundle/sharedPackages', () =
 
 const { phoneRuns } = await import('../../../../apps/desktop/src/components/appSlot/phoneAppHost')
 const { useChatOpener } = await import('../../../../apps/desktop/src/components/appSlot/useChatOpener')
-const { AppBundleCard: ExtensionBundleCard } = await import('../../../../apps/desktop/src/components/appBundle/AppBundleCard')
+const { AppBundleCard } = await import('../../../../apps/desktop/src/components/appBundle/AppBundleCard')
 // remote-hosts-store reads the store through app-state-ref, which app-state binds when it loads; this import loaded
 // app-state only through remote-hosts-store, so load it here as before.
 await import('@renderer/lib/stores/app-state')
 const { ChatStoreProvider } = await import('../../../../apps/desktop/src/store/chatContext')
-const { installedApps: installedExtensions } = await import('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps')
+const { installedApps } = await import('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps')
 const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')
 const { folderItem } = await import('../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-panel-item')
 const { askChat, openPanelItem, panelTabsOf, chatPaneOf, shownPanelTab } = await import('../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts')
@@ -51,7 +51,7 @@ const OWN_PAGE: Tab = { name: 'main', title: 'Board' }
 const GROUP_FILES: Tab = { name: 'main', title: 'Board', opensFiles: { chat: ['.board.json'] } }
 const SESSION_FILES: Tab = { name: 'main', title: 'Board', opensFiles: { session: ['TODO.md'] } }
 const install = (manifest: unknown) =>
-  act(() => installedExtensions.set(['local'], { extensions: manifest ? [manifest] : [], invalid: [] } as never))
+  act(() => installedApps.set(['local'], { extensions: manifest ? [manifest] : [], invalid: [] } as never))
 
 const { followRendererSession } = await import('../../../../apps/desktop/src/lib/replica')
 
@@ -185,7 +185,7 @@ describe("a card's 「打开」 is 「在本群打开」", () => {
   const show = async (chat: { id: string; kind: 'group' | 'dm' }) => {
     const value = { chats: [{ id: chat.id, kind: chat.kind }] } as never
     await harness.render(
-      createElement(ChatStoreProvider, { value }, createElement(ExtensionBundleCard, {
+      createElement(ChatStoreProvider, { value }, createElement(AppBundleCard, {
         meta: { sizeBytes: 10, fileName: 'board.guguext' },
         card: { source: { kind: 'url', url: 'https://files.invalid/board.guguext' }, messageId: 'm1' },
         isMine: false,

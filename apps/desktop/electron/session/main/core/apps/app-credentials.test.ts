@@ -109,7 +109,7 @@ describe('the picked credential, kept per App on this device', () => {
     const { mkdirSync, mkdtempSync, writeFileSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const path = await import('node:path');
-    const { AppsService: ExtensionsService } = await import('./apps-service');
+    const { AppsService } = await import('./apps-service');
     const work = mkdtempSync(path.join(tmpdir(), 'gugu-app-credentials-'));
     const source = path.join(work, 'source');
     mkdirSync(source, { recursive: true });
@@ -119,7 +119,7 @@ describe('the picked credential, kept per App on this device', () => {
       permissions: { network: ['api.github.com'], credentials: [{ site: 'github.com', header: 'Authorization', format: 'Bearer {value}' }] },
       contributes: { tabs: [{ name: 'main', title: 'PR' }] },
     }));
-    const service = new ExtensionsService(path.join(work, 'installed'));
+    const service = new AppsService(path.join(work, 'installed'));
     const install = () => service.installFromDirectory(source, service.inspectDirectory(source).manifestDigest, 'folder');
     install();
     service.setCredentialChoice('pr', 'github.com', 'c-mona');

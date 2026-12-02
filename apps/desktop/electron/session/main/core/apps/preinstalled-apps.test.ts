@@ -8,7 +8,7 @@ import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', getPath: () => '/nowhere' } }));
 vi.mock('@main/lib/logger', () => ({ log: { error: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn() } }));
 
-const { AppsService: ExtensionsService } = await import('./apps-service');
+const { AppsService } = await import('./apps-service');
 const { ensurePreinstalledApps } = await import('./preinstalled-apps');
 const { log } = await import('@main/lib/logger');
 
@@ -38,12 +38,12 @@ function bundle(dir: string, id: string, version: string, capabilities: string[]
 
 let root: string;
 let shipped: string;
-let service: InstanceType<typeof ExtensionsService>;
+let service: InstanceType<typeof AppsService>;
 beforeEach(() => {
   const base = mkdtempSync(path.join(tmpdir(), 'gugu-preinstalled-'));
-  root = path.join(base, 'task-extensions');
+  root = path.join(base, 'apps');
   shipped = path.join(base, 'preinstalled-apps');
-  service = new ExtensionsService(root);
+  service = new AppsService(root);
 });
 
 describe('preinstalled Apps', () => {

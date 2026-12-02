@@ -1469,7 +1469,7 @@ export function notifyAppAgentsChanged(agentId: string): void {
 
 async function flushAgentChanges(changed: string[]): Promise<void> {
   if (changed.length === 0) return;
-  const { visibleAgentsForApp: visibleAgentsForExtension } = await import('@main/core/apps/app-agents');
+  const { visibleAgentsForApp } = await import('@main/core/apps/app-agents');
   // One visibility computation per (extension, scope), not per page: every page of an App asks the same question.
   const visibleByKey = new Map<string, Map<string, string>>();
   // Every page that may call listAgents hears of the agents it would list — wherever it is, the background page too.
@@ -1488,7 +1488,7 @@ async function flushAgentChanges(changed: string[]): Promise<void> {
     let visible = visibleByKey.get(key);
     if (!visible) {
       try {
-        visible = await visibleAgentsForExtension({ scope, extensionId: surface.extensionId });
+        visible = await visibleAgentsForApp({ scope, extensionId: surface.extensionId });
       } catch (error) {
         // ❌ 不静默:一个扩展从此收不到状态变化,和「什么都没发生」在日志里长得一样。
         log.warn('Extension agent-change push: could not resolve visible agents', {
@@ -2010,38 +2010,38 @@ const appDispatchHandlers = {
   },
   async stopAgent(caller, args) {
     const { extensionId } = caller;
-    const { visibleAgentsForApp: visibleAgentsForExtension, stopAgentForApp: stopAgentForExtension } = await import('@main/core/apps/app-agents');
+    const { visibleAgentsForApp, stopAgentForApp } = await import('@main/core/apps/app-agents');
     // 只要 id 集,不要整份视图:后者会去读 ACP 活会话摘要,而那一步会把运行时
     // 进程启起来——一次范围检查不该有那种副作用。
     const scope = agentScope(extensionId, 'agents:control');
-    const visibleAgents = await visibleAgentsForExtension({ scope, extensionId });
+    const visibleAgents = await visibleAgentsForApp({ scope, extensionId });
     const agentId = String(args.agentId ?? '');
     // 停只在这台电脑上:`:all-machines` 让 messageAgent 够到别的电脑,❌ 让一条别处的 agent 在这里报成「看不见」。
     if (scope === 'all-machines' && !visibleAgents.has(agentId)) {
       throw new Error(`${agentId} is not an agent on this computer — stopAgent acts only here (messageAgent reaches your other computers)`);
     }
-    await stopAgentForExtension({ agentId, visibleAgents, bySession: await operatorSession(caller) });
+    await stopAgentForApp({ agentId, visibleAgents, bySession: await operatorSession(caller) });
     return undefined;
   },
   async readAgentHistory(caller, args) {
     const { extensionId } = caller;
     // 可见集合从 listAgents 那条同一条路算出来,而不是另写一遍过滤:「能看见谁」只有一个答案。
     // history 的范围独立于 read 的范围——一个扩展可以只声明 history:all,所以这里查的是 history 自己那档。
-    const { visibleAgentsForApp: visibleAgentsForExtension, readAgentHistoryForApp: readAgentHistoryForExtension } = await import('@main/core/apps/app-agents');
-    const visibleAgents = await visibleAgentsForExtension({ scope: agentScope(extensionId, 'agents:history'), extensionId });
+    const { visibleAgentsForApp, readAgentHistoryForApp } = await import('@main/core/apps/app-agents');
+    const visibleAgents = await visibleAgentsForApp({ scope: agentScope(extensionId, 'agents:history'), extensionId });
     // 游标原样过桥:它是运行时的 seq,不是这一层能编的东西。给了非数就当没给
     // ——❌ 别 `Number(x) || undefined` 悄悄把一个坏游标变成「从头读」。
     const before = args.before;
     if (before !== undefined && typeof before !== 'number') throw Object.assign(new Error('before must be a number, or absent'), { code: 'invalid' });
-    return await readAgentHistoryForExtension({ agentId: String(args.agentId ?? ''), visibleAgents, ...(before === undefined ? {} : { before }) });
+    return await readAgentHistoryForApp({ agentId: String(args.agentId ?? ''), visibleAgents, ...(before === undefined ? {} : { before }) });
   },
   async listAgents(caller, args) {
     const { extensionId } = caller;
     // 范围在这里定,而且只在这里定:门禁查的是窄的那个词,宽窄之差不体现为「能不能调」,而体现为「答得多宽」。
     // 惰性 import:静态引它会把会话/DB/日志整条栈拖进桥的模块图;桥是每次 IPC 都要过的路,它的依赖越少越好。
-    const { listAgentsForApp: listAgentsForExtension } = await import('@main/core/apps/app-agents');
+    const { listAgentsForApp } = await import('@main/core/apps/app-agents');
     const scope = agentScope(extensionId, 'agents:read');
-    const { agents, unreached } = await listAgentsForExtension({ scope, extensionId });
+    const { agents, unreached } = await listAgentsForApp({ scope, extensionId });
     // 问不到的机器(离线、太旧、没回话)不在清单里,记一条,❌ 静默。
     for (const machine of unreached) log.warn('listAgents: another machine was not read', { extensionId, ...machine });
     // Monitoring must distinguish an unreachable computer from a removed agent. Scope and rows stay the same.
@@ -2054,8 +2054,8 @@ const appDispatchHandlers = {
   async notify(caller, args) {
     const { extensionId } = caller;
     // What a click opens is the call's to say (`open`), wherever the page that posts it is.
-    const { showAppNotification: showExtensionNotification } = await import('@main/core/apps/app-notifications');
-    return await showExtensionNotification({ extensionId, request: args }, deliverToApp);
+    const { showAppNotification } = await import('@main/core/apps/app-notifications');
+    return await showAppNotification({ extensionId, request: args }, deliverToApp);
   },
   async linkTo(caller, args) {
     const { extensionId } = caller;
@@ -2436,20 +2436,20 @@ const fileDispatchHandlers = {
 
 const surfaceDispatchHandlers = {
   async projectionMediaOpen(caller, args) {
-    const { appProjectionViewers: extensionProjectionViewers } = await import('./projection-viewer-host');
-    return await extensionProjectionViewers.acquire(caller, args.sourceId);
+    const { appProjectionViewers } = await import('./projection-viewer-host');
+    return await appProjectionViewers.acquire(caller, args.sourceId);
   },
   async projectionMediaAnswer(caller, args) {
-    const { appProjectionViewers: extensionProjectionViewers } = await import('./projection-viewer-host');
-    return await extensionProjectionViewers.answer(caller, args);
+    const { appProjectionViewers } = await import('./projection-viewer-host');
+    return await appProjectionViewers.answer(caller, args);
   },
   async projectionMediaSign(caller, args) {
-    const { appProjectionViewers: extensionProjectionViewers } = await import('./projection-viewer-host');
-    return extensionProjectionViewers.sign(caller, args);
+    const { appProjectionViewers } = await import('./projection-viewer-host');
+    return appProjectionViewers.sign(caller, args);
   },
   async projectionMediaClose(caller, args) {
-    const { appProjectionViewers: extensionProjectionViewers } = await import('./projection-viewer-host');
-    return await extensionProjectionViewers.release(caller, args.id);
+    const { appProjectionViewers } = await import('./projection-viewer-host');
+    return await appProjectionViewers.release(caller, args.id);
   },
   async appSurfaceScreen(_caller, args) {
     const { appSurfaceScreen } = await loadAppSurfaces();
