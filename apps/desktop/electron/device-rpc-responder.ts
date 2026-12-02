@@ -46,6 +46,58 @@ type RpcSupabaseClient<TChannel> = {
   removeChannel: (channel: TChannel) => unknown
 }
 
+type DeviceRpcSubscriptionState = { active: boolean; subscribed: boolean }
+
+function receiveSharedDeviceRpc(
+  payload: unknown,
+  askers: Pick<ReturnType<typeof createDeviceRpcAskers>, 'attach'>,
+  handle: ReturnType<typeof createDeviceRpcRequestHandler>,
+  reply: PublishDeviceRpcReply,
+  publishEvent: PublishDeviceRpcEvent,
+): void {
+  const request = parseDeviceRpcRequest(payload)
+  if (!request || request.type.endsWith(':reply')) return
+  if (request.type === DEVICE_RPC_ATTACH) return askers.attach(request)
+  if (SHARED_TOPIC_REQUESTS.test(request.type)) return void handle(payload, reply, publishEvent)
+  // 不报到、直接在共用 topic 上问的,是协议 9 之前的咕咕:当场说清,让那一端说「请更新」(❌ 让它干等到超时)。
+  void Promise.resolve(reply(createDeviceRpcReplyEnvelope(request.type, request.request_id, {
+    error: {
+      code: 'client_outdated',
+      message: `Gugu on the device asking is too old (this machine needs protocol ${MIN_CLIENT_PROTOCOL}): update Gugu there`
+    }
+  }))).catch(() => undefined)
+}
+
+function observeDeviceRpcStatus({ state, deviceId, onSubscribed, announceHost, publishEvent, warn }: {
+  state: DeviceRpcSubscriptionState
+  deviceId: string
+  onSubscribed?: (deviceId: string) => void
+  announceHost: boolean
+  publishEvent: PublishDeviceRpcEvent
+  warn: (message: string) => void
+}): (status: string, err?: Error) => void {
+  // 这一份宿主处理器头一回订上频道时说一声「宿主起来了」:订着这条频道的别的桌面 / 手机据此作废对着没起来的这台发出去的开线、
+  // 立刻重开。只说一次 —— 频道断了又订上时窗口还在(处理器没换),再说就会让别人白白拆掉好好的窗口。
+  let announced = false
+  return (status, err) => {
+    const name = subscribeStatusName(status)
+    if (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED')) {
+      state.subscribed = state.active
+      if (state.active) onSubscribed?.(deviceId)
+      if (announceHost && !announced) {
+        announced = true
+        void Promise.resolve(publishEvent({ type: SESSION_HOST_READY_EVENT })).catch((error: unknown) => {
+          warn(`[device-rpc] host ready announce failed: ${(error as Error)?.message ?? String(error)}`)
+        })
+      }
+      return
+    }
+    if (!isSubscribeFailure(status) || !state.active) return
+    state.subscribed = false
+    warn(`[device-rpc] subscribe failed: ${name}${err ? ` ${(err as Error).message}` : ''}`)
+  }
+}
+
 export function createDesktopDeviceRpcSubscription<TChannel>({
   supabase,
   warn = console.warn,
@@ -72,8 +124,7 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
   }
 }): SubscribeDeviceRpc {
   return async ({ deviceId }) => {
-    let active = true
-    let rpcSubscribed = false
+    const state: DeviceRpcSubscriptionState = { active: true, subscribed: false }
     let liveChannel: RpcChannel | null = null
     const realtimeClient = {
       realtime: supabase.realtime,
@@ -90,7 +141,7 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
       return sendBroadcast(liveChannel, 'broadcast', payload)
     }
     const publishEvent: PublishDeviceRpcEvent = (payload) => {
-      if (!active || !liveChannel) return
+      if (!state.active || !liveChannel) return
       return sendBroadcast(liveChannel, 'broadcast', payload)
     }
     // #7233 每个报到过的发问端一条线:它的请求、回包、窗口回帧都走那条(device-rpc-askers.ts)。
@@ -103,7 +154,7 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
       warn,
     })
     const createRpcChannel = () => {
-      rpcSubscribed = false
+      state.subscribed = false
       const channel = supabase.channel(deviceRpcChannelName(deviceId), {
         config: {
           private: true,
@@ -113,65 +164,36 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
       const rpcChannel = channel as TChannel & RpcChannel & ElectronManagedRealtimeChannel
       liveChannel = rpcChannel
       for (const [event, receive] of Object.entries(broadcastEvents ?? {})) {
-        rpcChannel.on('broadcast', { event }, payload => { if (active) receive(deviceId, payload) })
+        rpcChannel.on('broadcast', { event }, payload => { if (state.active) receive(deviceId, payload) })
       }
       rpcChannel.on('broadcast', { event: 'broadcast' }, (payload) => {
-        if (!active || liveChannel !== rpcChannel) return
-        const request = parseDeviceRpcRequest(payload)
-        if (!request || request.type.endsWith(':reply')) return
-        if (request.type === DEVICE_RPC_ATTACH) return askers.attach(request)
-        if (SHARED_TOPIC_REQUESTS.test(request.type)) return void handleRequest(payload, publishReply, publishEvent)
-        // 不报到、直接在共用 topic 上问的,是协议 9 之前的咕咕:当场说清,让那一端说「请更新」(❌ 让它干等到超时)。
-        void Promise.resolve(publishReply(createDeviceRpcReplyEnvelope(request.type, request.request_id, {
-          error: {
-            code: 'client_outdated',
-            message: `Gugu on the device asking is too old (this machine needs protocol ${MIN_CLIENT_PROTOCOL}): update Gugu there`
-          }
-        }))).catch(() => undefined)
+        if (!state.active || liveChannel !== rpcChannel) return
+        receiveSharedDeviceRpc(payload, askers, handleRequest, publishReply, publishEvent)
       })
       return rpcChannel
     }
     // 活着的那一声:共用 topic 与每条在的发问端线上各一条,订阅方的看门狗靠它(#840)。空闲的发问端线顺手离开。
     const aliveTimer = setInterval(() => {
-      if (!active || !rpcSubscribed) return
+      if (!state.active || !state.subscribed) return
       void Promise.resolve(publishEvent({ type: DEVICE_RPC_ALIVE })).catch(() => undefined)
       askers.alive()
     }, DEVICE_RPC_ALIVE_MS)
     const sweepTimer = setInterval(() => {
-      if (active) askers.sweep()
+      if (state.active) askers.sweep()
     }, 30_000)
     aliveTimer.unref?.()
     sweepTimer.unref?.()
     const rpcChannel = createRpcChannel()
-    // 这一份宿主处理器头一回订上频道时说一声「宿主起来了」:订着这条频道的别的桌面 / 手机据此作废对着没起来的这台发出去的开线、
-    // 立刻重开。只说一次 —— 频道断了又订上时窗口还在(处理器没换),再说就会让别人白白拆掉好好的窗口。
-    let announced = false
     const unsubscribe = await subscribeAuthenticatedElectronRealtimeChannel(realtimeClient, rpcChannel, {
       label: `device-rpc:${deviceId}`,
       createChannel: createRpcChannel,
-      onStatus: (status, err) => {
-        const name = subscribeStatusName(status)
-        if (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED')) {
-          rpcSubscribed = active
-          if (active) onSubscribed?.(deviceId)
-          if (hostHandlers && !announced) {
-            announced = true
-            void Promise.resolve(publishEvent({ type: SESSION_HOST_READY_EVENT })).catch((error: unknown) => {
-              warn(`[device-rpc] host ready announce failed: ${(error as Error)?.message ?? String(error)}`)
-            })
-          }
-          return
-        }
-        if (!isSubscribeFailure(status) || !active) return
-        rpcSubscribed = false
-        warn(`[device-rpc] subscribe failed: ${name}${err ? ` ${(err as Error).message}` : ''}`)
-      },
+      onStatus: observeDeviceRpcStatus({ state, deviceId, onSubscribed, announceHost: !!hostHandlers, publishEvent, warn }),
       reconnectOnStatus: (status) => isSubscribeFailure(status)
     })
 
     return () => {
-      active = false
-      rpcSubscribed = false
+      state.active = false
+      state.subscribed = false
       clearInterval(aliveTimer)
       clearInterval(sweepTimer)
       askers.dispose()
