@@ -327,9 +327,11 @@ async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending:
     ...(turn?.files?.length ? { files: turn.files } : {}),
     ...(delivery?.annotations?.length ? { annotations: delivery.annotations } : {}),
   };
-  const sent = pending.turn.kind === 'prompt'
-    ? await sendAcpPrompt(attempt, pending, pending.turn, attachments)
-    : await sendAcpFirstTurn(attempt, have, pending, attachments);
+  let sent: AcpAdmission;
+  switch (pending.turn.kind) {
+    case 'prompt': sent = await sendAcpPrompt(attempt, pending, pending.turn, attachments); break;
+    case 'chat-page-first-turn': sent = await sendAcpFirstTurn(attempt, have, pending, attachments); break;
+  }
   return acpDispatchReceipt(attempt, pending, sent);
 }
 
