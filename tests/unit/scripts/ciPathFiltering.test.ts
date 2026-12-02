@@ -179,6 +179,16 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       collectFiles: (_root, cmd) => cmd.job === 'unit' || cmd.job === 'unit-mac/unit' ? [spec] : [],
     }).gaps).toEqual([])
   })
+  it.each(['unverified-shard-count', 'other-runner-argument'])('rejects %s in macOS runner arguments', mutation => {
+    const entry = structuredClone(entries[0])
+    const use = entry.workflow.jobs['unit-mac'].uses
+    const step = entry.reusableWorkflows![use].workflow.jobs.unit.steps.at(-1)
+    if (mutation === 'unverified-shard-count') step.env.UNIT_SHARD_COUNT = '${{ github.run_number }}'
+    else step.run += ' --project="$OTHER_PROJECT"'
+    expect(() => collectAutomaticRunnerCommands({ workflows: [entry], changedPaths: ['tests/integration/new.test.ts'],
+      packageScripts: {}, unitRoute: 'unit-mac',
+    })).toThrow(mutation === 'unverified-shard-count' ? 'cannot be resolved statically' : 'dynamic runner arguments')
+  })
   it.each(['constant-false', 'missing-step', 'wrong-event', 'wrong-checkout', 'wrong-output', 'workflow-bash-env', 'job-bash-env', 'job-container', 'workflow-path', 'workflow-loader', 'job-services', 'job-defaults', 'workflow-defaults'])('rejects %s classifiers in both coverage and canonical', mutation => {
     const entry = structuredClone(entries[0])
     const steps = entry.workflow.jobs.changes.steps

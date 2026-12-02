@@ -535,19 +535,29 @@ export function collectAutomaticRunnerCommands({
           ? matrixAssignments(job, `${entry.path} job ${jobId}`)
           : macUnitShardAssignments(count)
         const run = count === undefined ? step.run : step.run.replaceAll('${{ inputs.shards }}', String(count))
+        // Only the verified Mac route can bind shell arguments from its two numeric shard inputs.
+        const macShardEnv = count !== undefined && step.env?.UNIT_SHARD === '${{ matrix.shard }}'
+          && step.env?.UNIT_SHARD_COUNT === '${{ inputs.shards }}'
+        const stepEnv = macShardEnv ? { ...step.env, UNIT_SHARD_COUNT: count } : step.env
         for (const assignment of assignments) {
           const expandedRun = applyMatrix(run, assignment, label)
+          const env = resolvedEnvironment(assignment, label, entry.workflow.env, job.env, stepEnv)
           for (const command of extractRunnerCommands(expandedRun, packageScripts)) {
-            if (command.args.some((argument) => /\$(?:\{?[A-Za-z_]|\()/.test(argument))) {
+            const args = macShardEnv && command.runner === 'vitest'
+              ? command.args.map((argument) => argument === '--shard=$UNIT_SHARD/$UNIT_SHARD_COUNT'
+                ? `--shard=${env.UNIT_SHARD}/${env.UNIT_SHARD_COUNT}` : argument)
+              : command.args
+            if (args.some((argument) => /\$(?:\{?[A-Za-z_]|\()/.test(argument))) {
               throw new Error(
                 `${label} has dynamic runner arguments that cannot be collected reliably`
               )
             }
             commands.push({
               ...command,
+              args,
               workflow: entry.path,
               job: jobId,
-              env: resolvedEnvironment(assignment, label, entry.workflow.env, job.env, step.env)
+              env,
             })
           }
         }
