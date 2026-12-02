@@ -19,12 +19,12 @@ describe('login shell probe args', () => {
   })
 
   it('passes a scrubbed copy of the AppImage environment to the login shell probe', () => {
-    const appDir = '/tmp/.mount_gugu'
+    const appDir = '/fixtures/appimage-root'
     const env: NodeJS.ProcessEnv = {
       SHELL: '/bin/bash',
       APPDIR: appDir,
       APPIMAGE: '/home/user/gugu.AppImage',
-      PATH: ['/custom/bin', appDir + '/usr/bin', '/tmp/.mount_other/bin', '/usr/bin'].join(delimiter),
+      PATH: ['/custom/bin', appDir + '/usr/bin', '/usr/bin'].join(delimiter),
       PYTHONPATH: appDir + '/python',
       LC_ALL: 'C',
       DISABLE_AUTO_UPDATE: 'false',
