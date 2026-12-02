@@ -84,7 +84,6 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
   // A credential deleted elsewhere returns to the list instead of showing a stale page.
   useEffect(() => { if ('id' in view && view.id && snapshot && !item) setView({ kind: 'list' }) }, [view, snapshot, item])
   const go = (next: View) => { clear(); setView(next) }
-
   const props = { snapshot, busy, run, go, error }
   const offer = <RecoveryOffer snapshot={snapshot} />
   const screen = (() => {
@@ -158,14 +157,13 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
   const back = () => go(item ? { kind: 'detail', id: item.reference.id } : { kind: 'list' })
   useSettingsDetail(editing ? `password-edit:${item.reference.id}` : 'password-add', editing ? title(item) : t('passwords.addTitle'), back)
   const draft = request?.draft
-  const [origin, setOrigin] = useState(item?.origin ?? draft?.origin ?? '')
-  const [name, setName] = useState(draft?.name ?? item?.name ?? '')
-  const [account, setAccount] = useState(draft?.account || item?.account || '')
-  const [accountSecret, setAccountSecret] = useState(draft?.accountSecret ?? item?.accountSecret ?? false)
-  const [password, setPassword] = useState(draft?.password ?? '')
-  const [sites, setSites] = useState<string[]>(item?.sites ?? [])
+  const [origin, setOrigin] = useState(() => item?.origin ?? draft?.origin ?? '')
+  const [name, setName] = useState(() => draft?.name ?? item?.name ?? '')
+  const [account, setAccount] = useState(() => draft?.account || item?.account || '')
+  const [accountSecret, setAccountSecret] = useState(() => draft?.accountSecret ?? item?.accountSecret ?? false)
+  const [password, setPassword] = useState(() => draft?.password ?? '')
+  const [sites, setSites] = useState<string[]>(() => item?.sites ?? [])
   const [shown, setShown] = useState(false)
-  // A credential without a login (an API key) does not carry two empty rows; they come back on request.
   const [login, setLogin] = useState(() => !item || !!item.maskedAccount || !!item.account || item.hasPassword || !!draft?.account || !!draft?.password)
   // Blank keeps a stored secret. Only an explicit proposal pre-fills it.
   const [fields, setFields] = useState<PasswordField[]>(() => {
@@ -178,16 +176,23 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
   const storedField = (id: string) => item?.fields.some(field => field.id === id)
   const updateField = (index: number, patch: Partial<PasswordField>) => setFields(list => list.map((field, at) => at === index ? { ...field, ...patch } : field))
   useEffect(() => () => { setPassword(''); setAccount(''); setFields([]) }, [])
-  const keep = editing ? '••••••••' : undefined
+  const keep = '••••••••'
   const submit = async () => {
     const result = await run({ type: 'save', origin: origin.trim(), name: name.trim(), account, accountSecret, password,
       fields: fields.filter(field => field.name.trim()).map(field => ({ ...field, name: field.name.trim(), secret: field.secret ?? true })), sites, reference: item?.reference, requestId: request?.id })
     setPassword('')
-    if (result) {
-      const saved = editing ? item : result.snapshot.items.find(value => value.origin === new URL(origin.trim()).origin)
-      go(saved ? { kind: 'detail', id: saved.reference.id } : { kind: 'list' })
-    }
+    if (!result) return
+    const saved = editing ? item : result.snapshot.items.find(value => value.origin === new URL(origin.trim()).origin)
+    go(saved ? { kind: 'detail', id: saved.reference.id } : { kind: 'list' })
   }
+  const loginRows = () => <>
+    {login && <SettingsRow className={ROW} title={t('passwords.account')} control={control(<Field.Input variant="bare" className={INLINE} aria-label={t('passwords.account')} autoComplete="off" type={accountSecret ? 'password' : 'text'} value={account}
+      placeholder={editing && accountSecret && item.maskedAccount ? keep : t('passwords.accountPlaceholder')} onChange={event => setAccount(event.target.value)} />,
+      secretMark(t, t('passwords.account'), accountSecret, setAccountSecret))} />}
+    {login && <SettingsRow className={ROW} title={t('passwords.password')} control={control(
+      <Field.Input variant="bare" className={INLINE} aria-label={t('passwords.password')} type={shown ? 'text' : 'password'} autoComplete="new-password" value={password} placeholder={editing && item.hasPassword ? keep : t('passwords.password')} onChange={event => setPassword(event.target.value)} />,
+      !!password && <IconButton key="show" size="sm" aria-label={t(shown ? 'passwords.hidePassword' : 'passwords.showPassword')} onClick={() => setShown(value => !value)}>{shown ? <EyeOff /> : <Eye />}</IconButton>)} />}
+  </>
   return <SettingsPage data-testid="password-form">
     {draft && <SettingsNote>{t(editing ? 'passwords.requestEdit' : 'passwords.requestSave', { agent: draft.agentName })}</SettingsNote>}
     <form className="contents" onSubmit={event => { event.preventDefault(); void submit() }}>
@@ -201,12 +206,7 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
         </div>} />}
       </SettingsGroup>
       <SettingsGroup>
-        {login && <SettingsRow className={ROW} title={t('passwords.account')} control={control(<Field.Input variant="bare" className={INLINE} aria-label={t('passwords.account')} autoComplete="off" type={accountSecret ? 'password' : 'text'} value={account}
-          placeholder={editing && accountSecret && item.maskedAccount ? keep : t('passwords.accountPlaceholder')} onChange={event => setAccount(event.target.value)} />,
-          secretMark(t, t('passwords.account'), accountSecret, setAccountSecret))} />}
-        {login && <SettingsRow className={ROW} title={t('passwords.password')} control={control(
-          <Field.Input variant="bare" className={INLINE} aria-label={t('passwords.password')} type={shown ? 'text' : 'password'} autoComplete="new-password" value={password} placeholder={editing && item.hasPassword ? keep : t('passwords.password')} onChange={event => setPassword(event.target.value)} />,
-          !!password && <IconButton key="show" size="sm" aria-label={t(shown ? 'passwords.hidePassword' : 'passwords.showPassword')} onClick={() => setShown(value => !value)}>{shown ? <EyeOff /> : <Eye />}</IconButton>)} />}
+        {loginRows()}
         {fields.map((field, index) => {
           const label = field.name || t('passwords.thisField')
           const secret = field.secret !== false
