@@ -3,21 +3,27 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-const names = ['fatalSessionpageBoot', 'ensureSessionpageSessionReady', 'loadEmdashBridge']
-const entry = new URL('../../../../apps/desktop/electron/main.ts', import.meta.url)
-const source = ts.createSourceFile('main.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
-const functions = source.statements.filter(statement =>
-  ts.isFunctionDeclaration(statement) && names.some(name => name === statement.name?.text))
-if (functions.length !== names.length) throw new Error('Missing desktop sessionpage boot port declarations')
-const { outputText } = ts.transpileModule(
-  functions.map(statement => statement.getText(source)).join('\n') + `\n({ ${names.join(', ')} })`,
-  { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
-)
+const directory = new URL('../../../../apps/desktop/electron/', import.meta.url)
+const entry = ts.createSourceFile('main.ts', readFileSync(new URL('main.ts', directory), 'utf8'), ts.ScriptTarget.ESNext, true)
+const bindings = entry.statements.find(statement => ts.isVariableStatement(statement) &&
+  statement.declarationList.declarations.some(declaration => declaration.initializer &&
+    ts.isCallExpression(declaration.initializer) &&
+    declaration.initializer.expression.getText(entry) === 'createDesktopSessionpageBootPorts'))
+const moduleFile = new URL('desktop-sessionpage-boot-ports.ts', directory)
+const source = ts.createSourceFile('desktop-sessionpage-boot-ports.ts', readFileSync(moduleFile, 'utf8'), ts.ScriptTarget.ESNext, true)
+const factory = source.statements.find(statement =>
+  ts.isFunctionDeclaration(statement) && statement.name?.text === 'createDesktopSessionpageBootPorts')
+if (!bindings || !factory) throw new Error('Missing desktop sessionpage boot ports')
+const { outputText } = ts.transpileModule([
+  factory.getText(source), bindings.getText(entry),
+  ';({ fatalSessionpageBoot, ensureSessionpageSessionReady, loadEmdashBridge })',
+].join('\n'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
 
 function setup() {
   const adopted = { label: 'adopted' }
   const modules = { label: 'module' }
   const globals = {
+    exports: {},
     sessionpagePlatformRecovery: null as { ensureReady(id: string, trigger: string): Promise<unknown> } | null,
     emdashBridge: null as { label: string } | null,
     emdashBridgeModule: modules,

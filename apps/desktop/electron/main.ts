@@ -159,7 +159,8 @@ import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-d
 import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve-attach-delivery'
 import './sessionpage/turn-lifecycle-relay' // load order only: used by ./sessionpage-pty-start
 import './sessionpage/sessionpage-session-runtime-registry' // load order only: used by ./sessionpage-pty-start
-import { fatalSessionpageBoot as showFatalSessionpageBoot, type FatalBootDeps } from './sessionpage/fatal-boot'
+import './sessionpage/fatal-boot' // load order only: used by ./desktop-sessionpage-boot-ports
+import type { FatalBootDeps } from './sessionpage/fatal-boot'
 import './sessionpage/agent-status-feed' // load order only: used by ./sessionpage/desktop-delivery-lifecycle
 // 该模块的加载副作用把 app-server 认领者注册进投递注册表(spec session-injection「认领者是注册表」)。
 import {
@@ -228,7 +229,8 @@ import './sessionpage/sessionpage-session-agent' // load order only: used by ./s
 import '../src/session/shared/extensions/scheme' // load order only: used by ./desktop-early-startup
 // 同上:零依赖常量模块。❌ 别从 files/preview-protocol 里取 —— 那条会把会话页主进程图提上来。
 import '../src/session/shared/preview/preview-url' // load order only: used by ./desktop-early-startup
-import { adoptEmdashBridge } from './emdash-bridge-loader'
+import './emdash-bridge-loader' // load order only: used by ./desktop-sessionpage-boot-ports
+import { createDesktopSessionpageBootPorts } from './desktop-sessionpage-boot-ports'
 import '@gugu/core/shared/ui/guguLink' // load order only: used by ./desktop-startup-environment
 
 installDesktopSchemePrivileges()
@@ -413,6 +415,27 @@ let deviceProjectsPublisher: DeviceProjectsPublisher | null = null
 // @@@local-device-truth (#777) - retained so localDeviceId can resolve this machine's device id
 // instead of returning null → misrouting. Same provider the host ticks with.
 let authProvider: RuntimeAuthProvider | null = null
+const { loadEmdashBridge, fatalSessionpageBoot, ensureSessionpageSessionReady } = createDesktopSessionpageBootPorts({
+  readBridge: () => emdashBridge,
+  readBridgeLoader: () => ({
+    emdashBridgeModule: () => emdashBridgeModule,
+    setEmdashBridge: (bridge) => { emdashBridge = bridge },
+    publishSessionHostLocale,
+    notificationGate,
+    projectionDeviceRuntime,
+    crossMachine,
+    crossMachineRequester: () => crossMachineRequester,
+    mainWindow: () => mainWindow,
+    currentHostLocale,
+    readWindowTone,
+    hostThemeColors: () => hostThemeColors,
+    selfGuguNumber,
+    hostPresentationListeners,
+    fatalSessionpageBoot,
+  }),
+  readFatalBootDeps: () => fatalBootDeps,
+  readPlatformRecovery: () => sessionpagePlatformRecovery,
+})
 const createDeviceSessionpageBridge = createDeviceSessionpageBridgeFactory(() => ({
   getSessionpageLocalDelivery, stopSessionpageAgent, retireSessionpageAgent, ensureSessionpageSessionReady,
   applyAgentModelSelectionOnDevice, desktopAuthProvider, loadEmdashBridge,
@@ -1127,9 +1150,6 @@ const recordDeviceSleep = createDesktopSleepRecorder(loadEmdashBridge)
 // 诊断日志必须先打(冒烟/CI 靠 FAILED 行断言)再退。错误框挂在主窗口上、不堵主线程,被导航打断的不算
 // (sessionpage/fatal-boot.ts)。
 const fatalBootDeps: FatalBootDeps = { title: () => hostCopy().fatalBoot.title, window: () => mainWindow, dialog, exit: (code) => app.exit(code), log: createLogger('sessionpage') }
-function fatalSessionpageBoot(err: unknown): void {
-  showFatalSessionpageBoot(err, fatalBootDeps)
-}
 ipcMain.handle('app:relaunch', () => scheduleDesktopRelaunch(relaunchLogger))
 
 registerSessionpageShellIpcHandlers({
@@ -1140,14 +1160,6 @@ registerSessionpageShellIpcHandlers({
   localSessionPeers,
   sendUiEvent,
 })
-
-async function ensureSessionpageSessionReady(
-  sessionId: string,
-  trigger: string,
-): Promise<{ status: 'ready' } | { status: 'failed'; error: string }> {
-  return sessionpagePlatformRecovery?.ensureReady(sessionId, trigger)
-    ?? { status: 'ready' }
-}
 
 registerSessionpageAgentIpcHandlers({
   loadEmdashBridge,
@@ -1171,25 +1183,6 @@ const { tellRenamedAgentsSession } = installSessionIdentityEvents({
   onSessionpageSessionLive,
 })
 
-function loadEmdashBridge(): EmdashBridgeModule | null {
-  if (emdashBridge) return emdashBridge
-  return adoptEmdashBridge({
-    emdashBridgeModule: () => emdashBridgeModule,
-    setEmdashBridge: (bridge) => { emdashBridge = bridge },
-    publishSessionHostLocale,
-    notificationGate,
-    projectionDeviceRuntime,
-    crossMachine,
-    crossMachineRequester: () => crossMachineRequester,
-    mainWindow: () => mainWindow,
-    currentHostLocale,
-    readWindowTone,
-    hostThemeColors: () => hostThemeColors,
-    selfGuguNumber,
-    hostPresentationListeners,
-    fatalSessionpageBoot,
-  })
-}
 
 
 const desktopReady = createDesktopReadyStages({
