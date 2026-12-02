@@ -19,7 +19,7 @@ function Layout({ height = 120, split = false, filePane = false, hidden = false 
   return <><NoticeHost />
     <div style={{ position: 'fixed', left: 200, right: filePane ? 240 : 20, bottom: 20, display: hidden ? 'none' : 'flex', gap: 12 }}>
       {split && <div data-slot="composer" style={{ width: '40%', height: height + 50, background: 'white' }}><textarea aria-label="Topic message" /></div>}
-      <div data-slot="composer" data-testid="visible-composer" style={{ flex: 1, height, background: 'white', position: 'relative' }}>
+      <div data-slot="composer" data-testid="visible-composer" style={{ flex: 1, height, alignSelf: 'flex-end', background: 'white', position: 'relative' }}>
         <textarea aria-label="Message" style={{ width: '100%', height: '100%' }} /><button data-testid="send" style={{ position: 'absolute', right: 4, bottom: 4 }}>Send</button>
       </div>
     </div>
@@ -100,9 +100,10 @@ it('follows the highest composer as a split composer is added and removed', asyn
 
   await harness.render(<Layout split />)
   const topic = document.querySelector('[aria-label="Topic message"]')?.parentElement
-  expect(topic).toBeTruthy()
+  if (!topic) throw new Error('Missing split composer')
+  expect(topic.getBoundingClientRect().top).toBeLessThan(composer().getBoundingClientRect().top)
   await until('the notice clears the split composer', () =>
-    !!topic && Math.abs(topic.getBoundingClientRect().top - card().getBoundingClientRect().bottom - 8) < 1)
+    Math.abs(topic.getBoundingClientRect().top - card().getBoundingClientRect().bottom - 8) < 1)
 
   await harness.render(<Layout />)
   await until('the notice returns to the remaining composer', () => Math.abs(gap() - 8) < 1)
