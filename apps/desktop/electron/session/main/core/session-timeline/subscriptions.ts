@@ -124,12 +124,12 @@ export async function subscribe(
   // viewer swaps in for what it holds.
   stopFollow = tapMainEvents((channel, data) => {
     if (channel !== sessionChangedChannel.name || !attached) return;
-    const { sessionId, changes } = data as { sessionId?: string; changes?: { providerSessionId?: unknown } };
+    const { sessionId, changes } = data as { sessionId?: string; changes?: { providerSessionId?: unknown; nativeRecordPath?: true } };
     if (sessionId !== input.conversationId) return;
     const next = changes?.providerSessionId;
-    const moved = attached.standIn
+    const moved = changes?.nativeRecordPath === true || (attached.standIn
       ? recordReadable(input.conversationId)
-      : typeof next === 'string' && !!attached.providerSessionId && next !== attached.providerSessionId;
+      : typeof next === 'string' && !!attached.providerSessionId && next !== attached.providerSessionId);
     if (!moved) return;
     void attach({ epoch: 'record-moved', seq: 0 }).then((result) => {
       // A record that is not there yet keeps its stand-in, which goes on asking (`recordAvailable`).

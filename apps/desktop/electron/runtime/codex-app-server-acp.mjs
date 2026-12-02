@@ -2525,6 +2525,7 @@ async function forkAcpSession(id, params) {
   const models = await modelCatalogOnce()
   respond(id, {
     sessionId,
+    _meta: nativeRecordMeta(forked),
     configOptions: withModelConfigOptions(
       withPermissionModeConfigOptions(forked?.configOptions, responseModes),
       selectedModel,
@@ -2563,6 +2564,11 @@ function applyRequestedPermission(permission) {
 function markThreadEstablished(opened) {
   historyCanRevert = opened?.thread?.historyMode === 'paginated' && !opened?.thread?.ephemeral
   established = true
+}
+
+function nativeRecordMeta(opened) {
+  const path = opened?.thread?.path
+  return typeof path === 'string' && path ? { guguTranscript: { providerSessionId: sessionId, path } } : {}
 }
 
 function currentThreadProfile(opened) {
@@ -2624,6 +2630,7 @@ async function newAcpSession(id, params) {
   const models = await modelCatalogOnce()
   respond(id, {
     sessionId,
+    _meta: nativeRecordMeta(started),
     availableCommands: CODEX_OWN_COMMANDS,
     configOptions: withModelConfigOptions(
       withPermissionModeConfigOptions(started?.configOptions, responseModes),
@@ -2704,6 +2711,7 @@ async function resumeAcpSession(id, params) {
   if (resumedTurnId) beginCycle(resumedTurnId)
   sessionUpdate({ sessionUpdate: 'state_update', state: resumedTurnId ? 'running' : 'idle' })
   const setup = {
+    _meta: nativeRecordMeta(resumed),
     configOptions: withModelConfigOptions(
       withPermissionModeConfigOptions(resumed?.configOptions, responseModes),
       resumedModel,

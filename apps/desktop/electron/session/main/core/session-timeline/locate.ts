@@ -4,6 +4,7 @@ import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import type { SessionRecordHarness, SessionRecordLocator } from '@gugu/session-core/session-record';
 import { piAgentDir } from '@gugu/session-plugins/agents/pi-agent-dir';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
+import { codexRolloutPath, codexRolloutRoot } from '@gugu/core/local/codex-rollout-path';
 
 /**
  * 会话行 → 「这份记录在哪」。**纯路径拼接**：不碰磁盘、不判存在 —— 存不存在归记录源，
@@ -98,6 +99,8 @@ export type SessionRecordLocation =
   | { supported: false; reason: string };
 
 export type LocateSessionRecordInput = {
+  /** Native thread/start or resume location, persisted with that thread. */
+  recordPath?: string;
   /** `sessions.provider`。 */
   provider: string | null | undefined;
   /** `sessions.provider_session_id` —— provider 自己的会话 id（codex 那边就是 thread id）。 */
@@ -135,6 +138,14 @@ function candidates(paths: Array<string | null | undefined>): string[] {
   return out;
 }
 
+function codexLocation(providerSessionId: string, path: string | undefined, legacyRoots: string[]): SessionRecordLocation {
+  if (path === undefined) return { supported: true, locator: { harness: 'codex', providerSessionId, roots: legacyRoots } };
+  const recordPath = codexRolloutPath(providerSessionId, path);
+  // The tail stays in the reported store. Referenced parent/child records may live in an existing native store.
+  const roots = candidates([codexRolloutRoot(recordPath), ...legacyRoots]);
+  return { supported: true, locator: { harness: 'codex', providerSessionId, recordPath, roots } };
+}
+
 export function locateSessionRecord(input: LocateSessionRecordInput): SessionRecordLocation {
   const provider = input.provider?.trim() || '(未记录)';
   const row = formatRowFor(input.provider);
@@ -158,6 +169,7 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
   const where: Where = { env, home: input.homeDir ?? homedir(), guguHome: resolveGuguHome(env) };
   const managed = input.managedConfigRoot?.trim() || null;
   const dirs = input.managedOnly ? candidates([managed]) : candidates([...homesOf(row, where, managed), ...(input.fallbackConfigRoots ?? [])]);
+  if (row.format === 'codex') return codexLocation(providerSessionId, input.recordPath, dirs.map(dir => join(dir, row.sub)));
   if (!row.opencode) {
     return { supported: true, locator: { harness: row.format, providerSessionId, roots: dirs.map((dir) => join(dir, row.sub)) } };
   }
