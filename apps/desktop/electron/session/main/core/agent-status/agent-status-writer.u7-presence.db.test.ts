@@ -340,7 +340,7 @@ describe('U7 boot presence reconciliation through the real SQLite writer and def
     const route = vi.fn(async () => ({ status: 'accepted' as const, messageId: 'deferred', nativeReceiptId: 'receipt' }));
     setSessionMessageRouter(route);
     await boot(['survivor']);
-    stopDelivery = installDeferredMessageDelivery(agentStatusWriter);
+    stopDelivery = installDeferredMessageDelivery(agentStatusWriter, { enqueue: () => { throw new Error('session-life is not part of this test') } });
     await deferredMessagesSettled('survivor');
     expect(route).not.toHaveBeenCalled();
     expect(fixture.sqlite.prepare(`SELECT json_extract(metadata, '$.state') AS state FROM messages WHERE id='deferred'`).get())
