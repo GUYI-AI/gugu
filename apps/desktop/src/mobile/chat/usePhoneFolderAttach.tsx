@@ -70,9 +70,11 @@ export function usePhoneFolderAttach(project: ChatSessionFolders | null, devices
     } catch (cause) { log.warn({ error: String(cause), deviceId }, 'attach a project folder failed'); setError(true) }
     finally { setBusy(false) }
   }
-  const root = document.querySelector('[data-phone-shell]')
-  const picker = device && root ? createPortal(
-    <div className="gg-phone-folder-picker" data-testid="phone-session-attach-folder">
+  // @@@attach-page-layer - pushed over the creation sheets, so it lives where they do (body, @@@phone-root): inside the
+  // fixed shell its z-index only counts within the shell and the sheets' shade covered it. It carries the shell's scope
+  // attributes so the phone pane styles still apply.
+  const picker = device ? createPortal(
+    <div className="gg-phone-folder-picker" data-phone-shell="" data-ta-scope="" data-testid="phone-session-attach-folder">
       <Pane paneRole="detail" mobile className="gg-partners">
         <PaneHeader mobile leading={<PaneBackButton label={t('common.cancel')} onBack={close} />} title={t('composer.phoneTask.attachFolder')} />
         {error ? <p role="alert" className="gg-partners-error">{t('composer.phoneTask.attachFailed')}</p> : null}
@@ -88,7 +90,7 @@ export function usePhoneFolderAttach(project: ChatSessionFolders | null, devices
           <Button onClick={() => merge?.answer(true)}>{st('projects.folders.mergeConfirm')}</Button>
         </Dialog.Popup></Dialog.Viewport></Dialog.Portal>
       </Dialog.Root>
-    </div>, root,
+    </div>, document.body,
   ) : null
   return {
     added, picker,
