@@ -129,6 +129,8 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   const { params } = useParams('session');
   const agents = valueOf(useAgents());
   const { translate } = useSessionMessages();
+  // A row in a window's column opens its task in that window (screen-layout-actions @@@open-in-place).
+  const columnWindowId = placeWindowId(useContext(ColumnPlace) ?? undefined);
   const shownStatus = useShownAgentStatus();
   const assistantName = useShellIdentity()?.retiredAssistant?.display_name ?? null;
   // 这一行是谁 —— 指针停在行上,右侧弹出身份卡(#6092;任务名 / 设备 / 文件夹,点一行复制「标签：值」)。
@@ -201,8 +203,6 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   });
 
   // A row of the inner column (a group's agents) opens inside that group: the screen stays the group's (screen-layout `entry`).
-  // A row in a window's column opens its task in that window (screen-layout-actions @@@open-in-place).
-  const columnWindowId = placeWindowId(useContext(ColumnPlace) ?? undefined);
   const openSession = ({ beside = false }: { beside?: boolean } = {}) =>
     columnWindowId ? showInWindow(columnWindowId, { kind: 'session', projectId, sessionId })
       : rowVariant === 'section' ? screenLayout.withinEntry(() => openSidebarSession(projectId, sessionId, beside)) : openSidebarSession(projectId, sessionId, beside);
