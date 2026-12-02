@@ -330,7 +330,7 @@ import { createWechatHandoffHost } from './wechat/handoff-host'
 
 // ── Dual-instance support ────────────────────────────────────────────────────
 
-import { runLegacyDesktopMigrations } from './desktop-startup-maintenance'
+import { acquireDesktopInstance } from './desktop-startup-maintenance'
 import './working-directory' // load order only: used by ./desktop-startup-environment
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
 import './sessionpage/session-surface' // load order only: used by ./extension-gateway-runtime-host
@@ -443,16 +443,7 @@ declare const __GUGU_BUILD_DISTRIBUTION__: string
 configureDesktopRuntimeEnvironment(userDataDir, __GUGU_TIER__, __GUGU_BUILD_DISTRIBUTION__, message => console.log(message))
 // ────────────────────────────────────────────────────────────────────────────
 
-const hasSingleInstanceLock = app.requestSingleInstanceLock()
-if (!hasSingleInstanceLock) {
-  if (SERVER_MODE) {
-    process.stderr.write(`[server] 这个数据目录上已经有一个咕咕 server 在跑(${app.getPath('userData')})\n`)
-  }
-  app.quit()
-}
-if (hasSingleInstanceLock) {
-  runLegacyDesktopMigrations()
-}
+const hasSingleInstanceLock = acquireDesktopInstance(SERVER_MODE)
 
 let mainWindow: BrowserWindow | null = null
 const focusMainWindow = createMainWindowFocus({ get window() { return mainWindow } })

@@ -52,7 +52,12 @@ export function sweepDesktopStartupSettings(reportError: StartupMaintenanceLog['
     .catch((err) => { reportError('[sessionpage] stale settings sweep failed:', err) })
 }
 
-export function runLegacyDesktopMigrations(): void {
+export function acquireDesktopInstance(serverMode: boolean): boolean {
+  if (!app.requestSingleInstanceLock()) {
+    if (serverMode) process.stderr.write(`[server] 这个数据目录上已经有一个咕咕 server 在跑(${app.getPath('userData')})\n`)
+    app.quit()
+    return false
+  }
   const migrationLog = createLogger('browser/saved-login-migration')
   removeLegacyBrowserLogins(app.getPath('userData'), {
     info: (message, fields) => migrationLog.info(fields ?? {}, message),
@@ -63,4 +68,5 @@ export function runLegacyDesktopMigrations(): void {
     info: (message, fields) => panelMigrationLog.info(fields ?? {}, message),
     warn: (message, fields) => panelMigrationLog.warn(fields ?? {}, message),
   })
+  return true
 }

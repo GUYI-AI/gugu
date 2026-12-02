@@ -23,10 +23,10 @@ function start(ownsLock: boolean, SERVER_MODE = false) {
   const { outputText } = ts.transpileModule(helper, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const runLegacyDesktopMigrations = runInNewContext(`${outputText}\nexports.runLegacyDesktopMigrations`, {
+  const acquireDesktopInstance = runInNewContext(`${outputText}\nexports.acquireDesktopInstance`, {
     exports: {}, require: () => globals, process,
   })
-  const hasSingleInstanceLock = runInNewContext(`${source.slice(from, to)}\nhasSingleInstanceLock`, { ...globals, runLegacyDesktopMigrations })
+  const hasSingleInstanceLock = runInNewContext(`${source.slice(from, to)}\nhasSingleInstanceLock`, { ...globals, acquireDesktopInstance })
   return { ...globals, browserLog, panelLog, hasSingleInstanceLock }
 }
 
