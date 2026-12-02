@@ -8,7 +8,7 @@ import {
   resolveWindowsHandoffLaunch,
   resolveWindowsNodeScriptLaunch,
 } from '@gugu/session-core/exec';
-import { getWindowsEnvValue } from '@main/utils/windows-env';
+import { getWindowsEnvValue } from '../../../../foundation/windows-env';
 import {
   buildTmuxShellLine,
   getConfiguredTmuxBinary,

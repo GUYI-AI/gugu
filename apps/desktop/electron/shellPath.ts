@@ -11,7 +11,7 @@ import {
   getWindowsPathEnvKey,
   mergeWindowsPath,
   prependWindowsPathEntry,
-} from './sessionpage/host-api/shell-env'
+} from './foundation/windows-env'
 
 const FIELD_DELIMITER = '\x1f'
 const ENV_RECORD_DELIMITER = '\x1e'

@@ -5,7 +5,7 @@ import {
   getWindowsPathEnvKey,
   mergeWindowsPath,
   prependWindowsPathEntry,
-} from '../../../../apps/desktop/electron/session/main/utils/windows-env';
+} from '../../../../apps/desktop/electron/foundation/windows-env';
 
 describe('Windows environment paths', () => {
   const toolsBin = String.raw`C:\Tools\bin`;
