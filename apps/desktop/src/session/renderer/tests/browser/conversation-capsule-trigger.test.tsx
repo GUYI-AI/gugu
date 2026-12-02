@@ -80,14 +80,15 @@ it('turning the switch off removes both cues from an already open group card, an
   await waitFor(() => document.querySelector('[data-testid="group-details-entry-dot"]') && document.querySelector('.group-details-entry-label'));
 });
 
-function ConversationTab({ kind }: { kind: 'group' | 'dm' }) {
+function ConversationTab({ kind, name = 'w' }: { kind: 'group' | 'dm'; name?: string }) {
   const [title, setTitle] = useState<HTMLElement | null>(null);
-  return <>
-    <div data-chat-workspace-conversation-tab="" style={{ display: 'flex', width: 160, height: 34 }}>
-      <span ref={setTitle} className="flex flex-1" />
+  return <ChatWorkspaceTabContext.Provider value={{ role: 'conversation', layout: { showChatWorkspaceConversation() {} } as never }}>
+    <div style={{ display: 'flex', width: 160, height: 48 }}>
+      <ChatTabChip tab={{ isActive: true } as never} host={null as never} focused label={name} menu={undefined}
+        labelSlot={<span ref={setTitle} className="flex min-w-0 flex-1" data-chat-part="title" />} />
     </div>
-    <ChatBlockHead host={{ icon: null, title }} chat={{ ...chat, kind }} name="w" avatar={null} isAgent={false} />
-  </>;
+    <ChatBlockHead host={{ icon: null, title }} chat={{ ...chat, kind }} name={name} avatar={null} isAgent={false} />
+  </ChatWorkspaceTabContext.Provider>;
 }
 
 it.each(['group', 'dm'] as const)('full-view %s tab opens its shared card on right click, with group hints only', async kind => {
@@ -101,6 +102,19 @@ it.each(['group', 'dm'] as const)('full-view %s tab opens its shared card on rig
   const row = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]'));
   expect(!!document.querySelector('[data-testid="group-details-entry-dot"]')).toBe(kind === 'group');
   expect(!!row.querySelector('.group-details-entry-label')).toBe(kind === 'group');
+});
+
+it.each(['switch-alpha', '群详情入口提示验收：一个超过页签宽度的长群名 switch-alpha'])('full-view hint stays outside the visible name, including its ellipsis: %s', async name => {
+  writeDevicePreferences({ groupDetailsEntryHint: true });
+  harness = createReactHarness();
+  await harness.render(<ConversationTab kind="group" name={name} />);
+  const dot = document.querySelector<HTMLElement>('.group-details-entry-dot')!.getBoundingClientRect();
+  const title = document.querySelector<HTMLElement>('[data-chat-block-title]')!;
+  const text = title.firstElementChild!;
+  const label = text.getBoundingClientRect();
+  expect(dot.left - label.right).toBeCloseTo(2, 1);
+  expect(dot.right).toBeLessThanOrEqual(title.parentElement!.getBoundingClientRect().right);
+  if (name !== 'switch-alpha') expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
 });
 
 // Owner 11-26: 「点 Search chat history 到 prompt 最终出现」 — the search panel mounts with its input focused in the same
