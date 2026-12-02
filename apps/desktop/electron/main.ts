@@ -182,6 +182,7 @@ import './sessionpage/mcp-ready-gate' // load order only: used by ./sessionpage-
 import './sessionpage/boot-owner' // load order only: used by ./sessionpage-ready-stages
 import './sessionpage/sessionpage-agent-reaper' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/sessionpage-agent-archival' // load order only: used by ./sessionpage-ready-stages
+import type { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
 import './sessionpage/local-session-source' // load order only: used by ./sessionpage-ready-stages
 import type { HostLocalSessionSource } from './sessionpage/local-session-source'
 import './sessionpage/sessionpage-agent-identity' // load order only: used by ./sessionpage/desktop-session-identities
@@ -1358,12 +1359,12 @@ const sessionpageReady = createSessionpageReadyStages({
     set sessionpagePlatformRecovery(recovery) { sessionpagePlatformRecovery = recovery },
     get sessionpagePlatformRecoveryHooks() { return sessionpagePlatformRecoveryHooks },
     set sessionpagePlatformRecoveryHooks(hooks) { sessionpagePlatformRecoveryHooks = hooks },
-    set watchOwnerConnections(watch) { watchOwnerConnections = watch },
-    set adoptCloudTaskNames(adopt) { adoptCloudTaskNames = adopt },
-    set reconcileSessionpagePlatformOnResume(reconcile) { reconcileSessionpagePlatformOnResume = reconcile },
-    set sessionpageArchival(archival) { sessionpageArchival = archival },
-    set sessionpageLocalSessionSource(source) { sessionpageLocalSessionSource = source },
-    set sessionpageAgentRehydration(rehydration) { sessionpageAgentRehydration = rehydration },
+    set watchOwnerConnections(watch: typeof watchOwnerConnections) { watchOwnerConnections = watch },
+    set adoptCloudTaskNames(adopt: typeof adoptCloudTaskNames) { adoptCloudTaskNames = adopt },
+    set reconcileSessionpagePlatformOnResume(reconcile: typeof reconcileSessionpagePlatformOnResume) { reconcileSessionpagePlatformOnResume = reconcile },
+    set sessionpageArchival(archival: typeof sessionpageArchival) { sessionpageArchival = archival },
+    set sessionpageLocalSessionSource(source: typeof sessionpageLocalSessionSource) { sessionpageLocalSessionSource = source },
+    set sessionpageAgentRehydration(rehydration: typeof sessionpageAgentRehydration) { sessionpageAgentRehydration = rehydration },
   },
   continuation: {
     sessionpageAgentRehydration: () => sessionpageAgentRehydration,
