@@ -357,11 +357,9 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
       {/* Header — prototype .reqview-head (lines 789, 236–237) */}
       <div className={requestHeadClass}>
         {/* 返回 chevron — prototype #req-back; mobile-only (@@@1944) */}
-        {onBack ? (
-          <button className={requestBackButtonClass} aria-label={t('common.back')} onClick={onBack}>
-            <BackChevron />
-          </button>
-        ) : null}
+        <button className={requestBackButtonClass} aria-label={t('common.back')} onClick={onBack}>
+          <BackChevron />
+        </button>
         {t('friendRequests.title')}
       </div>
 
