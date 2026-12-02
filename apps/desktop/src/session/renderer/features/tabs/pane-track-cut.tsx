@@ -175,7 +175,7 @@ export function TrackCut({
   };
   const drag = (at: number) => (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
-    const handle = event.currentTarget;
+    const handle: HTMLDivElement = event.currentTarget;
     const start = rootRef.current!.getBoundingClientRect()[horizontal ? 'left' : 'top'];
     const grab = (horizontal ? event.clientX : event.clientY) - start - edgeOf(at);
     dragging.current = true;
