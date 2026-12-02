@@ -17,11 +17,13 @@ export type SessionRuntimeCompatibility =
       supportedFloor: string;
       /**
        * First version this harness's integration does not support (a later major that changed its storage or flags).
-       * A version read at or above it is refused like one below the floor, with `unsupportedHint` as the remedy.
+       * A version read at or above it is refused like one below the floor, with `unsupportedHintKey` as the remedy.
+       * The key names a message of the renderer's session catalog (as `acp.startup.noticeKey` does): plugins have no
+       * catalog, and a sentence written here would show in one language whatever the person's UI language is.
        */
       unsupportedFrom?: string;
-      /** What to install instead, shown when the version is at or above `unsupportedFrom`. */
-      unsupportedHint?: string;
+      /** Session-catalog key of what to do instead, shown when the version is at or above `unsupportedFrom`. */
+      unsupportedHintKey?: string;
       versionArgs: readonly string[];
       /** Probe the harness itself (the default) or the interpreter that launches it. */
       runtime?: 'harness' | 'node';

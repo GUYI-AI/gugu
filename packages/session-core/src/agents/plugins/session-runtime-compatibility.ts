@@ -91,7 +91,7 @@ export class SessionRuntimeCompatibilityError extends Error {
   readonly runtime: 'harness' | 'node';
   /** 读到的版本落在声明的 `unsupportedFrom` 及以上时:那个界限和该装什么;否则 null。界面按它说「暂不支持」而不是「请升级」。 */
   readonly unsupportedFrom: string | null;
-  readonly unsupportedHint: string | null;
+  readonly unsupportedHintKey: string | null;
   /**
    * 版本探针的现场。
    *
@@ -113,7 +113,7 @@ export class SessionRuntimeCompatibilityError extends Error {
     probe?: RuntimeVersionProbeRecord | null;
     /** 读到的版本落在声明的 `unsupportedFrom` 及以上:该装什么(替换「Update it」那句)。 */
     unsupportedFrom?: string;
-    unsupportedHint?: string;
+    unsupportedHintKey?: string;
     /** 仅 `runtime-entry-unresolved`:那个没能解析出 JS 入口的壳。 */
     executable?: string;
     cause?: unknown;
@@ -140,7 +140,7 @@ export class SessionRuntimeCompatibilityError extends Error {
           + ' Reinstall the engine, then retry.'
       : input.code === 'runtime-version-unsupported' && input.unsupportedFrom
         ? `${input.providerId} ${input.surface} does not support ${runtime} ${input.unsupportedFrom} or newer; found ${installed}.`
-          + `${describeProbe(input.probe ?? null)} ${input.unsupportedHint ?? 'Install an older version, then retry.'}`
+          + `${describeProbe(input.probe ?? null)} ${input.unsupportedHintKey ? `(hint: ${input.unsupportedHintKey})` : 'Install an older version, then retry.'}`
       : `${input.providerId} ${input.surface} requires ${runtime} ${requirement}; found ${installed}.`
           + `${describeProbe(input.probe ?? null)} Update it, then retry.`;
     super(message, input.cause === undefined ? undefined : { cause: input.cause });
@@ -153,7 +153,7 @@ export class SessionRuntimeCompatibilityError extends Error {
     this.supportedRanges = input.supportedRanges ?? null;
     this.runtime = input.runtime ?? 'harness';
     this.unsupportedFrom = input.unsupportedFrom ?? null;
-    this.unsupportedHint = input.unsupportedHint ?? null;
+    this.unsupportedHintKey = input.unsupportedHintKey ?? null;
     this.probe = input.probe ?? null;
   }
 }
@@ -608,7 +608,7 @@ function versionGate(
     throw new SessionRuntimeCompatibilityError({
       code: 'runtime-version-unsupported', providerId: input.providerId, surface: input.surface,
       installedVersion: reading.installedVersion,
-      ...(tooNew ? { unsupportedFrom: requirement.unsupportedFrom, unsupportedHint: requirement.unsupportedHint } : {}),
+      ...(tooNew ? { unsupportedFrom: requirement.unsupportedFrom, unsupportedHintKey: requirement.unsupportedHintKey } : {}),
       supportedFloor: requirement.kind === 'semver-supported-floor' ? requirement.supportedFloor : null,
       supportedRanges: requirement.kind === 'semver-supported-ranges' ? requirement.supportedRanges : null,
       runtime: requirement.runtime,

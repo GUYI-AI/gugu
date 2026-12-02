@@ -15,8 +15,8 @@ export interface RuntimeUpgradeRequirement {
   executable: string | null;
   /**
    * 读到的版本**太新**:这一版咕咕不支持 `unsupportedFrom` 及以上(OpenCode v2)。有它时界面说「暂不支持」、
-   * 正文放 `unsupportedHint`(该装什么),❌ 不给「去更新」—— 更新只会更新到同一个不支持的版本。
+   * 正文放 `unsupportedHintKey`(该装什么),❌ 不给「去更新」—— 更新只会更新到同一个不支持的版本。
    */
   unsupportedFrom?: string;
-  unsupportedHint?: string;
+  unsupportedHintKey?: string;
 }
