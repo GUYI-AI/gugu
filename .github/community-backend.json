@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "02e60d81bcc7e04ea194d61b380164c454711d3f",
+  "ref": "13ae821be307265e9975f2f5a789d0ccffb8ee1c",
   "status": "Depends on gugu-supabase#505: Agent failure rows are excluded from Agent reads/wakes, and public group failure reply references do not implicitly call people. Do not merge this client change before the backend release reaches production."
 }

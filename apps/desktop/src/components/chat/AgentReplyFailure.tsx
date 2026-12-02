@@ -20,8 +20,8 @@ export function AgentReplyFailureBody({ message }: { message: MessageItem & { tu
   const mine = !!user && contacts.some(agent => agent.id === message.sender_user_id && agent.owner_user_id === user.id)
   const session = useAgentSessionEntry(mine && needsSession ? message.sender_user_id : null)
   const plural = (message.turnFailure?.count ?? 1) > 1 || !message.reply_to_message_id
-  return <span data-agent-reply-failure="" className="gg-md-tail-room-inline" style={{ color: 'var(--fg)' }}>
-    {t(`agent.turnFailure.reply.${cause}.lead`)}<span style={{ color: 'var(--warn-fg)' }}>{t(`agent.turnFailure.reply.${cause}.cause`)}</span>
+  return <span data-agent-reply-failure="" className="gg-md-tail-room-inline text-[var(--fg)]">
+    {t(`agent.turnFailure.reply.${cause}.lead`)}<span className="text-[var(--warn-fg)]">{t(`agent.turnFailure.reply.${cause}.cause`)}</span>
     {t(`agent.turnFailure.reply.${cause}.tail`)}{t(`agent.turnFailure.reply.${plural ? 'many' : 'one'}`)}
     {t(`agent.turnFailure.reply.${needsSession ? (mine ? 'changeModel' : 'afterRecovery') : cause === 'rateLimited' ? 'afterRecovery' : 'tryAgain'}`)}
     {mine && needsSession && session ? <> <InlineAction testId="turn-failure-open-session" onClick={() => followLink({ kind: 'session', agentId: message.sender_user_id! })}>{t('agent.turnFailure.reply.openSession')}</InlineAction></> : null}
