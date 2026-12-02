@@ -12,6 +12,7 @@
 // 会话列表的云端取数只有这一条路(I7):从前冷启另走 `chatListLoader` 的 8 波串行链,
 // 那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
 
+import { readListMemberships } from './readListMemberships'
 import { readListRows } from '../personalListBackend'
 import { readCallPreview } from '../listCallPreview'
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
@@ -90,7 +91,7 @@ const STORED_VALUE_STAMP = '0'
  */
 /** `alongside`: a value of another family the same response carried (list_rows' conversation and my seat); it settles
  * in this wave as if read, so the same row is not read twice. */
-type FamilyReader = (ids: readonly string[], signal: AbortSignal, onReferenceRead: () => void,
+type FamilyReader = (ids: readonly string[], signal: AbortSignal, onExtraRead: (family?: 'reference' | 'membership', depth?: number) => void,
   alongside: (family: EntityFamily, id: string, value: unknown) => void) => Promise<Map<string, unknown>>
 
 export type ChatProjectionLedgerEntry = {
@@ -360,13 +361,11 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const found = (data ?? []) as Array<Record<string, unknown> & { id: string }>
       return indexBy(ids, found, (row) => row.id)
     },
-    membership: async (ids, signal) => {
+    membership: async (ids, signal, onExtraRead) => {
       // membership 的键是 <chatId>/<userId>。按 chat 分组成一次 in(),再按键落位。
       const parsed = ids.map((id) => ({ id, ...splitMembershipId(id) }))
       const chatIds = [...new Set(parsed.map((entry) => entry.chatId))]
-      const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_conversation_memberships', { p_chat_ids: chatIds }).abortSignal(signal)
-      if (error) throw new Error(error.message)
-      const found = (data ?? []) as Array<Record<string, unknown> & { chat_id: string; user_id: string }>
+      const found = await readListMemberships(chatIds, signal, depth => onExtraRead('membership', depth))
       const byKey = new Map<string, unknown>()
       for (const row of found) byKey.set(membershipId(row.chat_id, row.user_id), membershipValue(row))
       // 这一发是按 chat 取的 ⇒ 它已经把这些会话的**全部**成员行拿回来了。把它们一起落位:
@@ -502,7 +501,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       }
       const issued = [...planned.groups.entries()].flatMap(([family, batches]) =>
         batches.map((batch) => [family, batch] as const))
-      let referenceReadWave = false
+      let extraDepth = 0
       const carried: CarriedRead[] = []
       planner = planned.next
       let results: ReadonlyArray<readonly [EntityFamily, Map<string, unknown>]>
@@ -510,10 +509,11 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         results = await Promise.all(issued.map(async ([family, batch]) => {
           requests += 1
           requestsByFamily[family] = (requestsByFamily[family] ?? 0) + 1
-          return [family, await readers[family](batch, signal, () => {
+          return [family, await readers[family](batch, signal, (extra = 'reference', depth = 1) => {
             requests += 1
-            requestsByFamily.reference = (requestsByFamily.reference ?? 0) + 1
-            if (!referenceReadWave) { referenceReadWave = true; waves += 1 }
+            requestsByFamily[extra] = (requestsByFamily[extra] ?? 0) + 1
+            waves += Math.max(0, depth - extraDepth)
+            extraDepth = Math.max(extraDepth, depth)
           }, (other, id, value) => carried.push([other, id, value]))] as const
         }))
         signal.throwIfAborted()

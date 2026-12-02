@@ -25,7 +25,7 @@ function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknow
           const scoped = call.ids && key === 'chats' ? rows.filter(row => call.ids!.includes(String(row.id)))
             : call.ids && key === 'active_members' ? rows.filter(row => call.ids!.includes(String(row.chat_id)))
               : rows
-          return Promise.resolve({ data: scoped, error: errorsByKey.get(key) ?? null }).then(onFulfilled, onRejected)
+          return Promise.resolve({ data: scoped, count: scoped.length, error: errorsByKey.get(key) ?? null }).then(onFulfilled, onRejected)
         }
       }
       return () => chain
