@@ -10,7 +10,7 @@ import { ConfirmButton } from '@renderer/lib/ui/confirm-button';
 import { EditableNameField } from '@renderer/lib/ui/editable-name-field';
 import { Field } from '@renderer/lib/ui/field';
 import { Label } from '@renderer/lib/ui/label';
-import { SheetFooter } from '@renderer/lib/ui/sheet';
+import { DrawerFooter } from '@renderer/lib/ui/drawer';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { Automation } from '@shared/core/automations/automation';
 import { assertValidCronTrigger } from '@shared/core/automations/validation';
@@ -21,7 +21,7 @@ import { useAutomations } from '../use-automations';
 import { useAutomationFormState } from '../useAutomationFormState';
 import { AutomationSettingsFields } from './AutomationSettingsFields';
 import { AutomationTemplateRail } from './AutomationTemplateRail';
-import { SheetHeader } from './sheet-header';
+import { AutomationDrawerHeader } from './automation-drawer-header';
 
 const TEMPLATE_SECTION_COLLAPSED_KEY = 'gugu-automation-template-section-collapsed';
 // The fold is view state of the device; kept in localStorage before (under this name or, older, an emdash- one).
@@ -111,7 +111,7 @@ export const CreateAutomationView = observer(function CreateAutomationView({
 
   return (
     <div className="flex h-full flex-col">
-      <SheetHeader title={translate('automations.createTitle')} onClose={onClose} />
+      <AutomationDrawerHeader title={translate('automations.createTitle')} onClose={onClose} />
       {devicePicker && (
         <div className="flex items-center gap-2 px-4 pb-3 text-sm text-foreground-muted">
           <span>{translate('automations.executionDevice')}</span>
@@ -163,7 +163,7 @@ export const CreateAutomationView = observer(function CreateAutomationView({
           </CollapsibleContent>
         </Collapsible>
       </fieldset>
-      <SheetFooter className="flex flex-row items-center justify-end gap-2">
+      <DrawerFooter className="flex flex-row items-center justify-end gap-2">
         <Button variant="outline" size="sm" onClick={onClose}>
           {translate('automations.cancel')}
         </Button>
@@ -176,7 +176,7 @@ export const CreateAutomationView = observer(function CreateAutomationView({
         >
           {isPending ? translate('automations.saving') : translate('automations.create')}
         </ConfirmButton>
-      </SheetFooter>
+      </DrawerFooter>
     </div>
   );
 });
