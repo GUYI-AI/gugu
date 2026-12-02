@@ -217,6 +217,21 @@ async function sendPageCommand(
   return bounded(native, signal);
 }
 
+async function maintainPageProtocol(
+  protocol: PageProtocol,
+  method: string,
+  params: Record<string, unknown> = {},
+  sessionId?: string,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  if (!pageProtocolMaintenance(method, params)) throw new Error('This command is not connection maintenance');
+  if (method === 'Page.createIsolatedWorld') {
+    const result = await protocol.send('Page.getFrameTree', {}, sessionId, signal) as { frameTree?: unknown };
+    if (!pageTreeHasFrame(result?.frameTree, params.frameId)) throw new Error('Unknown frame in this page connection');
+  }
+  return protocol.send(method, params, sessionId, signal);
+}
+
 /**
  * Raw page protocol for App control. The host selects the contents before calling this function;
  * there is no contents-id lookup, target enumeration, Playwright adapter or browser tool here.
@@ -284,14 +299,7 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
   const commandContext: PageCommandContext = { options, debuggerApi, children, ready, assertLive, ensureAttached, bounded };
   const protocol: PageProtocol = {
     get attached() { return attached; },
-    async maintain(method, params = {}, sessionId, signal) {
-      if (!pageProtocolMaintenance(method, params)) throw new Error('This command is not connection maintenance');
-      if (method === 'Page.createIsolatedWorld') {
-        const result = await protocol.send('Page.getFrameTree', {}, sessionId, signal) as { frameTree?: unknown };
-        if (!pageTreeHasFrame(result?.frameTree, params.frameId)) throw new Error('Unknown frame in this page connection');
-      }
-      return protocol.send(method, params, sessionId, signal);
-    },
+    maintain: (method, params, sessionId, signal) => maintainPageProtocol(protocol, method, params, sessionId, signal),
     send: (method, params, sessionId, signal) => sendPageCommand(commandContext, method, params, sessionId, signal),
     onMessage(listener) {
       if (!closed) {
