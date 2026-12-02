@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { activityEventSchema, activityObservationSchema, activityQuerySchema, type ActivityEvent, type ActivityObservation,
-  type ActivityQuery } from '@shared/core/activity';
+  type ActivityQuery } from '../../../../foundation/activity-contract';
 import { withoutSleep, type ConfirmedSleep } from './confirmed-sleep';
 import { sessionName } from '../sessions/session-name';
 

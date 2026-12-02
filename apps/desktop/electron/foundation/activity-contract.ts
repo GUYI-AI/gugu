@@ -39,10 +39,7 @@ export const activityEventSchema = z.object({
   detail: z.enum(AGENT_STATUS_DETAILS).nullable().optional(),
 }).strict();
 export type ActivityEvent = z.infer<typeof activityEventSchema>;
-/**
- * What a producer reports. It never names a project: the journal derives `project_id` from the event's subject (its
- * session, or the automation of its run), in one place, so no producer can omit or contradict it.
- */
+/** The journal derives the project_id from the session or automation, so producers cannot set it. */
 export const activityObservationSchema = activityEventSchema.omit({ project_id: true }).superRefine((event, ctx) => {
   if (event.kind === 'device.sleep' && (event.occurred_at === null || event.sleep_until_at === undefined
     || event.sleep_until_at <= event.occurred_at || !event.sleep_source)) {
