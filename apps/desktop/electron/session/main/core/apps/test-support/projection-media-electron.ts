@@ -10,7 +10,7 @@ import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 import type { BridgeCaller } from '../app-bridge';
 import { appProjections as bridge } from '../app-projection-bridge';
 import { appsService } from '../apps-root';
-import { revokeAppProgramAccess } from '../app-program-access';
+import { revokeAppProgramAccess } from '../../sessions/app-session-calls';
 import { createProjectionImageDecoder } from '../projection-image';
 import { probeFeedOwnership } from './projection-feed-ownership';
 import { probeDeviceProjection } from './projection-device-electron';

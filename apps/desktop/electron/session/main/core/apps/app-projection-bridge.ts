@@ -2,7 +2,7 @@ import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { log, projectEvents, sessionEvents } from '../session-extension-services';
 import { randomUUID } from 'node:crypto';
 import { projectionInputOutcome, type ProjectionInputOutcome, type ProjectionHostPacket, type ProjectionSourceEvent } from '@shared/extensions/projection-protocol';
-import { AppProjections } from './app-projections';
+import { AppProjections } from '../app-pages/projection-resources';
 import { failedProjectionInput } from '../app-pages/projection-input';
 import { ProjectionMediaAccess, type ProjectionRemoteMediaBinding } from './projection-media-access';
 import { projectionVideoFeed } from './projection-video-feed';

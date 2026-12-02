@@ -4,7 +4,7 @@ import '@gugu/core/shared/ui/chatModels';
 import '@gugu/core/local/state/agentFileBoundary';
 import './session-name';
 import '@main/core/host-locale';
-import '@main/core/apps/app-program-access';
+import './app-session-calls';
 import { isActivityAction, runActivityAction } from '../activity/actions';
 import './tab-hygiene';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';

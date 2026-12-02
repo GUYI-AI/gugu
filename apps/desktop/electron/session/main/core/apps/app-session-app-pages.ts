@@ -3,7 +3,7 @@ import { liveWindowSourcesChanged } from '../app-pages/live-window-source-change
 import { isSupportedBrowserNavigationUrl, log, pageProtocolMaintenance, type PageProtocol } from '../session-extension-services';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import type { SessionAppPageEvent, SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
-import { openAppProgramAccess } from './app-program-access';
+import { openAppProgramAccess } from '../sessions/app-session-calls';
 import type { BridgeCaller } from './app-bridge';
 import { ownProgramResource } from './program-resource-lifetime';
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';

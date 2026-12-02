@@ -4,7 +4,7 @@ import {
 } from '@shared/extensions/projection-protocol';
 import type { MediaProcess } from '../../../../../native/projection-media/node/host.mjs';
 import type { ProjectionSignalContext, ProjectionSignalLease } from '../../../../../native/projection-media/node/signaling.mjs';
-import type { AppProjections } from './app-projections';
+import type { AppProjections } from '../app-pages/projection-resources';
 import { failedProjectionInput } from '../app-pages/projection-input';
 import type { ProjectionMediaAccess } from './projection-media-access';
 import type { ProjectionPixelLease } from './projection-image';

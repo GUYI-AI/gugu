@@ -18,7 +18,7 @@ import type { CloudMarketEntry } from '../../../../apps/desktop/src/session/shar
 import { parseExtensionTabKind, type ExtensionManifest } from '../../../../apps/desktop/src/session/shared/extensions/manifest'
 import type { CatalogTool } from '../../../../apps/desktop/electron/mcp/gugu-catalog-tools'
 import type { AppProgram, AppPrograms } from '../../../../apps/desktop/electron/session/main/core/apps/app-programs'
-import { revokeAppProgramAccess } from '../../../../apps/desktop/electron/session/main/core/apps/app-program-access'
+import { revokeAppProgramAccess } from '../../../../apps/desktop/electron/session/main/core/sessions/app-session-calls'
 import { cancelAppSessionCalls } from '../../../../apps/desktop/electron/session/main/core/sessions/app-session-calls'
 
 // This HTTP gateway fixture injects its program provider below. Starting a real

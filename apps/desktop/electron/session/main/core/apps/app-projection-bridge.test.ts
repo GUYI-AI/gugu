@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
 import { projectionSources, type ProjectionHost } from '../../../../../src/session/app-runtime/projection-source';
 import type { BridgeCaller } from './app-bridge';
-import { revokeAppProgramAccess } from './app-program-access';
+import { revokeAppProgramAccess } from '../sessions/app-session-calls';
 
 // Expected failure cases must not open the production file-log transport in Node.
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageState } from '@shared/browser-session-app-page';
-import { AppProjections, type ProjectionSource } from './app-projections';
-import { revokeAppProgramAccess } from './app-program-access';
+import { AppProjections, type ProjectionSource } from '../app-pages/projection-resources';
+import { revokeAppProgramAccess } from '../sessions/app-session-calls';
 import { createProjectionRemoteHost, PROJECTION_REMOTE_VIEWERS, type ProjectionRemoteSources } from '../app-pages/projection-remote-host';
 import { projectionRemoteEvent, setProjectionRemoteCaller, watchRemoteProjection } from '../app-pages/projection-remote-viewer';
 

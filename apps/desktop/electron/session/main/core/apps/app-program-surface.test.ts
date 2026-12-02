@@ -225,7 +225,7 @@ describe('an App program as a caller of its App (F16)', () => {
     const child = fakeChild(); const surface = attachProgramSurface('board', child as unknown as ChildProcess);
     const release = surface.hand('cleanup-call', 'agent-1', [], [], 'task-cleanup');
     const created = await call(child, 1200, 'projectionCreate', {}, 'cleanup-call') as { value: { id: string } };
-    const { revokeAppProgramAccess } = await import('./app-program-access');
+    const { revokeAppProgramAccess } = await import('../sessions/app-session-calls');
     const { answerCall } = await import('./app-bridge');
     granted.clear();
     revokeAppProgramAccess('board');

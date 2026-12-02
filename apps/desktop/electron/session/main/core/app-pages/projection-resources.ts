@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { ProjectionInputFailure } from '../app-pages/projection-input';
-import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
+import { ProjectionInputFailure } from './projection-input';
+import { liveWindowSourcesChanged } from './live-window-source-changes';
 import {
   projectionFrame, projectionViewerPacket, isProjectionRelease,
   type ProjectionFrame, type ProjectionInput, type ProjectionInputOutcome,
 } from '@shared/extensions/projection-protocol';
-import { openAppProgramAccess } from './app-program-access';
+import { openAppProgramAccess } from '../sessions/app-session-calls';
 import { ProjectionViewer, type ProjectionConnection } from './projection-viewer';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { projectionPresentation, sameProjectionPicture, type ProjectionPresentation } from '@shared/extensions/projection-presentation';
