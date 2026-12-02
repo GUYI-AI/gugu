@@ -37,18 +37,19 @@ export async function indexSessionsForApp(args: Record<string, unknown>): Promis
       cwd = root.path;
     }
   }
-  const [page, [sessionProjects, registeredRemotes]] = await Promise.all([
-    sessionServices.getLocalSessionSource().list({ engine: source, cwd, offset, limit }),
+  const [page, [sessionProjects, registeredRemotes], [{ createLocalGroupOf }, { findRepoRoot }]] = await Promise.all([
+    sessionServices.getLocalSessionSource().then(reader => reader.list({ engine: source, cwd, offset, limit })),
     sessionServices.sessionIndexFacts(),
+    sessionServices.sessionHistoryGrouping(),
   ]);
-  const localGroupOf = sessionServices.createLocalGroupOf(sessionProjects);
+  const localGroupOf = createLocalGroupOf(sessionProjects);
   const remotes = new Map<string, string | null>(registeredRemotes.map(({ path, url }) => [path, url]));
   const repositories = new Map<string | null, Promise<Pick<AppSessionGroup, 'repositoryUrl' | 'repositoryError'>>>();
   // @@@group-repository - `findRepoRoot` only reads the disk (a `.git` there), so git has the last word: a folder git calls
   // "not a repository" (an empty `.git`) is a plain folder; any other failure is this group's, said on it, never the index's.
   const repositoryOf = async (key: string): Promise<Pick<AppSessionGroup, 'repositoryUrl' | 'repositoryError'>> => {
     if (remotes.has(key)) return { repositoryUrl: parseRepositoryRef(remotes.get(key))?.repositoryUrl };
-    if (!isAbsolute(key) || sessionServices.findRepoRoot(key) !== key) return {};
+    if (!isAbsolute(key) || findRepoRoot(key) !== key) return {};
     try {
       return { repositoryUrl: await (await sessionServices.fileRuntime()).repositoryOrigin(key) };
     } catch (error) {
@@ -75,5 +76,5 @@ export async function readSessionForApp(args: Record<string, unknown>) {
   const source = sourceOf(args.source);
   if (!source || typeof args.filePath !== 'string' || !args.filePath) return invalid('read names a source and an indexed filePath');
   if (args.view !== undefined && args.view !== 'conversation' && args.view !== 'context') return invalid('view is conversation or context');
-  return sessionServices.getLocalSessionSource().read({ filePath: args.filePath, source, view: args.view, offset: sessionPageNumber(args.offset, 'offset', 0), limit: sessionPageNumber(args.limit, 'limit', 50) });
+  return (await sessionServices.getLocalSessionSource()).read({ filePath: args.filePath, source, view: args.view, offset: sessionPageNumber(args.offset, 'offset', 0), limit: sessionPageNumber(args.limit, 'limit', 50) });
 }
