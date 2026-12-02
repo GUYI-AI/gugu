@@ -21,7 +21,7 @@ function memberTool(presence) {
       return presence()
     },
   }
-  return phoneChatReadTools({ agent: { agentUserId: self }, cloud, store: { state: { agents: { [self]: { status: 'idle' } } } }, env: { GUGU_HOME: '/tmp/gugu-phone-chat-unit' } }).find((tool) => tool.name === 'message_members')
+  return phoneChatReadTools({ agent: { agentUserId: self }, cloud, store: { state: { agents: { [self]: { status: 'idle' } } } } }).find((tool) => tool.name === 'message_members')
 }
 
 test('member discovery survives presence failure and retains typed addressing plus local status', async () => {
@@ -50,7 +50,7 @@ test('a reply takes the replied-to message\'s thread, read as the agent; a whisp
     reads.push(args.p_id)
     return rows.filter((row) => args.p_id.startsWith('#') ? `#${row.seq}` === args.p_id : row.id.startsWith(args.p_id))
   } }
-  const access = createPhoneChatAccess({ agent: { agentUserId: self }, cloud, store: { state: { agents: {} } }, env: { GUGU_HOME: '/tmp/gugu-phone-chat-unit' } })
+  const access = createPhoneChatAccess({ agent: { agentUserId: self }, cloud, store: { state: { agents: {} } } })
   assert.deepEqual(await access.replyTarget(`msg:${onMain}`, chat), { replyToMessageId: onMain, threadRootId: null })
   assert.deepEqual(await access.replyTarget('#21', chat), { replyToMessageId: inThread, threadRootId: root })
   assert.deepEqual(await access.replyTarget(inThread.slice(0, 8), chat), { replyToMessageId: inThread, threadRootId: root })
@@ -78,7 +78,7 @@ test('a public_id resolves through chat_facts as the agent; a number it cannot s
       return args.p_chat_id === '227405' ? [{ id: chat, kind: 'topic', public_id: 227405 }] : []
     },
   }
-  const access = createPhoneChatAccess({ agent: { agentUserId: self }, cloud, store: { state: { agents: {} } }, env: { GUGU_HOME: '/tmp/gugu-phone-chat-unit' } })
+  const access = createPhoneChatAccess({ agent: { agentUserId: self }, cloud, store: { state: { agents: {} } } })
   assert.equal(await access.chatId('227405'), chat)
   await assert.rejects(access.chatId('999999'), /chat_id 999999: no conversation you can see has this public_id/)
   assert.deepEqual(facts, ['227405', '999999'])

@@ -1,5 +1,5 @@
 import { windowResult, matchesAgentStatus } from '../../../packages/core/src/shared/listWindow.mjs'
-import { effectiveGroupRules, groupRulesLedgerFor, groupRulesVersion } from '../../../packages/core/src/local/agent/groupRulesDelivery.ts'
+import { effectiveGroupRules } from '../../../packages/core/src/local/agent/groupRules.ts'
 import { uuid } from './phone-agent-store.mjs'
 import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../packages/core/src/shared/idPrefix.ts'
 
@@ -22,7 +22,7 @@ function encodePhoneChatRows(value, messageRows = false) {
   return out
 }
 
-export function createPhoneChatAccess({ agent, cloud, store, env }) {
+export function createPhoneChatAccess({ agent, cloud, store }) {
   const chats = async () => {
     const data = await cloud.rpc('chat', 'list_my_chats_as', { p_as_user_id: agent.agentUserId })
     if (!Array.isArray(data)) throw new Error('The Agent chat list did not return a list')
@@ -95,21 +95,18 @@ export function createPhoneChatAccess({ agent, cloud, store, env }) {
   }
   const facts = async (id) => row(await cloud.rpc('chat', 'chat_facts', { p_chat_id: id, p_as_user_id: agent.agentUserId }))
   const rules = (id) => effectiveGroupRules(id, facts)
-  const ledger = groupRulesLedgerFor(env)
   const beforeWrite = async (id, recipients = null) => {
     const membersHere = await members(id)
     if (!membersHere.some((member) => member.user_id === agent.agentUserId)) throw new Error('You are not a member of this chat; check available chats with message_conversations')
     const missing = (recipients ?? []).filter((uid) => !membersHere.some((member) => member.user_id === uid))
     if (missing.length) throw new Error(`Recipients not in this chat: ${missing.map((uid) => `user:${uid}`).join(', ')}. Call message_members for valid members.`)
-    const current = await rules(id)
-    if (current.trim() && (await ledger.read(agent.agentUserId, id))?.version !== groupRulesVersion(current)) throw new Error('Call message_rules to read the current group rules before sending')
   }
-  return { chats, chatId, userId, messageId, replyTarget, members, facts, rules, ledger, beforeWrite }
+  return { chats, chatId, userId, messageId, replyTarget, members, facts, rules, beforeWrite }
 }
 
 /** Reads always use the agent-as RPCs; the owner JWT never broadens the agent's history. */
-export function phoneChatReadTools({ agent, cloud, store, env }) {
-  const access = createPhoneChatAccess({ agent, cloud, store, env })
+export function phoneChatReadTools({ agent, cloud, store }) {
+  const access = createPhoneChatAccess({ agent, cloud, store })
   const identityRows = async (ids) => {
     const all = []
     for (let offset = 0; offset < ids.length; offset += 50) {

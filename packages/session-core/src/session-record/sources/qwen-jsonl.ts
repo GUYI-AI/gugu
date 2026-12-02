@@ -97,20 +97,18 @@ function decode(node: TreeNode): RecordEntry[] {
   }
 
   if (record.type === 'tool_result') {
-    const result = asRecord(record.toolCallResult);
-    const response = asRecord(asRecord(asRecord(parts[0])?.functionResponse));
-    const toolCallId = typeof result?.callId === 'string' ? result.callId : typeof response?.id === 'string' ? response.id : node.id;
-    const display = result?.resultDisplay;
-    return [
-      {
-        key: key(0),
-        ...stamp,
-        event: toolCallResult(toolCallId, result?.status === 'success' ? 'completed' : 'failed',
-          typeof display === 'string' && display ? { text: display } : { rawOutput: response?.response })
-      }
-    ];
+    return [{ key: key(0), ...stamp, event: decodeToolResult(node, parts) }];
   }
   return [];
+}
+
+function decodeToolResult(node: TreeNode, parts: unknown[]): NormalizedEvent {
+  const result = asRecord(node.raw.toolCallResult);
+  const response = asRecord(asRecord(asRecord(parts[0])?.functionResponse));
+  const toolCallId = typeof result?.callId === 'string' ? result.callId : typeof response?.id === 'string' ? response.id : node.id;
+  const display = result?.resultDisplay;
+  return toolCallResult(toolCallId, result?.status === 'success' ? 'completed' : 'failed',
+    typeof display === 'string' && display ? { text: display } : { rawOutput: response?.response });
 }
 
 function userBlock(part: Record<string, unknown> | null): ContentBlock[] {

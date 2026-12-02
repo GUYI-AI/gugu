@@ -1,4 +1,4 @@
-import { useCallback, useContext, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useContext, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useReportChatOnScreen } from '@/lib/onScreenChat';
 import { chatPartSlotKey, chatSlotKey, readShellSlots, type ChatPart } from '@/lib/shellSlots';
@@ -10,8 +10,13 @@ import { SurfaceShownContext } from '@/lib/retainedSurface';
  */
 export function ChatSlot({ chatId, className }: { chatId: string; className?: string }) {
   // 这一格真摆在屏上(不在藏着的保留页 / 页签层里,任务页这一框也没被藏):报给壳,通知与「看见即已读」认它(lib/onScreenChat)。
-  useReportChatOnScreen(useContext(SurfaceShownContext) ? chatId : null);
-  const ref = useCallback((element: HTMLDivElement | null) => readShellSlots()?.setSlot(chatSlotKey(chatId), element), [chatId]);
+  // 连同它在哪个 document 里(主窗或单独成窗的那扇):「当前那一个对话」认焦点所在的窗。
+  const [doc, setDoc] = useState<Document | null>(null);
+  useReportChatOnScreen(useContext(SurfaceShownContext) ? chatId : null, doc);
+  const ref = useCallback((element: HTMLDivElement | null) => {
+    readShellSlots()?.setSlot(chatSlotKey(chatId), element);
+    if (element) setDoc(element.ownerDocument);
+  }, [chatId]);
   return <div ref={ref} className={className} data-chat-slot={chatId} />;
 }
 
