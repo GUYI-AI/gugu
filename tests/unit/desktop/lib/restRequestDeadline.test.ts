@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 数据面 REST 请求有期限:连接悄悄断了的请求要响亮失败,不能永远挂着冻住修订派发和历史窗口(岳 10-08)。
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { REST_NETWORK_TIMEOUT_MS, authBoundedFetch, isLifecycleCancellation } from '../../../../apps/desktop/src/lib/authBoundedFetch'
+import { REST_NETWORK_TIMEOUT_MS, authBoundedFetch, isLifecycleCancellation, setRejectedAccessTokenRecovery } from '../../../../apps/desktop/src/lib/authBoundedFetch'
 import { abortAuthSessionBoundary, resetAuthSessionBoundary } from '../../../../apps/desktop/src/lib/authSessionLoss'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 
@@ -48,9 +48,54 @@ afterEach(() => {
   restoreAbortSignalAny?.()
   restoreAbortSignalAny = null
   resetAuthSessionBoundary()
+  setRejectedAccessTokenRecovery(null)
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+describe('authBoundedFetch token replacement', () => {
+  const url = 'https://db.example.test/rest/v1/messages_view'
+  const sent = `fixture.${btoa(JSON.stringify({ role: 'authenticated' }))}.signature`
+  const headers = { Authorization: `Bearer ${sent}` }
+
+  it('retries a rejected data request once with the replacement token and the original request options', async () => {
+    const recover = vi.fn(async () => 'replacement')
+    setRejectedAccessTokenRecovery(recover)
+    const secondResponse = new Response(null, { status: 401 })
+    const transport = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(secondResponse)
+    const init = { method: 'POST', body: '{}', headers: { ...headers, 'Content-Type': 'application/json' } }
+    expect(await authBoundedFetch(url, init, transport)).toBe(secondResponse)
+    expect(recover).toHaveBeenCalledExactlyOnceWith(sent)
+    expect(transport).toHaveBeenCalledTimes(2)
+    const [retryUrl, retryInit] = transport.mock.calls[1]!
+    expect(retryUrl).toBe(url)
+    expect(retryInit).toMatchObject({ method: 'POST', body: '{}' })
+    expect(new Headers(retryInit?.headers).get('Authorization')).toBe('Bearer replacement')
+    expect(new Headers(retryInit?.headers).get('Content-Type')).toBe('application/json')
+  })
+
+  it('cancels without retrying when the account session ends during token replacement', async () => {
+    setRejectedAccessTokenRecovery(async () => {
+      abortAuthSessionBoundary()
+      return 'replacement'
+    })
+    const transport = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 401 }))
+    await expect(authBoundedFetch(url, { headers }, transport)).rejects.toMatchObject({ name: 'AbortError' })
+    expect(transport).toHaveBeenCalledTimes(1)
+  })
+
+  it('reaches the auth endpoint after the data session ends and lets the SDK derive expiry locally', async () => {
+    abortAuthSessionBoundary()
+    const transport = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+      access_token: 'fixture', expires_in: 900, expires_at: 1234,
+    }), { headers: { 'Content-Type': 'application/json' } }))
+    const response = await authBoundedFetch('https://db.example.test/auth/v1/token', undefined, transport)
+    expect(await response.json()).toEqual({ access_token: 'fixture', expires_in: 900 })
+    expect(transport.mock.calls[0]![1]?.signal?.aborted).toBe(false)
+  })
 })
 
 describe('authBoundedFetch data-plane deadline', () => {
