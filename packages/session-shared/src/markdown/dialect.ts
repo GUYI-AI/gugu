@@ -1,5 +1,6 @@
 import { conversationLink, guguLinkScheme, parseGroupFileLink, parseGuguLink, parseShortRef, SHORT_REF_IN_TEXT } from '@gugu/core/shared/ui/guguLink';
 import { uuidPrefixRange } from '@gugu/core/shared/idPrefix';
+import { publicWebUrl } from '@gugu/core/shared/publicWebHost';
 /**
  * The one markdown dialect of Gugu.
  *
@@ -10,11 +11,12 @@ import { uuidPrefixRange } from '@gugu/core/shared/idPrefix';
  * transcript; a surface only chooses a trust level, never its own grammar.
  *
  * Trust levels:
- *  - `chat`: other people's words. Raw HTML and web images stay literal text — no
- *    markup passthrough and no remote request on render (#1536/#1734). An HTML
- *    comment is the author's hidden note and shows nothing. An image of a group's
- *    file (`gugu-file://`) stays an image: the reader's own file access draws it,
- *    as it draws an attachment.
+ *  - `chat`: other people's words. Raw HTML stays literal text — no markup
+ *    passthrough. An HTML comment is the author's hidden note and shows nothing.
+ *    An image stays an image only when it names a group's file (`gugu-file://`,
+ *    read with the reader's own access) or a public web address (fetched for the
+ *    reader without cookies or Referer, never by the page: #1536/#1734); any
+ *    other image stays its literal text.
  *  - `document`: the user's own files, PR comments, extension notes. Raw HTML is
  *    parsed and then sanitized; images are rendered.
  */
@@ -291,8 +293,8 @@ function imageLiteral(node: Nodes): string {
 const HTML_COMMENT = /<!--[\s\S]*?-->/g;
 
 /**
- * `chat` trust: raw HTML and web images become their literal source text. HTML that is only comments is dropped, as a
- * document drops it (the sanitizer); a group file's image stays an image (it names nothing outside the reader's files).
+ * `chat` trust: raw HTML and images become their literal source text. HTML that is only comments is dropped, as a
+ * document drops it (the sanitizer); an image of a group's file or a public web address stays an image (Markdown draws it).
  */
 function remarkLiteralizeUntrusted(options: { keepImages?: boolean } = {}) {
   return (tree: Root) => {
@@ -300,7 +302,7 @@ function remarkLiteralizeUntrusted(options: { keepImages?: boolean } = {}) {
       parent.children = parent.children.flatMap((child) => {
         const node = child as Nodes;
         if (node.type === 'html') return node.value.replace(HTML_COMMENT, '').trim() ? [{ type: 'text', value: node.value } as Text as RootContent] : [];
-        if (node.type === 'image' && parseGroupFileLink(node.url)) return [child];
+        if (node.type === 'image' && (parseGroupFileLink(node.url) || publicWebUrl(node.url))) return [child];
         if ((node.type === 'image' || node.type === 'imageReference') && !options.keepImages) {
           return [{ type: 'text', value: imageLiteral(node) } as Text as RootContent];
         }

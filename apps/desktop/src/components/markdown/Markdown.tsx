@@ -30,6 +30,7 @@ import { readEffectiveHostTheme, subscribeToHostTheme } from '@renderer/lib/them
 import { MermaidDiagram } from '@renderer/lib/ui/mermaid-diagram'
 import { svgFigure, svgPalette } from '@gugu/session-chat-ui/svg'
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
+import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
 import { displayAgentReferences, isMentionMarkerUrl } from '../../lib/mentionMdast'
 import { markdownCodeHighlighter } from './codeHighlight'
 import { PlatformCodeBlock } from './PlatformCodeBlock'
@@ -47,8 +48,9 @@ import { MentionPill } from './MentionPill'
 // Lazy: a link pill reads through the chat's readers (file metadata, messages, topics); Markdown itself stays free of them.
 const LinkPill = lazy(() => import('./LinkPill').then(module => ({ default: module.LinkPill })))
 import { GroupFileName } from './GroupFileName'
-// Lazy for the same reason: it draws through the chat's attachment bubble, which renders captions with Markdown.
-const GroupFileImage = lazy(() => import('./GroupFileImage').then(module => ({ default: module.GroupFileImage })))
+// Lazy for the same reason: a picture is drawn as the chat's attachments are, which render captions with Markdown.
+const FilePicture = lazy(() => import('./MarkdownPicture').then(module => ({ default: module.FilePicture })))
+const WebPicture = lazy(() => import('./MarkdownPicture').then(module => ({ default: module.WebPicture })))
 import { revealMarkdownAnchor } from './revealAnchor'
 import { besideLink, followLink } from '../../lib/guguLinks'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
@@ -287,9 +289,13 @@ export const Markdown = memo(function Markdown({
         // A link's site icon (link-icons.ts) is a bare image in the link's words, never a picture with controls.
         if (node?.properties?.dataLinkIcon !== undefined) return <img {...rest} src={src} alt="" />
         if (hasImageRenderer) return renderImageRef.current?.({ src: typeof src === 'string' ? src : undefined, alt: alt ?? '' })
-        // A group's file in someone's words is drawn as that file sent (the dialect keeps only these images in `chat`).
-        const groupFile = trust === 'chat' && typeof src === 'string' ? parseGroupFileLink(src) : null
-        if (groupFile && typeof src === 'string') return <Suspense fallback={`![${alt ?? ''}](${src})`}><GroupFileImage link={groupFile} alt={alt ?? ''} src={src} message={messageRef.current} /></Suspense>
+        // A picture in someone's words: a group's file or a web address (the dialect keeps only these images in `chat`).
+        if (trust === 'chat' && typeof src === 'string') {
+          const groupFile = parseGroupFileLink(src)
+          const waiting = <span className="gg-md-picture" data-picture="waiting" style={{ display: 'block', width: 200, height: 150, maxWidth: '100%' }} />
+          if (groupFile) return <Suspense fallback={waiting}><FilePicture link={groupFile} alt={alt ?? ''} message={messageRef.current} /></Suspense>
+          if (publicWebUrl(src)) return <Suspense fallback={waiting}><WebPicture url={src} alt={alt ?? ''} /></Suspense>
+        }
         return <DefaultImage {...rest} node={node as never} src={src} alt={alt} />
       },
     }),

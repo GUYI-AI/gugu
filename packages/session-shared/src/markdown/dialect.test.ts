@@ -117,23 +117,23 @@ describe('markdown dialect', () => {
     expect(urls(`see gugu-chat://${chat}/1a2b3c4d.`)).toEqual([]);
   });
 
-  it('keeps raw HTML and images literal for chat trust, and parses them for documents', () => {
-    const source = 'hi <b>bold</b> ![pic](https://example.com/p.png)';
+  it('keeps raw HTML and images it does not draw literal for chat trust, and parses them for documents', () => {
+    const source = 'hi <b>bold</b> ![pic](p.png)';
     const chat = run(source, { trust: 'chat' });
     expect(collect(chat, 'html')).toHaveLength(0);
     expect(collect(chat, 'image')).toHaveLength(0);
-    expect(textOf(chat)).toBe('hi <b>bold</b> ![pic](https://example.com/p.png)');
+    expect(textOf(chat)).toBe('hi <b>bold</b> ![pic](p.png)');
 
     const document = run(source, { trust: 'document' });
     expect(collect(document, 'html').length).toBeGreaterThan(0);
     expect(collect(document, 'image')).toHaveLength(1);
   });
 
-  it('keeps a group file image in chat trust: the reader\'s own file access draws it, nothing outside is loaded', () => {
+  it('keeps a group file\'s and a public web address\'s image in chat trust; any other image stays its text', () => {
     const file = 'gugu-file://3118ebd7-4ab7-47a5-a49f-347062317373';
-    const chat = run(`![pinned](${file}?v=1) ![latest](${file}) ![web](https://example.com/p.png)`, { trust: 'chat' });
-    expect(collect(chat, 'image').map((node) => ('url' in node ? node.url : ''))).toEqual([`${file}?v=1`, file]);
-    expect(textOf(chat)).toContain('![web](https://example.com/p.png)');
+    const chat = run(`![pinned](${file}?v=1) ![latest](${file}) ![web](https://example.com/p.png) ![lan](http://192.168.1.2/p.png) ![local](http://nas.local/p.png) ![rel](p.png) ![data](data:image/png;base64,AAAA)`, { trust: 'chat' });
+    expect(collect(chat, 'image').map((node) => ('url' in node ? node.url : ''))).toEqual([`${file}?v=1`, file, 'https://example.com/p.png']);
+    for (const literal of ['![lan](http://192.168.1.2/p.png)', '![local](http://nas.local/p.png)', '![rel](p.png)', '![data](data:image/png;base64,AAAA)']) expect(textOf(chat)).toContain(literal);
   });
 
   it('drops HTML comments in chat trust wherever they stand, and keeps other raw HTML literal', () => {

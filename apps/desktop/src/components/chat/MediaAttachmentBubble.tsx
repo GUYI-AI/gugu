@@ -221,7 +221,7 @@ function fitInline(width: number, height: number): { width: number; height: numb
 
 
 /** Sending, loading and decoded pixels keep the same fitted box, including narrow columns. */
-function inlineImageStyle(size?: { width: number; height: number }): CSSProperties | undefined {
+export function inlineImageStyle(size?: { width: number; height: number }): CSSProperties | undefined {
   if (!size) return undefined
   const fitted = fitInline(size.width, size.height)
   return { width: fitted.width, height: 'auto', aspectRatio: `${fitted.width} / ${fitted.height}`, maxWidth: 'min(100%, calc(100cqw - 24px))' }
