@@ -1,7 +1,7 @@
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key'
 import { Input } from '@renderer/lib/ui/input'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
-import { PRODUCT_NAME } from '@shared/app-identity'
+import { PRODUCT_NAME } from '@renderer/lib/app-identity'
 import { DeviceSettingsNotice } from './DeviceSettingsScope'
 import { SettingSwitch, SettingValue } from './SettingControls'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimitives'

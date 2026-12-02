@@ -1,5 +1,5 @@
-import type { WorkspaceConfig } from './workspace-config';
-import type { WorkspaceKind } from './workspaces';
+import type { WorkspaceConfig } from '@shared/core/workspaces/workspace-config';
+import type { WorkspaceKind } from '@shared/core/workspaces/workspaces';
 
 /**
  * A workspace belonging to a project, as returned by `getProjectWorkspaces`.

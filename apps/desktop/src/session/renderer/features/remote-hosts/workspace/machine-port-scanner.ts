@@ -7,7 +7,7 @@
 // 比如 Claude `/mcp` 里打出来的 127.0.0.1:35979)不是用户的服务,丢掉。每台机器每个端口只核一次(头回见到时);
 // 核不了(旧版 server / 不是 Linux / 调用失败)照报。
 import { parsePtySessionId } from '@shared/core/pty/ptySessionId';
-import { createPortDetector, findLoopbackPorts } from '@shared/remote-port-detect';
+import { createPortDetector, findLoopbackPorts } from '@renderer/lib/remote-port-detect';
 import type { SessionTarget } from '@renderer/lib/session-output-observers';
 
 export type PortReport = { deviceId: string; sessionId: string; ports: number[]; source: 'terminal' | 'agent' };

@@ -4,7 +4,7 @@ import {
   type ProjectSettings,
   type ShareableProjectSettingsWriteField,
 } from '@shared/core/project-settings/project-settings';
-import { SHAREABLE_FIELD_ACCESSORS } from '@shared/core/project-settings/project-settings-fields';
+import { SHAREABLE_FIELD_ACCESSORS } from '@main/core/projects/settings/project-settings-fields';
 import { parseJsonObject } from '../project-settings-json';
 
 export const CONFIG_FILE = PROJECT_CONFIG_FILE;

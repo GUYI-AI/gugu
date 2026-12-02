@@ -97,7 +97,7 @@ import { useSessionHeroCopy } from './use-session-hero-copy';
 import { useLastTurnSignIn } from './use-last-turn-sign-in';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { isAuthExpired } from '@renderer/lib/stores/harness-auth-expiry';
-import { canStartFreshSession } from '@shared/core/sessions/session-recovery';
+import { canStartFreshSession } from '@renderer/lib/core/sessions/session-recovery';
 import { FindBar } from '@renderer/lib/ui/find-bar';
 import { useFindBar, type FindBackend } from '@renderer/lib/ui/use-find-bar';
 import type { SessionMessageKey } from '@renderer/localization/messages';

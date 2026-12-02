@@ -13,7 +13,7 @@
 import { z } from 'zod'
 import { compareExtensionVersions } from '../manifest'
 import { semverCore, type MarketReleaseProof } from '../market'
-import type { ReleaseTrustKey, SignedRelease, verifyReleaseSignature } from './release-contract.mjs'
+import type { ReleaseTrustKey, SignedRelease, verifyReleaseSignature } from './release-contract-types'
 import shippedTable from './release-keys.json'
 
 export type { SignedRelease }

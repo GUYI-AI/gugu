@@ -1,5 +1,5 @@
 import type { IntegrationCredentials } from '@gugu/session-plugins/integrations';
-import { PLATFORM_CREDENTIAL_SOURCE, REJECTED_KEY_SOURCE } from '@shared/core/provider-accounts/provider-account-meta';
+import { PLATFORM_CREDENTIAL_SOURCE, REJECTED_KEY_SOURCE } from '@main/core/provider-accounts/provider-account-meta';
 import type {
   ProviderAccount,
   ProviderAccountRegistry,

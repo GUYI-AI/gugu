@@ -2,7 +2,7 @@ import {
   SHAREABLE_PROJECT_SETTINGS_WRITE_FIELDS,
   type ShareableProjectSettings,
   type ShareableProjectSettingsWriteField,
-} from './project-settings';
+} from '@shared/core/project-settings/project-settings';
 
 type ShareableFieldAccessor = {
   path: string[];

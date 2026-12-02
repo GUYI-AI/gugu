@@ -6,7 +6,7 @@ import path from 'node:path';
 import { app, BrowserWindow, type WebContents } from 'electron';
 import { extensionPagePresentation } from './extension-surface-bindings';
 import type { SessionAppPageNative, SessionAppPageRect } from './extension-session-app-pages';
-import { sessionAppPageViewport } from '@shared/extensions/session-app-page-viewport';
+import { sessionAppPageViewport } from './session-app-page-viewport';
 import { readSessionFilePayloads, sessionFilePayloadSource } from './session-file-payloads';
 
 /** The host chooses one task page. Apps never supply contents IDs or partitions. */
