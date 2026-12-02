@@ -504,26 +504,7 @@ export async function updateAutomationSettings(
       .all();
     if (!existingRow) return null;
 
-    const existing = mapAutomationRow(existingRow);
-    // #7221 agent 排的那条:交代只归它自己的工具;界面上能停、能删、能改名,也能改时间(owner 10-19),别的不改。
-    if (existing.agentSessionId) {
-      const onlyTime =
-        patch.triggerConfig !== undefined &&
-        patch.agentConfig === undefined &&
-        patch.sessionConfig === undefined &&
-        patch.projectId === undefined;
-      if (!onlyTime) throw new Error('agent_schedule_not_editable');
-      assertAgentScheduleTrigger(patch.triggerConfig!);
-      const [row] = tx
-        .update(automations)
-        .set({ triggerConfig: patch.triggerConfig, updatedAt: Date.now() })
-        .where(eq(automations.id, id))
-        .returning()
-        .all();
-      return row ? mapAutomationRow(row) : null;
-    }
-    const values = automationSettingsValues(existing, patch);
-
+    const values = automationSettingsValues(mapAutomationRow(existingRow), patch);
     const [row] = tx
       .update(automations)
       .set(values)
@@ -535,6 +516,16 @@ export async function updateAutomationSettings(
 }
 
 function automationSettingsValues(existing: Automation, patch: UpdateAutomationSettingsPatch) {
+  // #7221 The settings surface only edits the trigger on an agent's own schedule.
+  if (existing.agentSessionId) {
+    const { triggerConfig, agentConfig, sessionConfig, projectId } = patch;
+    if (triggerConfig === undefined || agentConfig !== undefined || sessionConfig !== undefined || projectId !== undefined) {
+      throw new Error('agent_schedule_not_editable');
+    }
+    assertAgentScheduleTrigger(triggerConfig);
+    return { triggerConfig, updatedAt: Date.now() };
+  }
+
   const finalTriggerConfig = patch.triggerConfig ?? existing.triggerConfig;
   const finalSessionConfig = patch.agentConfig ?? existing.agentConfig;
   const finalProjectId = patch.projectId !== undefined ? patch.projectId : existing.projectId;
