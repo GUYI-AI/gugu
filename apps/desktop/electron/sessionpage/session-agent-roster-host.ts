@@ -60,8 +60,8 @@ export function createSessionAgentRosterHost({
         if (sessionId) {
           const emdash = loadEmdashBridge()
           if (!emdash) throw new Error('Task runtime is unavailable for confirmed identity removal')
-          const task = (await emdash.emdashSessionpageSessionFacts()).find(row => row.sessionId === sessionId)
-          if (task) await emdash.archiveSession(task.projectId, sessionId, { removeSocialIdentity: true }, receipt)
+          const session = (await emdash.emdashSessionpageSessionFacts()).find(row => row.sessionId === sessionId)
+          if (session) await emdash.archiveSession(session.projectId, sessionId, { removeSocialIdentity: true }, receipt)
         }
       }
       return

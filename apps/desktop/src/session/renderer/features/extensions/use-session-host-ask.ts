@@ -155,7 +155,7 @@ type HostAskTranslate = ReturnType<typeof useSessionMessages>['translate'];
 
 function hostAskResponseErrorTitle(error: unknown, translate: HostAskTranslate, machine: string | undefined): string {
   return error instanceof Error && 'code' in error && error.code === 'session_not_found'
-    ? translate('remoteHost.condition.sessionGone', { device: machine ?? translate('task.deviceLocal') })
+    ? translate('remoteHost.condition.sessionGone', { device: machine ?? translate('session.deviceLocal') })
     : error instanceof Error ? error.message : String(error);
 }
 

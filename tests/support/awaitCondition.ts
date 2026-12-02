@@ -78,13 +78,13 @@ function describeValue(value: unknown): string {
 function reportPendingOnFailure(test: Test | undefined): void {
   if (!test || reported.has(test)) return
   reported.add(test)
-  onTestFailed(({ task }) => {
+  onTestFailed(({ task: session }) => {
     const waiting = pending.get(test)
     if (!waiting) return
     const streak = readStreak()
     writeStreak({ step: waiting.step, count: streak?.step === waiting.step ? streak.count + 1 : 1 })
     const reason = new Error(`[awaiting-fact] ${waiting.step} — last observed: ${describeValue(waiting.last)}`)
-    task.result?.errors?.push({ name: reason.name, message: reason.message, stack: reason.stack })
+    session.result?.errors?.push({ name: reason.name, message: reason.message, stack: reason.stack })
     console.error(reason.message)
   })
 }

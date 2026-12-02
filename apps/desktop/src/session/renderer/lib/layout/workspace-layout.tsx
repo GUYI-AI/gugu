@@ -75,7 +75,7 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
           slot's edge: where the list is drawn in every frame. */}
       <PanelSlot track={track} id="list" className="z-40" edge={
         <PanelResizeHandle
-          ariaLabel={translate('task.resizeSidebar')}
+          ariaLabel={translate('session.resizeSidebar')}
           anchor={`${edges}-list`}
           // #2548 the sidebar as one list draws no line on its edge: hovering it only shows the resize cursor.
           className="hover:bg-transparent"

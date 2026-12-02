@@ -6,7 +6,7 @@ import { drawnWithoutWorkspace, machineUnavailableLabel } from './machine-unavai
 import { sessionRegistry } from './stores/session-registry';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { rememberTask } from '@renderer/features/command-palette/recent-tasks';
+import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 
 interface OpenSessionInSessionOptions {
   projectId: string;
@@ -49,7 +49,7 @@ export function openSessionInSessionWhenReady({
   onReady,
 }: OpenSessionInSessionOptions): () => void {
   const kind = sessionViewKind(getSessionPageStore(projectId, sessionId), projectId);
-  if (!onlyIfNoTabs && kind !== 'archived' && kind !== 'missing') rememberTask(sessionId);
+  if (!onlyIfNoTabs && kind !== 'archived' && kind !== 'missing') rememberSession(sessionId);
   // A session whose machine does not answer opens now (SessionContentGate): its usual page and conversation without a
   // workspace when it is listed here. Preparing would only fail until that machine is back, when view.tsx prepares it.
   const withoutWorkspace = () => drawnWithoutWorkspace(getSessionPageStore(projectId, sessionId));

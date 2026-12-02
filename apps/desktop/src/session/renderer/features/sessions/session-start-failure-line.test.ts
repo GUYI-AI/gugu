@@ -18,6 +18,6 @@ describe('the line a failed start shows', () => {
   });
 
   it('keeps the plain retry line when the failure is not a failed start stage', () => {
-    expect(sessionStartFailureLine({ message: 'boom' }, { stage: null, code: null }, translate)).toBe('taskError.startFailedRetry');
+    expect(sessionStartFailureLine({ message: 'boom' }, { stage: null, code: null }, translate)).toBe('sessionError.startFailedRetry');
   });
 });
