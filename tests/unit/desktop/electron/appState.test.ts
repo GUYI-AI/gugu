@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { readStateFile, writeStateFile } from '../../../../apps/desktop/electron/app-state';
+import { createAppState, readStateFile, writeStateFile } from '../../../../apps/desktop/electron/app-state';
 
 let dir = '';
 
@@ -21,7 +21,7 @@ describe('desktop app-state wiring', () => {
     const alternate = mkdtempSync(join(dir, 'alternate-'));
     let userData = dir;
     const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8');
-    const start = source.indexOf('function appStatePath(): string {');
+    const start = source.indexOf('const { readAppState, writeAppState } = createAppState(');
     const end = source.indexOf('let hostThemeColors:', start);
     expect(start).toBeGreaterThanOrEqual(0);
     expect(end).toBeGreaterThan(start);
@@ -33,9 +33,7 @@ describe('desktop app-state wiring', () => {
         expect(name).toBe('userData');
         return userData;
       } },
-      join,
-      readStateFile,
-      writeStateFile,
+      createAppState,
     }) as { readAppState: () => unknown; writeAppState: (value: Record<string, unknown>) => void };
 
     state.writeAppState({ windowTone: 'dark' });
