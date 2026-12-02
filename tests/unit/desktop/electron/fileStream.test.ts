@@ -96,8 +96,8 @@ describe('the reader learns the version from the stream\'s head, acknowledges, r
     const closed = () => { for (const tap of [...taps]) tap.onClosed('closed') }
     return { links, sent, head, push, reply, closed }
   }
-  const open = (line: ReturnType<typeof fakeLinks>, progress?: Parameters<typeof openProjectFileStream>[2]) =>
-    openProjectFileStream(revision, { links: line.links as never, deviceId: 'dev', accountId: 'owner' }, progress)
+  const open = (line: ReturnType<typeof fakeLinks>, progress?: Parameters<typeof openProjectFileStream>[2], signal?: AbortSignal) =>
+    openProjectFileStream(revision, { links: line.links as never, deviceId: 'dev', accountId: 'owner', signal }, progress)
 
   it('asks with no version and no call before it, takes the version from the head, and reads the whole file', async () => {
     const line = fakeLinks()
@@ -137,6 +137,39 @@ describe('the reader learns the version from the stream\'s head, acknowledges, r
       line.reply(second.request_id, { result: { size: bytes.length } })
       expect(Buffer.concat([await source.read(0, 400_000), await source.read(400_000, bytes.length - 400_000)]).equals(bytes)).toBe(true)
     } finally { vi.useRealTimers() }
+  })
+
+  it('ignores another stream and cancels when the current stream sends an unexpected offset', async () => {
+    const line = fakeLinks()
+    const opening = open(line)
+    await flush()
+    const request = line.sent[0]!
+    const stream = String(request.payload.stream)
+    line.head(stream)
+    const source = await opening
+    const rejected = expect(source.read(0, 1)).rejects.toThrow('Invalid file stream piece')
+    line.push('another-stream', 0, 1)
+    expect(line.sent.map(message => message.type)).toEqual(['file.stream'])
+    line.push(stream, 1, 2)
+    await rejected
+    expect(line.sent.map(message => message.type)).toEqual(['file.stream', 'file.stream.cancel'])
+    expect(line.sent[1]!.payload).toEqual({ stream })
+  })
+
+  it('rejects a waiting read with its abort reason and sends one cancel for the active stream', async () => {
+    const line = fakeLinks()
+    const controller = new AbortController()
+    const opening = open(line, undefined, controller.signal)
+    await flush()
+    const stream = String(line.sent[0]!.payload.stream)
+    line.head(stream)
+    const source = await opening
+    const reason = new Error('Read cancelled')
+    const rejected = expect(source.read(0, 1)).rejects.toBe(reason)
+    controller.abort(reason)
+    await rejected
+    expect(line.sent.map(message => message.type)).toEqual(['file.stream', 'file.stream.cancel'])
+    expect(line.sent[1]!.payload).toEqual({ stream })
   })
 
   it('a resumed stream whose head is another version is refused as changed', async () => {
