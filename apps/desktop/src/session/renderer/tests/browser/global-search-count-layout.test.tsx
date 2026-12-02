@@ -35,10 +35,10 @@ afterEach(() => {
 })
 
 // Control only the read's answer; measure the real panel, translations, Unknown and CSS in Chromium.
-function draw(tasks: boolean, counts: SearchView['counts'], capped = false) {
+function draw(sessions: boolean, counts: SearchView['counts'], capped = false) {
   search.mockReturnValue({ query: 'Wee', scopes: [], unresolved: null, hits: counts === null ? null : [],
     counts, capped, elsewhere: null, loading: counts === null, error: null, stale: false })
-  flushSync(() => root.render(<SessionLocalizationProvider><GlobalSearch tasks={tasks} onClose={() => {}} onOpen={() => {}} /></SessionLocalizationProvider>))
+  flushSync(() => root.render(<SessionLocalizationProvider><GlobalSearch sessions={sessions} onClose={() => {}} onOpen={() => {}} /></SessionLocalizationProvider>))
   return [...container.querySelectorAll<HTMLElement>('[role=tab]')]
 }
 const bounds = (tabs: HTMLElement[]) => tabs.map((tab) => {
@@ -47,21 +47,21 @@ const bounds = (tabs: HTMLElement[]) => tabs.map((tab) => {
 })
 
 for (const language of ['en-US', 'zh-CN']) {
-  for (const tasks of [true, false]) {
-    it(`${language}/${tasks ? 'desktop' : 'phone'}: keeps filter positions and widths through unknown, zero and capped counts`, async () => {
-      await page.viewport(tasks ? 900 : 360, 800)
-      container.style.width = tasks ? '672px' : '360px'
+  for (const sessions of [true, false]) {
+    it(`${language}/${sessions ? 'desktop' : 'phone'}: keeps filter positions and widths through unknown, zero and capped counts`, async () => {
+      await page.viewport(sessions ? 900 : 360, 800)
+      container.style.width = sessions ? '672px' : '360px'
       await i18n.changeLanguage(language)
-      const unknown = draw(tasks, null)
+      const unknown = draw(sessions, null)
       await document.fonts.ready
-      expect(unknown).toHaveLength(tasks ? 4 : 3)
+      expect(unknown).toHaveLength(sessions ? 4 : 3)
       expect(unknown.every((tab) => tab.querySelector('[data-unknown]'))).toBe(true)
       const initial = bounds(unknown)
       expect(initial.every((rect) => rect.width > 24 && rect.height > 0)).toBe(true)
 
       for (const value of [0, null, 1, 12, 99, 100, 0]) {
         const counts = value === null ? null : { all: value, message: value, task: value, file: value }
-        const tabs = draw(tasks, counts, value === 100)
+        const tabs = draw(sessions, counts, value === 100)
         expect(bounds(tabs), `counts=${value}`).toEqual(initial)
         for (const tab of tabs) {
           const slot = tab.lastElementChild as HTMLElement

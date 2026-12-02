@@ -178,12 +178,12 @@ export const ResourceTimeline = observer(function ResourceTimeline({ compact = f
 });
 
 function sampleContext(sample: ResourceSnapshot, t: ReturnType<typeof useSessionMessages>['translate']): string {
-  const tasks = sample.context?.localTasks;
+  const sessions = sample.context?.localSessions;
   const windows = sample.context?.windows ?? [];
   const state = (w: (typeof windows)[number]) => t(!w.visible ? 'resourceMonitor.hidden' : w.minimized ? 'resourceMonitor.minimized' : 'resourceMonitor.visible');
   const titles = windows.map((w) => `${w.title} (${state(w)})`).join(' / ') || '–';
   const focused = windows.filter((w) => w.focused).map((w) => w.title).join(' / ') || '–';
-  return `${t('resourceMonitor.context')}: ${titles}${metadataSeparator()}${t('resourceMonitor.foreground')}: ${focused}${metadataSeparator()}${t('resourceMonitor.localTasks')} ${tasks?.total ?? '–'} (${t('resourceMonitor.running')} ${tasks?.running ?? '–'}${metadataSeparator()}${t('resourceMonitor.waiting')} ${tasks?.waiting ?? '–'}${metadataSeparator()}${t('resourceMonitor.scheduled')} ${tasks?.scheduled ?? '–'})`;
+  return `${t('resourceMonitor.context')}: ${titles}${metadataSeparator()}${t('resourceMonitor.foreground')}: ${focused}${metadataSeparator()}${t('resourceMonitor.localTasks')} ${sessions?.total ?? '–'} (${t('resourceMonitor.running')} ${sessions?.running ?? '–'}${metadataSeparator()}${t('resourceMonitor.waiting')} ${sessions?.waiting ?? '–'}${metadataSeparator()}${t('resourceMonitor.scheduled')} ${sessions?.scheduled ?? '–'})`;
 }
 
 type ChartData = { id: string; values: (ResourcePoint & { mem?: number; stall?: number; series: string })[] }[];
@@ -248,11 +248,11 @@ function TimelineChart({ data, metric, compact, select, labels }: { data: ChartD
 function CaptureSummary({ capture }: { capture: ResourceCapture }) {
   const { translate: t } = useSessionMessages();
   return <div className="space-y-1" aria-label={t('resourceMonitor.captureTitle')}>
-    <div className="text-foreground-muted">{t('resourceMonitor.captureResult', { seconds: capture.seconds, tasks: capture.longTasks, ms: Math.round(capture.longTaskMs), busy: Math.round(capture.mainThreadBusyMs) })}</div>
-    {capture.tasks.map((task, i) => <div key={i} className="grid grid-cols-[4rem_1fr] gap-2 tabular-nums">
-      <span className="text-right text-foreground">{Math.round(task.ms)} ms</span>
-      <span className="truncate text-foreground-muted" title={task.top.map((f) => `${f.frame} ${f.ms} ms`).join('\n')}>
-        {t('resourceMonitor.captureTask', { style: Math.round(task.styleMs), elements: task.styleElements, layout: Math.round(task.layoutMs), script: Math.round(task.scriptMs) })}{task.top[0] ? ` ${task.top[0].frame}` : ''}
+    <div className="text-foreground-muted">{t('resourceMonitor.captureResult', { seconds: capture.seconds, sessions: capture.longTasks, ms: Math.round(capture.longTaskMs), busy: Math.round(capture.mainThreadBusyMs) })}</div>
+    {capture.sessions.map((session, i) => <div key={i} className="grid grid-cols-[4rem_1fr] gap-2 tabular-nums">
+      <span className="text-right text-foreground">{Math.round(session.ms)} ms</span>
+      <span className="truncate text-foreground-muted" title={session.top.map((f) => `${f.frame} ${f.ms} ms`).join('\n')}>
+        {t('resourceMonitor.captureTask', { style: Math.round(session.styleMs), elements: session.styleElements, layout: Math.round(session.layoutMs), script: Math.round(session.scriptMs) })}{session.top[0] ? ` ${session.top[0].frame}` : ''}
       </span>
     </div>)}
   </div>;

@@ -125,11 +125,11 @@ function RoomAgentChoice({ profile, userId, opener, onOpen }: {
   const session = useAgentSessionRow(profile.ownerUserId === userId ? profile.id : null)
   const entry = roomAgentEntry(profile, userId, !!session && !!onOpen)
   const status = profile.agentStatus
-  const task = status === 'working' || status === 'parked' || status === 'needs_user' ? profile.agentMeta?.currentTaskTitle : null
+  const currentTitle = status === 'working' || status === 'parked' || status === 'needs_user' ? profile.agentMeta?.currentSessionTitle : null
   const body = <>
     <Avatar name={profile.displayName} seed={profile.id} avatarUrl={profile.avatar} isAgent agentStatus={status} size={36} />
     <span className="gg-phone-room-agent-text"><span className="gg-phone-room-choice-name">{profile.displayName}</span>
-      <span className="gg-phone-room-agent-detail">{status && <span>{agentDisplayStatusText(status)}</span>}{task && <span>{task}</span>}</span>
+      <span className="gg-phone-room-agent-detail">{status && <span>{agentDisplayStatusText(status)}</span>}{currentTitle && <span>{currentTitle}</span>}</span>
     </span><ChevronRight aria-hidden />
   </>
   const props = { variant: 'ghost' as const, className: 'gg-phone-room-choice gg-phone-room-agent',

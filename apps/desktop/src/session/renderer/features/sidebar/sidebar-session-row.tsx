@@ -270,8 +270,8 @@ function renderQuickActions(
           排在置顶 / 归档左边,是它自己的目标:指针停在它上面出 tooltip(下次时间、标题、条数),不和两枚钮抢。 */}
       {scheduleAtRest && schedule ? <SidebarScheduleHoverMark digest={schedule} /> : null}
       <SidebarRowQuickAction
-        label={translate(quickActions.isPinned ? 'task.unpinTask' : 'task.pinTask')}
-        tooltip={translate(quickActions.isPinned ? 'task.unpin' : 'task.pinTask')}
+        label={translate(quickActions.isPinned ? 'session.unpinTask' : 'session.pinTask')}
+        tooltip={translate(quickActions.isPinned ? 'session.unpin' : 'session.pinTask')}
         onClick={() => quickActions.onSetPinned(!quickActions.isPinned)}
       >
         {quickActions.isPinned ? <PinOff /> : <Pin />}

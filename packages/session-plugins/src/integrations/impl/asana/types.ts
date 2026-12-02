@@ -10,7 +10,7 @@ export type AsanaCredentials = z.infer<typeof asanaCredentialsSchema>;
 
 export type AsanaClient = {
   users: UsersApi;
-  tasks: TasksApi;
+  sessions: TasksApi;
 };
 
 export type AsanaWorkspace = {

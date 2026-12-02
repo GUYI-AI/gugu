@@ -63,7 +63,7 @@ export const SidebarIdentityCard = observer(function SidebarIdentityCard({
   // This computer's home (the folder row shortens it to `~`); unread or unreadable, the folder is shown in full.
   const localHome = valueOf(useReplica(homeDirectory, machine ? null : [])) ?? null;
   const place = identityPlace({
-    deviceLabel: machine ? (remoteHostsStore.device(machine)?.label ?? machine) : translate('task.deviceLocal'),
+    deviceLabel: machine ? (remoteHostsStore.device(machine)?.label ?? machine) : translate('session.deviceLocal'),
     workspacePath: getWorkspaceForSession(projectId, sessionId)?.path,
     projectPath: getProjectStore(projectId)?.data?.path,
     home: machine ? remoteHostsStore.homeDir(machine) : localHome,

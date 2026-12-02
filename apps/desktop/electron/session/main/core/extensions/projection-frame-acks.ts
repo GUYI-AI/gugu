@@ -17,7 +17,7 @@ export class ProjectionFrameAcks {
     const existing = this.pending.get(packet.frame);
     if (existing) return existing;
     if (this.pending.size >= 64) throw new Error('Projection frame acknowledgement queue is full');
-    const task = this.tail.then(async () => {
+    const session = this.tail.then(async () => {
       this.check();
       if (packet.generation !== this.generation()) throw new Error('Stale projection frame');
       if (packet.frame === this.acknowledged) return;
@@ -25,8 +25,8 @@ export class ProjectionFrameAcks {
       this.check();
       this.acknowledged = packet.frame;
     });
-    this.pending.set(packet.frame, task);
-    this.tail = task.then(() => { this.pending.delete(packet.frame); }, () => { this.pending.delete(packet.frame); });
-    return task;
+    this.pending.set(packet.frame, session);
+    this.tail = session.then(() => { this.pending.delete(packet.frame); }, () => { this.pending.delete(packet.frame); });
+    return session;
   }
 }

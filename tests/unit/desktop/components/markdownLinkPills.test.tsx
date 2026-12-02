@@ -24,8 +24,8 @@ const SOURCE = '99999999-9999-4999-8999-999999999999'
 
 const AGENT = '66666666-6666-4666-8666-666666666666'
 const AGENT_CHAT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-const TASK = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
-const REMOTE_TASK = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+const SESSION = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const REMOTE_SESSION = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const HERE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
 const SERVER = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 
@@ -116,8 +116,8 @@ describe('chat link pills, drawn in place', () => {
 
   it('names a direct chat with an agent by the agent (that chat has no name of its own), and a task link by its title', async () => {
     // This computer's list is in the directory too (the signed-in shell keeps it live there).
-    machines([{ id: HERE, sessions: [{ conversationId: TASK, title: 'Fix the login' }] }])
-    await render(`ask [it](${conversationLink(AGENT_CHAT)}) about [the task](gugu://session/${TASK}) or [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
+    machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }] }])
+    await render(`ask [it](${conversationLink(AGENT_CHAT)}) about [the task](gugu://session/${SESSION}) or [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
     await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Helper', 'Fix the login', 'Agent 不可用']))
     expect(pills().map(pill => !!pill.querySelector('.gg-md-mention-icon svg'))).toEqual([true, true, false])
   })
@@ -125,21 +125,21 @@ describe('chat link pills, drawn in place', () => {
   // Owner 2026-11-27: `session:` and the first 8+ characters in a message is the same pill, matched among the reader's sessions.
   it('draws session:<prefix> in a message as the task pill; several offer the candidates; a link names its task whole', async () => {
     const TWIN = 'bbbbbbbb-0000-4bbb-8bbb-bbbbbbbbbbbb'
-    machines([{ id: HERE, sessions: [{ conversationId: TASK, title: 'Fix the login' }] }, { id: SERVER, sessions: [{ conversationId: REMOTE_TASK, title: 'Deploy docs' }] }])
+    machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }] }, { id: SERVER, sessions: [{ conversationId: REMOTE_SESSION, title: 'Deploy docs' }] }])
     await render('lane session:dddddddd, and gugu://session/dddddddd', 'chat', 'chat', undefined, CHAT)
     await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', 'Agent 不可用']))
     await act(async () => { pills()[0]!.click() })
     await vi.waitFor(() => expect(openPhoneLink).toHaveBeenCalledTimes(1))
-    expect(openPhoneLink.mock.calls[0]![0]).toMatchObject({ kind: 'session', sessionId: REMOTE_TASK })
-    machines([{ id: HERE, sessions: [{ conversationId: TASK, title: 'Fix the login' }, { conversationId: TWIN, title: 'Fix the logout' }] }])
+    expect(openPhoneLink.mock.calls[0]![0]).toMatchObject({ kind: 'session', sessionId: REMOTE_SESSION })
+    machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }, { conversationId: TWIN, title: 'Fix the logout' }] }])
     await render('lane session:bbbbbbbb', 'chat', 'chat', undefined, CHAT)
     await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['2 个 Agent']))
   })
 
   // A task on another machine of the account is named the way a click finds it: by the session directory.
   it('names a task link on another machine by its title, and keeps the words while a machine is still being read', async () => {
-    machines([{ id: HERE }, { id: SERVER, sessions: [{ conversationId: REMOTE_TASK, title: 'Deploy docs' }] }])
-    await render(`see [the lane](gugu://session/${REMOTE_TASK}) and [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
+    machines([{ id: HERE }, { id: SERVER, sessions: [{ conversationId: REMOTE_SESSION, title: 'Deploy docs' }] }])
+    await render(`see [the lane](gugu://session/${REMOTE_SESSION}) and [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
     await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', 'Agent 不可用']))
     machines([{ id: HERE }, { id: SERVER, reading: true }])
     await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['the lane', 'that one']))
