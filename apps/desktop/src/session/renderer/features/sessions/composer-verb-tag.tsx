@@ -25,7 +25,7 @@ export function cancelComposerVerb(verbKey: string, draftKey: string): void {
 }
 
 /** The draft of a conversation's task composer (the group's agent creation writes the same one). */
-export function taskDispatchDraftKey(chatId: string): string {
+export function sessionDispatchDraftKey(chatId: string): string {
   return `task:${chatId}`;
 }
 
@@ -57,8 +57,8 @@ function ComposerVerbTag({ tone, agentId, label, onCancel, testId }: {
       {onCancel ? (
         <button
           type="button"
-          aria-label={translate('taskDispatch.cancel')}
-          title={translate('taskDispatch.cancel')}
+          aria-label={translate('sessionDispatch.cancel')}
+          title={translate('sessionDispatch.cancel')}
           onClick={onCancel}
           className="grid size-4 place-items-center rounded-full opacity-70 hover:opacity-100"
           data-testid={testId ? `${testId}-cancel` : undefined}

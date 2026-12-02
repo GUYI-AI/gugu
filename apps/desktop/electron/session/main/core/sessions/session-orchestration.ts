@@ -2,7 +2,7 @@
 import '@gugu/core/shared/agentReceiptNote';
 import '@gugu/core/shared/ui/chatModels';
 import '@gugu/core/local/state/agentFileBoundary';
-import './task-name';
+import './session-name';
 import '@main/core/host-locale';
 import '@main/core/extensions/extension-program-access';
 import { isActivityAction, runActivityAction } from '../activity/actions';
@@ -77,11 +77,11 @@ export { stopExactSessionpageSession, stopSessionByPerson } from './session-tran
 export { resolveCreateModelChoice, resolveSpawnModelSelection } from './orchestration/model-choice';
 export {
   openSessionFileForApp,
-  openTaskBrowserPane,
-  openTaskPagesOfApp,
+  openSessionBrowserPane,
+  openSessionAppPagesOfApp,
   setRemotePaneOpener,
-  setRemoteTaskViewers,
-  showTaskPageOnDesktop,
+  setRemoteSessionViewers,
+  showSessionAppPageOnDesktop,
 } from './orchestration/tab-actions';
 export { messageSessionDeliveryFrom, messageSessionFrom } from './orchestration/message-delivery';
 export type { HostSessionDeliveryReceipt, SessionDirectRecipientResult } from './orchestration/message-delivery';

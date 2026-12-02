@@ -8,7 +8,7 @@ import { Popover } from '@/components/ui/Popover'
 import type { ActiveMemberProfile } from '@/components/memberProfileModels'
 import { PhoneComposerControl, PhoneComposerControlRow, PhoneComposerSheet } from '@/mobile/composer/PhoneComposerControls'
 import { PhoneRoomComposerControls } from '@/mobile/chat/PhoneRoomComposerControls'
-import { PhoneSkillsManager } from '@/mobile/local-agent/PhoneTaskSkillsButton'
+import { PhoneSkillsManager } from '@/mobile/local-agent/PhoneSessionSkillsButton'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { NATIVE_BACK_EVENT } from '@/components/ui/sheetStack'
@@ -113,19 +113,19 @@ it('the native skill child view uses Close without discarding an unsaved draft',
   await page.screenshot({ path: '__screenshots__/owner-phone-regression/E-native-skills-root-360-dark.png' })
   await page.getByRole('button', { name: /会议记录/ }).click()
   await page.getByTestId('phone-skill-name').fill('已修改的名称')
-  await expect.element(page.getByTestId('phone-task-skills-close')).toBeVisible()
+  await expect.element(page.getByTestId('phone-session-skills-close')).toBeVisible()
   await page.screenshot({ path: '__screenshots__/owner-phone-regression/E-native-skills-dirty-child-360-dark.png' })
-  await page.getByTestId('phone-task-skills-close').click()
+  await page.getByTestId('phone-session-skills-close').click()
   await expect.element(page.getByRole('button', { name: '继续编辑', exact: true })).toBeVisible()
   expect(closed).not.toHaveBeenCalled()
   await expect.element(page.getByTestId('phone-skill-name')).toHaveValue('已修改的名称')
   await page.screenshot({ path: '__screenshots__/owner-phone-regression/E-native-skills-close-confirm-360-dark.png' })
   await page.getByRole('button', { name: '继续编辑', exact: true }).click()
   await page.getByRole('button', { name: '返回 Skill 列表', exact: true }).click()
-  await page.getByTestId('phone-task-skills-close').click()
+  await page.getByTestId('phone-session-skills-close').click()
   expect(closed).not.toHaveBeenCalled()
   await page.getByTestId('phone-skills-discard').click()
   expect(closed).toHaveBeenCalledOnce()
-  await until('native skill sheet closed', () => !document.querySelector('[data-testid="phone-task-skills"]'))
+  await until('native skill sheet closed', () => !document.querySelector('[data-testid="phone-session-skills"]'))
   await page.screenshot({ path: '__screenshots__/owner-phone-regression/E-native-skills-discard-closed-360-dark.png' })
 })

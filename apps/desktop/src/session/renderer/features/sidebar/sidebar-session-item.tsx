@@ -13,7 +13,7 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useRef } from 'react';
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow';
 import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent-flow';
-import { forkTask } from '@renderer/features/sessions/fork-task';
+import { startSessionFork } from '@renderer/features/sessions/fork-session';
 import { copySessionId } from '@renderer/features/sessions/copy-session-id';
 import { sessionMenu, type SessionMenuAction } from '@/session/shared/session-menu';
 import { MenuTableItems } from '@/components/MenuTableItems';
@@ -207,7 +207,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   const isPendingArchive = sessionKeyboardNav.pendingArchiveSessionId === sessionId;
 
   // 行尾 hover 那个按钮与右键那一格是同一个动作、同一条确认、同一条主进程链路(archive-session-flow)。
-  const archiveLabel = translate('task.archiveTaskTitle');
+  const archiveLabel = translate('session.archiveTaskTitle');
   const requestArchive = () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ projectId, sessionId }));
 
   // 置顶 = the row this task shows as in the left list (rowPinOf), the same state the tab and the chat list show.
@@ -228,7 +228,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
     'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin'),
     rename: () => commandRegistry.dispatch('session.rename', { projectId, sessionId }),
     archive: requestArchive,
-    fork: () => forkTask({ projectId, sessionId, navigate, translate }),
+    fork: () => startSessionFork({ projectId, sessionId, navigate, translate }),
     'copy-id': () => void copySessionId(sessionId),
     'leave-split': () => leaveSplit(blockKey.session(sessionId)),
     'open-window': () => openInWindow({ kind: 'session', projectId, sessionId }),

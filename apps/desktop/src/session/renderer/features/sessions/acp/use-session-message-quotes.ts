@@ -30,7 +30,7 @@ const log = rendererLogger('session/message-actions');
 type SessionMessageActions = {
   canEdit?: (itemId: string) => boolean;
   onEdit?: (itemId: string) => void;
-  onForkTask?: () => void;
+  onForkSession?: () => void;
   phone?: boolean;
 };
 
@@ -142,7 +142,7 @@ function copySessionMessage(latest: QuoteMenuScope['latest'], text: string, adju
   const t = latest.current.translate;
   void platform.writeClipboardText(adjusted?.()?.trim() ? adjusted()! : text).then(() => notifyCopied(t('transcript.copied'))).catch(error => {
     log.error({ error }, 'Message copy failed');
-    toast({ title: t('task.copyFailed'), tier: 'error' });
+    toast({ title: t('session.copyFailed'), tier: 'error' });
   });
 }
 
@@ -213,7 +213,7 @@ function sessionFileAndMessageActions({ target, acts, content: { message, carrie
   return {
     ...(file && carried && !unavailable ? { onOpenFile: usable(() => openSentFile(file, carried, commands)) } : {}),
     ...(message.role === 'user' && !message.guguDelivery && acts.canEdit?.(target.itemId) ? { onEditMessage: usable(() => acts.onEdit?.(target.itemId)) } : {}),
-    ...(acts.onForkTask ? { onForkTask: usable(acts.onForkTask) } : {}),
+    ...(acts.onForkSession ? { onForkSession: usable(acts.onForkSession) } : {}),
     ...(pieces ? { onForward: usable(() => openForward(pieces)) } : {}),
   };
 }

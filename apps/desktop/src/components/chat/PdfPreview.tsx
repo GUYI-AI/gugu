@@ -45,7 +45,7 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
     const pages = pagesRef.current
     if (!container || !pages) return
     let active = true
-    let loadingTask: ReturnType<(typeof import('pdfjs-dist'))['getDocument']> | undefined
+    let loadingSession: ReturnType<(typeof import('pdfjs-dist'))['getDocument']> | undefined
     let shown: Pick<Loaded, 'viewer' | 'linkService'> | undefined
     // Another document (the file changed, or another file): nothing of the last one's reading carries over.
     setLoaded(undefined)
@@ -63,7 +63,7 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
       // pdf.js fetches CMaps, standard fonts, its decoders and the CMYK profile by these base URLs;
       // the build ships them under `pdfjs/` (scripts/build/pdfjs-resources.mts).
       const resources = (directory: string) => new URL(`${import.meta.env.BASE_URL}pdfjs/${directory}/`, window.document.baseURI).href
-      loadingTask = pdfjs.getDocument({
+      loadingSession = pdfjs.getDocument({
         data: new Uint8Array(data.slice(0)),
         isEvalSupported: false,
         cMapUrl: resources('cmaps'),
@@ -72,7 +72,7 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
         wasmUrl: resources('wasm'),
         iccUrl: resources('iccs'),
       })
-      const document = await loadingTask.promise
+      const document = await loadingSession.promise
       const { EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer } = await import('pdfjs-dist/legacy/web/pdf_viewer.mjs')
       if (!active) return
       const eventBus = new EventBus()
@@ -97,7 +97,7 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
       // The viewer lets go of its pages first; destroying the task then ends the document and its worker.
       shown?.viewer.setDocument(null as unknown as PDFDocumentProxy)
       shown?.linkService.setDocument(null)
-      void loadingTask?.destroy()
+      void loadingSession?.destroy()
     }
   }, [data])
 

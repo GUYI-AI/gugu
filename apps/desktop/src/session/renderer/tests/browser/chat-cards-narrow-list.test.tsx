@@ -30,7 +30,7 @@ const lin: MemberProfileCardModel = { id: 'sender-1', displayName: '林知夏', 
 // 接手的 agent 已经坐在群里(不走「等待批准」那一支)。
 const codex: MemberProfileCardModel = { id: 'agent-1', displayName: 'Codex 3', avatar: null, email: null, type: 'agent', role: 'member' } as MemberProfileCardModel;
 const profiles = { 'sender-1': lin, 'agent-1': codex };
-const TASK = serializeComposerCard({
+const SESSION = serializeComposerCard({
   v: 1, type: 'task', text: 'Reply with just: ok one', agentUserId: 'agent-1', agentName: 'Codex 3', agentType: 'codex',
   sessionId: 'session-1', projectId: 'project-1', deviceId: 'device-1', machineLabel: 'This computer',
 });
@@ -79,7 +79,7 @@ function worstSpill(box: HTMLElement) {
 describe('cards and quotes in a narrow group message list', () => {
   for (const listWidth of [240, 300, 360, 720]) {
     it(`list ${listWidth}px: the task card's rows stay inside the card, the head on one line`, async () => {
-      const root = await renderBubble(listWidth, { content_type: 'card', content: TASK, is_mine: true });
+      const root = await renderBubble(listWidth, { content_type: 'card', content: SESSION, is_mine: true });
       const card = root.querySelector<HTMLElement>('[data-testid="composer-card"]')!;
       await until('the status mark drawn', () => card.querySelector('[role="img"]') !== null);
       const spill = worstSpill(card);

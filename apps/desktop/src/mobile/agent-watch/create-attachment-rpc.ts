@@ -2,7 +2,7 @@ import { attachmentSha256 } from '@gugu/core/cloud/attachmentsApi'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import { sniffFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { callDeviceRpc } from '@/lib/deviceRpc'
-import { placeTaskAttachment } from '@/lib/attachmentsEndpoint'
+import { placeSessionAttachment } from '@/lib/attachmentsEndpoint'
 import { getCurrentAuthUserId } from '@/lib/supabase'
 import { SESSION_HOST_RPC } from '@/session/shared/lib/ipc/session-host-device-frames'
 import { invokePhoneHost } from '../local-agent/phoneHostRpc'
@@ -33,7 +33,7 @@ export function creationAttachmentPorts(deviceId: string, phoneHost: boolean, ow
       return { name: file.name || 'file', sizeBytes: file.size, mimeType: await sniffFileMimeType(file), sha256: await attachmentSha256(file) }
     },
     create: (request) => call('sessionCreateAttachmentDraft', request, request.clientRequestId),
-    place: (file, target, placement) => placeTaskAttachment(file, null, target, undefined, { placement }),
+    place: (file, target, placement) => placeSessionAttachment(file, null, target, undefined, { placement }),
     admit: (input) => call('sessionAdmitCreatedAttachments', input, input.initialMessageId),
   }
 }
