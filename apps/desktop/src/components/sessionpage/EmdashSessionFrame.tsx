@@ -30,7 +30,7 @@ import { createWebSessionShellAnswers } from '@/lib/session-shell-web-answers'
 import { answerSessionShellChannels, createSessionShellPort } from '@/session/shared/lib/ipc/shell-port'
 import { findSessionHostBridge, SESSION_HOST_BRIDGE_KEY } from '@/session/renderer/lib/electron-api'
 import { importSessionEntry } from './importSessionEntry'
-import { sessionPageEntry, type SessionPageEntry } from '@/session/shared/lib/session-page-entry'
+import { sessionPageEntry, type SessionPageEntry } from '@renderer/lib/lib/session-page-entry'
 import {
   parseEmdashManifest,
   requireEmdashManifestAssets,

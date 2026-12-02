@@ -11,7 +11,7 @@ import { useContactsStore, type ContactsContextValue } from '../../store/contact
 import { useAuth } from '../../store/auth'
 import { useToast } from '../toastContext'
 import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
-import { chatsInReadScope, conversationCanHide, hasUnreadInRows, personalConversationMenu, type PersonalConversationAction, type PersonalConversationMenuState } from '../../session/shared/conversation-row-menu'
+import { chatsInReadScope, conversationCanHide, hasUnreadInRows, personalConversationMenu, type PersonalConversationAction, type PersonalConversationMenuState } from '@renderer/lib/conversation-row-menu'
 import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
 import { nativeUnreadTargets } from '../../lib/nativeUnreadTargets'
 import { confirmDeleteConversation } from '../../lib/confirmDeleteConversation'
