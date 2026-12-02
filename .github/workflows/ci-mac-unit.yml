@@ -3,6 +3,14 @@ name: Reusable macOS unit tests
 on:
   workflow_call:
     inputs:
+      policy-required:
+        description: Whether the caller selected macOS source checks.
+        required: true
+        type: string
+      unit-workflow-sha:
+        description: Exact reusable workflow revision for the spec inventory.
+        required: true
+        type: string
       tests-required:
         description: Original changes decision; never grants runner access.
         required: true
@@ -20,7 +28,7 @@ env:
   TZ: UTC
 jobs:
   route:
-    if: ${{ inputs.tests-required == 'true' }}
+    if: ${{ inputs.policy-required == 'true' }}
     name: Route
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -76,17 +84,27 @@ jobs:
           mkdir -p "$profile/home" "$profile/user-data"
           chmod 700 "$profile" "$profile/home" "$profile/user-data"
           printf '%s\n' "GUGU_HOME=$profile/home" "GUGU_USER_DATA_DIR=$profile/user-data" >> "$GITHUB_ENV"
-      - name: Prepare dependencies in the runner's private workspace
+      - &prepare-dependencies
+        name: Prepare dependencies in the runner's private workspace
+        id: setup
         shell: bash
         run: |
           node scripts/build/node-version-preflight.mts
           test "$(pnpm --version)" = 10.28.2
+          {
+            printf 'node-version=v%s\n' "$(node -p 'process.versions.node')"
+            printf 'source-tree=%s\n' "$(git rev-parse HEAD^{tree})"
+          } >> "$GITHUB_OUTPUT"
           lock=$(shasum -a 256 pnpm-lock.yaml apps/desktop/session-tooling/node-deps/package-lock.json | shasum -a 256)
           locksha=${lock%% *}
           # Match the trusted prewarm inputs even when neither lock changed.
           inputs=$(git ls-files -s -z -- .node-version .pnpmfile.cjs pnpmfile.cjs pnpm-workspace.yaml \
             ':(glob)**/.npmrc' ':(glob)**/package.json' patches scripts/build | shasum -a 256)
           inputsha=${inputs%% *}
+          eslint_inputs=$(git ls-files -s -z -- pnpm-lock.yaml '.eslintrc*' \
+            scripts/checks/eslint-cached.mts scripts/checks/eslint-ast-rules.mjs \
+            scripts/checks/eslint-ratchet.mjs scripts/checks/button-style-debt-baseline.json | shasum -a 256)
+          export GUGU_CI_ESLINT_KEY=${eslint_inputs%% *}
           root=/opt/gugu-pr-ci/cache
           modules="$root/$locksha/$inputsha/modules"
           test ! -w "$root"
@@ -178,6 +196,21 @@ jobs:
                   tree = Path(staging) / "tree"
                   module_seconds = clone_tree(source, tree)
                   vitest_seconds = clone_tree(vitest_source, tree / vitest_relative) if vitest_source is not None else None
+                  if os.environ.get("GUGU_CI_PREPARE_ESLINT") == "1":
+                      eslint_relative = Path("node_modules", ".cache", "eslint")
+                      if os.path.lexists(source / eslint_relative):
+                          raise ValueError("The generic module tree must not contain an ESLint cache")
+                      key = os.environ["GUGU_CI_ESLINT_KEY"]
+                      eslint_source = modules / "eslint" / workspace_key / key
+                      try:
+                          for directory in (eslint_source.parents[1], eslint_source.parent, eslint_source):
+                              require_shared(directory, stat.S_ISDIR)
+                      except FileNotFoundError:
+                          print(f"eslint seed absent {workspace_key} {key}")
+                      else:
+                          (tree / eslint_relative).parent.mkdir(parents=True, exist_ok=True)
+                          elapsed = clone_tree(eslint_source, tree / eslint_relative)
+                          print(f"eslint seed placed {workspace_key} {key}; clone {elapsed:.3f}s")
                   fcntl.flock(guard.fileno(), fcntl.LOCK_UN)
                   started = time.monotonic()
                   for relative in sorted(directories):
@@ -202,3 +235,65 @@ jobs:
       - name: Run all unit tests
         shell: bash
         run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui
+  policy:
+    if: ${{ inputs.policy-required == 'true' }}
+    name: Source checks
+    needs: route
+    runs-on: [self-hosted, macOS, ARM64, gugu-pr]
+    timeout-minutes: 30
+    env:
+      GUGU_CI_PREPARE_ESLINT: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - *prepare-dependencies
+      # Restore the latest compatible dev snapshot; ESLint validates file content.
+      - uses: actions/cache/restore@v4
+        with:
+          path: node_modules/.cache/eslint
+          key: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-${{ steps.setup.outputs.source-tree }}
+          restore-keys: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-
+      - name: Check permanent removal call sites
+        run: node scripts/checks/check-permanent-removal.mts
+      - name: Check frozen source file growth
+        # Counted in statements and JSX elements against scripts/checks/frozen-file-statements-baseline.json,
+        # so squeezing lines cannot hide growth and splitting a line for readability is not growth. On a pull
+        # request the baseline is also compared with the one on the base this merge commit was built on (its
+        # first parent), so a PR cannot raise its own limit.
+        run: |
+          args=()
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+            if git show "HEAD^1:scripts/checks/frozen-file-statements-baseline.json" > "$RUNNER_TEMP/frozen-base.json" 2>/dev/null; then
+              args=(--base-baseline "$RUNNER_TEMP/frozen-base.json")
+            fi
+          fi
+          node scripts/checks/frozen-file-statements.mts "${args[@]}"
+      - run: node scripts/checks/ui-state-debt-check.mjs --root apps/desktop/src
+      - run: pnpm typecheck
+      # The phone agents bundle shared packages: iOS for JavaScriptCore (platform browser, no Node built-ins), Android for
+      # the phone's Node. Their Xcode and Gradle builds do not run on every change, so a shared-package import that breaks
+      # a phone bundle was caught by nothing (40e10ff broke the iOS bundle for a week). esbuild only, seconds.
+      - name: Bundle the phone agent runtimes
+        run: |
+          node scripts/build/build-ios-agent.mjs
+          node scripts/build/build-mobile-agent.mjs
+      - run: pnpm lint:source
+        env:
+          GUGU_ESLINT_BASE_REF: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+      - name: Verify e2e and integration spec execution coverage
+        env:
+          UNIT_WORKFLOW_SHA: ${{ inputs.unit-workflow-sha }}
+        run: |
+          # Read exact callee objects without moving the original PR base.
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin c3c0241add0e9d42d18829988648935f6b2a0fac
+          [[ "$UNIT_WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin "$UNIT_WORKFLOW_SHA"
+          args=()
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+            args+=(--base FETCH_HEAD --head HEAD --base-ref "${{ github.base_ref }}" --event-action "${{ github.event.action }}")
+          fi
+          node scripts/ci/ci-spec-coverage.mts "${args[@]}"
