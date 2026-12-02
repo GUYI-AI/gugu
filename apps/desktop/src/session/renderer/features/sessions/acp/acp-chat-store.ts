@@ -2146,6 +2146,7 @@ export class AcpChatStore {
             // A streaming patch keeps the turn: only a turn starting or ending moves it between the tiers.
             const id = session.activeTurn.current()?.id ?? null;
             if (id === drawnLiveId) return;
+            console.info('[rsj-probe] live-turn', JSON.stringify({ t: Date.now(), from: drawnLiveId, to: id, inCommitted: !!id && this.chatState.transcript.state.committedTurns.some(turn => turn.id === id) }));
             // A turn starting now is no copy of one that had already ended (`withoutCopiesOf`); the frame kept after it keeps that.
             if (id !== null) this._endedBeforeLive = endedTurnIds(this._history?.state.turns ?? []);
             drawnLiveId = id;
@@ -2312,6 +2313,8 @@ export class AcpChatStore {
       const released = recorded && frame !== null && frame.id === kept?.id;
       const shown = released ? null : frame;
       const view = this._historyView(live, shown);
+      const probeLast = view.turns.at(-1);
+      console.info('[rsj-probe] seed', JSON.stringify({ t: Date.now(), live: live?.id ?? null, lastCommitted: probeLast?.id ?? null, lastStartedAt: probeLast?.startedAt ?? null, lastOutcome: probeLast?.outcome?.kind ?? null, active: view.activeTurn?.id ?? null, activeStartedAt: view.activeTurn?.startedAt ?? null, pendingSentAt: this.chatState.session.state.pendingPrompt?.sentAt ?? null }));
       transcript.history.seed(view.turns);
       // history.seed resets activeTurn by contract: put back what is drawn there.
       transcript.activeTurn.set(live ? view.activeTurn : view.behind ? null : shown);

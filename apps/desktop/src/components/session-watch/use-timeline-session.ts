@@ -483,6 +483,7 @@ export function followSessionStream(params: FollowParams, onOlderReset: () => vo
 function restartSessionFollow(params: FollowParams, forceSnapshot = false): void {
   const follow = follows.get(sessionStreamKey(params))
   if (!follow) return
+  console.info('[rsj-probe] follow-restart', JSON.stringify({ t: Date.now(), session: params.sessionId, forceSnapshot }))
   follow.stop()
   follow.stop = runSessionFollow(follow, forceSnapshot)
 }
