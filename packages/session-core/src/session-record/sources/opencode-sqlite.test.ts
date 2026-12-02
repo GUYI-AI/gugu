@@ -761,6 +761,17 @@ describe('opencode 2.x tables', () => {
     expect(ids).toContain(answered);
   });
 
+  it('reads a session 2.x migrated from 1.x, whose parts are inline in the message', async () => {
+    const { dbPath, fixture } = await stageV2();
+    const entries = await read(dbPath, fixture.sessions[2].id);
+    expect(said(entries)).toEqual([
+      ['user', '只回复四个字：第一轮好'],
+      ['thinking', 'Simple: reply with exactly four characters as instructed.'],
+      ['assistant', '第一轮好'],
+    ]);
+    expect(boundaryEntries(entries).map(entry => entry.boundary)).toEqual([{ kind: 'turn_end', stopReason: 'end_turn' }]);
+  });
+
   it('finds a 2.x session in a 1.x database that 2.x has upgraded (both table sets present)', async () => {
     const { dbPath, fixture } = await stageV2({ withV1Tables: true });
     expect(said(await read(dbPath, fixture.sessions[0].id))[0]).toEqual(['user', 'SLOW story']);

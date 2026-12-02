@@ -3,7 +3,7 @@ import os from 'node:os';
 import lockfile from 'proper-lockfile';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { bundledMisePath, launcherRelease, managedLauncher, miseEnvironment, miseToolSlug, readManagedLauncherRelease, runMiseOperation, warmBundledMise } from './mise-installer';
+import { bundledMisePath, launcherRelease, printedVersion, managedLauncher, miseEnvironment, miseToolSlug, readManagedLauncherRelease, runMiseOperation, warmBundledMise } from './mise-installer';
 import { managedMiseBinDir } from './managed-agent-home';
 import * as progressMeter from './install-progress-meter';
 import * as selectionModule from './install-source-race';
@@ -600,5 +600,20 @@ describe('warmBundledMise', () => {
     expect(options.signal).toBeInstanceOf(AbortSignal);
     mocks.run.mockRejectedValueOnce(new Error('spawn failed'));
     await expect(warmBundledMise()).resolves.toBeUndefined();
+  });
+});
+
+// After an install Gugu runs the executable's `--version` and requires the release it chose. Real outputs.
+describe('the version an installed executable prints', () => {
+  it.each([
+    ['opencode-ai 1.19.6', '1.19.6\n', '1.19.6'],
+    ['@opencode/cli 2.4.3', 'opencode v2.4.3\n', '2.4.3'],
+    ['claude', '2.1.312 (Claude Code)\n', '2.1.312'],
+    ['prerelease', 'tool 0.3.0-beta.2', '0.3.0-beta.2'],
+  ])('%s', (_label, stdout, version) => {
+    expect(printedVersion(stdout)).toBe(version);
+  });
+  it('does not read a version glued to a word', () => {
+    expect(printedVersion('abc2.4.3')).toBeUndefined();
   });
 });

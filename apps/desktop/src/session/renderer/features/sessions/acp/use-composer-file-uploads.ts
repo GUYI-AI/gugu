@@ -10,7 +10,7 @@ import type { ComposerAttachment } from '@gugu/session-ui/react/components';
 import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi';
 import { useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
-import { placeTaskAttachment, prepareTaskAttachment, type TaskAttachmentPlacement } from '@/lib/attachmentsEndpoint';
+import { placeSessionAttachment, prepareSessionAttachment, type SessionAttachmentPlacement } from '@/lib/attachmentsEndpoint';
 import { selectedScreenshot, screenshotQuality, toggleScreenshotQuality, retryScreenshot, screenshotPreview } from '@/lib/pastedScreenshot';
 import { formatBytes } from '@renderer/utils/formatBytes';
 import { log } from '@renderer/utils/logger';
@@ -18,10 +18,10 @@ import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 
 type Translate = (key: SessionMessageLookupKey, values?: Record<string, string | number>) => string;
 /** 附件放进哪个私聊、以谁的身份放。 */
-export type { TaskAttachmentTarget } from '@/lib/taskAttachmentTarget';
-import type { TaskAttachmentTarget } from '@/lib/taskAttachmentTarget';
+export type { SessionAttachmentTarget } from '@/lib/sessionAttachmentTarget';
+import type { SessionAttachmentTarget } from '@/lib/sessionAttachmentTarget';
 
-type Upload = { placement: TaskAttachmentPlacement; file: File; controller: AbortController; settled: Promise<boolean>; ref: TurnFileRef | null; status: 'running' | 'done' | 'failed'; confirmed: number; total: number };
+type Upload = { placement: SessionAttachmentPlacement; file: File; controller: AbortController; settled: Promise<boolean>; ref: TurnFileRef | null; status: 'running' | 'done' | 'failed'; confirmed: number; total: number };
 
 function progressMeta(sent: number, total: number): string {
   const percent = total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 100;
@@ -30,7 +30,7 @@ function progressMeta(sent: number, total: number): string {
 
 type ComposerFileUploadArgs = {
   /** 这个 agent 的私聊:第一次放附件时才问,只问一次(问失败了下一次再问)。 */
-  to: () => Promise<TaskAttachmentTarget>;
+  to: () => Promise<SessionAttachmentTarget>;
   setAttachments: Dispatch<SetStateAction<ComposerAttachment[]>>;
   translate: Translate;
   /** Existing-session composers opt into durable SSH uploads; creation keeps its own flow. */
@@ -50,14 +50,14 @@ function readFileAsDataUrl(file: File): Promise<string | undefined> {
 export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs) {
   // 回调要稳定(输入框的 props 靠它们),参数每次渲染都新:取用时读最新的那份。
   const uploads = new Map<string, Upload>();
-  const target: { current: Promise<TaskAttachmentTarget> | null } = { current: null };
+  const target: { current: Promise<SessionAttachmentTarget> | null } = { current: null };
   // 每一件先「定名」(桌面:它在文件夹里的 id + agent 要用的那个文件),再放:新建任务的首轮在私聊还没有之前
   // 就得写出它们(prepareTaskAttachment)。定名失败就忘掉,重试时再定一次。
   const named = new Map<string, Promise<TurnFileRef | null>>();
   const nameOf = ((chipId: string, file: File) => {
     let ref = named.get(chipId);
     if (!ref) {
-      ref = (readArgs().resumable ? selectedScreenshot(file) : Promise.resolve(file)).then(prepareTaskAttachment);
+      ref = (readArgs().resumable ? selectedScreenshot(file) : Promise.resolve(file)).then(prepareSessionAttachment);
       named.set(chipId, ref);
       ref.catch(() => { if (named.get(chipId) === ref) named.delete(chipId); });
     }
@@ -99,7 +99,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
       progress();
       const prepared = await nameOf(chipId, file);
       controller.signal.throwIfAborted();
-      return placeTaskAttachment(source, prepared, destination, (sent, all) => {
+      return placeSessionAttachment(source, prepared, destination, (sent, all) => {
         received = sent; total = all; upload.confirmed = sent; upload.total = all; progress();
       }, { signal: controller.signal, placement, ...(readArgs().resumable ? { resumable: true, onPhase: (next: typeof phase) => { phase = next; progress(); } } : {}) });
     }).then((ref) => {

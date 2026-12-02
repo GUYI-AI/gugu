@@ -18,7 +18,7 @@ import type {
 } from '@gugu/session-core/deps/runtime';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
-import { harnessVersionSupported } from '@gugu/session-core/agents/plugins';
+import { harnessVersionRefusedSurfaces, harnessVersionSupported } from '@gugu/session-core/agents/plugins';
 import type {
   AgentIconAsset,
   AgentInstallationStatus,
@@ -28,6 +28,7 @@ import type {
   AgentPayload,
   InstallOption,
 } from '@shared/core/agents/agent-payload';
+import type { SessionpageLeg } from '@shared/core/sessions/sessions';
 import { getDependencyDescriptor } from '../dependencies/registry';
 import { lookupPathSource } from '@main/utils/userEnv';
 import { providerOverrideSettings } from '../settings/provider-settings-service';
@@ -148,12 +149,19 @@ function projectAgentPayload(
     used,
     usedId: sourceKey(used),
     versionSupported: versionSupported(id, usedInst?.version ?? state?.version ?? null),
+    versionRefusedLegs: versionRefusedLegs(id, usedInst?.version ?? state?.version ?? null),
     ...programs,
   };
 }
 
 function versionSupported(id: string, version: string | null): boolean | null {
   return harnessVersionSupported(pluginRegistry.get(id)?.capabilities.sessionBundle, version);
+}
+
+function versionRefusedLegs(id: string, version: string | null): Partial<Record<SessionpageLeg, string>> {
+  const refused = harnessVersionRefusedSurfaces(pluginRegistry.get(id)?.capabilities.sessionBundle, version);
+  const legs: SessionpageLeg[] = ['acp', 'tui'];
+  return Object.fromEntries(legs.flatMap((leg) => (refused[leg] ? [[leg, refused[leg]]] : [])));
 }
 
 /**

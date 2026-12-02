@@ -43,6 +43,8 @@ function noticeLabel(data: TranscriptSessionNotice, translate: import('@session-
       }
       // 退回:被删掉的几轮 agent 看不到、也切不回去,这里只记一个数。
       if (data.code === 'history-reverted') return translate('transcript.sessionNotice.historyReverted', { count: running ?? '' });
+      // 宿主恒带被跳过的技能名(session-materialization skillUnmountedNotice);原因在悬停的 detail 里。
+      if (data.code === 'skill-unmounted') return translate('transcript.sessionNotice.skillUnmounted', { skills: running ?? '' });
       // 推理档那一条只在 provider 确认了现在的档之后才会发出(runtime applyInitialEffort),恒带 running。
       if (data.code === 'effort-unavailable') {
         return translate('transcript.sessionNotice.effortUnavailable', { running: running ?? '' });

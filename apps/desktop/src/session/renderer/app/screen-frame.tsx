@@ -224,7 +224,7 @@ const AppBlock = observer(function AppBlock({ blockId, tabKind }: { blockId: str
             title={tooltip}
             labelSlot={unknown ? <Unknown className="w-20" /> : undefined}
             preSlot={<TabKindMark kind={tabKind} />}
-            closeLabel={translate('task.closeTab', { label })}
+            closeLabel={translate('session.closeTab', { label })}
             onClose={takeAway}
           />
         </TabSlot>
@@ -272,7 +272,7 @@ const ChatAppBlock = observer(function ChatAppBlock({ blockId, content }: { bloc
             title={tooltip}
             labelSlot={unknown ? <Unknown className="w-20" /> : undefined}
             preSlot={<TabKindMark kind={tabKind} />}
-            closeLabel={translate('task.closeTab', { label })}
+            closeLabel={translate('session.closeTab', { label })}
             onClose={putBack}
           />
         </TabSlot>

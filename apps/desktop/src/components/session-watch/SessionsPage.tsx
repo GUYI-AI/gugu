@@ -26,7 +26,7 @@ import { sessionPresentation } from '@/lib/agent-wait/watch-status'
 import { cancelPhoneSessionTurn, updateSession } from './sessionpage-rpc'
 import { rowOpens } from '@/session/shared/remote-sessions/session-directory'
 import { useLongPress } from '@/hooks/useLongPress'
-import './task-flow-catalog'
+import './session-flow-catalog'
 
 /*
  * 「项目」页(ProjectsPage)用的会话行与管理动作。这里原来是「一台机器的会话页」:#7199 起手机底栏那一格按项目列、

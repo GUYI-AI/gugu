@@ -18,12 +18,12 @@ const request = (): SessionCreateAttachmentDraftRequest => ({ harness: 'codex', 
 async function fixture() {
   const root = realpathSync(await mkdtemp(join(tmpdir(), 'creation-host-'))); roots.push(root);
   let context = { ownerId: 'owner', deviceId: 'device' };
-  const tasks = new Map<string, { projectId: string; title: string }>();
+  const sessions = new Map<string, { projectId: string; title: string }>();
   const accepted = new Map<string, string>();
   const deps: AttachmentCreationHostDeps = {
     root: () => root, durabilityRoot: () => root, context: async () => context,
-    create: vi.fn(async (_request, sessionId, beforeCommit) => { await beforeCommit(); tasks.set(sessionId, { projectId: 'project', title: 'Task' }); }),
-    task: async sessionId => tasks.get(sessionId) ?? null,
+    create: vi.fn(async (_request, sessionId, beforeCommit) => { await beforeCommit(); sessions.set(sessionId, { projectId: 'project', title: 'Task' }); }),
+    session: async sessionId => sessions.get(sessionId) ?? null,
     address: vi.fn(async () => ({ agentUserId: 'agent', chatId: 'dm' })),
     resolve: vi.fn(async file => ({ agentUserId: 'agent', chatId: 'dm', itemId: file.itemId, version: file.version!, sizeBytes: 3, sha256: 'a'.repeat(64) })),
     prior: (_session, _text, id, files) => accepted.has(id) ? accepted.get(id) === JSON.stringify(files) ? 'accepted' : 'uncertain' : null,
@@ -34,7 +34,7 @@ async function fixture() {
     clientRequestId: 'creation-1', initialMessageId: 'first-1', placements: [{ attachmentId: 'a', file: {
       itemId: 'item', version: 2, name: 'untrusted', mimeType: 'text/plain', sizeBytes: 3, path: '/untrusted',
     } }] });
-  return { root, deps, host, input, tasks, accepted, switchOwner: () => { context = { ...context, ownerId: 'other' }; } };
+  return { root, deps, host, input, sessions, accepted, switchOwner: () => { context = { ...context, ownerId: 'other' }; } };
 }
 
 describe('attachment-first creation: real private journal and host coordinator', () => {
@@ -43,7 +43,7 @@ describe('attachment-first creation: real private journal and host coordinator',
     vi.mocked(f.deps.create).mockImplementationOnce(async (_request, id, beforeCommit) => {
       const [dir] = await readdir(f.root);
       expect(JSON.parse(await readFile(join(f.root, dir, 'intent.json'), 'utf8')).conversationId).toBe(id);
-      await beforeCommit(); f.tasks.set(id, { projectId: 'project', title: 'Task' });
+      await beforeCommit(); f.sessions.set(id, { projectId: 'project', title: 'Task' });
     });
     const result = await f.host.create(request());
     expect(result.attachmentTarget).toEqual({ agentUserId: 'agent', chatId: 'dm' });
@@ -73,7 +73,7 @@ describe('attachment-first creation: real private journal and host coordinator',
   it('recovers a committed row after its create ACK was lost, without calling create again', async () => {
     const f = await fixture();
     vi.mocked(f.deps.create).mockImplementationOnce(async (_request, id, beforeCommit) => {
-      await beforeCommit(); f.tasks.set(id, { projectId: 'project', title: 'Task' }); throw new Error('ACK lost');
+      await beforeCommit(); f.sessions.set(id, { projectId: 'project', title: 'Task' }); throw new Error('ACK lost');
     });
     await expect(f.host.create(request())).rejects.toThrow('ACK lost');
     expect((await createAttachmentCreationHost(f.deps).create(request())).attachmentDraft.state).toBe('awaiting-placement');
@@ -156,7 +156,7 @@ describe('attachment-first creation: real private journal and host coordinator',
     const sending = f.host.admit(f.input(original));
     await saving; f.switchOwner(); release();
     await expect(sending).rejects.toThrow('owner/device changed');
-    expect(f.deps.send).not.toHaveBeenCalled(); expect(f.tasks.size).toBe(1);
+    expect(f.deps.send).not.toHaveBeenCalled(); expect(f.sessions.size).toBe(1);
     const journal = await openCreationAttachmentJournal(f.root, 'owner', 'device', 'creation-1');
     expect((await journal.read('created'))?.conversationId).toBe(original);
     expect(await journal.read('prepared')).not.toBeNull(); expect(await journal.read('admitted')).toBeNull();

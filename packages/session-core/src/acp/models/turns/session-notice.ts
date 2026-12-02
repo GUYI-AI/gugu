@@ -66,6 +66,11 @@ export const sessionNoticeCodeSchema = z.enum([
    * 每来一次是一件事 ⇒ 一行,❌ 按 code 并成一行。
    */
   'provider-notice',
+  /**
+   * One or more skills could not be mounted into this session (a link the OS refused, a source that went away). The
+   * session runs without them; `effectiveValue` names them, `detail` says why. One row per start, not per skill.
+   */
+  'skill-unmounted',
 ]);
 export type SessionNoticeCode = z.infer<typeof sessionNoticeCodeSchema>;
 

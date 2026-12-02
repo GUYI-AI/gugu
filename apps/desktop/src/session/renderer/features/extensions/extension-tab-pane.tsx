@@ -1,6 +1,6 @@
 import { ExtensionGuestBinding, type ExtensionGuestTarget } from './extension-guest-binding';
 import { sessionWorkspace, WORKSPACE_APP_ID } from '@shared/extensions/app-runtime-protocol';
-import { useTaskConversation, useTaskProjectChat } from '@/lib/taskConversation';
+import { useSessionConversation, useSessionProjectChat } from '@/lib/sessionConversation';
 import { useCallback, useMemo, useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { rpc } from '@renderer/lib/ipc';
@@ -74,8 +74,8 @@ export function ExtensionTabPane({
 }) {
   const { translate } = useSessionMessages();
   // Where it is (`AppWhere`): a chat's tab is in that chat, a session's in the person's private chat with its agent.
-  const taskConversation = useTaskConversation(chatId ? null : sessionId);
-  const taskProjectChat = useTaskProjectChat(!chatId && extensionId === WORKSPACE_APP_ID ? sessionId : null);
+  const taskConversation = useSessionConversation(chatId ? null : sessionId);
+  const taskProjectChat = useSessionProjectChat(!chatId && extensionId === WORKSPACE_APP_ID ? sessionId : null);
   // Read when it binds (a ref: the chat list coming in later must not re-attach the webview).
   const conversationRef = useRef<string | null>(null);
   conversationRef.current = chatId ?? taskConversation ?? taskProjectChat;

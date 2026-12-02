@@ -5,7 +5,7 @@ import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt, restoreSessi
 const first = { source: { kind: 'session' as const, sessionId: 'task', itemId: 'first' }, text: 'same words', sender: 'Agent' };
 describe('task quote admission', () => {
   it('serializes only the captured quote and does not clear a newer quote chosen during upload', () => {
-    const store = {}, otherTask = {}, changed = vi.fn();
+    const store = {}, otherSession = {}, changed = vi.fn();
     const unsubscribe = sessionQuotes.subscribe(changed);
     setSessionQuote(store, first);
     const captured = getSessionQuote(store);
@@ -14,7 +14,7 @@ describe('task quote admission', () => {
     expect(readMessageQuote(quotedSessionPrompt('question', captured))).toMatchObject({ source: first.source, body: 'question' });
     consumeSessionQuote(store, captured);
     expect(getSessionQuote(store)).toBe(second);
-    expect(getSessionQuote(otherTask)).toBeNull();
+    expect(getSessionQuote(otherSession)).toBeNull();
     consumeSessionQuote(store, second);
     expect(getSessionQuote(store)).toBeNull();
     expect(changed).toHaveBeenCalledTimes(3);

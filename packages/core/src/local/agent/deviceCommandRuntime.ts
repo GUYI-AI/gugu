@@ -480,10 +480,10 @@ async function firstTurnSenderIdentity(
  * message_send 的 chat_id)与主人本人(message_send 的收件人);任务正文只写做什么,❌ 让 agent 自己去 message_conversations 里翻。
  * 云上开通(agent.create 的 first_task)与本机开通共用这一个函数。
  */
-function buildFirstTaskPrompt(input: { task: string; chatId: string; ownerUserId: string; now?: Date }): string {
+function buildFirstTaskPrompt(input: { session: string; chatId: string; ownerUserId: string; now?: Date }): string {
   return buildSystemTaskEnvelope({
     messageId: randomUUID(),
-    content: input.task,
+    content: input.session,
     context: `Your private chat with your owner: chat_id ${input.chatId}. Your owner: ${encodeTypedId('user', input.ownerUserId)}.`,
     at: formatDeliveryTimestamp((input.now ?? new Date()).toISOString()),
   })
@@ -522,7 +522,7 @@ export async function handleAgentCreateDeviceCommand(
     options.onAgentCreateStage?.('starting-session')
     const { initialText, initialMessageId, firstTask, hasInitialMessage } = readAgentStartupInput(payload)
     const initialPrompt = firstTask
-      ? buildFirstTaskPrompt({ task: firstTask, chatId, ownerUserId: options.ownerUserId! })
+      ? buildFirstTaskPrompt({ session: firstTask, chatId, ownerUserId: options.ownerUserId! })
       : hasInitialMessage
       ? buildAgentCreateMessagePrompt(
           {

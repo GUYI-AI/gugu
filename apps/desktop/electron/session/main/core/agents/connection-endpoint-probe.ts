@@ -136,9 +136,10 @@ async function saysModelNotServed(response: Response): Promise<boolean> {
  * The model asked about is the one the person named; only without one is the first listed model used. The lists and the
  * protocols are asked side by side under one `deadline` (gugu-dev#1617: a relay answering each request in seconds made a
  * one-after-another check outlast the person); what has not answered by then is reported as timed out.
+ * `listOnly` stops after the lists: the models are shown while the slower protocol requests are still out.
  */
 export async function probeEndpointProtocols(
-  input: { baseUrl: string; apiKey: string; modelId?: string; hint?: ModelProtocol; env?: NodeJS.ProcessEnv },
+  input: { baseUrl: string; apiKey: string; modelId?: string; listOnly?: boolean; hint?: ModelProtocol; env?: NodeJS.ProcessEnv },
   fetchImpl?: Fetch,
   deadline: AbortSignal = AbortSignal.timeout(CUSTOM_MODEL_PROBE_DEADLINE_MS),
 ): Promise<ProtocolProbe> {
@@ -157,7 +158,7 @@ export async function probeEndpointProtocols(
   /** Each protocol tries its bases in turn; the protocols run side by side. */
   const tryProtocols = (modelId: string) => Promise.all(order.map((protocol) => probeProtocol(protocol, modelId, basesFor, fetchImpl, request)));
   // A named model is asked about while the lists are read; without one, the lists name it first.
-  const early = input.modelId ? tryProtocols(input.modelId) : undefined;
+  const early = input.modelId && !input.listOnly ? tryProtocols(input.modelId) : undefined;
   const listed = await listing;
   const failures: ProtocolProbe['failures'] = [];
   const found = listed.find((list) => list.kind === 'listed');
@@ -165,6 +166,7 @@ export async function probeEndpointProtocols(
   // What the last OpenAI-shaped list said is the reported reason, as before Gemini lists were read.
   const lastOpenAi = listed[openaiBases.length - 1];
   if (!models.length) failures.push({ step: 'models', reason: lastOpenAi?.kind === 'unlisted' ? lastOpenAi.reason : 'no-list' });
+  if (input.listOnly) return { endpoints: [], models, failures };
   const modelId = input.modelId ?? models[0];
   if (!modelId) {
     for (const protocol of order) failures.push({ step: protocol, reason: 'no-model' });

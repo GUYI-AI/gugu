@@ -19,7 +19,7 @@ import { appPasteChannel, terminalContextMenuActionChannel } from '@shared/event
 import { terminalIsBehindModal } from './terminal-behind-modal';
 import { usePaneSizingContext } from './pane-sizing-context';
 import type { FrontendPty, SessionTheme } from './pty';
-import { isRealTaskInput, SubmittedInputBuffer } from './pty-input-buffer';
+import { isRealSessionInput, SubmittedInputBuffer } from './pty-input-buffer';
 import {
   CTRL_J_ASCII,
   CTRL_U_ASCII,
@@ -407,7 +407,7 @@ function useTerminalControls(
     const selection =
       termRef.current?.getSelection() || getRecentSelection(lastSelectionRef.current);
     if (selection) {
-      void platform.writeClipboardText(selection).catch((error: unknown) => { log.error({ error: error }, 'action failed'); toast({ title: translateSessionMessage('task.copyFailed'), description: messageForUser(error), tier: 'error' }); });
+      void platform.writeClipboardText(selection).catch((error: unknown) => { log.error({ error: error }, 'action failed'); toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' }); });
     }
   }, []);
 
@@ -417,7 +417,7 @@ function useTerminalControls(
       if (shouldTrack) {
         const submittedMessages = submittedInputBufferRef.current.feed(data);
         for (const message of submittedMessages) {
-          if (isRealTaskInput(message)) {
+          if (isRealSessionInput(message)) {
             onEnterPressRef.current?.(message);
           }
         }

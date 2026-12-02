@@ -36,8 +36,8 @@ vi.mock('@/components/session-watch/sessionpage-rpc', async (importOriginal) => 
 }))
 vi.mock('@/lib/attachmentsEndpoint', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/attachmentsEndpoint')>(),
-  placeTaskAttachment: (file: File) => place(file),
-  prepareTaskAttachment: async () => null,
+  placeSessionAttachment: (file: File) => place(file),
+  prepareSessionAttachment: async () => null,
 }))
 vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLifeView: () => ({ view: null, error: null }) }))
 const placed = (file: File) => ({ itemId: file.name, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size })
