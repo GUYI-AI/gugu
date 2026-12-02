@@ -349,20 +349,25 @@ describe('the gugu MCP server requires an explicit chat target', () => {
     expect(restGet).not.toHaveBeenCalled()
     expect(restRpc).not.toHaveBeenCalled()
   })
-  test('explicit public_id resolves to the conversation UUID at the tool boundary', async () => {
-    const restGet = vi.fn(async (path: string) => {
-      if (path === 'chats?public_id=eq.211983&select=id,public_id') {
-        return [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', public_id: 211983 }]
-      }
-      return []
-    })
-    const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => [])
+  // @@@public-id-as-agent: the number resolves as the agent (chat_facts), not through a bare `chats` read judged by the
+  // owner's JWT — a topic in a group the agent is in without its owner named no chat by number though its UUID worked.
+  test('explicit public_id resolves to the conversation UUID as the agent, at the tool boundary', async () => {
+    const restGet = vi.fn(async (_path: string) => [])
+    const restRpc = vi.fn(async (name: string, body: Record<string, unknown>) =>
+      name === 'chat_facts' && body.p_chat_id === '211983' ? [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', kind: 'topic', public_id: 211983 }] : [])
     await callTool('message_members', { chat_id: '211983' }, { restGet, restRpc })
-    expect(restGet).toHaveBeenNthCalledWith(1, 'chats?public_id=eq.211983&select=id,public_id')
-    expect(restRpc).toHaveBeenNthCalledWith(1, 'list_member_ids', {
+    expect(restGet).not.toHaveBeenCalled()
+    expect(restRpc).toHaveBeenNthCalledWith(1, 'chat_facts', { p_chat_id: '211983', p_as_user_id: 'agent-1' })
+    expect(restRpc).toHaveBeenNthCalledWith(2, 'list_member_ids', {
       p_chat_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
       p_as_user_id: 'agent-1',
     })
+  })
+  test('a public_id the agent cannot see fails at the tool boundary and says why', async () => {
+    const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => [])
+    await expect(callTool('message_members', { chat_id: '999999' }, { restGet: vi.fn(async () => []), restRpc }))
+      .rejects.toThrow('chat_id 999999: no conversation you can see has this public_id. Either no chat has this number, or neither you nor your owner is in it')
+    expect(restRpc).toHaveBeenCalledTimes(1)
   })
   test('a correct UUID reaches the member lookup unchanged', async () => {
     const chatId = '00000000-0000-4000-8000-000000000001'
