@@ -55,7 +55,7 @@ export function peekConnectionIntegration(panel: ConnectionMetadataStore | undef
 /** One application's full entry, from its catalog body; kept by the `connectionIntegrationDetail` replica. */
 export async function readConnectionIntegration(panel: ConnectionMetadataStore,id: string,locale: string): Promise<IntegrationMetadata> {
   const snapshot = panel.peekSnapshot?.()
-  const localRow = snapshot?.items.find(item => item.domain === 'integrations' && item.resource_key === `catalog:${id}`)
+  const localRow = snapshot?.items.find(item => item.resource_key === `catalog:${id}`)
   if (localRow) assertCatalogReadable(snapshot,localRow)
   let rows: ConnectionMetadataItem[]
   try { rows = await panel.collection('integrations') }
