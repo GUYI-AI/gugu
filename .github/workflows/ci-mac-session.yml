@@ -21,7 +21,9 @@ env:
   LC_ALL: en_US.UTF-8
   TZ: UTC
 jobs:
+  # Route only when the child job is due, so a pull request that does not need it holds no runner here.
   route:
+    if: ${{ inputs.tests-required == 'true' }}
     name: Route
     runs-on: ubuntu-24.04
     timeout-minutes: 5
