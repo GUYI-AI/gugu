@@ -38,7 +38,8 @@ it.each([
   await until('the code block is drawn', () => !!host.querySelector('[data-streamdown="code-block-body"] pre code > span'));
   // Read each part when it is used: Streamdown swaps its plain body for the highlighted one once the highlighter
   // loads, so a body element held from earlier can be a detached node with an all-zero box.
-  expect(part(host, 'code-block-header').innerText.trim()).toBe(label);
+  // textContent, not innerText: innerText reads '' while the block is not yet painted (`content-visibility: auto`).
+  await until(`the header reads ${label}`, () => part(host, 'code-block-header').textContent?.trim() === label);
   await userEvent.hover(away);
   await until('the copy button is hidden off the block', () => opacity(part(host, 'code-block-actions')) === 0);
 
