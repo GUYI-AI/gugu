@@ -1,5 +1,6 @@
 // @@@sessionpage esbuild entry for dist-electron/taskpage/emdash-main-bridge.cjs.
-// The host boots through `bootEmdashModule`; the session backend owns its DB, PTY and services.
+// Owner #43: session boot/dispose belongs to embedded-boot.ts. esbuild packages this stable entry for the host,
+// which calls the boot API and bridges IPC. Session DB, PTY and services stay on the backend side.
 import { wireProvidedTools } from './provided-tools-wiring'
 import { wireAppCloudRealtime } from './app-cloud-realtime'
 // 资源库 → MCP: the host's gugu / connected-apps tool listers, handed in when this module loads, before any boot.
@@ -118,7 +119,8 @@ export {
   answerAppMessage,
   spawnAgentForApp,
   answerAppCall,
-  // @@@2374 The host loads this export at runtime. A missing export breaks App actions only when called (#3873).
+  // @@@2374 EmdashBridgeModule is type-only, so a missing runtime export passes compilation and loading.
+  // #3873 omitted it here after wiring main: every packaged app_* action failed mid-turn with “is not a function”.
   runEmdashExtensionAction,
   // #6387 系统交给咕咕的 gugu://ext/… 链接。同上一条教训:漏在这里只会在有人点链接时才发现。
   openEmdashLink,

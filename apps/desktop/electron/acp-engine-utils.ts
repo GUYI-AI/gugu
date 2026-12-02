@@ -4,7 +4,7 @@ import { registerGuguActivityTools } from './mcp/gugu-activity-tool'
 import type { ProjectFileMessage, ProjectFileNextVersion, SelectedProjectFile } from './projectFilePublication'
 import type { createAttachmentUploadHost } from './attachmentUploadHost'
 import { registerGuguWebSearchTool, type SessionWebSearch } from './mcp/gugu-web-search-tool'
-// ACP engine configuration and the session-page MCP bridge.
+// ACP engine config, provider credential allowlist and session-page MCP bridge. The old HTTP RPC entry was removed.
 
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { requireRuntimeAuth, resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
@@ -65,12 +65,13 @@ export interface AcpEngineRuntimeContext {
   signal?: AbortSignal
 }
 
-// New ACP sessions get the identity and persona block. Delivery envelopes carry the reply contract (@@@self-describing-deliver).
+// Only session/new gets the greeting-shaped identity/persona block. Deliveries carry local facts and reply rules (@@@self-describing-deliver).
 // The display name can change and is read through profile_whoami (#6490).
 export async function buildAgentIdentityBootstrap(
   context: AcpEngineRuntimeContext,
   agentUserId: string,
-  /** #5323 Reuse a known persona at creation. Existing identities need a fresh read. */
+  /** #5323 Creation already knows the persona is empty. A redundant identity read blocked startup for 416 ms on device.
+   * Read existing identities afresh because their persona may have changed elsewhere. */
   known?: { specialFocus: string | null },
 ): Promise<string> {
   if (known) {
@@ -504,7 +505,7 @@ export async function buildSessionOnlyBridge(
       signal?.throwIfAborted()
       return result
     },
-    // #6387 Side chats can receive their own App dispatcher.
+    // #6387 Forward the caller’s App dispatcher. Dropping it made every side-chat app_* action report unavailable.
     ...(deps.runAppAction ? { runAppAction: deps.runAppAction } : {}),
   })
   return [guguMcpEntry(grant)]

@@ -1,5 +1,6 @@
-// `gugu-preview://` gives each preview an origin so the browser resolves relative resources and anchors (#6156).
-// Main and renderer share the path boundary in `@shared/preview/preview-url`.
+// #6156 Preview URLs replace srcdoc: without an address, 300 lines inlined relative assets by hand and anchor clicks
+// took the iframe away to a white page. A real address lets the browser resolve assets, anchors and CSS.
+// Follow the App protocol’s scheme/handler/boundary shape. Main and renderer share the tested boundary in @shared/preview/preview-url.
 
 import { protocol, session, type Session } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
@@ -233,7 +234,8 @@ export async function createPreview(
 type StreamMachine = { deviceId: string; projectId: string; workspaceId: string };
 
 /**
- * #6264 The renderer's root determines URL layout; the remote machine checks each read against its workspace and symlinks.
+ * #6264 The renderer's root only lays out URLs. The remote machine checks each read against its workspace and symlinks.
+ * ❌ A bad renderer root can make a read fail, but cannot make the remote machine serve bytes outside the workspace.
  * The pane serves a document and its editor buffer. The browser tab maps its own file URLs via `remote-page-url.ts`.
  */
 export function createRemotePreview(input: {

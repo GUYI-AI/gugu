@@ -66,7 +66,7 @@ async function manageResource(action: Record<string, unknown>, context: GuguMcpC
   return done && 'declined' in done ? { installed: false, removed: false, outcome: done.declined, device_id: target.deviceId } : { ...done, device_id: target.deviceId }
 }
 
-/** Resolve an install attachment or scope an App check as the calling agent. */
+/** #6646 Install the message attachment. F5 Only check files the agent may read in a chat it belongs to. */
 async function withMessageAttachment(action: unknown, context: GuguMcpContext): Promise<unknown> {
   const { action: name, source_message_id: messageId, chat_id: chatId, item_id: itemId } = action as {
     action?: unknown; source_message_id?: unknown; chat_id?: unknown; item_id?: unknown
@@ -105,8 +105,9 @@ async function widgetCheckAction(
 }
 
 /**
- * Read an attachment as this agent and stream a local package to another device. That device checks the
- * package and installs the approved bytes. A local target continues through the local installer.
+ * L4 10-02 and #6646: the target device checks the package. Read cards as the calling agent.
+ * #7290 Stream a local folder over the device link without intermediate storage. D-31 Ask in this session
+ * and install only the approved bytes on the target. Local targets use the usual install.
  */
 async function installedElsewhere(
   action: unknown,
@@ -124,7 +125,7 @@ async function installedElsewhere(
     throw new Error('app_install: device needs a session with a Gugu identity — the package goes to that machine as this agent')
   }
   const ready = await withMessageAttachment(rest, context) as { action: string; message_id?: string; source_dir?: string }
-  // #7290 Send folder bytes with their digest. An attachment travels by message id.
+  // #7290 The target installs the folder as the signed-in publisher using the exact bytes hashed here. Cards travel by message id.
   const packed = ready.action === 'install_attachment' ? null : await run({ action: 'pack', source_dir: ready.source_dir }) as Packed
   const upload = packed ? await sendPackage(packed, (part) => runSession({ action: 'app_install', device, package_part: part })) : null
   const { action: _install, source_dir: _folder, ...card } = ready
@@ -168,7 +169,7 @@ async function sendPackage(packed: Packed, send: (part: Record<string, unknown>)
   return uploadId
 }
 
-/** F15 Packing for a chat sends an App card and returns its message id. */
+/** F15 With chat_id, pack and send as this agent in one call. Without it, return main’s original answer. */
 async function withPackedCardSent(
   action: unknown,
   context: GuguMcpContext,
@@ -181,6 +182,7 @@ async function withPackedCardSent(
     throw new Error(`${tool}: chat_id needs a session with a Gugu identity; leave it out, then app_pack and send the file with message_send (file_path)`)
   }
   const share = createCardSharer(context, chatId, sourceDir, run)
+  // L7-d: an agent once asked its own owner to install a card for an App already on their computer.
   const ownerHasIt = 'Your owner does not need the card: app_install already put it on their computer, the one you run on.'
   if (name === 'pack') {
     const { packed, message_id, note } = await share(await run(action) as Packed, async () => await run(action) as Packed)
@@ -197,8 +199,11 @@ type CardShareResult = { packed: Packed; message_id: string | undefined; note: s
 type RunAppTool = (action: unknown) => Promise<unknown>
 
 function createCardSharer(context: GuguMcpContext, chatId: unknown, sourceDir: unknown, run: RunAppTool) {
-  // F31 Return a bare message id. F107 Only bump and repack if we own the source.
-  // Keep a successful pack or install in the answer even when its card fails.
+  // F31 Return a bare message id. Typing twice rejected the answer after the card was already sent.
+  // F107 An unchanged card is reused. Different bytes bump the source manifest by one patch and repack.
+  // The market owns its own versions, so a marketplace App has no repack callback.
+  // ❗ After a side effect, report a later card failure in the result. A failed call implies nothing happened
+  // and the agent retries the side effect (L6 S8: four identical cards).
   return async (packed: Packed, again: (() => Promise<Packed>) | null): Promise<CardShareResult> => {
     const send = (archive: Packed) => sendAppCardOf(context, {
       chatId, filePath: archive.file_path, fileName: archive.file_name, sha256: archive.sha256,
@@ -206,6 +211,7 @@ function createCardSharer(context: GuguMcpContext, chatId: unknown, sourceDir: u
     let card: Awaited<ReturnType<typeof send>>
     let archive = packed
     let raised: string | null = null
+    // Report the version change first, even if resending the card fails (L3).
     const up = () => raised
       ? `The chat had a card of ${packed.file_name} with other contents, so the version went up to ${raised} (manifest.json says so now). `
       : ''
@@ -240,9 +246,12 @@ async function shareInstalledApp(
 ) {
   const installed = await run(action) as InstallAnswer
   if (installed.installed !== true) return installed
-  // F40 Check the installed App on its chat data before sending a card.
+  // 主人 10-05「私聊也是得有面板的」: private chats use the same data-file and card sequence.
+  // F40 Prepare the file, check it, then share the card in one call (S2 needed 8 model round trips).
+  // A failed check keeps the chat from receiving an App that cannot open its data.
   const { data } = action as { data?: InstallData }
   const prepared = data ? await groupDataFile(installed, data, chatId, context, run) : null
+  // F52 Keep main’s warning first when the window has yet to take up the install.
   const lead = installed.window === 'not-confirmed' ? `${INSTALLED_NOT_SHOWN_NOTE} ` : ''
   if (prepared?.refused) {
     return { ...installed, ...prepared.answer, next: `${lead}Installed on your owner's computer, but ${prepared.refused} So the card was not sent.` }
@@ -256,7 +265,7 @@ async function shareInstalledApp(
         'then app_install again with the same chat_id and data: the data file is kept.',
     }
   }
-  // Marketplace and already-installed Apps pack from the installed copy.
+  // App 市场方案 10-07: marketplace and named installed Apps have no agent-owned folder, so pack the installed copy.
   const installedCopy = market !== undefined || app !== undefined
   const pack = async () => await run(installedCopy ? { action: 'pack_installed', id: installed.id } : { action: 'pack', source_dir: sourceDir }) as Packed
   // F107 The bumped version is installed here too, as quietly as any reinstall asking nothing new.
@@ -320,7 +329,8 @@ async function groupDataFile(
   let tab = tabs[0]!
   let file: { item: { id: string; chat_id: string; filename?: string; content_type?: string | null }; link: string; reused: boolean }
   if ('item_id' in data) {
-    // F102 Open the existing chat file under its original name and require a matching App claim.
+    // F102 Reuse the chat file, as opening it from the chat would, to avoid copying it (S20: 975 KB copied twice).
+    // Require a matching claim for the name or suffix and keep the original name.
     try {
       file = await groupDataFileOf(context, { chatId, itemId: data.item_id })
     } catch (error) {
@@ -358,7 +368,7 @@ async function groupDataFile(
   if (!isAppCheckAvailable()) return { answer: { data_file: dataFile } }
   try {
     const { next: _next, pictures, ...check } = await run({ action: 'check', tab_kind: tab.tab_kind, chat_id: file.item.chat_id, item_id: file.item.id }) as { ok?: boolean; next?: string; pictures?: unknown }
-    // The tool registrar renders top-level pictures as images.
+    // Return pictures at top level so the tool registrar renders images instead of putting base64 in the agent’s context.
     return { answer: { data_file: dataFile, check, ...(pictures ? { pictures } : {}) }, check }
   } catch (error) {
     return { answer: { data_file: dataFile }, note: `The App was not checked (${error instanceof Error ? error.message : String(error)}).` }

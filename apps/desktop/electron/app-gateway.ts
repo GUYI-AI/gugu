@@ -27,9 +27,9 @@ import {
 import { anySignal } from '@gugu/core/shared/anySignal'
 
 /**
- * #6615 Each session has its own program address and bearer, while the host shares the program.
- * Calls use the installed version, current permissions and gateway-supplied caller metadata.
- * Tools without MCP Apps `model` visibility are available only to App pages.
+ * #6615 A shared program has one stable-name entry, address and bearer per session. An upgrade reaches running sessions
+ * on their next call, which rechecks permissions. Only gateway-written caller _meta reaches the program.
+ * Tools without MCP Apps `model` visibility are neither listed nor callable by agents.
  */
 interface AppGatewayContext {
   ownerUserId: string
@@ -54,7 +54,8 @@ interface GatewayReaders {
 const refused = (text: string): CallToolResult => ({ content: [{ type: 'text', text }], isError: true })
 
 /**
- * D-30 The owner's per-session App scope is read on every listing and call. Sessions without a scope see all Apps.
+ * D-30 (主人 10-06「肯定是能选的啊」): read the owner's choices for this machine and its chats on every list and call.
+ * Sessions without a recorded scope still see all Apps, as before the owner makes a choice.
  */
 const scopes = new Map<string, (appId: string) => Promise<boolean>>()
 export function setSessionAppScope(session: string, inScope: (appId: string) => Promise<boolean>): void {
@@ -205,7 +206,8 @@ export function createAppCatalog(deps: {
   const native = new Map<string, Set<string>>()
   /** #6634 问题 16 Why each program whose tools/list failed at its last listing is not in the catalog; gone once it lists. */
   const leftOut = new Map<string, { program: AppProgram; reason: string }>()
-  /** Record why a program failed to list tools or has no tools for agents, including its own instructions. */
+  /** Cache the list by version and record failures or absent agent tools with the program’s instructions.
+   * On 10-19 全能搜索 used to vanish when it had no search key, leaving the agent no reason. */
   const listProgram = async (programs: AppPrograms, program: AppProgram): Promise<Tool[]> => {
     const key = `${program.extensionId}/${program.server}`
     const itSays = () => {

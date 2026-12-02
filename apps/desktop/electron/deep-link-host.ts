@@ -7,6 +7,7 @@ import { hostCopy } from './host-locale-store'
 import { hostText } from '../shared/host-localization'
 import { createLogger } from './lib/logger'
 
+// Take the bridge’s own export so its actual link outcome type is checked.
 type EmdashLinkOpener = Pick<typeof import('./sessionpage/emdash-main-bridge'), 'openEmdashLink'>
 
 /** Read the window and bridge on demand; both can be replaced by the host. */
@@ -27,6 +28,7 @@ export function installDeepLinkHost(deps: DeepLinkHostDeps): DeepLinkHost {
   const { focusMainWindow } = deps
 
   app.on('second-instance', (_event, argv) => {
+    // Relaunching an existing instance also brings its hidden-to-tray window back.
     focusMainWindow()
     // Windows and Linux pass OS links in argv.
     const link = argv.find((arg) => arg.startsWith(`${GUGU_LINK_SCHEME}://`))
@@ -101,11 +103,11 @@ export function installDeepLinkHost(deps: DeepLinkHostDeps): DeepLinkHost {
 }
 
 export function registerDefaultDesktopProtocol(scheme: string, isTestMode: boolean): void {
-  // @@@deeplink-register Packaged builds also declare their version-specific scheme in electron-builder.
+  // @@@deeplink-register #6387 Electron-builder also declares the scheme, so installed tiers on one machine handle their own links.
   if (isTestMode) return
   if (process.defaultApp) {
     if (process.argv.length >= 2) {
-      // The working directory is already userData (@@@app-cwd).
+      // Use getAppPath(). Resolving argv[1] here uses the userData working directory (@@@app-cwd).
       app.setAsDefaultProtocolClient(scheme, process.execPath, [app.getAppPath()])
     }
   } else {

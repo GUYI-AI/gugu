@@ -43,7 +43,8 @@ export function installDesktopFileHost({
   // @@@machine-file-stream: another machine serves its files over the device link.
   setMachineFileStreams(remoteFileStreams(() => links() ?? null, async () => (await requireAuth()).userId, linkReaches))
   function drainProjectFiles() { void desktopFiles.drain().catch(error => createLogger('files').warn({ error: String(error) }, 'Project transfer reconciliation failed')) }
-  // Electron delegates previews to its renderer because sharp's libvips conflicts with Electron's glib on Linux.
+  // The desktop main window’s renderer draws previews, keeping decoding off the main thread.
+  // Headless Node uses sharp. ❌ Loading sharp into Electron would clash with Electron’s glib on Linux (libvips).
   drawImagePreviews({ draw: process.versions.electron ? rendererImagePreview : nodeImagePreview, warn: error => createLogger('files/image-preview').warn({ error: String(error) }, 'Image preview offer failed') })
   const attachmentUploads = createAttachmentUploadHost({
     account: async () => {
@@ -62,6 +63,7 @@ export function installDesktopFileHost({
     warn: error => createLogger('files/attachment-uploads').warn({ error: String(error) }, 'Attachment upload failed; pending bytes remain on this device'),
   })
   const resumeDeclaredUploads = () => { void attachmentUploads.resume().catch(error => createLogger('files/attachment-uploads').warn({ error: String(error) }, 'Pending attachment uploads not read')) }
+  // Main resumes its pending uploads at startup, sign-in and backend recovery.
   subscribeBackendRecovered(resumeDeclaredUploads)
   const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments: attachmentUploads,
     owner: async () => (await readAuth())?.userId ?? null,
@@ -81,7 +83,7 @@ export function installDesktopFileHost({
         async () => (await loadAppFiles()).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
     },
   })
-  // ACP, terminal and side-chat sessions share file tools. Side chats omit owner reads.
+  // ACP, terminal and side-chat sessions get the same file tools. ownerReads selects the record, terminal, or neither for a fork.
   const sessionSocialBridge = (
     host: DesktopGuguMcpHost, sessionId: string, runAction: BuildSocialBridgeDeps['runHostAction'],
     ownerReads?: BuildSocialBridgeDeps['ownerReads'],
@@ -89,7 +91,7 @@ export function installDesktopFileHost({
     host,
     ...(ownerReads ? { ownerReads } : {}),
     resolveFile: desktopFiles.resolve,
-    // Read live text from the file service as the Files App does.
+    // Live text has no stored bytes. Read it through the file service as the Files App does.
     readDocument: async (itemId, accessToken, actorId) => readDocumentNow(
       { filesUrl: (await loadFileSync()).fileServiceUrl, fetch: (...args) => egress.fetch(...args) },
       accessToken, itemId, actorId,
@@ -100,7 +102,7 @@ export function installDesktopFileHost({
     nativeSessionId: sessionId,
     runHostAction: runAction,
     runSessionAction: runAction,
-    // @@@2374 App actions need the local bridge and no cloud token.
+    // @@@2374 Local writes and App installs do not use a cloud token. With no bridge, leave dispatch unwired so app_* reports unavailable.
     ...(hasEmdashBridge() ? { runAppAction: appActionsFor(sessionId) } : {}),
   })
   registerNativeFileIpc(ipcMain, nativeFiles, error => createLogger('files').warn({ error: String(error) }, 'Native file operation failed'))
