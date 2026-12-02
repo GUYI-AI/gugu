@@ -474,6 +474,34 @@ describe('ImagePreviewProvider', () => {
     frame.remove()
   })
 
+  it('replaces a picture in the same window without closing the new handle', async () => {
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    const imageWindow = frame.contentWindow!
+    Object.assign(imageWindow, { matchMedia: window.matchMedia })
+    const closeFirst = vi.fn(async () => {})
+    const closeSecond = vi.fn(async () => {})
+    const openImageWindow = vi.fn()
+      .mockResolvedValueOnce({ win: imageWindow, drawn: vi.fn(), close: closeFirst })
+      .mockResolvedValueOnce({ win: imageWindow, drawn: vi.fn(), close: closeSecond })
+    vi.stubGlobal('__GUGU_SESSIONPAGE_VIEW_REQUESTS__', { openChat: vi.fn(), openImageWindow })
+    try {
+      await renderWithAppProviders(harness, createNode(ImagePreviewProvider, null))
+      const picture = () => imageWindow.document.querySelector('.pswp__img')?.getAttribute('src')
+      await act(async () => openImageViewer([IMAGES[0]], 0))
+      await waitForCondition(() => picture() === IMAGES[0].url, 'first picture did not open')
+      await act(async () => openImageViewer([IMAGES[1]], 0))
+      await waitForCondition(() => picture() === IMAGES[1].url, 'second picture did not replace the first')
+      expect(imageWindow.document.querySelectorAll('.pswp')).toHaveLength(1)
+      expect(closeFirst).not.toHaveBeenCalled()
+      await clickElement(imageWindow.document.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.imagePreviewClose}"]`)!)
+      await waitForCondition(() => !picture(), 'picture did not close')
+      expect(closeSecond).toHaveBeenCalledOnce()
+    } finally {
+      frame.remove()
+    }
+  })
+
   it('关闭后整层从 DOM 里拿掉', async () => {
     await openViewer()
     await clickElement(byTestId(AUTOMATION_TEST_IDS.imagePreviewClose)!)
@@ -684,4 +712,35 @@ describe('ImagePreviewProvider', () => {
       if (mobile) expect(document.querySelector('output[aria-live]')?.textContent).toBe('')
     }
   })
+
+  it.each([true, false])('releases the JPEG URL after PNG encoding (encoded=%s)', async encoded => {
+    const jpeg = new Blob(['jpeg'], { type: 'image/jpeg' })
+    const png = new Blob(['png'], { type: 'image/png' })
+    const toast = vi.fn()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: async () => jpeg }))
+    await openViewer({ toast })
+    const drawImage = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(receive => receive(encoded ? png : null))
+    const revokeObjectURL = vi.fn()
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:clipboard-jpeg'), revokeObjectURL })
+    vi.stubGlobal('Image', class {
+      naturalWidth = 320
+      naturalHeight = 200
+      onload?: () => void
+      set src(_url: string) { queueMicrotask(() => this.onload?.()) }
+    })
+    const clipboardItem = vi.fn()
+    vi.stubGlobal('ClipboardItem', class { constructor(items: Record<string, Blob>) { clipboardItem(items) } })
+    vi.stubGlobal('isSecureContext', true)
+    const write = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { write }, configurable: true })
+    await clickElement(byTestId(AUTOMATION_TEST_IDS.imagePreviewCopy)!)
+    await waitForCondition(() => toast.mock.calls.length > 0, 'clipboard outcome was never shown')
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:clipboard-jpeg')
+    expect(drawImage).toHaveBeenCalledOnce()
+    if (encoded) expect(clipboardItem).toHaveBeenCalledExactlyOnceWith({ 'image/png': png })
+    else expect(write).not.toHaveBeenCalled()
+  })
+
 })
