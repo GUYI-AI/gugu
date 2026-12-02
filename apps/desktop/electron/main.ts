@@ -509,7 +509,9 @@ const localDeliveryHost = createDesktopLocalDeliveryHost({
   loadEmdashBridge,
   kickInboxForAgent,
 })
-const { startSessionpageAgentRehydration, sessionpageAgentRehydration } = createSessionpageAgentRehydrationGate()
+const rehydrationGate = createSessionpageAgentRehydrationGate()
+const { startSessionpageAgentRehydration } = rehydrationGate
+let sessionpageAgentRehydration = rehydrationGate.sessionpageAgentRehydration
 let isQuitting = false
 const noteQuitIntent = createDesktopQuitIntent(
   (value) => { isQuitting = value },
