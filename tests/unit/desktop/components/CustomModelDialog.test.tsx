@@ -74,7 +74,7 @@ const formEntry = (id: string, over: Record<string, unknown> = {}) => ({
 
 const PROBE_TIMEOUT = 'The address did not answer within 25 seconds. Check the address and model name, or try again.'
 const LIMIT_INVALID = 'Enter a number of tokens such as 300K or 1M, or leave it empty for the provider default.'
-const MAX_OVER_INPUT = 'Max context cannot be larger than the input limit.'
+const MAX_OVER_INPUT = 'Max context cannot be larger than the input limit 128K.'
 const NO_ANSWER = 'The settings service did not answer.'
 
 let harness: ReturnType<typeof createReactHarness>
@@ -349,7 +349,8 @@ describe('Save refuses', () => {
   it('a max context larger than the input limit', async () => {
     await open({ connection: deepseek(), modelId: 'deepseek-chat' })
     await click(limitPreset('contextWindow', '128K'))
-    await click(limitPreset('maxContext', '300K'))
+    // The presets stop at the input limit; a larger value typed and submitted from the field is refused, naming the limit.
+    await type('custom-model-maxContext', '300K')
     const from = h.calls.length
     await submit()
     expect(since(from)).toEqual([])
@@ -392,7 +393,8 @@ describe('Save refuses', () => {
     expect(failure()).toBe(LIMIT_INVALID)
     await type('custom-model-maxOutput', '16K')
     await click(limitPreset('contextWindow', '128K'))
-    await click(limitPreset('maxContext', '300K'))
+    // The presets stop at the input limit; a larger value typed and submitted from the field is refused, naming the limit.
+    await type('custom-model-maxContext', '300K')
     from = h.calls.length
     await submit()
     expect(since(from)).toEqual([])
@@ -552,7 +554,7 @@ describe('Save sends', () => {
       connection: deepseek({ discovered: { source: 'codex-provider', keyLast4: 'abcd' }, models: [{ id: 'deepseek-chat', contextWindow: 400_000 }] }),
     })
     expect(field('custom-model-maxContext').value).toBe('400K')
-    expect(field('custom-model-maxContext').closest('label')!.querySelector('.gg-model-hint')!.textContent).toBe('From your Codex config')
+    expect([...field('custom-model-maxContext').closest('label')!.querySelectorAll('.gg-model-hint')].map(hint => hint.textContent)).toContain('From your Codex config')
     const from = h.calls.length
     await submit()
     expect(since(from)[0]).toStrictEqual(['save', {

@@ -141,6 +141,46 @@ describe('which channels the list is on', () => {
     expect([...open.keys()]).toEqual([])
     channels.stop()
   })
+
+  // The projection attached before the list is read (as the app starts): the head channels follow the rows however they
+  // arrive. A regression of #4182 joined no head at startup, so a group whose row never changed missed its messages.
+  const attached = (projection: ReturnType<typeof createChatProjection>) => {
+    const heads = new Set<string>()
+    const detach = projection.attach({
+      subscribe: () => () => undefined,
+      cursor: () => '5',
+      signal,
+      publish: async () => undefined,
+      topics: {
+        subscribe: (topic: string, event: string) => { if (event === 'head' && topic.startsWith('chat:')) heads.add(topic); return `${topic}#${event}` },
+        unsubscribe: (handle: string) => { if (handle.endsWith('#head')) heads.delete(handle.slice(0, -'#head'.length)) },
+      },
+    } as never)
+    return { heads, detach }
+  }
+
+  it('a group in the list read after attach has its head joined, though its row never changes', async () => {
+    const projection = createChatProjection(ME)
+    const { heads, detach } = attached(projection)
+    expect([...heads]).toEqual([])
+    await projection.hydrate('5', signal())
+    expect([...heads]).toEqual(['chat:g-1:head'])
+    detach()
+  })
+
+  it('a group that joins the list later has its head joined; one that leaves it is left', async () => {
+    const projection = createChatProjection(ME)
+    const { heads, detach } = attached(projection)
+    await projection.hydrate('5', signal())
+    rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-2', ME)])
+    rowsByKey.set('chats', [...rowsByKey.get('chats')!, chatRow('g-2', 'group')])
+    rowsByKey.set('rpc:list_rows', [...rowsByKey.get('rpc:list_rows')!, listRow('g-2', 1, 1)])
+    await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-2'] }], '5', signal())
+    expect([...heads].sort()).toEqual(['chat:g-1:head', 'chat:g-2:head'])
+    projection.confirmPersonalDeletion({ chat_id: 'g-1', deleted_at: '2026-11-02T00:00:00Z' } as never)
+    expect([...heads]).toEqual(['chat:g-2:head'])
+    detach()
+  })
 })
 
 describe('list lines from channel events', () => {

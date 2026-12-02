@@ -553,6 +553,8 @@ function initialSessionView(
   dispatchesToChat: boolean,
   remoteGeneralOnly: boolean,
   terminalEnabled: boolean,
+  /** The installed version, when the terminal leg does not support it; else null. */
+  terminalRefusedVersion: string | null,
 ) {
   /**
    * **只有聊天腿的引擎** —— 聊天不是偏好，是这一家唯一的形态，所以锁死在聊天。
@@ -579,7 +581,8 @@ function initialSessionView(
   const generalWired = agentOffersSessionView(capabilities, 'general');
   const resolvablePreferredSurface =
     sessionViewOffered && !generalOnlyAgent && !generalWired ? 'tui' : preferredSessionpageLeg;
-  const terminalUnstartable = terminalLegUnstartableForCreation({
+  // 装着的这一版终端腿不支持(OpenCode 2.x)⇒ 与「从这里起不来」一样落到通用腿;锁另说原因(见下)。
+  const terminalUnstartable = terminalRefusedVersion !== null || terminalLegUnstartableForCreation({
     sessionpage: capabilities?.sessionpage,
     prompt: capabilities?.prompt,
     dispatchesToChat,
@@ -599,6 +602,7 @@ function initialSessionView(
     sessionViewOffered,
     remoteGeneralOnly,
     generalOnlyAgent,
+    terminalRefusedVersion,
     generalForcedHere,
     generalWired,
   });
@@ -1659,8 +1663,10 @@ export function useInitialSessionState(
   const modelOverride = providerId ? modelOverrides[providerId] : undefined;
   // 「去登录」要跳资源库的智能体抽屉(#6100),所以这条状态 hook 也需要导航。
   const { navigate } = useNavigate();
+  const selectedAgent = providerError ? undefined : agents?.find((agent) => agent.id === providerId);
+  const terminalRefusedVersion = selectedAgent?.versionRefusedLegs?.tui ? selectedAgent.version : null;
   const { sessionViewOffered, sessionpageSurface, sessionView, sessionViewLock } = initialSessionView(
-    capabilities, preferredSessionpageLeg, dispatchesToChat, remoteGeneralOnly, terminalEnabled,
+    capabilities, preferredSessionpageLeg, dispatchesToChat, remoteGeneralOnly, terminalEnabled, terminalRefusedVersion,
   );
   const { harnessCatalog, harnessCatalogState, modelOptions, staticModelsCapability, resolvedDefaultModel } =
     useInitialSessionHarnessCatalog(providerId, sessionpageSurface, capabilities, lastStartedConfiguration);

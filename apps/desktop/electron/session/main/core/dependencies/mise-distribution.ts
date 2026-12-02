@@ -400,7 +400,7 @@ export async function resolveMiseDistribution(
   if (target.backend.kind === 'npm') {
     // 版本自己解析出来再钉给 mise:`@latest` 交给 mise 也行,但那样装完对不上账 ——
     // 「装的是哪个版本」要在装之前就是一个已知的值,inventory 与 `--version` 才有东西可核。
-    const main = await fetchManifest(registry, target.package, 'latest', signal, fetcher);
+    const main = await fetchManifest(registry, target.package, target.version ?? 'latest', signal, fetcher);
     if (!VERSION.test(main.version)) throw new Error('Invalid published version');
     const tool = 'npm:' + target.package;
     return {
@@ -427,7 +427,8 @@ export async function resolveMiseDistribution(
   if (!executable || executable.split(/[\\/]/).includes('..') || path.posix.isAbsolute(executable)) {
     throw new Error('Unsupported mise target: ' + platform + '-' + arch);
   }
-  const main = await fetchManifest(registry, target.package, 'latest', signal, fetcher);
+  // A pinned target installs exactly the version Gugu verified, from whichever source is chosen.
+  const main = await fetchManifest(registry, target.package, target.version ?? 'latest', signal, fetcher);
   if (!VERSION.test(main.version)) throw new Error('Invalid published version');
   // 平台包名默认按 `<package>-<platform>-<arch>`;厂商换了命名的那几家在 descriptor 里写明。
   const name = target.backend.platformPackages?.[platform + '-' + arch] ?? target.package + '-' + platform + '-' + arch;

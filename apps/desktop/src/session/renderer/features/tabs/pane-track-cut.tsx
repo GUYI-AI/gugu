@@ -29,7 +29,7 @@ type TrackCutProps = {
   onLanded?: () => void;
   /** A divider with a gesture of its own (the chat workspace's): its index, ref, pointer and extra attributes. */
   divider?: { at: number; ref: RefObject<HTMLDivElement | null>; onPointerDown: (event: PointerEvent<HTMLDivElement>) => void; props: Record<string, unknown> };
-  /** Its pages are cards meeting at the divider's line: one coming or going fades whole, ❌ at that edge (PanelTrack). */
+  /** Its pages are cards meeting at the divider's line: one coming or going slides with its edge, opaque (PanelTrack). */
   hardEdges?: boolean;
   /** Drawn over the cut (the chat workspace's collapse preview). */
   children?: ReactNode;
