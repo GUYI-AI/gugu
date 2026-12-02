@@ -8,4 +8,12 @@ describe.skipIf(process.platform !== 'darwin')('iOS native local exit and cold u
     expect(output).toContain('ordinary refresh cannot consume or retarget completed closure preparation')
     expect(output).toMatch(/SUMMARY \d+ checks/)
   }, 65_000)
+
+  it('cleans the original remote scope after local commit without touching a later login', () => {
+    const output = execFileSync('sh', ['scripts/test/ios-owner-local-exit-remote.sh'], { encoding: 'utf8', timeout: 60_000 })
+    expect(output).toContain('online: push close then Auth revoke each run once')
+    expect(output).toContain('offline: local exit and notification withdrawal complete immediately')
+    expect(output).toContain('new-login: late old cleanup cannot alter the new login')
+    expect(output).toMatch(/SUMMARY \d+ native local-first remote cleanup checks/)
+  }, 65_000)
 })

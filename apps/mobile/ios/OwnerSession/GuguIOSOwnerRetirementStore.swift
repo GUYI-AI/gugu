@@ -135,6 +135,21 @@ final class GuguIOSOwnerRetirementStore {
         }
     }
 
+    /// A late response may remove only its own deferred metadata, never current
+    /// custody or another login's proof. This creates no closure preparation.
+    func confirmDeferredCleanup(id: String, original: Original) throws {
+        try transaction {
+            guard UUID(uuidString: id)?.uuidString.lowercased() == id else { throw Self.failure() }
+            let directory = deferredDirectory.appendingPathComponent(original.binding.ownerId, isDirectory: true)
+            let deferred = directory.appendingPathComponent("retirement-\(id).json")
+            guard deferred.resolvingSymlinksInPath().standardizedFileURL == deferred.standardizedFileURL else { throw Self.failure() }
+            let saved = try JSONDecoder().decode(Record.self, from: Data(contentsOf: deferred))
+            guard saved.id == id, saved.captureComplete, saved.original == original else { throw Self.failure() }
+            try FileManager.default.removeItem(at: deferred)
+            try syncDirectory(directory: directory)
+        }
+    }
+
     /// The lock spans both custody validation and the actual synchronous Keychain
     /// mutation/readback. A competing process cannot retarget between those steps.
     func commit(id: String?, target: Target, currentOriginal: () throws -> Original? = { nil }, persist: () throws -> GuguIOSStoredSession?) throws {

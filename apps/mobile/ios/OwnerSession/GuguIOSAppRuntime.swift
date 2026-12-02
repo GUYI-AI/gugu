@@ -22,6 +22,8 @@ final class GuguIOSAppRuntime {
     private let retirementQueue = DispatchQueue(label: "app.gugu.native-retirement", qos: .userInitiated)
     private let hostServiceLock = NSRecursiveLock()
     private var hostServiceStorage: GuguIOSHostService?
+    private lazy var retirementStore = GuguIOSOwnerRetirementStore(directory: root.appendingPathComponent("retirement", isDirectory: true),
+        deferredDirectory: root.appendingPathComponent("host", isDirectory: true))
     let backendConfiguration: GuguIOSBackendConfiguration
     let calendarStore = EventKitPhoneCalendarStore()
     private lazy var calendarService: PhoneCalendarService = PhoneCalendarService(store: calendarStore)
@@ -78,8 +80,25 @@ final class GuguIOSAppRuntime {
                     retirementId: capability.retirementId, completion: completion)
             } catch { completion(.failure(error)) }
         }
-    }, retirementStore: GuguIOSOwnerRetirementStore(directory: root.appendingPathComponent("retirement", isDirectory: true),
-                                                  deferredDirectory: root.appendingPathComponent("host", isDirectory: true)))
+    }, retirementStore: retirementStore, stopLocal: { [weak self] completion in
+        guard let self else { completion(.failure(Self.unavailable())); return }
+        self.retirementQueue.async {
+            do {
+                try self.lifecycle.stopAll()
+                Task { @MainActor in
+                    self.pushPlatform.unregister(); self.pushPlatform.clearDelivered(); self.pushCleanupClient.invalidate()
+                    completion(.success(()))
+                }
+            } catch { completion(.failure(error)) }
+        }
+    }, localSignOutCommitted: { [weak self] original, id in
+        Task { @MainActor in
+            guard let self, await GuguIOSLocalSignOutCleanup.run(original: original, configuration: self.backendConfiguration) else { return }
+            guard let session = try? original.originalSessionId() else { return }
+            try? self.retirementStore.confirmDeferredCleanup(id: id, original: .init(binding: original.binding,
+                sessionId: session, accessSHA256: GuguIOSOwnerRetirementStore.digest(original.accessToken)))
+        }
+    })
 
     /// Construction performs no configure/HTTP and does not register a plugin.
     /// The same instance must own ordinary calls and sealed native cleanup.

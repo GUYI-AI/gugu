@@ -43,7 +43,18 @@ Ordinary Auth storage uses `prepareLocalMainWrite` instead. Local exit never wai
 for an expired token's verification, a network SDK logout or an older refresh
 request. The coordinator remains the only session writer and refresh authority;
 it commits `RETIRED_EMPTY` before publishing anonymous/expired. A late refresh
-cannot cache or republish the retired login. This does not assert remote logout.
+cannot cache or republish the retired login. Local success alone does not assert
+remote logout.
+
+Local retirement also withdraws APNs registration and delivered notifications
+before admitting the credential write. After a successful empty-envelope commit,
+one best-effort native attempt uses only the captured original, unexpired access
+token: close its exact push installation/Auth-session scope, then revoke that Auth
+session with `scope=local`. Each request has a five-second resource limit, rejects
+redirects and does not retry or refresh. It never reads or modifies current Auth.
+The UI does not wait for it. Both confirmed operations remove only that original
+transaction's deferred metadata; any failure retains metadata without asserting
+success. A later login cannot supply credentials or acquire its cleanup result.
 
 Local writes persist `localStopComplete: false`, stop native execution, and only
 then persist `true`. This phase is separate from verified `cleanupComplete` and

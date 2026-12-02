@@ -64,6 +64,8 @@ final class GuguIOSOwnerSession {
     private let installationId: () throws -> String
     private let verifyUser: Verify
     private let stopNative: Stop
+    private let stopLocal: Stop
+    private let localSignOutCommitted: ((GuguIOSOwnerCredentials, String) -> Void)?
     private let retireExternal: RetireExternal?
     private let retireNative: RetireExternal?
     private let retirementStore: GuguIOSOwnerRetirementStore?
@@ -79,11 +81,14 @@ final class GuguIOSOwnerSession {
          verifyUser: @escaping Verify, stopNative: @escaping Stop,
          retireExternal: RetireExternal? = nil, retireNative: RetireExternal? = nil,
          retirementStore: GuguIOSOwnerRetirementStore? = nil,
+         stopLocal: Stop? = nil,
+         localSignOutCommitted: ((GuguIOSOwnerCredentials, String) -> Void)? = nil,
          now: @escaping () -> Date = Date.init) {
         self.readStored = readStored; self.installationId = installationId
         self.verifyUser = verifyUser; self.stopNative = stopNative
         self.retireExternal = retireExternal; self.retireNative = retireNative
         self.retirementStore = retirementStore; self.now = now
+        self.stopLocal = stopLocal ?? stopNative; self.localSignOutCommitted = localSignOutCommitted
     }
 
     func publish(ownerId: String, accessToken: String,
@@ -266,7 +271,7 @@ final class GuguIOSOwnerSession {
             let pending = try retirementStore.beginLocal(target: .init(ownerId: nextOwnerId, accessToken: nextAccessToken),
                                                         original: originalRetirement(stored))
             lock.unlock()
-            stopNative { result in
+            stopLocal { result in
                 self.lock.lock()
                 let outcome: Result<GuguIOSMainWritePermit, Error>
                 do {
@@ -288,7 +293,7 @@ final class GuguIOSOwnerSession {
                     _ = try retirementStore.begin(target: .init(ownerId: nextOwnerId, accessToken: nextAccessToken))
                 }
             } catch { failure = error }
-            lock.unlock(); stopNative { _ in completion(.failure(failure)) }
+            lock.unlock(); stopLocal { _ in completion(.failure(failure)) }
         }
     }
 
@@ -393,6 +398,13 @@ final class GuguIOSOwnerSession {
         lock.lock(); defer { lock.unlock() }
         guard generation == permit.generation,
               !retiring || permit.holdsRetirement else { throw Self.stale() }
+        let localRecord = permit.nextOwnerId == nil ? try retirementStore?.snapshot() : nil
+        let original = localRecord?.localStopComplete == true ? try readStored() : nil
+        let cleanup = try original.map { stored -> GuguIOSOwnerCredentials in
+            guard let captured = localRecord?.original,
+                  captured == (try originalRetirement(stored)) else { throw Self.stale() }
+            return .init(binding: captured.binding, accessToken: stored.accessToken, expiresAt: stored.expiresAt)
+        }
         if let retirementStore {
             if permit.holdsRetirement && permit.retirementId == nil { throw Self.stale() }
             try retirementStore.commit(id: permit.retirementId,
@@ -406,6 +418,9 @@ final class GuguIOSOwnerSession {
         retirementAccess = nil
         retirementVerifiedUntil = nil
         if permit.holdsRetirement { retiring = false; storageRetirementPending = false }
+        if let cleanup, let id = localRecord?.id, cleanup.expiresAt > now() {
+            localSignOutCommitted?(cleanup, id)
+        }
     }
 
     /// Local closure storage uses the same lock as the synchronous auth commit.
