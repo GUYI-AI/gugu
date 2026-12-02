@@ -1,6 +1,5 @@
 // The main window, split out of main.ts: building the BrowserWindow from the remembered window state, its close-to-tray,
-// zoom, navigation, crash and maximize listeners, the aux-window policy, and the first load. main.ts keeps createWindow
-// as a function declaration that builds the deps and calls this each time, so every caller gets what it got before.
+// zoom, navigation, crash and maximize listeners, the aux-window policy, and the first load.
 import { app, BrowserWindow, screen, type Tray } from 'electron'
 import { createLogger } from './lib/logger'
 import { join } from 'path'
@@ -185,4 +184,17 @@ export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): v
     }
   })
   if (loadContents) loadMainWindowContents()
+}
+
+export function createMainWindowHost(readDeps: () => MainWindowDeps): (loadContents?: boolean) => void {
+  return (loadContents = true) => createMainWindow(loadContents, readDeps())
+}
+
+export function createMainWindowFocus(state: { readonly window: BrowserWindow | null }): () => void {
+  return () => {
+    if (!state.window || state.window.isDestroyed()) return
+    if (state.window.isMinimized()) state.window.restore()
+    if (!state.window.isVisible()) state.window.show()
+    state.window.focus()
+  }
 }

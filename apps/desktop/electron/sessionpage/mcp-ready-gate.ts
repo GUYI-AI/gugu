@@ -85,3 +85,13 @@ export function hostedMcpToolsListedGate(
   })
   return async () => { await Promise.all(watched.map((wait) => wait())) }
 }
+
+export function createSessionMcpStartupHooks(readHosts: () => Parameters<typeof hostedMcpToolsListedGate>[0]) {
+  /** The native conversation an ACP start opens: fork source first, resumed session second, otherwise a new session. */
+  const openedProviderSession = (info: { forkFromProviderSessionId?: string; providerSessionId?: string | null }): string | undefined =>
+    info.forkFromProviderSessionId ?? info.providerSessionId ?? undefined
+  // Subscribe before the engine starts. Only the returned wait starts the channel's deadline.
+  const sessionToolsListed = (servers: Parameters<typeof hostedMcpToolsListedGate>[1], sessionId: string): (() => Promise<void>) =>
+    hostedMcpToolsListedGate(readHosts(), servers, sessionId)
+  return { openedProviderSession, sessionToolsListed }
+}
