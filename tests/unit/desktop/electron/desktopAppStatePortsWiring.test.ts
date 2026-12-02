@@ -14,7 +14,7 @@ const declarations = source.statements.filter(statement => {
 })
 if (declarations.length !== 3) throw new Error('Missing desktop app state declarations')
 const { outputText } = ts.transpileModule(
-  declarations.map(statement => statement.getText(source)).join('\n') + '\n({ readAppState, writeAppState })',
+  declarations.map(statement => statement.getText(source)).join('\n') + '\n;({ readAppState, writeAppState })',
   { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
 )
 

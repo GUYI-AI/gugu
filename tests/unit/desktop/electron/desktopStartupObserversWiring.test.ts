@@ -10,7 +10,7 @@ const statements = source.statements.map(statement => statement.getText(source))
 function originalBlock(first: string, count: number, value: string) {
   const start = statements.findIndex(statement => statement.startsWith(first))
   if (start < 0) throw new Error(`Missing desktop startup block: ${first}`)
-  return ts.transpileModule(statements.slice(start, start + count).join('\n') + '\n' + value, {
+  return ts.transpileModule(statements.slice(start, start + count).join('\n') + '\n;' + value, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText
 }
