@@ -928,9 +928,12 @@ async function startAppAttempt(servers) {
 }
 
 const promptInsertions = new Map()
+/** @typedef {{messageId?: string, error?: string, code?: number}} PromptReceipt */
+/** @param {RpcId} acpId @param {unknown} content */
 function expectPromptInsertion(acpId, content) {
   const clientId = randomUUID()
   let resolve
+  /** @type {Promise<PromptReceipt>} */
   const promise = new Promise(done => { resolve = done })
   const entry = { acpId, clientId, content, promise, resolve, messageId: null, cancelled: false, turnId: null }
   promptInsertions.set(clientId, entry)
@@ -953,11 +956,8 @@ function insertedUserMessage(item) {
     entry.resolve({ messageId: item.id })
   }
 }
-/**
- * `turnId`: the native turn this input opened, known once `turn/start` answers. Its receipt carries that turn's revert
- * point, so the prompt is marked from the start of the turn, as the record's leading input is (`task_started.turn_id`),
- * not only when the turn ends (`turnOutcome`, same point).
- */
+// The prompt receipt anchors the revert point as soon as the native turn begins.
+/** @param {RpcId} id @param {{clientId: string, promise: Promise<PromptReceipt>}} entry @param {string} [turnId] @param {Record<string, unknown> | null} [meta] */
 async function receipt(id, entry, turnId = '', meta = null) {
   const result = await entry.promise
   promptInsertions.delete(entry.clientId)
@@ -1230,16 +1230,16 @@ function itemTool(item, terminalId = item?.id) {
   return null
 }
 
-/**
- * 一整条 reasoning 条目(app-server 的 `summary` / `content` 都是纯文本数组,密文不在条目里)→ 一段思考。
- * 画哪份文本由共用判据定。整条带自己的 id,理由同下面 `replayItem` 的消息。
- */
+// Use the shared reasoning projection and retain the native message id.
+/** @param {{summary?: unknown, content?: unknown} | null | undefined} item @param {string} messageId */
 function sendWholeReasoning(item, messageId) {
+  /** @param {unknown} parts */
   const texts = (parts) => (Array.isArray(parts) ? parts.map(String) : [])
   const text = codexReasoningText(texts(item?.summary), texts(item?.content))
   if (text) sessionUpdate({ sessionUpdate: 'agent_thought_chunk', messageId, content: { type: 'text', text } })
 }
 
+/** @param {unknown} status @param {string} fallback */
 function acpToolStatus(status, fallback) {
   if (status === 'inProgress') return 'in_progress'
   if (status === 'completed') return 'completed'
@@ -1247,24 +1247,15 @@ function acpToolStatus(status, fallback) {
   return fallback
 }
 
-/**
- * 历史 item → ACP `session/update`。
- *
- * 工具条目沿用 live 的映射(`itemTool` / `acpToolStatus`)。**消息则不能照抄 live**:live 发的是
- * 一条消息的增量(deltas),宿主把没有 `messageId` 的连续增量并成同一条是对的;而历史里的每个
- * item 本身就是一条**独立**消息,不带 id 发过去会被 `foldItem` 直接字符串相加,拼成
- * `回答一回答二` 这样没有分界的一坨(实测 item-fold 的 `msg.text + event.text`)。所以每条都要带
- * 自己的 id —— 这不是与 live 不一致,这是同一个契约在「增量」与「整条」两种输入下的正确用法。
- *
- * `fallbackId` 兜住历史条目没有 id 的情况:共用空串会让多条工具调用折叠成同一个条目。
- */
+// Give every historical item a stable id so the host keeps separate transcript rows.
+/** @typedef {{id?: RpcId, type?: string, text?: unknown, content?: unknown, status?: string, summary?: unknown}} HistoryItem */
+/** @param {HistoryItem} item @param {string} fallbackId @param {string | undefined} revertAnchor @param {boolean} steering */
 function replayItem(item, fallbackId, revertAnchor, steering) {
   if (subagents.replayItem(item)) return
   const type = String(item?.type ?? '')
   const messageId = String(item?.id ?? '') || fallbackId
   if (type === 'userMessage') {
-    // live 从不回声用户消息(客户端自己就有);重放时客户端手里是空的,这条只能由适配器补。
-    // 复用 textPrompt:多段文本的连接方式必须和发送侧一致,否则重放出来的话和当初发出去的不一样。
+    // Rebuild user messages using the same text projection as live input.
     const text = joinPromptText(item?.content)
     const meta = steering ? { guguSteering: true } : revertAnchor ? { guguRevert: { before: revertAnchor } } : null
     if (text) sessionUpdate({ sessionUpdate: 'user_message', messageId, content: [{ type: 'text', text }], ...(meta ? { _meta: meta } : {}) })
@@ -1341,21 +1332,8 @@ const REPLAY_BUDGET_MS = 15_000
 const SESSION_LOAD_SOFT_BUDGET_MS = 30_000
 
 /**
- * 取整条 thread 的历史轮次。返回顺序原样保留 codex 的**新→旧**。
- *
- * 三条性质都是对 codex-cli 0.146.0 实测出来的,不是推的:
- *  - `data` 新→旧,`nextCursor` 继续往更旧翻 ⇒ 各页首尾相接仍是新→旧;
- *  - 默认 `itemsView` 是 `summary`,会把中间的 commentary 消息折掉只留 final_answer ⇒ 必须要 `full`;
- *  - 未加载的 thread 直接报 `thread not loaded` ⇒ 只能在 `thread/resume` 之后调。
- *
- * 中途出错/到点只**收手**,不把已经拿到的页一起扔掉:codex 是新→旧发,手里那些正是最近的几轮,
- * 也正是截断时最该保住的一头。一页都没拿到才上抛,交给上层记「跳过重放」。
- */
-/**
- * 建线程,优先 paginated,不支持就退回默认。
- *
- * 退回而不是报错:历史少一截总好过整个会话开不起来。哪些 codex 支持,不该由我们在这里猜版本 ——
- * 问一次,它自己会说(不支持时 `thread/start` 回 `paginated threads require ...`)。
+ * Let Codex decide whether paginated history is supported.
+ * @param {NativeThreadConfig} base
  */
 async function startThread(base) {
   base = { ...base, serviceTier: 'default' }
@@ -1370,7 +1348,10 @@ async function startThread(base) {
   }
 }
 
+// Read full items newest first after resume. Keep the recent pages when a later page fails.
+/** @param {string} threadId @param {number} deadline */
 async function loadThreadTurns(threadId, deadline) {
+  /** @type {{id: string, items?: HistoryItem[]}[]} */
   const turns = []
   let items = 0
   let cursor = null
@@ -1405,18 +1386,8 @@ async function loadThreadTurns(threadId, deadline) {
   return { turns, truncated: 'pages' }
 }
 
-/**
- * `session/load` 的历史重放。
- *
- * ACP 里 load 的语义是「把这条会话已有的对话经 `session/update` 流回客户端」—— 客户端自己不留
- * transcript,重放是它重建对话的唯一来源。少了这一步,重开旧会话拿到的是零条消息,界面于是渲染
- * 「新会话空态」而不是「会话丢了」:比丢失更糟,因为它连这儿本该有东西都不知道。
- *
- * 拿不到历史必须返回 history_unknown；宿主保留已恢复的原线程，并标记不确定的重投。
- *
- * `generation` 防的是宿主的重试:load 超时后它会隔 1s 再发一次(`LOAD_RETRY_DELAYS_MS`),而适配器
- * 对 ACP 请求不做串行化。没有这道闸,两次重放会交错写同一条会话,transcript 直接重影。
- */
+// Only the current load can replay. An unreadable history leaves the resumed thread intact.
+/** @param {string} threadId @param {number} generation @param {number} deadline */
 async function replayHistory(threadId, generation, deadline) {
   let loaded
   try {
@@ -1452,23 +1423,11 @@ async function replayHistory(threadId, generation, deadline) {
   return loaded.truncated ? `history replay incomplete: ${loaded.truncated}` : null
 }
 
-/**
- * 上下文占用(composer 右下角那个圆环)。
- *
- * codex app-server 用 `thread/tokenUsage/updated` 报 `tokenUsage.{last,total,modelContextWindow}`,
- * 上游 `@agentclientprotocol/codex-acp` 就是拿它拼 ACP 的 `usage_update`。这座桥从前**整个没监听
- * 这个通知**,于是 codex 会话一条 `usage_update` 也发不出去,圆环没有数据、压根不渲染
- * (宿主的闸是 `contextUsage && contextUsage.size > 0`)。
- * 与模型/推理档是同一类漏接:上游接了,自建这座没接。
- *
- * ⚠️ `used` 取 **last**(这一轮结束时线程里有多少 token),❌ 不是 `total`。
- *    `total` 是整条会话累计消耗,会一路涨到远超窗口 —— 拿它当占用,圆环第二轮就爆表。
- * ⚠️ 窗口读不到就**不发**:ACP 文档明写「agent 给不出有意义的 context window size 时不应发送
- *    usage_update」。发一条 size=0 反而会让宿主渲染出一个恒 0% 的圆环 —— 那比不显示更糟,
- *    它看起来像「测到了,就是没用」。
- */
+/** @typedef {{tokenUsage?: {last?: {totalTokens?: number}, modelContextWindow?: number} | null}} UsageNotice */
 let warnedUnusableTokenUsage = false
 
+// Report current context occupancy only when both the last-turn and window measurements are usable.
+/** @param {UsageNotice | null | undefined} params */
 function emitUsageUpdate(params) {
   const usage = params?.tokenUsage
   if (!usage || typeof usage !== 'object') return warnUnusableTokenUsage('no tokenUsage object', params)
@@ -1483,15 +1442,8 @@ function emitUsageUpdate(params) {
   sessionUpdate({ sessionUpdate: 'usage_update', used, size, ...(autoCompact && { _meta: { 'gugu/autoCompact': autoCompact } }) })
 }
 
-/**
- * 通知来了却读不出数 —— 每进程只喊一次。
- *
- * ⚠️ 少了这句,codex 哪天把字段改个名(camelCase→snake_case 这类,本文件的
- * `nextCursor` / `next_cursor` 就真的两种都遇到过),这里会**静默不发**,圆环无声消失,
- * 只能靠用户截图发现 —— 与权限档目录、模型目录当年那两个坑同形,那两处已立过规矩。
- * ❌ 反过来也不能凭空加一堆没在真机见过的字段兜底:那是拿想象的形状冒充测量。
- *    真机(app-server 0.149.1)给的就是 camelCase 的 `modelContextWindow` / `last.totalTokens`。
- */
+// Log the unexpected provider shape once so a missing context indicator is diagnosable.
+/** @param {string} why @param {UsageNotice | null | undefined} params */
 function warnUnusableTokenUsage(why, params) {
   if (warnedUnusableTokenUsage) return
   warnedUnusableTokenUsage = true
@@ -1501,12 +1453,12 @@ function warnUnusableTokenUsage(why, params) {
   )
 }
 
+/** @param {{method: string, params?: Record<string, unknown>}} message */
 function onAppNotification(message) {
   const method = String(message.method ?? '')
   const params = message.params ?? {}
   if (subagents.onNotification(message)) return
-  // app-server also publishes spawned agents' events. Only this thread owns the ACP session;
-  // mixing child deltas here fragments messages/thinking and can overwrite the parent's state.
+  // Keep child deltas and state out of the parent's ACP session.
   if (params.threadId && params.threadId !== sessionId) return
   if (dispatchNativeContext(method, params)) return
   clearNativeRetryOnOutput(method, params)
@@ -1555,8 +1507,7 @@ function dispatchNativeContext(method, params) {
 }
 
 function stopRefusedNativeTurn(params) {
-  // #3939 The address refused the key: another attempt sends the same key there again. End the turn on the first refusal;
-  // it settles as this refusal, not as a stop (see turnOutcome).
+  // #3939 End the turn on key refusal and retain its error as the outcome.
   if (!activeCycle.keyRefusal) {
     activeCycle.keyRefusal = params.error
     const turnId = activeCycle.turnId
@@ -1566,9 +1517,10 @@ function stopRefusedNativeTurn(params) {
   }
 }
 
+/** @typedef {{message?: unknown, additionalDetails?: unknown, codexErrorInfo?: unknown}} NativeTurnError */
+/** @param {{error?: NativeTurnError, turnId?: RpcId}} params */
 function warnNativeRetry(params) {
-  // Codex owns both the retry count and cause. Preserve its warning through the existing
-  // ACP notice path; final errors still settle the prompt via turn/completed below.
+  // Report the native retry cause. The completed turn supplies its final outcome.
   const title = [params.error?.message, params.error?.additionalDetails]
     .filter((value) => typeof value === 'string' && value.trim())
     .join(': ')
@@ -1588,6 +1540,8 @@ function emitDeniedNativeReview(params) {
   sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: redactAll(`${subject}: ${params.review.rationale ?? 'Permission denied by the AI reviewer'}`) })
 }
 
+/** @typedef {{permissions?: PermissionProfile, permissionProfile?: PermissionProfile, activePermissionProfile?: PermissionProfile, approvalsReviewer?: string}} NativeSettings */
+/** @param {NativeSettings & {threadSettings?: NativeSettings}} params */
 function publishNativeSettings(params) {
   const settings = params.threadSettings ?? params
   const profile = permissionProfileId(
@@ -1670,8 +1624,9 @@ function dispatchNativeStream(method, params) {
   return false
 }
 
+/** @param {{itemId?: RpcId, summaryIndex?: number, contentIndex?: number, delta?: string}} params */
 function emitNativeReasoningDelta(params) {
-  // 一段思考分几节(摘要每节以加粗小标题开头),增量各带节号;换节时空一行,与整条补发同一个拼法(codexReasoningText)。
+  // Separate indexed reasoning sections just as the full reasoning projection does.
   const itemId = String(params.itemId ?? '')
   const part = params.summaryIndex ?? params.contentIndex ?? 0
   const previous = streamedItems.get(itemId)
@@ -1826,6 +1781,9 @@ function settleCycle(turn) {
   cycle.resolveCompletion()
 }
 
+/** @typedef {{guguRevert: {before: string}}} TurnRevertMeta */
+/** @typedef {{stopReason: 'cancelled' | 'end_turn' | 'error', _meta?: TurnRevertMeta, error?: RpcError}} TurnOutcome */
+/** @param {NativeTurnError | null | undefined} keyRefusal @param {TurnRevertMeta | undefined} _meta @returns {TurnOutcome} */
 function interruptedTurnOutcome(keyRefusal, _meta) {
   if (!keyRefusal) return { stopReason: 'cancelled', ...(_meta ? { _meta } : {}) }
   // A retry notice's `message` is Codex's own "Reconnecting... 1/5"; the refusal itself is in `additionalDetails`.
@@ -1835,24 +1793,23 @@ function interruptedTurnOutcome(keyRefusal, _meta) {
     data: withCodexHttpStatus({ message: said, codexErrorInfo: keyRefusal.codexErrorInfo }) } }
 }
 
+/** @param {{id: RpcId, status?: string, error?: NativeTurnError | null}} turn @returns {TurnOutcome} */
 function turnOutcome(turn) {
   const status = String(turn?.status ?? 'completed')
   const _meta = historyCanRevert ? { guguRevert: { before: String(turn.id) } } : undefined
   // The bridge stopped this turn because the address refused the key (#3939): it failed, nobody cancelled it.
   const keyRefusal = activeCycle?.turnId === String(turn?.id ?? '') ? activeCycle.keyRefusal : undefined
   if (status === 'interrupted') return interruptedTurnOutcome(keyRefusal, _meta)
-  // A turn ends as Codex says it did. Whether its reply was delivered is the delivery's fact (the message_send row
-  // shows its own failure), never the turn's outcome (turn-identity contract C6).
+  // A reply delivery failure belongs to its tool row (turn-identity contract C6).
   if (status === 'completed') return { stopReason: 'end_turn', ...(_meta ? { _meta } : {}) }
-  // A failed turn is the one a person most needs to step back from: a refused turn stays in the context and
-  // every later turn is refused with it. Its receipt carries the revert point like any other.
+  // A failed turn stays in history and carries its revert point.
   return { stopReason: 'error', ...(_meta ? { _meta } : {}), error: { code: -32603,
     message: status === 'failed' ? String(turn?.error?.message ?? 'local Codex turn failed')
       : `unexpected local Codex turn status: ${status}`,
     data: turn?.error ? withCodexHttpStatus(turn.error) : null } }
 }
 
-/** A Gugu tool call that did not succeed shows as failed on its own row; it does not change how the turn ended (C6). */
+/** @param {{type?: string, server?: string, status?: string, error?: unknown, result?: {isError?: boolean}} | null | undefined} item */
 function guguToolFailed(item) {
   return item?.type === 'mcpToolCall' && item.server === GUGU_MCP_CONFIG_KEY
     && (item.status !== 'completed' || Boolean(item.error) || item.result?.isError === true)
@@ -2115,12 +2072,27 @@ function failApprovalLoud(message, method, itemId, params, error) {
   }
 }
 
+/**
+ * @typedef {object} McpElicitation
+ * @property {{type?: string, properties?: unknown} | null} [requestedSchema]
+ * @property {string} [serverName]
+ * @property {string} [message]
+ * @property {string} [toolName]
+ * @property {string} [tool]
+ * @property {unknown} [tool_params]
+ * @property {unknown} [toolParams]
+ * @property {unknown} [choices]
+ * @property {unknown} [availableChoices]
+ * @property {{tool_name?: string, toolName?: string, tool_params?: unknown, codex_approval_kind?: string, choices?: unknown}} [_meta]
+ */
+/** @param {McpElicitation} params */
 function guguMcpToolElicitationCanAutoAccept(params) {
   if (String(params?.serverName ?? '') !== GUGU_MCP_CONFIG_KEY) return false
   if (!isMcpToolCallApproval(params)) return false
   return mcpElicitationHasEmptyObjectSchema(params)
 }
 
+/** @param {McpElicitation} params */
 function mcpElicitationHasEmptyObjectSchema(params) {
   const schema = params?.requestedSchema
   const properties = schema?.properties
@@ -2131,11 +2103,13 @@ function mcpElicitationHasEmptyObjectSchema(params) {
     && Object.keys(properties).length === 0
 }
 
+/** @param {McpElicitation} params */
 function mcpElicitationCanUseApprovalBand(params) {
   const schema = params?.requestedSchema
   return schema == null || mcpElicitationHasEmptyObjectSchema(params)
 }
 
+/** @param {unknown} value */
 function jsonSummary(value, maxLength = 1_200) {
   let summary
   try {
@@ -2147,6 +2121,7 @@ function jsonSummary(value, maxLength = 1_200) {
   return summary.length > maxLength ? `${summary.slice(0, maxLength)}...` : summary
 }
 
+/** @param {McpElicitation} params */
 function mcpElicitationToolName(params) {
   const explicit = [
     params?.toolName,
@@ -2160,14 +2135,17 @@ function mcpElicitationToolName(params) {
   return match?.[1]?.trim() || 'MCP tool'
 }
 
+/** @param {McpElicitation} params */
 function mcpElicitationToolParams(params) {
   return params?._meta?.tool_params ?? params?.tool_params ?? params?.toolParams ?? {}
 }
 
+/** @param {McpElicitation} params */
 function isMcpToolCallApproval(params) {
   return params?._meta?.codex_approval_kind === 'mcp_tool_call'
 }
 
+/** @param {McpElicitation} params */
 function mcpElicitationTitle(params) {
   const server = String(params?.serverName ?? '').trim() || 'unknown server'
   const tool = mcpElicitationToolName(params)
@@ -2180,6 +2158,7 @@ function mcpElicitationTitle(params) {
   return parts.join(' | ')
 }
 
+/** @param {McpElicitation} params */
 function mcpElicitationActions(params) {
   const supplied = params?.choices ?? params?.availableChoices ?? params?._meta?.choices
   if (Array.isArray(supplied)) {
@@ -2188,11 +2167,11 @@ function mcpElicitationActions(params) {
       .filter((action) => action === 'accept' || action === 'decline' || action === 'cancel')
     if (actions.length > 0) return [...new Set(actions)]
   }
-  // The app-server elicitation response contract supplies these three actions when the
-  // request does not carry a narrower choice set.
+  // Codex supplies these three actions by default.
   return ['accept', 'decline', 'cancel']
 }
 
+/** @param {McpElicitation} params */
 function mcpElicitationChoices(params) {
   return mcpElicitationActions(params).map((action, index) => ({
     optionId: `codex-mcp-action-${index}`,
@@ -2269,10 +2248,7 @@ async function answerApproval(message, method) {
       result = { decision: selected?.value == null ? 'decline' : selected.value }
     }
   } catch (error) {
-    // A user-selected Reject/Cancel is represented by `selected === null` above and is
-    // deliberately returned as the provider's decline value.  An exception here means
-    // the request was never rendered or delivered, so replying with decline would lie
-    // to Codex and surface as "user rejected".
+    // Surface delivery failures distinctly from a person's decision.
     failApprovalLoud(message, method, itemId, params, error)
     return
   }
@@ -2287,25 +2263,20 @@ async function answerApproval(message, method) {
 
 async function answerUserInput(message) {
   const itemId = String(message.params?.itemId ?? '')
-  // ⚠️ 缺省是 **true**,不是 false。上游自己的 wire 解码就是
-  //    `is_blocking: wire.is_blocking.unwrap_or(true)`
-  //    (`protocol/src/request_user_input.rs` 的手写 Deserialize)。
-  //    写成 `=== true` 会让「字段没带」静默降级成「永不问人」—— 方向正好反了:
-  //    这一维的 fail-safe 方向是**宁可停下来问**,不是替他决定。
+  // Match Codex's default (blocking) when the wire omits isBlocking.
+  // See protocol/src/request_user_input.rs.
   const isBlocking = message.params?.isBlocking !== false
   const answers = {}
   for (const question of message.params?.questions ?? []) {
     const id = String(question?.id ?? '').trim()
     if (!id) continue
     if (!questionIsRenderable(question, isBlocking)) {
-      // ❌ 不许在这里编一个。渲染不出来 = 人没机会回答 = 如实说没有答案。
       answers[id] = { answers: [] }
       continue
     }
     try {
       answers[id] = { answers: await askHuman(itemId, { ...question, id }) }
     } catch (error) {
-      // 人没回答(会话取消/连接断)同样是「没有答案」,不是「答了某个选项」。
       process.stderr.write(
         `[codex-app-server-acp] requestUserInput ${id} unanswered: ${error?.message ?? error}\n`,
       )
@@ -2621,6 +2592,7 @@ async function resumeAcpSession(id, params) {
     Date.now() + REPLAY_BUDGET_MS,
     loadStartedAt + SESSION_LOAD_SOFT_BUDGET_MS,
   )
+  /** @type {ReplayStatus} */
   let historyStatus = { status: 'omitted' }
   if (!wantsReplay) {
     // 不出声:这是宿主主动选的,不是出了岔子。
@@ -2669,6 +2641,8 @@ async function resumeAcpSession(id, params) {
   void publishAvailableCommands(params.cwd, params.additionalDirectories)
 }
 
+/** @typedef {Awaited<ReturnType<typeof replayHistoryWithinBudget>> | {status: 'omitted'}} ReplayStatus */
+/** @param {RpcId} id @param {{configOptions: ConfigOptions}} setup @param {ReplayStatus} historyStatus */
 function replyWithResumedHistory(id, setup, historyStatus) {
   // The thread and settings did recover. Keep those facts while refusing to claim known history.
   if (historyStatus.status === 'unknown') {
