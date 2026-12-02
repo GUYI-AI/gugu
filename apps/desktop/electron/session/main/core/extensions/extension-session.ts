@@ -2,10 +2,9 @@ import * as path from 'node:path';
 import { folderBytes } from '@main/core/extensions/extension-data';
 import { claimBeforeRequest, releaseBeforeRequest } from '@main/core/shared/before-request';
 import { session, webContents, type Session } from 'electron';
-import { log } from '../session-extension-services';
+import { configuredExtensionSessions as configured, log } from '../session-extension-services';
 import { applyEmbeddedPagePermissions } from '@main/core/shared/embedded-page-permissions';
 import { extensionPartition } from '@shared/extensions/partition';
-import { configuredExtensionSessions as configured } from '../extension-pages/bridge-host';
 import {
   applyExtensionCorsGrant,
   decideExtensionRequest,
