@@ -250,7 +250,7 @@ function createExtensionTabBarItem(kind: string, titleOf: () => string) {
         hasError={surface.error !== null}
         preSlot={<ExtensionTabIcon kind={kind} file={claimedFile} />}
         statusSlot={own.dirtyIn !== null
-          ? <div className="size-2 rounded-full bg-foreground" title={translate('task.unsavedChanges')} />
+          ? <div className="size-2 rounded-full bg-foreground" title={translate('session.unsavedChanges')} />
           : <ExtensionTabBadge badge={surface.badge} />}
         // Declared entries sit after the engine's own (close, split, …): the
         // host's commands are the ones a user expects in a fixed place, and an

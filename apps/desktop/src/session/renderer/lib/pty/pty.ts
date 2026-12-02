@@ -330,7 +330,7 @@ export class FrontendPty {
 
       void rpc.app.clipboardWriteText(text).catch((error) => {
         log.error('FrontendPty: failed to write OSC 52 clipboard payload', { error });
-        toast({ title: translateSessionMessage('task.copyFailed'), description: messageForUser(error), tier: 'error' });
+        toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' });
       });
       return true;
     });

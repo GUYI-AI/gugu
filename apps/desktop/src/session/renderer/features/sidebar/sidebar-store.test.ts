@@ -387,9 +387,9 @@ describe('SidebarStore project ordering', () => {
       (manager.projects.get(home) as unknown as { data: { kind?: string } }).data = { kind: 'workspace' };
       const store = sidebarOf(manager);
       runInAction(() => { sessionAgentBindings.isLoaded = false; });
-      expect(store.tasksWithoutAgent, 'not known yet: none rather than a row that is about to move').toEqual([]);
+      expect(store.sessionsWithoutAgent, 'not known yet: none rather than a row that is about to move').toEqual([]);
       runInAction(() => { sessionAgentBindings.isLoaded = true; });
-      expect(store.tasksWithoutAgent).toEqual([
+      expect(store.sessionsWithoutAgent).toEqual([
         { projectId: home, sessionId: 'no-identity-new' },
         { projectId: home, sessionId: 'no-identity-old' },
       ]);

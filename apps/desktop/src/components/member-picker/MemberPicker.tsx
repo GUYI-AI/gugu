@@ -8,7 +8,7 @@ import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { cn } from '@/lib/cn'
 import { X } from '@/lib/icons'
 import { useDisplayDevices } from '@/hooks/useCloudComputerName'
-import { useLiveDeviceSessions,usePhoneTaskDirectory } from '@/session/shared/remote-sessions/session-directory'
+import { useLiveDeviceSessions,usePhoneSessionDirectory } from '@/session/shared/remote-sessions/session-directory'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
@@ -94,7 +94,7 @@ export function MemberPicker(props: MemberPickerProps) {
 }
 
 function useMemberPickerCatalog(peopleDenied: MemberPickerProps['peopleDenied']) {
-  usePhoneTaskDirectory()
+  usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
   const { contacts, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
@@ -578,5 +578,5 @@ function pickerOptionHint({ entry, hit }: Row, note: ReactNode, t: TFunction<'co
   const isAgent = contact.type === 'agent'
   return note
     ?? (hit && hit.field !== 'title' && hit.field !== 'device' && hit.field !== 'type' ? <Marked text={hit.text} hits={hit.hits} /> : null) // 设备在行尾、类型就是图标,❌ 再说一遍
-    ?? (isAgent ? entry.task ?? entry.project : contact.gugu_number == null ? null : `${t('common.guguNumber')} ${contact.gugu_number}`)
+    ?? (isAgent ? entry.session ?? entry.project : contact.gugu_number == null ? null : `${t('common.guguNumber')} ${contact.gugu_number}`)
 }

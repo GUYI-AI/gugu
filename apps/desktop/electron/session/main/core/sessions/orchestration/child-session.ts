@@ -1,4 +1,4 @@
-import { taskNameFor } from '../task-name';
+import { sessionNameFor } from '../session-name';
 import { machineLocalProjectOf } from '../../projects/project-public-id';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -297,8 +297,8 @@ export async function createChildSession(input: CreateChildSessionInput): Promis
   const effort = input.thinking !== undefined ? await resolveChildEffort(input, input.thinking) : undefined;
   const prompt = withActivitySource(input.prompt, input.sourceLink);
   const mark = (stage: string, extra?: Record<string, unknown>) => ledger.mark(stage, extra);
-  // Binding the identity first binds the name the task carries, so it is named here, by the one rule (task-name.ts).
-  const title = input.bindIdentityFirst ? await taskNameFor(provider, input.title) : input.title?.trim() || undefined;
+  // Binding the identity first binds the name the task carries, so it is named here, by the one rule (session-name.ts).
+  const title = input.bindIdentityFirst ? await sessionNameFor(provider, input.title) : input.title?.trim() || undefined;
   // A gugu-spawned child is a chat member, not a session-page session with a person present to answer
   // permission prompts. Its autonomy is therefore decided here, once, before either transport sees it.
   // Keep the session-page composer's durable choice unchanged; only this delegated child is fully automatic.

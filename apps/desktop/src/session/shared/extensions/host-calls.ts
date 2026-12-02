@@ -18,6 +18,8 @@ const same = (args?: unknown) => args;
 
 export const HOST_CALLS = {
   taskMessage: { verb: 'taskMessage' },
+  // The same verb under the code's word for what it reaches (a session); taskMessage stays for published Apps.
+  sessionMessage: { verb: 'taskMessage' },
   showTaskPages: { verb: 'showTaskPages', pack: () => ({}) },
   'projectionMedia.open': { verb: 'projectionMediaOpen' },
   'projectionMedia.answer': { verb: 'projectionMediaAnswer' },

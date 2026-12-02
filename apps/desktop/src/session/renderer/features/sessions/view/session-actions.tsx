@@ -2,7 +2,7 @@ import { observer } from 'mobx-react-lite';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow';
 import { copySessionId } from '@renderer/features/sessions/copy-session-id';
-import { forkTask } from '@renderer/features/sessions/fork-task';
+import { startSessionFork } from '@renderer/features/sessions/fork-session';
 import { sidebarPinMenuAction } from '@renderer/features/sidebar/sidebar-pin';
 import { setPinnedToSidebar } from '@renderer/features/sidebar/sidebar-pin-actions';
 import { rowPinOf } from '@renderer/features/sidebar/row-pin';
@@ -77,7 +77,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
       const result = await requestSessionReload({ sessionId: pending.sessionId, reason: 'manual' });
       if (!result.ok) {
         showConfirm({
-          title: translate('task.manualReload'),
+          title: translate('session.manualReload'),
           description: result.error ?? '',
           confirmLabel: translate('common.close'),
           onSuccess: () => undefined,
@@ -105,7 +105,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
           'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin'),
           rename,
           archive: () => requestArchiveSession({ projectId, sessionId }),
-          fork: () => forkTask({ projectId, sessionId, navigate, translate }),
+          fork: () => startSessionFork({ projectId, sessionId, navigate, translate }),
           'copy-id': () => void copySessionId(sessionId),
           reload: () => setPendingReload({ sessionId }),
           'legacy-history': () => setLegacySessionId(sessionId),
@@ -143,7 +143,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
           if (!next && !reloading) setPendingReload(null);
         }}
         reason="manual"
-        target={translate('task.manualReload')}
+        target={translate('session.manualReload')}
         isReloading={reloading}
         onConfirm={confirmReload}
       />

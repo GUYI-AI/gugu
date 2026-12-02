@@ -84,7 +84,7 @@ export async function confirmOwnedAgentArchive(agentUserId: string, name: string
 }
 
 /**
- * The one rename of my agent. Its name is its task's name (electron/.../sessions/task-name.ts). On the device that runs
+ * The one rename of my agent. Its name is its task's name (electron/.../sessions/session-name.ts). On the device that runs
  * its task, it is renamed there through `sessions.renameSession` — the rename the tab and the sidebar make — which writes
  * the roster, publishes the name and tells the running agent; returns that device. Anywhere else it returns null and the
  * caller writes the identity in the cloud: the device that runs the task adopts a cloud rename (owned-agent changes and at
