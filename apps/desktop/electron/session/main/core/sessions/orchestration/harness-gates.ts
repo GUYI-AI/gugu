@@ -9,55 +9,34 @@ import { HarnessNotInstalledError } from '../impl/resolve-agent-executable';
 import {
   assertLocalHarnessLaunchable,
   listLocalHarnesses,
-  type SessionTransport,
 } from '../../agents/session-discovery';
 import { listPlugins, toAgentProviderId } from '../../agents/plugin-registry';
 
-/**
- * 显式 harness 必须是 `session_list_harnesses` 提供过的那一份里的 —— 与用户自己新建 agent 时
- * 能选的完全同一份(`listPlugins()` 的双闸)。
- *
- * ⚠️ 只挡**显式**指定。省略 harness 时继承 caller 自己那家、一律不过这道闸:那家可能已经不在提供
- * 列表里(逃生开关起的会话、能力退化的家),而**已经在跑的会话必须继续派得出活** —— 这正是
- * `plugin-registry.ts` 抬头写的「闸挡的是新建入口,不是查表」。
- */
-/**
- * 发起会话所属 agent 配的「子 agent 默认 harness」(child-harness-default.ts);与调用方自己的相同 = 等于没配(就是继承)。
- * 会话还没有 agent 身份 = 没配。
- */
+// A missing child override or one matching the caller leaves the inherited harness in place.
 export async function callerChildHarnessDefault(callerSessionId: string, callerHarness: string | null): Promise<string | undefined> {
   const identity = await localAgentForSession(callerSessionId, process.env);
   const configured = identity?.gugu_user_id ? await childHarnessDefault(identity.gugu_user_id) : undefined;
   return configured && configured !== callerHarness ? configured : undefined;
 }
 
+// Explicit harness choices use the same gate as session_list_harnesses.
 export function assertOfferedHarness(harnessId: string): AgentProviderId {
   const provider = toAgentProviderId(harnessId);
-  if (listPlugins().some((plugin) => plugin.metadata.id === harnessId)) return provider;
-  throw new Error(
-    `harness '${harnessId}' is not offered on this host; pick one from session_list_harnesses`,
-  );
+  if (listPlugins().some(plugin => plugin.metadata.id === harnessId)) return provider;
+  throw new Error(`harness '${harnessId}' is not offered on this host; pick one from session_list_harnesses`);
 }
 
-/** The registry owns the provider/surface matrix. Resolve it before creating the row so an
- *  undeclared target cannot leave a conversation that can never receive its delegation. */
+// Check the provider's message transport and launchability before writing a session row.
 export async function assertSpawnableSurface(provider: AgentProviderId, transport: SessionRuntime): Promise<void> {
-  const integration = resolveSessionpageSessionIntegration(
-    provider,
-    transport === 'acp' ? 'acp' : 'tui',
-  );
+  const integration = resolveSessionpageSessionIntegration(provider, transport === 'acp' ? 'acp' : 'tui');
   if (integration.messageTransport === 'none') {
-    throw new Error(
-      `provider ${provider} does not support session messages on ${transport} sessions`,
-    );
+    throw new Error(`provider ${provider} does not support session messages on ${transport} sessions`);
   }
-  // 启动那道闸在建行之前当场过一次(与 session_list_harnesses 问的是同一个函数):起不来就同步报原话,
-  // ❌ 先给 id、再在异步启动里失败并删掉会话(调用方只能事后撞上 not a session)。
   try {
-    await assertLocalHarnessLaunchable(provider, transport as SessionTransport);
+    await assertLocalHarnessLaunchable(provider, transport);
   } catch (error) {
     if (!(error instanceof HarnessNotInstalledError)) throw error;
-    // spawn 不替人装:拒绝当场给出两条出路 —— 这台机器上能改用的,和怎么显式装上。
+    // A person installs the missing harness; give them the available alternatives.
     throw new Error(`${error.message}\n${await missingHarnessWayOut(provider)}`, { cause: error });
   }
 }
