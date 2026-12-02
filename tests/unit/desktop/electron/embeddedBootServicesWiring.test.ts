@@ -98,6 +98,7 @@ describe('embedded startup services', () => {
     expect(f.globals.installDeferredMessageDelivery).not.toHaveBeenCalled()
     f.presence.resolve()
     await f.presence.promise
-    expect(f.globals.installDeferredMessageDelivery).toHaveBeenCalledExactlyOnceWith(f.globals.agentStatusWriter)
+    // ACP rows are handed to session-life (GUYI-AI/gugu-dev#1992).
+    expect(f.globals.installDeferredMessageDelivery).toHaveBeenCalledExactlyOnceWith(f.globals.agentStatusWriter, { enqueue: expect.any(Function) })
   })
 })

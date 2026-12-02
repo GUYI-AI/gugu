@@ -23,7 +23,7 @@ import type { Reading } from '@/lib/replica';
 import type { GitHubAccountSummary } from '@shared/github';
 import { useGitHubAccounts } from '@renderer/lib/hooks/useGithubAccounts';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
-import { Sheet, SheetContent } from '@renderer/lib/ui/sheet';
+import { Drawer, DrawerContent } from '@renderer/lib/ui/drawer';
 import { TooltipProvider } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { configuredConnections as configuredOnHost } from '@/components/connections/connection-replicas';
@@ -282,7 +282,7 @@ function serviceIntegrationItem(
 
 function renderIntegrationMarketDetail({
   selectedIntegration, selectedMetadata, connectionStatus, host, sortedGithubAccounts, reloadConnections,
-  disconnectIntegration, translate, credentialNotice, closeSheet,
+  disconnectIntegration, translate, credentialNotice, closeDrawer,
 }: {
   selectedIntegration: IntegrationItem;
   selectedMetadata: IntegrationMetadata | undefined;
@@ -293,7 +293,7 @@ function renderIntegrationMarketDetail({
   disconnectIntegration: IntegrationContext['disconnectIntegration'];
   translate: Translate;
   credentialNotice: IntegrationActions['credentialNotice'];
-  closeSheet: () => void;
+  closeDrawer: () => void;
 }) {
   return (
     <MarketConnectorDetail
@@ -325,7 +325,7 @@ function renderIntegrationMarketDetail({
           : undefined
       }
       onTryPlaybook={selectedIntegration.onTryPlaybook}
-      onClose={closeSheet}
+      onClose={closeDrawer}
     />
   );
 }
@@ -471,10 +471,10 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
   const selectedMetadata = selectedIntegration && integrationMetadata?.find(({ id }) => id === selectedIntegration.id);
   const marketDetail = market && selectedIntegration && renderIntegrationMarketDetail({
     selectedIntegration, selectedMetadata: selectedMetadata || undefined, connectionStatus, host, sortedGithubAccounts,
-    reloadConnections, disconnectIntegration, translate, credentialNotice: actions.credentialNotice, closeSheet,
+    reloadConnections, disconnectIntegration, translate, credentialNotice: actions.credentialNotice, closeDrawer,
   });
 
-  function closeSheet() {
+  function closeDrawer() {
     setSelectedProvider(null);
   }
 
@@ -486,7 +486,7 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
   }
 
   const detail = selectedIntegration && <IntegrationDetailSidebar
-    integration={selectedIntegration} githubAccounts={sortedGithubAccounts} onClose={closeSheet}
+    integration={selectedIntegration} githubAccounts={sortedGithubAccounts} onClose={closeDrawer}
   />;
   return renderIntegrationView({
     notice,
@@ -496,7 +496,7 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
     marketDetail,
     market,
     inlineDetail,
-    closeSheet,
+    closeDrawer,
     renderList: () => marketQuery !== undefined
       ? renderConnectorCatalog({
           listError, hasList, integrations, integrationMetadata, configuredConnections, connectionStatus, marketQuery,
@@ -507,7 +507,7 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
 };
 
 function renderIntegrationView({
-  notice, listError, reloadList, detail, marketDetail, market, inlineDetail, closeSheet, renderList,
+  notice, listError, reloadList, detail, marketDetail, market, inlineDetail, closeDrawer, renderList,
 }: {
   notice: ReturnType<typeof deviceScopeNotice>;
   listError: unknown;
@@ -516,7 +516,7 @@ function renderIntegrationView({
   marketDetail: React.ReactNode;
   market: boolean;
   inlineDetail: boolean;
-  closeSheet: () => void;
+  closeDrawer: () => void;
   renderList: () => React.ReactNode;
 }) {
   if (!market && inlineDetail && detail) return <TooltipProvider delay={150}>{detail}</TooltipProvider>;
@@ -527,9 +527,9 @@ function renderIntegrationView({
         : <RefreshFailed error={listError instanceof Error ? listError : null} onRetry={reloadList} />}
       {renderList()}
       {marketDetail}
-      {!market && !inlineDetail && <Sheet open={!!detail} onOpenChange={(open) => !open && closeSheet()}>
-        <SheetContent showCloseButton={false}>{detail}</SheetContent>
-      </Sheet>}
+      {!market && !inlineDetail && <Drawer open={!!detail} onOpenChange={(open) => !open && closeDrawer()}>
+        <DrawerContent>{detail}</DrawerContent>
+      </Drawer>}
     </TooltipProvider>
   );
 }

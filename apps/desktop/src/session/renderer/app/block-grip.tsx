@@ -4,7 +4,7 @@ import { BlockFrameContext } from './block-frame-context';
 import { ContextMenu } from '@/components/ui/Menu';
 import { clearDraggedScreenContent, setDraggedScreenContent, type DraggedScreenContent } from '@renderer/lib/drag-screen-content';
 import { dropShapeOf, hideDropHighlight, showDropHighlight } from '@renderer/lib/drop-highlight';
-import { screenLayout, type WindowableContent } from './screen-layout';
+import { screenLayout, windowableContent } from './screen-layout';
 import { IconButton } from '@/components/ui/IconButton';
 import { X } from '@/lib/icons';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -32,7 +32,7 @@ const CloseSplitBlock = observer(function CloseSplitBlock({ blockId }: { blockId
 /**
  * 每块左上的把手(V2 小胶囊,照 iPadOS 26 窗口左上那颗):只在这屏分成几块时有,一块时没有 —— 只为挪动、拿走一块而在。
  * 它的样子只在这里和 index.css 的 .screen-block-grip:换样式只动这两处。
- * 按住拖:落在一块的边上 = 这一块挪过去;落在输入框上 = 插一枚 @(会话);拖到窗口外 = 单独成窗(会话、App);
+ * 按住拖:落在一块的边上 = 这一块挪过去;落在输入框上 = 插一枚 @(会话);拖到窗口外 = 单独成窗(会话、App、对话);
  * 拖回内层侧栏(blockReturnDropTarget),或离开自己那块、松在哪儿都不收的地方 = 这一块从这屏拿走(取消并排);
  * 按 Esc 取消拖拽 = 什么都不变(@@@grip-drop-vs-cancel)。
  * 右键菜单由框给。不在这屏上的块(单独成窗的会话页)没有它。
@@ -195,17 +195,13 @@ function startBlockDrag(event: DragEvent<HTMLElement>, blockId: string, content:
   };
 }
 
-const windowable = (content: DraggedScreenContent): content is DraggedScreenContent & WindowableContent =>
-  content.kind === 'session' || content.kind === 'app';
-
 /** 源上的 dragend:拖到窗口外 = 单独成窗;别的(落点办过了、松在不收的地方已经在 drop 里办了、Esc 取消)什么都不做。 */
 function endBlockDrag(event: DragEvent<HTMLElement>, content: DraggedScreenContent): void {
   finishBlockDrag();
   clearDraggedScreenContent();
   setBlockDropPreview(null);
-  if (droppedOutsideWindow(event) && windowable(content)) {
-    openInWindow(content.kind === 'session' ? { kind: 'session', projectId: content.projectId, sessionId: content.sessionId } : { kind: 'app', tabKind: content.tabKind }, { screenX: event.screenX, screenY: event.screenY });
-  }
+  const windowed = droppedOutsideWindow(event) ? windowableContent(content) : null;
+  if (windowed) openInWindow(windowed, { screenX: event.screenX, screenY: event.screenY });
 }
 
 /** 内层侧栏接 ⋮⋮ 拖回来的那一块:松手 = 这一块从这屏拿走(取消并排)。别的拖拽照旧交给侧栏里的行。 */

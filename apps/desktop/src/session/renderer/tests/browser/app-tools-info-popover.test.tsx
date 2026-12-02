@@ -50,14 +50,14 @@ const app = {
   apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en',
   permissions: { capabilities: ['agents:tools'] },
   contributes: { tabs: [], mcpServers: [{ name: 'pomodoro', command: 'node', args: ['mcp/server.mjs'] }] },
-} as never;
+};
 
 const changes: string[] = [];
 
-function Page() {
+function Page({ instructions }: { instructions?: string }) {
   const [disclosure, setDisclosure] = useState<'full' | 'progressive'>('progressive');
   const props = {
-    manifest: app,
+    manifest: instructions ? { ...app, contributes: { ...app.contributes, instructions } } : app,
     enabled: true,
     lifecycle: null,
     locale: 'en',
@@ -201,6 +201,34 @@ describe('App 页工具开关旁的 ⓘ(真 Chromium)', () => {
     expect(await page.getByRole('switch', { name: WORDS, exact: true }).all()).toHaveLength(1);
     expect(await page.getByRole('switch', { name: `${WORDS} ${INFO_LABEL}`, exact: true }).all()).toHaveLength(0);
   });
+});
+
+it('keeps the app instructions disclosure slots, keyboard toggle, and focus', async () => {
+  const instructions = 'Read the instructions before starting the timer.';
+  root.render(<Page instructions={instructions} />);
+  const row = page.getByTestId('app-product-instructions');
+  const trigger = row.getByRole('button', { name: 'apps.addsInstructions' });
+  const panelText = row.getByText(instructions, { exact: true });
+
+  await expect.element(row).toHaveAttribute('data-slot', 'collapsible');
+  await expect.element(trigger).toHaveAttribute('data-slot', 'collapsible-trigger');
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false');
+  const button = trigger.element();
+  if (!(button instanceof HTMLButtonElement)) throw new Error('Expected a disclosure button');
+  button.focus();
+  await userEvent.keyboard('{Enter}');
+
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect.element(panelText).toBeVisible();
+  const panel = document.getElementById(button.getAttribute('aria-controls') ?? '');
+  expect(panel?.getAttribute('data-slot')).toBe('collapsible-content');
+  expect(panel?.contains(panelText.element())).toBe(true);
+  expect(document.activeElement).toBe(button);
+
+  await userEvent.keyboard('{Enter}');
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false');
+  await until('instructions are hidden', () => !panel?.isConnected || panel.hasAttribute('hidden'));
+  expect(document.activeElement).toBe(button);
 });
 
 // 148 10-14: the Settings dialog mounts popups in a zero-size fixed layer (gg-session-settings-layer). A popup that is

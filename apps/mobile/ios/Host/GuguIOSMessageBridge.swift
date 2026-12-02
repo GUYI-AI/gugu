@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 import CoreFoundation
 
 /// Agent-as chat reads and the Android stable-ID outbox. Its native caller must
@@ -115,7 +114,7 @@ final class GuguIOSMessageBridge {
                                         _ = try membership.get()
                                         if name == "message_rules" {
                                             self.rules(chat, context.agentUserId, authorize) { response in self.queue.async {
-                                                do { let text = try response.get(); try self.usedChat(context, chat); try self.saveRules(context, chat, text); done(.success(["chat_id": chat, "rules": text])) }
+                                                do { let text = try response.get(); try self.usedChat(context, chat); done(.success(["chat_id": chat, "rules": text])) }
                                                 catch { done(.failure(error)) }
                                             } }; return
                                         }
@@ -164,35 +163,31 @@ final class GuguIOSMessageBridge {
                         self.member(chat, context.agentUserId, authorize, recipients: recipients ?? []) { response in self.queue.async {
                             do {
                                 _ = try response.get()
-                                self.rules(chat, context.agentUserId, authorize) { response in self.queue.async {
+                                try authorize()
+                                guard try self.store.record("inputs", id: context.jobId) != nil else { throw Self.failure("stale_context", "Original task input is unavailable") }
+                                let id = try GuguIOSStableID.values(["phone-message", context.agentUserId, context.jobId, chat, content, recipients as Any? ?? NSNull(), args["reply_to_message_id"] as Any? ?? NSNull(), whisper])
+                                let body: [String: Any] = ["p_message_id": id, "p_chat_id": chat, "p_sender_user_id": context.agentUserId, "p_to_user_ids": recipients as Any? ?? NSNull(), "p_content": content, "p_content_type": "text", "p_reply_to_message_id": reply as Any? ?? NSNull(), "p_thread_root_id": thread as Any? ?? NSNull(), "p_is_thread_root": false, "p_is_whisper": whisper]
+                                let fingerprint = try GuguHostJournal.digest(body)
+                                let saved = try self.store.admit("outbox", id: id, fingerprint: fingerprint) { ["status": "pending", "context": try GuguHostJournal.object(context), "body": body] }
+                                if saved["status"] as? String == "revoked" { throw Self.failure("not_granted", "Original message source authorization was revoked") }
+                                if let receipt = saved["receipt"] as? [String: Any] { done(.success(receipt)); return }
+                                self.verifySources(context, authorize) { response in self.queue.async {
                                     do {
-                                        let rules = try response.get(); try self.requireRules(context, chat, rules); try authorize()
-                                        guard try self.store.record("inputs", id: context.jobId) != nil else { throw Self.failure("stale_context", "Original task input is unavailable") }
-                                        let id = try GuguIOSStableID.values(["phone-message", context.agentUserId, context.jobId, chat, content, recipients as Any? ?? NSNull(), args["reply_to_message_id"] as Any? ?? NSNull(), whisper])
-                                        let body: [String: Any] = ["p_message_id": id, "p_chat_id": chat, "p_sender_user_id": context.agentUserId, "p_to_user_ids": recipients as Any? ?? NSNull(), "p_content": content, "p_content_type": "text", "p_reply_to_message_id": reply as Any? ?? NSNull(), "p_thread_root_id": thread as Any? ?? NSNull(), "p_is_thread_root": false, "p_is_whisper": whisper]
-                                        let fingerprint = try GuguHostJournal.digest(body)
-                                        let saved = try self.store.admit("outbox", id: id, fingerprint: fingerprint) { ["status": "pending", "context": try GuguHostJournal.object(context), "body": body] }
-                                        if saved["status"] as? String == "revoked" { throw Self.failure("not_granted", "Original message source authorization was revoked") }
-                                        if let receipt = saved["receipt"] as? [String: Any] { done(.success(receipt)); return }
-                                        self.verifySources(context, authorize) { response in self.queue.async {
+                                        _ = try response.get(); try authorize()
+                                        // Preserve a known write receipt in its original
+                                        // custody before the outer post-write data guard.
+                                        self.broker.perform(.sendMessage(body), binding: self.store.binding) { response in self.queue.async {
                                             do {
-                                                _ = try response.get(); try authorize()
-                                                // Preserve a known write receipt in its original
-                                                // custody before the outer post-write data guard.
-                                                self.broker.perform(.sendMessage(body), binding: self.store.binding) { response in self.queue.async {
-                                                    do {
-                                                        let row = try Self.row(response.get())
-                                                        guard row["id"] as? String == id else { throw Self.failure("cloud_protocol_error", "Message receipt differs from original stable ID") }
-                                                        let receipt: [String: Any] = ["ok": true, "message_id": "msg:\(id)", "chat_id": chat, "message": ["id": id]]
-                                                        try self.store.update("outbox", id: id) { $0["status"] = "sent"; $0["receipt"] = receipt }; done(.success(receipt))
-                                                    } catch { done(.failure(error)) }
-                                                } }
-                                            } catch {
-                                                if ["not_granted", "os_permission"].contains(Self.safe(error).code) { try? self.store.update("outbox", id: id) { $0["status"] = "revoked" } }
-                                                done(.failure(error))
-                                            }
+                                                let row = try Self.row(response.get())
+                                                guard row["id"] as? String == id else { throw Self.failure("cloud_protocol_error", "Message receipt differs from original stable ID") }
+                                                let receipt: [String: Any] = ["ok": true, "message_id": "msg:\(id)", "chat_id": chat, "message": ["id": id]]
+                                                try self.store.update("outbox", id: id) { $0["status"] = "sent"; $0["receipt"] = receipt }; done(.success(receipt))
+                                            } catch { done(.failure(error)) }
                                         } }
-                                    } catch { done(.failure(error)) }
+                                    } catch {
+                                        if ["not_granted", "os_permission"].contains(Self.safe(error).code) { try? self.store.update("outbox", id: id) { $0["status"] = "revoked" } }
+                                        done(.failure(error))
+                                    }
                                 } }
                             } catch { done(.failure(error)) }
                         } }
@@ -270,14 +265,6 @@ final class GuguIOSMessageBridge {
             } catch { done(.failure(error)) }
         } }
     }
-    private func saveRules(_ context: GuguHostContext, _ chat: String, _ text: String) throws {
-        let key = "rules:\(context.agentUserId):\(chat):\(context.contextEpoch)"
-        try store.transaction { state in var rows = state["requests"] as? [String: [String: Any]] ?? [:]; rows[key] = ["version": Self.version(text), "contextEpoch": context.contextEpoch]; state["requests"] = rows }
-    }
-    private func requireRules(_ context: GuguHostContext, _ chat: String, _ text: String) throws {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        guard try store.record("requests", id: "rules:\(context.agentUserId):\(chat):\(context.contextEpoch)")?["version"] as? String == Self.version(text) else { throw Self.failure("not_granted", "Read current message_rules before sending") }
-    }
     private func resolveChat(_ raw: String, _ authorize: @escaping Authorize, _ done: @escaping (Result<String, Error>) -> Void) {
         if UUID(uuidString: raw) != nil { done(.success(raw)); return }
         perform(.resolveChat(raw), authorize) { response in done(response.flatMap { raw in Result { try Self.uuid(Self.row(raw)["id"] as? String ?? "") } }) }
@@ -325,7 +312,6 @@ final class GuguIOSMessageBridge {
         let value = !prefix.isEmpty && raw.hasPrefix(prefix) ? String(raw.dropFirst(prefix.count)) : raw
         guard UUID(uuidString: value) != nil else { throw failure("invalid_args", "Expected a registered UUID address") }; return value
     }
-    private static func version(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "none" : String(SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined().prefix(16)) }
     private static func failure(_ code: String, _ text: String) -> GuguHostFailure { .init(code: code, message: text) }
     private static func safe(_ error: Error) -> GuguHostFailure { error as? GuguHostFailure ?? failure("message_failed", "Native communication failed") }
 }

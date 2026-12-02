@@ -55,6 +55,8 @@ export function agentViewOf(
   agentOf: ReadonlyMap<string, string>,
   appId: string,
   live: { summary: SessionSummary | undefined; model: string | null; modelLabel?: string | null } | null,
+  /** Its project's id (the project group's chat id, as an agent says `project:<id>`), told by the caller; null: in none. */
+  projectId: string | null,
 ): ExtensionAgentView | null {
   const { session } = row;
   const agentId = agentOf.get(session.conversationId);
@@ -65,7 +67,7 @@ export function agentViewOf(
     sessionId: session.conversationId,
     deviceId: row.deviceId,
     deviceLabel: row.deviceLabel,
-    projectId: session.projectId,
+    projectId,
     title: session.title,
     // 列表里没有 provider 的会话写 'unknown';这个面上它是 null(一个类型说「一定有」、运行时给空的字段,扩展会当真)。
     providerId: session.harness === 'unknown' ? null : session.harness,

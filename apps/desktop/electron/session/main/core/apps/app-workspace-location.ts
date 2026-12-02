@@ -30,10 +30,18 @@ export async function localRootOf(place: WorkspacePlace): Promise<{ workspaceRoo
     return { workspaceRoot: await there(folder.path), projectId: folder.projectId, workspaceId: folder.workspaceId };
   }
   if ('project' in target) {
-    const { projectRootFolder } = await import('@main/core/projects/operations/project-folders');
-    const root = await projectRootFolder(target.project);
-    if (!root) throw new AppFileError('not-found', `Project ${target.project} is not a project on this computer`);
-    return { workspaceRoot: await there(root.path), projectId: target.project, workspaceId: root.workspaceId };
+    // `project:<id>` is the project's id everywhere (its project group's chat id, project-public-id.ts): this machine's
+    // own row for it is found here, and a local row's id is refused with the id to use instead.
+    const [{ machineLocalProjectOf }, { projectRootFolder }] = await Promise.all([
+      import('@main/core/projects/project-public-id'),
+      import('@main/core/projects/operations/project-folders'),
+    ]);
+    const local = await machineLocalProjectOf(target.project).catch((error: unknown) => {
+      throw new AppFileError('not-found', error instanceof Error ? error.message : String(error));
+    });
+    const root = await projectRootFolder(local);
+    if (!root) throw new AppFileError('not-found', `This device has no folder for project:${target.project}`);
+    return { workspaceRoot: await there(root.path), projectId: local, workspaceId: root.workspaceId };
   }
   const { agentSessionContext } = await import('@main/core/apps/app-agent-context');
   const session = await agentSessionContext(target.session);

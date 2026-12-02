@@ -13,7 +13,7 @@ import { TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
 import { readFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
 import { FileUnreadableError, readUploadFile, uploadFileInfo } from '../uploadFileRead'
-import { basename, isAbsolute, join as joinPath, resolve as resolvePath } from 'node:path'
+import { basename, isAbsolute, resolve as resolvePath } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js'
@@ -48,7 +48,7 @@ import {
 import { GUGU_MCP_SERVER_NAME } from './gugu-mcp-name.mjs'
 import { chatActivityTool } from './chat-activity.mjs'
 import { createLogger } from '../lib/logger'
-import { effectiveGroupRules, groupRulesLedgerAt, groupRulesVersion } from '../../../../packages/core/src/local/agent/groupRulesDelivery'
+import { effectiveGroupRules } from '../../../../packages/core/src/local/agent/groupRules'
 import { anySignal } from '@gugu/core/shared/anySignal'
 
 const log = createLogger('gugu-mcp-host')
@@ -564,9 +564,6 @@ async function replySourceOf(deps, chatId, messageId) {
 function createSessionState() {
   return {
     chatKinds: new Map(),
-    // @@@3643 群规已读状态:chatId → 读到过的那一版群规原文。❌ 不能像 chatKinds 那样记忆化群规本身
-    // (kind 终身不变,群规会改);这里只记「我读过的是哪一版」,发送时拿当前版比对。
-    readGroupRules: new Map(),
     // 入群事实只应随该 MCP session 的第一次 rules 查询展示一次；事实本身由数据库 RPC 提供。
     joinContextShown: new Set(),
     // 话题 → 它的来源线。与 chatKinds 同理:溯源指针建立时写死、终身不变,可以记忆化。
@@ -935,7 +932,6 @@ export async function sendAppCardOf(context, { chatId, filePath, fileName, sha25
   }
   // No mime_type: the .guguext name gives the App archive type, which is what makes the chat draw a card.
   await assertNotOwnerFriendDm(deps, chat, 'app_install', 'message_send_as_owner')
-  await assertGroupRulesSeen(deps, chat, 'app_install')
   const out = await sendFileMessage({ file_path: filePath, file_name: fileName }, deps, { chatId: chat, messageId: randomUUID(), toUserIds: [], threadRootId: null })
   const id = String(JSON.parse(out).message_id ?? '').replace(/^msg:/, '')
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error(`the card was not sent (${out})`)
@@ -1204,41 +1200,9 @@ async function chatFactsOf(deps, chatId, { fresh = false } = {}) {
 }
 
 async function currentGroupRules(deps, chatId) {
-  // 每次现读:群规是可变量(见 chatFactsOf 的注释)。话题自己没立规矩时沿用来源群的 —— 与投递读者
-  // (agentInboxReader 的 #3641 群规送达)同一个判定,两边看到的「这条线的规矩」必须是同一份。
+  // 每次现读:群规是可变量(见 chatFactsOf 的注释)。话题自己没立规矩时沿用来源群的 —— 与后端写给 agent 的
+  // group-rules 通知(chat_private.group_rules_in_force)同一个判定。
   return effectiveGroupRules(chatId, (id) => chatFactsOf(deps, id, { fresh: true }))
-}
-
-function groupRulesLedgerOf(deps) {
-  if (deps.groupRulesLedger) return deps.groupRulesLedger
-  const home = typeof deps.context.guguHome === 'string' ? deps.context.guguHome.trim() : ''
-  if (!home) throw new Error('gugu MCP context has no guguHome; cannot read the group-rules delivery ledger')
-  return groupRulesLedgerAt(joinPath(home, 'delivery', 'group-rules-delivered.json'))
-}
-
-/**
- * @@@3643/#3641 发送闸(兜底):群规的主通道是投递 —— 读者在这个 agent 的上下文里还没见过当前版本时,
- * 随投递把原文附上并落「已送达」记录。这道闸只拦「两条通道都没送到」的那种发言:
- *   · 投递已送达当前版本(落盘记录)⇒ 放行;
- *   · 本 MCP 会话里 message_rules 读过、或被这道闸拒过一次 ⇒ 放行;
- *   · 否则拒,同时把原文打出来并记为已读 ⇒ 重发一次即可通过,不会死循环。
- * 覆盖一切会往群里写消息的工具(message_send)。
- */
-async function assertGroupRulesSeen(deps, chatId, toolName) {
-  const groupRules = await currentGroupRules(deps, chatId)
-  if (!groupRules) return
-  if (deps.state.readGroupRules.get(chatId) === groupRules) return
-  const delivered = await groupRulesLedgerOf(deps).read(deps.context.agentId, chatId)
-  if (delivered?.version === groupRulesVersion(groupRules)) {
-    deps.state.readGroupRules.set(chatId, groupRules)
-    return
-  }
-  deps.state.readGroupRules.set(chatId, groupRules)
-  throw new Error(
-    `${toolName} refused: this group's owner has set rules you have not seen in their current version. Read them, fit your message to them, then send again and it goes through:\n\n` +
-    `${groupRules}\n\n` +
-    `(A rules change refuses once more; read them any time with message_rules.)`
-  )
 }
 
 function parseJoinContext(rows, chatId) {
@@ -1660,8 +1624,6 @@ async function handleMessage(args, deps) {
         chatKindOf(deps, chatId),
         memberRowsOfMyChat(chatId, deps),
         isReply ? replySourceOf(deps, chatId, replyToMessageId) : null,
-        // @@@3643 未读群规即拒(兜底闸,见 assertGroupRulesSeen)。
-        assertGroupRulesSeen(deps, chatId, 'message_send'),
       ])
       const delivery = resolveReplyDelivery({ senderUserId: deps.context.agentId, source, toUserIds: requestedRecipients, whisper: args.whisper })
       if (!delivery) throw new Error('message_send: cannot resolve the participants of this whisper reply')
@@ -2075,12 +2037,10 @@ async function readConversationRules(args, deps) {
   const rows = await deps.restGet(
     `chats?id=eq.${enc(chatId)}&select=id,public_id,name,kind,status,group_prompt,default_agent_type,join_mode,hide_history`
   )
-  // @@@3643 主动读也记已读:读过这一版就不该再被 send 闸拦。记的是原文,与发送时取到的当前版逐字比对。
   // #3641 话题没立规矩时沿用来源群的 —— 回给 agent 的也是那份生效的规矩,并注明出处。
   const raw = rows[0]?.group_prompt
   const own = typeof raw === 'string' && raw.trim() ? raw : ''
   const effective = rows[0]?.kind === 'topic' && !own ? await currentGroupRules(deps, chatId) : own
-  deps.state.readGroupRules.set(chatId, effective)
   const chat = rows[0]
     ? { ...rows[0], ...(effective !== own ? { group_prompt: effective, group_prompt_from: 'source_chat' } : {}) }
     : null
@@ -3187,7 +3147,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'message_rules',
-    description: 'Read a group\'s rules. Reading them here or as <group_rules> in a delivery counts as read; message_send refuses to post in a group before you have read the current version. A message_history hint after a new join is advisory and never blocks sending.',
+    description: 'Read a group\'s current rules. A message_history hint after a new join is advisory and never blocks sending.',
     schema: z.object({ chat_id: chatIdSchema }),
     handler: (args, deps) => handleConv({ ...args, action: 'rules' }, deps),
   },
@@ -3504,7 +3464,6 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
   const deps = createDeps(context, injected, state)
   const decoded = await resolveMessagePrefixes(decodeImArgs(args), deps)
   const chatId = await requireChat(decoded, deps)
-  await assertGroupRulesSeen(deps, chatId, 'widget_send')
   const replyToMessageId = decoded.reply_to_message_id ?? null
   const source = replyToMessageId ? await replySourceOf(deps, chatId, replyToMessageId) : null
   if (source?.is_whisper) throw new Error('widget_send cannot publish a reply to a whisper')

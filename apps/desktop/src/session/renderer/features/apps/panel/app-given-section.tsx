@@ -6,7 +6,7 @@ import { Unknown } from '@/components/ui/Unknown';
 import { appPlaces } from '../market-replicas';
 import { ChevronRight } from '@/lib/icons';
 import { AppPlacesEditor, AppPlacesSummary } from '@/components/appBundle/AppPlaces';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@renderer/lib/ui/collapsible';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/Collapsible';
 import type { PlaceChange } from '@shared/extensions/app-places';
 import type { AppsApi } from '../apps-host';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -71,8 +71,8 @@ export function AppGivenSection({
     </p>}
     {places &&
     // Read again when opened: the person may have changed it from another computer, or an install chose it since.
-    <Collapsible className="xp-row-details" data-testid={`app-given-${appId}`} onOpenChange={(open) => { if (open) load(); }}>
-      <CollapsibleTrigger className="xp-row-details-toggle">
+    <Collapsible data-slot="collapsible" className="xp-row-details" data-testid={`app-given-${appId}`} onOpenChange={(open) => { if (open) load(); }}>
+      <CollapsibleTrigger data-slot="collapsible-trigger" className="xp-row-details-toggle">
         <span>{translate('apps.manageGivenTitle')}</span>
         <span className="mg-given-to">
           {blocked
@@ -81,7 +81,7 @@ export function AppGivenSection({
         </span>
         <ChevronRight className="size-4" />
       </CollapsibleTrigger>
-      <CollapsibleContent className="xp-row-details-body">
+      <CollapsibleContent data-slot="collapsible-content" className="xp-row-details-body">
         <AppPlacesEditor places={places} machineName={machineName} enabled={new Set(places.filter((place) => place.enabled).map((place) => place.id))} onChange={(changes) => void change(changes)} disabled={busy} />
       </CollapsibleContent>
     </Collapsible>}

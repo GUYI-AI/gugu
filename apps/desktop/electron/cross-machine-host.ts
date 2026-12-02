@@ -7,6 +7,7 @@ import { listDevices, type DeviceTableClient, type RuntimeAuth, type RuntimeAuth
 import { createDeviceActionCaller, type DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
 import { isCloudComputerNotOpen, wakeCloudComputerUntilOnline, type CloudComputerClient } from '@gugu/core/cloud/cloudComputer'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
+import { listAccountProjects, type AccountProjectsRpcClient } from '@gugu/core/cloud/deviceProjects'
 import { createLogger } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
 import { openCloudDeviceRpcPipe, openSshDeviceRpcPipe } from './device-rpc-requester'
@@ -239,6 +240,11 @@ export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps
     archive: (deviceId, sessionId, removeSocialIdentity) => crossMachine().archiveOn(deviceId, sessionId, removeSocialIdentity),
     appMessage: (app, deviceId, sessionId, text, how) => crossMachine().appMessage(app, deviceId, sessionId, text, how),
     appCall: (app, deviceId, action) => crossMachine().appCall(app, deviceId, action),
+    accountProjects: async () => {
+      const auth = await readAuth()
+      if (!auth?.accessToken) throw new Error('this machine is not signed in to 咕咕')
+      return listAccountProjects(makeIdentityClient(auth.accessToken) as unknown as AccountProjectsRpcClient)
+    },
   })
   // 打开会话只有一条路(gugu-links.openLink):agent 的会话先看本机映射,再到它所在的机器上找;本机会话打开前先做平台恢复。
   emdash.setSessionOpening({

@@ -1181,7 +1181,7 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
       id,
       sessionId,
       ...(elsewhere.agentId ? { agentId: elsewhere.agentId } : {}),
-      ...(elsewhere.projectId ? { projectId: elsewhere.projectId, ...(isImplicitSessionHomeProjectId(elsewhere.projectId) ? { taskHome: true as const } : {}) } : {}),
+      ...(await projectFactsOf(elsewhere.projectId, elsewhere.deviceId)),
       deviceId: elsewhere.deviceId,
       ...(elsewhere.deviceLabel ? { deviceLabel: elsewhere.deviceLabel } : {}),
     };
@@ -1196,9 +1196,22 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
     id,
     sessionId,
     ...(agentId ? { agentId } : {}),
-    ...(facts?.projectId ? { projectId: facts.projectId, ...(isImplicitSessionHomeProjectId(facts.projectId) ? { taskHome: true as const } : {}) } : {}),
+    ...(await projectFactsOf(facts?.projectId, null)),
     ...(mayReachWorkspace && facts?.workspaceRoot ? { root: facts.workspaceRoot } : {}),
   };
+}
+
+/**
+ * A session's (or a local folder's) project as an App is told it: the project's id (its project group's chat id,
+ * project-public-id.ts), the same `project:<id>` an agent says; none in no project group. The folder tasks with no
+ * project share is `taskHome`. `localId` is what the machine it is on (`deviceId`, null = this computer) records.
+ */
+async function projectFactsOf(localId: string | null | undefined, deviceId: string | null): Promise<Pick<ExtensionWorkspace, 'projectId' | 'taskHome'>> {
+  if (!localId) return {};
+  if (isImplicitSessionHomeProjectId(localId)) return { taskHome: true };
+  const { outwardProjectIdsOnMachines } = await import('@main/core/projects/project-public-id');
+  const projectId = await (await outwardProjectIdsOnMachines())(localId, deviceId);
+  return projectId ? { projectId } : {};
 }
 
 async function appProjectWorkspace(id: string, mayReachWorkspace: boolean): Promise<ExtensionWorkspace> {
@@ -1206,7 +1219,7 @@ async function appProjectWorkspace(id: string, mayReachWorkspace: boolean): Prom
   const target = workspaceTarget({ workspace: id });
   const { localRootOf } = await import('./app-workspace-location');
   const root = mayReachWorkspace ? await localRootOf({ workspace: id }).catch(() => null) : null;
-  const projectId = 'project' in target ? target.project : root?.projectId;
+  const projectId = 'project' in target ? target.project : root ? (await projectFactsOf(root.projectId, null)).projectId : undefined;
   const elsewhere = 'folder' in target && !(await (await import('@main/core/sessions/session-family')).otherMachines().isThisDevice(target.folder.deviceId));
   return { id, ...(projectId ? { projectId } : {}), ...(root ? { root: root.workspaceRoot } : {}), ...(elsewhere ? { thisMachine: false as const } : {}) };
 }
@@ -1972,11 +1985,11 @@ const appDispatchHandlers = {
     return { chats: await files.chatsOf({ asAgent: caller.callingAgent ?? caller.filePage({}).asAgent ?? null }) };
   },
   async projectsList() {
-    const [{ getProjects }, { isImplicitSessionHomeProjectId }] = await Promise.all([
-      import('@main/core/projects/operations/getProjects'),
-      import('@shared/core/projects/session-home-project'),
-    ]);
-    return { projects: (await getProjects()).filter((project) => !isImplicitSessionHomeProjectId(project.id)).map(({ id, name }) => ({ id, name, workspace: projectWorkspace(id) })) };
+    // The projects this computer has a folder of, as an agent's `project_list` lists them: one per project, by its id
+    // (its project group's chat id, project-public-id.ts) — the `project:<id>` an agent hands an App.
+    const { runProjectAgentAction } = await import('@main/core/projects/project-agent-actions');
+    const rows = await runProjectAgentAction({}, { action: 'project_list' }) as Array<{ project_id: string; name: string }>;
+    return { projects: rows.map(({ project_id: id, name }) => ({ id, name, workspace: projectWorkspace(id) })) };
   },
   promptsList(caller, args) { return dispatchPrompts(caller, 'promptsList', args); },
   promptsSave(caller, args) { return dispatchPrompts(caller, 'promptsSave', args); },

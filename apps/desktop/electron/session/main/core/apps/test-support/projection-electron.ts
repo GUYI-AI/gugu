@@ -1,7 +1,9 @@
 import '../../test-support/headless-electron';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { appProjections as bridge } from '../app-projection-bridge';
 import { appsService } from '../apps-root';
@@ -19,7 +21,6 @@ async function check(name: string, work: () => Promise<void>) {
   try { await work(); cases[name] = { passed: true }; }
   catch (error) { cases[name] = { passed: false, error: String(error) }; }
 }
-const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 async function until(work: () => Promise<boolean>) {
   const end = Date.now() + 5000;
   while (Date.now() < end) { if (await work()) return; await sleep(20); }
@@ -41,10 +42,12 @@ void app.whenReady().then(async () => {
   }
   const windows: BrowserWindow[] = [];
   const source = new BrowserWindow({ show: false, width: 640, height: 480, webPreferences: { backgroundThrottling: false } });
+  // loadURL can finish before Electron has painted a surface for capturePage.
+  const sourcePainted = once(source, 'ready-to-show', { signal: AbortSignal.timeout(5000) });
   const other = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });
   windows.push(source, other);
   const html = `<body style="background:#184e91"><textarea id="native" style="width:80%;height:200px"></textarea><script>native.focus();window.held={key:false,mouse:false};addEventListener('keydown',e=>{if(e.key==='Shift')held.key=true});addEventListener('keyup',e=>{if(e.key==='Shift')held.key=false});addEventListener('mousedown',()=>held.mouse=true);addEventListener('mouseup',()=>held.mouse=false)</script>`;
-  await source.loadURL(`data:text/html,${encodeURIComponent(html)}`);
+  await Promise.all([source.loadURL(`data:text/html,${encodeURIComponent(html)}`), sourcePainted]);
   await other.loadURL(`data:text/html,${encodeURIComponent(html)}`);
   const program = (appId: string, pageId: number) => {
     let receive: (event: ProjectionSourceEvent) => void = () => {};
@@ -108,7 +111,7 @@ void app.whenReady().then(async () => {
   let picture!: { sequence: number; width: number; height: number; target: typeof target };
   const publisher = await a.runtime.create(driver(source, async () => {
     const image = await source.webContents.capturePage();
-    assert.equal(image.isEmpty(), false);
+    assert.equal(image.isEmpty(), false, 'The painted source must produce a capture');
     const { width, height } = image.getSize();
     captures++;
     const sequence = await publisher.publish({ width, height, target, mime: 'image/png', data: image.toPNG().toString('base64') });
@@ -134,7 +137,16 @@ void app.whenReady().then(async () => {
   await viewer.loadFile(path.join(__dirname, 'viewer.html'), { query: { id: publisher.id } });
   const value = (window: BrowserWindow) => window.webContents.executeJavaScript('document.getElementById("native").value') as Promise<string>;
   await check('native-capture-and-render', async () => {
-    await until(() => viewer.webContents.executeJavaScript('window.projectionState.value === "live"'));
+    const deadline = new AbortController();
+    try {
+      const ready = await Promise.race([
+        viewer.webContents.executeJavaScript('window.projectionReady'),
+        sleep(5000, { error: 'Projection viewer did not report its first painted frame within 5s' }, { signal: deadline.signal }),
+      ]);
+      assert.deepEqual(ready, { live: true });
+    } finally {
+      deadline.abort();
+    }
     assert.ok(captures >= 1);
     assert.ok(packets.some(packet => packet.type === 'frame' && packet.frame.data.length > 100));
     assert.equal(await viewer.webContents.executeJavaScript('document.querySelector("img").naturalWidth > 0 && !document.querySelector("textarea").disabled'), true);

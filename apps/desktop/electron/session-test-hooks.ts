@@ -62,7 +62,7 @@ export function installSessionTestHooks(deps: SessionTestHooksDeps): void {
     // Test-only read surface for black-box session-TUI delivery diagnostics. This deliberately exposes
     // only the selected identity/conversation mapping; production has no global probe.
     localSessionDeliveryOwner: (input: { agentUserId: string; sessionId?: string }) => ({
-      liveSessionId: localSessionDeliveryTarget.liveSessionIdByAgent(input.agentUserId),
+      liveSessionId: localSessionDeliveryTarget.boundSessionIdByAgent(input.agentUserId),
       deliveryKeyForSession: input.sessionId
         ? localSessionDeliveryTarget.deliveryKeyForSession?.(input.sessionId) ?? null
         : null,
@@ -70,7 +70,7 @@ export function installSessionTestHooks(deps: SessionTestHooksDeps): void {
         .filter((binding) => binding.guguAgentUserId === input.agentUserId)
         .map((binding) => ({ sessionId: binding.sessionId })),
       opencodeServeAttachBinding: (() => {
-        const sessionId = opencodeServeAttachSessionDelivery.liveSessionIdByAgent(input.agentUserId)
+        const sessionId = opencodeServeAttachSessionDelivery.boundSessionIdByAgent(input.agentUserId)
         return sessionId
           ? {
               sessionId,
