@@ -46,20 +46,11 @@ const inFlight = new Set<string>();
 /** 每个项目一个扫描器,一趟扫完它挂载着的会话(#3340:❌ 一条会话一个定时器、各读一遍整个项目)。 */
 const projectScans = new Map<string, NodeJS.Timeout>();
 const codexTranscriptCache = new Map<string, CodexForkTranscript | null>();
-/**
- * 每份 Claude 记录的开头只读一次:第一条消息与 forkedFrom 一经写下就不会再变。没有它,每 5 秒
- * 一趟就得把同目录的全部记录重读一遍 —— 那正是 #5459 里 Beta 主进程常年 83% CPU 的来源
- * (真实目录实测:每趟每任务 ~1 秒 CPU、147.7 MB)。
- */
+/** Cache immutable transcript heads so polling avoids rereading every file (#5459). */
 const claudeTranscriptHeads = new Map<string, SessionTranscriptHead>();
 /** 在管会话记录的锚(开头 + 各压缩点),增量读:之后每趟只读追加的字节。 */
 const managedTranscriptAnchors = new TranscriptAnchorIndex();
-/**
- * 一台常用机上 `~/.codex/sessions` 有几万个 rollout(d15 实测 34,877 个 / 1.9 GB)。原本
- * `Promise.all` 一口气全打开、每个先分配 128 KB 缓冲 → 4.4 GB 同时压在堆上,会话页宿主 /
- * 主进程直接 OOM 自杀,重启后客户端一重连又来一遍(#4994 第二根因)。现在:同时最多开这么多
- * 个文件;每个只按小块读到首行结束(上限照旧 128 KB),读完即释放。
- */
+/** Bound open files and buffer use when scanning large Codex history directories (#4994). */
 const CODEX_SCAN_CONCURRENCY = 16;
 const CODEX_FIRST_LINE_CHUNK_BYTES = 16 * 1024;
 const CODEX_FIRST_LINE_MAX_BYTES = 128 * 1024;
@@ -185,11 +176,8 @@ async function readFirstLine(handle: FileHandle): Promise<string> {
     if (bytesRead === 0) break;
     const read = chunk.subarray(0, bytesRead);
     const newline = read.indexOf(0x0a);
-    if (newline !== -1) {
-      parts.push(Buffer.from(read.subarray(0, newline)));
-      break;
-    }
-    parts.push(Buffer.from(read));
+    parts.push(Buffer.from(newline === -1 ? read : read.subarray(0, newline)));
+    if (newline !== -1) break;
     position += bytesRead;
   }
   return Buffer.concat(parts).toString('utf8').trim();
@@ -243,6 +231,31 @@ async function readCodexForkTranscripts(files: string[]): Promise<CodexForkTrans
   return transcripts;
 }
 
+function insertExternalFork(
+  parent: SessionRow, projectId: string, workspaceId: string, provider: 'claude' | 'codex',
+  providerSessionId: string, lastInteractedAt: string,
+) {
+  const config = parent.config?.type === 'pty' ? parent.config : undefined;
+  return db.insert(sessions).values({
+    ...buildSessionRow({
+      // Claude's conversation ID is its transcript UUID so opening the row resumes it.
+      id: provider === 'claude' ? providerSessionId : randomUUID(),
+      projectId,
+      workspaceId,
+      agentDisplayName: `${sessionName(parent)}-fork`.slice(0, MAX_SESSION_TITLE_LENGTH),
+      provider,
+      runtime: 'pty',
+      origin: { kind: 'fork', forkedFrom: { sessionId: parent.id } },
+      permissionMode: resolveSessionPermissionMode(config ?? {}),
+      model: config?.model,
+      ...(provider === 'codex' ? { effort: config?.effort } : {}),
+      claimsFirstSpawn: false,
+    }),
+    providerSessionId,
+    lastInteractedAt,
+  }).onConflictDoNothing().returning();
+}
+
 async function captureCodexForks(
   projectId: string,
   workspaceId: string,
@@ -278,30 +291,9 @@ async function captureCodexForks(
     // 这条 rollout 的来源会话上还挂着一条待认领的产品 fork ⇒ 它可能正是那条 fork 的 child,
     // 归属未定,留到下一趟(认领落定后它要么已知、要么才算真外部)。
     if (unclaimedForkSourceIds().has(parent.id)) continue;
-    const parentConfig = parent.config?.type === 'pty' ? parent.config : undefined;
-    const [inserted] = await db
-      .insert(sessions)
-      .values({
-        ...buildSessionRow({
-          id: randomUUID(),
-          projectId,
-          workspaceId,
-          agentDisplayName: `${sessionName(parent)}-fork`.slice(0, MAX_SESSION_TITLE_LENGTH),
-          provider: 'codex',
-          runtime: 'pty',
-          origin: { kind: 'fork', forkedFrom: { sessionId: parent.id } },
-          // 分叉照抄源会话的权限档、模型和推理档(同 fork-session.ts):缺了档位,只读的源会被补成「编辑」。
-          permissionMode: resolveSessionPermissionMode(parentConfig ?? {}),
-          model: parentConfig?.model,
-          effort: parentConfig?.effort,
-          claimsFirstSpawn: false,
-        }),
-        // 外面开出来的分叉:引擎的会话已经在了,id 是它自己的,时间是它最后一次写记录的时刻。
-        providerSessionId: transcript.providerSessionId,
-        lastInteractedAt: new Date(transcript.mtimeMs).toISOString(),
-      })
-      .onConflictDoNothing()
-      .returning();
+    const inserted = (await insertExternalFork(
+      parent, projectId, workspaceId, 'codex', transcript.providerSessionId, new Date(transcript.mtimeMs).toISOString(),
+    )).at(0);
     if (!inserted) continue;
     await inheritSessionPlatformModel(inserted.id, parent.id);
     rows.push(inserted);
@@ -360,25 +352,9 @@ async function mtimeOf(filePath: string): Promise<number | null> {
 }
 
 /**
- * spec session-graph:产品自己 fork 出的会话,在 provider 铸出 child id 之前就已经是那条 transcript
- * 的主人 —— 但它还**叫不出那个名字**。additive fork(claude `--resume <源> --fork-session`)不带
- * `--session-id`(plugin 的 `sessionIdOnFork: false`),child id 由 claude 在 init 时铸;而 claude 装
- * 的钩子只有 UserPromptSubmit / Notification / Stop,**没有 SessionStart** ⇒ 咕咕要等这条 fork 的
- * 第一句话才拿到那个 id。claude 恰恰也在同一刻才写下 child transcript ⇒ 5 秒一趟的扫描能正好落在
- * 两者之间,把产品自己的 fork 当成外部 fork 又登记一遍。
- *
- * 待认领状态不必另存一份:产品早就把这条 fork 落成了自己的会话行,那行自己就作得了证 —— pty 会话
- * 出生时 `sessionId = id`(build-session-row 的 `sessionIdAtBirth`),而 provider 铸的 child id
- * 永远不会等于行 id ⇒ **`sessionId === id` 的 fork 行 = 已经起了一条 fork、还没认领它的 provider
- * 会话**。这段时间里,谱系父亲是它来源会话的未知 transcript 归属未定,按 spec「无法证明归属时留在
- * 产品外」留到下一趟。❌ 不用时间窗:fork 与它的第一句之间可以隔任意久。
- *
- * ACP 分叉是同一个形状,只是「还没认领」写法不同:ACP 会话出生时 `sessionId = null`,`session/fork`
- * 拿回新 id 之后才写进来 —— 而 claude ACP 适配器写 transcript 与咕咕落这一格之间同样有空档
- * (#6269 实测:forkedSessionId 返回后约 1 秒,一趟扫描把它登记成了来源的外部 fork)。
- *
- * 换计费路的分叉(`forkOnStartProviderSessionId` 仍指着本行的会话)也是同一个形状,只是分叉落回**同一行**:
- * 那条 child 是这一行自己的,认领前同样留到下一趟。
+ * Product forks own their transcript before the provider returns an ID. A PTY row still has its own ID,
+ * while an ACP row has null. Route switches initially keep the source ID in the same row.
+ * Defer scans in all three cases, even if the first turn arrives much later.
  */
 function unclaimedProductForkSourceIds(rows: SessionRow[]): Set<string> {
   const sources = new Set<string>();
@@ -423,8 +399,7 @@ async function findProviderContinuation(
     const head = await claudeTranscriptHeadOf(file.filePath);
     if (!head || !sourceAnchors.has(head.rootUuid)) continue;
     const mtimeMs = await mtimeOf(file.filePath);
-    if (mtimeMs === null) continue;
-    if (mtimeMs < startedAt || mtimeMs > startedAt + CONTINUATION_MATCH_WINDOW_MS) continue;
+    if (mtimeMs === null || mtimeMs < startedAt || mtimeMs > startedAt + CONTINUATION_MATCH_WINDOW_MS) continue;
     if (!continuation || mtimeMs < continuation.mtimeMs) {
       continuation = { providerSessionId: file.providerSessionId, mtimeMs };
     }
@@ -506,7 +481,7 @@ async function resolveForkParent(
     if (direct) return direct;
   }
   const sameRoot = pool.filter((candidate) => candidate.anchors.has(transcript.head.rootUuid));
-  if (sameRoot.length <= 1) return sameRoot[0] ?? null;
+  if (sameRoot.length <= 1) return sameRoot.at(0) ?? null;
   // 同一条谱系上有好几代(P→X→Y):直接父亲与新记录重叠最多。只在新 fork 出现的这一刻、只读这几条。
   const childUuids = await readTranscriptUuids(transcript.filePath);
   const ranked = await Promise.all(
@@ -521,11 +496,8 @@ async function resolveForkParent(
 }
 
 export async function captureExternalForks(projectId: string, ...sessionIds: string[]): Promise<void> {
-  // 「这条记录咕咕认不认识」按**整个项目**问,「谁能当父亲」只看这一趟盯着的会话。两件事的范围不同:
-  // 产品分叉是独立会话、与来源共用工作目录(#6269)⇒ 两边的记录在同一个目录里、还共享开头;
-  // 只拿盯着的当「已知」,来源那一趟会把分叉的记录当成外部 fork 再登记一遍,分叉那一趟
-  // 又会把来源的记录认成自己的 fork。咕咕管着的任何会话,都不是「外部」。认不认识只读这几列;带 config 的整行
-  // 只在真有不认识的记录时才读(#3340:稳态下每一趟的开销不随项目里的会话数长)。
+  // Known IDs cover the entire project. Only requested non-archived sessions may register new forks.
+  // Load full configuration rows lazily when an unknown transcript needs them.
   const knownProviderSessionIds = new Set<string>(tombstonedProviderSessionIds());
   const asked = new Set(sessionIds);
   const watchedIds: string[] = [];
@@ -541,15 +513,12 @@ export async function captureExternalForks(projectId: string, ...sessionIds: str
   const watched = db.select().from(sessions).where(inArray(sessions.id, watchedIds)).all();
   let projectRows: SessionRow[] | undefined;
   const readProjectRows = () => (projectRows ??= db.select().from(sessions).where(eq(sessions.projectId, projectId)).all());
-  // 谱系候选池只要未归档的几条、只要这几列:一个目录里只要有一份不认识的记录(用户自己在那儿开过 claude),
-  // 每一趟都要组一次池 —— 按整行读全项目,就是每 5 秒把每条会话的 config 读一遍。
+  // A foreign transcript can trigger this query each sweep. Read only live lineage columns.
   let lineageRows: LineageRow[] | undefined;
   const readLineageRows = () => (lineageRows ??= db
     .select({ id: sessions.id, provider: sessions.provider, providerSessionId: sessions.providerSessionId, lastInteractedAt: sessions.lastInteractedAt })
     .from(sessions).where(and(isNull(sessions.archivedAt), eq(sessions.projectId, projectId))).all());
-  // 运行时自己 fork 出、只活在运行时里的会话(#4236)不进侧栏 —— 这一条的、同目录别的会话的都一样。
-  // ❌ 以前遇到「别的会话的」就抛错:而一个工作目录挂多条会话是常态,于是每一趟都在半路
-  // 抛错退出,外部 fork 永远认领不到(正式版日志每小时 1400+ 条 `forkCapture: scan failed`)。
+  // Runtime-only forks are known across all workspaces and never become sidebar rows.
   for (const runtimeFork of await readRuntimeForkOwnership(process.env)) {
     knownProviderSessionIds.add(runtimeFork.providerSessionId);
     knownProviderSessionIds.add(runtimeFork.runtimeSessionId);
@@ -647,10 +616,7 @@ async function captureWorkspaceForks(projectId: string, workspace: { id: string;
   // 稳态下目录里的记录都认识:不必为每条在管会话读锚(#3340)。
   if (files.every((file) => knownProviderSessionIds.has(file.providerSessionId))) return;
   const fileByProviderSessionId = new Map(files.map((file) => [file.providerSessionId, file]));
-  // 候选父亲 = 这个目录里咕咕在管的**全部**会话,不只这一趟盯着的:产品分叉是独立会话、与来源同目录
-  // (#6269),在分叉的终端里再 `/fork` 一次,真父亲是那条分叉 —— 候选池里没有它,这一趟就会把孙子
-  // 错认成来源的儿子,而 config.forkedFrom 一经写下就是永久的。父亲认准之后**由盯着父亲的那一趟登记**,
-  // 别的会话只让它进池(好让它的后代也认对父亲),不替人落行。
+  // Use every managed session in the directory to find the true parent. Only the sweep watching it creates the row.
   const managedById = new Map(managed.map((row) => [row.id, row]));
   const lineageRows = readLineageRows().map((row) => managedById.get(row.id) ?? row);
   const foreignLineageIds = new Set(lineageRows.filter((row) => !managedById.has(row.id)).map((row) => row.id));
@@ -691,31 +657,9 @@ async function captureWorkspaceForks(projectId: string, workspace: { id: string;
     // A candidate that is not deferred is the owner row or a fork this sweep registered: both are in `managed`.
     const parentRow = managed.find((row) => row.id === parent.sessionId);
     if (!parentRow) throw new Error(`forkCapture: fork parent ${parent.sessionId} is not a managed session`);
-    const parentName = sessionName(parentRow);
-    const parentConfig = parentRow.config?.type === 'pty' ? parentRow.config : undefined;
-    const [inserted] = await db
-      .insert(sessions)
-      .values({
-        ...buildSessionRow({
-          // The external session id is a UUID; using it as the conversation id keeps the
-          // claude invariant (conversation.id == session id), so opening the row resumes it.
-          id: transcript.providerSessionId,
-          projectId,
-          workspaceId: workspace.id,
-          agentDisplayName: `${parentName}-fork`.slice(0, MAX_SESSION_TITLE_LENGTH),
-          provider: 'claude',
-          runtime: 'pty',
-          origin: { kind: 'fork', forkedFrom: { sessionId: parent.sessionId } },
-          // 分叉照抄源会话的权限档(同 fork-session.ts):缺了它,只读的源会被补成「编辑」。
-          permissionMode: resolveSessionPermissionMode(parentConfig ?? {}),
-          model: parentConfig?.model,
-          claimsFirstSpawn: false,
-        }),
-        providerSessionId: transcript.providerSessionId,
-        lastInteractedAt,
-      })
-      .onConflictDoNothing()
-      .returning();
+    const inserted = (await insertExternalFork(
+      parentRow, projectId, workspace.id, 'claude', transcript.providerSessionId, lastInteractedAt,
+    )).at(0);
     if (!inserted) continue; // raced with a concurrent registration
     await inheritSessionPlatformModel(inserted.id, parentRow.id);
 
