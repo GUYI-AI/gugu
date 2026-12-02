@@ -273,6 +273,7 @@ async function enrichAgentMetadata(users: ContactUser[], currentUserId: string):
 
 // 按群号加群的可穷举结局。RPC 抛的是稳定 ASCII 标识(❌ 不是给人看的话),UI 据此选自己的文案。
 const JOIN_BY_ID_REFUSALS = ['group_self_serve_closed', 'group_invite_only', 'group_not_found'] as const
+const joinRpcMessage = (error: { message?: string | null }) => error.message
 export type JoinGroupByIdRefusal = typeof JOIN_BY_ID_REFUSALS[number]
 type JoinGroupByIdOutcome =
   | PublicGroupJoinResult
@@ -316,7 +317,7 @@ export const contactsService = {
     if (error) {
       // 服务端按 join_mode 把关(邀请 token 不再绕过「需审批 / 仅邀请」)。界面拿到的群快照可能已过时
       // (群主刚把 open 改成 approval):需审批 ⇒ 改走申请,用户看到「已提交申请」,而不是一句报错。
-      const { message }: { message?: string | null } = error
+      const message = joinRpcMessage(error)
       if (message?.includes('group_join_requires_approval')) return this.requestGroupJoin(publicId, token)
       if (message?.includes('group_invite_only')) throw new GroupJoinRefusedError('invite_only')
       if (message?.includes('group_self_serve_closed')) throw new GroupJoinRefusedError('invite_link_closed')
@@ -364,7 +365,7 @@ export const contactsService = {
       // 「群主没开自助加入」「该群仅限邀请」「群号不存在」都是**正常结果**,不是故障 ——
       // 抛异常会逼 UI 用 try/catch 走控制流,还容易顺手把 error.message 原样贴给用户。
       // RPC 那头抛的是稳定 ASCII 标识(见迁移 20260906003846),这里翻成可穷举的 reason。
-      const { message: rpcMessage }: { message?: string | null } = error
+      const rpcMessage = joinRpcMessage(error)
       const reason = JOIN_BY_ID_REFUSALS.find(candidate => rpcMessage?.includes(candidate))
       if (reason) return { status: 'refused', reason }
       throw new Error(messageForUser(error), { cause: error })

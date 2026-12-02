@@ -540,7 +540,7 @@ async function retainPhoneAgentDevice(userId: string, deviceId: string): Promise
     throw new Error(mobileWorkspaceText('phoneDevice.sessionMismatch'))
   }
   const reply = await identityDb.from('gugu_devices').select('capabilities').eq('user_id', userId).eq('device_id', deviceId).maybeSingle()
-  const { data, error }: PostgrestSingleResponse<{ capabilities: unknown }> = reply
+  const { data, error }: PostgrestSingleResponse<{ capabilities: unknown } | null> = reply
   if (error) throw new Error(error.message)
   if (!data) return false
   const capabilities = data.capabilities
