@@ -44,7 +44,7 @@ import { askInShell, installConsentPrompt, type InstallConsentAsk } from '@rende
 import { alsoOnMachines, INSTALL_CONSENT_HUMAN_WINDOW_MS, type InstallGrant, type InstallAlsoOnMachine } from '@shared/extensions/host-actions';
 import { findRemoteHostsBridge } from '@shared/remote-hosts';
 import { installedElsewhere } from '@renderer/features/apps/installed-elsewhere';
-import { extensionAgentStatus, appDataBytes, marketChanged, marketEntry, marketInstallRanking, marketSearch, marketShelf } from '@renderer/features/apps/market-replicas';
+import { appAgentStatus, appDataBytes, marketChanged, marketEntry, marketInstallRanking, marketSearch, marketShelf } from '@renderer/features/apps/market-replicas';
 import { revokedPermissions } from './NotificationSettingsCard';
 import { AgentMarketContent, type AgentMarketFilter } from '@renderer/features/apps/panel/agent-market-content';
 import { AddConnectorButton, ConnectorMarketPage } from '@renderer/features/apps/panel/connector-market-page';
@@ -140,7 +140,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const revokedReading = useReplica(revokedPermissions, [host.key], { read: !machineOffline });
   const revoked = revokedReading.state === 'value' ? revokedReading.value : null;
   // #6387
-  const agentStatusReading = useReplica(extensionAgentStatus, [host.key], { read: !machineOffline });
+  const agentStatusReading = useReplica(appAgentStatus, [host.key], { read: !machineOffline });
   const agentStatus = agentStatusReading.state === 'value' ? agentStatusReading.value : null;
   const inventoryError = refreshFailure(installed) ?? refreshFailure(revokedReading) ?? refreshFailure(agentStatusReading);
   const notice = deviceScopeNotice(
@@ -289,7 +289,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       if (marketUpdates.peek(hostKey).state !== 'unknown') void marketUpdates.refresh(hostKey);
       // Not read yet: the read this page's mount began is the one (❌ a second); read already: read again now. A read that
       // fails is thrown (❌ every switch drawn on while main enforces one off).
-      await Promise.all([installedApps, revokedPermissions, extensionAgentStatus]
+      await Promise.all([installedApps, revokedPermissions, appAgentStatus]
         .map((model) => (model.peek(hostKey).state === 'unknown' ? model.fetch(hostKey) : model.reread(hostKey))));
     } catch (error) {
       log.error('extension inventory unreadable:', error);

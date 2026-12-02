@@ -7,7 +7,7 @@ import type { DeviceRuntimeHost } from '@gugu/core'
 import { createDeviceActionsRuntime, nativeComponentsDir, type DeviceActionsRuntime } from './device-actions/runtime'
 import { createScreenCapture } from './device-actions/screen-capture'
 import { createLogger } from './lib/logger'
-import { loadExtensionNotifications } from './sessionpage/host-api/app-host'
+import { loadAppNotifications } from './sessionpage/host-api/app-host'
 import { rendererScaleImage } from './imagePreview'
 import { resourceReadings } from './sessionpage/host-api/resources'
 
@@ -45,7 +45,7 @@ export function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): D
         return null
       },
       notify: async (...args) => {
-        const { showDeviceNotification } = await loadExtensionNotifications()
+        const { showDeviceNotification } = await loadAppNotifications()
         return showDeviceNotification(...args)
       },
       openExternal: (url) => shell.openExternal(url),

@@ -200,7 +200,7 @@ export const appDataBytes = replica({
 });
 
 /** #6387 Each App's agent program: how many sessions use it, why it last failed to start. */
-export const extensionAgentStatus = replica({
+export const appAgentStatus = replica({
   name: 'extensionAgentStatus',
   tags: [INSTALLED],
   scope: 'device',
@@ -217,4 +217,4 @@ export function marketChanged(hostKey: string, fetchedAt: string | null = null):
   return true;
 }
 
-events.on(appsInventoryChangedChannel, () => { void extensionAgentStatus.refresh(LOCAL_HOST); });
+events.on(appsInventoryChangedChannel, () => { void appAgentStatus.refresh(LOCAL_HOST); });
