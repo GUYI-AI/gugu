@@ -47,14 +47,11 @@ function readFileAsDataUrl(file: File): Promise<string | undefined> {
   });
 }
 
-export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs) {
-  // 回调要稳定(输入框的 props 靠它们),参数每次渲染都新:取用时读最新的那份。
-  const uploads = new Map<string, Upload>();
-  const target: { current: Promise<SessionAttachmentTarget> | null } = { current: null };
-  // 每一件先「定名」(桌面:它在文件夹里的 id + agent 要用的那个文件),再放:新建任务的首轮在私聊还没有之前
-  // 就得写出它们(prepareTaskAttachment)。定名失败就忘掉,重试时再定一次。
-  const named = new Map<string, Promise<TurnFileRef | null>>();
-  const nameOf = ((chipId: string, file: File) => {
+type ReadUploadArgs = () => ComposerFileUploadArgs;
+type UploadPhase = 'uploading' | 'resuming' | 'confirming';
+
+function createUploadNameReader(named: Map<string, Promise<TurnFileRef | null>>, readArgs: ReadUploadArgs) {
+  return (chipId: string, file: File) => {
     let ref = named.get(chipId);
     if (!ref) {
       ref = (readArgs().resumable ? selectedScreenshot(file) : Promise.resolve(file)).then(prepareSessionAttachment);
@@ -62,70 +59,122 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
       ref.catch(() => { if (named.get(chipId) === ref) named.delete(chipId); });
     }
     return ref;
+  };
+}
+
+function initialUploadPresentation(
+  upload: Upload,
+  previous: Upload | undefined,
+  retained: boolean | undefined,
+  quality: ReturnType<typeof screenshotQuality>,
+  readArgs: ReadUploadArgs,
+): Partial<ComposerAttachment> {
+  const preparingScreenshot = !previous && quality === 'compressed';
+  return {
+    imageQuality: quality,
+    state: 'uploading',
+    progress: retained ? (upload.total ? 100 * upload.confirmed / upload.total : 100) : preparingScreenshot ? undefined : 0,
+    cancelable: true,
+    retryable: undefined,
+    meta: retained ? progressMeta(upload.confirmed, upload.total)
+      : preparingScreenshot ? readArgs().translate('composer.screenshotPreparing') : progressMeta(0, upload.file.size),
+  };
+}
+
+function uploadProgressPresentation(received: number, total: number, phase: UploadPhase, readArgs: ReadUploadArgs): Partial<ComposerAttachment> {
+  const suffix = phase === 'uploading' ? '' : ` (${readArgs().translate(phase === 'resuming' ? 'composer.attachmentResuming' : 'composer.attachmentConfirming')})`;
+  return { progress: total > 0 ? Math.min(100, (received / total) * 100) : 100, meta: progressMeta(received, total) + suffix };
+}
+
+function uploadFailurePresentation(error: unknown, readArgs: ReadUploadArgs): Partial<ComposerAttachment> {
+  const tooLarge = error instanceof AttachmentsError && error.code === 'too_large';
+  const code = (error as { code?: string })?.code;
+  const key = code === 'transfer_disabled' ? 'composer.attachmentTransferDisabled'
+    : code === 'host_update_required' ? 'composer.attachmentHostUpdateRequired'
+    : code === 'task_identity_missing' ? 'composer.attachmentIdentityRequired'
+    : code === 'upload_lost' || code === 'upload_expired' ? 'composer.attachmentUploadExpired'
+    : code === 'screenshot_processing_failed' ? 'composer.screenshotFailed'
+    : tooLarge ? 'composer.attachmentTooLarge' : 'composer.attachmentUploadFailed';
+  return {
+    state: 'error', progress: undefined, cancelable: undefined,
+    meta: readArgs().translate(key), retryable: !tooLarge && code !== 'task_identity_missing',
+  };
+}
+
+function startComposerUpload(chipId: string, file: File, { uploads, readArgs, patch, getTarget, nameOf }: {
+  uploads: Map<string, Upload>;
+  readArgs: ReadUploadArgs;
+  patch: (chipId: string, next: Partial<ComposerAttachment>) => void;
+  getTarget: () => Promise<SessionAttachmentTarget>;
+  nameOf: (chipId: string, file: File) => Promise<TurnFileRef | null>;
+}) {
+  const controller = new AbortController();
+  const previous = uploads.get(chipId);
+  const placement = previous?.placement ?? {};
+  const retained = placement.upload?.started && !placement.upload.restartRequired;
+  const upload: Upload = {
+    placement, file, controller,
+    settled: Promise.resolve(false), ref: null, status: 'running',
+    confirmed: retained ? previous?.confirmed ?? 0 : 0,
+    total: previous?.total ?? file.size,
+  };
+  uploads.set(chipId, upload);
+  const active = () => !controller.signal.aborted && uploads.get(chipId) === upload;
+  const quality = readArgs().resumable ? screenshotQuality(file) : undefined;
+  patch(chipId, initialUploadPresentation(upload, previous, retained, quality, readArgs));
+  const to = getTarget();
+  let selected = file;
+  let phase: UploadPhase = 'uploading';
+  let received = upload.confirmed, total = upload.total;
+  const progress = () => {
+    if (!active()) return;
+    patch(chipId, uploadProgressPresentation(received, total, phase, readArgs));
+  };
+  upload.settled = Promise.all([readArgs().resumable ? selectedScreenshot(file) : Promise.resolve(file), to]).then(async ([source, destination]) => {
+    controller.signal.throwIfAborted();
+    selected = source;
+    total = source.size;
+    const previewUrl = quality ? await screenshotPreview(source) : undefined;
+    controller.signal.throwIfAborted();
+    if (active()) patch(chipId, { name: source.name, mimeType: source.type, ...(previewUrl ? { previewUrl } : {}) });
+    progress();
+    const prepared = await nameOf(chipId, file);
+    controller.signal.throwIfAborted();
+    return placeSessionAttachment(source, prepared, destination, (sent, all) => {
+      received = sent; total = all; upload.confirmed = sent; upload.total = all; progress();
+    }, { signal: controller.signal, placement, ...(readArgs().resumable ? { resumable: true, onPhase: (next: typeof phase) => { phase = next; progress(); } } : {}) });
+  }).then((ref) => {
+    if (!active()) return false;
+    upload.ref = ref;
+    upload.status = 'done';
+    patch(chipId, { state: 'done', progress: undefined, cancelable: undefined, meta: formatBytes(selected.size) + (quality ? ` (${readArgs().translate(selected === file ? 'composer.screenshotOriginal' : 'composer.screenshotCompressed')})` : '') });
+    return true;
+  }, (error: unknown) => {
+    upload.status = 'failed';
+    if (!active()) return false;
+    log.warn('composer attachment placement failed', { name: file.name, error: String(error) });
+    patch(chipId, uploadFailurePresentation(error, readArgs));
+    return false;
   });
+  return upload.settled;
+}
+
+export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs) {
+  // 回调要稳定(输入框的 props 靠它们),参数每次渲染都新:取用时读最新的那份。
+  const uploads = new Map<string, Upload>();
+  const target: { current: Promise<SessionAttachmentTarget> | null } = { current: null };
+  // 每一件先「定名」(桌面:它在文件夹里的 id + agent 要用的那个文件),再放:新建任务的首轮在私聊还没有之前
+  // 就得写出它们(prepareTaskAttachment)。定名失败就忘掉,重试时再定一次。
+  const named = new Map<string, Promise<TurnFileRef | null>>();
+  const nameOf = createUploadNameReader(named, readArgs);
 
   const patch = (
     (chipId: string, next: Partial<ComposerAttachment>) =>
       readArgs().setAttachments((prev) => prev.map((att) => (att.id === chipId ? { ...att, ...next } : att)))
   );
 
-  const start = (chipId: string, file: File) => {
-    const controller = new AbortController();
-    const previous = uploads.get(chipId);
-    const placement = previous?.placement ?? {};
-    const retained = placement.upload?.started && !placement.upload.restartRequired;
-    const upload: Upload = { placement, file, controller, settled: Promise.resolve(false), ref: null, status: 'running', confirmed: retained ? previous?.confirmed ?? 0 : 0, total: previous?.total ?? file.size };
-    uploads.set(chipId, upload);
-    const active = () => !controller.signal.aborted && uploads.get(chipId) === upload;
-    const quality = readArgs().resumable ? screenshotQuality(file) : undefined;
-    patch(chipId, { imageQuality: quality, state: 'uploading', progress: retained ? (upload.total ? 100 * upload.confirmed / upload.total : 100) : !previous && quality === 'compressed' ? undefined : 0,
-      cancelable: true, retryable: undefined, meta: retained ? progressMeta(upload.confirmed, upload.total) : !previous && quality === 'compressed' ? readArgs().translate('composer.screenshotPreparing') : progressMeta(0, file.size) });
-    const to = (target.current ??= readArgs().to().catch((error: unknown) => { target.current = null; throw error; }));
-    let selected = file;
-    let phase: 'uploading' | 'resuming' | 'confirming' = 'uploading';
-    let received = upload.confirmed, total = upload.total;
-    const progress = () => {
-      if (!active()) return;
-      const suffix = phase === 'uploading' ? '' : ` (${readArgs().translate(phase === 'resuming' ? 'composer.attachmentResuming' : 'composer.attachmentConfirming')})`;
-      patch(chipId, { progress: total > 0 ? Math.min(100, (received / total) * 100) : 100, meta: progressMeta(received, total) + suffix });
-    };
-    upload.settled = Promise.all([readArgs().resumable ? selectedScreenshot(file) : Promise.resolve(file), to]).then(async ([source, destination]) => {
-      controller.signal.throwIfAborted();
-      selected = source;
-      total = source.size;
-      const previewUrl = quality ? await screenshotPreview(source) : undefined;
-      controller.signal.throwIfAborted();
-      if (active()) patch(chipId, { name: source.name, mimeType: source.type, ...(previewUrl ? { previewUrl } : {}) });
-      progress();
-      const prepared = await nameOf(chipId, file);
-      controller.signal.throwIfAborted();
-      return placeSessionAttachment(source, prepared, destination, (sent, all) => {
-        received = sent; total = all; upload.confirmed = sent; upload.total = all; progress();
-      }, { signal: controller.signal, placement, ...(readArgs().resumable ? { resumable: true, onPhase: (next: typeof phase) => { phase = next; progress(); } } : {}) });
-    }).then((ref) => {
-      if (!active()) return false;
-      upload.ref = ref;
-      upload.status = 'done';
-      patch(chipId, { state: 'done', progress: undefined, cancelable: undefined, meta: formatBytes(selected.size) + (quality ? ` (${readArgs().translate(selected === file ? 'composer.screenshotOriginal' : 'composer.screenshotCompressed')})` : '') });
-      return true;
-    }, (error: unknown) => {
-      upload.status = 'failed';
-      if (!active()) return false;
-      log.warn('composer attachment placement failed', { name: file.name, error: String(error) });
-      const tooLarge = error instanceof AttachmentsError && error.code === 'too_large';
-      const code = (error as { code?: string })?.code;
-      const key = code === 'transfer_disabled' ? 'composer.attachmentTransferDisabled'
-        : code === 'host_update_required' ? 'composer.attachmentHostUpdateRequired'
-        : code === 'task_identity_missing' ? 'composer.attachmentIdentityRequired'
-        : code === 'upload_lost' || code === 'upload_expired' ? 'composer.attachmentUploadExpired'
-        : code === 'screenshot_processing_failed' ? 'composer.screenshotFailed'
-        : tooLarge ? 'composer.attachmentTooLarge' : 'composer.attachmentUploadFailed';
-      patch(chipId, { state: 'error', progress: undefined, cancelable: undefined,
-        meta: readArgs().translate(key), retryable: !tooLarge && code !== 'task_identity_missing' });
-      return false;
-    });
-    return upload.settled;
-  };
+  const getTarget = () => (target.current ??= readArgs().to().catch((error: unknown) => { target.current = null; throw error; }));
+  const start = (chipId: string, file: File) => startComposerUpload(chipId, file, { uploads, readArgs, patch, getTarget, nameOf });
 
   const toggleQuality = (chipId: string) => {
     const upload = uploads.get(chipId);
