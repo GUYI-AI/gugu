@@ -17,7 +17,7 @@ import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 import type { PaneLayoutNode } from '@renderer/features/tabs/pane-layout-tree';
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
-import { BlockHomeColumn, homeColumnAway } from '@renderer/features/sidebar/home-column';
+import { screenColumnRestoreLane } from '@renderer/features/sidebar/home-column';
 import { MenuItem } from '@/components/ui/Menu';
 import { TrackCut } from '@renderer/features/tabs/pane-track-cut';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -122,7 +122,7 @@ const BlockCut = observer(function BlockCut({ node }: { node: Extract<PaneLayout
 });
 
 /**
- * 一块的占位:它的家那一列(@@@block-home)和它的内容。会话块的内容是会话页(放进内容那一格,screen-block-boxes,所以它在那一列旁边);
+ * 一块的内容占位:分屏只切消息区,共享的会话列表在 ScreenFrame 外。会话块的内容是会话页(放进内容那一格,screen-block-boxes,所以它在那一列旁边);
  * App 块、项目块在这里画它那条页签条和它的页。
  */
 const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) {
@@ -141,7 +141,7 @@ const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) 
       data-screen-block={blockId}
       onPointerDownCapture={() => focusScreenBlock(blockId)}
     >
-      <BlockHomeColumn blockId={blockId} content={block}>
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-block-content="">
         <SurfaceBox host={page} park={screenPark} className="contents" />
         <BlockFrame blockId={blockId} content={{ ...block, title: '' }} label={translate('screen.gripApp')}
           menu={block.kind === 'app' ? <AppGripMenu blockId={blockId} tabKind={block.tabKind} /> : undefined}>
@@ -151,7 +151,7 @@ const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) 
           {block.kind === 'chat' ? <ChatBlock blockId={blockId} chatId={block.chatId} /> : null}
           {block.kind === 'chat-app' ? <ChatAppBlock blockId={blockId} content={block} /> : null}
         </BlockFrame>
-      </BlockHomeColumn>
+      </div>
     </div>
   );
 });
@@ -171,7 +171,7 @@ export const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { bloc
     <ChatPanes
       chatId={chatId}
       blockId={blockId}
-      reserveShellRestoreLane={homeColumnAway(blockId)}
+      reserveShellRestoreLane={screenColumnRestoreLane(blockId)}
       actionsSlot={<BlockEdgeActions>{actions}</BlockEdgeActions>}
       chip={({ tab, host }) => (
         <ChatTabChip
@@ -206,7 +206,7 @@ const AppBlock = observer(function AppBlock({ blockId, tabKind }: { blockId: str
   return (
     <>
       <TabStripShell
-        reserveShellRestoreLane={homeColumnAway(blockId)}
+        reserveShellRestoreLane={screenColumnRestoreLane(blockId)}
         frameStart
         actionsSlot={
           <TabBarActionRow>
@@ -264,7 +264,7 @@ const ChatAppBlock = observer(function ChatAppBlock({ blockId, content }: { bloc
   return (
     <>
       <TabStripShell
-        reserveShellRestoreLane={homeColumnAway(blockId)}
+        reserveShellRestoreLane={screenColumnRestoreLane(blockId)}
         frameStart
         actionsSlot={<TabBarActionRow />}
       >

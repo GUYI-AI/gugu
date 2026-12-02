@@ -4,7 +4,7 @@ import { ProjectMainPanel } from '@renderer/features/projects/components/main-pa
 import { getProjectStore, projectDisplayName } from '@renderer/features/projects/stores/project-selectors';
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
-import { homeColumnAway } from '@renderer/features/sidebar/home-column';
+import { screenColumnRestoreLane } from '@renderer/features/sidebar/home-column';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { ChatEmptyContent, ChatPartSlot, ChatSlot } from '@renderer/lib/chat-slot';
@@ -66,7 +66,7 @@ export const ProjectBlock = observer(function ProjectBlock({
     return (
       <>
         <TabStripShell
-          reserveShellRestoreLane={homeColumnAway(blockId)}
+          reserveShellRestoreLane={screenColumnRestoreLane(blockId)}
           frameStart
           actionsSlot={<BlockEdgeActions />}
         >
@@ -83,7 +83,7 @@ export const ProjectBlock = observer(function ProjectBlock({
     <ChatPanes
       chatId={chatId}
       blockId={blockId}
-      reserveShellRestoreLane={homeColumnAway(blockId)}
+      reserveShellRestoreLane={screenColumnRestoreLane(blockId)}
       actionsSlot={<BlockEdgeActions>{actions}</BlockEdgeActions>}
       // 项目群那一枚写项目名;点它 = 看群(并排着的那一页照旧在旁边)。它和别的群页签一样没有右键菜单:项目的文件夹在「文件」的电脑文件里打开,移除项目在侧栏那一行的右键里。
       chip={({ tab, host }) => (

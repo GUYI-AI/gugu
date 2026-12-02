@@ -19,7 +19,7 @@ import { subscribeChatRemovals } from '@/lib/chatRemovalBridge';
 import { isScreenView } from './screen-views';
 import { contentKey, MAX_SCREEN_BLOCKS, screenLayout, type ScreenBlockContent, type ScreenLayoutSnapshot, type ScreenSession, type WindowableContent } from './screen-layout';
 import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';
-import { chatViewOf, roomListsSession, roomOfEntry } from '@renderer/features/sidebar/inner-sidebar-scope';
+import { chatViewOf, homeRoomOfContent, roomListsSession, roomOfEntry } from '@renderer/features/sidebar/inner-sidebar-scope';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
 import { dropShapeOf, hideDropHighlight, showDropHighlight, type DropShape } from '@renderer/lib/drop-highlight';
 
@@ -407,9 +407,25 @@ function halfWontFit(blockId: string | null, edge: PaneEdge): boolean {
   return edge === 'left' || edge === 'right' ? rect.width / 2 < MIN_HALF_WIDTH_PX : rect.height / 2 < MIN_HALF_HEIGHT_PX;
 }
 
+/** Different groups have different screens; only their message area can be split. */
+function sharesScreenRoom(content: ScreenBlockContent): boolean {
+  if (blockOf(content)) return true;
+  const summaries = readChatSummaries() ?? new Map();
+  const homeOf = (block: ScreenBlockContent | undefined) => homeRoomOfContent(block, summaries);
+  const entry = screenLayout.currentEntry;
+  const entryBlock = [...screenLayout.blocks.values()].find((block) => contentKey(block) === entry)
+    ?? (entry === null ? screenLayout.blocks.get(screenLayout.order[0]) : undefined);
+  const room = entryBlock ? homeOf(entryBlock) : roomOfEntry(entry, summaries);
+  const arriving = homeOf(content);
+  // An unread conversation has not established that it belongs to this group: open it normally to learn its home.
+  if (room && content.kind === 'chat' && !arriving && !summaries.has(content.chatId)) return false;
+  return !room || !arriving || room.chatId === arriving.chatId;
+}
+
 /** ⌘ 点左边一行 = 并排放在正看着那块右边。它开在单独的窗里:把那扇窗提到前面(一个会话只在一处)。 */
 export function showSessionBeside(target: ScreenSession): void {
   if (raiseWindowOf({ kind: 'session', ...target })) return;
+  if (!sharesScreenRoom({ kind: 'session', ...target })) return showOnScreen({ kind: 'session', ...target });
   if (!screenLayout.showBeside(target, { even: halfWontFit(screenLayout.focusedBlockId, 'right') })) {
     fullToast();
     return;
@@ -449,6 +465,7 @@ export function showGroupOnScreen(chatId: string, beside = false): void {
 /** ⌘ 点左边一行(项目、对话、会话都一样):并排放在正看着那块右边;满了提示。 */
 export function showBesideOnScreen(content: ScreenBlockContent): void {
   if (raiseWindowOf(content)) return;
+  if (!sharesScreenRoom(content)) return showOnScreen(content);
   tabFullscreen.exit();
   if (content.kind === 'session') {
     showSessionBeside(content);
@@ -463,6 +480,7 @@ export function showBesideOnScreen(content: ScreenBlockContent): void {
 
 /** 贴着 `targetId` 那块的一条边分出一块放它(内层侧栏的一行、一块的 ⋮⋮ 拖到边上松手)。 */
 export function placeOnScreen(content: ScreenBlockContent, targetId: string, edge: PaneEdge): boolean {
+  if (!sharesScreenRoom(content)) return false;
   if (!screenLayout.canPlaceAt(content, targetId)) {
     if (screenLayout.isFull && !blockOf(content)) fullToast();
     return false;
@@ -798,6 +816,7 @@ export const screenBlockElement = (blockId: string): HTMLElement | null =>
  * 会话落在聊天块的中间仍按最近边分块;输入框由 screenDropHandlers 排除,留给它自己的提及或邀请。
  */
 export function resolveBlockDrop(x: number, y: number, content: ScreenBlockContent): BlockDrop | null {
+  if (!sharesScreenRoom(content)) return null;
   const from = blockOf(content);
   for (const blockId of screenLayout.order) {
     const element = screenBlockElement(blockId);

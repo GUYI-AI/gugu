@@ -420,8 +420,8 @@ export class ScreenLayoutStore {
     if (!this.layout || this.order.length <= 1 || !this.blocks.has(blockId)) return false;
     const next = neighbourInOrder(this.layout, blockId, 'after') ?? neighbourInOrder(this.layout, blockId, 'before');
     this.layout = removePane(this.layout, blockId);
-    // The row this screen was entered through is no longer on it: what stays is not that row's screen.
-    if (contentKey(this.blocks.get(blockId)!) === this.entry) this.entry = null;
+    // Closing a group's message block leaves its shared conversation list with the remaining messages.
+    if (contentKey(this.blocks.get(blockId)!) === this.entry && !/^(chat|project):/.test(this.entry ?? '')) this.entry = null;
     this.blocks.delete(blockId);
     if (this.lastSessionBlockId === blockId) this.lastSessionBlockId = this.sessions[0]?.blockId ?? null;
     if (this.focusedBlockId === blockId) {

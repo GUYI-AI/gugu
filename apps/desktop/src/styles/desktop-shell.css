@@ -41,7 +41,7 @@
 }
 
 /* @@@inner-on-card (owner 11-26, direction A, GUYI-AI/gugu-dev#1515): a group's / project's inner column is the left part of
- * its block (home-column.tsx @@@block-home), inside the reading surface, with no line between it and the messages. On a plain
+ * the screen (home-column.tsx @@@screen-home), inside the reading surface, with no line between it and the messages. On a plain
  * surface it is simply the surface's left part. Where the surface lets its cards show ('cards'), the column takes the card's
  * face and left edge (radius, hairline, the same top and bottom gap) and the card beside it gives up its left corners and
  * left hairline, so column and messages are still one card. The content beside a drawn column is marked `data-inner-column`
@@ -51,7 +51,7 @@
 .gugu-skin [data-workspace-content-surface]:has([data-inner-column]) {
   --workspace-chrome-inset: 8px;
 }
-.gugu-skin [data-block-home] > [data-panel-slot='inner'] [data-region='inner-sidebar'] {
+.gugu-skin [data-screen-home] > [data-panel-slot='inner'] [data-region='inner-sidebar'] {
   border-radius: var(--inner-card-radius, 0);
   background: var(--inner-card-bg, transparent);
   box-shadow: var(--inner-card-ring, none);
