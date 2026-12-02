@@ -70,7 +70,7 @@ export function GroupNameInlineEdit({
   ) : null
   const startEditing = () => setEditing(true)
   const canStartEditing = canEdit && !editor
-  if (hero || card) return (
+  const renderHero = () => (
     <div className={`flex min-w-0 items-center ${card ? 'max-w-full' : 'justify-center'}`}>
       <div data-testid={editor ? undefined : 'group-name-display'} role={canStartEditing ? 'button' : undefined} tabIndex={canStartEditing ? 0 : undefined}
         onClick={canStartEditing ? startEditing : undefined}
@@ -86,6 +86,7 @@ export function GroupNameInlineEdit({
       </div>
     </div>
   )
+  if (hero || card) return renderHero()
   if (editor) return editor
   return (
     <div className="flex min-w-0 items-center gap-1">
