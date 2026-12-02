@@ -85,13 +85,15 @@ export const DOCS_CLASSIFIER_RUN = [
   "    android=false",
   "  fi",
   "fi",
-  "# Route source PR unit tests; the pinned macOS workflow independently checks admission.",
+  "# Route source checks and any due unit tests; the pinned Mac callee verifies admission.",
+  "policy_hosted=true",
+  "policy_mac=false",
   "unit_hosted=$tests",
   "unit_mac=false",
-  "if [ \"$tests\" = true ] && [ \"$EVENT_NAME\" = pull_request ] &&",
+  "if [ \"$EVENT_NAME\" = pull_request ] &&",
   "   [ \"$GITHUB_REPOSITORY\" = GUYI-AI/gugu ] && [ \"$PR_HEAD_REPOSITORY\" = \"$GITHUB_REPOSITORY\" ]; then",
   "  case \"$PR_BASE_REF\" in",
-  "    dev|main) unit_hosted=false; unit_mac=true ;;",
+  "    dev|main) policy_hosted=false; policy_mac=true; unit_hosted=false; unit_mac=$tests ;;",
   "  esac",
   "fi",
   "{",
@@ -104,10 +106,11 @@ export const DOCS_CLASSIFIER_RUN = [
   "  echo \"native=$native\"",
   "  echo \"unit-hosted=$unit_hosted\"",
   "  echo \"unit-mac=$unit_mac\"",
+  "  echo \"policy-hosted=$policy_hosted\"",
+  "  echo \"policy-mac=$policy_mac\"",
   "} >> \"$GITHUB_OUTPUT\"",
-  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac\"",
-  "",
-].join('\n')
+  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac policy-hosted=$policy_hosted policy-mac=$policy_mac\"",
+].join("\n") + "\n"
 
 const WORKFLOW_ENV = {
   "CI": true,
@@ -142,7 +145,9 @@ const CHANGES_JOB = {
     "full": "${{ steps.classify.outputs.full }}",
     "native": "${{ steps.classify.outputs.native }}",
     "unit-hosted": "${{ steps.classify.outputs.unit-hosted }}",
-    "unit-mac": "${{ steps.classify.outputs.unit-mac }}"
+    "unit-mac": "${{ steps.classify.outputs.unit-mac }}",
+    "policy-hosted": "${{ steps.classify.outputs.policy-hosted }}",
+    "policy-mac": "${{ steps.classify.outputs.policy-mac }}"
   },
   "steps": [
     {

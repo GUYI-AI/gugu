@@ -44,6 +44,8 @@ function classify(files: string[], env?: Record<string, string>) {
   const outputs = classifyOutputs(files, env)
   delete outputs['unit-hosted']
   delete outputs['unit-mac']
+  delete outputs['policy-hosted']
+  delete outputs['policy-mac']
   return outputs
 }
 
@@ -53,15 +55,16 @@ const allBuilds = { build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true
 describe('PR macOS path classification', () => {
   it('selects one unit runner for each PR or manual run', () => {
     const source = ['apps/desktop/src/App.tsx']
-    for (const [files, env, hosted, mac] of [
-      [source, {}, 'false', 'true'],
-      [['pnpm-lock.yaml'], {}, 'false', 'true'],
-      [source, { PR_HEAD_REPOSITORY: 'fork/gugu' }, 'true', 'false'],
-      [source, { PR_BASE_REF: 'fixture' }, 'true', 'false'],
-      [[], { EVENT_NAME: 'workflow_dispatch' }, 'true', 'false'],
-      [['README.md'], {}, 'false', 'false'],
+    for (const [files, env, hosted, mac, policyMac] of [
+      [source, {}, 'false', 'true', 'true'],
+      [['pnpm-lock.yaml'], {}, 'false', 'true', 'true'],
+      [source, { PR_HEAD_REPOSITORY: 'fork/gugu' }, 'true', 'false', 'false'],
+      [source, { PR_BASE_REF: 'fixture' }, 'true', 'false', 'false'],
+      [[], { EVENT_NAME: 'workflow_dispatch' }, 'true', 'false', 'false'],
+      [['README.md'], {}, 'false', 'false', 'true'],
     ] as const) {
-      expect(classifyOutputs([...files], env)).toMatchObject({ 'unit-hosted': hosted, 'unit-mac': mac })
+      expect(classifyOutputs([...files], env)).toMatchObject({ 'unit-hosted': hosted, 'unit-mac': mac,
+        'policy-mac': policyMac, 'policy-hosted': policyMac === 'true' ? 'false' : 'true' })
     }
   })
 

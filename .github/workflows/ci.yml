@@ -41,6 +41,8 @@ jobs:
       native: ${{ steps.classify.outputs.native }}
       unit-hosted: ${{ steps.classify.outputs.unit-hosted }}
       unit-mac: ${{ steps.classify.outputs.unit-mac }}
+      policy-hosted: ${{ steps.classify.outputs.policy-hosted }}
+      policy-mac: ${{ steps.classify.outputs.policy-mac }}
     steps:
       # A pull_request run checks out the merge commit; its first parent is the base branch tip,
       # so HEAD^1..HEAD is exactly what the PR changes.
@@ -125,13 +127,15 @@ jobs:
               android=false
             fi
           fi
-          # Route source PR unit tests; the pinned macOS workflow independently checks admission.
+          # Route source checks and any due unit tests; the pinned Mac callee verifies admission.
+          policy_hosted=true
+          policy_mac=false
           unit_hosted=$tests
           unit_mac=false
-          if [ "$tests" = true ] && [ "$EVENT_NAME" = pull_request ] &&
+          if [ "$EVENT_NAME" = pull_request ] &&
              [ "$GITHUB_REPOSITORY" = GUYI-AI/gugu ] && [ "$PR_HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ]; then
             case "$PR_BASE_REF" in
-              dev|main) unit_hosted=false; unit_mac=true ;;
+              dev|main) policy_hosted=false; policy_mac=true; unit_hosted=false; unit_mac=$tests ;;
             esac
           fi
           {
@@ -144,10 +148,14 @@ jobs:
             echo "native=$native"
             echo "unit-hosted=$unit_hosted"
             echo "unit-mac=$unit_mac"
+            echo "policy-hosted=$policy_hosted"
+            echo "policy-mac=$policy_mac"
           } >> "$GITHUB_OUTPUT"
-          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac"
+          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac policy-hosted=$policy_hosted policy-mac=$policy_mac"
   policy:
     name: Source checks
+    needs: changes
+    if: needs.changes.outputs.policy-hosted == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -196,7 +204,7 @@ jobs:
         run: |
           # Read exact callee objects without moving the original PR base.
           git fetch --no-tags --no-write-fetch-head --depth=1 origin c3c0241add0e9d42d18829988648935f6b2a0fac
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 2b3b434ab53cdcc6edbbb6cb65dc11bca5d1d32d
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 34e1b880b01cdf0f822e18b1a0b623a6b4a9a458
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
@@ -234,9 +242,11 @@ jobs:
   unit-mac:
     name: macOS unit tests
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@2b3b434ab53cdcc6edbbb6cb65dc11bca5d1d32d
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@34e1b880b01cdf0f822e18b1a0b623a6b4a9a458
     with:
       tests-required: ${{ needs.changes.outputs.unit-mac }}
+      policy-required: ${{ needs.changes.outputs.policy-mac }}
+      unit-workflow-sha: 34e1b880b01cdf0f822e18b1a0b623a6b4a9a458
   renderer-build:
     name: Renderer build (web target)
     needs: changes
@@ -540,16 +550,28 @@ jobs:
       - name: Require every due test job to have passed
         run: |
           test "${{ needs.changes.result }}" = success
-          test "${{ needs.policy.result }}" = success
           not_due() {
             case "$1" in success|skipped) ;; *) exit 1 ;; esac
           }
+          case "${{ needs.changes.outputs.policy-hosted }}:${{ needs.changes.outputs.policy-mac }}" in
+            true:false)
+              test "${{ needs.policy.result }}" = success
+              not_due "${{ needs.unit-mac.result }}"
+              ;;
+            false:true)
+              not_due "${{ needs.policy.result }}"
+              test "${{ needs.unit-mac.result }}" = success
+              ;;
+            *) exit 1 ;;
+          esac
           case "${{ needs.changes.outputs.tests }}:${{ needs.changes.outputs.unit-hosted }}:${{ needs.changes.outputs.unit-mac }}" in
             true:true:false)
+              test "${{ needs.changes.outputs.policy-hosted }}" = true
               test "${{ needs.unit.result }}" = success
               not_due "${{ needs.unit-mac.result }}"
               ;;
             true:false:true)
+              test "${{ needs.changes.outputs.policy-mac }}" = true
               not_due "${{ needs.unit.result }}"
               test "${{ needs.unit-mac.result }}" = success
               ;;

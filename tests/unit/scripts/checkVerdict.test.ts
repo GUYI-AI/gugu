@@ -884,10 +884,10 @@ if (args[0] === 'pr') {
         ...Object.fromEntries([1, 2, 3].map(shard => [
           `Unit tests (${shard}/3)`, { decider: DECIDER, output: 'unit-hosted' },
         ])),
-        ...Object.fromEntries([
-          'macOS unit tests / Route',
-          'macOS unit tests / Unit tests',
-        ].map(name => [name, { decider: DECIDER, output: 'unit-mac' }])),
+        'Source checks': { decider: DECIDER, output: 'policy-hosted' },
+        'macOS unit tests / Route': { decider: DECIDER, output: 'policy-mac' },
+        'macOS unit tests / Source checks': { decider: DECIDER, output: 'policy-mac' },
+        'macOS unit tests / Unit tests': { decider: DECIDER, output: 'unit-mac' },
         'Renderer build (web target)': { decider: DECIDER, output: 'build' },
         'Desktop app build (ubuntu-24.04)': { decider: DECIDER, output: 'desktop-linux' },
         [MAC]: { decider: DECIDER, output: 'desktop-mac' },

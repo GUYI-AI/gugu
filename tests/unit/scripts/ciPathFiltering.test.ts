@@ -22,8 +22,9 @@ const profiles = deriveCheckProfiles([{
 }])
 const fullRunTests = ['session-db', 'session-browser', 'projection-media', 'web-smoke', 'supabase-contract']
 const dueTests = ['unit', 'unit-mac', ...fullRunTests]
-function gate(tests: string, overrides: Record<string, string> = {}, full = tests, mac = 'false', hosted = mac === 'true' ? 'false' : tests) {
-  const outputs: Record<string, string> = { tests, full, 'unit-mac': mac, 'unit-hosted': hosted }
+function gate(tests: string, overrides: Record<string, string> = {}, full = tests, mac = 'false', hosted = mac === 'true' ? 'false' : tests, policyMac = mac) {
+  const outputs: Record<string, string> = { tests, full, 'unit-mac': mac, 'unit-hosted': hosted,
+    'policy-mac': policyMac, 'policy-hosted': policyMac === 'true' ? 'false' : 'true' }
   const step = ci.jobs.gate.steps[0].run.replace(/\$\{\{\s*needs\.([\w-]+)\.(result|outputs\.[\w-]+)\s*\}\}/g,
     (_: string, id: string, property: string) => property === 'result' ? (overrides[id] ?? 'success')
       : outputs[property.slice('outputs.'.length)])
@@ -41,8 +42,12 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect(ci.jobs[id].with[input]).toBe(`\${{ needs.changes.outputs.${key} }}`)
     }
     expect(ci.jobs['unit-mac'].if).toBeUndefined()
-    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@2b3b434ab53cdcc6edbbb6cb65dc11bca5d1d32d')
-    expect(ci.jobs['unit-mac'].with).toEqual({ 'tests-required': '${{ needs.changes.outputs.unit-mac }}' })
+    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@34e1b880b01cdf0f822e18b1a0b623a6b4a9a458')
+    expect(ci.jobs['unit-mac'].with).toEqual({
+      'tests-required': '${{ needs.changes.outputs.unit-mac }}',
+      'policy-required': '${{ needs.changes.outputs.policy-mac }}',
+      'unit-workflow-sha': '34e1b880b01cdf0f822e18b1a0b623a6b4a9a458',
+    })
     expect(ci.jobs['desktop-build-mac'].with['native-required']).toBe('${{ needs.changes.outputs.native }}')
   })
   it('routes hosted unit work after classification and leaves full-run jobs job-gated', () => {
@@ -60,13 +65,40 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(ci.jobs['web-smoke'].strategy).toBeUndefined()
   })
   it('skips each Mac callee route with the same caller input its child requires', () => {
-    for (const [id, input] of [['desktop-build-mac', 'build-required'], ['session-db', 'tests-required'], ['unit-mac', 'tests-required']]) {
+    for (const [id, input] of [['desktop-build-mac', 'build-required'], ['session-db', 'tests-required']]) {
       const callee = reusableWorkflows[ci.jobs[id].uses]
       const jobs = YAML.parse(callee.source).jobs
       expect(jobs.route.if).toBe(`\${{ inputs.${input} == 'true' }}`)
       expect(Object.values(jobs).filter(job => (job as { needs?: string }).needs === 'route')
         .every(job => (job as { if?: string }).if === `\${{ inputs.${input} == 'true' }}`)).toBe(true)
     }
+  })
+  it('keeps the Mac source checks identical to Linux and shares the dependency preparation', () => {
+    const mac = YAML.parse(reusableWorkflows[ci.jobs['unit-mac'].uses].source).jobs
+    expect(mac.route.if).toBe("${{ inputs.policy-required == 'true' }}")
+    expect(mac.policy.if).toBe(mac.route.if)
+    expect(mac.unit.if).toBe("${{ inputs.tests-required == 'true' }}")
+    expect(mac.policy.needs).toBe('route')
+    expect(mac.policy.steps[0].with).toEqual({ 'fetch-depth': 2, 'persist-credentials': false })
+    expect(mac.policy.steps[1]).toEqual(mac.unit.steps[2])
+    expect(ci.jobs.policy.if).toBe("needs.changes.outputs.policy-hosted == 'true'")
+    const hosted = ci.jobs.policy.steps.slice(2)
+    const local = mac.policy.steps.slice(2)
+    const localCoverage = local.at(-1)
+    expect(localCoverage.env).toEqual({ UNIT_WORKFLOW_SHA: '${{ inputs.unit-workflow-sha }}' })
+    const normalized = {
+      name: localCoverage.name,
+      run: localCoverage.run.split('\n')
+        .filter((line: string) => !line.includes('[[ "$UNIT_WORKFLOW_SHA"'))
+        .join('\n').replace('"$UNIT_WORKFLOW_SHA"', ci.jobs['unit-mac'].with['unit-workflow-sha']),
+    }
+    expect([...local.slice(0, -1), normalized]).toEqual(hosted)
+  })
+  it('rejects any failed selected source-check job, even on docs-only PRs', () => {
+    const skipped = Object.fromEntries([...dueTests, 'policy'].map(id => [id, 'skipped']))
+    expect(gate('false', { ...skipped, 'unit-mac': 'success' }, 'false', 'false', 'false', 'true')).toBe(0)
+    expect(gate('false', skipped, 'false', 'false', 'false', 'true')).toBe(1)
+    expect(gate('true', { policy: 'failure', unit: 'skipped' }, 'true', 'true')).toBe(1)
   })
   it('rejects a failed/cancelled/skipped required test, including each Mac payload, on full runs', () => {
     expect(gate('true')).toBe(0)
@@ -121,10 +153,10 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('requires every registered check, even for docs-only paths', () => {
     const runs = profiles.flatMap(profile => profile.checks).map((name, index) => ({
       id: index, event: 'pull_request', name, status: 'completed', conclusion: 'success',
-      outputs: name === 'Detect changed areas' ? { tests: 'false', full: 'false', 'unit-hosted': 'false', 'unit-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false' } : undefined,
+      outputs: name === 'Detect changed areas' ? { tests: 'false', full: 'false', 'unit-hosted': 'false', 'unit-mac': 'false', 'policy-hosted': 'true', 'policy-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false' } : undefined,
     }))
     const filtered = profiles[0].pathFiltered ?? {}
-    for (const run of runs) if (filtered[run.name]) run.conclusion = 'skipped'
+    for (const run of runs) if (filtered[run.name] && filtered[run.name].output !== 'policy-hosted') run.conclusion = 'skipped'
     expect(evaluateCheckSnapshots(profiles, [runs, runs]).verdict).toBe('GREEN')
     for (const name of Object.keys(filtered)) {
       const missing = runs.filter(run => run.name !== name)
@@ -134,11 +166,11 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(evaluateCheckSnapshots(profiles, [noMarker, noMarker]).verdict).toBe('RED')
   })
   it('is GREEN on a source PR only when the skipped jobs are exactly the ones full=false left out', () => {
-    const outputs = (full: string) => ({ tests: 'true', full, 'unit-hosted': 'true', 'unit-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false' })
+    const outputs = (full: string) => ({ tests: 'true', full, 'unit-hosted': 'true', 'unit-mac': 'false', 'policy-hosted': 'true', 'policy-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false' })
     const filtered = profiles[0].pathFiltered ?? {}
     const runsFor = (full: string) => profiles.flatMap(profile => profile.checks).map((name, index) => ({
       id: index, event: 'pull_request', name, status: 'completed',
-      conclusion: filtered[name] && filtered[name].output !== 'unit-hosted' ? 'skipped' : 'success',
+      conclusion: filtered[name] && !['unit-hosted', 'policy-hosted'].includes(filtered[name].output) ? 'skipped' : 'success',
       outputs: name === 'Detect changed areas' ? outputs(full) : undefined,
     }))
     // session-db's route and child, four browser groups, projection-media, web-smoke and supabase-contract.
@@ -164,7 +196,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
   })
   it('derives all Mac checks and requires spec discovery on both unit routes', () => {
     expect(profiles[0].checks.filter(name => name.startsWith('macOS unit tests / ')).sort())
-      .toEqual(['macOS unit tests / Route', 'macOS unit tests / Unit tests'])
+      .toEqual(['macOS unit tests / Route', 'macOS unit tests / Source checks', 'macOS unit tests / Unit tests'])
     const spec = 'tests/integration/canonical.fixture.test.ts'
     const inputs = { workflows: entries, changedPaths: [spec], packageScripts: {} }
     const commands = collectAutomaticRunnerCommands({ ...inputs, unitRoute: 'unit-mac' })
