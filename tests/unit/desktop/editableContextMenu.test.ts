@@ -5,6 +5,7 @@ import { registerFileViewerMenus } from '../../../apps/desktop/electron/file-vie
 import { captureEditableContext } from '../../../apps/desktop/electron/session/main/core/context-menu/editable-context-menu'
 import type { ContentMenuEntry } from '@/session/shared/content-context-menu'
 import { CONTENT_MENU_EVENT } from '@gugu/session-shared/content-menu'
+import { FILE_VIEWER_ATTRIBUTE, FILE_VIEWER_MENU_EVENT } from '../../../apps/desktop/src/session/shared/preview/file-viewer-menu'
 
 const showMenu = vi.hoisted(() => vi.fn())
 vi.mock('../../../apps/desktop/electron/session/main/core/context-menu/content-context-menu', () => ({ showContentContextMenu: showMenu }))
@@ -37,6 +38,64 @@ function source() {
   Object.assign(contents, { owner: { webContents: contents } })
   return { target, other, frame, contents, paste }
 }
+
+function registeredViewerMenu(contents: WebContents, acceptsHost: (host: WebContents) => boolean) {
+  let created!: (event: unknown, contents: WebContents) => void
+  let contextMenu!: (event: unknown, params: ContextMenuParams) => void
+  Object.assign(contents, { on: (_event: string, listener: typeof contextMenu) => { contextMenu = listener } })
+  const report = vi.fn()
+  registerFileViewerMenus(
+    { on: (_event: string, listener: typeof created) => { created = listener } } as unknown as App,
+    () => labels, report, acceptsHost,
+  )
+  created({}, contents)
+  return { report, open: (params: ContextMenuParams) => contextMenu({}, params) }
+}
+
+describe('file viewer menu boundaries', () => {
+  it('filters the host before trying to read the viewer frame', () => {
+    const { contents, frame } = source()
+    const host = { id: 71 } as WebContents
+    Object.assign(contents, { hostWebContents: host })
+    const acceptsHost = vi.fn(() => false)
+    const menu = registeredViewerMenu(contents, acceptsHost)
+
+    menu.open({ frame, x: 10, y: 20 } as ContextMenuParams)
+
+    expect(acceptsHost).toHaveBeenCalledExactlyOnceWith(host)
+    expect(frame.executeJavaScript).not.toHaveBeenCalled()
+    expect(showMenu).not.toHaveBeenCalled()
+    expect(menu.report).not.toHaveBeenCalled()
+  })
+
+  it('routes a reading-view quote to the captured viewer and skips clicks after it closes', async () => {
+    const { contents, frame, target } = source()
+    const viewer = document.createElement('div')
+    viewer.setAttribute(FILE_VIEWER_ATTRIBUTE, 'reading-viewer')
+    viewer.append(target)
+    document.body.append(viewer)
+    const requests: Array<{ action: string; requestId: string; viewerId?: string }> = []
+    viewer.addEventListener(FILE_VIEWER_MENU_EVENT, (event) => { requests.push((event as CustomEvent).detail) })
+    const menu = registeredViewerMenu(contents, () => true)
+
+    menu.open({ frame, x: 10, y: 20, isEditable: false, linkURL: '', selectionText: '' } as ContextMenuParams)
+    await vi.waitFor(() => expect(showMenu).toHaveBeenCalledOnce())
+
+    const [[items, position]] = showMenu.mock.calls as Array<[ContentMenuEntry[], unknown]>
+    expect(position).toMatchObject({ x: 10, y: 20 })
+    expect(items.map(item => item.type === 'separator' ? 'separator' : item.id)).toEqual(['quote-file'])
+    const [quote] = items
+    if (!quote || quote.type === 'separator') throw new Error('Missing quote menu item')
+    await quote.click?.()
+    expect(requests.map(request => request.action)).toEqual(['snapshot', 'quote-file'])
+    expect(requests[1]).toMatchObject({ requestId: requests[0]!.requestId, viewerId: 'reading-viewer' })
+
+    Object.assign(contents, { isDestroyed: () => true })
+    await quote.click?.()
+    expect(requests).toHaveLength(2)
+    expect(menu.report).not.toHaveBeenCalled()
+  })
+})
 
 describe('editable content menus', () => {
   it('opens the shared menu for an unmarked input and restores its captured selection before host paste', async () => {
