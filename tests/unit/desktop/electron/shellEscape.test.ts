@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isValidEnvVarName,
   quoteCshArg,
-} from '../../../../apps/desktop/electron/session/main/utils/shellEscape';
+} from '../../../../apps/desktop/electron/foundation/shell-escape';
 
 describe('shell argument helpers', () => {
   it('escapes C shell history markers inside a quoted argument', () => {

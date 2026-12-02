@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 import { log } from '@main/lib/logger';
-import { quoteCshArg } from '@main/utils/shellEscape';
+import { quoteCshArg } from '../../../../foundation/shell-escape';
 import {
   diskWindowsShimReader,
   resolveWindowsHandoffLaunch,

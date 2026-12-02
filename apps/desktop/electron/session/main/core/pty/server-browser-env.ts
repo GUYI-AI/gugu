@@ -15,7 +15,7 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { quoteShellArg } from '@main/utils/shellEscape';
+import { quoteShellArg } from '../../../../foundation/shell-escape';
 
 const BROWSER_HELPER = 'gugu-browser';
 /** 旧版装过的冒名 xdg-open:启动时删掉(gugu-node 把这个目录放在 PATH 上)。 */
