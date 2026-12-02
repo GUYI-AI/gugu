@@ -29,19 +29,16 @@ function setup() {
     LIBRARY_SKILL_EXTENSION_ID: 'skills-id',
     skillLibraryService: { forSession: vi.fn(async () => ({ skills: [{ name: 'Skill', description: 'Description', dir: '/skills' }] })) },
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('export type EmdashSessionProvisionInput =')
-  const end = source.indexOf('/**\n * Exact session-page conversation lookup', start)
-  if (start < 0 || end < 0) throw new Error('Missing embedded session capability lookup')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/core/sessions/host-session-capabilities.ts', import.meta.url), 'utf8')
   const exports = {} as {
     emdashSessionProvisionInput: typeof emdashSessionProvisionInput
     emdashLibraryMcpForSession: typeof emdashLibraryMcpForSession
     emdashLibrarySkillsForSession: typeof emdashLibrarySkillsForSession
   }
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
+  const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, { ...globals, exports })
+  runInNewContext(outputText, { exports, require: () => ({ ...globals, workspaces: globals.workspacesTable }) })
   return { ...globals, ...exports, target, session, capability, workspaceRows }
 }
 
