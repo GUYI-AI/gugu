@@ -12,7 +12,7 @@ import type { AgentEvent } from '@shared/core/agents/agentEvents';
 import { parseHookEvent } from './event-enricher';
 import { forgetSessionAutonomy } from './turn-autonomy';
 import { HookServer, type HookSource, type PersistedHookSource } from './hook-server';
-import { EndpointPorts, PersistedRecords } from '@main/lib/stable-endpoint';
+import { EndpointPorts, PersistedRecords } from '../../../../foundation/stable-endpoint';
 import {
   applyHookToAuthExpiry,
   sessionUsesHostCredentials,

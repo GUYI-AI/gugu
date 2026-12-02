@@ -5,7 +5,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js'
 import { onErrorEvent } from '@gugu/session-shared'
 import { createLogger } from './lib/logger'
-import { agentEndpointServer, listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from './sessionpage/host-api/main-utilities'
+import { agentEndpointServer, listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from './foundation/stable-endpoint'
 import { defaultServicePermissionRuntime } from './permissions/default-runtime'
 import { permissionTransport } from './permissions/transport'
 import type { ServicePermissionRuntime } from './permissions/runtime'
@@ -83,7 +83,7 @@ interface GrantRecord<TContext> {
 export type PersistedGuguMcpGrant = { key: string; capability: string; slot: string; invariant: GuguMcpGrantInvariant; toolsListed?: boolean }
 
 /**
- * #6264 让发出去的卡活过宿主进程重启(见 session/main/lib/stable-endpoint.ts):端口绑回原来那个,卡的凭据与地址落盘,
+ * #6264 让发出去的卡活过宿主进程重启(见 foundation/stable-endpoint.ts):端口绑回原来那个,卡的凭据与地址落盘,
  * 新进程把它们原样认回来。重启前的 agent 拿着旧卡来敲门时,卡在盘上却还没人重新发过(那条会话还没被重新接上),
  * 就请 `restore` 把那条会话唤醒 —— 唤醒走的是正常起会话的路,会对同一个 key 再 grant 一次,
  * 而同一个 key、同一张卡面拿回的正是盘上那张卡。
