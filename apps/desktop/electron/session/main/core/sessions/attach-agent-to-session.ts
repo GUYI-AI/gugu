@@ -141,6 +141,16 @@ function persistSessionPlatformModel(id: string, params: AttachAgentToSessionPar
   return undefined;
 }
 
+function sessionSpawnRelations(relations?: InternalSessionRelations) {
+  return {
+    parentSessionId: relations?.parentSessionId ?? null,
+    ...(relations?.parentRemote ? { parentRemote: relations.parentRemote } : {}),
+    spawnedBySessionId: relations?.spawnedBySessionId ?? null,
+    spawnedByExtensionId: relations?.spawnedByExtensionId ?? null,
+    ...(relations?.spawnedByRemote ? { spawnedByRemote: relations.spawnedByRemote } : {}),
+  };
+}
+
 export async function attachAgentToSession(
   params: AttachAgentToSessionParams,
   database: SessionCreateDb = db,
@@ -174,11 +184,7 @@ export async function attachAgentToSession(
         ...(params.birthGroup ? { birthGroup: params.birthGroup } : {}),
         agentDisplayName,
         forkFromProviderSessionId: params.forkFromProviderSessionId,
-        parentSessionId: relations?.parentSessionId ?? null,
-        ...(relations?.parentRemote ? { parentRemote: relations.parentRemote } : {}),
-        spawnedBySessionId: relations?.spawnedBySessionId ?? null,
-        spawnedByExtensionId: relations?.spawnedByExtensionId ?? null,
-        ...(relations?.spawnedByRemote ? { spawnedByRemote: relations.spawnedByRemote } : {}),
+        ...sessionSpawnRelations(relations),
         // 这条路自己就地 spawn(下面),所以落库即认领首次启动。
         claimsFirstSpawn: true,
       })
