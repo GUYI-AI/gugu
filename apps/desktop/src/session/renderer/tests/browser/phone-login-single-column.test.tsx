@@ -6,8 +6,11 @@ import { i18n } from '@/i18n'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
 
-const hostState = vi.hoisted(() => ({ mobile: true }))
-vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => hostState.mobile }))
+const hostState = vi.hoisted(() => ({ kind: 'capacitor' as 'capacitor' | 'electron' }))
+vi.mock('@/platform', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/platform')>()
+  return { ...actual, platform: { ...actual.platform, get kind() { return hostState.kind } } }
+})
 vi.mock('@/lib/auth', () => ({ authService: { requestLoginOtp: vi.fn(), verifyLoginOtp: vi.fn() } }))
 vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: {} }))
 const googleIdle = { phase: 'idle', busy: false }
@@ -24,7 +27,7 @@ afterEach(() => { root.unmount(); host.remove(); document.documentElement.remove
 for (const [width, height] of [[1180, 820], [820, 1180], [390, 844]]) {
   for (const theme of ['light', 'dark']) {
     it(`the native phone host keeps one login column at ${width}x${height}, ${theme}`, async () => {
-      hostState.mobile = true
+      hostState.kind = 'capacitor'
       document.documentElement.setAttribute('data-theme', theme)
       await page.viewport(width, height)
       root.render(<LoginPage />)
@@ -49,7 +52,7 @@ for (const [width, height] of [[1180, 820], [820, 1180], [390, 844]]) {
 }
 
 it('retains the desktop login layout at the same wide size', async () => {
-  hostState.mobile = false
+  hostState.kind = 'electron'
   await page.viewport(1180, 820)
   root.render(<LoginPage />)
   await until('the desktop login form is ready', () => !!host.querySelector('input[type="email"]'))
