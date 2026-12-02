@@ -436,7 +436,8 @@ function resolvedEnvironment(assignment: Record<string, unknown>, label: string,
 // Arbitrary job/step conditions remain rejected so a new spec cannot silently disappear from the
 // required test graph. A job that runs the same classifier as its own second step (selfClassifies) may guard
 // its later steps on that step's outputs instead of waiting for `changes`.
-type ClassifierGuard = 'tests' | 'full'
+type UnitRoute = 'unit-hosted' | 'unit-mac'
+type ClassifierGuard = 'tests' | 'full' | UnitRoute
 
 function classifierGuard(workflow: Parsed, job: Parsed, condition = job.if): ClassifierGuard | undefined {
   const needs = typeof job.needs === 'string' ? [job.needs] : (job.needs ?? [])
@@ -447,6 +448,8 @@ function classifierGuard(workflow: Parsed, job: Parsed, condition = job.if): Cla
   if (!needs.includes('changes') || !hasVerifiedDocsClassifier(workflow)) return undefined
   if (condition === "needs.changes.outputs.tests == 'true'") return 'tests'
   if (condition === "needs.changes.outputs.full == 'true'") return 'full'
+  if (condition === "needs.changes.outputs.unit-hosted == 'true'") return 'unit-hosted'
+  if (condition === "needs.changes.outputs.unit-mac == 'true'") return 'unit-mac'
   return undefined
 }
 
@@ -459,22 +462,25 @@ export function collectAutomaticRunnerCommands({
   changedPaths,
   packageScripts,
   baseRef = 'dev',
-  eventAction = 'synchronize'
+  eventAction = 'synchronize',
+  unitRoute = 'unit-hosted',
 }: {
   workflows: WorkflowEntry[]
   changedPaths: string[]
   packageScripts: Record<string, string>
   baseRef?: string
   eventAction?: string
+  unitRoute?: UnitRoute
 }): RunnerCommand[] {
   const commands: RunnerCommand[] = []
   const fullDue = fullRunDue(changedPaths)
+  const alternateUnitRoute = unitRoute === 'unit-hosted' ? 'unit-mac' : 'unit-hosted'
   const visit = (
     entry: WorkflowEntry,
     prefix = '',
     ancestors: string[] = [],
     conditional = false,
-    boundInput: ClassifierGuard | undefined = undefined
+    boundInput: ClassifierGuard | undefined = undefined,
   ): void => {
     for (const [id, job] of Object.entries<Parsed>(entry.workflow.jobs ?? {})) {
       const jobId = prefix + id
@@ -492,7 +498,7 @@ export function collectAutomaticRunnerCommands({
           (triggers && typeof triggers === 'object' && Object.hasOwn(triggers, 'workflow_call'))
         if (!callable) throw new Error(`${job.uses} is not callable`)
         const needs = typeof job.needs === 'string' ? [job.needs] : (job.needs ?? [])
-        const binding = /^\$\{\{ needs\.changes\.outputs\.(tests|full) \}\}$/.exec(String(job.with?.['tests-required']))
+        const binding = /^\$\{\{ needs\.changes\.outputs\.(tests|full|unit-hosted|unit-mac) \}\}$/.exec(String(job.with?.['tests-required']))
         const childInput = binding && needs.includes('changes') && hasVerifiedDocsClassifier(entry.workflow)
           ? binding[1] as ClassifierGuard
           : undefined
@@ -514,6 +520,7 @@ export function collectAutomaticRunnerCommands({
         }
         // A `full`-guarded command runs on this pull request only if the classifier sets full=true for its paths.
         if ((jobGuard === 'full' || stepGuard === 'full') && !fullDue) continue
+        if (jobGuard === alternateUnitRoute || stepGuard === alternateUnitRoute) continue
         const workingDirectory =
           step['working-directory'] ??
           job.defaults?.run?.['working-directory'] ??
@@ -523,17 +530,20 @@ export function collectAutomaticRunnerCommands({
         }
         for (const assignment of matrixAssignments(job, `${entry.path} job ${jobId}`)) {
           const expandedRun = applyMatrix(step.run, assignment, label)
+          const env = resolvedEnvironment(assignment, label, entry.workflow.env, job.env, step.env)
           for (const command of extractRunnerCommands(expandedRun, packageScripts)) {
-            if (command.args.some((argument) => /\$(?:\{?[A-Za-z_]|\()/.test(argument))) {
+            const { args } = command
+            if (args.some((argument) => /\$(?:\{?[A-Za-z_]|\()/.test(argument))) {
               throw new Error(
                 `${label} has dynamic runner arguments that cannot be collected reliably`
               )
             }
             commands.push({
               ...command,
+              args,
               workflow: entry.path,
               job: jobId,
-              env: resolvedEnvironment(assignment, label, entry.workflow.env, job.env, step.env)
+              env,
             })
           }
         }
@@ -780,14 +790,18 @@ export function auditChangedSpecExecution({
 }): ChangedSpecExecutionResult {
   const candidates = changedPaths.filter(isChangedExecutionCandidate).sort()
   if (candidates.length === 0) return { candidates, commands: [], executed: [], gaps: [] }
-  const commands = collectAutomaticRunnerCommands({ workflows, changedPaths, packageScripts, baseRef, eventAction })
-  const executed = new Set<string>()
+  const routes: UnitRoute[] = workflows.some((entry) => entry.path === '.github/workflows/ci.yml'
+    && entry.workflow.jobs?.['unit-mac'])
+    ? ['unit-hosted', 'unit-mac'] : ['unit-hosted']
+  const profiles = routes.map((unitRoute) =>
+    collectAutomaticRunnerCommands({ workflows, changedPaths, packageScripts, baseRef, eventAction, unitRoute }))
+  const commands = [...new Map(profiles.flat().map((command) => [JSON.stringify(command), command])).values()]
   const perCommand = collectFiles === collectRunnerFiles
     ? collectRunnerFilesMany(root, commands)
     : commands.map((command) => collectFiles(root, command))
-  for (const files of perCommand) {
-    for (const file of files) executed.add(file)
-  }
+  const filesByCommand = new Map(commands.map((cmd, index) => [JSON.stringify(cmd), perCommand[index]]))
+  const perRoute = profiles.map((profile) => new Set(profile.flatMap((cmd) => filesByCommand.get(JSON.stringify(cmd)) ?? [])))
+  const executed = new Set([...perRoute[0]].filter((file) => perRoute.every((route) => route.has(file))))
   const gaps = candidates.filter((file) => !executed.has(file))
   return { candidates, commands, executed: [...executed].sort(), gaps }
 }
