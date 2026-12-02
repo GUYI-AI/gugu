@@ -77,6 +77,7 @@ export function TrackCut({
 
   const span = () => Math.max(0, extent.current - (items.length - 1));
   // The resize observer outlives changes to shares and child minimums.
+  // Read shares and child sizes at placement time. Capturing either in the observer callback would keep old geometry after the track changes.
   const sharesFor = useRef(shares);
   sharesFor.current = shares;
   const itemsFor = useRef(items);

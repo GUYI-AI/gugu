@@ -4,6 +4,7 @@ import { localFileResponse } from './lib/file-response'
 import { createBuiltRendererRootResolver } from './rendererRoot'
 
 // Resolve dist on demand (#2795); localFileResponse supplies the MIME type and 404.
+// @@@gugu-app-scheme Production module scripts depend on the file response's extension-based MIME type.
 export function installBuiltRendererProtocol(
   protocol: Pick<Protocol, 'handle'>, input: Parameters<typeof createBuiltRendererRootResolver>[0],
 ): void {

@@ -14,6 +14,7 @@ export function installSessionIdentityEvents({
   onSessionpageSessionLive: (agentUserId: string, sessionId: string) => void
 }) {
   // Notify the local and remote session views once the roster identity is ready.
+  // A task can render before provision and roster persistence, so its first share lookup can return null. Notify once when the identity lands instead of polling.
   function sendSessionpageIdentityEvent<T extends object>(event: EventDefinition<T>, payload: T): void {
     sendToWindow(event.name, payload)
     emdashBridge()?.broadcastDeviceSessionHostEvent(event.name, payload)

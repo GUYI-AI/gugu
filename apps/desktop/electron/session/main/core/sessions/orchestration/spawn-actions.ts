@@ -70,6 +70,7 @@ export async function spawnSession(
   signal?.throwIfAborted();
 
   // Read the local roster before creating the session. Record why group routing is unavailable.
+  // Read this before creating the child. Hiding a roster read error by silently falling back to point-to-point was the bug; a post-create failure strands a live child with a failed receipt.
   const projectGroup = await sessionpageProjectGroupForSession(context.sessionId, process.env);
   ledger.mark('project-group-resolved', { group: projectGroup.kind === 'group' ? 'yes' : projectGroup.reason });
   signal?.throwIfAborted();

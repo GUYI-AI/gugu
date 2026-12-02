@@ -125,7 +125,9 @@ export function resolvePlatformModel(
   const last = provider && lastStarted?.provider === provider ? lastStarted : null;
   const remembered = listed(last?.platformModel);
   if (remembered) return remembered;
-  // Keep a remembered harness choice while it can run. A retired platform model falls through.
+  // A retired platform model still needs the credential fallback. Keep a remembered harness
+  // choice only while usable: the remembered row is written at creation, before #4956 failed
+  // its first model call, so an unconditional preference would recreate the same dead end.
   if (last?.model && !last.platformModel && !harnessDefaultUncredentialed) return null;
 
   const factory = provider ? DEFAULT_PLATFORM_MODEL_BY_PROVIDER[provider] : undefined;

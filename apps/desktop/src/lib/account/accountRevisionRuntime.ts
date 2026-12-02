@@ -230,6 +230,8 @@ export function createAccountRevisionRuntime(
     if (!active) return
     if (head !== null && isCovered(head, readCursor())) return
     wakePending = true
+    // @@@5649 Keep the highest pending head; only pull again when uncovered or unknown.
+    // Unconditional catch-up cost two ~400 ms round trips for a single read receipt.
     if (draining) {
       if (head === null) unknownHeadPending = true
       else pendingHead = pendingHead === null ? head : maxRevision(pendingHead, head)

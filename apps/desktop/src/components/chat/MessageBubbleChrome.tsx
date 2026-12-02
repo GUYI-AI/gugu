@@ -19,7 +19,8 @@ import { WebhookSenderName } from './WebhookSenderCard'
 // #3934 Webhook 不是人:名字取一个固定色相(设计稿),旁边一直带「Webhook」标签。
 const WEBHOOK_NAME_HUE = 250
 
-// @@@owner-fit-batch: one pre-paint observer measures all sender rows before any write, avoiding one layout per message.
+// @@@owner-fit-batch: one pre-paint observer measures all rows before any write. Per-message
+// layout accounted for ~0.5 s of a 2 s conversation switch in the owner-scale profile.
 // The owner's switch profile spent ~0.5 s of 2 s in per-row layouts when a row measured immediately after the previous row wrote.
 let ownerFit: ResizeObserver | undefined
 function ownerFitObserver(): ResizeObserver {
@@ -95,7 +96,7 @@ export function ReadReceiptRing({ read, total }: { read: number; total: number }
   const full = frac >= 1
   return (
     <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
-      {/* @@@1483 空环用较可见的 --text-tertiary，亮暗两端都比已读态低一档。 */}
+      {/* @@@1483 QA round 1: the 12% divider token was nearly invisible on white. Use --text-tertiary for a visible ring below the read accent. */}
       <circle cx="7.5" cy="7.5" r={r} fill="none" stroke="var(--text-tertiary)" strokeWidth="1.5" />
       {frac > 0 && !full && (
         <circle

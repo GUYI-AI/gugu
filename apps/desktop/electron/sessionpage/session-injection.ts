@@ -164,7 +164,7 @@ const WAKE_RETRY_MAX_MS = 30 * 60_000
 export class SessionpageLocalDeliveryRouter {
   private readonly wakeFlights = new Map<string, Promise<'reopened' | 'already-running'>>()
   /** @@@wake-gate Schedules, inbox and outbox retry independently. Without a shared gate an old Windows runtime
-   * spawned dozens of times per minute (11-12). Park unsupported runtimes until live and back off other failures.
+   * spawned dozens of times per minute (11-12, Windows). Park below-minimum runtimes until live and cap backoff for other failures.
    * ❌ During that interval return the remembered failure instead of spawning again. */
   private readonly wakeFailures = new Map<string, {
     error: SessionWakeError; reason: string; failures: number; retryAt: number;

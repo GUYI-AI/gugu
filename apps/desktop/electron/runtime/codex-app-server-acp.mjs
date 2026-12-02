@@ -94,7 +94,7 @@ let modelCatalogUnsupported = false
 /** @type {Promise<CatalogModel[]> | null} */
 let modelCatalogInFlight = null
 
-/** Keep ACP and Codex on the declared context window, even when token usage reports a fallback. */
+/** Keep ACP and Codex on the same declared context window. Codex 0.153 reported 258400 for an unknown gateway alias. */
 function configuredContextWindow(argv = process.argv) {
   for (let index = 0; index < argv.length - 1; index += 1) {
     if (argv[index] !== '-c') continue
@@ -484,6 +484,7 @@ function permissionModeConfigOptions(selected, availableModes) {
 }
 
 // Try known catalog keys in order and log any unrecognized response.
+// Do not turn an unknown response key into an empty list. The picker would make a broken catalog look like the provider only has one model.
 const MODEL_LIST_KEYS = ['data', 'models', 'items']
 
 /** @param {Record<string, unknown> | null | undefined} response @returns {Record<string, unknown>[]} */
@@ -1387,7 +1388,8 @@ async function startThread(base) {
   }
 }
 
-// Read full items newest first after resume. Keep the recent pages when a later page fails.
+// Codex 0.146.0 was measured returning newest first; its cursor fetches older pages. Read only after resume.
+// The default summary view drops commentary, so request full items. Keep recent pages if a later page fails.
 /** @param {string} threadId @param {number} deadline */
 async function loadThreadTurns(threadId, deadline) {
   /** @type {NativeTurnRow[]} */
@@ -2817,6 +2819,7 @@ async function setAcpModelOption(id, params, configId) {
     await appRequest('thread/settings/update', { threadId: sessionId, model: wantedValue })
     selectedModel = wantedValue
     // A model switch can invalidate the current effort. Pick the nearest supported value.
+    // Measured effort choices differ by model (sol/terra ultra, luna max, 5.5/5.2 xhigh). The current effort can be invalid after a switch.
     const nextEfforts = models.find((model) => model.id === wantedValue)?.efforts ?? []
     if (selectedEffort && !nextEfforts.includes(selectedEffort)) {
       selectedEffort = nearestSupportedEffort(selectedEffort, nextEfforts)

@@ -149,6 +149,7 @@ export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachine
         const client = await cloudComputerClient()
         return client ? await client.state() : null
       } catch (error) {
+        // A 503 not_open from the manager means this environment has no optional cloud computer service.
         if (isCloudComputerNotOpen(error)) return null
         createLogger('cloud-computer').warn({ err: cloudComputerError(error) }, 'cloud computer state unavailable')
         throw error
@@ -158,7 +159,8 @@ export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachine
       signal?.throwIfAborted()
       const client = await cloudComputerClient()
       if (!client) return false
-      // Wake only the device confirmed as this account's cloud computer.
+      // Wake only the confirmed cloud computer. Manager errors leave this device plainly offline;
+      // misclassifying an offline laptop here would tell the person its wake failed.
       try {
         if ((await client.state(signal)).deviceId !== deviceId) return false
       } catch (error) {

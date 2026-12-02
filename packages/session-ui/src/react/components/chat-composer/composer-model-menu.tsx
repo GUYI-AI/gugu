@@ -630,6 +630,7 @@ export function ComposerModelMenu({
       data-model-option-id={m.id}
       data-route-repair-target={m.id === repairTarget || undefined}
       // Enabled rows use the detail card. Disabled rows also give a native reason.
+      // Owner 2026-08-21: always say why a row cannot be picked. An enabled row already explains its specs in the detail card.
       title={m.disabled ? (m.disabledReason ?? modelTitle(m, locale)) : undefined}
       disabled={m.disabled}
       className={`${styles.composerPanelItem} ${styles.modelPanelItemCompact}`}
@@ -655,7 +656,8 @@ export function ComposerModelMenu({
   }
   function renderComposerModelRows() {
     return <>
-      {/* Sign-in precedes the list and stays outside the model options. */}
+      {/* Owner 2026-08-28 had to scroll past 15 platform models to find sign-in.
+          Keep it first and outside the selectable options, since it cannot set the model. */}
       {modelUnlock ? (
         <div className={styles.modelFilterRow}>
           <span className={styles.modelEffortLabel}>{modelUnlock.groupLabel}</span>

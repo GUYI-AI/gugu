@@ -175,7 +175,8 @@ export type AgentHostAcpSpawn = AcpSpawnResult & {
 
 type AgentHostAcpSpawnOptions = {
   cwd: string;
-  /** The host-selected CLI for this session (#5681, #5702). */
+  /** Host-selected CLI (#5681, #5702). Worker-side discovery cannot see the chosen copy,
+   * and falling back used to let the terminal and Chat UI run different binaries. */
   runContext: AgentRunContext;
   sessionProgram?: string | null;
   authProgram?: string | null;

@@ -203,6 +203,7 @@ function paletteSurfaces(raw: RawPalette, mode: ThemeMode, fg: string) {
 }
 
 /** Derive the window, content, card and muted layers before enforcing text contrast. */
+// Derive contrast after establishing the surface ladder: page sits below content, card remains distinct from content and muted distinct from card.
 export function resolvePalette(raw: RawPalette, mode: ThemeMode): ResolvedPalette {
   const fg = raw.fg;
   const { page, bg, card, muted, g0, ground, topicMark, surfaces } = paletteSurfaces(raw, mode, fg);

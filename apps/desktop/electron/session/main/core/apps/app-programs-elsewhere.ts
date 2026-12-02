@@ -12,6 +12,7 @@ import { verbFacts } from '@shared/extensions/bridge-protocol';
  * and uses the destination's install, consent and switches before running its usual `machineVerbs`.
  */
 /** A session not on this computer, and the machine it is on. Sessions never move machines, so a found one is kept. */
+// Owner 10-16:「页面跟着人，程序跟着数据」. The page can be local while the App's program and data calls follow the session machine.
 export type SessionMachine = { deviceId: string; deviceLabel: string | null; projectId: string | null; agentId: string | null };
 const machines = new Map<string, SessionMachine>();
 

@@ -175,6 +175,7 @@ function useScheduleItemActions(schedule: SessionSchedule, machine: string | nul
       const api = rpcOn(machine).automations;
       if (kind === 'reschedule') {
         // The automation records the time change for the next agent run.
+        // Owner 10-19 A/B: this panel changes the time only; persist the notice for the agent's next run.
         await api.updateAutomationSettings(schedule.id, { triggerConfig: trigger });
         setEditing(false);
       } else if (kind === 'run') {

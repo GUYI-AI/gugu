@@ -7,6 +7,7 @@ import { requiredIpcString } from './ipc-args'
 type ReloadBridge = Pick<typeof import('./sessionpage/emdash-main-bridge'), 'reloadEmdashSession'>
 
 // Reload from the persisted session settings and return the backend's original error.
+// #5160/#5157 A model or MCP choice that cannot change live is already persisted. Keep the original error: a shared attached adapter and a failed provider resume ask the person to take different next steps.
 export function createSessionReloadHandler(loadEmdashBridge: () => ReloadBridge | null) {
   return async (_event: IpcMainInvokeEvent, input: unknown) => {
     const row = (input ?? {}) as {

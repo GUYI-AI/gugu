@@ -372,6 +372,8 @@ function evolveQueueOrActivity(
   }>,
 ): Evolution {
   switch (ev.type) {
+    // Queueing from idle must leave the item editable and reorderable. #4660 is handled by
+    // keeping failed prompts out of the queue; the product admission path sends directly when idle (#6762).
     case 'PromptQueued':
       return evolveQueuedPrompt(s, ev);
 

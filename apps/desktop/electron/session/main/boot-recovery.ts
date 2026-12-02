@@ -22,6 +22,7 @@ export async function recoverInterruptedSessionHostWork() {
   let lastExit: ReturnType<typeof takeLastExit> = { reason: 'unclean', at: null }
   let presenceReconciliation = Promise.resolve()
   // Publish our PID before sweeping so subsequent startups can see us.
+  // Ignore our own lease when deciding occupancy. Publishing first narrows the simultaneous-start race to the lease write instead of the entire sweep.
   claimDataDir(dataDir)
   if (occupancy.held) {
     log.warn(

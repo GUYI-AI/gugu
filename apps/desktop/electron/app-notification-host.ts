@@ -61,6 +61,7 @@ function awaitNotificationOutcome(notification: Notification): Promise<Notificat
       clearTimeout(timer)
       resolve(result)
     }
+    // If neither OS event arrives, report no confirmed display without inventing a rejection.
     const timer = setTimeout(() => settle({ shown: false }), NOTIFICATION_OUTCOME_TIMEOUT_MS)
     notification.once('show', () => settle({ shown: true }))
     notification.once('failed', (_event, error) => settle({ shown: false, error: String(error) }))

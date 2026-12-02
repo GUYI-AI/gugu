@@ -23,6 +23,7 @@ import {
 import { stopSessionTransport } from '../session-transport-stop';
 
 /** The parent relation defines children, including a parent on another device. */
+// Owner 10-08: sessions merely dispatched by this agent do not belong to its child tree. Report the spawner as provenance only.
 function childrenOf(rows: SessionRow[], parentSessionId: string): SessionRow[] {
   return rows.filter((row) => sessionParentId(row) === parentSessionId);
 }

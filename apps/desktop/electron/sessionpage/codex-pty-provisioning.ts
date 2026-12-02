@@ -274,6 +274,8 @@ async function forkOnScratchAppServer(
         )
       }
     } else {
+      // @@@fork-identity Codex ignores the new identity instructions (openai/codex#19045).
+      // Persist a developer message with the identity delta and handoff before the TUI loads the fork.
       await scratch.injectItems(codexForkHandoffItems(engineOptions.developerInstructions))
     }
     return forked

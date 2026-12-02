@@ -84,7 +84,7 @@ export function configureDesktopLaunchSwitches(devtoolsLockLogger: Pick<ReturnTy
       app.commandLine.appendSwitch('remote-debugging-port', process.env.GUGU_DEBUG_PORT)
     }
   }
-  // Voice-note tests can supply a recording in unpackaged builds.
+  // #7199 Unpackaged voice-note tests can supply a recording without the real microphone or OS consent prompt.
   if (process.env.GUGU_FAKE_MICROPHONE_FILE?.trim() && !app.isPackaged) {
     app.commandLine.appendSwitch('use-fake-device-for-media-stream')
     app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.GUGU_FAKE_MICROPHONE_FILE.trim())

@@ -33,6 +33,7 @@ import {
 } from '../lib/feedbackDraft'
 
 // 草稿文字和附件仅存本地，提交才上传。自动截取的窗口图可移除，也不进入草稿。
+// @@@2062 Do not upload a feedback draft. Keep pasted or selected images in local draft storage; upload to the private bucket only on submit.
 const WINDOW_SHOT = 'window'
 export function FeedbackModal({ context, attachments, onClose }: {
   context: FeedbackContext

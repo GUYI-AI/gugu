@@ -139,6 +139,7 @@ function childStartupOf(input: ChildSessionInput, prompt: string) {
     ? input.envelope(messageId, prompt)
     : undefined;
   // Every ACP cell starts with its first turn queued, so concurrent opens see the turn before startup settles.
+  // The first prompt must become a provider turn in the transcript. Claude ACP's old startup shortcut started the engine without that transcript admission.
   const initialQueue = transport === 'acp'
     ? [{ text: input.envelope(messageId, prompt), origin: 'communication' as const, kind: 'session-direct' as const }]
     : undefined;

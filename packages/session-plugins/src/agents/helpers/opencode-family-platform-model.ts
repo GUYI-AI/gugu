@@ -51,6 +51,7 @@ export function openCodeFamilyConfigContent(
   // A limit requires its own context window. Omit the limit when the window is unknown.
   const modelEntry = (id: string, window: number | null | undefined) => openCodeFamilyModelEntry(model, reasoning, id, window)
   // Declare the full switchable model set with each entry's own context window.
+  // Spawn config is the session's model list. With only one declared model, just one Gugu option appeared among 417; copying one context size across the set shifts the compaction point after a switch.
   const platformModels = model.platformModels?.length
     ? model.platformModels
     : [{ id: selectedModel, contextWindow }]

@@ -22,7 +22,8 @@ type PlatformBootDeps = SessionpagePlatformHooksOptionsDeps & SessionpagePlatfor
 
 export function installSessionpagePlatformRecovery(deps: PlatformBootDeps) {
   const { loadEmdashBridge, mainWindow, setHooks, setRecovery } = deps
-  // 宿主重启后从账号数据目录恢复终端会话；平台钩子与无头宿主共用。
+  // @@@task-shell-port (#5057) 平台钩子与无头宿主共用；独留桌面曾让网页版静默缺整层。
+  // #6264 端口、口令和会话行留在账号数据目录，宿主重启后终端仍可恢复。
   const relayLog = createLogger('stable-endpoint')
   configurePlatformRelayPersistence({
     dataDir: app.getPath('userData'),

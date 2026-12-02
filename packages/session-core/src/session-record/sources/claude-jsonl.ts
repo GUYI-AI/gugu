@@ -593,6 +593,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     const candidates = await this.continuationCandidates(fromPath, visited);
     for (const candidate of candidates) {
       // Read only the first message before opening a candidate's whole file.
+      // Without this head check, opening one small session read 17 unrelated files (~125 MB) in a real transcript directory.
       const head = await readFirstMessageUuid(candidate.path);
       if (!head || !this.anchors.has(head)) continue;
       const continuation = await readContinuation(candidate.path, leaf);

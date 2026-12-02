@@ -58,6 +58,7 @@ function useUpdateBannerState(placement: UpdatePlacement) {
   const [version, setVersion] = useState<string | null>(null)
   const [dismissed, setDismissed] = useState(false)
   // The host rechecks the feed before restarting or downloading a newer build.
+  // ❌ A click does not mean restarting yet: the host may report a newer build that still needs downloading.
   const [installing, setInstalling] = useState<UpdateInstallation>(false)
   const installInFlight = useRef(false)
   const receiveStatus = useRef(createUpdateStateReceiver())

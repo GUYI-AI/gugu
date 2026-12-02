@@ -61,7 +61,9 @@ export function createMainWindowPresentation(deps: MainWindowPresentationDeps) {
       detail: hostText(copy.detail, { count: String(count) }),
       buttons: [copy.reload, copy.quit],
       defaultId: 0,
-      // Esc must never quit. On Windows and Linux a dismissed dialog reloads.
+      // Electron 44 defaults Esc to Quit when defaultId=0; cancelId=0 also steals the default
+      // button on Mac and leaves Quit in the usual primary position. With -1, Esc is unbound
+      // on Mac and a dismissed dialog on Windows/Linux maps to Reload.
       // ❌ Do not default cancelId or set it to 0: Electron 44 can route Esc to Quit, or on macOS move Reload off the default button and put Quit on the right. Quit stops local agents.
       cancelId: -1,
     })

@@ -191,6 +191,7 @@ function readMcpCall(item: Record<string, unknown>): Extract<CodexRecordItem, { 
 
 // response_item 和 event_msg 都记录了对话正文。取前者避免重复，将后者用于回合边界、
 // 原生文件操作、子代理活动和 code mode 中只由 McpToolCall 记录的真实 MCP 调用。
+// In 40 local rollouts, response_item/message and event_msg/agent_message each recorded 242 assistant messages. Reading both makes duplicate bubbles.
 export function readCodexRecord(entry: Record<string, unknown>): CodexRecord {
   const payload = asRecord(entry.payload)
   const event = entry.type === 'event_msg' ? payload?.type : undefined

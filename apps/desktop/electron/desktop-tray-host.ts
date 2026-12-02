@@ -81,8 +81,10 @@ export function createDesktopTrayHost({ mainWindow, focusMainWindow, setDockBadg
     tray = new Tray(loadTrayIcon())
     refreshTrayChrome()
     applyUnreadBadge()
+    // Owner 2026-09-05 chose the native Open / Quit menu. ❌ The two custom tray panels were removed.
     // macOS shows the native menu on click. Windows and Linux focus the window.
     tray.on('click', () => focusMainWindow())
+    // @@@5295 Redraw the badge with the new icon color. Loading only the base image would erase the count.
     nativeTheme.on('updated', () => {
       if (process.platform !== 'darwin') applyUnreadBadge()
     })
