@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readComposerVerb, setComposerVerb, takeComposerCarry } from '@/lib/composerVerbBridge';
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts';
-import { taskDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
+import { sessionDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
 import { leaveCreationWithGroup, navigateToGroupRoot, showGroupOnScreen } from './screen-layout-actions';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { projectDraftKey } from '@renderer/features/sessions/composer-drafts';
@@ -26,11 +26,11 @@ describe('the group itself is its timeline', () => {
   it('going back to the group while creating an agent in it leaves the creation; typed words go back to the group composer', () => {
     showGroupOnScreen('g1');
     setComposerVerb('g1', 'task', '', creating);
-    composerDrafts.set(taskDispatchDraftKey('g1'), 'look at the failing test');
+    composerDrafts.set(sessionDispatchDraftKey('g1'), 'look at the failing test');
     // The group is already the screen: nothing in the layout changes, the timeline must still come back.
     navigateToGroupRoot('g1');
     expect(readComposerVerb('g1')).toBeNull();
-    expect(composerDrafts.get(taskDispatchDraftKey('g1'))).toBe('');
+    expect(composerDrafts.get(sessionDispatchDraftKey('g1'))).toBe('');
     expect(takeComposerCarry('g1')).toBe('look at the failing test');
   });
 
@@ -51,7 +51,7 @@ describe('the group itself is its timeline', () => {
 describe('leaving the group ends the creation started in it', () => {
   afterEach(() => {
     for (const id of ['g1', 'g2']) setComposerVerb(id, null);
-    composerDrafts.discard(taskDispatchDraftKey('g1'));
+    composerDrafts.discard(sessionDispatchDraftKey('g1'));
     composerDrafts.discard(projectDraftKey('p1'));
     screenLayout.replaceWith(null);
     vi.restoreAllMocks();
@@ -61,15 +61,15 @@ describe('leaving the group ends the creation started in it', () => {
     const stop = leaveCreationWithGroup();
     showGroupOnScreen('g1');
     setComposerVerb('g1', 'task', '', creating);
-    composerDrafts.set(taskDispatchDraftKey('g1'), 'look at the failing test');
+    composerDrafts.set(sessionDispatchDraftKey('g1'), 'look at the failing test');
     showGroupOnScreen('g2');
     showGroupOnScreen('g1');
     expect(readComposerVerb('g1')).toBeNull();
-    expect(composerDrafts.get(taskDispatchDraftKey('g1'))).toBe('look at the failing test');
+    expect(composerDrafts.get(sessionDispatchDraftKey('g1'))).toBe('look at the failing test');
     // 「创建 Agent」 again: the creation is back, with the words.
     setComposerVerb('g1', 'task', '', creating);
     expect(readComposerVerb('g1')).toBe('task');
-    expect(composerDrafts.get(taskDispatchDraftKey('g1'))).toBe('look at the failing test');
+    expect(composerDrafts.get(sessionDispatchDraftKey('g1'))).toBe('look at the failing test');
     stop();
   });
 

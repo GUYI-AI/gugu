@@ -4,7 +4,7 @@ import { Avatar } from '@/components/Avatar';
 import { EngineIcon } from '@/components/AgentHarnessIdentity';
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard';
 import { memberNameHue } from '@/lib/memberNameHue';
-import { ComposerCardFrame, TaskCardHandedTo, TaskStatusMark } from '@/components/chat/ComposerCardView';
+import { ComposerCardFrame, TaskCardHandedTo, SessionStatusMark } from '@/components/chat/ComposerCardView';
 import { FileAttachmentCard } from '@/components/chat/FileAttachmentCard';
 import { MessageQuoteFrame } from '@/components/chat/MessageQuoteFrame';
 import { buildBubbleStyle } from '@/components/chat/messageBubbleStyle';
@@ -29,11 +29,11 @@ const senderOf = (message: SampleMessage) => (message.kind === 'task' ? 'owner' 
  * 示例项目群里那段已经发生过的对话(#709):一次真跑固化下来的。长相照群聊(MessageBubble 那一套量值、气泡、分组、时刻、
  * 任务卡、文件卡、引用、@),但这是读的 ❌ 悬停菜单、回应、已读 —— 那些在这里什么都做不了,就不画。
  */
-export function SampleProjectTranscript({ content, owner, onOpenFile, onOpenTask }: {
+export function SampleProjectTranscript({ content, owner, onOpenFile, onOpenSession }: {
   content: SampleProjectContent;
   owner: SampleProjectOwner;
   onOpenFile: (fileId: string) => void;
-  onOpenTask: () => void;
+  onOpenSession: () => void;
 }) {
   const { messages } = content;
   return (
@@ -58,7 +58,7 @@ export function SampleProjectTranscript({ content, owner, onOpenFile, onOpenTask
               groupedWithPrev={groupedWithPrev}
               groupedWithNext={groupedWithNext}
               onOpenFile={onOpenFile}
-              onOpenTask={onOpenTask}
+              onOpenSession={onOpenSession}
             />
           </div>
         );
@@ -67,14 +67,14 @@ export function SampleProjectTranscript({ content, owner, onOpenFile, onOpenTask
   );
 }
 
-function SampleMessageRow({ message, content, owner, groupedWithPrev, groupedWithNext, onOpenFile, onOpenTask }: {
+function SampleMessageRow({ message, content, owner, groupedWithPrev, groupedWithNext, onOpenFile, onOpenSession }: {
   message: SampleMessage;
   content: SampleProjectContent;
   owner: SampleProjectOwner;
   groupedWithPrev: boolean;
   groupedWithNext: boolean;
   onOpenFile: (fileId: string) => void;
-  onOpenTask: () => void;
+  onOpenSession: () => void;
 }) {
   const { t } = useTranslation('messaging');
   const mine = senderOf(message) === 'owner';
@@ -91,10 +91,10 @@ function SampleMessageRow({ message, content, owner, groupedWithPrev, groupedWit
         title={t('message.taskCard.task')}
         time={message.time}
         text={message.text}
-        onOpen={onOpenTask}
+        onOpen={onOpenSession}
         tour="sample-task-card"
       >
-        <TaskCardHandedTo agentName={content.agent.name} agentAvatar={null} agentUserId={SAMPLE_AGENT_SEED} note="" mark={<TaskStatusMark status="idle" />} />
+        <TaskCardHandedTo agentName={content.agent.name} agentAvatar={null} agentUserId={SAMPLE_AGENT_SEED} note="" mark={<SessionStatusMark status="idle" />} />
       </ComposerCardFrame>
     );
   } else if (message.kind === 'file') {

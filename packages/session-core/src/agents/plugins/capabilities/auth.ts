@@ -144,6 +144,12 @@ export type AgentAuthStatus =
 
 export type AgentAuthContext = {
   cli: string;
+  /**
+   * The version of `cli` as the session-start version gate reads it (the same reading and cache), for a harness
+   * whose commands differ by version (OpenCode 2.x needs `--standalone`, 1.x rejects it). null when the harness
+   * declares no version requirement or the version could not be read.
+   */
+  cliVersion?: string | null;
   exec: (
     command: string,
     args?: string[],

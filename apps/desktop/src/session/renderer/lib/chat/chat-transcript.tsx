@@ -51,7 +51,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { platform } from '@/platform';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 
-const onCopyError = (error: unknown) => toast({ title: translateSessionMessage('task.copyFailed'), description: messageForUser(error), tier: 'error' });
+const onCopyError = (error: unknown) => toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' });
 const writeClipboardText = (text: string) => platform.writeClipboardText(text);
 
 export type ChatTranscriptProps = Pick<

@@ -22,18 +22,18 @@ export function describeImplicitProjectFailure(failure: unknown, translate: Tran
   if (failure instanceof ImplicitSessionHomeProjectError) {
     switch (failure.reason) {
       case 'unavailable':
-        return translate('task.homeProjectUnavailable');
+        return translate('session.homeProjectUnavailable');
       case 'pending':
-        return translate('task.homeProjectPending');
+        return translate('session.homeProjectPending');
       case 'create-failed':
-        return translate('task.homeProjectCreateFailed');
+        return translate('session.homeProjectCreateFailed');
       case 'open-failed':
         return failure.detail
-          ? translate('task.homeProjectOpenFailedDetail', { detail: failure.detail })
-          : translate('task.homeProjectOpenFailed');
+          ? translate('session.homeProjectOpenFailedDetail', { detail: failure.detail })
+          : translate('session.homeProjectOpenFailed');
     }
   }
-  return translate('task.homeProjectFailed', {
+  return translate('session.homeProjectFailed', {
     detail: failure instanceof Error ? failure.message : String(failure)
   });
 }
@@ -57,17 +57,17 @@ type MachineCreateTarget = {
 };
 
 /** That machine's task workspace (#609), ensured again on reconnect or a new composer (it may have come back without it). */
-const machineTaskWorkspace = replica({
+const machineSessionWorkspace = replica({
   name: 'machineTaskWorkspace',
   scope: 'account',
   networkMode: 'always',
   read: async (_owner, deviceId: string): Promise<string> => {
-    const id = await remoteHostsStore.ensureTaskWorkspace(deviceId);
+    const id = await remoteHostsStore.ensureSessionWorkspace(deviceId);
     if (!id) throw new ImplicitSessionHomeProjectError('unavailable');
     return id;
   },
   fresh: Infinity,
-  watch: { group: (deviceId) => deviceId, start: (_owner, deviceId) => onMachineReconnected(deviceId, () => { void machineTaskWorkspace.refresh(deviceId); }) },
+  watch: { group: (deviceId) => deviceId, start: (_owner, deviceId) => onMachineReconnected(deviceId, () => { void machineSessionWorkspace.refresh(deviceId); }) },
 });
 
 export type MachineCreateContext = {
@@ -94,7 +94,7 @@ export function useMachineCreateContext(target: MachineCreateTarget | null): Mac
   // #7199 选了一台睡着的云电脑做目标 ❌ 当场叫醒:新建框里开始输入才叫(useWakeCloudOnInput,看一眼不该扣积分);
   // 醒了线自己连上、项目照常解析、发送键自己亮;草稿一直留着。
   // Held while the machine is away (❌ "not known" every time the line drops); a failed read again is no project.
-  const workspace = useReplica(machineTaskWorkspace, target && !target.projectId ? [target.deviceId] : null, { read: connected });
+  const workspace = useReplica(machineSessionWorkspace, target && !target.projectId ? [target.deviceId] : null, { read: connected });
   const failure = workspace.state === 'error' || workspace.state === 'value' ? workspace.error : null;
   const label = device?.label ?? target?.deviceId ?? '';
   useMachineCreateNotice(target, device, connection, label, translate);

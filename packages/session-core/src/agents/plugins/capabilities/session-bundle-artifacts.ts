@@ -68,6 +68,11 @@ export interface GeneratedSymlink {
    * 与 optionalSource 互斥(同时为真 = 声明自相矛盾,物化时 fail loud)。
    */
   ensureSourceDirectory?: boolean;
+  /**
+   * The skill this link mounts. One skill that cannot be linked (a source that went away, a link the OS refuses) is
+   * skipped and reported back by name; it does not stop the session's other capabilities from loading.
+   */
+  skill?: string;
 }
 
 export interface DirectorySymlinkOverlay {

@@ -72,7 +72,7 @@ export function updateDeviceSessions(deviceId: string, patch: Partial<DeviceSess
 
 /** Explicit summary consumers, such as the member picker, retain phone reads.
  * Account task panes do not retain this directory; the last consumer releases it. */
-export function requestPhoneTaskDirectory(): () => void {
+export function requestPhoneSessionDirectory(): () => void {
   const state = directoryState()
   state.phoneReaders += 1
   if (state.phoneReaders === 1) for (const listener of state.demandListeners) listener()
@@ -85,16 +85,16 @@ export function requestPhoneTaskDirectory(): () => void {
   }
 }
 
-function phoneTaskDirectoryRequested(): boolean { return directoryState().phoneReaders > 0 }
-function subscribePhoneTaskDirectory(listener: () => void): () => void {
+function phoneSessionDirectoryRequested(): boolean { return directoryState().phoneReaders > 0 }
+function subscribePhoneSessionDirectory(listener: () => void): () => void {
   const listeners = directoryState().demandListeners
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }
-export function usePhoneTaskDirectoryRequested(): boolean {
-  return useSyncExternalStore(subscribePhoneTaskDirectory, phoneTaskDirectoryRequested)
+export function usePhoneSessionDirectoryRequested(): boolean {
+  return useSyncExternalStore(subscribePhoneSessionDirectory, phoneSessionDirectoryRequested)
 }
-export function usePhoneTaskDirectory(): void { useEffect(requestPhoneTaskDirectory, []) }
+export function usePhoneSessionDirectory(): void { useEffect(requestPhoneSessionDirectory, []) }
 
 /** The shell publishes its existing account device list across the two React roots. No workspace capability is implied. */
 export function publishDirectoryDevices(devices: readonly Device[]): void {

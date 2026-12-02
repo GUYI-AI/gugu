@@ -486,6 +486,9 @@ type V2PartRow = { message_id: string; ordinal: number; type: string; call_id: s
  *   so that is the part's id here too; the record then shares ids with the live stream, as on 1.x.
  * - a tool part says `id` / `name` and keeps its output as `state.content` text blocks.
  * - an error is `{ type, message, status }` on the assistant message.
+ * - a session 2.x migrated from the 1.x tables (2.4.3, first run on a 1.x database: `session_v2.version` is the 1.x
+ *   version) keeps each message's parts inline in `data.content`, in order, and has no `session_part` rows. The same
+ *   session stays in the 1.x `session` table; the 2.x copy is the one 2.x continues, so that is the one read.
  */
 function selectV2(db: Database.Database, sessionId: string, since?: number): { messages: MessageRow[]; parts: PartRow[] } {
   const tail = since === undefined ? '' : ' and time_updated >= ?';
@@ -500,6 +503,7 @@ function selectV2(db: Database.Database, sessionId: string, since?: number): { m
   ).all(...args) as V2PartRow[];
   const messages: MessageRow[] = [];
   const parts: PartRow[] = [];
+  const withPartRows = new Set(v2Parts.map(row => row.message_id));
   for (const row of rows) {
     const data = parseJson(row.data);
     messages.push({ ...row, data: data ? JSON.stringify(v1MessageData(row.type, data)) : row.data });
@@ -509,6 +513,17 @@ function selectV2(db: Database.Database, sessionId: string, since?: number): { m
         data: JSON.stringify({ type: 'text', text: data.text }),
       });
     }
+    // Migrated from 1.x: the parts are inline. A message with part rows of its own is read from those.
+    const inline = data && Array.isArray(data.content) && !withPartRows.has(row.id) ? data.content : [];
+    inline.forEach((value: unknown, ordinal: number) => {
+      const part = asRecord(value);
+      const type = typeof part?.type === 'string' ? part.type : null;
+      if (!part || !type) return;
+      v2Parts.push({
+        message_id: row.id, ordinal, type, call_id: typeof part.id === 'string' ? part.id : null,
+        time_created: row.time_created, time_updated: row.time_updated, data: JSON.stringify(part),
+      });
+    });
   }
   for (const row of v2Parts) {
     const data = parseJson(row.data);

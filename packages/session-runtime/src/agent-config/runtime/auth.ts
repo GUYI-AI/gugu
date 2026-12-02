@@ -216,8 +216,8 @@ export class AgentAuthManager {
   }
 
   /** 排队跑一个探测:前一个(不论成败)结束后才轮到它。 */
-  private inProbeLane<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.probeTail.then(task, task);
+  private inProbeLane<T>(session: () => Promise<T>): Promise<T> {
+    const run = this.probeTail.then(session, session);
     this.probeTail = run.catch(() => undefined);
     return run;
   }

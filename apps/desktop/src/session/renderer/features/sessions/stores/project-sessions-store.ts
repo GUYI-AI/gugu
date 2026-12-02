@@ -52,7 +52,7 @@ import { workspaceRegistry } from './workspace-registry';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { rendererLogger } from '../../../../../lib/log';
 import { agentsMetadata } from '@renderer/lib/stores/agent-replicas';
-import { rememberTask } from '@renderer/features/command-palette/recent-tasks';
+import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 
 /**
  * 这一家 hooks descriptor 的 kind(#6206 状态源判据的输入),读 `useAgents` 同一份清单:composer 选 harness 时
@@ -161,7 +161,7 @@ export class ProjectSessionsStore {
       // 归档 = 这条会话离开列表:与删除同形,收起它在会话页的那一份(恢复时 session:created 再放回来)。
       onMachineEvent(machine, sessionChangedChannel, ({ sessionId, projectId: evtProjectId, changes }) => {
         if (evtProjectId !== this.projectId || !changes.archivedAt) return;
-        rememberTask(sessionId, true);
+        rememberSession(sessionId, true);
         this._removeSessionLocally(sessionId);
       }),
       onMachineEvent(machine, sessionProvisionProgressChannel, ({ sessionId, projectId: evtProjectId, message }) => {
@@ -187,8 +187,8 @@ export class ProjectSessionsStore {
         const label = type[0].toUpperCase() + type.slice(1);
         notify({
           title: sessionName
-            ? translateSessionMessage('taskError.scriptFailedForTask', { label, sessionName })
-            : translateSessionMessage('taskError.scriptFailed', { label }),
+            ? translateSessionMessage('sessionError.scriptFailedForTask', { label, sessionName })
+            : translateSessionMessage('sessionError.scriptFailed', { label }),
           // description 是用户自己那段脚本的输出,不是内部报错 —— 留着。
           description: message,
           tier: 'error',

@@ -79,12 +79,12 @@ describe('kickInboxWhenAuthed (#7225)', () => {
     expect(unhandled).toEqual([])
   })
   it('reports boot failure through the shared owner without rejecting startup', async () => {
-    const tasks = new SessionBootTasks(vi.fn())
+    const sessions = new SessionBootTasks(vi.fn())
     await expect(kickInboxWhenAuthed({ agentUserId: 'bad-agent', trigger: 'boot-scan', getAuth: async () => auth,
       kick: () => { throw new Error('boot inbox refusal') }, log: { warn: vi.fn() },
-      onFailure: error => tasks.record('inbox-wake', 'bad-agent', error),
+      onFailure: error => sessions.record('inbox-wake', 'bad-agent', error),
     })).resolves.toBeUndefined()
-    expect(tasks.snapshot()).toEqual([{ operation: 'inbox-wake', taskId: 'bad-agent', message: 'boot inbox refusal' }])
+    expect(sessions.snapshot()).toEqual([{ operation: 'inbox-wake', taskId: 'bad-agent', message: 'boot inbox refusal' }])
   })
 
 })

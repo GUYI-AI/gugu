@@ -6,7 +6,7 @@ import { hostCatalog } from '../../../shared/host-localization'
 import { readCachedDevices } from '@/store/devicesCache'
 import { directoryRows, liveDeviceSessions, rowOpens } from '@/session/shared/remote-sessions/session-directory'
 import { RESOURCE_ACTIONS, type ResourceContext } from '@/session/shared/resource-actions'
-import { composeChatDraft, composeTaskDraft } from '../composeDraft'
+import { composeChatDraft, composeSessionDraft } from '../composeDraft'
 import { pickDispatchTarget } from '../dispatchAsk'
 import { notify } from '../notices'
 import { notifyCopied } from '../copyFeedback'
@@ -40,7 +40,7 @@ export async function runResourceAction(id: (typeof RESOURCE_ACTIONS)[number]['i
       const agent = picked.to.agent
       const row = rows.find(row => `user:${row.session.agent?.userId}` === agent)
       if (!row) throw new Error('That agent has no task composer available here')
-      await composeTaskDraft(row, picked.text)
+      await composeSessionDraft(row, picked.text)
     }
   } catch (error) { notify({ tier: 'error', title: error instanceof Error ? error.message : String(error) }) }
 }

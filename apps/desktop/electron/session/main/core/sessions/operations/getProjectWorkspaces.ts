@@ -4,7 +4,7 @@ import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
 import type { ProjectWorkspace } from '@shared/core/workspaces/project-workspace';
 import { resolveWorkspaceKind } from '../../workspaces/resolve-workspace-kind';
-import { taskName } from '../task-name';
+import { sessionName } from '../session-name';
 
 /**
  * Returns all workspaces for a project:
@@ -95,7 +95,7 @@ export async function getProjectWorkspaces(projectId: string): Promise<ProjectWo
       linesAdded: row.wsLinesAdded,
       linesDeleted: row.wsLinesDeleted,
       sessionId: row.sessionId,
-      title: taskName({ id: row.sessionId, config: row.sessionConfig }),
+      title: sessionName({ id: row.sessionId, config: row.sessionConfig }),
       isLive: !!workspaceRegistry.get(row.wsId),
       linkedSessionCount: wsSessionCount.get(row.wsId) ?? 0,
     });
