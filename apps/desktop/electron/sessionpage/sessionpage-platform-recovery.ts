@@ -225,7 +225,7 @@ export class SessionpagePlatformRecoveryCoordinator {
   async ensureReady(sessionId: string, _trigger = 'use'): Promise<SessionpageSessionReadyResult> {
     const target = await this.deps.resolveTarget(sessionId) ?? this.targets.get(sessionId) ?? null
     if (!target) return { status: 'ready' }
-    if (target.credentialGeneration && this.deps.currentGeneration && !this.deps.currentGeneration(sessionId)) {
+    if (this.isRecoveryTargetReleased(sessionId, target)) {
       this.forget(sessionId)
       return { status: 'failed', error: 'platform credential recovery target was released' }
     }
@@ -233,47 +233,14 @@ export class SessionpagePlatformRecoveryCoordinator {
     const activeFlight = this.flights.get(sessionId)
     if (activeFlight) return requestManaged && this.states.get(sessionId)?.status !== 'failed'
       ? { status: 'ready' } : activeFlight
-    this.targets.set(sessionId, target)
-    const previous = this.states.get(sessionId)
-    // A credential generation that supersedes the one a prior state belongs to invalidates that state —
-    // including a terminal `failed`. A failure verdict against an older generation must not outlive the lease it
-    // judged: once a new generation is current, re-evaluate from scratch (→ live, or expired → reopen) instead of
-    // rejecting every later delivery. (Same-generation `failed` still sticks until an explicit retry.)
-    if (previous?.credentialGeneration && previous.credentialGeneration !== target.credentialGeneration
-      && (previous.status === 'live' || previous.status === 'expired' || previous.status === 'failed')) {
-      this.states.delete(sessionId)
-    }
-
+    this.rememberRecoveryTarget(sessionId, target)
     const lifecycle = this.deps.credentialLifecycleFor?.(target) ?? null
-    if (target.credentialGeneration && !lifecycle) {
-      const error = `credential lifecycle is undeclared for ${target.providerId}/${target.surface}`
-      this.publish(target, { status: 'failed', error })
-      return { status: 'failed', error }
-    }
-    if (target.credentialGeneration && lifecycle?.recovery !== 'reopen') {
-      const error = `credential recovery is unsupported for ${target.providerId}/${target.surface}`
-      this.publish(target, { status: 'failed', error })
-      return { status: 'failed', error }
-    }
+    const unsupported = this.rejectUndeclaredRecovery(target, lifecycle)
+    if (unsupported) return unsupported
 
-    const pending = this.pendingObservations.get(sessionId)
-    if (pending) {
-      this.pendingObservations.delete(sessionId)
-      const generation = target.credentialGeneration
-      if (generation && pending.generation === generation) {
-        this.recordObservation(sessionId, pending)
-      }
-    }
-
-    const current = this.states.get(sessionId)
-    if (current?.status === 'failed') return { status: 'failed', error: current.error ?? 'platform credential recovery failed' }
-    if (current?.status === 'reopening') return requestManaged ? { status: 'ready' } : this.waitForFlight(sessionId)
-    if (this.deps.isExpired(sessionId)) this.markExpired(target)
-
-    const next = this.states.get(sessionId)
-    if (!next || next.status === 'live') return { status: 'ready' }
-    if (next.status === 'failed') return { status: 'failed', error: next.error ?? 'platform credential recovery failed' }
-    if (next.status !== 'expired') return { status: 'ready' }
+    this.applyPendingObservation(sessionId, target)
+    const admission = this.readRecoveryAdmission(sessionId, target, requestManaged)
+    if (admission) return admission
 
     // An active turn belongs to the old inference owner. Reopening it here would preserve only
     // history and necessarily interrupt the provider's in-flight work. Leave the state expired so
@@ -285,6 +252,77 @@ export class SessionpagePlatformRecoveryCoordinator {
       if (turnInFlight) return { status: 'ready' }
     }
 
+    return this.startRecoveryFlight(sessionId, target, lifecycle, requestManaged)
+  }
+
+  private isRecoveryTargetReleased(sessionId: string, target: SessionpagePlatformRecoveryTarget): boolean {
+    return Boolean(target.credentialGeneration && this.deps.currentGeneration && !this.deps.currentGeneration(sessionId))
+  }
+
+  private rememberRecoveryTarget(sessionId: string, target: SessionpagePlatformRecoveryTarget): void {
+    this.targets.set(sessionId, target)
+    const previous = this.states.get(sessionId)
+    // A credential generation that supersedes the one a prior state belongs to invalidates that state —
+    // including a terminal `failed`. A failure verdict against an older generation must not outlive the lease it
+    // judged: once a new generation is current, re-evaluate from scratch (→ live, or expired → reopen) instead of
+    // rejecting every later delivery. (Same-generation `failed` still sticks until an explicit retry.)
+    if (previous?.credentialGeneration && previous.credentialGeneration !== target.credentialGeneration
+      && (previous.status === 'live' || previous.status === 'expired' || previous.status === 'failed')) {
+      this.states.delete(sessionId)
+    }
+  }
+
+  private rejectUndeclaredRecovery(
+    target: SessionpagePlatformRecoveryTarget,
+    lifecycle: SessionCredentialLifecycle | null,
+  ): SessionpageSessionReadyResult | null {
+    if (target.credentialGeneration && !lifecycle) {
+      const error = `credential lifecycle is undeclared for ${target.providerId}/${target.surface}`
+      this.publish(target, { status: 'failed', error })
+      return { status: 'failed', error }
+    }
+    if (target.credentialGeneration && lifecycle?.recovery !== 'reopen') {
+      const error = `credential recovery is unsupported for ${target.providerId}/${target.surface}`
+      this.publish(target, { status: 'failed', error })
+      return { status: 'failed', error }
+    }
+    return null
+  }
+
+  private applyPendingObservation(sessionId: string, target: SessionpagePlatformRecoveryTarget): void {
+    const pending = this.pendingObservations.get(sessionId)
+    if (pending) {
+      this.pendingObservations.delete(sessionId)
+      const generation = target.credentialGeneration
+      if (generation && pending.generation === generation) {
+        this.recordObservation(sessionId, pending)
+      }
+    }
+  }
+
+  private readRecoveryAdmission(
+    sessionId: string,
+    target: SessionpagePlatformRecoveryTarget,
+    requestManaged: boolean,
+  ): SessionpageSessionReadyResult | Promise<SessionpageSessionReadyResult> | null {
+    const current = this.states.get(sessionId)
+    if (current?.status === 'failed') return { status: 'failed', error: current.error ?? 'platform credential recovery failed' }
+    if (current?.status === 'reopening') return requestManaged ? { status: 'ready' } : this.waitForFlight(sessionId)
+    if (this.deps.isExpired(sessionId)) this.markExpired(target)
+
+    const next = this.states.get(sessionId)
+    if (!next || next.status === 'live') return { status: 'ready' }
+    if (next.status === 'failed') return { status: 'failed', error: next.error ?? 'platform credential recovery failed' }
+    if (next.status !== 'expired') return { status: 'ready' }
+    return null
+  }
+
+  private startRecoveryFlight(
+    sessionId: string,
+    target: SessionpagePlatformRecoveryTarget,
+    lifecycle: SessionCredentialLifecycle | null,
+    requestManaged: boolean,
+  ): SessionpageSessionReadyResult | Promise<SessionpageSessionReadyResult> {
     const existing = this.flights.get(sessionId)
     if (existing) return requestManaged ? { status: 'ready' } : this.waitForFlight(sessionId)
     const run = Symbol(sessionId)
