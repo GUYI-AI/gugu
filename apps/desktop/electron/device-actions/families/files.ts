@@ -584,10 +584,8 @@ function rootGroup(root: FileRoot): ActionGroupDef {
 
 // ───────────────────────── 动作 ─────────────────────────
 
-export function createFilesFamily(options: { findRipgrep?: () => Promise<string | null> } = {}): ActionFamily {
-  const findRipgrep = options.findRipgrep ?? defaultFindRipgrep
-
-  const list = fileAction({
+function createListAction(): ActionDef {
+  return fileAction({
     name: 'fs.list',
     title: '列目录',
     titleEn: 'List folder',
@@ -699,8 +697,10 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       })
     },
   })
+}
 
-  const read = fileAction({
+function createReadAction(): ActionDef {
+  return fileAction({
     name: 'fs.read',
     title: '读文件',
     titleEn: 'Read file',
@@ -777,8 +777,10 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       })
     },
   })
+}
 
-  const write = fileAction({
+function createWriteAction(): ActionDef {
+  return fileAction({
     name: 'fs.write',
     title: '写文件',
     titleEn: 'Write file',
@@ -840,8 +842,10 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       return ok({ path: where.path, bytesWritten: data.length, created: !existing, mode, ...(metadataKept ? {} : { metadataKept: false }) })
     },
   })
+}
 
-  const patch = fileAction({
+function createPatchAction(): ActionDef {
+  return fileAction({
     name: 'fs.patch',
     title: '改文件',
     titleEn: 'Edit file',
@@ -927,8 +931,10 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       return ok({ path: where.path, written: !dryRun, dryRun, edits: results, diff, ...(diffTruncated ? { diffTruncated: true } : {}), ...(kept ? {} : { metadataKept: false }) })
     },
   })
+}
 
-  const mkdir = fileAction({
+function createMkdirAction(): ActionDef {
+  return fileAction({
     name: 'fs.mkdir',
     title: '建文件夹',
     titleEn: 'Create folder',
@@ -957,19 +963,21 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       return ok({ path: where.path, alreadyExisted: false })
     },
   })
+}
 
-  /** 目标已经有东西:没说 overwrite 就拒;说了也先问人(被替换的进废纸篓)。 */
-  const conflict = (args: Args, verb: string, from: string, to: string, existing: fs.Stats): Outcome | null => {
-    if (args.overwrite !== true) return bad(`${to} already exists. To replace it, call again with overwrite: true (the person will be asked first; the replaced item goes to the Trash).`)
-    if (args[DEVICE_ACTION_CONFIRMED_ARG] === true) return null
-    return askFirst(
-      `${to} already exists. Ask the person, then call again with overwrite: true and confirmed: true.`,
-      `「${to}」已经有了${existing.isDirectory() ? '（是个文件夹）' : `（${sizeText(existing.size)}）`}，要用${verb}的「${from}」替换它吗？被替换的那个会移到废纸篓。`,
-      { source: from, destination: to, destinationType: typeOf(existing) },
-    )
-  }
+/** 目标已经有东西:没说 overwrite 就拒;说了也先问人(被替换的进废纸篓)。 */
+function conflict(args: Args, verb: string, from: string, to: string, existing: fs.Stats): Outcome | null {
+  if (args.overwrite !== true) return bad(`${to} already exists. To replace it, call again with overwrite: true (the person will be asked first; the replaced item goes to the Trash).`)
+  if (args[DEVICE_ACTION_CONFIRMED_ARG] === true) return null
+  return askFirst(
+    `${to} already exists. Ask the person, then call again with overwrite: true and confirmed: true.`,
+    `「${to}」已经有了${existing.isDirectory() ? '（是个文件夹）' : `（${sizeText(existing.size)}）`}，要用${verb}的「${from}」替换它吗？被替换的那个会移到废纸篓。`,
+    { source: from, destination: to, destinationType: typeOf(existing) },
+  )
+}
 
-  const move = fileAction({
+function createMoveAction(): ActionDef {
+  return fileAction({
     name: 'fs.move',
     title: '移动或改名',
     titleEn: 'Move or rename',
@@ -1020,8 +1028,10 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       return ok({ source: src.path, destination: dst.path, replaced: existing !== null && !same })
     },
   })
+}
 
-  const copy = fileAction({
+function createCopyAction(): ActionDef {
+  return fileAction({
     name: 'fs.copy',
     title: '复制',
     titleEn: 'Copy',
@@ -1082,14 +1092,16 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       return ok({ source: src.path, destination: dst.path, cloned, replaced: existing !== null })
     },
   })
+}
 
-  const trashPaths = (args: Args): string[] => {
-    const value = args.path
-    const list = Array.isArray(value) ? value : [value]
-    return [...new Set(list.filter((p): p is string => typeof p === 'string').map((p) => p.trim()).filter(Boolean))]
-  }
+function trashPaths(args: Args): string[] {
+  const value = args.path
+  const list = Array.isArray(value) ? value : [value]
+  return [...new Set(list.filter((p): p is string => typeof p === 'string').map((p) => p.trim()).filter(Boolean))]
+}
 
-  const trash = fileAction({
+function createTrashAction(): ActionDef {
+  return fileAction({
     name: 'fs.trash',
     title: '移到废纸篓',
     titleEn: 'Move to Trash',
@@ -1146,8 +1158,10 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       return ok({ trashed, ...(errors.length > 0 ? { errors } : {}) })
     },
   })
+}
 
-  const stat = fileAction({
+function createStatAction(): ActionDef {
+  return fileAction({
     name: 'fs.stat',
     title: '看文件信息',
     titleEn: 'File info',
@@ -1205,8 +1219,10 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       return ok(data)
     },
   })
+}
 
-  const find = fileAction({
+function createFindAction(): ActionDef {
+  return fileAction({
     name: 'fs.find',
     title: '找文件',
     titleEn: 'Find files',
@@ -1266,8 +1282,10 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       return ok({ total: kept.length, results, truncated: kept.length > limit, ...(found.length !== kept.length ? { filteredOut: found.length - kept.length } : {}), searched: dirs })
     },
   })
+}
 
-  const grep = fileAction({
+function createGrepAction(findRipgrep: () => Promise<string | null>): ActionDef {
+  return fileAction({
     name: 'fs.grep',
     title: '搜文件内容',
     titleEn: 'Search file contents',
@@ -1384,8 +1402,10 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       })
     },
   })
+}
 
-  const ocr = fileAction({
+function createOcrAction(): ActionDef {
+  return fileAction({
     name: 'fs.ocr',
     title: '识别图中文字',
     titleEn: 'Recognize text (OCR)',
@@ -1431,8 +1451,10 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       })
     },
   })
+}
 
-  const tags = fileAction({
+function createTagsAction(): ActionDef {
+  return fileAction({
     name: 'fs.tags',
     title: 'Finder 标签',
     titleEn: 'Finder tags',
@@ -1485,14 +1507,16 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       return ok({ path: where.path, tags: now })
     },
   })
+}
 
-  /** 连上了的位置里带某个标签(或任何标签)的文件。 */
-  const taggedFiles = async (ctx: ActionRunContext, scope: Scope, name?: string) => {
-    const all = await scopedPaths(await spotlight(ctx, scope.searchDirs(), name ? `kMDItemUserTags == "${mdq(name)}"cd` : 'kMDItemUserTags == "*"'), scope)
-    return { files: all.slice(0, 5000), truncated: all.length > 5000 }
-  }
+/** 连上了的位置里带某个标签(或任何标签)的文件。 */
+async function taggedFiles(ctx: ActionRunContext, scope: Scope, name?: string) {
+  const all = await scopedPaths(await spotlight(ctx, scope.searchDirs(), name ? `kMDItemUserTags == "${mdq(name)}"cd` : 'kMDItemUserTags == "*"'), scope)
+  return { files: all.slice(0, 5000), truncated: all.length > 5000 }
+}
 
-  const registry = fileAction({
+function createTagRegistryAction(): ActionDef {
+  return fileAction({
     name: 'fs.tags_registry',
     title: '管理标签',
     titleEn: 'Manage tags',
@@ -1585,8 +1609,10 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       return ok({ ...(action === 'rename' ? { oldName: from, newName: to } : { name: from }), filesModified: changed.length, ...(errors.length > 0 ? { errors } : {}) })
     },
   })
+}
 
-  const volumes = fileAction({
+function createVolumesAction(): ActionDef {
+  return fileAction({
     name: 'fs.volumes.list',
     title: '列出磁盘',
     titleEn: 'List volumes',
@@ -1602,8 +1628,10 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       return ok({ total: list.length, volumes: list })
     },
   })
+}
 
-  const xattr = fileAction({
+function createXattrAction(): ActionDef {
+  return fileAction({
     name: 'fs.xattr',
     title: '扩展属性',
     titleEn: 'Extended attributes',
@@ -1686,9 +1714,32 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       return ok({ path: where.path, name, ...(action === 'set' ? { value: args.value } : { deleted: true }) })
     },
   })
+}
+
+
+export function createFilesFamily(options: { findRipgrep?: () => Promise<string | null> } = {}): ActionFamily {
+  const findRipgrep = options.findRipgrep ?? defaultFindRipgrep
+  const actions = [
+    createListAction(),
+    createReadAction(),
+    createWriteAction(),
+    createPatchAction(),
+    createMkdirAction(),
+    createMoveAction(),
+    createCopyAction(),
+    createTrashAction(),
+    createStatAction(),
+    createFindAction(),
+    createGrepAction(findRipgrep),
+    createOcrAction(),
+    createTagsAction(),
+    createTagRegistryAction(),
+    createVolumesAction(),
+    createXattrAction(),
+  ]
 
   return {
     groups: [rootGroup('files.desktop'), rootGroup('files.documents'), rootGroup('files.downloads'), rootGroup('files.other')],
-    actions: [list, read, write, patch, mkdir, move, copy, trash, stat, find, grep, ocr, tags, registry, volumes, xattr],
+    actions,
   }
 }
