@@ -12,6 +12,7 @@ export { carriedPlatformModel, resolveCreateModelChoice, resolveSpawnModelSelect
 // Read the same settings the new-session box writes.
 export async function newSessionMemory(): Promise<NewSessionMemory> {
   const { appSettingsService } = await import('@main/core/settings/settings-service');
+  // Owner 10-28: new sessions use the common mode regardless of the remembered terminal toggle.
   return { ...(await appSettingsService.get('newSessionMemory')), sessionView: DEFAULT_SESSION_VIEW };
 }
 

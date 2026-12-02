@@ -45,8 +45,9 @@ export function configureDesktopRuntimeEnvironment(
     }
     env.GUGU_HOME = home
   }
-  // Gugu's tmux uses its own socket and can run without the login PATH.
+  // @@@tmux-socket-isolation Keep Gugu sessions off the user's default tmux socket, with a separate label per tier.
   if (!env.GUGU_TMUX_SOCKET_LABEL) env.GUGU_TMUX_SOCKET_LABEL = `gugu${tierSuffix(tier)}`
+  // @@@spawn-tmux-bin Prefer the bundled executable so an app launch works without the shell's PATH.
   if (!env.GUGU_TMUX_BIN) {
     const resources = app.isPackaged ? process.resourcesPath : app.getAppPath()
     const bundledTmux = process.platform === 'win32'
@@ -57,6 +58,7 @@ export function configureDesktopRuntimeEnvironment(
       log(`[tmux] using bundled tmux: ${bundledTmux}`)
     }
   }
+  // @@@tier-device-id #523 Core includes the build tier so live and beta register separately. Production keeps the legacy device id.
   if (!env.GUGU_TIER) env.GUGU_TIER = tier
   // Report the actual build in device heartbeats even when a parent exported these variables.
   env.GUGU_APP_VERSION = app.getVersion()
@@ -64,9 +66,11 @@ export function configureDesktopRuntimeEnvironment(
 }
 
 export function configureDesktopLaunchSwitches(devtoolsLockLogger: Pick<ReturnType<typeof createLogger>, 'warn'>): void {
+  // @@@yatu-cdp The UI test browser can opt in via GUGU_DEBUG_PORT. CDP stays off by default.
   // @@@devtools-lock Locked builds refuse an explicit debug port. Install launch switches before app readiness.
   if (process.env.GUGU_DEBUG_PORT) {
     if (isDevtoolsLocked()) {
+      // ❌ Log an explicitly rejected debug port. Silence would lead someone debugging to a port that never opened.
       devtoolsLockLogger.warn(
         { port: process.env.GUGU_DEBUG_PORT },
         '装机包忽略 GUGU_DEBUG_PORT:CDP 端口在锁定态下一律不开',

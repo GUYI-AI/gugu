@@ -90,6 +90,7 @@ export function usePty(
   const latest = useRef(options);
   latest.current = options;
   const paneSizing = usePaneSizingContext();
+  // The connection effect only tracks sessionId. Read context from a ref so changes in the current view do not reconnect its terminal.
   const paneSizingRef = useRef(paneSizing);
   paneSizingRef.current = paneSizing;
 
@@ -199,6 +200,7 @@ export function usePty(
       if (filtered) sendInput(filtered);
     }));
     // Observe existing output without adding a hidden remote subscription.
+    // Observe FrontendPty's output stream. An extra IPC listener would keep remote output subscribed after this view is gone.
     cleanups.push(observePtyOutput((id) => {
       if (id === ptySessionId) ptyStartedRef.current = true;
     }));

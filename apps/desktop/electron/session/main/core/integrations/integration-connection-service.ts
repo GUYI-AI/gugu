@@ -104,6 +104,7 @@ function connectionCheckFailure(
   return {
     connected: false,
     error: error instanceof Error ? error.message : 'Connection check failed.',
+    // ❌ Rejected or unsupported renewal leaves the connection expired. Ask the person to reconnect in the app's language.
     ...(duringRefresh && error instanceof McpReauthorizationRequiredError ? { errorType: 'authorization_expired' } : {}),
     capabilities,
   };
@@ -511,6 +512,7 @@ export class IntegrationConnectionService {
         credentials: result.credentials ?? credentials,
       });
     } catch (error) {
+      // A missing keychain needs a localized next step. An English IPC error does not tell the person what to do.
       if (!(error instanceof SecureStorageUnavailableError)) throw error;
       return { success: false, error: error.message, errorType: 'secure_storage_unavailable' };
     }

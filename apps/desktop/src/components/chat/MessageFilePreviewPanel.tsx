@@ -49,6 +49,7 @@ interface MessageFilePreviewPanelProps {
   loadingLabel?: string
   loadingFraction?: number
   actions?: MessageActionItem[]
+  // #7193 A machine-streamed mobile attachment may have no external URL. Hide system-open in that case.
   onOpenExternal?: () => void
   onBack?: () => void
   onClose: () => void
@@ -60,6 +61,7 @@ interface MessageFilePreviewPanelProps {
   folders?: readonly { name: string; open?: () => void }[]
   onEdit?: () => void
   unreadableAction?: ReactNode
+  // Owner 11-08 put this connection state in the header to keep the document free of an extra bar.
   connection?: ReactNode
   selectable?: FileTextSelection
   annotation?: Omit<HtmlPreviewAnnotationContext, 'toolbar'>

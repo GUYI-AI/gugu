@@ -210,6 +210,7 @@ export function resolveDeviceHostInfo(env: NodeJS.ProcessEnv = process.env, deps
     } catch { /* An unavailable outcome is not an active update or a failed heartbeat. */ }
     addBootDiagnostics()
     // Report disk space available to the account user on the server's data volume.
+    // #6264 Report data-volume space on the 30 s heartbeat. A full disk broke updates, saves and auth renewal while the device still appeared online.
     const disk = readDiskSpace(home, deps.statfs ?? statfsSync)
     if (disk) info.server_disk = disk
     const rollback = text ? parseServerRollback(text, nowMs, env.GUGU_APP_VERSION ?? env.GUGU_TASK_HOST_VERSION) : null

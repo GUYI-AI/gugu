@@ -3,7 +3,8 @@ import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import { TAB_POSITION_VAR, settledTab, tabPosition } from './settledTab'
 import { SurfaceShown } from '@/lib/retainedSurface'
 
-// @@@mobile-tab-pager: native scroll-snap handles tracking, momentum and settling.
+// @@@mobile-tab-pager #6730 Native scroll-snap supplies direction, momentum and vertical/nested-scroll priority.
+// ❌ #3284 Custom touch tracking waited until release so nothing moved during the drag, then chose the reverse direction.
 // Keep the wrappers mounted across the 720px breakpoint; on desktop they use display:contents.
 const CONTENTS: CSSProperties = { display: 'contents' }
 const PAGE: CSSProperties = {

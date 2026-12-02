@@ -363,6 +363,7 @@ function useNameWhenAppears(devices: readonly Device[], rename: (deviceId: strin
   }, [])
 }
 
+// Owner 10-28: show the likely replacement and ask before removal. Tap reveals the explanation on phones, where hover is unavailable.
 function ReplacedHint({ by, onRemove }: { by: Device; onRemove: () => void }) {
   const { t } = useTranslation('settings')
   const [open, setOpen] = useState(false)

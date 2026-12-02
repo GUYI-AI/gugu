@@ -1094,9 +1094,11 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   ) {
     const conversation = from && this._registry.has(from.kind) && this._registry.get(from.kind).conversation === true;
     // A link to this tab's own place may not move it out of the pair.
+    // Owner 11-03: reopen with the previous placement. Separate stays separate, and beside stays beside.
     const shownBefore = intent !== 'newTab' ? this._placementMemory.read(this._placementId(kind, state)) : undefined;
     const remembered = inPlace && shownBefore === 'beside' ? undefined : shownBefore;
     // Only explicit new tabs can open a second copy of a resource.
+    // Owner 10-24: reuse an already-open resource tab. Explicitly opening a new tab gives it a distinct context.
     const key = this._registry.get(kind).resourceKey(state as never);
     const matches = ({ kind: candidate, state }: { kind: string; state: unknown }) =>
       candidate === kind && this._registry.get(kind).resourceKey(state as never) === key;

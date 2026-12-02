@@ -227,6 +227,7 @@ type PlatformHooksContext = {
 }
 
 /** Keep the live adapter's lease across idempotent starts, including config-owned providers (#5552). */
+// ❌ Re-signing revokes the lease still in the live adapter. All ACP credential entry points share this decision, including providers receiving config rather than argv.
 async function resolveAcpPlatformModel(
   { deps, env, provisionDeps, authProvider }: PlatformHooksContext,
   info: SessionpagePlatformAcpInfo,

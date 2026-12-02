@@ -126,6 +126,7 @@ function keepsExactProjectPath(params: CreateLocalProjectParams): boolean {
 
 export async function createLocalProject(input: CreateLocalProjectParams): Promise<CreateProjectResult> {
   const params = { ...input, path: canonicalPath(input.path) };
+  // #609 A person explicitly adding an existing app-owned directory promotes it to a project (owner 10-28), even if it is the home directory.
   if (!params.automatic) {
     const kept = await getLocalProjectByPath(params.path);
     const claimed = claimExistingWorkspace(kept);

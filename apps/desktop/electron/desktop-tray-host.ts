@@ -18,6 +18,7 @@ export function createDesktopTrayHost({ mainWindow, focusMainWindow, setDockBadg
       const extension = process.platform === 'win32' ? 'ico' : 'png'
       asset = `tray-icon-${tone}.${extension}`
     }
+    // @@@tray-icon-blank Resolve against the application root in both dev and packaged builds. A missing asset would leave an invisible tray item.
     const iconPath = join(app.getAppPath(), 'build-resources', asset)
     const icon = nativeImage.createFromPath(iconPath)
     if (icon.isEmpty()) throw new Error(`TRAY_ICON_MISSING: ${iconPath}`)
@@ -53,6 +54,7 @@ export function createDesktopTrayHost({ mainWindow, focusMainWindow, setDockBadg
     if (process.platform !== 'win32') return
     const window = mainWindow()
     if (window && !window.isDestroyed()) {
+      // ⚠️ #5929 Windows adds the overlay to the existing taskbar icon. Pass the badge alone to avoid two birds.
       setTaskbarBadge(window, label ? overlayBadgeIcon(label) : null, label)
     }
   }

@@ -128,6 +128,7 @@ export function useSampleProject(): { shown: boolean; settled: boolean; owner: S
     return () => {
       if (--readers !== 0) return;
       // On sign-out, invalidate pending reads so signing in again reads the persisted choice.
+      // Signing out unmounts the account tree. Re-read the persisted choice when that account returns and keep old requests from changing it.
       generation++;
       if (retry) clearTimeout(retry);
       retry = null;

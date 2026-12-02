@@ -20,6 +20,7 @@ interface PendingInput {
   readonly delivery?: PendingRow['message']['delivery'];
   readonly sources?: readonly PendingSource[];
   readonly turn?: PendingTurn;
+  // Keep the durable rejection visible to its caller, while excluding it from provider admission.
   readonly failure?: SerializedError; // Durable and visible, excluded from provider admission.
   readonly personalPublication?: NativePublicationContext;
 }

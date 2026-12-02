@@ -60,6 +60,7 @@ export function serverDeviceRemovedHandler(auth: ServerAuthProvider): (message: 
   return (message) => {
     createLogger('server/auth').warn({ message }, '这台机器已被账号主人从「设置 → 设备」移除,退出这个账号的登录')
     void auth.revokeAndSignOut()
+      // Device removal also ends this account's tmux agents and terminals. Signing out alone would leave them running in the background.
       .finally(() => killAccountTmuxServer(process.env))
       .finally(() => { setTimeout(() => process.kill(process.pid, 'SIGTERM'), 500) })
   }

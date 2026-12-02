@@ -66,6 +66,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
         setPosterDataUrl(canvas.toDataURL('image/png'))
       })
       .catch((err) => {
+        // @@@445 Tell the user when generation fails. A blank poster otherwise looks like a successful export.
         console.error('[SharePosterDialog] poster gen error', err)
         if (!cancelled) setGenError(messageForUser(err))
       })

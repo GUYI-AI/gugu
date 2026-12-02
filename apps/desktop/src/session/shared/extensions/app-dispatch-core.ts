@@ -7,6 +7,7 @@ import { draftAttachmentsOf, type DraftAttachment } from './draft-attachments';
 
 // API 15 sends to members and agents or drafts into a composer. A binding is host-resolved (#1927).
 // With no target the person reviews the content and chooses in the host sheet.
+// Owner 10-25「全部统一」. API 15 replaces four send/compose/spawn entry points whose capability and routing contracts diverged.
 export type DispatchTarget = { chat: string } | { chat: string; member: string } | { agent: string } | { new: true } | { binding: string };
 
 /** What the sheet offers, when the call does not say (`offer`): the rows it shows. */

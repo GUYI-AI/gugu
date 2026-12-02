@@ -7,6 +7,7 @@ import { LIFT_SCALE, phoneMenuLayout, type PhoneMenuLayout, type Rect } from './
 import './phoneMessageMenu.css'
 
 /** A long press lifts the selected bubble and opens the shared message actions. */
+// Owner 11-05 chose the dimmed backdrop and lifted bubble. Reuse the desktop actions, placed around the bubble because phones have no hover.
 export function PhoneMessageMenu({ open, bubble, touchY, mine, items, reactionsDisabled, onReact, onClose }: {
   open: boolean
   bubble: RefObject<HTMLElement | null>

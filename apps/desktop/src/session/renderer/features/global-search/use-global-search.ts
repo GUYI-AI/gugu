@@ -211,6 +211,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     const sessionHits = turnHits.filter(shownTurn).map(hit => toSessionHit(hit, me))
     const all = [...messageHits, ...sessionHits].map(hit => ({ hit, at: instant(hit.at) })).sort((a, b) => b.at - a.at).map(entry => entry.hit)
     // Hold only nonempty previous results while these words are unanswered.
+    // Keep only results that have rows. Reusing an empty result would say nothing found for a query that has not run yet.
     const known = !runnable || (!pending && !(previous && all.length === 0))
     return {
       counts: known ? { all: all.length, message: messageHits.length, task: sessionHits.length, file: messageHits.filter(hit => hit.file).length } : null,

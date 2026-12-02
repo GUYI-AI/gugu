@@ -937,6 +937,7 @@ function codexAppServerThreadConfig(
     }
   }
   // @@@5380 Stop notifications need this hook (#5301). Thread-open config preserves the user's config.toml.
+  // @@@5380 #5301 Without the thread-config hook there is no stop event for the system banner (owner 2026-09-09 reproduced it). turn/completed only drives lifecycle.
   entries.push(['notify', codexNotifyConfigValue()]);
   if (bundle.mcpServers.some((server) => server.alwaysLoad)) {
     entries.push(['features.code_mode.direct_only_tool_namespaces', codexDirectNamespaces(bundle)]);

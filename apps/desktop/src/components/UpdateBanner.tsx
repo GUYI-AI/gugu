@@ -13,6 +13,8 @@ import { rendererLogger } from '../lib/log'
 import { UpdateRailButton } from './UpdateRailButton'
 import { createUpdateStateReceiver } from '../../shared/update-state'
 
+// #663 Unsigned macOS updates open the downloaded DMG and ask the user to drag-install, without a restart action.
+// #2126 Show a failure reason and retry after download or install errors. ❌ A silent revert invites repeated clicks.
 type UpdatePhase = 'idle' | 'available' | 'downloading' | 'ready' | 'manual-install' | 'failed'
 
 /** 主进程那个状态值的形状(main.ts UpdateCheckResult),推来的与问来的是同一个东西。 */
@@ -63,7 +65,7 @@ function useUpdateBannerState(placement: UpdatePlacement) {
   const [percent, setPercent] = useState<number | null>(null)
   // @@@2126 失败原因(人话);仅 failed 态显示。
   const [failReason, setFailReason] = useState<UpdateErrorReason | null>(null)
-  // The event handler reads the current phase without effects in a state updater.
+  // #2062 The once-bound event handler reads the current phase via the ref. StrictMode can rerun a state updater, so keep effects outside it.
   const phaseRef = useRef<UpdatePhase>('idle')
   phaseRef.current = phase
 
@@ -143,6 +145,7 @@ function shouldShowUpdateDownload(placement: UpdatePlacement, prev: UpdatePhase)
   return placement === 'rail' || prev === 'available' || prev === 'failed' || prev === 'downloading' || prev === 'ready'
 }
 
+// #2126 A background check must not reset failed to available; the error remains until retry or dismissal.
 function updateAvailablePhase(prev: UpdatePhase): UpdatePhase {
   return prev === 'downloading' || prev === 'ready' || prev === 'manual-install' || prev === 'failed' ? prev : 'available'
 }

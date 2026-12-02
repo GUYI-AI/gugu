@@ -356,8 +356,8 @@ export class CodexTurnCompletionTracker {
     if (turnId) this.activeTurnIds.set(turnId, Date.now())
   }
 
-  // #3961 Visible TUI turns also start here and may have no waiter. Expire their presence state
-  // on the same completion budget when the provider never sends a terminal event.
+  // @@@in-flight-upper-bound #3961 A TUI turn can start without a waiter, hence without a waiter timer.
+  // A lost stop/error would leave the agent permanently active. Expire the state on the completion budget.
   isActive(): boolean {
     const cutoff = Date.now() - this.timeoutMs
     for (const [turnId, startedAt] of this.activeTurnIds) {

@@ -124,6 +124,7 @@ export async function runTargetAction(
       return stopTargetSession(target, signal);
     case 'archive': {
       // With live children the caller must choose the scope explicitly.
+      // Archiving is reversible in session history and leaves tasks and directories intact. Owner 2026-09-28 reserved irreversible deletion for the person.
       if (action.with_children === undefined) {
         const { members } = await familyOf(target.id);
         if (members.length > 0) throw new Error(`session has ${members.length} child session(s): pass with_children=true to archive them with it, or with_children=false to archive only this one and leave them running, no longer listed under it`);

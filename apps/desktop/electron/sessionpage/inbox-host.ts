@@ -68,6 +68,7 @@ export function createSessionInboxHost({
     if (trigger === 'session-live') getSessionpageLocalDelivery().sessionLive(sessionId)
     kickInboxForAgent(agentUserId, trigger)
     void (async () => loadEmdashBridge()?.drainSessionMessageOutboxById(sessionId))().catch((error: unknown) => {
+      // ❌ Log a failed queue operation. Losing the first turn can leave the session stuck starting.
       createLogger('sessionpage/deliver').error(
         { sessionId, agentUserId, trigger, err: error instanceof Error ? error.message : String(error) },
         '会话可用时排 outbox 失败:排队的首轮送不出去,这条会话会僵在启动态',

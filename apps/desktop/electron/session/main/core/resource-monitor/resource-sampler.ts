@@ -214,7 +214,9 @@ function aggregateProcessUsage(pids: number[], usage: ProcessUsageMap): ProcessU
   return found ? { cpu, memory } : undefined;
 }
 
-/** Electron CPU is a cumulative delta per core. Report no value until a baseline exists. */
+/** @@@cpu-from-cumulative Sum per-process deltas as percentages of one core. No reading before a baseline.
+ * On 10-21 (Electron 44, macOS), a renderer at ~2% by ps matched cumulativeCPUUsage to 0.01 s,
+ * while percentCPUUsage reported 0.08–0.29%. workingSetSize is in KiB. */
 const MIN_CPU_INTERVAL_MS = 1000;
 let cpuBaseline: { at: number; seconds: Map<number, number> } | null = null;
 

@@ -225,7 +225,7 @@ export function createAccountRevisionRuntime(
     caughtUp = true
   }
 
-  // A notification whose head is covered by the cursor needs no network request.
+  // @@@head-aware-wake A covered broadcast head needs no sync_since round trip (#5394 saw 15 redundant requests).
   const scheduleWake = (head: string | null = null) => {
     if (!active) return
     if (head !== null && isCovered(head, readCursor())) return

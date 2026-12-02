@@ -23,6 +23,7 @@ export async function resolveSpawnModelSelection(
 
   if (platformModelId) {
     const listed = platform.models.find((model) => model.id === requestedModel);
+    // #7056 A listed model can still be unavailable to this account tier. Reject it before creating a session that would fail when issuing credentials.
     if (listed?.requires_membership) {
       throw new Error(
         `model '${requestedModel}' needs a Gugu membership; pick a model without requires_membership from session_list_models`,

@@ -70,6 +70,7 @@ export async function applyEmdashSessionModelSelection(input: {
   }))
 }
 
+// #7092 If this session has never started, save the selection for first startup. There is no running provider to change yet.
 function reloadOutcome(reloaded: { warning?: string; nativeSession: ReloadNativeSession }): ModelSelectionOutcome {
   const warning = reloaded.warning ? { warning: reloaded.warning } : {}
   if (reloaded.nativeSession === 'not-started') return { applied: 'next-session', ...warning }

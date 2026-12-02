@@ -205,6 +205,7 @@ function registrySubscribeStatusHandler(
   return (status: string, err?: Error) => {
     const latest = registry.get(id)
     // Ignore callbacks from a replaced channel, including CLOSED during intentional unsubscribe.
+    // A retired channel may emit CLOSED during its unsubscribe. Its delayed callback cannot own the replacement registration.
     if (!latest?.active || paused || latest.attempt !== attempt || latest.channel !== subscribedChannel) return
     const name = statusName(status)
     const joined = !err && (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED'))
@@ -332,6 +333,7 @@ async function replacePhysicalChannel(id: string): Promise<void> {
     return
   }
   // Wait for the socket before joining so retries cannot pile up in the SDK send buffer.
+  // A disconnected socket buffers joins. Retrying while disconnected would flush every buffered join on reconnect.
   if (!fresh.client.realtime.isConnected()) {
     fresh.client.realtime.connect()
     fresh.reconnectTimer = setTimeout(() => { void retryNow(id) }, SOCKET_WAIT_MS)

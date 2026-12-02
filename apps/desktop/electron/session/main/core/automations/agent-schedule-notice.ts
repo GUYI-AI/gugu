@@ -50,6 +50,7 @@ export function agentScheduleChangeText(change: AgentScheduleChange): string {
 }
 
 // Defer until the agent's next turn and replace any still-pending notice for the same schedule.
+// Owner 10-19 B: notify the agent of a person's reschedule or cancellation on its next turn. ❌ Waking it now would spend a turn on the notice. Its own cancellation needs no notice.
 export async function tellAgentScheduleChanged(
   change: AgentScheduleChange,
   deps: AgentScheduleNotifyDeps = defaultNotifyDeps

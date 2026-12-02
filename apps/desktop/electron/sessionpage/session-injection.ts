@@ -146,7 +146,7 @@ function sessionInjectionCapabilityFor(
   return { providerId, surface, timing: declaredInjectionTiming(resolveSessionpageSessionIntegration(providerId, surface)) }
 }
 
-/** A live owner must declare the exact provider and surface before its channel can receive bytes. */
+/** #5416 Route only to the conversation’s declared provider and surface. With no live registration we cannot guess an owner. */
 async function sessionInjectionCapabilityForSession(
   target: SessionpageDeliveryTarget,
   deliveryKey: string,
@@ -163,7 +163,9 @@ const WAKE_RETRY_MAX_MS = 30 * 60_000
 
 export class SessionpageLocalDeliveryRouter {
   private readonly wakeFlights = new Map<string, Promise<'reopened' | 'already-running'>>()
-  /** Park below-minimum runtimes until live. Other failed wakes use capped exponential backoff. */
+  /** @@@wake-gate Schedules, inbox and outbox retry independently. Without a shared gate an old Windows runtime
+   * spawned dozens of times per minute (11-12). Park unsupported runtimes until live and back off other failures.
+   * ❌ During that interval return the remembered failure instead of spawning again. */
   private readonly wakeFailures = new Map<string, {
     error: SessionWakeError; reason: string; failures: number; retryAt: number;
     /** 已经记进日志的原因:同一个原因只记一行,之后静默;原因变了再记。 */
@@ -400,7 +402,8 @@ export class SessionpageLocalDeliveryRouter {
     return accepted
   }
 
-  /** Route bytes through the conversation's declared channel and require a receipt for queued delivery. */
+  /** #5416 Without a live registration leave bytes at the source for a later retry.
+   * Require a receipt for queued work so a local queue is never reported as delivery. */
   private async injectIntoSession(
     sessionId: string,
     message: { id: string; text: string; kind?: 'ordinary' | 'session-direct'; delivery?: SessionMessageDelivery; deferredDispatch?: true },

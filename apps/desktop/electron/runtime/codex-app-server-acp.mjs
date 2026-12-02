@@ -602,6 +602,7 @@ function modelConfigOptions(selected, models) {
 
 // Offer the reasoning effort levels supported by the selected model.
 /** @param {string | null} selectedModelId @param {string | null | undefined} selectedEffortId @param {readonly CatalogModel[]} models */
+// Reasoning choices follow the selected model. Measured sol/terra offered ultra, luna omitted it, and gpt-5.5/5.2 ended at xhigh. A generic list offers unavailable choices.
 function effortConfigOptions(selectedModelId, selectedEffortId, models) {
   const current = models.find((model) => model.id === selectedModelId)
   const efforts = current?.efforts ?? []
@@ -904,6 +905,7 @@ function configureCodexThread(config, servers) {
   }
   if (hasGuguServer(servers)) {
     // Wait for Gugu's MCP tools before the first turn and fail startup if they are unavailable.
+    // Optional MCP servers have a 1 s startup grace. Mark Gugu required so a slow tools/list cannot silently omit the tools from the first turn.
     config[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.required`] = true
     config[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.omit_tools_from`] = ['deferred']
   }
@@ -1134,6 +1136,7 @@ const CODEX_OWN_COMMANDS = [
 
 /** Catch command-build failures from this void call. @param {string} cwd @param {string[] | null} [extraRoots] */
 async function publishAvailableCommands(cwd, extraRoots) {
+  // ⚠️ The caller discards this promise. Any uncaught error, including spreading null extraRoots, can kill the adapter; command discovery must not kill the session.
   try {
     await publishAvailableCommandsInner(cwd, Array.isArray(extraRoots) ? extraRoots : [])
   } catch (error) {
@@ -1298,6 +1301,7 @@ function replayItem(item, fallbackId, revertAnchor, steering) {
   const messageId = String(item?.id ?? '') || fallbackId
   if (type === 'userMessage') {
     // Rebuild user messages using the same text projection as live input.
+    // Replay must reconstruct user text because a reopening client has no local transcript. Use the same multipart text joining as the original send.
     const text = joinPromptText(item?.content)
     const meta = steering ? { guguSteering: true } : revertAnchor ? { guguRevert: { before: revertAnchor } } : null
     if (text) sessionUpdate({ sessionUpdate: 'user_message', messageId, content: [{ type: 'text', text }], ...(meta ? { _meta: meta } : {}) })
@@ -1357,6 +1361,7 @@ const REPLAY_MAX_ITEMS = 2_000
 const REPLAY_BUDGET_MS = 15_000
 // The host retries at 40s then starts a new session, losing context. Budget from session/load start to include
 // thread/resume and reserve time for permission discovery.
+// Host attempts have a 40 s hard budget. Timing out can fall from session/load back to session/new and lose conversation context; finish with bounded history instead.
 const SESSION_LOAD_SOFT_BUDGET_MS = 30_000
 
 /**
@@ -1418,6 +1423,7 @@ async function loadThreadTurns(threadId, deadline) {
 
 // Only the current load can replay. An unreadable history leaves the resumed thread intact.
 /** @param {string} threadId @param {number} generation @param {number} deadline */
+// ACP clients reconstruct existing conversations only from the session/update replay; omitting history would reopen a blank conversation.
 async function replayHistory(threadId, generation, deadline) {
   let loaded
   try {
@@ -2298,6 +2304,7 @@ async function answerUserInput(message) {
     const id = String(question?.id ?? '').trim()
     if (!id) continue
     if (!questionIsRenderable(question, isBlocking)) {
+      // ❌ If the prompt could not be rendered, the person had no chance to answer. Return no answer rather than inventing one.
       answers[id] = { answers: [] }
       continue
     }
@@ -2514,6 +2521,7 @@ async function replyOpenedSession(id, opened, params, requestedPermission, inclu
   const modes = await probePermissionModes(params.cwd, activeProfile)
   selectedPermissionProfile = threadSelectedProfile(requestedPermission, modes, activeProfile)
   const responseModes = permissionModesWithRequestedProfile(modes, requestedPermission?.mode)
+  // ⚠️ The effective model and reasoningEffort are top-level response fields. result.thread lacks both. Updates use effort, not reasoningEffort.
   selectedModel = String(opened?.model ?? '').trim() || null
   selectedEffort = String(opened?.reasoningEffort ?? '').trim() || null
   const models = await modelCatalogOnce()
@@ -2595,6 +2603,7 @@ async function resumeAcpSession(id, params) {
   markThreadEstablished(resumed)
   // ACP v2 without replayFrom and legacy _meta.history.replay=false leave history to the host (#980).
   // Finish replay before the host leaves its replay phase at the load reply. Count time spent in thread/resume.
+  // Replay before responding: the host leaves replay mode as soon as it sees the load reply. Resume time is part of the same budget.
   const replayDeadline = Math.min(
     Date.now() + REPLAY_BUDGET_MS,
     loadStartedAt + SESSION_LOAD_SOFT_BUDGET_MS,
@@ -2609,10 +2618,12 @@ async function resumeAcpSession(id, params) {
   }
   const activePermissionProfile = currentThreadProfile(resumed)
   const modes = await probePermissionModes(params.cwd, activePermissionProfile)
+  // ⚠️ Resuming returns effective model and reasoningEffort at the top level. result.thread lacks both. Updates use effort, not reasoningEffort.
   const resumedModel = String(resumed?.model ?? '').trim() || null
   const resumedEffort = String(resumed?.reasoningEffort ?? '').trim() || null
   // A timed-out load can finish replay after its retry. Keep the latest load's settings.
   // 回包照旧要发(宿主还等着这个 id),但共享状态只让当前那一代写。
+  // A timed-out load may reach this write after its retry. Always return its RPC reply, but an old generation cannot overwrite the current state.
   if (generation === loadGeneration) {
     selectedModel = resumedModel
     selectedEffort = resumedEffort
@@ -2720,6 +2731,7 @@ function rejectOption(id, message, data) {
 
 /** @@@codex-mode-switch — update the native thread before replying. @param {RpcId} id @param {SetSessionConfigOptionRequest} params */
 async function setAcpConfigOption(id, params) {
+  // @@@codex-mode-switch Without this request branch the picker listed modes, but selecting one hit -32601 and showed “Failed to change session mode”.
   if (!established) throw new Error('no local Codex session')
   if (params.type !== 'id') throw new Error('Codex config options require an id value')
   const configId = String(params.configId ?? '')
@@ -2733,6 +2745,7 @@ async function setAcpConfigOption(id, params) {
   const wanted = String(params.value ?? '').trim()
   // Validate against the catalog for the current profile. Its loader can append that profile to the provider's list.
   const modes = await loadPermissionModes(null, selectedPermissionProfile)
+  // ❌ Reject an unknown permission mode here. An omitted field leaves the setting alone; an invalid update otherwise fails away from the picker.
   if (wanted && !modes.available.some((mode) => mode.id === wanted)) {
     const offered = modes.available.map((mode) => mode.id).join(', ')
     return rejectOption(id, `unknown permission profile: ${wanted}; local Codex offers ${offered}`)

@@ -148,6 +148,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   }, [props.commands]);
 
   // A warm module mounts before first paint. A lazy import reads the latest session after it resolves.
+  // ❌ Deferring a warm mount would paint an empty frame, then grow the transcript again (owner 10-12「进去就颤两下」, WebView 113 measured +27 px).
   useLayoutEffect(() => {
     if (!ref.current) return;
     let disposed = false;

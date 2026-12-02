@@ -17,6 +17,7 @@ export interface FileSink {
 }
 type NodeCrypto = { createHash(algorithm: 'sha256'): { update(data: Uint8Array): unknown; digest(): Uint8Array } }
 // @@@native-file-sha256 - Use Node's native stream digest when available and noble for browser streaming.
+// @@@native-file-sha256 Keep native hashing on Node: a 24.6 MB file took ~550 ms in the Electron main process with noble.
 const nodeCrypto = (globalThis as { process?: { getBuiltinModule?(id: 'node:crypto'): NodeCrypto | undefined } }).process?.getBuiltinModule?.('node:crypto')
 export const fileSha256 = {
   create(): { update(bytes: Uint8Array): unknown; digest(): Uint8Array; destroy(): void } {

@@ -92,7 +92,8 @@ export function useConnectionModelList(machine: string | null, source: Connectio
   return !sourceKey ? { kind: 'waiting' } : read.key === sourceKey ? read.list : { kind: 'reading' }
 }
 
-// Keep the last suggestions for the same source while the user enters a free-text name.
+// #1866 Suggestions may be absent or incomplete. Keep the last list for the same address/key while the user types,
+// accept unlisted names unchanged and explain a missing list without blocking the field.
 export function ModelNameField({ list, from, value, onChange, placeholder }: {
   list: ModelList
   from: string

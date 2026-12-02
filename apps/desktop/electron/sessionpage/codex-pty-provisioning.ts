@@ -118,6 +118,7 @@ interface CodexPtyProvisionDeps extends SessionpageProvisionDeps {
     includePromptBlocks: boolean,
     projectContext?: ProvisionedSessionpageAgent['projectContext'],
     /** Facts already known during provisioning avoid another identity query (#5331). */
+    // #5331 Pass facts known during creation. In a test with the database 3 s away, the redundant identity read held up the Codex terminal surface.
     identityFacts?: ProvisionedSessionpageAgent['agentIdentityFacts'],
   ) => Promise<Materialization>
   onTurnLifecycle?: (info: CodexPtyStartInfo, lifecycle: CodexTurnLifecycle) => void
@@ -352,6 +353,7 @@ async function provisionAndOverrideOnce(
 
   // Reuse the existing process, thread and model across reopen or PTY respawn.
   let existing = sessions.get(info.sessionId)
+  // ❌ A dead socket cannot be used with --remote. Reopen the terminal and resume the same thread instead.
   if (existing && !existing.session.isLive() && !existing.session.isAwaitingTuiThread()) {
     await teardown(info.sessionId)
     existing = undefined

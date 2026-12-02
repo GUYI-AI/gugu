@@ -141,6 +141,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
       const locale = ensureUtf8Locale(loginShellEnvSnapshot())
       if (locale.lang) createLogger('server/locale').info({ lang: locale.lang, source: locale.source, override: locale.override }, '补上 UTF-8 locale')
     }
+    // Sweep rendezvous files once at startup. Only this user's old endpoints with nobody listening are eligible.
     void sweepStaleRendezvousSocksNow().then(
       (removed) => { if (removed > 0) createLogger('sessionpage').info({ removed }, 'cleared stale rendezvous sockets') },
       () => undefined,
@@ -158,6 +159,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     }
     startDeviceRuntimeWhenRendererReady()
     resumeDeclaredUploads()
+    // ❌ The server uses its own background, idle-only updater. Do not use the desktop updater UI.
     if (!SERVER_MODE) {
       purgeUpdaterCacheOnce()
       reportInstallerFailuresOnce()

@@ -115,6 +115,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
   const removeShot = (id: string) => setShots((prev) => prev.filter((shot) => shot.id !== id))
 
   // 关闭暂存草稿，取消明确弃稿。
+  // X, Escape and backdrop mean leave and return to the draft. Cancel means discard; keep these outcomes distinct.
   const handleClose = () => {
     if (user && !submittedRef.current) {
       const d = draftRef.current

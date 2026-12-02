@@ -302,6 +302,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     return endpoint?.baseUrl === normalized?.[0]?.baseUrl ? translate('customModels.sameApiAddress') : endpoint?.baseUrl;
   };
   const protocolLabel = (protocol: ModelProtocol) => translate(`customModels.${protocol}`);
+  // Owner 2026-11-27 03:17: choose the route automatically and show in preference order what the address actually accepts.
   const recognized = address && probed.length ? translate('customModels.recognized', {
     protocols: new Intl.ListFormat(locale, { style: 'narrow', type: 'conjunction' }).format([...new Set(probed.map(({ protocol }) => protocol))]
       .sort((a, b) => CONVERSION_PREFERENCE.indexOf(a) - CONVERSION_PREFERENCE.indexOf(b)).map(protocolLabel)),

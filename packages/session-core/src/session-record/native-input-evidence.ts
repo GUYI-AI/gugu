@@ -34,6 +34,7 @@ export async function readNativeInputTail(locator: SessionRecordLocator, options
   } finally { await source?.close(); }
 }
 
+// Tests can meter the actual offsets at this byte-source boundary without building giant fixtures.
 export async function inspectNativeInputTail(source: WindowByteSource, locator: Pick<SessionRecordLocator, 'harness' | 'providerSessionId'>,
   { budget = createWindowBudget(), signal }: TailReadOptions = {}): Promise<NativeInputTail> {
   if (locator.harness !== 'claude' && locator.harness !== 'codex') return incomplete('native_format_not_supported');

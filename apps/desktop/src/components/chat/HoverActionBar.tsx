@@ -31,6 +31,7 @@ export function MessageHoverRegion({ enabled, forceOpen, style, children, action
   const elements = useRef<HoverElements>({ trigger: null, popup: null }).current
   const point = useRef<{ x: number; y: number } | undefined>(undefined)
   // 只订本行的浮窗归属；菜单已开或正等待接手的行也观察前一位放开。
+  // Subscribe to whether this row owns the hover panel. Subscribing to the owner id would render the whole message list on every pointer move.
   const owner = useSyncExternalStore(subscribeHoverOwner, () => {
     const current = readHoverOwner()
     return forceOpen || hovered === 'waiting' || current?.id === id ? current : null

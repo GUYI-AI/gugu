@@ -10,6 +10,7 @@ import {
 } from './linux-notification-service'
 
 // @@@5641 Probe Linux D-Bus first: isSupported() can block main while the notification daemon is absent.
+// @@@5641 Confirm the Linux notification service asynchronously. Notification.isSupported can freeze the main thread for up to 120 s while the service is offline.
 export function createDesktopNotificationGate(notificationLogger: ReturnType<typeof createLogger>): ReturnType<typeof createNotificationGate> {
   return createNotificationGate({
     platform: process.platform,
@@ -115,6 +116,8 @@ export function createNativeAppNotifications(deps: NativeAppNotificationDeps) {
     notification.show()
   }
 
+  // @@@close-to-tray-hint A close hides the window instead of quitting. Without a hint users thought it vanished.
+  // Persist the first notification in app-state.json so repeat closes stay quiet.
   async function maybeShowCloseToTrayHint(): Promise<void> {
     if (isTestMode || !(await notificationGate.usable())) return
     const state = readAppState()

@@ -140,7 +140,8 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
   const log = options.log ?? (() => undefined)
   function start(deviceId: string, args: string[]): Link {
     const child = (options.spawnSsh ?? systemSpawn)(args)
-    // Windows OpenSSH needs input before relaying the ready mark. The server ignores this empty link frame.
+    // @@@win32-ssh-wake Windows System32 OpenSSH doesn't relay the ready mark on idle stdin, so the link times out.
+    // Send an empty link frame first. Existing servers only process message frames, so they ignore it.
     child.stdin.write(encodeFrame(FRAME.link))
     let stderr = ''
     const { promise: ready, resolve: settleReady } = Promise.withResolvers<LinkReady>()

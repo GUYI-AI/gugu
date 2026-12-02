@@ -3,6 +3,7 @@
  * 预算耗尽返回 null，避免尚未确定归属时漏注册自己的会话而误启原生引擎。
  */
 /** 单次 IPC 的驻留上限。渲染命令通道自身 30s 超时,越过它对面会先超时,反而拿不到答案。 */
+// #5025 The old Promise.race returned the renderer's immediate null during sign-in restoration even with a 60 s timer, misclassifying startup ownership.
 const ASK_CHUNK_MS = 20_000
 
 export type BootOwnerAnswer = { decided?: boolean; userId?: string | null } | null

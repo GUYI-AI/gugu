@@ -517,6 +517,7 @@ export async function updateAutomationSettings(
 
 function automationSettingsValues(existing: Automation, patch: UpdateAutomationSettingsPatch) {
   // #7221 The settings surface only edits the trigger on an agent's own schedule.
+  // #7221 The 10-19 owner decision permits changing the trigger time from settings. Only the agent's tools change what its schedule asks it to do.
   if (existing.agentSessionId) {
     const { triggerConfig, agentConfig, sessionConfig, projectId } = patch;
     if (triggerConfig === undefined || agentConfig !== undefined || sessionConfig !== undefined || projectId !== undefined) {

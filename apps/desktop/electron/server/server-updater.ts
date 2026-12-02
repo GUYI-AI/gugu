@@ -20,6 +20,7 @@ import { controllerOwnsUpdates, readInstallation } from './server-package-enviro
 // 受管安装后台校验新包，空闲或经确认才切 current。监督进程重启 server，tmux 不受影响。
 
 // 半小时巡检与手机一致；巡检只取一行，发现新版本才取包。
+// Owner 10-27 saw cloud beta updates take hours on a 6 h scan. A 30 min interval fetches only a one-line manifest (48/day); packages download only on a new version.
 const CHECK_INTERVAL_MS = 30 * 60 * 1000
 const FIRST_CHECK_DELAY_MS = 60 * 1000
 const IDLE_POLL_MS = 30 * 1000

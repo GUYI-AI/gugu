@@ -32,7 +32,8 @@ function mentionDisplayOf(attrs: Partial<MentionAttrs>) {
   const engine = attrs.engine?.trim() || null;
   const isParticipant = role !== null;
   const isAgent = role === 'agent';
-  // A participant's role takes precedence over a stale file kind. The file's ✕ covers only its icon.
+  // A participant's role takes precedence over a stale file kind so the remove control cannot cover @name.
+  // #5736 The old hover cover erased the whole file label. ❌ The ✕ may cover only the icon.
   const isFile = !isParticipant && kind === 'file';
   const isSkill = isFile && /[\\/]SKILL\.md$/.test(label);
   const title = isAgent || isFile

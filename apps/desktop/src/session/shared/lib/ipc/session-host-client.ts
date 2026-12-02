@@ -340,6 +340,7 @@ function invalidateOpening(runtime: SessionHostRuntime): void {
 function onClosed(runtime: SessionHostRuntime, gen: number, reason: string, handoff = false): void {
   if (gen !== runtime.generation) return
   // 计划内换线立即重开,避免界面在退避期间显示断线。
+  // A planned replacement opens immediately. On 2026-10-27 the 1 s reconnect delay caused a visible flash on each open.
   const switching = handoff && runtime.state === 'open'
   runtime.pipe = null
   stopTimers(runtime)
@@ -426,6 +427,7 @@ function beginHostOpening(runtime: SessionHostRuntime): Promise<void> {
   // taskhost.ready can identify a restart before the device advertises a version.
   const { open } = runtime
   runtime.unwatchPeer ??= open.watchPeerRestart?.(() => reconnectNow(runtime, { automatic: runtime.peerVersion() !== null })) ?? null
+  // Keep the channel in switching until replacement opens. A connecting state would make the UI report a reconnect.
   if (runtime.state !== 'switching') setState(runtime, 'connecting')
   const attemptPeerVersion = runtime.peerVersion()
   const gen = ++runtime.generation
@@ -457,6 +459,7 @@ function beginHostOpening(runtime: SessionHostRuntime): Promise<void> {
 
 function finishHostOpening(runtime: SessionHostRuntime, gen: number, opened: SessionHostPipe): Promise<void> | void {
   if (gen !== runtime.generation || runtime.disposed) {
+    // A superseded attempt waits for its successor instead of telling the caller the host is unreachable.
     opened.close()
     return connect(runtime)
   }

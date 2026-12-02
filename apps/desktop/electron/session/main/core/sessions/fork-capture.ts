@@ -47,10 +47,12 @@ const inFlight = new Set<string>();
 const projectScans = new Map<string, NodeJS.Timeout>();
 const codexTranscriptCache = new Map<string, CodexForkTranscript | null>();
 /** Cache immutable transcript heads so polling avoids rereading every file (#5459). */
+// #5459 Read immutable Claude transcript heads once. Rereading all heads every 5 s used ~1 CPU second and 147.7 MB per task per scan, with Beta main at 83% CPU.
 const claudeTranscriptHeads = new Map<string, SessionTranscriptHead>();
 /** 在管会话记录的锚(开头 + 各压缩点),增量读:之后每趟只读追加的字节。 */
 const managedTranscriptAnchors = new TranscriptAnchorIndex();
 /** Bound open files and buffer use when scanning large Codex history directories (#4994). */
+// #4994 A regular-use machine had 34,877 rollouts (1.9 GB). Opening all with 128 KB buffers used ~4.4 GB, killing the host and repeating on reconnect. Bound both concurrent opens and bytes per head.
 const CODEX_SCAN_CONCURRENCY = 16;
 const CODEX_FIRST_LINE_CHUNK_BYTES = 16 * 1024;
 const CODEX_FIRST_LINE_MAX_BYTES = 128 * 1024;
@@ -518,7 +520,8 @@ export async function captureExternalForks(projectId: string, ...sessionIds: str
   const readLineageRows = () => (lineageRows ??= db
     .select({ id: sessions.id, provider: sessions.provider, providerSessionId: sessions.providerSessionId, lastInteractedAt: sessions.lastInteractedAt })
     .from(sessions).where(and(isNull(sessions.archivedAt), eq(sessions.projectId, projectId))).all());
-  // Runtime-only forks are known across all workspaces and never become sidebar rows.
+  // #4236 Keep runtime-only forks out of the sidebar for every session. ❌ Rejecting another session sharing this
+  // directory used to abort the scan before it could claim external forks (1,400+ scan failures/hour in production).
   for (const runtimeFork of await readRuntimeForkOwnership(process.env)) {
     knownProviderSessionIds.add(runtimeFork.providerSessionId);
     knownProviderSessionIds.add(runtimeFork.runtimeSessionId);

@@ -22,6 +22,7 @@ export function createSessionReloadHandler(loadEmdashBridge: () => ReloadBridge 
     const reason = row.reason === 'mcp-toggle' || row.reason === 'manual' || row.reason === 'permission-switch'
       ? row.reason : 'model-switch'
     const emdash = loadEmdashBridge()
+    // ❌ An unloaded bridge cannot reload the session. Returning success would show completion with no bytes delivered.
     if (!emdash) return { ok: false, error: 'session page module is not loaded; cannot reload the session' }
     try {
       const model = typeof row.model === 'string' ? row.model.trim() : ''
