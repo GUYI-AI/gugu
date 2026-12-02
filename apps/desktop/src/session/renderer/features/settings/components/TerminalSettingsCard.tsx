@@ -7,7 +7,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { cn } from '@renderer/utils/utils';
 import { TerminalShellOptionLabel } from '@renderer/lib/components/terminal-shell-option-label';
-import { replica, useReplica, type Reading } from '@/lib/replica';
+import { replica, useReplica } from '@/lib/replica';
 import { Unknown } from '@/components/ui/Unknown';
 import { rpc } from '@renderer/lib/ipc';
 import type { AppSettings } from '@shared/core/app-settings';
@@ -101,12 +101,13 @@ const isMac = isMacHost();
 const installedFonts = replica({
   name: 'installedFonts',
   scope: 'device',
-  read: async () => {
-    const result = await rpc.app.listInstalledFonts({ refresh: true });
-    if (!result?.success || !Array.isArray(result.fonts)) throw new Error('Could not list installed fonts');
-    return Array.from(new Set(result.fonts.map((font) => font.trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
-  },
+  read: async () => installedFontNames(await rpc.app.listInstalledFonts({ refresh: true })),
 });
+
+function installedFontNames(result: { success?: boolean; fonts?: string[] } | null | undefined): string[] {
+  if (!result?.success || !Array.isArray(result.fonts)) throw new Error('Could not list installed fonts');
+  return Array.from(new Set(result.fonts.map(font => font.trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+}
 
 const TerminalSettingsCard: React.FC = () => {
   const api = useAppSettingsKey('terminal');
@@ -117,12 +118,14 @@ const TerminalSettingsCard: React.FC = () => {
   );
 };
 
-function useTerminalFontOptions(
-  fonts: Reading<string[]>,
-  fontFamily: string,
-  query: string,
-  translate: ReturnType<typeof useSessionMessages>['translate'],
-) {
+const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: AppSettingsKeyApi<'terminal'> }> = ({ terminal, api }) => {
+  const { update, isSaving: saving } = api;
+  const [pickerOpen, setPickerOpen] = useState<boolean>(false);
+  const [query, setQuery] = useState<string>('');
+  const fonts = useReplica(installedFonts, []);
+  const shells = useReplica(shellAvailability, []);
+  const { translate } = useSessionMessages();
+
   const defaultFontOption = useMemo<FontOption>(
     () => ({
       value: '',
@@ -130,6 +133,12 @@ function useTerminalFontOptions(
     }),
     [translate]
   );
+
+  // 字体与字号可以没存过(schema 可选):那就是内置默认,不是「还没读到」。
+  const fontFamily = terminal.fontFamily ?? '';
+  const fontSize = terminal.fontSize ?? TERMINAL_FONT_SIZE_DEFAULT;
+  const { autoCopyOnSelection, macOptionIsMeta, defaultShell } = terminal;
+  const selectedShell = shells.state === 'value' ? shells.value.find((entry) => entry.id === defaultShell) ?? null : null;
 
   const groups = useMemo<FontGroup[]>(() => {
     const popularSet = new Set(POPULAR_FONTS.map((f) => f.toLowerCase()));
@@ -168,7 +177,7 @@ function useTerminalFontOptions(
       .filter((group) => group.items.length > 0);
   }, [groups, query]);
 
-  const selectedOption = useMemo<FontOption | null>(() => {
+  const selectedOption = useMemo<FontOption>(() => {
     if (!fontFamily) return defaultFontOption;
     for (const group of groups) {
       const match = group.items.find((o) => o.value.toLowerCase() === fontFamily.toLowerCase());
@@ -177,117 +186,27 @@ function useTerminalFontOptions(
     return { value: fontFamily, label: fontFamily };
   }, [defaultFontOption, fontFamily, groups]);
 
-  return { defaultFontOption, visibleGroups, selectedOption };
-}
+  const publish = useCallback((patch: Partial<AppSettings['terminal']>, event: string) => {
+    update(patch);
+    window.dispatchEvent(new CustomEvent(event, { detail: { ...patch } }));
+  }, [update]);
+  const applyFont = useCallback((font: string) => publish({ fontFamily: font.trim() }, 'terminal-font-changed'), [publish]);
+  const applyFontSize = useCallback((size: number) => publish({ fontSize: clampFontSize(size) }, 'terminal-font-changed'), [publish]);
+  const toggleAutoCopy = useCallback((autoCopyOnSelection: boolean) =>
+    publish({ autoCopyOnSelection }, 'terminal-auto-copy-changed'), [publish]);
+  const toggleMacOptionIsMeta = useCallback((macOptionIsMeta: boolean) =>
+    publish({ macOptionIsMeta }, 'terminal-mac-option-is-meta-changed'), [publish]);
+  const applyDefaultShell = useCallback((defaultShell: TerminalShellId) => { update({ defaultShell }); }, [update]);
 
-function renderTerminalFontSize(
-  fontSize: number,
-  saving: boolean,
-  applyFontSize: (size: number) => void,
-  translate: ReturnType<typeof useSessionMessages>['translate'],
-) {
-  return (
-    <SettingsRow
-      title={translate('terminal.fontSize')}
-      control={
-        <div className={cn('flex h-9 flex-shrink-0 items-center justify-between rounded-md border border-border bg-background px-1', CONTROL_COLUMN_WIDTH)}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            disabled={saving || fontSize <= TERMINAL_FONT_SIZE_MIN}
-            onClick={() => applyFontSize(fontSize - 1)}
-            aria-label={translate('terminal.fontSizeDecrease')}
-          >
-            <Minus />
-          </Button>
-          <div className="flex min-w-14 items-baseline justify-center gap-1 text-sm text-foreground tabular-nums">
-            <span>{fontSize}</span>
-            <span className="text-foreground-muted text-xs">px</span>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            disabled={saving || fontSize >= TERMINAL_FONT_SIZE_MAX}
-            onClick={() => applyFontSize(fontSize + 1)}
-            aria-label={translate('terminal.fontSizeIncrease')}
-          >
-            <Plus />
-          </Button>
-        </div>
-      }
-    />
-  );
-}
-
-const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: AppSettingsKeyApi<'terminal'> }> = ({ terminal, api }) => {
-  const { update, isSaving: saving } = api;
-  const [pickerOpen, setPickerOpen] = useState<boolean>(false);
-  const [query, setQuery] = useState<string>('');
-  const fonts = useReplica(installedFonts, []);
-  const shells = useReplica(shellAvailability, []);
-  const { translate } = useSessionMessages();
-
-  // 字体与字号可以没存过(schema 可选):那就是内置默认,不是「还没读到」。
-  const fontFamily = terminal.fontFamily ?? '';
-  const fontSize = terminal.fontSize ?? TERMINAL_FONT_SIZE_DEFAULT;
-  const { autoCopyOnSelection, macOptionIsMeta, defaultShell } = terminal;
-  const selectedShell = shells.state === 'value' ? shells.value.find((entry) => entry.id === defaultShell) ?? null : null;
-
-  const { defaultFontOption, visibleGroups, selectedOption } = useTerminalFontOptions(fonts, fontFamily, query, translate);
-
-  const applyFont = useCallback(
-    (next: string) => {
-      const normalized = next.trim();
-      update({ fontFamily: normalized });
-      window.dispatchEvent(
-        new CustomEvent('terminal-font-changed', { detail: { fontFamily: normalized } })
-      );
-    },
-    [update]
-  );
-
-  const applyFontSize = useCallback(
-    (next: number) => {
-      const normalized = clampFontSize(next);
-      update({ fontSize: normalized });
-      window.dispatchEvent(
-        new CustomEvent('terminal-font-changed', { detail: { fontSize: normalized } })
-      );
-    },
-    [update]
-  );
-
-  const toggleAutoCopy = useCallback(
-    (next: boolean) => {
-      update({ autoCopyOnSelection: next });
-      window.dispatchEvent(
-        new CustomEvent('terminal-auto-copy-changed', { detail: { autoCopyOnSelection: next } })
-      );
-    },
-    [update]
-  );
-
-  const toggleMacOptionIsMeta = useCallback(
-    (next: boolean) => {
-      update({ macOptionIsMeta: next });
-      window.dispatchEvent(
-        new CustomEvent('terminal-mac-option-is-meta-changed', {
-          detail: { macOptionIsMeta: next },
-        })
-      );
-    },
-    [update]
-  );
-
-  const applyDefaultShell = useCallback(
-    (next: TerminalShellId) => {
-      update({ defaultShell: next });
-    },
-    [update]
-  );
-
+  const resize = (delta: -1 | 1) => {
+    const decrease = delta < 0;
+    return <Button type="button" variant="ghost" size="icon-xs"
+      disabled={saving || (decrease ? fontSize <= TERMINAL_FONT_SIZE_MIN : fontSize >= TERMINAL_FONT_SIZE_MAX)}
+      onClick={() => applyFontSize(fontSize + delta)}
+      aria-label={translate(decrease ? 'terminal.fontSizeDecrease' : 'terminal.fontSizeIncrease')}>
+      {decrease ? <Minus /> : <Plus />}
+    </Button>;
+  };
   return (
     <SettingsGroup>
       <SettingsRow
@@ -417,7 +336,19 @@ const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: A
           </div>
         }
       />
-      {renderTerminalFontSize(fontSize, saving, applyFontSize, translate)}
+      <SettingsRow
+        title={translate('terminal.fontSize')}
+        control={
+          <div className={cn('flex h-9 flex-shrink-0 items-center justify-between rounded-md border border-border bg-background px-1', CONTROL_COLUMN_WIDTH)}>
+            {resize(-1)}
+            <div className="flex min-w-14 items-baseline justify-center gap-1 text-sm text-foreground tabular-nums">
+              <span>{fontSize}</span>
+              <span className="text-foreground-muted text-xs">px</span>
+            </div>
+            {resize(1)}
+          </div>
+        }
+      />
       <SettingsRow
         title={translate('terminal.autoCopy')}
         control={
