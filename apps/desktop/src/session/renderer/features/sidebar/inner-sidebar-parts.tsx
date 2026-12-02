@@ -109,12 +109,12 @@ export function InnerHeadRowLayout({
   );
 }
 
-/** 头一行最右那枚，收起这一列所在的那一块的（#2548 ⑤，@@@block-fold）；收起后那一块正文左上角同一枚，展开它(home-column)。 */
+/** 头一行最右那枚，收起整屏的会话列表；收起后屏幕左上角同一枚展开它(home-column)。 */
 export function InnerSidebarFoldButton({ open = true, onClick }: { open?: boolean; onClick?: () => void }) {
   const { translate } = useSessionMessages();
   const foldThisColumn = useContext(FoldThisColumn);
   const press = onClick ?? foldThisColumn;
-  if (!press) throw new Error('a column fold button is drawn outside a block (home-column BlockHomeColumn)');
+  if (!press) throw new Error('a column fold button is drawn outside the shared screen column');
   const label = translate(open ? 'sidebar.collapseInner' : 'sidebar.expandInner');
   return (
     <Tooltip>
