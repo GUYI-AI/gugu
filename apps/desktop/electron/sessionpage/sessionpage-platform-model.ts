@@ -69,7 +69,7 @@ import { guguAgentUserIdForSession } from './sessionpage-session-agent'
 import type { PlatformCredentialRuntimeObservation } from './sessionpage-platform-recovery'
 import type { HostCatalog } from '../../shared/host-localization'
 import { hostCopy } from '../host-locale-store'
-import { quoteShellArg } from '../session/main/utils/shellEscape'
+import { quoteShellArg } from '../foundation/shell-escape'
 import { serverNow } from '@gugu/core/shared/serverClock'
 
 import { proxyPlatformCredentialRequest, withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'

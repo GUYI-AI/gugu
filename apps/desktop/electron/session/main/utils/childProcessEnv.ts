@@ -2,7 +2,7 @@ import { agentShellEnvDenied } from '@gugu/session-plugins/agents';
 // 相对路径而非 `@main` 别名:本模块**宿主与会话页两个 bundle 都要用**,而宿主那侧是相对
 // import 进来的(`electron/shellPath.ts` → `./session/main/utils/childProcessEnv`),那边解析不了
 // 会话页的别名。`@gugu/session-*` 两侧都解析得了(main.ts 自己就在用),所以上面那条可以走别名。
-import { isValidEnvVarName } from './shellEscape';
+import { isValidEnvVarName } from '../../../foundation/shell-escape';
 
 /**
  * Env overrides for any shell we spawn purely to *capture* the user's environment.
