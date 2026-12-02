@@ -99,16 +99,18 @@ async function withLocalClockExpiry(response: Response): Promise<Response> {
   return new Response(JSON.stringify(localized), { status: response.status, statusText: response.statusText, headers })
 }
 
+function fetchAuthEndpoint(input: RequestInfo | URL, init: RequestInit | undefined, transport: typeof globalThis.fetch) {
+  const timeout = AbortSignal.timeout(AUTH_NETWORK_TIMEOUT_MS)
+  return observeLoginOtpFetch(input, init, () =>
+    fetchWithSignals(input, init, init?.signal ? [init.signal, timeout] : [timeout], transport).catch((error: unknown) => {
+      throw timeout.aborted && !init?.signal?.aborted
+        ? Object.assign(new Error('Auth request timed out'), { name: 'TimeoutError' }) : error
+    }).then(withLocalClockExpiry))
+}
+
 export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestInit, transport: typeof globalThis.fetch = egress.fetch): Promise<Response> {
   const path = requestPath(input)
-  if (path.startsWith('/auth/v1/')) {
-    const timeout = AbortSignal.timeout(AUTH_NETWORK_TIMEOUT_MS)
-    return observeLoginOtpFetch(input, init, () =>
-      fetchWithSignals(input, init, init?.signal ? [init.signal, timeout] : [timeout], transport).catch((error: unknown) => {
-        throw timeout.aborted && !init?.signal?.aborted
-          ? Object.assign(new Error('Auth request timed out'), { name: 'TimeoutError' }) : error
-      }).then(withLocalClockExpiry))
-  }
+  if (path.startsWith('/auth/v1/')) return fetchAuthEndpoint(input, init, transport)
   const boundary = currentAuthSessionSignal()
   const callerSignal = init?.signal && init.signal !== boundary ? init.signal : null
   // @@@rest-deadline — PostgREST 请求都是有界读写,连接悄悄断了(手机切后台/换网)就永远等不到回包:
@@ -125,7 +127,16 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
         throw deadline?.aborted && !sessionBoundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error
       })
   const response = await send(init, boundary)
+  return retryRejectedDataRequest(input, init, response, boundary, send)
+}
 
+async function retryRejectedDataRequest(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  response: Response,
+  boundary: AbortSignal,
+  send: (requestInit: RequestInit | undefined, sessionBoundary: AbortSignal) => Promise<Response>,
+): Promise<Response> {
   const sent = bearerOf(init?.headers)
   if (!recoverRejectedAccessToken || !sent || !isUserAccessToken(sent) || input instanceof Request) return response
   if (!(await isRejectedTokenResponse(input, response))) return response
