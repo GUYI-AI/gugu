@@ -423,6 +423,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     const { maxContext } = limits;
     validateMaxContext(maxContext, limits.contextWindow);
     // Owner 11-27 02:35: start the preset menu at 300K and include the model window.
+    // Owner 11-27 02:38: a saved list is shown as its largest length in Max context.
     const context = maxContext ? contextTierChoice(maxContext) : undefined;
     const entry = {
       ...(editedModel && stored(editedModel)), ...declared, id: model,

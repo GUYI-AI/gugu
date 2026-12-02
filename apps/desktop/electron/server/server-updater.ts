@@ -1,5 +1,7 @@
 import { egress } from '@gugu/core/shared/egress'
 import { AccountBootRejectedError, createServerVersionLifecycle, isServerPackageBad, type ServerVersionLifecycle } from './server-version-lifecycle'
+// Prepare and verify the next package in the background. Switch only when no agent is active;
+// the running tmux sessions belong to the installation, so switching an updater does not stop them.
 import { execFileSync } from '@gugu/core/local/childProcess'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'

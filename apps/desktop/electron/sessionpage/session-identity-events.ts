@@ -31,6 +31,7 @@ export function installSessionIdentityEvents({
     sendSessionpageIdentityEvent(sessionpageBirthGroupJoinEvent, { conversationId: sessionId, join })
   })
 
+  // A notification write can fail after the name change has committed. Log it without undoing the rename.
   // #6593 Notify the agent after the owner rename has already taken effect.
   function tellRenamedAgentsSession(rename: AgentRenamed): void {
     const { sessionId, agentUserId } = rename

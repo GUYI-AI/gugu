@@ -17,6 +17,7 @@ export function createSessionInboxHost({
   getSessionpageLocalDelivery: () => Pick<SessionpageLocalDeliveryRouter, 'sessionLive'>
   createDeviceSessionpageBridge: () => Parameters<typeof agentInboxDepsFromBridge>[0]['runtimeBridge']
 }) {
+  // #7225 登录态丢失（含续期被拒）由 kickInboxWhenAuthed 记录，不拖住触发它的启动脚步。
   // 读者入口共用，每次拉取用当时的登录态。
   function kickInboxForAgent(agentUserId: string, trigger: string, bootTaskId = ''): void {
     void kickInboxWhenAuthed({

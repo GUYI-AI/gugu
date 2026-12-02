@@ -35,6 +35,7 @@ function codexContext(entry: Record<string, unknown>, record: CodexRecord): Cont
   return { loaded, refs: record.item?.kind === 'tool_call' ? contextToolRefs(record.item.name, record.item.input) : [] }
 }
 
+// 24 份真实 rollout 各只有一条 session_meta，不能像 Claude 那样逐行寻找通用元数据。
 // 导入清单和会话时间线共用 readCodexRecord。每份 rollout 有一条 session_meta，
 // 对话在 response_item 的 payload 中，以 input_text / output_text 区分收发。
 

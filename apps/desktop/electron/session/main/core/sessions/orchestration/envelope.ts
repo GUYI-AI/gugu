@@ -25,6 +25,7 @@ function providerDisplayName(providerId: string | null | undefined): string | nu
   }
 }
 
+// #4280 session-direct 只提供发送身份和时间，回路提示由跨渠道统一信封写，避免本机与设备发出的字节分叉。
 // 信封与回复指引由 core 统一生成，与设备命令通道一致。
 export function sessionDirectEnvelope(
   sender: EnvelopeSender,

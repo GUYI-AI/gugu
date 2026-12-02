@@ -80,6 +80,7 @@ export function IOSCalendarPermissionsPanel({ ownerId }: { ownerId: string }) {
       entry.set(status)
       setChange(null)
     } catch (cause) {
+      // Do not replay the write after an unknown result. The native store may have saved it before its reply was lost.
       // A lost reply can follow a successful write. Re-read native state.
       if (!still()) return
       try {

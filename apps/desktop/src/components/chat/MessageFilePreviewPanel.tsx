@@ -107,6 +107,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       </DropdownMenu>} /> : null
   }
   function renderHeader() {
+    // The tab already owns the file title and close action. A second header would repeat both.
     if (tabbed && !mobile) return null
     if (mobile) {
       // Mobile title metadata uses an extension and a known size. An unread size must not look like an empty file.
@@ -143,10 +144,12 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     </>
   }
   function renderContent() {
+    // Short local reads can finish before a loading label is useful. Keep the content area quiet until the reader exposes progress.
     if (loading) return loadingQuiet ? quietPreview : <div style={statusStyle} data-testid="message-file-preview-loading">
       {loadingLabel ?? t('chatArea.filePreview.loading')}{loadingFraction !== undefined ? <progress className="gg-progress" value={loadingFraction} max={1} /> : null}
     </div>
     const unreadable = unreadableAction ? <div>{unreadableAction}</div> : null
+    // Offer a manual read again only after automatic recovery is exhausted.
     if (failure) return <div style={{ ...statusStyle, color: 'var(--danger-fg)' }}><p role="alert">{failure}</p>
       {onReadAgain ? <Button size="sm" variant="secondary" onClick={onReadAgain}>{t('chatArea.filePreview.readAgain')}</Button> : unreadable}</div>
     if (kind === 'video') return <video data-testid="message-file-preview-video" src={videoUrl} onError={event => onVideoError?.(event.currentTarget)} controls autoPlay playsInline className="block max-h-full w-full" />

@@ -14,6 +14,7 @@ export function installLocalSessionLiveHooks(emdash: DeliveryBridge, onSessionpa
   emdash.setLocalSessionDeliveryBridge(withSessionLiveInboxKick(createLocalSessionDeliveryBridge(), onSessionpageSessionLive))
   const onLive = ({ guguAgentUserId, sessionId }: { guguAgentUserId: string; sessionId: string }) =>
     onSessionpageSessionLive(guguAgentUserId, sessionId)
+  // #4896 If Claude never reaches tools/list before its deadline, pending deliveries get failed receipts instead of waiting indefinitely.
   // Codex becomes ready at thread ID; Claude becomes ready after gugu MCP tools/list.
   codexAppServerRegistry.setLiveHooks({ onLive })
   claudeSessionDelivery.setLiveHooks({

@@ -43,6 +43,7 @@ export interface SessionpageAgentSessionStartInput {
   avatar?: string | null
   /** A `platform:` option or a harness model. An absent choice keeps the agent default. */
   model?: string | null
+  /** #6264 An absent effort keeps the harness default; the same setting serves remote and phone creation. */
   effort?: string | null
   /** Defaults to the unattended mode. Explicit choices must be supported by this harness. */
   permissionMode?: string | null

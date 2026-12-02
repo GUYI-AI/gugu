@@ -23,6 +23,7 @@ import { nativeInputFailureNotice, runNativeInputAction } from '@/lib/nativeInpu
 import { sessionInputFailureText } from '@/lib/pendingSessionInput'
 
 /** Drains the signed-in account's inputs, read positions and App notices even while its conversations are closed. */
+// The account outbox owns delivery even when the conversation is closed or not mounted.
 export function OutboxHost({ accountId }: { accountId: string }) {
   const { devices, phones } = useDevicesStore()
   useLocalSessionDirectory(accountId, devices.find(device => device.is_current_device)?.device_id)

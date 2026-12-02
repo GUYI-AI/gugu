@@ -1235,6 +1235,7 @@ async function runCloudProvision(job: CloudProvisionJob, log: ReturnType<typeof 
   let minted: ProvisionedSessionpageAgentOneTrip
   for (let attempt = 0; ; attempt++) {
     try {
+      // #5331 One cloud trip owns identity, name dedupe, and project-group reconciliation; failures stay visible in the job.
       minted = await job.oneTrip({
         supabaseUrl: getSupabaseUrl(),
         anonKey: getSupabaseAnonKey(),

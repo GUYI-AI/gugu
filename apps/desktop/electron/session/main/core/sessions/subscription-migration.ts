@@ -10,6 +10,7 @@ import { stopExactSessionpageSession } from './session-transport-stop';
 import { SubscriptionSessionsBusyError } from './subscription-sessions-busy';
 import { sessionLife } from './session-life';
 
+// #2507 Eligibility belongs to the harness connection, including engines with an API-key connection.
 export type SubscriptionProvider = string;
 export type LiveSession = { projectId: string; sessionId: string; busy: boolean; acp: boolean };
 

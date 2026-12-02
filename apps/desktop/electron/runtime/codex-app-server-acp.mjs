@@ -88,6 +88,7 @@ let selectedEffort = null
 let selectedFastMode = false
 /** @typedef {NonNullable<ReturnType<typeof visibleCatalogModel>>} CatalogModel */
 /** @type {CatalogModel[] | null} */
+// Model choices stay fixed for one app-server process. Reuse a successful catalog for later menu reads.
 let modelCatalog = null
 /** A `-32601` reply permanently disables model/list for this process. */
 let modelCatalogUnsupported = false
@@ -106,6 +107,7 @@ function configuredContextWindow(argv = process.argv) {
   return null
 }
 
+// The native model catalog is the source for platform aliases and effort levels, so ACP does not maintain another list.
 const declaredContextWindow = configuredContextWindow()
 
 // Notify on resume if the route switch dropped a sealed summary.
@@ -2535,6 +2537,7 @@ function threadSelectedProfile(requestedPermission, modes, activePermissionProfi
  * @param {ReturnType<typeof codexThreadPermissionFrom>} requestedPermission
  */
 async function replyOpenedSession(id, opened, params, requestedPermission, includeInitialCommands = false) {
+  // A fork is a side conversation with its own slash menu. Publishing only for new conversations left those menus empty.
   markThreadEstablished(opened)
   const activeProfile = currentThreadProfile(opened)
   const modes = await probePermissionModes(params.cwd, activeProfile)
@@ -2887,6 +2890,7 @@ const reader = createJsonlReader({ input: process.stdin, onClose: shutdown, onEr
   }
   // A frame with an id and no method answers a request from the bridge.
   if (message.id !== undefined && !message.method) {
+    // Replies to bridge-initiated asks have an id without a method. Dropping that frame once made askUser unable to reach a decision.
     if (!settleAcpResponse(message)) {
       process.stderr.write(`[codex-app-server-acp] unmatched ACP response id=${String(message.id)}\n`)
     }

@@ -84,6 +84,7 @@ async function startSpawnedSession(projectId: string, session: Session, transpor
   }
 }
 
+// Owner 10-14: local, remote and App spawns share ancestry; moving a child in the list must not erase who spawned it.
 /** Always record the spawner separately. An explicit parent uses the same ownership and cycle checks as set_parent. */
 export async function spawnedBy(
   by: { localSessionId: string } | { deviceId: string; sessionId: string; agentUserId?: string; name?: string },

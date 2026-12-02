@@ -43,6 +43,7 @@ export function AgentWatchRoot() {
   return <><PhoneAgentGrants /><PhoneAgentActions /></>
 }
 
+// #7199 The Projects root shows sessions grouped by machine. An App reveal targets its original group even if its row is not openable.
 type AgentWatchPageProps = {
   /** 「项目」tab 是不是当前 tab。手机壳里这张页常驻在横滑分页器里,切走时也挂着。 */
   active: boolean
@@ -92,6 +93,7 @@ export function AgentWatchPage({
 
   useBackLayer(goBack, active)
 
+  // #6730 The adjacent swipe preview must show the Projects root. A hidden timeline should no longer keep its session subscription.
   // 隐藏时回根页，让相邻标签的滑动预览和会话订阅反映实际位置。
   useEffect(() => {
     if (!active && route.name !== 'projects') navigate([{ name: 'projects' }], 'replace')
