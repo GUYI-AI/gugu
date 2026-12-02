@@ -58,32 +58,32 @@ export function useConnectionModelList(machine: string | null, source: Connectio
     if (!sourceKey) return
     const input = JSON.parse(sourceKey) as ConnectionModelSource
     let cancelled = false
-    const publish = (list: ModelList) => { if (!cancelled) setRead({ key: sourceKey, list }) }
-    const timer = setTimeout(
-      async () => {
-        try {
-          const client = await getAgentConfigRuntimeClient(machine)
-          if ('baseUrl' in input) {
-            let checked = false
-            void client.detectCustomModelProtocols({ ...input, listOnly: true }).then((listing) => {
-              // A list that failed says nothing the whole check will not say with its own answer.
-              if (!checked && listing.success && listing.data.models.length)
-                publish({ kind: 'reading', models: listing.data.models })
-            }, () => {})
-            const result = await client.detectCustomModelProtocols(input)
-            checked = true
-            if (!cancelled) publish(result.success ? probeModelList(result.data) : { kind: 'failed', message: errorText(result.error) })
-            return
-          }
-          const result = await client.testCustomModel(input)
-          if (cancelled) return
-          if (!result.success) publish({ kind: 'failed', message: errorText(result.error) })
-          else if (result.data.kind === 'listed' && result.data.models.length > 0) publish({ kind: 'listed', models: result.data.models })
-          else publish({ kind: 'unlisted', reason: result.data.kind === 'unlisted' ? result.data.reason : 'no-list' })
-        } catch (error) { if (!cancelled) publish({ kind: 'failed', message: errorText(error) }) }
-      },
-      'connectionId' in input && !('baseUrl' in input) ? 0 : 400
-    )
+    const delay = 'connectionId' in input && !('baseUrl' in input) ? 0 : 400
+    const timer = setTimeout(async () => {
+      try {
+        const client = await getAgentConfigRuntimeClient(machine)
+        if ('baseUrl' in input) {
+          let checked = false
+          void client.detectCustomModelProtocols({ ...input, listOnly: true }).then((listing) => {
+            // A failed early list leaves the final check to report its outcome.
+            if (!cancelled && !checked && listing.success && listing.data.models.length)
+              setRead({ key: sourceKey, list: { kind: 'reading', models: listing.data.models } })
+          }, () => {})
+          const result = await client.detectCustomModelProtocols(input)
+          checked = true
+          if (!cancelled) setRead({ key: sourceKey, list: result.success ? probeModelList(result.data) : { kind: 'failed', message: errorText(result.error) } })
+          return
+        }
+        const result = await client.testCustomModel(input)
+        if (cancelled) return
+        const list: ModelList = !result.success ? { kind: 'failed', message: errorText(result.error) }
+          : result.data.kind === 'listed' && result.data.models.length ? { kind: 'listed', models: result.data.models }
+          : { kind: 'unlisted', reason: result.data.kind === 'unlisted' ? result.data.reason : 'no-list' }
+        setRead({ key: sourceKey, list })
+      } catch (error) {
+        if (!cancelled) setRead({ key: sourceKey, list: { kind: 'failed', message: errorText(error) } })
+      }
+    }, delay)
     return () => {
       cancelled = true
       clearTimeout(timer)
@@ -94,7 +94,6 @@ export function useConnectionModelList(machine: string | null, source: Connectio
 
 // Keep the last suggestions for the same source while the user enters a free-text name.
 export function ModelNameField({ list, from, value, onChange, placeholder }: {
-  /** From `useConnectionModelList` (or the person's own test of the same source). */
   list: ModelList
   from: string
   value: string
