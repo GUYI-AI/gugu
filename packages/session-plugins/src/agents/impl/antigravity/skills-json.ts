@@ -89,7 +89,7 @@ function passes(filter: Entry['filters'][number], name: string): boolean {
 function asEntries(value: unknown): RawEntry[] {
   if (!Array.isArray(value)) return [];
   return value.filter(
-    (item): item is RawEntry => typeof item === 'object' && item !== null && typeof (item as RawEntry).path === 'string'
+    (item: unknown): item is RawEntry => typeof item === 'object' && item !== null && typeof (item as RawEntry).path === 'string'
   );
 }
 

@@ -15,6 +15,14 @@ function runWorker(job: MaintenanceJob): Promise<MaintenanceReading[]> {
   });
 }
 
+function rememberLegacyTargets(readings: MaintenanceReading[], targets: MaintenanceTarget[], identities: Set<string>): void {
+  for (const reading of readings) {
+    if (reading.result?.state !== 'legacy') continue;
+    const target = targets.find(candidate => candidate.path === reading.path);
+    if (target) identities.add(target.identity);
+  }
+}
+
 /** start() installs only a timer. No DB open, page reading or worker on boot. */
 export function createDatabaseMaintenance(options: {
   idle(): boolean;
@@ -55,11 +63,7 @@ export function createDatabaseMaintenance(options: {
       let reclaimed = false;
       try {
         const readings = await (options.run ?? runWorker)({ targets, cancellation: control!.buffer });
-        for (const reading of readings) {
-          if (reading.result?.state !== 'legacy') continue;
-          const target = targets.find(candidate => candidate.path === reading.path);
-          if (target) legacyIdentities.add(target.identity);
-        }
+        rememberLegacyTargets(readings, targets, legacyIdentities);
         reclaimed = readings.some(reading => reading.result?.state === 'reclaimed');
         options.report(readings);
       }

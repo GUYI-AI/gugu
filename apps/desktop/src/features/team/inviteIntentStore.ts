@@ -25,7 +25,7 @@ export function createTeamInviteIntentStore(storage: Storage, teamId: string, ac
   function decode(value: string | null, email: string): TeamInviteIntent | null {
     if (value === null) return null
     try {
-      const row = JSON.parse(value)
+      const row: TeamInviteIntent & { version: number; team_id: string; actor_id: string } = JSON.parse(value)
       if (row.version !== 1 || row.team_id !== teamId || row.actor_id !== actorId || row.role !== 'member'
         || typeof row.email !== 'string' || !validEmail(row.email) || row.email !== row.email.trim()
         || canonical(row.email) !== canonical(email) || typeof row.idempotency_key !== 'string'

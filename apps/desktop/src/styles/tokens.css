@@ -1209,7 +1209,7 @@ button, [role="button"] {
 /* ChatBottomDock 的两个高度只落在 [data-chat-dock-reads] 上(@@@dock-height-rule):不继承,改一次只重算读它的那几个元素。 */
 @property --chat-dock-h { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --chat-dock-avatar-h { syntax: '<length>'; inherits: false; initial-value: 0px; }
-/* The composer layer's height, written on the transcript's scroller and read there only (ChatRoot, assistant-task-chat.css):
+/* The composer layer's height, written on the transcript's scroller and read there only (ChatRoot):
    not inherited, so a change of the composer's height restyles the scroller, ❌ every row in it. */
 @property --chat-composer-slot-h { syntax: '<length>'; inherits: false; initial-value: 0px; }
 /* A message stream's top edge: what scrolls up under the head fades out instead of being cut (group, topic: MessageList;
@@ -1534,9 +1534,9 @@ body.barcode-scanner-active #root {
 .gg-msg-row[data-laid-out] > [data-row-body] { content-visibility: auto; overflow-clip-margin: var(--msg-avatar-gutter-touch); }
 
 /* ── theme batch A:助理 App(.ta-*)的颜色取值 ───────────────────────────────────────────────
-   从 assistant-today.css 原样搬来(owner 10-28 批的 token 方案:颜色只在 tokens.css 里写),
+   从 app-conversation.css(原 assistant-today.css)原样搬来(owner 10-28 批的 token 方案:颜色只在 tokens.css 里写),
    深色 → 浅色 → 手机纯色覆盖,最后是健康页调色。电脑的两套渐变保留。
-   尺寸、形状、圆角仍在 assistant-today.css。助理自己的渐变 / 玻璃是它独有的视觉,保留原名、不并进通用角色。 */
+   尺寸、形状、圆角仍在 app-conversation.css。助理自己的渐变 / 玻璃是它独有的视觉,保留原名、不并进通用角色。 */
 .ta-app,
 .ta-dialog,
 .ta-phone,
@@ -2312,7 +2312,9 @@ body.barcode-scanner-active #root {
 /* 小灰点:同一 chip 的无数字变体 —— 有新消息、没有叫到你(#2548)。装饰色 --faint-fg:非文字的指示 ≥3:1(WCAG 1.4.11)。
    四周各让 5px:占一枚一位数计数(18×18)的位置、落在它正中 —— 与上下行的数同一列,收起成头像列时也落在数落的那个角上。
    它不装字:❌ 吃 .gg-chip 那条按字号长高的 min-height(吃了就被撑成 8×18 的竖长条)。 */
-.gg-chip[data-shape='dot'] { flex: none; width: 8px; height: 8px; min-height: 0; margin: 5px; padding: 0; background: var(--faint-fg); }
+/* Textless, so it has no baseline of its own: in a text line (a menu row's meta) it would sit on the baseline and grow the
+   line by the descent; top-aligned it takes the count's 18px box exactly. Flex parents ignore vertical-align. */
+.gg-chip[data-shape='dot'] { flex: none; width: 8px; height: 8px; min-height: 0; margin: 5px; padding: 0; vertical-align: top; background: var(--faint-fg); }
 /* A row's unread mark on its avatar's top-right corner (AvatarUnread): the count's left edge 12px in from the avatar's
    right edge, its top 2px above the avatar. */
 .gg-avatar-unread { position: relative; display: inline-flex; flex: none; }

@@ -308,7 +308,7 @@ export class SessionLife {
       for (const seq of unknown) this.logReceipt(sessionId, seq, { state: 'unknown' });
       // Rows an earlier run left mid-dispatch: unknown outcome, reported to their sources once (like an exit's).
       if (unknown.length) void this.ports.reportFailure(unknown.map(seq => this.ports.store(sessionId).row(sessionId, seq)), OUTCOME_UNKNOWN)
-        .catch(error => this.ports.failed(sessionId, error));
+        .catch((error: unknown) => this.ports.failed(sessionId, error));
       const entry = this.entry(sessionId);
       if (entry.life.kind === 'dormant' && entry.life.hold?.reason === 'sign-out') {
         this.send(sessionId, { k: 'signed-in', userId });
@@ -552,7 +552,7 @@ export class SessionLife {
     if (!this.ports.nativeInputs || !this.ports.store(sessionId).unaccepted(sessionId).some(row => row.state === 'unknown')) return;
     if (this.reconciling.has(sessionId)) { this.reconcileAgain.add(sessionId); return; }
     const operation = this.reconcileUnknownRows(sessionId, this.ports.nativeInputs(sessionId))
-      .catch(error => this.ports.failed(sessionId, error))
+      .catch((error: unknown) => this.ports.failed(sessionId, error))
       .finally(() => {
         if (this.reconciling.get(sessionId) === operation) this.reconciling.delete(sessionId);
         if (this.reconcileAgain.delete(sessionId)) this.reconcileNativeInputs(sessionId);
@@ -646,18 +646,8 @@ export class SessionLife {
       throw error;
     }
     entry.life = life;
-    // Logged only after the commit accepted them: a stale event's effects never reach the log.
-    for (const effect of committed) if (effect.e === 'write-receipt') this.logReceipt(sessionId, effect.seq, effect.receipt);
-    if (life.kind !== previous.kind) this.ports.logger.info('session-life: transition', { sessionId, event: event.k, before: previous.kind, after: life.kind,
-      ...(event.k === 'exit' ? { exit: event.exit } : {}), ...(life.kind === 'failed' ? { cause: life.hold.cause } : {}) });
-    if (life.kind === 'starting' && (!oldRun || !same(life.gen, oldRun.gen))) {
-      entry.reconfigured = event.k === 'start' && event.origin === 'reconfigure';
-      entry.attempt += 1;
-      if (this.account === null) throw new Error('Session start has no account owner');
-      entry.run = { gen: life.gen, abort: new AbortController(), adapter: this.ownerDrain.track(this.account, this.ports.adapter(sessionId)), unlisten: null };
-    } else if (effects.some(effect => effect.e === 'dispatch')) {
-      entry.reconfigured = false;
-    }
+    this.logCommitted(sessionId, event, previous, life, committed);
+    this.leaseRun(sessionId, entry, event, life, oldRun, effects);
     for (const effect of effects) if (effect.e === 'abort') oldRun?.abort.abort();
     if (life.kind !== previous.kind || (life.kind === 'starting' && previous.kind === 'starting' && life.progress.at !== previous.progress.at)) {
       entry.since = this.ports.now();
@@ -670,32 +660,35 @@ export class SessionLife {
       this.ports.removed(sessionId);
       // The internal sealed archived result of delete is never a published projection; its IO still runs below.
     } else if (previous !== life || effects.length) this.publish(sessionId, entry);
+    this.queueEffects(sessionId, entry, effects, committed, oldRun, removed);
+  }
+
+  private logCommitted(sessionId: string, event: Event, previous: Life, life: Life, committed: readonly Effect[]): void {
+    // Logged only after the commit accepted them: a stale event's effects never reach the log.
+    for (const effect of committed) if (effect.e === 'write-receipt') this.logReceipt(sessionId, effect.seq, effect.receipt);
+    if (life.kind !== previous.kind) this.ports.logger.info('session-life: transition', { sessionId, event: event.k, before: previous.kind, after: life.kind,
+      ...(event.k === 'exit' ? { exit: event.exit } : {}), ...(life.kind === 'failed' ? { cause: life.hold.cause } : {}) });
+  }
+
+  private leaseRun(sessionId: string, entry: Entry, event: Event, life: Life, oldRun: Run | null, effects: readonly Effect[]): void {
+    if (life.kind === 'starting' && (!oldRun || !same(life.gen, oldRun.gen))) {
+      entry.reconfigured = event.k === 'start' && event.origin === 'reconfigure';
+      entry.attempt += 1;
+      if (this.account === null) throw new Error('Session start has no account owner');
+      entry.run = { gen: life.gen, abort: new AbortController(), adapter: this.ownerDrain.track(this.account, this.ports.adapter(sessionId)), unlisten: null };
+    } else if (effects.some(effect => effect.e === 'dispatch')) {
+      entry.reconfigured = false;
+    }
+  }
+
+  private queueEffects(sessionId: string, entry: Entry, effects: readonly Effect[], committed: readonly Effect[], oldRun: Run | null, removed: boolean): void {
     const run = entry.run;
-    const current = entry.effects.then(async () => {
-      for (const effect of effects) {
-        const owner = 'gen' in effect && effect.gen !== null && oldRun && same(effect.gen, oldRun.gen) ? oldRun : run;
-        try {
-          await this.effect(sessionId, entry, owner, effect);
-        } catch (error) {
-          // @@@effect-fault (v3.1 #9) - the rest of this batch no longer has its preconditions: stop here, report
-          // loudly and step a fault for the session's current run. The chain itself stays resolved.
-          this.ports.failed(sessionId, error);
-          if (this.entries.get(sessionId) !== entry) return; // removed by delete: nothing left to step
-          const life = entry.life;
-          const run = life.kind === 'starting' || life.kind === 'ready' || life.kind === 'stopping' ? life.gen : null;
-          try {
-            this.send(sessionId, { k: 'fault', run, cause: toSerializedError(error),
-              unreleased: effect.e === 'teardown' ? { gen: effect.gen, have: effect.have } : null });
-          } catch (faultError) { this.ports.failed(sessionId, faultError); }
-          return;
-        }
-      }
-    }).catch(error => { this.ports.failed(sessionId, error); });
+    const current = entry.effects.then(() => this.runEffects(sessionId, entry, effects, oldRun, run)).catch((error: unknown) => { this.ports.failed(sessionId, error); });
     entry.effects = current;
     if (removed) {
       this.draining.set(sessionId, current);
       void current.then(() => { if (this.draining.get(sessionId) === current) this.draining.delete(sessionId); })
-        .catch(error => this.ports.failed(sessionId, error));
+        .catch((error: unknown) => this.ports.failed(sessionId, error));
     }
     void current.then(() => {
       if (this.entries.get(sessionId) === entry && committed.some(effect => effect.e === 'write-receipt' && effect.receipt.state === 'unknown')) {
@@ -704,7 +697,28 @@ export class SessionLife {
       if (this.entries.get(sessionId) === entry && entry.effects === current && entry.life.kind === 'stopping') {
         this.send(sessionId, { k: 'settled', gen: entry.life.gen });
       }
-    }).catch(error => this.ports.failed(sessionId, error));
+    }).catch((error: unknown) => this.ports.failed(sessionId, error));
+  }
+
+  private async runEffects(sessionId: string, entry: Entry, effects: readonly Effect[], oldRun: Run | null, run: Run | null): Promise<void> {
+    for (const effect of effects) {
+      const owner = 'gen' in effect && effect.gen !== null && oldRun && same(effect.gen, oldRun.gen) ? oldRun : run;
+      try {
+        await this.effect(sessionId, entry, owner, effect);
+      } catch (error) {
+        // @@@effect-fault (v3.1 #9) - the rest of this batch no longer has its preconditions: stop here, report
+        // loudly and step a fault for the session's current run. The chain itself stays resolved.
+        this.ports.failed(sessionId, error);
+        if (this.entries.get(sessionId) !== entry) return; // removed by delete: nothing left to step
+        const life = entry.life;
+        const run = life.kind === 'starting' || life.kind === 'ready' || life.kind === 'stopping' ? life.gen : null;
+        try {
+          this.send(sessionId, { k: 'fault', run, cause: toSerializedError(error),
+            unreleased: effect.e === 'teardown' ? { gen: effect.gen, have: effect.have } : null });
+        } catch (faultError) { this.ports.failed(sessionId, faultError); }
+        return;
+      }
+    }
   }
 
   private async effect(sessionId: string, entry: Entry, run: Run | null, effect: Effect): Promise<void> {
@@ -718,7 +732,7 @@ export class SessionLife {
         let out: StageResult;
         try {
           const aborted = await untilAborted(runStage(run, effect), run.abort.signal,
-            late => { void run.adapter.teardown({ [late.at]: late.value }, { gen: run.gen }).catch(error => this.ports.failed(sessionId, error)); });
+            late => { void run.adapter.teardown({ [late.at]: late.value }, { gen: run.gen }).catch((error: unknown) => this.ports.failed(sessionId, error)); });
           if (aborted === ABORTED) return;
           out = aborted;
         } catch (error) {
@@ -793,7 +807,7 @@ export class SessionLife {
     const row = this.ports.store(sessionId).row(sessionId, seq);
     if (row.state !== 'accepted') return;
     void this.ports.markRead(row).then(() => this.ports.store(sessionId).settleRead(sessionId, seq))
-      .catch(error => this.ports.failed(sessionId, error));
+      .catch((error: unknown) => this.ports.failed(sessionId, error));
   }
 
   private view(sessionId: string, entry: Omit<Entry, 'events'>): LifeView {
@@ -803,10 +817,7 @@ export class SessionLife {
     return { sessionId, version: entry.version, kind: life.kind,
       stage: stageOf(entry),
       pending: { count: rows.filter(row => row.state === 'queued' || row.state === 'dispatching').length,
-        items: rows.map(row => ({ seq: row.seq, messageId: row.message.id, preview: row.message.text.slice(0, 160), text: row.message.text, kind: row.kind, sentAt: row.sentAt,
-          ...(row.message.delivery?.files?.length ? { files: row.message.delivery.files } : {}),
-          ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}), discardable: discardable(row) || settledByHand(row),
-          resendable: (row.state === 'unknown' || (row.state === 'failed' && settledByHand(row))) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null })) },
+        items: rows.map(row => pendingItem(row, life)) },
       hold: hold?.reason ?? null,
       failure: life.kind === 'failed' ? { at: life.hold.reason === 'start-failed' ? life.hold.stage : null, message: life.hold.cause.message, cause: life.hold.cause } : null,
       lastExit: life.kind === 'dormant' ? life.lastExit?.cause.message ?? null : null,
@@ -832,6 +843,13 @@ export function beginSessionLifeHostQuit(): void {
   installed?.beginHostQuit();
 }
 
+function pendingItem(row: PendingRow, life: Life): LifeView['pending']['items'][number] {
+  return { seq: row.seq, messageId: row.message.id, preview: row.message.text.slice(0, 160), text: row.message.text, kind: row.kind, sentAt: row.sentAt,
+    ...(row.message.delivery?.files?.length ? { files: row.message.delivery.files } : {}),
+    ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}), discardable: discardable(row) || settledByHand(row),
+    resendable: (row.state === 'unknown' || (row.state === 'failed' && settledByHand(row))) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
+}
+
 function stageOf(entry: Pick<Entry, 'life' | 'since'>): LifeView['stage'] {
   const life = entry.life;
   return life.kind === 'starting' ? { at: life.progress.at, index: STAGES.indexOf(life.progress.at) + 1, total: 7, since: entry.since } : null;
@@ -854,7 +872,7 @@ function untilAborted(stage: Promise<StageResult>, signal: AbortSignal, teardown
       signal.removeEventListener('abort', onAbort);
       if (signal.aborted) teardownLate(out);
       resolve(out);
-    }, error => { signal.removeEventListener('abort', onAbort); reject(error); });
+    }, (error: unknown) => { signal.removeEventListener('abort', onAbort); reject(error); });
   });
 }
 

@@ -20,7 +20,7 @@ export function StarterContinuationHost({ active = true }: { active?: boolean })
   useEffect(() => {
     if (!active) return
     let current = true
-    void landPendingStarters(writeDraft, undefined, undefined, () => current).catch((error) => {
+    void landPendingStarters(writeDraft, undefined, undefined, () => current).catch((error: unknown) => {
       if (!current) return
       starterLog.error({ err: error instanceof Error ? error.message : String(error) }, 'starter recovery failed')
       toast(t('wizard.starterRecoveryFailed'), 'error', messageForUser(error))

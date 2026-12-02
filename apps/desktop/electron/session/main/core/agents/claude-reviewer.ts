@@ -137,7 +137,7 @@ export function platformReviewCandidates(models: readonly { id: string; name?: s
 
 /** A platform Claude session's reviewer, from this account's catalog (the run context; the launch resolves the same facts). */
 export async function platformClaudeReviewContext(mainModel: string, transport: 'acp' | 'pty', env?: NodeJS.ProcessEnv) {
-  const { listLocalPlatformModels } = await import('./session-discovery');
+  const { listLocalPlatformModels } = await import('./session-platform-model-catalog');
   const catalog = await listLocalPlatformModels('claude', transport).catch(() => null);
   return claudeReviewRunContext(await resolveHostClaudeReviewer({
     route: 'platform', mainModel, platformModels: platformReviewCandidates(catalog?.models ?? []), env,

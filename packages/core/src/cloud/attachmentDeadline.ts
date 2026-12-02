@@ -7,7 +7,12 @@ const ATTACHMENT_UPLOAD_IDLE_MS = 60_000
 export class AttachmentDeadlineError extends Error {
   constructor(readonly stage: string, message = 'Attachment send timed out') { super(message) }
 }
-export function waitForAttachmentRetry(ms: number, signal?: AbortSignal): Promise<void> {
+
+interface AttachmentAbortSignal extends AbortSignal {
+  readonly reason: unknown
+}
+
+export function waitForAttachmentRetry(ms: number, signal?: AttachmentAbortSignal): Promise<void> {
   signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
     const aborted = () => { clearTimeout(timer); signal?.removeEventListener('abort', aborted); reject(signal?.reason) }
@@ -15,7 +20,7 @@ export function waitForAttachmentRetry(ms: number, signal?: AbortSignal): Promis
     signal?.addEventListener('abort', aborted, { once: true })
   })
 }
-export function linkedAttachmentSignal(signals: readonly AbortSignal[]): AbortSignal {
+export function linkedAttachmentSignal(signals: readonly AttachmentAbortSignal[]): AbortSignal {
   const controller = new AbortController()
   const listeners = signals.map(signal => {
     const abort = () => controller.abort(signal.reason)
@@ -30,7 +35,7 @@ export function linkedAttachmentSignal(signals: readonly AbortSignal[]): AbortSi
 export type AttachmentStageOperation<T> = (signal: AbortSignal, capDeadline: (expiresAt: string | undefined) => void, progress: (sent: number, total?: number) => void) => Promise<T>
 export async function runAttachmentStage<T>(stage: string, operation: AttachmentStageOperation<T>, parent?: AbortSignal,
   options: { timeoutMs: number | null; timeoutError?: () => Error; watchUpload?: boolean } = { timeoutMs: null }): Promise<T> {
-  const controller = new AbortController(), signal = parent ? linkedAttachmentSignal([parent, controller.signal]) : controller.signal
+  const controller = new AbortController(), signal: AttachmentAbortSignal = parent ? linkedAttachmentSignal([parent, controller.signal]) : controller.signal
   let deadline = options.timeoutMs === null ? Infinity : Date.now() + options.timeoutMs
   let idleDeadline = options.watchUpload ? Date.now() + ATTACHMENT_UPLOAD_IDLE_MS : Infinity
   let lastSent = 0

@@ -258,3 +258,25 @@ export function mergeAccountRows(rows: AccountRow[]): MergedAccountRow | null {
     steps,
   };
 }
+
+/**
+ * 这条登录方法在这份 CLI 上跑不通(`unsupportedFrom`)时，让人自己在终端里敲的那条命令;跑得通(或版本读不出)为 null。
+ * 版本是这一家的安装读数，与资源库里显示的是同一个。
+ */
+export function signInManualCommand(
+  method: SignInMethod | undefined,
+  agent: Pick<AgentPayload, 'version' | 'command' | 'id'> | null | undefined
+): { command: string; version: string } | null {
+  if (method?.kind !== 'cli-login' || !method.unsupportedFrom || !agent?.version) return null;
+  if (compareVersions(agent.version, method.unsupportedFrom) < 0) return null;
+  const cli = agent.command?.split(/[\\/]/).filter(Boolean).pop() || agent.id;
+  return { command: [cli, ...(method.manualArgs ?? [])].join(' '), version: agent.version };
+}
+
+/** `x.y.z` 逐段比数值;读不出的段当 0。 */
+function compareVersions(a: string, b: string): number {
+  const parts = (v: string) => v.replace(/^v/, '').split(/[.-]/).slice(0, 3).map((n) => Number.parseInt(n, 10) || 0);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i += 1) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  return 0;
+}

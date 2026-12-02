@@ -351,7 +351,7 @@ function collectOutcomesOrThrow(
   for (const s of settled) if (s.status === 'fulfilled') outcomes.push(s.value)
   const rejected = settled.filter((s): s is PromiseRejectedResult => s.status === 'rejected')
   if (rejected.length > 0) {
-    const reasons = rejected.map((r) => (r.reason instanceof Error ? r.reason.message : String(r.reason)))
+    const reasons = rejected.map((r: { reason: unknown }) => (r.reason instanceof Error ? r.reason.message : String(r.reason)))
     throw new Error(`teamProvisionSaga: ${rejected.length} member(s) threw during drive — ${reasons.join('; ')}`)
   }
 }
@@ -373,7 +373,7 @@ function startMemberRuns(
     if (active.has(row.id)) throw new Error(`teamProvisionSaga: member ${row.id} was scheduled twice in one drive`)
     active.set(row.id, runClaimedMember(row, deps, runtime.historyByMember[row.member_key]).then(
       (value): SettledMemberRun => ({ provisionId: row.id, result: { status: 'fulfilled', value } }),
-      (reason): SettledMemberRun => ({ provisionId: row.id, result: { status: 'rejected', reason } }),
+      (reason: unknown): SettledMemberRun => ({ provisionId: row.id, result: { status: 'rejected', reason } }),
     ))
   }
 }

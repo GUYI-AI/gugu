@@ -24,8 +24,6 @@ export function sessionOpenMeta(input: AcpStartInput): { _meta?: Record<string, 
     input.sessionPromptCarrier === 'session-context' ? undefined : input.sessionPrompt?.trim();
   if (!input.sessionMeta && !platform) return {};
   const meta: Record<string, unknown> = { ...(input.sessionMeta ?? {}) };
-  // Trusted host scheduling policy is not provider configuration or model context.
-  delete meta.guguAssistant;
   if (platform) {
     const existing = meta.systemPrompt;
     const append = isRecord(existing) && typeof existing.append === 'string'

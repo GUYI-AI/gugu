@@ -15,7 +15,7 @@ import { ListRow } from '../ui/ListRow';
 import { SearchField } from '../ui/SearchField';
 import { PaneEmptyState } from '../ui/PaneEmptyState';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
-import { TaskChatFilePreviewHost } from '../assistant/TaskChatFilePreviewHost';
+import { PaneFilePreviewHost } from '../chat/PaneFilePreviewHost';
 import { ReadOnlyMessageBubble } from '../chat/ReadOnlyMessageBubble';
 import { useMessageFilePreview } from '../chat/useMessageFilePreview';
 import { notify } from '@/lib/notices';
@@ -36,9 +36,9 @@ export function LegacyDmHistoryDialog({ sessionId, onClose }: { sessionId?: stri
   if (!ownerUserId) return null;
   return <Sheet onClose={onClose} desktopWidth="min(768px, 100%)" desktopHeight="680px" desktopMaxHeight="calc(100dvh - 32px)"
     fullScreenMobile ariaLabel={translate(sessionId ? 'legacyDm.history' : 'legacyDm.archive')} testId="legacy-dm-history">
-    <TaskChatFilePreviewHost mobile={mobile}>
+    <PaneFilePreviewHost mobile={mobile}>
       <LegacyDmReader key={`${ownerUserId}:${sessionId ?? ''}`} scope={{ ownerUserId }} sessionId={sessionId} mobile={mobile} onClose={onClose} />
-    </TaskChatFilePreviewHost>
+    </PaneFilePreviewHost>
   </Sheet>;
 }
 

@@ -1,25 +1,43 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { DISPATCH_GONE } from '@shared/extensions/app-dispatch-core';
 import { createGugu } from './create-gugu';
+import type { filesApi } from './create-gugu-files';
+import type { GuguHost } from './host';
+
+type Spy = (...args: unknown[]) => unknown;
+type Dispose = () => void;
+type FileVerbs = GuguHost['appFiles'];
+type FileCall<K extends keyof FileVerbs> = Parameters<NonNullable<FileVerbs[K]>>[0];
+type Transfer<K extends keyof FileVerbs> = FileCall<K> & { transferId?: string };
+type SelectionMenu = {
+  host: unknown;
+  release: Mock<Dispose>;
+  show: Mock<Spy>;
+  remember: Mock<Spy>;
+  hold: Mock<() => Mock<Dispose>>;
+};
 
 /**
  * What `createGugu(raw, load)` builds today, area by area: the members it copies, codes or leaves out, the order they
  * come in, and each area's guards. The area modules it composes (selection menu, task pages, surfaces, projection, modal)
  * are spies here: what is pinned is which of them it builds, from which host, and in which order.
  */
-const parts = vi.hoisted(() => ({
-  menus: [] as any[],
-  taskPagesApi: vi.fn((..._args: unknown[]) => ({ area: 'task pages' })),
-  mountTaskPage: vi.fn((..._args: unknown[]) => 'task page mounted'),
-  appSurfacesApi: vi.fn((..._args: unknown[]) => ({ area: 'surfaces' })),
-  projectionSources: vi.fn((..._args: unknown[]) => ({ area: 'projection sources' })),
-  mountProjection: vi.fn((..._args: unknown[]) => 'projection mounted'),
-  createModalApi: vi.fn((..._args: unknown[]) => ({ area: 'modal' })),
-}));
+const parts = vi.hoisted(() => {
+  const menus: SelectionMenu[] = [];
+  return {
+    menus,
+    taskPagesApi: vi.fn((..._args: unknown[]) => ({ area: 'task pages' })),
+    mountTaskPage: vi.fn((..._args: unknown[]) => 'task page mounted'),
+    appSurfacesApi: vi.fn((..._args: unknown[]) => ({ area: 'surfaces' })),
+    projectionSources: vi.fn((..._args: unknown[]) => ({ area: 'projection sources' })),
+    mountProjection: vi.fn((..._args: unknown[]) => 'projection mounted'),
+    createModalApi: vi.fn((..._args: unknown[]) => ({ area: 'modal' })),
+  };
+});
 vi.mock('./selection-menu', () => ({
   selectionMenuApi: (host: unknown) => {
-    const release = vi.fn();
-    const menu = { host, release, show: vi.fn(), remember: vi.fn(), hold: vi.fn(() => release) };
+    const release = vi.fn<Dispose>();
+    const menu = { host, release, show: vi.fn<Spy>(), remember: vi.fn<Spy>(), hold: vi.fn(() => release) } satisfies SelectionMenu;
     parts.menus.push(menu);
     return menu;
   },
@@ -37,18 +55,54 @@ const ENTRY = { id: 'item-1', chat: CHAT, name: 'a.md' };
 const REF = { chat: CHAT, id: 'item-1' };
 const MENU = [{ action: 'copy', label: 'Copy' }];
 
-type Api = Record<string, any>;
+type Files = Required<ReturnType<typeof filesApi>>;
+type OpenWithOptions = NonNullable<Parameters<Files['openWith']>[1]>;
+// These calls also exercise inputs that the runtime validates, including out-of-contract values.
+type TestFiles = Omit<Files, 'onChanged' | 'openWith'> & {
+  onChanged(place: unknown, handler: unknown): Dispose;
+  openWith(file: unknown, options?: Omit<OpenWithOptions, 'intent' | 'origin'> & {
+    intent?: OpenWithOptions['intent'] | 'pinned';
+    origin?: Record<string, number | string>;
+  }): Promise<void>;
+};
+type ReaderArea = 'clipboard' | 'messages' | 'chats' | 'prompts' | 'credentials' | 'projects' | 'sessions';
+type Request = (...args: unknown[]) => Promise<unknown>;
+type Readers = Record<ReaderArea, Record<string, Request>>;
+type CodedHost = Pick<GuguHost, 'onFilesChanged' | 'appFiles' | 'reportError'>;
+type Api = Readonly<Record<string, unknown>> & Readers & Record<keyof typeof DISPATCH_GONE, () => Promise<never>> & {
+  apiVersion: number;
+  onContext: unknown;
+  getContext: Request;
+  files: TestFiles;
+  showContextMenu: Request;
+  dispatch: Request;
+  text(initial?: unknown): Readonly<{ $text: string }>;
+  navigation: { go(delta: number): Promise<boolean>; onBack(handler: unknown): Promise<() => Promise<void>> };
+  pages: { mount(element: unknown, id: string, options?: object): unknown };
+  projection: { mount(element: unknown, id: string, options?: object): unknown };
+  bind: { codemirror(view: unknown, file: unknown): unknown; text(view: unknown, file: unknown): unknown };
+  codemirror(): Promise<unknown>;
+  markdown(): Promise<unknown>;
+  bindings: {
+    get: Request;
+    schedules: Request;
+    controlSchedule: Request;
+    onSurface(listener: unknown): Dispose;
+    onSchedulesChanged(name: unknown, handler: unknown): Dispose;
+  };
+  cloud: { read: Request; write: Request; on(topic: unknown, event: unknown, handler: unknown): Dispose };
+};
 
 /** A page's own halves of `appFiles` (`VerbFacts.only`): a program and a background page have none. */
 const pageFiles = () => ({
-  selectionAction: vi.fn(async () => undefined),
-  download: vi.fn(async (_args: unknown): Promise<unknown> => true),
-  downloadStop: vi.fn(async () => undefined),
-  openWith: vi.fn(async (_args: unknown) => undefined),
-  forward: vi.fn(async (_args: unknown): Promise<unknown> => undefined),
-  reveal: vi.fn(async () => undefined),
-  openInApps: vi.fn(async () => [{ id: 'code', label: 'Code' }]),
-  openIn: vi.fn(async () => undefined),
+  selectionAction: vi.fn<NonNullable<FileVerbs['selectionAction']>>(async () => undefined),
+  download: vi.fn(async (_args: Transfer<'download'>): Promise<unknown> => true),
+  downloadStop: vi.fn<NonNullable<FileVerbs['downloadStop']>>(async () => undefined),
+  openWith: vi.fn(async (_args: FileCall<'openWith'>) => undefined),
+  forward: vi.fn(async (_args: Transfer<'forward'>): Promise<unknown> => undefined),
+  reveal: vi.fn<NonNullable<FileVerbs['reveal']>>(async () => undefined),
+  openInApps: vi.fn<NonNullable<FileVerbs['openInApps']>>(async () => [{ id: 'code', label: 'Code' }]),
+  openIn: vi.fn<NonNullable<FileVerbs['openIn']>>(async () => undefined),
 });
 
 /** The files module (`files-entry.ts`) a verb loads: each export a spy answering a marker. */
@@ -68,42 +122,47 @@ function filesModule() {
 }
 
 /** A host bridge as a preload hands it over (each member a spy), `host` adding members after these, and the gugu on it. */
-function build(options: { host?: Record<string, unknown>; appFiles?: Record<string, unknown>; load?: Record<string, unknown> } = {}) {
-  const raw: Api = {
+function build<
+  Host extends Record<string, unknown> = Record<never, never>,
+  AppFiles extends Record<string, unknown> = Record<never, never>,
+  Load extends Record<string, unknown> = Record<never, never>,
+>(options: { host?: Host; appFiles?: AppFiles; load?: Load } = {}) {
+  // Omitted overrides infer the empty default type. Object spread skips them at runtime.
+  const raw = {
     apiVersion: 23,
     reportError: vi.fn(async (_message: string) => undefined),
     onFilesChanged: vi.fn((_hear: (watchId: string, change: unknown) => void) => () => undefined),
     appFiles: {
-      open: vi.fn(async (_args: unknown) => ({ entry: ENTRY, selectionMenu: MENU })),
-      keep: vi.fn(async (_args: unknown) => ({ changed: 1 })),
-      watch: vi.fn(async (_args: unknown) => undefined),
-      viewPreferences: vi.fn(async (_args: unknown) => ({ showAppData: true })),
-      replace: vi.fn(async (_args: unknown) => ENTRY),
-      readText: vi.fn(async (_args: unknown): Promise<unknown> => ({ text: 'hi' })),
-      exists: vi.fn(async (_args: unknown) => true),
-      draft: vi.fn(async (_args: unknown) => null),
-      writeText: vi.fn(async (_args: unknown) => ({ entry: ENTRY })),
-      canDelete: vi.fn(async (_args: unknown) => [true]),
-      versions: vi.fn(async (_args: unknown) => [{ n: 1 }]),
-      readVersion: vi.fn(async (_args: unknown): Promise<unknown> => ({ text: 'first' })),
-      upload: vi.fn(async (_args: unknown) => [ENTRY]),
+      open: vi.fn(async (_args: FileCall<'open'>) => ({ entry: ENTRY, selectionMenu: MENU })),
+      keep: vi.fn(async (_args: FileCall<'keep'>) => ({ changed: 1 })),
+      watch: vi.fn(async (_args: FileCall<'watch'>) => undefined),
+      viewPreferences: vi.fn(async (_args: FileCall<'viewPreferences'>) => ({ showAppData: true })),
+      replace: vi.fn(async (_args: FileCall<'replace'>) => ENTRY),
+      readText: vi.fn(async (_args: FileCall<'readText'>): Promise<unknown> => ({ text: 'hi' })),
+      exists: vi.fn(async (_args: FileCall<'exists'>) => true),
+      draft: vi.fn(async (_args: FileCall<'draft'>) => null),
+      writeText: vi.fn(async (_args: FileCall<'writeText'>) => ({ entry: ENTRY })),
+      canDelete: vi.fn(async (_args: FileCall<'canDelete'>) => [true]),
+      versions: vi.fn(async (_args: FileCall<'versions'>) => [{ n: 1 }]),
+      readVersion: vi.fn(async (_args: FileCall<'readVersion'>): Promise<unknown> => ({ text: 'first' })),
+      upload: vi.fn(async (_args: FileCall<'upload'>) => [ENTRY]),
       writeChunk: vi.fn(async (part: { offset: number; data: string; final: boolean }) =>
         ({ received: part.offset + atob(part.data).length, ...(part.final ? { entry: ENTRY } : {}) })),
-      ...options.appFiles,
+      ...options.appFiles!,
     },
-    ...options.host,
+    ...options.host!,
   };
   const module = filesModule();
-  const load = { files: vi.fn(async () => module), ...options.load };
+  const load = { files: vi.fn(async () => module), ...options.load! };
   const gugu = createGugu(raw as never, load as never) as Api;
-  const menu = parts.menus.at(-1);
-  return { raw, module, load, gugu, menu, host: menu.host as Api };
+  const menu = parts.menus.at(-1)!;
+  return { raw, module, load, gugu, menu, host: menu.host as CodedHost };
 }
 
 /** The download-progress event of a host: `tell` it as the host would. */
 function progressChannel() {
   const hearers = new Set<(id: string, done: number, total: number) => void>();
-  const off = vi.fn();
+  const off = vi.fn<Dispose>();
   const onDownloadProgress = vi.fn((hear: (id: string, done: number, total: number) => void) => {
     hearers.add(hear);
     return () => { hearers.delete(hear); off(); };
@@ -119,11 +178,22 @@ function later(mock: { mockImplementationOnce(fn: () => Promise<unknown>): unkno
 }
 
 /** A rejection as an App sees it: an Error with `code`. */
-async function refused(pending: unknown): Promise<{ code?: string; message: string }> {
-  const reason = await (pending as Promise<unknown>).then(() => { throw new Error('expected a rejection'); }, (error: unknown) => error);
+async function refused(pending: Promise<unknown>): Promise<{ code?: string; message: string }> {
+  const reason = await pending.then(() => { throw new Error('expected a rejection'); }, (error: unknown) => error);
   expect(reason).toBeInstanceOf(Error);
   const { code, message } = reason as Error & { code?: string };
   return { code, message };
+}
+
+function expectBlob(value: unknown): asserts value is Blob {
+  expect(value).toBeInstanceOf(Blob);
+}
+
+const stringMatcher = (): unknown => expect.any(String);
+const mockValue = (result: { value: unknown }): unknown => result.value;
+
+function isRetiredDispatch(name: string): name is keyof typeof DISPATCH_GONE {
+  return Object.hasOwn(DISPATCH_GONE, name);
 }
 
 function thrown(run: () => unknown): { code?: string; message: string } {
@@ -151,18 +221,18 @@ describe('the gugu object', () => {
     const { gugu } = build({
       host: {
         getContext: vi.fn(async () => ({})), showContextMenu: vi.fn(async () => null), dispatch: vi.fn(async () => undefined),
-        onContext: vi.fn(), themeColors: { accent: '#000' }, theme: 'dark', framed: true,
-        navigationGo: vi.fn(), navigationClaimBack: vi.fn(), onBack: vi.fn(),
-        pages: {}, onTaskPage: vi.fn(), surfaces: {}, onSurface: vi.fn(), projection: {}, onProjection: vi.fn(), projectionMedia: {},
-        modal: {}, onModalFocus: vi.fn(),
-        clipboard: { writeText: vi.fn() }, bindings: { get: vi.fn() }, onSchedulesChanged: vi.fn(),
-        messages: { history: vi.fn(), search: vi.fn() }, chats: { list: vi.fn(), members: vi.fn() },
-        prompts: { list: vi.fn(), save: vi.fn(), delete: vi.fn() }, credentials: { read: vi.fn(), write: vi.fn() },
-        projects: { list: vi.fn() }, sessions: { index: vi.fn(), read: vi.fn() }, cloud: { read: vi.fn() }, onCloudHeard: vi.fn(),
-        onDownloadProgress: vi.fn(),
+        onContext: vi.fn<Spy>(), themeColors: { accent: '#000' }, theme: 'dark', framed: true,
+        navigationGo: vi.fn<Spy>(), navigationClaimBack: vi.fn<Spy>(), onBack: vi.fn<Spy>(),
+        pages: {}, onTaskPage: vi.fn<Spy>(), surfaces: {}, onSurface: vi.fn<Spy>(), projection: {}, onProjection: vi.fn<Spy>(), projectionMedia: {},
+        modal: {}, onModalFocus: vi.fn<Spy>(),
+        clipboard: { writeText: vi.fn<Spy>() }, bindings: { get: vi.fn<Spy>() }, onSchedulesChanged: vi.fn<Spy>(),
+        messages: { history: vi.fn<Spy>(), search: vi.fn<Spy>() }, chats: { list: vi.fn<Spy>(), members: vi.fn<Spy>() },
+        prompts: { list: vi.fn<Spy>(), save: vi.fn<Spy>(), delete: vi.fn<Spy>() }, credentials: { read: vi.fn<Spy>(), write: vi.fn<Spy>() },
+        projects: { list: vi.fn<Spy>() }, sessions: { index: vi.fn<Spy>(), read: vi.fn<Spy>() }, cloud: { read: vi.fn<Spy>() }, onCloudHeard: vi.fn<Spy>(),
+        onDownloadProgress: vi.fn<Spy>(),
       },
       appFiles: pageFiles(),
-      load: { codemirror: vi.fn(), markdown: vi.fn() },
+      load: { codemirror: vi.fn<Spy>(), markdown: vi.fn<Spy>() },
     });
     expect(Object.keys(gugu)).toEqual([
       'apiVersion', 'reportError', 'getContext', 'showContextMenu', 'dispatch', 'onContext', 'themeColors',
@@ -189,11 +259,11 @@ describe('the gugu object', () => {
   });
 
   it('copies the host’s members: request verbs coded, the rest as they are, its own halves left out', async () => {
-    const onContext = vi.fn();
+    const onContext = vi.fn<Spy>();
     const halves = {
-      navigationClaimBack: vi.fn(), onBack: vi.fn(), checkPage: { report: vi.fn() }, framed: true, theme: 'light',
-      onDownloadProgress: vi.fn(), onCloudHeard: vi.fn(), onSchedulesChanged: vi.fn(), onModalFocus: vi.fn(), onProjection: vi.fn(),
-      onProjectionSource: vi.fn(), onTaskPage: vi.fn(), onSurface: vi.fn(), projectionMedia: {},
+      navigationClaimBack: vi.fn<Spy>(), onBack: vi.fn<Spy>(), checkPage: { report: vi.fn<Spy>() }, framed: true, theme: 'light',
+      onDownloadProgress: vi.fn<Spy>(), onCloudHeard: vi.fn<Spy>(), onSchedulesChanged: vi.fn<Spy>(), onModalFocus: vi.fn<Spy>(), onProjection: vi.fn<Spy>(),
+      onProjectionSource: vi.fn<Spy>(), onTaskPage: vi.fn<Spy>(), onSurface: vi.fn<Spy>(), projectionMedia: {},
     };
     const { gugu, raw } = build({ host: { getContext: vi.fn(bridgeRefusal('denied', 'not yours')), onContext, ...halves } });
     expect(gugu.apiVersion).toBe(23);
@@ -219,10 +289,13 @@ describe('the gugu object', () => {
   });
 
   it('answers the calls of before apiVersion 15 with where they went, over a host member of the same name', async () => {
-    const send = vi.fn();
+    const send = vi.fn<Spy>();
     const { gugu } = build({ host: { send } });
     expect(Object.keys(gugu)).toEqual(['apiVersion', 'reportError', 'send', 'files', 'compose', 'messageAgent', 'spawnAgent', 'text']);
-    for (const [gone, why] of Object.entries(DISPATCH_GONE)) expect(await refused(gugu[gone]())).toEqual({ code: 'invalid', message: why });
+    for (const [gone, why] of Object.entries(DISPATCH_GONE)) {
+      if (!isRetiredDispatch(gone)) throw new Error(`Unknown retired dispatch verb: ${gone}`);
+      expect(await refused(gugu[gone]())).toEqual({ code: 'invalid', message: why });
+    }
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -251,7 +324,7 @@ describe('gugu.files: open', () => {
     await gugu.files.open({ ...ENTRY, version: 3, type: 'pdf' });
     await gugu.files.open({ ...ENTRY, version: 3, type: 'text' }, { readOnly: true });
     await gugu.files.open({ ...REF, entry: { version: 4, type: 'image' } }, { readOnly: false });
-    expect(raw.appFiles.open.mock.calls.map(([args]: unknown[]) => args)).toStrictEqual([
+    expect(raw.appFiles.open.mock.calls.map(([args]) => args)).toStrictEqual([
       { ref: REF, expectedVersion: 3 },
       { ref: REF, readOnly: true },
       { ref: REF, expectedVersion: 4 },
@@ -325,7 +398,7 @@ describe('gugu.files: straight to the host', () => {
     const { gugu, raw } = build();
     await gugu.files.replace(ENTRY, new Blob(['new'], { type: 'text/plain' }));
     await gugu.files.replace(ENTRY, new Blob(['newer']), { expectedVersion: 3, expectedUpdatedAt: 'then' });
-    const [first, second] = raw.appFiles.replace.mock.calls.map(([args]: unknown[]) => args);
+    const [first, second] = raw.appFiles.replace.mock.calls.map(([args]) => args);
     expect(first).toMatchObject({ ref: REF, file: { name: '', contentType: 'text/plain' }, expectedUpdatedAt: null, expectedVersion: null });
     expect(new TextDecoder().decode(first.file.bytes)).toBe('new');
     expect(second).toMatchObject({ ref: REF, file: { name: '', contentType: '' }, expectedUpdatedAt: 'then', expectedVersion: 3 });
@@ -336,18 +409,18 @@ describe('gugu.files: straight to the host', () => {
   it('reads text whole, up to maxBytes, following progress only where the host tells it', async () => {
     const progress = progressChannel();
     const plain = build();
-    await expect(plain.gugu.files.readText(ENTRY, { onProgress: vi.fn() })).resolves.toEqual({ text: 'hi' });
+    await expect(plain.gugu.files.readText(ENTRY, { onProgress: vi.fn<Spy>() })).resolves.toEqual({ text: 'hi' });
     await plain.gugu.files.readText(ENTRY, { maxBytes: 10 });
     expect(plain.raw.appFiles.readText.mock.calls).toStrictEqual([[{ ref: REF }], [{ ref: REF, maxBytes: 10 }]]);
 
     const { gugu, raw } = build({ host: { onDownloadProgress: progress.onDownloadProgress } });
     const answer = later(raw.appFiles.readText);
-    const onProgress = vi.fn();
+    const onProgress = vi.fn<(done: number, total: number) => void>();
     const reading = gugu.files.readText(ENTRY, { onProgress });
     const { transferId } = raw.appFiles.readText.mock.calls[0]![0];
-    expect(raw.appFiles.readText.mock.calls[0]![0]).toStrictEqual({ ref: REF, transferId: expect.any(String) });
+    expect(raw.appFiles.readText.mock.calls[0]![0]).toStrictEqual({ ref: REF, transferId: stringMatcher() });
     progress.tell('another', 1, 9);
-    progress.tell(transferId, 2, 9);
+    progress.tell(transferId!, 2, 9);
     expect(onProgress.mock.calls).toEqual([[2, 9]]);
     expect(progress.off).not.toHaveBeenCalled();
     answer({ text: 'whole' });
@@ -377,7 +450,7 @@ describe('gugu.files: straight to the host', () => {
     await expect(gugu.files.readVersion(ENTRY, 1)).resolves.toBe('first');
     raw.appFiles.readVersion.mockImplementationOnce(async () => ({ bytes: new TextEncoder().encode('png').buffer, contentType: 'image/png' }));
     const blob = await gugu.files.readVersion(ENTRY, 2);
-    expect(blob).toBeInstanceOf(Blob);
+    expectBlob(blob);
     expect(blob.type).toBe('image/png');
     expect(await blob.text()).toBe('png');
     expect(raw.appFiles.readVersion.mock.calls).toEqual([[{ ref: REF, n: 1 }], [{ ref: REF, n: 2 }]]);
@@ -390,9 +463,9 @@ describe('gugu.files: onChanged', () => {
     const { gugu, raw } = build();
     raw.onFilesChanged.mockImplementation((fn: typeof hear) => { hear = fn; return () => undefined; });
     expect(thrown(() => gugu.files.onChanged({ chat: CHAT }, 'not a function'))).toMatchObject({ code: 'invalid' });
-    const handler = vi.fn();
+    const handler = vi.fn<Spy>();
     const off = gugu.files.onChanged({ chat: CHAT, id: 'item-1' }, handler);
-    gugu.files.onChanged({ workspace: WORKSPACE, folder: '.spec', id: 'notes.md' }, vi.fn());
+    gugu.files.onChanged({ workspace: WORKSPACE, folder: '.spec', id: 'notes.md' }, vi.fn<Spy>());
     expect(raw.onFilesChanged).toHaveBeenCalledTimes(1);
     // The refused call above took a watch id too: the first watch is the second.
     expect(raw.appFiles.watch.mock.calls).toStrictEqual([
@@ -414,7 +487,7 @@ describe('gugu.files: onChanged', () => {
 
   it('reports a watch the host refuses as the App’s error', async () => {
     const { gugu, raw } = build({ appFiles: { watch: vi.fn(bridgeRefusal('denied', 'no files:read')) } });
-    gugu.files.onChanged({ chat: CHAT }, vi.fn())();
+    gugu.files.onChanged({ chat: CHAT }, vi.fn<Spy>())();
     await settle();
     expect(raw.reportError.mock.calls).toEqual([[`gugu.files.onChanged(chat:${CHAT}): no files:read`]]);
   });
@@ -436,7 +509,7 @@ describe('gugu.files: upload', () => {
     await gugu.files.upload({ chat: CHAT }, new File(['hi'], 'a.txt', { type: 'text/plain' }));
     const [{ files }] = raw.appFiles.upload.mock.calls[0]!;
     expect(files).toMatchObject([{ name: 'a.txt', contentType: 'text/plain' }]);
-    expect(new TextDecoder().decode(files[0].bytes)).toBe('hi');
+    expect(new TextDecoder().decode(files![0].bytes)).toBe('hi');
     expect(await refused(gugu.files.upload({ chat: CHAT }, new Blob(['x'])))).toMatchObject({ code: 'invalid' });
     expect(await refused(gugu.files.upload({ chat: CHAT }, []))).toMatchObject({ code: 'invalid' });
     expect(await refused(gugu.files.upload({ chat: CHAT, folder: 5 }, new File(['x'], 'x.txt')))).toMatchObject({ code: 'invalid' });
@@ -458,7 +531,7 @@ describe('gugu.files: upload', () => {
 
 describe('gugu.files: a page’s gesture halves', () => {
   it('has download and openWith only with both halves, forward and the rest each with its own', () => {
-    const { gugu } = build({ appFiles: { download: vi.fn(), forward: vi.fn() } });
+    const { gugu } = build({ appFiles: { download: vi.fn<Spy>(), forward: vi.fn<Spy>() } });
     expect(Object.keys(gugu.files).slice(-2)).toEqual(['upload', 'forward']);
   });
 
@@ -474,11 +547,11 @@ describe('gugu.files: a page’s gesture halves', () => {
 
     const finished = new AbortController();
     const answer = later(raw.appFiles.download);
-    const onProgress = vi.fn();
+    const onProgress = vi.fn<(done: number, total: number) => void>();
     const saving = gugu.files.download(ENTRY, { onProgress, signal: finished.signal });
     const { transferId } = raw.appFiles.download.mock.calls[3]![0];
-    expect(raw.appFiles.download.mock.calls[3]![0]).toStrictEqual({ ref: REF, transferId: expect.any(String) });
-    progress.tell(transferId, 3, 4);
+    expect(raw.appFiles.download.mock.calls[3]![0]).toStrictEqual({ ref: REF, transferId: stringMatcher() });
+    progress.tell(transferId!, 3, 4);
     expect(onProgress).toHaveBeenCalledWith(3, 4);
     answer(true);
     await expect(saving).resolves.toBe(true);
@@ -508,7 +581,7 @@ describe('gugu.files: a page’s gesture halves', () => {
       among: [ENTRY, { id: 'item-2', workspace: WORKSPACE }, { name: 'no id' }], origin: { x: 1, y: '2', width: 3, height: 4 },
     });
     await gugu.files.openWith(ENTRY, { ask: false, peek: false, among: [] });
-    expect(raw.appFiles.openWith.mock.calls.slice(1).map(([args]: unknown[]) => args)).toStrictEqual([
+    expect(raw.appFiles.openWith.mock.calls.slice(1).map(([args]: [FileCall<'openWith'>]) => args)).toStrictEqual([
       { ref: REF, fileName: 'a.md' },
       {
         ref: REF, fileName: 'a.md', viewState: { scroll: 1 }, ask: true, at: { line: '3' }, peek: true, tab: undefined, intent: 'pinned',
@@ -526,11 +599,11 @@ describe('gugu.files: a page’s gesture halves', () => {
     expect(raw.appFiles.forward.mock.calls[0]![0]).toStrictEqual({ refs: [REF] });
     const signal = new AbortController();
     const answer = later(raw.appFiles.forward);
-    const onProgress = vi.fn();
+    const onProgress = vi.fn<(done: number, total: number) => void>();
     const forwarding = gugu.files.forward([ENTRY], { onProgress, signal: signal.signal });
     const { transferId } = raw.appFiles.forward.mock.calls[1]![0];
-    expect(raw.appFiles.forward.mock.calls[1]![0]).toStrictEqual({ refs: [REF], transferId: expect.any(String) });
-    progress.tell(transferId, 1, 2);
+    expect(raw.appFiles.forward.mock.calls[1]![0]).toStrictEqual({ refs: [REF], transferId: stringMatcher() });
+    progress.tell(transferId!, 1, 2);
     expect(onProgress).toHaveBeenCalledWith(1, 2);
     signal.abort();
     expect(raw.appFiles.downloadStop).toHaveBeenCalledWith({ transferId });
@@ -581,15 +654,15 @@ describe('gugu.navigation', () => {
 
   it('holds the host’s Back as the page’s own step until released; a claim refused lets go', async () => {
     let back!: () => void;
-    const off = vi.fn();
+    const off = vi.fn<Dispose>();
     const { gugu, raw } = build({
       host: {
-        navigationGo: vi.fn(), navigationClaimBack: vi.fn(async (_claimed: boolean) => true),
+        navigationGo: vi.fn<Spy>(), navigationClaimBack: vi.fn(async (_claimed: boolean) => true),
         onBack: vi.fn((hear: () => void) => { back = hear; return off; }),
       },
     });
     expect(await refused(gugu.navigation.onBack('not a function'))).toMatchObject({ code: 'invalid' });
-    const handler = vi.fn();
+    const handler = vi.fn<Spy>();
     const release = await gugu.navigation.onBack(handler);
     expect(raw.navigationClaimBack).toHaveBeenCalledWith(true);
     back();
@@ -607,8 +680,8 @@ describe('gugu.pages, surfaces, projection and modal', () => {
   it('on a page: mounts task pages and projections, posts from a surface, opens its modal from the raw host', () => {
     const { gugu, raw, host } = build({
       host: {
-        pages: {}, onTaskPage: vi.fn(), surfaces: {}, onSurface: vi.fn(), projection: {}, onProjection: vi.fn(),
-        modal: {}, onModalFocus: vi.fn(),
+        pages: {}, onTaskPage: vi.fn<Spy>(), surfaces: {}, onSurface: vi.fn<Spy>(), projection: {}, onProjection: vi.fn<Spy>(),
+        modal: {}, onModalFocus: vi.fn<Spy>(),
       },
     });
     expect(parts.taskPagesApi).not.toHaveBeenCalled();
@@ -617,7 +690,7 @@ describe('gugu.pages, surfaces, projection and modal', () => {
     expect(gugu.pages.mount('element', 'page-1', { error: 'e' })).toBe('task page mounted');
     expect(parts.mountTaskPage.mock.calls[0]![0]).toBe(host);
     expect(parts.mountTaskPage).toHaveBeenCalledWith(host, 'element', 'page-1', { error: 'e' });
-    expect(gugu.surfaces).toBe(parts.appSurfacesApi.mock.results[0]!.value);
+    expect(gugu.surfaces).toBe(mockValue(parts.appSurfacesApi.mock.results[0]!));
     expect(parts.appSurfacesApi.mock.calls[0]).toEqual([host, false]);
     expect(parts.appSurfacesApi.mock.calls[0]![0]).toBe(host);
     expect(parts.projectionSources).not.toHaveBeenCalled();
@@ -626,18 +699,18 @@ describe('gugu.pages, surfaces, projection and modal', () => {
     expect(gugu.projection.mount('element', 'projection-1', { fit: true })).toBe('projection mounted');
     expect(parts.mountProjection).toHaveBeenCalledWith(host, 'element', 'projection-1', { fit: true });
     expect(parts.createModalApi.mock.calls[0]![0]).toBe(raw);
-    expect(gugu.modal).toBe(parts.createModalApi.mock.results[0]!.value);
+    expect(gugu.modal).toBe(mockValue(parts.createModalApi.mock.results[0]!));
     expect(parts.appSurfacesApi.mock.invocationCallOrder[0]).toBeLessThan(parts.createModalApi.mock.invocationCallOrder[0]!);
   });
 
   it('on a program: task pages and projection sources, built in order on the host', () => {
     const { gugu, host } = build({
-      host: { program: true, pages: {}, onTaskPage: vi.fn(), surfaces: {}, onSurface: vi.fn(), projection: {}, onProjectionSource: vi.fn() },
+      host: { program: true, pages: {}, onTaskPage: vi.fn<Spy>(), surfaces: {}, onSurface: vi.fn<Spy>(), projection: {}, onProjectionSource: vi.fn<Spy>() },
     });
-    expect(gugu.pages).toBe(parts.taskPagesApi.mock.results[0]!.value);
+    expect(gugu.pages).toBe(mockValue(parts.taskPagesApi.mock.results[0]!));
     expect(parts.taskPagesApi.mock.calls[0]![0]).toBe(host);
     expect(parts.appSurfacesApi.mock.calls[0]).toEqual([host, true]);
-    expect(gugu.projection).toBe(parts.projectionSources.mock.results[0]!.value);
+    expect(gugu.projection).toBe(mockValue(parts.projectionSources.mock.results[0]!));
     expect(parts.projectionSources.mock.calls[0]![0]).toBe(host);
     const order = [parts.taskPagesApi, parts.appSurfacesApi, parts.projectionSources].map((spy) => spy.mock.invocationCallOrder[0]!);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -664,7 +737,8 @@ describe('gugu.dispatch', () => {
   });
 
   it('carries images as bytes; what is not a list of Blobs is invalid', async () => {
-    const { gugu, raw } = build({ host: { dispatch: vi.fn(async (..._args: unknown[]) => 'sent') } });
+    type DispatchOptions = { images: { name: string; type: string; bytes: ArrayBuffer }[]; draft: boolean };
+    const { gugu, raw } = build({ host: { dispatch: vi.fn(async (..._args: [text: unknown, options: DispatchOptions]) => 'sent') } });
     await gugu.dispatch('look', { draft: true, images: [new File(['png'], 'a.png', { type: 'image/png' }), new Blob(['x'])] });
     const [text, options] = raw.dispatch.mock.calls[0]!;
     expect(text).toBe('look');
@@ -678,7 +752,11 @@ describe('gugu.dispatch', () => {
 
 describe('gugu.bind and gugu.codemirror', () => {
   it('loads the editor once, then binds a view with this page’s upload and coded reportError', async () => {
-    const editor = { codemirror: { EditorView: 'view' }, bindCodemirror: vi.fn((..._args: unknown[]) => 'editor binding') };
+    type EditorPage = { upload: Files['upload']; reportError: CodedHost['reportError'] };
+    const editor = {
+      codemirror: { EditorView: 'view' },
+      bindCodemirror: vi.fn((..._args: [view: unknown, file: unknown, page: EditorPage]) => 'editor binding'),
+    };
     const codemirror = vi.fn(async () => editor);
     const { gugu, raw, host } = build({ load: { codemirror } });
     expect(Object.keys(gugu.bind)).toEqual(['codemirror', 'text']);
@@ -689,7 +767,7 @@ describe('gugu.bind and gugu.codemirror', () => {
     await expect(loading).resolves.toBe(editor.codemirror);
     expect(codemirror).toHaveBeenCalledTimes(1);
     expect(gugu.bind.codemirror('view', ENTRY)).toBe('editor binding');
-    const [view, file, page] = editor.bindCodemirror.mock.calls[0]! as [unknown, unknown, Api];
+    const [view, file, page] = editor.bindCodemirror.mock.calls[0]!;
     expect([view, file]).toEqual(['view', ENTRY]);
     expect(page.upload).toBe(gugu.files.upload);
     expect(page.reportError).toBe(host.reportError);
@@ -697,7 +775,7 @@ describe('gugu.bind and gugu.codemirror', () => {
   });
 
   it('binds text only once a files verb loaded the files module', async () => {
-    const { gugu, module } = build({ load: { codemirror: vi.fn() } });
+    const { gugu, module } = build({ load: { codemirror: vi.fn<Spy>() } });
     expect(thrown(() => gugu.bind.text('textarea', ENTRY))).toMatchObject({ code: 'invalid' });
     await gugu.files.list({ chat: CHAT });
     expect(gugu.bind.text('textarea', ENTRY)).toBe('text binding');
@@ -707,13 +785,16 @@ describe('gugu.bind and gugu.codemirror', () => {
 
 describe('the host’s readers: clipboard, messages, chats, prompts, credentials, projects, sessions', () => {
   it('passes each through coded, frozen, with only the members the host has', async () => {
-    const members = { clipboard: ['writeText'], messages: ['history', 'search'], chats: ['list', 'members'],
-      prompts: ['list', 'save', 'delete'], credentials: ['read', 'write'], projects: ['list'], sessions: ['index', 'read'] };
+    const members = [
+      ['clipboard', ['writeText']], ['messages', ['history', 'search']], ['chats', ['list', 'members']],
+      ['prompts', ['list', 'save', 'delete']], ['credentials', ['read', 'write']], ['projects', ['list']], ['sessions', ['index', 'read']],
+    ] satisfies [ReaderArea, string[]][];
+    type ReaderMocks = Record<string, Mock<(...args: unknown[]) => Promise<string>>>;
     const { gugu, raw } = build({
-      host: Object.fromEntries(Object.entries(members).map(([area, names]) =>
-        [area, Object.fromEntries(names.map((name) => [name, vi.fn(async (..._args: unknown[]) => `${area}.${name}`)]))])),
+      host: Object.fromEntries<ReaderMocks>(members.map(([area, names]) =>
+        [area, Object.fromEntries<ReaderMocks[string]>(names.map((name) => [name, vi.fn(async (..._args: unknown[]) => `${area}.${name}`)]))])),
     });
-    for (const [area, names] of Object.entries(members)) {
+    for (const [area, names] of members) {
       expect(Object.keys(gugu[area])).toEqual(names);
       expect(Object.isFrozen(gugu[area])).toBe(true);
       for (const name of names) {
@@ -728,7 +809,7 @@ describe('the host’s readers: clipboard, messages, chats, prompts, credentials
 
   it('has the credential picker where the host has one', async () => {
     const choose = vi.fn(async () => ({ chosen: true }));
-    const { gugu } = build({ host: { credentials: { read: vi.fn(), write: vi.fn(), choose } } });
+    const { gugu } = build({ host: { credentials: { read: vi.fn<Spy>(), write: vi.fn<Spy>(), choose } } });
     expect(Object.keys(gugu.credentials)).toEqual(['read', 'write', 'choose']);
     await expect(gugu.credentials.choose('example.test')).resolves.toEqual({ chosen: true });
   });
@@ -738,7 +819,7 @@ describe('gugu.bindings', () => {
   it('passes get, list, read and the surface trio through coded, each where the host has it', async () => {
     const onSurface = vi.fn((_listener: unknown) => () => undefined);
     const { gugu, raw } = build({
-      host: { bindings: { get: vi.fn(async () => 'bound'), list: vi.fn(), read: vi.fn(), surface: vi.fn(), setPanel: vi.fn(), onSurface } },
+      host: { bindings: { get: vi.fn(async () => 'bound'), list: vi.fn<Spy>(), read: vi.fn<Spy>(), surface: vi.fn<Spy>(), setPanel: vi.fn<Spy>(), onSurface } },
     });
     expect(Object.keys(gugu.bindings)).toEqual(['get', 'list', 'read', 'surface', 'setPanel', 'onSurface']);
     expect(Object.isFrozen(gugu.bindings)).toBe(true);
@@ -746,11 +827,11 @@ describe('gugu.bindings', () => {
     raw.bindings.get.mockImplementationOnce(bridgeRefusal('not-found', 'no such binding'));
     expect(await refused(gugu.bindings.get('other'))).toEqual({ code: 'not-found', message: 'no such binding' });
     expect(thrown(() => gugu.bindings.onSurface('not a function'))).toMatchObject({ code: 'invalid' });
-    const listener = vi.fn();
+    const listener = vi.fn<Spy>();
     expect(typeof gugu.bindings.onSurface(listener)).toBe('function');
     expect(onSurface).toHaveBeenCalledWith(listener);
 
-    const partial = build({ host: { bindings: { get: vi.fn(), surface: vi.fn(), setPanel: vi.fn() } } });
+    const partial = build({ host: { bindings: { get: vi.fn<Spy>(), surface: vi.fn<Spy>(), setPanel: vi.fn<Spy>() } } });
     expect(Object.keys(partial.gugu.bindings)).toEqual(['get']);
   });
 
@@ -759,16 +840,16 @@ describe('gugu.bindings', () => {
     const watchSchedules = vi.fn(async (_name: string, _on: boolean) => undefined);
     const { gugu, raw } = build({
       host: {
-        bindings: { get: vi.fn(), schedules: vi.fn(async () => []), controlSchedule: vi.fn(async () => 'ok'), watchSchedules },
+        bindings: { get: vi.fn<Spy>(), schedules: vi.fn(async () => []), controlSchedule: vi.fn(async () => 'ok'), watchSchedules },
         onSchedulesChanged: vi.fn((hear: (binding: string) => void) => { tell = hear; return () => undefined; }),
       },
     });
     expect(Object.keys(gugu.bindings)).toEqual(['get', 'schedules', 'controlSchedule', 'onSchedulesChanged']);
     await expect(gugu.bindings.schedules('helper')).resolves.toEqual([]);
     await expect(gugu.bindings.controlSchedule('helper', { pause: true })).resolves.toBe('ok');
-    expect(thrown(() => gugu.bindings.onSchedulesChanged('', vi.fn()))).toMatchObject({ code: 'invalid' });
+    expect(thrown(() => gugu.bindings.onSchedulesChanged('', vi.fn<Spy>()))).toMatchObject({ code: 'invalid' });
     expect(thrown(() => gugu.bindings.onSchedulesChanged('helper', 'no'))).toMatchObject({ code: 'invalid' });
-    const first = vi.fn(), second = vi.fn();
+    const first = vi.fn<Spy>(), second = vi.fn<Spy>();
     const offFirst = gugu.bindings.onSchedulesChanged('helper', first);
     const offSecond = gugu.bindings.onSchedulesChanged('helper', second);
     expect(raw.onSchedulesChanged).toHaveBeenCalledTimes(1);
@@ -784,11 +865,11 @@ describe('gugu.bindings', () => {
     expect(watchSchedules.mock.calls).toEqual([['helper', true], ['helper', false]]);
 
     watchSchedules.mockImplementationOnce(() => Promise.reject(new Error('not bound')));
-    gugu.bindings.onSchedulesChanged('stranger', vi.fn());
+    gugu.bindings.onSchedulesChanged('stranger', vi.fn<Spy>());
     await settle();
     expect(raw.reportError).toHaveBeenCalledWith('gugu.bindings.onSchedulesChanged(stranger): not bound');
 
-    const unheard = build({ host: { bindings: { get: vi.fn(), watchSchedules } } });
+    const unheard = build({ host: { bindings: { get: vi.fn<Spy>(), watchSchedules } } });
     expect(unheard.gugu.bindings).not.toHaveProperty('onSchedulesChanged');
   });
 });
@@ -803,13 +884,13 @@ describe('gugu.cloud', () => {
     expect(raw.cloud.programWrite).toHaveBeenCalledWith('board', { key: 2 });
     raw.cloud.read.mockImplementationOnce(bridgeRefusal('denied', 'cloud'));
     expect(await refused(gugu.cloud.read('board'))).toEqual({ code: 'denied', message: 'cloud' });
-    expect(Object.keys(build({ host: { cloud: { read: vi.fn() } } }).gugu.cloud)).toEqual(['read']);
+    expect(Object.keys(build({ host: { cloud: { read: vi.fn<Spy>() } } }).gugu.cloud)).toEqual(['read']);
   });
 
   it('subscribes once per topic and event however many handlers, and reports a refusal as the App’s error', async () => {
     let tell!: (topic: string, event: string, heard: unknown) => void;
     const cloud = {
-      read: vi.fn(), write: vi.fn(),
+      read: vi.fn<Spy>(), write: vi.fn<Spy>(),
       subscribe: vi.fn(async (_topic: string, _event: string) => undefined),
       unsubscribe: vi.fn(async (_topic: string, _event: string) => undefined),
     };
@@ -817,9 +898,9 @@ describe('gugu.cloud', () => {
       host: { cloud, onCloudHeard: vi.fn((hear: typeof tell) => { tell = hear; return () => undefined; }) },
     });
     expect(Object.keys(gugu.cloud)).toEqual(['read', 'write', 'on']);
-    expect(thrown(() => gugu.cloud.on('', 'changed', vi.fn()))).toMatchObject({ code: 'invalid' });
+    expect(thrown(() => gugu.cloud.on('', 'changed', vi.fn<Spy>()))).toMatchObject({ code: 'invalid' });
     expect(thrown(() => gugu.cloud.on('board', 'changed', 'no'))).toMatchObject({ code: 'invalid' });
-    const first = vi.fn(), second = vi.fn();
+    const first = vi.fn<Spy>(), second = vi.fn<Spy>();
     const offFirst = gugu.cloud.on('board', 'changed', first);
     const offSecond = gugu.cloud.on('board', 'changed', second);
     expect(raw.onCloudHeard).toHaveBeenCalledTimes(1);
@@ -835,7 +916,7 @@ describe('gugu.cloud', () => {
     expect(cloud.unsubscribe.mock.calls).toEqual([['board', 'changed']]);
 
     cloud.subscribe.mockImplementationOnce(() => Promise.reject(new Error('not allowed')));
-    gugu.cloud.on('secret', 'changed', vi.fn());
+    gugu.cloud.on('secret', 'changed', vi.fn<Spy>());
     await settle();
     expect(raw.reportError).toHaveBeenCalledWith('gugu.cloud.on(secret): not allowed');
   });
