@@ -86,6 +86,19 @@ export function VersionHistorySection({
   );
 }
 
+function firstReleaseNoteLine(releaseNotes: string): string {
+  return (releaseNotes.split(/\r?\n/).find((line) => line.trim() !== '') ?? '')
+    .trim()
+    .replace(/^(?:[-*+]|\d+[.)]|#{1,6})\s+/, '');
+}
+
+function versionActionLabel(version: string, installedVersion: string | undefined, translate: SessionTranslate): string {
+  if (!installedVersion) return translate('extensions.installAction');
+  return compareExtensionVersions(version, installedVersion) > 0
+    ? translate('extensions.updateAction')
+    : translate('extensions.historyUse');
+}
+
 /**
  * 一版一行:版本 · 日期 · 这版第一句 · 右边一个词。右边那个词:装着的写「装着的这一版」;比装着的新 =「更新」,
  * 旧 =「改用 vX」(原型的版本历史);没装 =「安装」;装不了的写原因;撤回的那版把原因放在句子那一格、右边什么都不放。
@@ -121,14 +134,8 @@ function VersionHistoryRow({
     : entry.compat
     ? marketCompatText(entry.compat, translate)
     : null;
-  const firstLine = (entry.releaseNotes.split(/\r?\n/).find((line) => line.trim() !== '') ?? '')
-    .trim()
-    .replace(/^(?:[-*+]|\d+[.)]|#{1,6})\s+/, '');
-  const actionLabel = !installedVersion
-    ? translate('extensions.installAction')
-    : compareExtensionVersions(entry.version, installedVersion) > 0
-      ? translate('extensions.updateAction')
-      : translate('extensions.historyUse');
+  const firstLine = firstReleaseNoteLine(entry.releaseNotes);
+  const actionLabel = versionActionLabel(entry.version, installedVersion, translate);
 
   return (
     <li data-testid={`extension-history-${extensionId}-${entry.version}`}>
