@@ -295,8 +295,6 @@ import {
   findSshMachine,
 } from './server/ssh-machines'
 import { createDeviceHeartbeatHost } from './device-heartbeat-host'
-import '@gugu/core/cloud/deviceProjectsPublisher' // load order only: used by ./sessionpage-boot-continuation
-import type { DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
 import { createRuntimeBeforeQuitHandler, type ShutdownPhaseEvent } from './runtime-quit'
 import { holdSessionStartsForDesktopQuit, runDesktopOwnedShutdown } from './desktop-owned-shutdown'
 import './projection-device-runtime' // load order only: used by ./desktop-projection-host
@@ -452,8 +450,6 @@ const trayHost = createDesktopTrayHost({
 let deviceRuntimeHost: DeviceRuntimeHost | null = null
 /** The connection runtime's start of hearing this account's connection changes; set once the session host booted. */
 let watchOwnerConnections: (() => void) | null = null
-// #113 这台机器的项目记到账号上(会话页后端 boot 之后才有)。
-let deviceProjectsPublisher: DeviceProjectsPublisher | null = null
 // @@@local-device-truth (#777) - retained so localDeviceId can resolve this machine's device id
 // instead of returning null → misrouting. Same provider the host ticks with.
 let authProvider: RuntimeAuthProvider | null = null
@@ -806,7 +802,6 @@ function onHumanAuthSessionChanged(): void {
   })
   deviceRuntimeHost?.notifyAuthChanged()
   tunnelMachines?.accountChanged()
-  deviceProjectsPublisher?.notify()
   // 登录一到就认本机(认出即通知窗口重读设备表);登出时答 null,下次登录认出来会再通知一次。
   void localDeviceId()
   void handOffWechatIfAny()
@@ -1335,8 +1330,6 @@ const sessionpageReady = createSessionpageReadyStages({
     remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers, resumeAccountMessaging, recordDeviceSleep,
     ensureServerTunnelEndpoint, sshMachineStore, tunnelMachines: () => tunnelMachines, flushPendingGuguLinks,
     GUGU_LINK_SCHEME, appCallerSessionContext, getAppGatewayHost,
-    deviceProjectsPublisher: () => deviceProjectsPublisher,
-    setDeviceProjectsPublisher: publisher => { deviceProjectsPublisher = publisher },
     sessionpageActivityLogger,
   },
 })

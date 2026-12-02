@@ -114,7 +114,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   reportBootFailure: (error: unknown) => void
   continuation: Omit<Continuation,
     'SERVER_MODE' | 'emdash' | 'desktopAuthProvider' | 'authProvider' | 'runSessionpageReap' |
-    'localDeviceId' | 'bootOwnerWithin' | 'getSessionpageAuth'>
+    'bootOwnerWithin' | 'getSessionpageAuth'>
 }
 
 export function createSessionpageReadyStages(deps: SessionReadyDeps) {
@@ -384,7 +384,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const ready = emdashBoot.then(
       createSessionpageBootContinuation({
         ...continuation,
-        SERVER_MODE, emdash, desktopAuthProvider, runSessionpageReap, localDeviceId, bootOwnerWithin, getSessionpageAuth,
+        SERVER_MODE, emdash, desktopAuthProvider, runSessionpageReap, bootOwnerWithin, getSessionpageAuth,
         authProvider: () => state.authProvider,
       }),
       (err) => {

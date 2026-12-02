@@ -2,7 +2,6 @@ import type { DeviceActionsSummary } from '../deviceActions'
 import type { AgentType } from '@gugu/core/agentTypes'
 import type { AgentStatusView } from '../agentStatus'
 import type { CloudComputerPresence, DeviceHostInfo } from './deviceHost'
-import type { DeviceProject } from './deviceProject'
 import type { SystemNotice } from '../ui/systemNotice'
 import type { FileMetadata } from '../fileResolver'
 export type { AgentType } from '@gugu/core/agentTypes'
@@ -310,17 +309,6 @@ export interface Device {
    * 机器在线时 ❌ 不读它 —— 那时有实时的那一份，读这个只会显示成旧的。
    */
   session_digest?: DeviceSessionSummary[]
-  /**
-   * #113 账号上记着的这台机器上的项目与文件夹(identity.device_projects,那台机器自己写)。这台机器离线时,
-   * 各端照这一份列它的项目与文件夹。缺席 = 这一端还没读到过账号上的那份(由用到的地方说「读不到」);
-   * 读到了而那台机器没记过项目 = 空列表。
-   */
-  projects?: DeviceProject[]
-  /**
-   * 这一端上一次读这台机器的 `projects` 没读到(原因)。`projects` 仍是更早读到的那份,画它的地方标「上次的」;
-   * 读到了 = 缺席。由设备 store 记(withProjectsRead),库里没有这一列。
-   */
-  projects_error?: string
   /**
    * #7199 这一行是这个账号的云电脑时,它此刻的样子(休眠中 / 正在唤醒 / 运行中)。库里没有这一列:客户端按云电脑管家
    * 的 /state 补上(管家给的 deviceId 认是哪一行)。睡着时 `is_online` 照实为 false,但 ❌ 按离线处理 —— 见

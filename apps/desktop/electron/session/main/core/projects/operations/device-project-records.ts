@@ -2,7 +2,6 @@ import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-ho
 import type { DeviceProject } from '@gugu/core/shared/types/deviceProject';
 import { events, tapMainEvents } from '@main/lib/events';
 import {
-  deviceProjectsPublishedChannel,
   projectCreatedChannel,
   projectDeletedChannel,
   projectFoldersChangedChannel,
@@ -76,11 +75,6 @@ export function isoFromProjectTimestamp(value: string): string {
  * 会让它重新显出来,而那一下没有显隐事件。项目没有改名这件事(名字只在建时写)。返回退订。
  * 订阅要在会话页后端 boot 之后(同 onEmdashSessionpageReapTrigger)。
  */
-/** 记上了(发布器的 onPublished):告诉这台电脑的窗口去重读账号上的项目。 */
-export function deviceProjectsPublished(): void {
-  events.emit(deviceProjectsPublishedChannel, {});
-}
-
 export function onDeviceProjectsMaybeChanged(listener: () => void): () => void {
   const channels = new Set(
     [
