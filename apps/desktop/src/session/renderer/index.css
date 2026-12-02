@@ -1112,12 +1112,14 @@
   }
 
   /* 右侧栏是一张独立的浏览器卡片(第 16 版 #57–#59,稿子 .cards / .card / .strip / .tab):并排时对话、工具各是一张白卡片,
-     圆角 12、6% 细描边,中间 10px 缝(分隔条在缝正中),缝里透出窗口底(外框见 desktop-shell.css)。
+     圆角 12、6% 细描边,中间一道缝(和外框同一个 --desktop-surface-inset,分隔条在缝里),缝里透出窗口底(外框见 desktop-shell.css)。
      头这一行 56 高(对话卡片顶上的胶囊栏);工具卡片的页签条 46 高贴顶,正文往上接住它。
      页签条是浅灰底,只有选中的页签是白的。合成一条(窄窗、完整视图)时整条页签条同样是浅灰。 */
   [data-chat-tool-workspace][data-chat-tool-cards] {
     --chat-card-ring: color-mix(in oklab, var(--fg) 6%, transparent);
-    --chat-card-half-gap: 5px;
+    /* The two cards' gutter is the shell's own gap between surfaces (desktop-shell.css --desktop-surface-inset), ❌ a number of
+       its own: each card gives half (the divider's transparent pixel is the conversation's; gugu-dev#1956: 10px was too wide). */
+    --chat-card-half-gap: calc(var(--desktop-surface-inset) / 2);
     --chat-card-head-height: 56px;
     --chat-tool-strip-height: 46px;
   }

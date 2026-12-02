@@ -20,6 +20,7 @@ import { edgeFirst } from '@renderer/features/tabs/pane-edge-drop';
 import { i18n } from '@/i18n';
 import '@renderer/index.css';
 import '@/styles/tokens.css';
+import '@/styles/desktop-shell.css';
 
 const provider = (kind: string, rename?: (name: string) => void, card?: boolean) => createTabProvider({
   kind,
@@ -562,8 +563,8 @@ it('resizes and previews each collapse before release, and restores the split on
   expect(workspace.paneSizes[0]).toBeCloseTo(324 / 799 * 100);
   await userEvent.click(page.getByRole('button', { name: '退出完整视图' }));
   await mode('split');
-  // Side by side the conversation is a card that gives its half of the 10px gutter (5px) out of its share.
-  await until('restoring yields the last usable chat width', () => width(chat()), (w) => Math.abs(w - (324 - 5)) < 2);
+  // Side by side the conversation is a card that gives its half of the gutter (the shell's 5px gap: 2.5px) out of its share.
+  await until('restoring yields the last usable chat width', () => width(chat()), (w) => Math.abs(w - (324 - 2.5)) < 1);
 
   await begin();
   await mouse('mouseMoved', 749, y, true);
@@ -573,8 +574,8 @@ it('resizes and previews each collapse before release, and restores the split on
   await mode('hidden');
   await userEvent.click(page.getByRole('button', { name: '显示标签页' }));
   await mode('split');
-  // (The conversation card is 5px inside its share: half the 10px gutter.)
-  await until('restoring yields the last usable tool width', () => width(chat()), (w) => Math.abs(w - (475 - 5)) < 2);
+  // (The conversation card is 2.5px inside its share: half the gutter.)
+  await until('restoring yields the last usable tool width', () => width(chat()), (w) => Math.abs(w - (475 - 2.5)) < 1);
   expect(document.documentElement.hasAttribute('data-gugu-dragging')).toBe(false);
 });
 
