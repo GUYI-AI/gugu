@@ -346,9 +346,8 @@ export class ProjectSessionsStore {
     const optimistic: Session = {
       id,
       projectId: this.projectId,
-      // For repository-instance sessions the workspace is known at creation time —
-      // set it immediately so consumers can reference it before provisioning completes.
-      ...(workspace.kind === 'repository-instance' && { workspaceId: workspace.workspaceId }),
+      // Readers can reference the repository workspace before provisioning completes.
+      workspaceId: workspace.workspaceId,
       ...(params.sessionConfig.linkedIssue && { linkedIssue: params.sessionConfig.linkedIssue }),
       ...(params.automationRunId && { automationRunId: params.automationRunId }),
       providerId: ic.provider as AgentProviderId,
@@ -545,16 +544,14 @@ export class ProjectSessionsStore {
     workspaceId: string
   ): Promise<void> {
     const savedSnapshot = loadSavedSessionView(sessionId);
-    let opened = false;
-    runInAction(() => {
+    const opened = runInAction(() => {
       const current = this.sessions.get(sessionId);
-      if (current && isUnprovisioned(current)) {
-        sessionRegistry.acquire(sessionId, this.projectId);
-        terminalRegistry.acquire(sessionId, this.projectId);
-        current.transitionToProvisioned(path, workspaceId, this._repository, savedSnapshot);
-        current.activate();
-        opened = true;
-      }
+      if (!current || !isUnprovisioned(current)) return false;
+      sessionRegistry.acquire(sessionId, this.projectId);
+      terminalRegistry.acquire(sessionId, this.projectId);
+      current.transitionToProvisioned(path, workspaceId, this._repository, savedSnapshot);
+      current.activate();
+      return true;
     });
     // 会话的 PR 在它打开时取(会话页里的 PR 视图用);❌ 列出时给每条会话各问一次 —— 381 条就是 381 问。
     // 打开只有一次:准备的回包和 sessionProvisioned 广播都会走到这里,只有真正把它转成已准备的那一次去取。
