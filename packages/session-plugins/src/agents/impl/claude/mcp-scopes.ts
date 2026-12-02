@@ -56,7 +56,7 @@ function registrationsOf(servers: unknown): McpServerRegistration[] {
 }
 
 function stringsOf(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+  return Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : [];
 }
 
 function enabledPluginsOf(settings: Json | null): Record<string, boolean> {

@@ -13,11 +13,9 @@ const io = vi.hoisted(() => ({
   readFirstRunProgress: vi.fn(),
   writeOccupation: vi.fn(async () => undefined),
   finishFirstRun: vi.fn(async () => '2026-10-16T00:00:00Z'),
-  startFirstRunHints: vi.fn(async () => undefined),
   enrollSampleProject: vi.fn(async (_userId: string) => undefined),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/firstRunHints', () => ({ startFirstRunHints: io.startFirstRunHints, readFirstRunHints: vi.fn(async () => null), parseFirstRunHints: () => null, allFirstRunHintsDismissed: () => true, dismissFirstRunHints: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject }))
 const auth = vi.hoisted(() => ({ updateNickname: vi.fn(async () => ({ success: true })), updateAvatar: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: auth }))
@@ -225,7 +223,6 @@ describe('first run gate (#7348)', () => {
       expect(auth.updateNickname).toHaveBeenCalledWith('u1', 'Neo')
       expect(io.writeOccupation).toHaveBeenCalledWith('u1', { key: 'other', text: '律师' })
       // #709 the sample project is enrolled before the first run is recorded as finished.
-      expect(io.startFirstRunHints).toHaveBeenCalledWith('u1')
       expect(io.enrollSampleProject).toHaveBeenCalledWith('u1')
       expect(io.enrollSampleProject.mock.invocationCallOrder[0]).toBeLessThan(io.finishFirstRun.mock.invocationCallOrder[0]!)
       expect(io.rememberFirstRunDone).toHaveBeenCalledWith('u1')
@@ -248,9 +245,9 @@ describe('first run gate (#7348)', () => {
     } finally { harness.cleanup() }
   })
 
-  it('does not finish the first run if enrolling account hint progress fails; 「continue」 again does', async () => {
+  it('does not finish the first run if enrolling the sample project fails; 「continue」 again does', async () => {
     io.readFirstRunProgress.mockResolvedValue({ stage: 'intro', occupation: { key: 'design' } })
-    io.startFirstRunHints.mockRejectedValueOnce(new Error('hint progress unavailable'))
+    io.enrollSampleProject.mockRejectedValueOnce(new Error('sample project unavailable'))
     const harness = await renderGate()
     try {
       await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile-continue'), 'profile')

@@ -1,18 +1,31 @@
 import { cloudReadTarget, nativeItemId, writeRead } from '../readWriter'
 import type { NativeUnreadTarget } from '../nativeUnreadTargets'
-import { captureBulkReadIntent, manualUnreadAfterBulkReads } from '../bulkReadIntent'
-import { chatDb } from '../supabase'
 import { UI_EVENTS } from '../uiEvents'
-import type { ChatItem, ChatUnreadLocator, MessageItem } from '@gugu/core/shared/types/chat'
-import { persistManualUnread } from '../../store/chatRealtimeMutations'
+import type { ChatItem, ChatMessagePosition, MessageItem } from '@gugu/core/shared/types/chat'
+import { chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import { rendererLogger } from '../log'
 import type { UnreadLocatorCommit } from '../chatUnreadLocatorWindow'
 
 const unreadLocatorLog = rendererLogger('chat/unread-locator')
 
+/** Where an unread opening lands: the first unread of the main line, and the first message there that calls on you. */
+export type UnreadLocator = {
+  message_id: string
+  message_seq: number
+  first_call: ChatMessagePosition | null
+}
+
+export function unreadLocatorOf(chat: Pick<ChatItem, 'id' | 'first_unread' | 'first_call'> | undefined): UnreadLocator | null {
+  if (!chat?.first_unread) return null
+  return {
+    message_id: chat.first_unread.message_id, message_seq: chat.first_unread.seq,
+    first_call: chat.first_call,
+  }
+}
+
 function markThreadStreamRead(chatId: string, rootId: string, seq: number): void {
   void writeRead(cloudReadTarget(chatId, rootId, seq))
-    .catch((err) => unreadLocatorLog.error({ error: String(err) }, 'mark thread read failed'))
+    .catch((err: unknown) => unreadLocatorLog.error({ error: String(err) }, 'mark thread read failed'))
 }
 
 export function markLatestThreadRead(chatId: string, rootId: string, messages: readonly MessageItem[]): void {
@@ -20,91 +33,63 @@ export function markLatestThreadRead(chatId: string, rootId: string, messages: r
   if (latest) markThreadStreamRead(chatId, rootId, latest.seq)
 }
 
-export function markManualUnreadAndRefresh(
-  chatId: string,
-  deps: {
-    chats: Parameters<typeof persistManualUnread>[0]
-    patchChat: Parameters<typeof persistManualUnread>[2]
-    toast: Parameters<typeof persistManualUnread>[3]
-    refresh: (options?: { acceptEmpty?: boolean }) => Promise<void>
-  },
-): Promise<void> {
-  return manualUnreadAfterBulkReads(chatId, () => persistManualUnread(deps.chats, chatId, deps.patchChat, deps.toast))
-    .then(() => deps.refresh({ acceptEmpty: true }))
-}
-
-// @@@mark-all-read — 给定范围内每条未读流(主线 + 每个话题)各发一次现成的已读 RPC。seq 取点击时 store 里的
-// next_message_seq-1:seq 是整个会话共用的计数(话题回复也占号),点击之后到的消息都比它大,留作未读;
-// 第一条未读已经比它大的流(store 还没跟上)跳过。部分失败不回滚,返回失败的会话数。
+// @@@mark-all-read — 范围内每个有未读的会话,把主线读到点击那一刻 store 里知道的最新一条
+// (next_message_seq-1)。不先问服务端:store 若落后于服务端,就少标几条、剩下的照旧是未读,❌ 不会标到比本地知道的更靠后。
+// 点击之后到的消息都比它大,留作未读。部分失败不回滚,返回失败的会话数。
 export async function markChatsReadAndRefresh(deps: {
   chats: readonly ChatItem[]
   nativeReads?: readonly NativeUnreadTarget[]
   refresh: (options?: { acceptEmpty?: boolean }) => Promise<void>
 }): Promise<{ failedChats: number; error?: unknown }> {
-  const seenSeq = new Map(deps.chats.map((chat) => [chat.id, chat.next_message_seq - 1]))
-  const markedAtClick = new Set(deps.chats.filter(chat => chat.is_marked_unread).map(chat => chat.id))
+  const targets = deps.chats.filter(chatHasUnread)
+    .map((chat) => ({ chatId: chat.id, seq: chat.next_message_seq - 1 }))
   const nativeReads = (deps.nativeReads ?? []).map(target => ({ ...target, itemIds: [...target.itemIds] }))
   const keyOf = (target: NativeUnreadTarget) => target.chatId ?? `native:${JSON.stringify([target.deviceId, target.conversationId])}`
-  const intent = captureBulkReadIntent([...seenSeq.keys(), ...nativeReads.map(keyOf)])
-  try {
-    const { data, error } = await chatDb.rpc('list_unread_locators', { p_chat_id: null })
-    if (error) throw new Error(error.message)
-    const rows = (data ?? []) as Array<Record<string, unknown>>
-    const manuallyUnread = new Set([
-      ...rows.filter(row => row.is_marked_unread === true && !markedAtClick.has(String(row.chat_id))).map(row => String(row.chat_id)),
-    ])
-    const failedChatIds = new Set<string>()
-    let failure: unknown
-    await Promise.all([...rows.map(async (row) => {
-      const chatId = String(row.chat_id)
-      const seq = seenSeq.get(chatId)
-      if (seq === undefined || manuallyUnread.has(chatId) || Number(row.message_seq) > seq) return
-      const rootId = typeof row.thread_root_id === 'string' ? row.thread_root_id : null
-      try {
-        // The list is read again from the server below: wait for its answer (the write itself retries if it failed).
-        await intent.run(chatId, () => writeRead(cloudReadTarget(chatId, rootId, seq), { answered: true }))
-      } catch (err) {
-        failedChatIds.add(chatId)
-        failure ??= err
-        unreadLocatorLog.error({ error: String(err), chatId, streamId: row.stream_id }, 'mark all read failed')
+  const failedChatIds = new Set<string>()
+  let failure: unknown
+  await Promise.all([...targets.map(async ({ chatId, seq }) => {
+    try {
+      // The list is read again from the server below: wait for its answer (the write itself retries if it failed).
+      await writeRead(cloudReadTarget(chatId, null, seq), { answered: true })
+    } catch (err) {
+      failedChatIds.add(chatId)
+      failure ??= err
+      unreadLocatorLog.error({ error: String(err), chatId }, 'mark all read failed')
+    }
+  }), ...nativeReads.map(async target => {
+    const id = keyOf(target)
+    try {
+      for (let offset = 0; offset < target.itemIds.length; offset += 500) {
+        await writeRead({ kind: 'native',
+          deviceId: target.deviceId, conversationId: target.conversationId, itemIds: target.itemIds.slice(offset, offset + 500).map(nativeItemId) })
       }
-    }), ...nativeReads.map(async target => {
-      const id = keyOf(target)
-      if (target.chatId && manuallyUnread.has(target.chatId)) return
-      try {
-        for (let offset = 0; offset < target.itemIds.length; offset += 500) {
-          await intent.run(id, async () => {
-            await writeRead({ kind: 'native',
-              deviceId: target.deviceId, conversationId: target.conversationId, itemIds: target.itemIds.slice(offset, offset + 500).map(nativeItemId) })
-          })
-        }
-      } catch (err) {
-        failedChatIds.add(id)
-        failure ??= err
-        unreadLocatorLog.error({ error: String(err), deviceId: target.deviceId, conversationId: target.conversationId }, 'mark native conversation read failed')
-      }
-    })])
-    await deps.refresh({ acceptEmpty: true })
-    return { failedChats: failedChatIds.size, ...(failedChatIds.size ? { error: failure } : {}) }
-  } finally { intent.release() }
+    } catch (err) {
+      failedChatIds.add(id)
+      failure ??= err
+      unreadLocatorLog.error({ error: String(err), deviceId: target.deviceId, conversationId: target.conversationId }, 'mark native conversation read failed')
+    }
+  })])
+  await deps.refresh({ acceptEmpty: true })
+  return { failedChats: failedChatIds.size, ...(failedChatIds.size ? { error: failure } : {}) }
 }
 
 export type OpenableUnreadTarget = {
   chatId: string
-  locator: ChatUnreadLocator & { message_id: string; message_seq: number }
+  locator: UnreadLocator
 }
 
-/** consume: ends this opening's entry (seen, jumped to, or no longer presented); a newer entry for the chat survives it. */
-export type CapturedUnreadEntry = OpenableUnreadTarget & { consume: () => void }
+/**
+ * The 「↑ 新消息」 entry of one opening. calls: what called on you when it opened (the list's red number): the pill shows it and
+ * the locator lands on the first of those; 0 = only news. consume: ends the entry (seen, jumped to, or no longer presented);
+ * a newer entry for the chat survives it.
+ */
+export type CapturedUnreadEntry = OpenableUnreadTarget & { calls: number; consume: () => void }
 
 export type UnreadMessageRevealRequest = {
   token: string
   commit?: UnreadLocatorCommit
   viewport?: HTMLElement | 'primary' | null
   chatId: string
-  streamId: string
-  streamKind: 'main' | 'thread'
-  threadRootId: string | null
   messageId: string
   messageSeq: number
   isCurrent?: () => boolean
@@ -127,9 +112,6 @@ export function requestUnreadMessageReveal(target: OpenableUnreadTarget, isCurre
     const detail: UnreadMessageRevealRequest = {
       token, commit, viewport: viewport ?? 'primary',
       chatId: target.chatId,
-      streamId: target.locator.stream_id,
-      streamKind: target.locator.stream_kind,
-      threadRootId: target.locator.thread_root_id,
       messageId: target.locator.message_id,
       messageSeq: target.locator.message_seq,
       isCurrent,

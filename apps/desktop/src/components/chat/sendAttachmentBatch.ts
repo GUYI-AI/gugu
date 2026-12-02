@@ -134,7 +134,7 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
     for (const [index, row] of rows.entries()) {
       await commitWhenPrepared(args, args.files[index], row, prepared[index], timings[index], index === captionIndex ? words : undefined, sendGroups[index])
     }
-  })().catch((error) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(error) }, 'attachment failure not recorded'))
+  })().catch((error: unknown) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(error) }, 'attachment failure not recorded'))
   return rows.at(-1)?.message.id
 }
 
@@ -145,7 +145,7 @@ async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, p
     const again = attachmentSendTiming(row.message.id, args.chatId)
     const [retried] = prepareAll([file], attachmentsEndpoint(), { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper }, [again])
     void commitWhenPrepared(args, file, row, retried, again, words, sendGroup)
-      .catch((failure) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(failure) }, 'attachment failure not recorded'))
+      .catch((failure: unknown) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(failure) }, 'attachment failure not recorded'))
   }
   try {
     const prepared = await preparing

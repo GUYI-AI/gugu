@@ -23,6 +23,9 @@ export { readCurrentActivityInput } from './core/sessions/session-activity-sourc
 import { installActivityCollector } from '@main/core/activity/collector'
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
 import { openLink } from './core/extensions/gugu-links'
+import { resolveCreateModelChoice } from './core/sessions/spawn-model-selection'
+import { setAgentScheduleDelivery } from './core/automations/actions/deliverToAgent'
+import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
 import * as path from 'node:path'
 import { appSourcesRoot, extensionDataRoot, extensionsService } from './core/extensions/extensions-root'
@@ -80,17 +83,24 @@ import { registerRPCRouter } from '@shared/lib/ipc/rpc'
 // install the same gate in this bundle instead of mutating a duplicate module.
 export { setPlatformRecoveryReadyGate } from './core/sessions/platform-recovery-gate'
 export { setSessionAdmissionPreparation } from './core/sessions/session-admission-preparation'
-export { assistantPanelLocal } from './core/app/assistant-panel-local'
+export { connectionLocal } from './core/app/connection-local'
 import { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 import { setupPreviewProtocol } from '@main/core/files/preview-protocol'
 import {
   installExtensionBridgeRelay,
   requestExtensionInstallConsent,
+  setExtensionHostWindowChannel as bindExtensionHostWindowChannel,
+  type ExtensionHostWindowChannel,
 } from '@main/core/extensions/extension-bridge-relay'
 import {
+  answerCall,
   notifyExtensionAgentsChanged,
+  pushAppStateToAllSurfaces,
+  pushContextToAllSurfaces,
   registerExtensionBridge,
+  stopPageWatches,
 } from '@main/core/extensions/extension-bridge'
+import { setProgramSurfaceBridge } from './core/extensions/extension-program-surface'
 import { runExtensionAgentAction } from '@main/core/extensions/extension-agent-actions'
 import { heardAgentEvent } from '@main/core/extensions/extension-agents'
 import { askInstallInSession } from '@main/core/extensions/consent-in-session'
@@ -121,6 +131,7 @@ import { tmuxBackendStartupSweepSettled } from './core/pty/tmux-backend-startup-
 import { sessions, workspaces as workspacesTable } from '@main/db/schema'
 import { eq } from 'drizzle-orm'
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
+import { setAgentNotificationOpener } from './core/agent-hooks/notification'
 import { reconcileSurvivorsWithPresence } from '@main/core/agent-hooks/presence-interrupt'
 import {
   closeInterruptedRunIntervals,
@@ -150,7 +161,8 @@ import { resolveAgentSessionProject } from '@main/core/projects/operations/resol
 import { resolveAssistantSessionWorkspace } from '@main/core/projects/operations/task-directory-workspace'
 import { runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
 export { setAssistantProjectCleanupOwner, runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
-import { persistedWorkspacePath, resolveSession } from '@main/core/projects/utils'
+import { persistedWorkspacePath, resolveSession, setWorkspaceRestorer } from '@main/core/projects/utils'
+import { workspaceBootstrapService } from './core/workspaces/workspace-bootstrap-service'
 import { RETIRED_REMOTE_WORKSPACE_MESSAGE } from '@main/core/workspaces/resolve-workspace-kind'
 import { archiveSession } from '@main/core/sessions/archiveSession'
 import { getSessions } from '@main/core/sessions/getSessions'
@@ -184,13 +196,12 @@ import { pluginRegistry, type AgentProviderId } from '@gugu/session-plugins/agen
 import {
   localSessionIds,
   assertOutboundProjectIds,
-  resolveCreateModelChoice,
+  messageSessionDeliveryFrom,
   runRemoteSessionAction,
   runSessionAction,
   sessionCallerFacts,
   setRemotePaneOpener,
   setRemoteTaskViewers,
-  stopExactSessionpageSession,
   type SessionAction,
   type SessionCallerContext,
 } from '@main/core/sessions/session-orchestration'
@@ -216,18 +227,22 @@ import {
   getAcpRuntimeClient,
   initializeAcpRuntimeProcess,
   peekAcpRuntimeClient,
-  type AcpAnnounceSessionInput,
 } from '@main/core/acp/controller'
 import {
   disposeAgentConfigRuntimeProcess,
   initializeAgentConfigRuntimeProcess,
 } from '@main/core/agent-config/controller'
+import { clearAgentAuthExpired, markAgentAuthExpired } from '@main/core/agent-config/runtime-process/host'
+import { setAcpRuntimePorts } from '@main/core/acp/runtime-process/host'
+import type { AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns'
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
 import {
+  revertPointStartedAt,
   setConnectionConfigRootResolver,
   setSessionStatusFeed,
 } from '@main/core/session-timeline/service'
-import { connectionConfigRoot, managedConfigRoot } from '@main/core/agents/harness-connections'
+import { connectionConfigRoot, managedConfigRoot, setSubscriptionMigrationPreparation } from '@main/core/agents/harness-connections'
+import { prepareSubscriptionMigration } from './core/sessions/subscription-migration'
 import { setSessionCancel, setSessionWake } from '@main/core/session-timeline/write-bridge'
 import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
@@ -235,7 +250,7 @@ import { hasPendingTaskNames, loadTaskNames, setTaskNamer, setTaskNameOwner } fr
 import { adoptLegacyTaskNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppMessage } from '@main/core/extensions/extension-send'
-import { answerAppCall } from '@main/core/extensions/app-programs-elsewhere'
+import { answerAppCall } from '@main/core/extensions/app-call-from-machine'
 export { spawnAgentForExtension } from '@main/core/extensions/extension-agents'
 export { answerAppMessage, answerAppCall, setAgentSessionHost }
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
@@ -326,7 +341,6 @@ export {
 export { getRuntimeUpgradeRequirement } from '@main/core/sessions/spawn-failure'
 export {
   setSessionMessageRouter,
-  setSessionMessageOutboxReady,
   type SessionMessageRouter,
 } from '@main/core/sessions/session-message-router'
 export {
@@ -354,10 +368,13 @@ export {
 // @@@2374 — 扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)最后一步必须回到宿主
 // 那个渲染器。宿主的 renderer 通道住在 main.js 里,会话页这一侧 import 不到它——相对 import
 // 只会把那个模块**再打一份**进本 bundle,而那一份的窗口永远是 null。所以走注入。
-export {
-  setExtensionHostWindowChannel,
-  type ExtensionHostWindowChannel,
-} from '@main/core/extensions/extension-bridge-relay'
+export type { ExtensionHostWindowChannel }
+export function setExtensionHostWindowChannel(channel: ExtensionHostWindowChannel | null): void {
+  bindExtensionHostWindowChannel(channel, {
+    pushAppState: pushAppStateToAllSurfaces,
+    pushContext: pushContextToAllSurfaces,
+  })
+}
 import { reconcileResourceSampler, stopResourceSampler } from '@main/core/resource-monitor/resource-sampler'
 import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers'
 import { warmBundledMise } from '@main/core/dependencies/mise-installer'
@@ -385,7 +402,8 @@ import { sessionOwnedBy } from '@main/core/sessionpage/sessionpage-session-agent
 import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents'
 import type { LifeStatus, LifeView } from '@shared/core/sessions/session-life'
 import { guguNodeTarget, installGuguNode } from './core/pty/gugu-node'
-import { createStageLedger, type StageLedger } from '@main/lib/stage-ledger'
+import { createStageLedger } from '@main/lib/stage-ledger'
+import { createHostSessionControls } from './core/sessions/host-session-controls'
 import { openProject } from '@main/core/projects/operations/openProject'
 import { withRpcLogging } from '@main/lib/rpc-logging'
 import { pluginIdForAgentType } from '@gugu/core/agentTypes'
@@ -448,7 +466,7 @@ export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
 
 /** Host service readiness, rather than module initialization, starts the optional index work. */
 export function startSessionpageSearchBackfill(logger: SessionIndexLogger): void {
-  void indexSessionsInBackground(logger).catch(error => logger.error({ error: String(error) }, 'Session index failed'))
+  void indexSessionsInBackground(logger).catch((error: unknown) => logger.error({ error: String(error) }, 'Session index failed'))
 }
 
 async function maybeStartDevWsHost(): Promise<HostIpc | null> {
@@ -477,6 +495,19 @@ export type SessionHostBootOptions = {
 export async function bootSessionHostCore(options: SessionHostBootOptions): Promise<void> {
   options = { ...options, hostIpc: withDatabaseActivity(options.hostIpc) }
   setHostIpc(options.hostIpc)
+  setWorkspaceRestorer((projectId, workspaceId) =>
+    workspaceBootstrapService.ensureWorkspaceSetupForWorkspace(projectId, workspaceId)
+  )
+  const authExpiryWriter: AuthExpiryWriter = {
+    mark: markAgentAuthExpired,
+    clear: clearAgentAuthExpired,
+    log: (message, detail) => log.warn(message, detail),
+  }
+  agentHookService.setAuthExpiryWriter(authExpiryWriter)
+  setAcpRuntimePorts({ authExpiryWriter, revertBoundary: revertPointStartedAt })
+  setSubscriptionMigrationPreparation(prepareSubscriptionMigration)
+  setAgentScheduleDelivery(messageSessionDeliveryFrom)
+  setProgramSurfaceBridge({ answerCall, stopPageWatches })
   // 经网络连进来的线(别的电脑、手机)开的时间线 / 会话列表订阅,线断了一并拆:寿命跟着连接走,❌ 另设保活。
   options.hostIpc.onConnectionClosed?.(releaseSubscriptionsOf)
   // #2558 一条线断了,它正在放的首轮附件不会再放完:那几句照已放好的发出,❌ 一直等。
@@ -723,7 +754,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   appService.initialize()
   await appSettingsService.initialize()
   // 「终端」开关还没定值(升级上来的第一次启动)就按老用户迁移规则算一次写回,渲染层与新会话都读这一份。
-  await settleTerminalEnabled().catch((e) => log.warn('terminal setting: migration failed; it stays off until set', { error: e }))
+  await settleTerminalEnabled().catch((e: unknown) => log.warn('terminal setting: migration failed; it stays off until set', { error: e }))
   // #2548 一张表侧栏的第一次启动:项目里置顶的会话一并固定到左侧栏(标记守着,只一次)。失败不拦启动:标记没写,下次启动重来。
   try {
     upgradeProjectPinsToSidebarOnce()
@@ -734,6 +765,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   setBrowserCorsRelaxationSettings(await appSettingsService.get('browser'))
   await promptLibraryService.initialize()
   // 写入者先于任何事件来源就位:它订 hook 总线,births / 收残 / 回收都经它(spec agent-status-writer)。
+  setAgentNotificationOpener(openLink)
   agentStatusWriter.initialize(agentHookService)
   installSessionsGoneFeed()
   onSessionsGone((scope) => {
@@ -744,15 +776,15 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
     noteDatabaseActivity()
     if (reading.status === 'idle' && reading.detail === 'done') sessionBootTasks.clearTask(sessionId)
   })
-  agentHookService.initialize().catch((e) => {
+  agentHookService.initialize().catch((e: unknown) => {
     log.error('Failed to start agent event service:', e)
   })
 
   // --- Wire surface #2: ACP + agent-config runtime workers (index.ts:159-165). ---
-  initializeAcpRuntimeProcess().catch((e) => {
+  initializeAcpRuntimeProcess().catch((e: unknown) => {
     log.error('Failed to start ACP runtime process:', e)
   })
-  initializeAgentConfigRuntimeProcess().catch((e) => {
+  initializeAgentConfigRuntimeProcess().catch((e: unknown) => {
     log.error('Failed to start agent-config runtime process:', e)
   })
   acpAgentStatusBridge.initialize()
@@ -1047,96 +1079,13 @@ export async function openEmdashLink(url: string): Promise<LinkOpenOutcome> {
   return await openLink(url)
 }
 
-/** #4320 —— 唤醒超过它就把分段整份 warn 出来(沿用 #4181 报 still-running 的 30s 节拍)。 */
-const SESSION_WAKE_BUDGET_MS = 30_000
-
-/**
- * @@@4526B 取消这条会话当前在飞的回合。宿主 ACP 通道那一侧的取消口 —— 与 `injectEmdashPromptDetached`
- * 走同一个 runtime client,只是方向相反。owner 删除一个正忙的 agent 时由删除序调用:
- * ❌ 不有界等待它跑完(那条等待服务的是"会话还要继续存在"的释放,见 spec delivery-routing),
- * 失败照常抛 —— 没停下来却回报已删除,正是这条缺陷本身。
- */
-export async function cancelEmdashTurn(sessionId: string): Promise<boolean> {
-  const session = (await getSessions()).find((candidate) => candidate.id === sessionId)
-  if (!session) return false
-  if (session.runtime === 'acp') {
-    const client = await getAcpRuntimeClient()
-    const result = await client.cancelTurn({ sessionId })
-    if (!result.success) {
-      throw new Error(`session-page cancel turn failed for ${sessionId}: ${result.error.type}`)
-    }
-    return true
-  }
-  // 原生 TUI 腿:按这一家在 descriptor 里声明的中断键写进 pty。键位语义归 provider 声明,
-  // `ptyController.interrupt` 只按拍子写字节 —— ❌ 它明确拒绝回落 Ctrl-C(对不少家那是退进程,
-  // 「暂停」会变成「杀掉」)。没声明键位的家在这里 fail loud:停不下来就要说出来。
-  // 写完键位由宿主自己把这一轮收成空闲(被打断不发 hook 的家,见 `interruptTuiTurn`)。
-  return interruptTuiTurn(session)
-}
-
-/**
- * Reopen an existing conversation for a mapped local delivery debt, preserving its runtime.
- *
- * #4320 —— 这就是「唤醒」。发信方的 `tools/call` 目前一路 await 到这里(delivery-bridge 的 deliver →
- * ensureSessionForAgent → 这里 → ACP startSession → provider 进程冷启动),而这一整段过去零日志。
- * 分段账本让「唤醒慢在挂载工作区还是慢在起引擎」当场可读;超预算时一行 warn 带走完整分段,
- * 默认日志级别下也落盘。
- */
-export async function ensureEmdashSession(sessionId: string): Promise<void> {
-  const ledger = createStageLedger({
-    scope: 'sessionpage/session-wake',
-    what: 'session-page session wake',
-    fields: { sessionId },
-    budgetMs: SESSION_WAKE_BUDGET_MS,
-  })
-  try {
-    await wakeEmdashSessionStages(sessionId, ledger)
-  } catch (error) {
-    // 失败也要留下分段:「唤醒挂在挂载工作区那一步」与「唤醒压根没开始」是两种不同的事故。
-    ledger.settle({ outcome: 'failed' })
-    throw error
-  }
-}
-
-async function wakeEmdashSessionStages(sessionId: string, ledger: StageLedger): Promise<void> {
-  const session = (await getSessions()).find((candidate) => candidate.id === sessionId)
-  if (!session) throw new Error(`session ${sessionId} was not found`)
-  ledger.mark('session-resolved')
-  if (session.runtime !== 'acp') {
-    if (session.providerSessionState === 'missing') {
-      throw new Error(`session ${sessionId} provider session is missing; cannot resume`)
-    }
-    await sessionService.ensureSessionMounted(sessionId)
-    ledger.mark('session-mounted')
-    // Use the same resume operation as reopening this conversation in the UI. It preserves the
-    // provider session and the supervisor prevents a second spawn if it is already starting/live.
-    await hydrateSession(session.projectId, sessionId)
-    const resumed = (await getSessions()).find((candidate) => candidate.id === sessionId)
-    if (!resumed || resumed.providerSessionState === 'missing') {
-      throw new Error(`session ${sessionId} could not resume its provider session`)
-    }
-    ledger.mark('tui-start-returned')
-    ledger.settle({ outcome: 'reopened' })
-    return
-  }
-  // ACP: session-life is the only starter — a delivery (enqueue) or the person's explicit start. A wake would be a
-  // second start owner, so it is refused loudly.
-  throw new Error(`ACP session ${sessionId} is started by session-life (deliver or start), not by a wake`)
-}
+const { cancelEmdashTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
+  getSessions, getAcpRuntimeClient, peekAcpRuntimeClient, interruptTuiTurn, createStageLedger, sessionService, hydrateSession,
+})
+export { cancelEmdashTurn, ensureEmdashSession, announceEmdashSession }
 
 // `reloadEmdashSession` and its helpers live in core/sessions/session-reload.ts (imported above).
 export { reloadEmdashSession, type ReloadNativeSession }
-
-/**
- * #6396 宿主告诉一条会话页会话一件事:聊天面板那侧转录里画一行 / agent 下一轮的开头(见 SessionManager.announce)。
- * ACP 运行时没起 ⇒ 这台机器上没有活的聊天面板会话,❌ 不为了一条通知把它叫起来,答 delivered:false。
- * 终端会话不在 ACP 运行时里,同样 delivered:false —— 那一侧没有宿主画得进去的转录。
- */
-export async function announceEmdashSession(input: AcpAnnounceSessionInput): Promise<{ delivered: boolean }> {
-  const client = await peekAcpRuntimeClient()
-  if (!client) return { delivered: false }
-  return client.announceSession(input)
-}
 
 export { applyEmdashSessionModelSelection } from './core/sessions/host-model-selection'
 

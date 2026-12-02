@@ -39,7 +39,7 @@ async function directory(root: string, relative: string) {
   for (const segment of relative.split('/')) {
     current = path.join(current, segment);
     await inWorkspace(root, current);
-    await mkdir(current, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
+    await mkdir(current, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
     const info = await lstat(current);
     if (!info.isDirectory() || info.isSymbolicLink()) fail('outside_workspace', 'Attachment directory is not a real workspace directory');
     await inWorkspace(root, current);

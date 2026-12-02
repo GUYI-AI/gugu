@@ -25,7 +25,7 @@ export function completedFirstRunHarness(config: Record<string, unknown>): First
   const value = config.firstRunHarness
   if (value === undefined) return null
   if (value === 'claude' || value === 'codex') return [value]
-  if (Array.isArray(value) && value.length > 0 && value.every((id) => id === 'claude' || id === 'codex')) return [...new Set(value)]
+  if (Array.isArray(value) && value.length > 0 && value.every((id: unknown) => id === 'claude' || id === 'codex')) return [...new Set(value)]
   throw new Error('user_settings.firstRunHarness is malformed')
 }
 

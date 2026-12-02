@@ -14,7 +14,7 @@ export async function sendHeldInputNow(store: AcpChatStore, id: string, steers: 
     // First hand over the exact ID, then use the original queue-front/cancel path. Cancelling first
     // would start an older hosted input before this selected input had even reached its host.
     const waiting = prioritizeHostedInput(session, id, valid)
-    const result = withSessionInputDeadline(waiting.done).then(() => ({ ok: true as const }), error => ({ ok: false as const, error }))
+    const result = withSessionInputDeadline(waiting.done).then(() => ({ ok: true as const }), (error: unknown) => ({ ok: false as const, error }))
     try {
       const input = await releaseQueuedSessionInput(store.runtimeSessionId, turns, id, false, valid)
       if (!input) return

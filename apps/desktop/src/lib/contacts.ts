@@ -1,3 +1,4 @@
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { archiveOwnedAgent, type AgentArchiveOptions } from './archiveOwnedAgent'
 import { updateDisplayAlias } from './displayOverrides'
 import { messageForUser } from './userFacingError'
@@ -292,11 +293,11 @@ export class GroupJoinRefusedError extends Error {
 
 export const contactsService = {
   async lookupPublicGroupInvite(publicId: number): Promise<PublicGroupInviteLookupResult> {
-    const { data, error } = await chatDb.rpc('lookup_public_group', {
+    const { data, error }: PostgrestSingleResponse<PublicGroupInviteRpcRow[] | PublicGroupInviteRpcRow> = await chatDb.rpc('lookup_public_group', {
       p_public_id: requirePositivePublicId(publicId),
     })
     if (error) throw new Error(messageForUser(error), { cause: error })
-    const row = firstRpcRow(data as PublicGroupInviteRpcRow[] | PublicGroupInviteRpcRow | null)
+    const row = firstRpcRow(data)
     if (!row) return { status: 'not_found', group: null }
 
     const group = normalizePublicGroupInviteRow(row)
@@ -310,7 +311,7 @@ export const contactsService = {
   async joinPublicGroup(publicId: number, joinToken: string): Promise<PublicGroupJoinResult> {
     const token = joinToken?.trim()
     if (!token) throw new Error('Joining a public group requires an invite token')
-    const { data, error } = await chatDb.rpc('join_public_group', {
+    const { data, error }: PostgrestSingleResponse<PublicGroupInviteRpcRow[] | PublicGroupInviteRpcRow> = await chatDb.rpc('join_public_group', {
       p_public_id: requirePositivePublicId(publicId),
       p_join_token: token,
     })
@@ -322,7 +323,7 @@ export const contactsService = {
       if (error.message?.includes('group_self_serve_closed')) throw new GroupJoinRefusedError('invite_link_closed')
       throw new Error(messageForUser(error), { cause: error })
     }
-    const row = firstRpcRow(data as PublicGroupInviteRpcRow[] | PublicGroupInviteRpcRow | null)
+    const row = firstRpcRow(data)
     if (!row) throw new Error('Public group join returned no group')
     return { status: 'joined', group: normalizePublicGroupInviteRow(row) }
   },
@@ -338,7 +339,7 @@ export const contactsService = {
     const token = joinToken?.trim()
     if (!token) throw new Error('Joining a public group requires an invite token')
     const id = requirePositivePublicId(publicId)
-    const { data, error } = await chatDb.rpc('request_group_join', {
+    const { data, error }: PostgrestSingleResponse<'joined' | 'pending'> = await chatDb.rpc('request_group_join', {
       p_public_id: id,
       p_join_token: token,
       p_message: message?.trim() || null,
@@ -356,7 +357,7 @@ export const contactsService = {
   //    把全产品的 open 群刷一遍 —— 所以 RPC 那头对 open 与 approval 一视同仁,只落申请。
   async requestGroupJoinByPublicId(publicId: number, message?: string | null): Promise<JoinGroupByIdOutcome> {
     const id = requirePositivePublicId(publicId)
-    const { data, error } = await chatDb.rpc('request_group_join_by_id', {
+    const { data, error }: PostgrestSingleResponse<'joined' | 'pending'> = await chatDb.rpc('request_group_join_by_id', {
       p_public_id: id,
       p_message: message?.trim() || null,
     })
@@ -377,12 +378,12 @@ export const contactsService = {
   // @@@1175 — Explore 公开群发现：按 名称/简介/创建者 搜「已公开到广场」的群（search_discoverable_groups RPC，
   // 仅命中 is_discoverable=true → 私有群不泄露）。空 query = 列全部可发现群（广场默认列表）。
   async searchDiscoverableGroups(query: string, limit = 30): Promise<DiscoverableGroup[]> {
-    const { data, error } = await chatDb.rpc('search_discoverable_groups', {
+    const { data, error }: PostgrestSingleResponse<DiscoverableGroupRpcRow[]> = await chatDb.rpc('search_discoverable_groups', {
       p_query: query ?? '',
       p_limit: limit,
     })
     if (error) throw new Error(messageForUser(error), { cause: error })
-    const rows = (data ?? []) as DiscoverableGroupRpcRow[]
+    const rows = data ?? []
     return rows.map((row) => ({
       id: row.chat_id,
       public_id: row.public_id,
@@ -482,14 +483,14 @@ export const contactsService = {
     if (!q) return []
     // p_query is a bound parameter (not a PostgREST filter), so the `*`→`%` translation that made
     // the old client-side filter dangerous cannot happen; the RPC does its own LIKE escaping.
-    const { data, error } = await identityDb.rpc('search_users', { p_query: q })
+    const { data, error }: PostgrestSingleResponse<{ id?: unknown }[]> = await identityDb.rpc('search_users', { p_query: q })
     if (error) throw new Error(messageForUser(error), { cause: error })
     // The RPC only discovers candidates. The approved adapter owns complete display rows.
-    return enrichAgentMetadata(await readRequiredDisplayIdentities((data ?? []).map((row: unknown) => String((row as { id?: unknown }).id ?? ''))), currentUserId)
+    return enrichAgentMetadata(await readRequiredDisplayIdentities((data ?? []).map((row) => String(row.id ?? ''))), currentUserId)
   },
 
   async setAgentPublic(agentUserId: string, agentPublic: boolean): Promise<ContactUser> {
-    const { data, error } = await identityDb.rpc('set_agent_public', {
+    const { data, error }: PostgrestSingleResponse<ContactUser> = await identityDb.rpc('set_agent_public', {
       p_agent_user_id: agentUserId,
       p_agent_public: agentPublic,
     })
@@ -498,7 +499,7 @@ export const contactsService = {
   },
 
   async setAgentDesiredStatus(agentUserId: string, desiredStatus: 'online' | 'offline'): Promise<ContactUser> {
-    const { data, error } = await identityDb.rpc('set_agent_desired_status', {
+    const { data, error }: PostgrestSingleResponse<ContactUser> = await identityDb.rpc('set_agent_desired_status', {
       p_agent_user_id: agentUserId,
       p_desired_status: desiredStatus,
     })
@@ -733,11 +734,11 @@ export const contactsService = {
 
   /** Accept a received friend request (calls server-side RPC). */
   async acceptRequest(requestId: string): Promise<AcceptFriendRequestResult> {
-    const { data, error } = await identityDb.rpc('accept_friend_request_by_id', {
+    const { data, error }: PostgrestSingleResponse<AcceptFriendRequestRow[] | AcceptFriendRequestRow> = await identityDb.rpc('accept_friend_request_by_id', {
       p_request_id: requestId,
     })
     if (error) throw new Error(messageForUser(error), { cause: error })
-    return await normalizeAcceptFriendRequestResult(data as AcceptFriendRequestRow[] | AcceptFriendRequestRow | null)
+    return await normalizeAcceptFriendRequestResult(data)
   },
 
   /** Reject a received friend request. */

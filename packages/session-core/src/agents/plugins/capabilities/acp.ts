@@ -524,9 +524,10 @@ export interface IAcpBehavior {
    * which the probe deletes afterwards. Two uses today: a harness that persists every `session/new` (without it each
    * probe leaves an empty, untitled session in the user's own history; DeepSeek Harness lists them in its app), and
    * the opencode family, whose probe skips external plugins so a cold plugin install cannot hold up the model list
-   * (`opencodeFamilyCatalogProbeOverlay`).
+   * (`opencodeFamilyCatalogProbeOverlay`). `harnessVersion` is what the session-start version gate read from the CLI
+   * this probe spawns (null when the harness declares no version requirement), for flags that only some versions have.
    */
-  catalogProbeOverlay?(scratchDir: string): { args: string[]; files: Array<{ path: string; content: string }> };
+  catalogProbeOverlay?(scratchDir: string, harnessVersion: string | null): { args: string[]; files: Array<{ path: string; content: string }> };
 
   /**
    * This harness answers `session/new` without a model option and publishes it right after in a

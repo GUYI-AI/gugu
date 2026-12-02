@@ -1,11 +1,11 @@
-import '@/i18n/registerAssistantCatalog'
+import '@/lib/connection-copy'
 import { useMemo,useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import { useDevicesStore } from '@/store/devicesContext'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { ConnectedAppsCatalog } from '@/components/assistant/ConnectedAppsCatalog'
-import { assistantConnectedApps, type AssistantConnectedApp } from '@/components/assistant/assistant-app-connections'
+import { ConnectedAppsCatalog } from '@/components/connections/ConnectedAppsCatalog'
+import { connectedApps, type ConnectedApp } from '@/components/connections/connected-apps'
 import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon'
 import { useReplica } from '@/lib/replica'
 import { SettingsNote, SettingsPage } from '@/components/settings/SettingsPrimitives'
@@ -16,10 +16,9 @@ import { IntegrationIcon } from '@/session/renderer/features/integrations/integr
 import { IntegrationsProvider,useIntegrationsContext } from '@/session/renderer/features/integrations/integrations-provider'
 import { LibraryHostProvider,type LibraryHost } from '@/session/renderer/features/library/library-host'
 import { settingsDeviceStore,LOCAL_DEVICE_SCOPE } from '@/session/renderer/features/remote-hosts/device-scope-store'
-import { connectorState } from '@/session/renderer/features/assistant/assistant-connector-status'
-import { connectorOrder } from '@/session/renderer/features/assistant/assistant-connector-order'
+import { connectorState } from '@/components/connections/connector-status'
+import { connectorOrder } from '@/components/connections/connector-order'
 import { Button } from '@/components/ui/Button'
-import { useAssistantPanelBack } from '@/lib/assistantPanelPage'
 import { useOwnerLibraryHost } from './useOwnerLibraryHost'
 import { OwnerConnectorDetail } from './OwnerConnectorDetail'
 import '@/lib/connection-copy'
@@ -29,12 +28,12 @@ import { useConnectionMutationAllowed } from './connection-mutation-context'
 import { chatChannels, useOwnerConnectionsReading } from './connection-replicas'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { PhoneMarketConnectorCatalog, type PhoneConnectorCatalogMode } from '@/mobile/market/PhoneMarketConnectorCatalog'
-import { AppConnectionListPlaceholder } from '@/components/assistant/AppConnectionHero'
+import { AppConnectionListPlaceholder } from '@/components/connections/AppConnectionHero'
 import type { ConnectionRoute } from '@gugu/core/cloud/connectionRouting'
 
 export type PhoneConnectorPresentation = {
   mode: PhoneConnectorCatalogMode
-  open(app: AssistantConnectedApp): void
+  open(app: ConnectedApp): void
 }
 
 /** Both settings shells use the same controller without resolving an assistant. */
@@ -52,17 +51,16 @@ export const OwnerConnectorsSettings = observer(function OwnerConnectorsSettings
 
 function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,showDevicePicker,initialConnectorId,marketQuery,route,phoneCatalog,connectOnly }: { host: LibraryHost; selectedDeviceId: string | null; panelNavigation: boolean; showDevicePicker: boolean; initialConnectorId?: string; marketQuery?: string; route: ConnectionRoute; phoneCatalog?: PhoneConnectorPresentation; connectOnly?: boolean }) {
   const { translate } = useSessionMessages()
-  const { t,i18n } = useTranslation('assistant'),copy = useTranslation('connections').t,settings = useTranslation('settings').t
+  const { t,i18n } = useTranslation('connections'),copy = useTranslation('connections').t,settings = useTranslation('settings').t
   const mobile = useMobileShell(),devices = useDevicesStore(),channels = useReplica(chatChannels,[])
   const data = useIntegrationsContext()
   const [openId,setOpenId] = useState<string | null>(initialConnectorId ?? null)
-  useAssistantPanelBack(panelNavigation && openId ? `owner-connector:${openId}` : null,() => setOpenId(null))
   const allowed = useConnectionMutationAllowed()
   useConnectionRecovery(host.connectionMetadata,allowed)
   // Owner mode: the list is the built-in catalog (always known); which are saved and how they are is the snapshot's.
   const configured = data.configuredConnections
   const snapshot = useOwnerConnectionsReading(host.connectionMetadata)
-  const apps = useMemo(() => assistantConnectedApps(connectorOrder(data.integrations ?? [],i18n.language),channels,
+  const apps = useMemo(() => connectedApps(connectorOrder(data.integrations ?? [],i18n.language),channels,
     id => settings(`channels.${id}`),t('connectors.wechatDescription'),
     id => connectorState(configured ? !!configured[id] : undefined,data.connectionStatus?.[id],undefined,true),configured ?? undefined).map(app => {
       const status = snapshot.state === 'value' ? connectionApplicationStatus(snapshot.value,app.id,snapshot.value.application) : null
@@ -113,7 +111,7 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,showDevicePi
     {/* The snapshot read before, its read again failing: rows keep its statuses, the failure said with a retry (an unread
         snapshot is said by the provider's connection notice). */}
     {snapshot.state === 'value' ? <RefreshFailed reading={snapshot} /> : null}
-    <ConnectedAppsCatalog apps={apps} scope={host.key} open={setOpenId} mobile={mobile} panelNavigation={panelNavigation}
+    <ConnectedAppsCatalog apps={apps} scope={host.key} open={setOpenId} mobile={mobile}
       connectionRead={connectionKnown ? 'ready' : 'pending'}
       icon={icon} />
   </SettingsPage>

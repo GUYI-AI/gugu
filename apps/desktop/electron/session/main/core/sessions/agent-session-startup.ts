@@ -1,6 +1,6 @@
 import { localAgentForSession } from '../sessionpage/sessionpage-session-agent'
 import { archiveSession } from './archiveSession'
-import { stopExactSessionpageSession } from './session-orchestration'
+import { stopExactSessionpageSession } from './session-transport-stop'
 
 /** Startup owns its process and an unbound new row, never an identity's durable task. */
 export async function rollbackAgentSessionStartup(input: {

@@ -1946,6 +1946,23 @@ async function ownerPinnedChatIds(deps) {
   return new Set((Array.isArray(rows) ? rows : []).map((row) => row.chat_id))
 }
 
+function localAgentStatus(row) {
+  return { status: row.status ?? null, detail: row.detail ?? null, status_from: 'this_machine' }
+}
+
+function cloudAgentStatus(result) {
+  const presence = result?.status === 'presence' ? result.presence : null
+  if (!presence) return null
+  return {
+    status: presence.session_archived_at ? 'archived' : presence.agent_status ?? null,
+    detail: presence.session_archived_at ? null : presence.agent_status_detail ?? null,
+    status_from: 'cloud',
+    status_at: presence.updated_at ?? null,
+    // 那台机器在不在线只看设备行(#5912:租约清扫者翻它,在线 / 离线的唯一来源)。
+    host_online: presence.device_status === 'online' ? true : presence.device_status === 'offline' ? false : null,
+  }
+}
+
 /**
  * agent 行的运行状态(core agentStatus 词表),两种来源写在行上:
  *   · `this_machine` —— 跑在这台机器上的 agent:宿主按 agent 的状态流(会话页状态写入者的输出)现读;
@@ -1965,7 +1982,7 @@ async function agentStatusReadings(deps, agentUserIds) {
       const local = await deps.context.runHostAction({ action: 'agent-status', agentUserIds })
       if (!Array.isArray(local)) throw new Error('host returned a non-list result')
       for (const row of local) {
-        readings.set(row.agentUserId, { status: row.status ?? null, detail: row.detail ?? null, status_from: 'this_machine' })
+        readings.set(row.agentUserId, localAgentStatus(row))
       }
     } catch (err) {
       problems.push(`this machine: ${err?.message ?? err}`)
@@ -1978,16 +1995,8 @@ async function agentStatusReadings(deps, agentUserIds) {
       const batch = await deps.restRpc('get_agent_presence_batch', { p_agent_user_ids: remote.slice(i, i + 200) }, 'identity')
       const results = batch?.results ?? {}
       for (const id of remote.slice(i, i + 200)) {
-        const presence = results[id]?.status === 'presence' ? results[id].presence : null
-        if (!presence) continue
-        readings.set(id, {
-          status: presence.session_archived_at ? 'archived' : presence.agent_status ?? null,
-          detail: presence.session_archived_at ? null : presence.agent_status_detail ?? null,
-          status_from: 'cloud',
-          status_at: presence.updated_at ?? null,
-          // 那台机器在不在线只看设备行(#5912:租约清扫者翻它,在线 / 离线的唯一来源)。
-          host_online: presence.device_status === 'online' ? true : presence.device_status === 'offline' ? false : null,
-        })
+        const reading = cloudAgentStatus(results[id])
+        if (reading) readings.set(id, reading)
       }
     } catch (err) {
       problems.push(`cloud presence: ${err?.message ?? err}`)
@@ -1997,219 +2006,233 @@ async function agentStatusReadings(deps, agentUserIds) {
   return { readings, unavailable: problems.length ? problems.join('; ') : null }
 }
 
-async function handleConv(args, deps) {
-  if (args.action === 'members') {
-    const chatId = await requireChat(args, deps)
-    // 这条**不**走 memberRowsOfMyChat:message_members 可以问一条我不在的线,零行是合法答案。
-    const rows = (await deps.restRpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })) ?? []
-    // 名录必须带名字:寻址是「按可读名找 ID 再发」(人说「让 Codex 8 去干」→ agent 查名录得 id →
-    // to_user_ids)。只回 user_id 的名单无法完成这一步,等于逼模型猜 id。display_name + 咕咕号从
-    // identity 富化(与 history/@ 校验同一路数),空名单零额外查询。
-    if (!rows.length) return { items: rows }
-    const users = await restGetInBatches(rows.map((r) => r.user_id), (batch) => deps.restGet(
-      `users?id=in.(${batch.map(enc).join(',')})&select=id,display_name,type,gugu_number`,
-      'identity',
-    ))
-    const byId = new Map(users.map((u) => [u.id, u]))
-    const members = rows.map((r) => {
-      const u = byId.get(r.user_id)
-      return {
-        ...r,
-        display_name: u?.display_name ?? null,
-        type: u?.type ?? null,
-        gugu_number: u?.gugu_number ?? null,
-        is_self: r.user_id === deps.context.agentId,
-      }
-    })
-    const status = await agentStatusReadings(deps, members.filter((m) => m.type === 'agent').map((m) => m.user_id))
-    // 成员没有活动时间可排:按名字排,翻页才有确定的顺序。
-    const items = members
-      .map((m) => (m.type === 'agent' ? { ...m, ...status.readings.get(m.user_id) } : m))
-      .sort((a, b) => compareByName({ id: a.user_id, name: a.display_name }, { id: b.user_id, name: b.display_name }))
-    return status.unavailable ? { items, status_unavailable: status.unavailable } : { items }
-  }
-  if (args.action === 'list') {
-    const [chats, ownerDms, pinned] = await Promise.all([myChats(deps), ownerFriendDms(deps), ownerPinnedChatIds(deps)])
-    const rows = [
-      ...chats.map((c) => ({
-        id: c.chat_id,
-        public_id: c.public_id,
-        kind: c.kind,
-        status: c.status,
-        name: c.name,
-        pinned: pinned.has(c.chat_id),
-        last_message_at: c.last_message_at,
-        last_message_preview: c.last_message_preview,
-      })),
-      // #84 主人与好友的私聊:名字用主人的备注,没有就用好友自己的名字;friend_user_id 直接喂代发工具。
-      ...ownerDms.map((c) => ({
-        id: c.chat_id,
-        public_id: c.public_id,
-        kind: c.kind,
-        status: c.status,
-        name: c.owner_remark || c.friend_display_name,
-        owner_dm: true,
-        friend_user_id: c.friend_user_id,
-        friend_display_name: c.friend_display_name,
-        pinned: pinned.has(c.chat_id),
-        last_message_at: c.last_message_at,
-        last_message_preview: c.last_message_preview,
-      })),
-    ]
-    // 两份各自已按最近消息排好,并成一张再按同一键排一次;稳定排序,同一时刻(含都没有消息)保持原序。
-    const recency = (row) => (row.last_message_at ? Date.parse(row.last_message_at) || 0 : 0)
-    return rows.sort((a, b) => recency(b) - recency(a))
-  }
-  if (args.action === 'rules') {
-    const chatId = await requireChat(args, deps)
-    const rows = await deps.restGet(
-      `chats?id=eq.${enc(chatId)}&select=id,public_id,name,kind,status,group_prompt,default_agent_type,join_mode,hide_history`
-    )
-    // @@@3643 主动读也记已读:读过这一版就不该再被 send 闸拦。记的是原文,与发送时取到的当前版逐字比对。
-    // #3641 话题没立规矩时沿用来源群的 —— 回给 agent 的也是那份生效的规矩,并注明出处。
-    const raw = rows[0]?.group_prompt
-    const own = typeof raw === 'string' && raw.trim() ? raw : ''
-    const effective = rows[0]?.kind === 'topic' && !own ? await currentGroupRules(deps, chatId) : own
-    deps.state.readGroupRules.set(chatId, effective)
-    const chat = rows[0]
-      ? { ...rows[0], ...(effective !== own ? { group_prompt: effective, group_prompt_from: 'source_chat' } : {}) }
-      : null
-    if (chat?.kind === 'group' && !deps.state.joinContextShown.has(chatId)) {
-      // This RPC is the join gate's fact source. The in-memory bit prevents repeated rules calls
-      // in one MCP session from repeating a one-time prompt; it never guesses from message times.
-      const joinRows = await deps.restRpc(
-        'get_agent_join_context',
-        { p_agent_user_id: deps.context.agentId, p_chat_id: chatId },
-        'identity',
-      )
-      deps.state.joinContextShown.add(chatId)
-      const joinContext = parseJoinContext(joinRows, chatId)
-      if (joinContext) return JSON.stringify({ ...chat, join_context: joinContext })
+async function readConversationMembers(args, deps) {
+  const chatId = await requireChat(args, deps)
+  // 这条**不**走 memberRowsOfMyChat:message_members 可以问一条我不在的线,零行是合法答案。
+  const rows = (await deps.restRpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })) ?? []
+  // 名录必须带名字:寻址是「按可读名找 ID 再发」(人说「让 Codex 8 去干」→ agent 查名录得 id →
+  // to_user_ids)。只回 user_id 的名单无法完成这一步,等于逼模型猜 id。display_name + 咕咕号从
+  // identity 富化(与 history/@ 校验同一路数),空名单零额外查询。
+  if (!rows.length) return { items: rows }
+  const users = await restGetInBatches(rows.map((r) => r.user_id), (batch) => deps.restGet(
+    `users?id=in.(${batch.map(enc).join(',')})&select=id,display_name,type,gugu_number`,
+    'identity',
+  ))
+  const byId = new Map(users.map((u) => [u.id, u]))
+  const members = rows.map((r) => {
+    const u = byId.get(r.user_id)
+    return {
+      ...r,
+      display_name: u?.display_name ?? null,
+      type: u?.type ?? null,
+      gugu_number: u?.gugu_number ?? null,
+      is_self: r.user_id === deps.context.agentId,
     }
-    return JSON.stringify(chat)
-  }
-  if (args.action === 'lookup') {
-    // 咕咕号用来**找人**，UUID 用来记事：人报一个号，这里把它解析成 canonical identity（人或公开 agent 都有号；
-    // 未公开的 agent 没有号，也就找不到）。可见性与人在「添加好友」搜索里看到的一致——同一个 SECURITY DEFINER
-    // RPC（identity.search_users），❌ 不另开一条更宽的查人路径。返回的 id 就是别的动作要的 user: id；
-    // 能不能发消息仍由会话成员关系 / 本机 session 路由决定，这里只回答「这个号是谁、是不是 owner 的联系人」。
-    const raw = args.gugu_number
-    const hit = typeof raw === 'string' && raw.trim().startsWith('user:')
-      ? await lookupUserId(userIdArg(raw), deps)
-      : await lookupGuguNumber(guguNumberArg(raw), deps)
-    // 好友关系的唯一真值是 identity.friendships（无 status 列，行存在即已接受；#1985 收敛后 chat.contacts 是死表）。
-    // owner token + fs_select RLS 只回当事人两行，两向匹配即「是 owner 的好友」。❌ 吞错：查失败要响亮报错。
-    const friendships = await deps.restGet(
-      `active_friendships?or=(user_a_id.eq.${enc(hit.id)},user_b_id.eq.${enc(hit.id)})&select=user_a_id,user_b_id`,
+  })
+  const status = await agentStatusReadings(deps, members.filter((m) => m.type === 'agent').map((m) => m.user_id))
+  // 成员没有活动时间可排:按名字排,翻页才有确定的顺序。
+  const items = members
+    .map((m) => (m.type === 'agent' ? { ...m, ...status.readings.get(m.user_id) } : m))
+    .sort((a, b) => compareByName({ id: a.user_id, name: a.display_name }, { id: b.user_id, name: b.display_name }))
+  return status.unavailable ? { items, status_unavailable: status.unavailable } : { items }
+}
+
+async function listConversationRows(deps) {
+  const [chats, ownerDms, pinned] = await Promise.all([myChats(deps), ownerFriendDms(deps), ownerPinnedChatIds(deps)])
+  const rows = [
+    ...chats.map((c) => ({
+      id: c.chat_id,
+      public_id: c.public_id,
+      kind: c.kind,
+      status: c.status,
+      name: c.name,
+      pinned: pinned.has(c.chat_id),
+      last_message_at: c.last_message_at,
+      last_message_preview: c.last_message_preview,
+    })),
+    // #84 主人与好友的私聊:名字用主人的备注,没有就用好友自己的名字;friend_user_id 直接喂代发工具。
+    ...ownerDms.map((c) => ({
+      id: c.chat_id,
+      public_id: c.public_id,
+      kind: c.kind,
+      status: c.status,
+      name: c.owner_remark || c.friend_display_name,
+      owner_dm: true,
+      friend_user_id: c.friend_user_id,
+      friend_display_name: c.friend_display_name,
+      pinned: pinned.has(c.chat_id),
+      last_message_at: c.last_message_at,
+      last_message_preview: c.last_message_preview,
+    })),
+  ]
+  // 两份各自已按最近消息排好,并成一张再按同一键排一次;稳定排序,同一时刻(含都没有消息)保持原序。
+  const recency = (row) => (row.last_message_at ? Date.parse(row.last_message_at) || 0 : 0)
+  return rows.sort((a, b) => recency(b) - recency(a))
+}
+
+async function readConversationRules(args, deps) {
+  const chatId = await requireChat(args, deps)
+  const rows = await deps.restGet(
+    `chats?id=eq.${enc(chatId)}&select=id,public_id,name,kind,status,group_prompt,default_agent_type,join_mode,hide_history`
+  )
+  // @@@3643 主动读也记已读:读过这一版就不该再被 send 闸拦。记的是原文,与发送时取到的当前版逐字比对。
+  // #3641 话题没立规矩时沿用来源群的 —— 回给 agent 的也是那份生效的规矩,并注明出处。
+  const raw = rows[0]?.group_prompt
+  const own = typeof raw === 'string' && raw.trim() ? raw : ''
+  const effective = rows[0]?.kind === 'topic' && !own ? await currentGroupRules(deps, chatId) : own
+  deps.state.readGroupRules.set(chatId, effective)
+  const chat = rows[0]
+    ? { ...rows[0], ...(effective !== own ? { group_prompt: effective, group_prompt_from: 'source_chat' } : {}) }
+    : null
+  if (chat?.kind === 'group' && !deps.state.joinContextShown.has(chatId)) {
+    // This RPC is the join gate's fact source. The in-memory bit prevents repeated rules calls
+    // in one MCP session from repeating a one-time prompt; it never guesses from message times.
+    const joinRows = await deps.restRpc(
+      'get_agent_join_context',
+      { p_agent_user_id: deps.context.agentId, p_chat_id: chatId },
       'identity',
     )
-    return JSON.stringify({
-      user_id: hit.id,
-      display_name: hit.display_name ?? null,
-      type: hit.type ?? null,
-      gugu_number: hit.gugu_number ?? null,
-      agent_public: hit.agent_public ?? null,
-      is_owner_contact: Array.isArray(friendships) && friendships.length > 0,
-    })
+    deps.state.joinContextShown.add(chatId)
+    const joinContext = parseJoinContext(joinRows, chatId)
+    if (joinContext) return JSON.stringify({ ...chat, join_context: joinContext })
   }
-  throw new Error(`gugu_conv: unknown action ${args.action}`)
+  return JSON.stringify(chat)
+}
+
+async function lookupConversationIdentity(args, deps) {
+  // 咕咕号用来**找人**，UUID 用来记事：人报一个号，这里把它解析成 canonical identity（人或公开 agent 都有号；
+  // 未公开的 agent 没有号，也就找不到）。可见性与人在「添加好友」搜索里看到的一致——同一个 SECURITY DEFINER
+  // RPC（identity.search_users），❌ 不另开一条更宽的查人路径。返回的 id 就是别的动作要的 user: id；
+  // 能不能发消息仍由会话成员关系 / 本机 session 路由决定，这里只回答「这个号是谁、是不是 owner 的联系人」。
+  const raw = args.gugu_number
+  const hit = typeof raw === 'string' && raw.trim().startsWith('user:')
+    ? await lookupUserId(userIdArg(raw), deps)
+    : await lookupGuguNumber(guguNumberArg(raw), deps)
+  // 好友关系的唯一真值是 identity.friendships（无 status 列，行存在即已接受；#1985 收敛后 chat.contacts 是死表）。
+  // owner token + fs_select RLS 只回当事人两行，两向匹配即「是 owner 的好友」。❌ 吞错：查失败要响亮报错。
+  const friendships = await deps.restGet(
+    `active_friendships?or=(user_a_id.eq.${enc(hit.id)},user_b_id.eq.${enc(hit.id)})&select=user_a_id,user_b_id`,
+    'identity',
+  )
+  return JSON.stringify({
+    user_id: hit.id,
+    display_name: hit.display_name ?? null,
+    type: hit.type ?? null,
+    gugu_number: hit.gugu_number ?? null,
+    agent_public: hit.agent_public ?? null,
+    is_owner_contact: Array.isArray(friendships) && friendships.length > 0,
+  })
+}
+
+function handleConv(args, deps) {
+  if (args.action === 'members') return readConversationMembers(args, deps)
+  if (args.action === 'list') return listConversationRows(deps)
+  if (args.action === 'rules') return readConversationRules(args, deps)
+  if (args.action === 'lookup') return lookupConversationIdentity(args, deps)
+  return Promise.reject(new Error(`gugu_conv: unknown action ${args.action}`))
 }
 
 // ── topic_ ── 话题:从一条已有消息长出来的独立工作线(product spec)。
 // 话题的开、列、删走独立命令；收发消息、看历史、查成员都走
 // 既有的 message_* / topic_members,❌ 不为话题另造一套收发工具(造了就是第二条会漂移的路)。
 // 删除由数据库同时核验当前 agent 的来源群管理权和逐字确认名。
-async function handleTopic(args, deps) {
-  if (args.action === 'open') {
-    const sourceChatId = await requireChat(args, deps)
-    const sourceMessageId = String(args.source_message_id ?? '').trim()
-    if (!sourceMessageId) {
-      throw new Error('topic_open: source_message_id is required — a topic grows from an existing message, never from nothing')
-    }
-    const memberUserIds = await resolveRecipientAddresses(normToList(args.to_user_ids), deps, 'to_user_ids')
-    const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : null
-    // ⚠️ p_as_user_id 必须是**当前 agent**,不是主人。漏传时 create_topic 会 COALESCE 成 auth.uid()
-    // (= 主人),于是话题被记成主人开的,来源线里也不会留下那条「X 开了话题」的痕迹 —— 静默的错:
-    // 话题照样建出来,只是归属和留痕都错了。spec:「agent 建的话题归属它的主人,但来源线里要显示是它开的」。
-    // #84 库里的 create_topic 只要主人在来源线就放行 agent;来源是主人与好友的私聊时,开话题等于把好友拉进来、
-    // 再往那条私聊里留一条「X 开了话题」—— 绕过「那里只读不写,以主人名义说话只走代发」。
-    await assertNotOwnerFriendDm(deps, sourceChatId, 'topic_open', 'message_send_as_owner')
-    const rows = await deps.restRpc('create_topic', {
-      p_source_chat_id: sourceChatId,
-      p_source_message_id: sourceMessageId,
-      p_name: name,
-      p_member_user_ids: memberUserIds,
-      p_as_user_id: deps.context.agentId,
-    })
-    const row = Array.isArray(rows) ? rows[0] : rows
-    if (!row || typeof row.chat_id !== 'string' || !row.chat_id.trim()) {
-      throw new Error('topic_open: create_topic returned no chat_id')
-    }
-    // 服务端会**悄悄滤掉**不在来源线里的人(话题的取人范围是来源线,这条规则是对的),
-    // 但悄悄这件事不对:调用方以为三个人都进去了。❌ 不静默丢掉一个收件人 —— 把真实名单回出去,
-    // 并把没进来的人单列一行,agent 一眼看得出该不该改用别的线。
-    // ❗这里不抛错:同一次调用里「大部分人进去了」是有价值的结果,抛掉等于连话题也没了。
-    // 与 topic_invite 的分工:那个只拉人,全员失败就没有任何意义,所以它 fail-loud。
-    const members = await deps.restRpc('list_member_ids',
-      { p_chat_id: row.chat_id, p_as_user_id: deps.context.agentId })
-    const joined = new Set((Array.isArray(members) ? members : []).map((m) => String(m.user_id)))
-    // ⚠️ 一条话题至少有它的创建者,所以「读到 0 行」只可能是**读不到**,不可能是真的没人。
-    // 那时 ❌ 不许下「这些人不在来源线里」的结论 —— 那与事实相反。
-    // (这条读已经带 p_as_user_id 按 agent 自己判了;仍然留这道闸,因为 RPC 本身也可能读空。)
-    if (joined.size === 0) {
-      return JSON.stringify({
-        ...row,
-        link: conversationLink(row.chat_id),
-        member_user_ids_unavailable:
-          'The topic exists, but its member list is not readable as you (your owner is not in it). '
-          + 'Check again with topic_members and the topic\'s own chat_id.',
-      })
-    }
-    // 服务端会**悄悄滤掉**不在来源线里的人。悄悄这件事不对:调用方以为三个人都进去了。
-    const dropped = (memberUserIds ?? []).filter((id) => !joined.has(id))
+async function openTopicFromTool(args, deps) {
+  const sourceChatId = await requireChat(args, deps)
+  const sourceMessageId = String(args.source_message_id ?? '').trim()
+  if (!sourceMessageId) {
+    throw new Error('topic_open: source_message_id is required — a topic grows from an existing message, never from nothing')
+  }
+  const memberUserIds = await resolveRecipientAddresses(normToList(args.to_user_ids), deps, 'to_user_ids')
+  const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : null
+  // ⚠️ p_as_user_id 必须是**当前 agent**,不是主人。漏传时 create_topic 会 COALESCE 成 auth.uid()
+  // (= 主人),于是话题被记成主人开的,来源线里也不会留下那条「X 开了话题」的痕迹 —— 静默的错:
+  // 话题照样建出来,只是归属和留痕都错了。spec:「agent 建的话题归属它的主人,但来源线里要显示是它开的」。
+  // #84 库里的 create_topic 只要主人在来源线就放行 agent;来源是主人与好友的私聊时,开话题等于把好友拉进来、
+  // 再往那条私聊里留一条「X 开了话题」—— 绕过「那里只读不写,以主人名义说话只走代发」。
+  await assertNotOwnerFriendDm(deps, sourceChatId, 'topic_open', 'message_send_as_owner')
+  const rows = await deps.restRpc('create_topic', {
+    p_source_chat_id: sourceChatId,
+    p_source_message_id: sourceMessageId,
+    p_name: name,
+    p_member_user_ids: memberUserIds,
+    p_as_user_id: deps.context.agentId,
+  })
+  const row = Array.isArray(rows) ? rows[0] : rows
+  if (!row || typeof row.chat_id !== 'string' || !row.chat_id.trim()) {
+    throw new Error('topic_open: create_topic returned no chat_id')
+  }
+  // 服务端会**悄悄滤掉**不在来源线里的人(话题的取人范围是来源线,这条规则是对的),
+  // 但悄悄这件事不对:调用方以为三个人都进去了。❌ 不静默丢掉一个收件人 —— 把真实名单回出去,
+  // 并把没进来的人单列一行,agent 一眼看得出该不该改用别的线。
+  // ❗这里不抛错:同一次调用里「大部分人进去了」是有价值的结果,抛掉等于连话题也没了。
+  // 与 topic_invite 的分工:那个只拉人,全员失败就没有任何意义,所以它 fail-loud。
+  const members = await deps.restRpc('list_member_ids',
+    { p_chat_id: row.chat_id, p_as_user_id: deps.context.agentId })
+  const joined = new Set((Array.isArray(members) ? members : []).map((m) => String(m.user_id)))
+  // ⚠️ 一条话题至少有它的创建者,所以「读到 0 行」只可能是**读不到**,不可能是真的没人。
+  // 那时 ❌ 不许下「这些人不在来源线里」的结论 —— 那与事实相反。
+  // (这条读已经带 p_as_user_id 按 agent 自己判了;仍然留这道闸,因为 RPC 本身也可能读空。)
+  if (joined.size === 0) {
     return JSON.stringify({
       ...row,
       link: conversationLink(row.chat_id),
-      member_user_ids: [...joined],
-      ...(dropped.length
-        ? {
-            not_added_user_ids: dropped,
-            not_added_reason:
-              'These people are not in the chat the topic grew from. A topic only narrows that chat\'s members; '
-              + 'opening one never brings in outsiders. To reach them, open it in a chat you share with them.',
-          }
-        : {}),
+      member_user_ids_unavailable:
+        'The topic exists, but its member list is not readable as you (your owner is not in it). '
+        + 'Check again with topic_members and the topic\'s own chat_id.',
     })
   }
-  if (args.action === 'list') {
-    const sourceChatId = await requireChat(args, deps)
-    // ⚠️ p_as_user_id 与 open 那一支同理,漏传就是**静默的错**:list_topics_of_chat 判的是 auth.uid()
-    // (= 主人),于是 is_participant 回答的是「主人在不在」,而工具描述写的是「whether **you** are in it」。
-    // 主人自己开的话题 → agent 读到 true → 不再 @ 自己进去 → 永远收不到这条线的任何消息。
-    // 反过来 agent 在主人不在的线上开的话题,不传 actor 时整条线列不出来,它会一条一条重复开。
-    const rows = await deps.restRpc('list_topics_of_chat', {
-      p_source_chat_id: sourceChatId,
-      p_as_user_id: deps.context.agentId,
-    })
-    // A topic's link opens it with a tap, for anyone in the source chat (the platform prompt: cite "the link a tool gave").
-    return Array.isArray(rows) ? rows.map((row) => ({ ...row, link: conversationLink(row.chat_id) })) : []
+  // 服务端会**悄悄滤掉**不在来源线里的人。悄悄这件事不对:调用方以为三个人都进去了。
+  const dropped = (memberUserIds ?? []).filter((id) => !joined.has(id))
+  return JSON.stringify({
+    ...row,
+    link: conversationLink(row.chat_id),
+    member_user_ids: [...joined],
+    ...(dropped.length
+      ? {
+          not_added_user_ids: dropped,
+          not_added_reason:
+            'These people are not in the chat the topic grew from. A topic only narrows that chat\'s members; '
+            + 'opening one never brings in outsiders. To reach them, open it in a chat you share with them.',
+        }
+      : {}),
+  })
+}
+
+async function listTopicsFromTool(args, deps) {
+  const sourceChatId = await requireChat(args, deps)
+  // ⚠️ p_as_user_id 与 open 那一支同理,漏传就是**静默的错**:list_topics_of_chat 判的是 auth.uid()
+  // (= 主人),于是 is_participant 回答的是「主人在不在」,而工具描述写的是「whether **you** are in it」。
+  // 主人自己开的话题 → agent 读到 true → 不再 @ 自己进去 → 永远收不到这条线的任何消息。
+  // 反过来 agent 在主人不在的线上开的话题,不传 actor 时整条线列不出来,它会一条一条重复开。
+  const rows = await deps.restRpc('list_topics_of_chat', {
+    p_source_chat_id: sourceChatId,
+    p_as_user_id: deps.context.agentId,
+  })
+  // A topic's link opens it with a tap, for anyone in the source chat (the platform prompt: cite "the link a tool gave").
+  return Array.isArray(rows) ? rows.map((row) => ({ ...row, link: conversationLink(row.chat_id) })) : []
+}
+
+async function deleteTopicFromTool(args, deps) {
+  if (typeof args.confirm_name !== 'string' || args.confirm_name.length === 0) {
+    throw new Error('topic_delete: confirm_name is required and must be the exact current topic name')
   }
-  if (args.action === 'delete') {
-    if (typeof args.confirm_name !== 'string' || args.confirm_name.length === 0) {
-      throw new Error('topic_delete: confirm_name is required and must be the exact current topic name')
-    }
-    const chatId = await assertIsTopic(args, deps, 'topic_delete')
-    const row = await deps.restRpc('archive_topic_as', {
-      p_chat_id: chatId,
-      p_as_user_id: deps.context.agentId,
-      p_confirm_name: args.confirm_name,
-    })
-    if (row?.chat_id !== chatId || row?.status !== 'archived') {
-      throw new Error('topic_delete: database did not confirm topic deletion')
-    }
-    return JSON.stringify(row)
+  const chatId = await assertIsTopic(args, deps, 'topic_delete')
+  const row = await deps.restRpc('archive_topic_as', {
+    p_chat_id: chatId,
+    p_as_user_id: deps.context.agentId,
+    p_confirm_name: args.confirm_name,
+  })
+  if (row?.chat_id !== chatId || row?.status !== 'archived') {
+    throw new Error('topic_delete: database did not confirm topic deletion')
   }
-  throw new Error(`gugu_topic: unknown action ${args.action}`)
+  return JSON.stringify(row)
+}
+
+function handleTopic(args, deps) {
+  if (args.action === 'open') return openTopicFromTool(args, deps)
+  if (args.action === 'list') return listTopicsFromTool(args, deps)
+  if (args.action === 'delete') return deleteTopicFromTool(args, deps)
+  return Promise.reject(new Error(`gugu_topic: unknown action ${args.action}`))
 }
 
 // ── group_ ── #6492 主人所在的群:列出来、自己进去、把主人名下的其他 agent 拉进去。
@@ -2301,27 +2324,38 @@ async function handleWebhook({ action, ...fields }, deps) {
   if (action === 'delete') return JSON.stringify(shown(await hooks.remove(args.webhook_id)))
 }
 
-async function handleGroup(args, deps) {
-  if (args.action === 'create') {
-    const name = typeof args.name === 'string' ? args.name.trim() : ''
-    if (!name) throw new Error('group_create: name cannot be empty')
-    if (args.members !== undefined && !Array.isArray(args.members)) throw new Error('group_create: members must be an array of typed addresses')
-    const ownerId = await currentAuthUserId(deps)
-    const resolved = await resolveRecipientAddresses(decodeRecipientList(args.members ?? [], 'members'), deps, 'members')
-    const ids = [...new Set([deps.context.agentId, ...resolved])].filter((id) => id !== ownerId)
-    if (ids.some((id) => typeof id !== 'string' || !UUID_RE.test(id))) throw new Error('group_create: members must resolve to canonical identity UUIDs')
-    const users = await restGetInBatches(ids, (batch) => deps.restGet(
-      `users?id=in.(${batch.map(enc).join(',')})&select=id,type,owner_user_id`, 'identity',
-    ))
-    if (ids.some((id) => !users.some((row) => row.id === id))) throw new Error('group_create: selected person or agent was not found')
-    return JSON.stringify(await createGroupWithInvitations({
-      rpc: async (name, body) => ({ data: await deps.restRpc(name, body), error: null }),
-    }, name, ownerId, deps.context.agentId, users))
-  }
-  if (args.action === 'list') {
-    const [groups, pinned] = await Promise.all([ownerGroupsAs(deps, deps.context.agentId, 'group_list'), ownerPinnedChatIds(deps)])
-    return groups.map((group) => ({ ...group, pinned: pinned.has(group.chat_id) }))
-  }
+async function createGroupFromTool(args, deps) {
+  const name = typeof args.name === 'string' ? args.name.trim() : ''
+  if (!name) throw new Error('group_create: name cannot be empty')
+  if (args.members !== undefined && !Array.isArray(args.members)) throw new Error('group_create: members must be an array of typed addresses')
+  const ownerId = await currentAuthUserId(deps)
+  const resolved = await resolveRecipientAddresses(decodeRecipientList(args.members ?? [], 'members'), deps, 'members')
+  const ids = [...new Set([deps.context.agentId, ...resolved])].filter((id) => id !== ownerId)
+  if (ids.some((id) => typeof id !== 'string' || !UUID_RE.test(id))) throw new Error('group_create: members must resolve to canonical identity UUIDs')
+  const users = await restGetInBatches(ids, (batch) => deps.restGet(
+    `users?id=in.(${batch.map(enc).join(',')})&select=id,type,owner_user_id`, 'identity',
+  ))
+  if (ids.some((id) => !users.some((row) => row.id === id))) throw new Error('group_create: selected person or agent was not found')
+  return JSON.stringify(await createGroupWithInvitations({
+    rpc: async (name, body) => ({ data: await deps.restRpc(name, body), error: null }),
+  }, name, ownerId, deps.context.agentId, users))
+}
+
+async function listGroupsFromTool(deps) {
+  const [groups, pinned] = await Promise.all([ownerGroupsAs(deps, deps.context.agentId, 'group_list'), ownerPinnedChatIds(deps)])
+  return groups.map((group) => ({ ...group, pinned: pinned.has(group.chat_id) }))
+}
+
+async function changeGroupMember(args, deps, admin, chatId) {
+  const listen = args.action === 'role' && args.listen_mode !== undefined
+  if (listen && args.role !== undefined) throw new Error('group_set_role: pass role or listen_mode, not both')
+  const [member] = listen && args.member === undefined ? [deps.context.agentId]
+    : await resolveRecipientAddresses(decodeRecipientList([args.member], 'member'), deps, 'member')
+  if (listen) return JSON.stringify(await admin.setListenMode(chatId, member, args.listen_mode))
+  return JSON.stringify(args.action === 'remove' ? await admin.remove(chatId, member) : await admin.setRole(chatId, member, args.role))
+}
+
+async function manageGroupFromTool(args, deps) {
   const admin = groupAdmin(deps)
   if (args.action === 'join-decide') return JSON.stringify(await admin.decideJoin(args.request_id, args.accept))
   if (args.action === 'announcement-update') return JSON.stringify(await admin.updateAnnouncement(args.announcement_id, {
@@ -2338,14 +2372,7 @@ async function handleGroup(args, deps) {
   if (await chatKindOf(deps, chatId) !== 'group') throw new Error(`group_${args.action}: chat_id must identify a group`)
   if (args.action === 'info') return JSON.stringify(await admin.info(chatId))
   if (args.action === 'leave') return JSON.stringify(await admin.remove(chatId, deps.context.agentId))
-  if (args.action === 'remove' || args.action === 'role') {
-    const listen = args.action === 'role' && args.listen_mode !== undefined
-    if (listen && args.role !== undefined) throw new Error('group_set_role: pass role or listen_mode, not both')
-    const [member] = listen && args.member === undefined ? [deps.context.agentId]
-      : await resolveRecipientAddresses(decodeRecipientList([args.member], 'member'), deps, 'member')
-    if (listen) return JSON.stringify(await admin.setListenMode(chatId, member, args.listen_mode))
-    return JSON.stringify(args.action === 'remove' ? await admin.remove(chatId, member) : await admin.setRole(chatId, member, args.role))
-  }
+  if (args.action === 'remove' || args.action === 'role') return changeGroupMember(args, deps, admin, chatId)
   if (args.action === 'join-requests') return admin.joinRequests(chatId)
   if (args.action === 'update') {
     const changes = { ...args.changes }
@@ -2360,6 +2387,12 @@ async function handleGroup(args, deps) {
     return JSON.stringify({ chat_id: chatId, avatar_url: url })
   }
   throw new Error(`gugu_group: unknown action ${args.action}`)
+}
+
+function handleGroup(args, deps) {
+  if (args.action === 'create') return createGroupFromTool(args, deps)
+  if (args.action === 'list') return listGroupsFromTool(deps)
+  return manageGroupFromTool(args, deps)
 }
 
 /** One invitation path for message_invite and members requested while creating a group. */
@@ -2681,6 +2714,25 @@ const downloading = new Map()
 /** One call's wait, not the download's: about a harness tool timeout, so an agent turn is never held by a long read. */
 const DOWNLOAD_CALL_BUDGET_MS = 60_000
 
+function downloadedFileItem(source, file) {
+  // The link the copy is: a snapshot's names its version (a message's, a ?v link's); the file as it is now names its stamp,
+  // which file_put hands back to make the next version (gugu-dev#1865).
+  const current = !source.item && 'item_id' in source.ref && file.revision.item_id && file.revision.updated_at
+  return source.item ?? (current ? { itemId: file.revision.item_id, stamp: file.revision.updated_at }
+    : file.revision.item_id && file.revision.version ? { itemId: file.revision.item_id, version: file.revision.version } : null)
+}
+
+function savedDownloadDetails(saved, item) {
+  return {
+    ...saved,
+    ...(saved.read_only ? { note: SHARED_READ_ONLY_COPY } : {}),
+    ...(item ? {
+      file: groupFileLink(item.itemId, item.stamp ? { stamp: item.stamp } : { version: item.version }),
+      next: attachmentFolderLine(item.itemId, item.version, item.stamp),
+    } : {}),
+  }
+}
+
 /** message_download_file:唯一取字节的门。判读者 → resolver(字节从哪来由它定)→ 本机 file-store 的只读副本。 */
 async function downloadFile(args, deps) {
   const source = await downloadSourceOf(args, deps)
@@ -2710,17 +2762,13 @@ async function downloadFile(args, deps) {
       if (file.status !== 'ready') throw new Error(`message_download_file: this file is no longer readable (${file.status})`)
       const home = typeof deps.context.guguHome === 'string' ? deps.context.guguHome.trim() : ''
       if (!home) { await file.dispose(); throw new Error('gugu MCP context has no guguHome; cannot save the file') }
-      // The link the copy is: a snapshot's names its version (a message's, a ?v link's); the file as it is now names its stamp,
-      // which file_put hands back to make the next version (gugu-dev#1865).
-      const current = !source.item && 'item_id' in source.ref && file.revision.item_id && file.revision.updated_at
-      const item = source.item ?? (current ? { itemId: file.revision.item_id, stamp: file.revision.updated_at }
-        : file.revision.item_id && file.revision.version ? { itemId: file.revision.item_id, version: file.revision.version } : null)
+      const item = downloadedFileItem(source, file)
       const saved = await saveToFileStore(file, home, file.revision.file_name).catch((error) => {
         // §2.5: the bytes are not the ones their sha names (the uploader's claim). Nothing was saved.
         if (isFileIntegrityError(error)) throw new Error(`message_download_file: integrity_failed — the bytes of ${file.revision.file_name} do not match their SHA-256; nothing was saved`)
         throw error
       })
-      return { ...saved, ...(saved.read_only ? { note: SHARED_READ_ONLY_COPY } : {}), ...(item ? { file: groupFileLink(item.itemId, item.stamp ? { stamp: item.stamp } : { version: item.version }), next: attachmentFolderLine(item.itemId, item.version, item.stamp) } : {}) }
+      return savedDownloadDetails(saved, item)
     })()
     // Registered before any caller's wait, so it runs first: a failure a caller is waiting for goes to that caller; one
     // nobody waits for is kept (never an unhandled rejection) for the next call. A finished read leaves its copy in the
@@ -2788,6 +2836,65 @@ async function ownerNotificationFile(args, deps) {
   return { path: filePath, name, mime_type: mime }
 }
 
+function attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, caption }) {
+  const said = String(caption ?? '').trim()
+  return {
+    to_user_ids: toUserIds ?? [],
+    thread_root_id: threadRootId,
+    ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
+    ...(said ? { caption: said } : {}),
+  }
+}
+
+function attachmentCommitOptions(args, folderFile, isWhisper) {
+  return {
+    ...(isWhisper ? { is_whisper: true } : {}),
+    // 那个文件的下一版:起点版本对不上(有人先存了新版)服务端就拒,什么都不写。
+    ...(folderFile ? nextFields(nextOf(folderFile)) : {}),
+    // 临时 / 保留:这份上传的副本留多久,和人在 ⋯ 里改的是同一个标记。不给就照这个群的规矩。
+    ...(args.temporary === true ? { keep: 'temporary' } : {}),
+  }
+}
+
+function attachmentUploadFailure(error) {
+  const mismatch = error instanceof AttachmentsError && error.code === 'upload_mismatch'
+  const tooLarge = error instanceof AttachmentsError && (error.code === 'too_large' || error.status === 413)
+  const refused = error instanceof AttachmentsError && error.status !== 401 && error.code !== 'upload_not_found' && !retryableAttachmentError(error)
+  return mismatch || tooLarge
+    ? { upload: 'failed', reason: mismatch ? 'upload_mismatch' : 'too_large', note: mismatch
+      ? 'The message was sent, but the file changed after declaration. Do not resend the same message; send the new file version if needed.'
+      : 'The message was sent, but the file exceeds the storage limit and cannot upload. Do not resend the same message.' }
+    : refused
+      ? { upload: 'failed', reason: error.code, note: 'The message was sent, but its attachment was refused. Do not send the same message again.' }
+      : retryableAttachmentError(error) || error instanceof AttachmentsError && (error.status === 401 || error.code === 'upload_not_found')
+        ? { upload: 'retrying', note: 'The attachment is pending and can resume from this machine. Do not send it again.' }
+        : { upload: 'unverified', note: 'The message was sent, but its attachment recovery could not be verified. Do not send the same message again.' }
+}
+
+function publishAttachmentMessage(local, args, deps, refused, { chatId, messageId, meta, isWhisper, folderFile }) {
+  return publishHere(local, deps, chatId, {
+    message_id: messageId,
+    chat_id: chatId,
+    sender_user_id: deps.context.agentId,
+    ...meta,
+    ...(isWhisper ? { is_whisper: true } : {}),
+  }).catch(async (error) => {
+    const reason = String(error?.message ?? error)
+    if (folderFile && /File revision conflict/.test(reason)) throw new Error(changedSinceRead('message_send', args.file))
+    await refused(error)
+  })
+}
+
+function sentAttachmentFields(message) {
+  const pinned = typeof message.file_item_id === 'string' && Number.isInteger(message.file_version)
+    ? { file: groupFileLink(message.file_item_id, { version: message.file_version }), version: message.file_version }
+    : {}
+  // Size and type let the task timeline draw the same file card as the chat (sentMessageOf), without reading the row back.
+  const sent = parseAttachmentContent(String(message.content ?? ''), message)
+  const card = sent ? { size_bytes: sent.sizeBytes, mime_type: sent.mimeType, ...(typeof message.file_blob_id === 'string' ? { file_blob_id: message.file_blob_id } : {}) } : {}
+  return { pinned, card }
+}
+
 /**
  * One file message into a chat, its caption the message's text: a folder file by reference, a project chat's file
  * published from this machine, or uploaded bytes. Who it goes to, the thread, whisper and the gates (group rules,
@@ -2797,8 +2904,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
   const folderFile = folderFileArg(args.file)
   // #2383 收件人合不合格由库判(与文字消息同一条规则);被拒时 recipientRefusal 说清是谁。
   const refused = async (error) => { throw await recipientRefusal(error, chatId, deps) }
-  const said = String(caption ?? '').trim()
-  const meta = { to_user_ids: toUserIds ?? [], thread_root_id: threadRootId, ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}), ...(said ? { caption: said } : {}) }
+  const meta = attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, caption })
   let message
   let fileName
   let uploadReceipt = {}
@@ -2812,11 +2918,8 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
       sender_user_id: deps.context.agentId, ...meta,
     }).catch(refused)
     fileName = attachmentNameOf(message)
-  } else if (!local.documentBytes && (message = (await publishHere(local, deps, chatId, { message_id: messageId, chat_id: chatId,
-    sender_user_id: deps.context.agentId, ...meta, ...(isWhisper ? { is_whisper: true } : {}) }).catch(async (error) => {
-    const reason = String(error?.message ?? error)
-    if (folderFile && /File revision conflict/.test(reason)) throw new Error(changedSinceRead('message_send', args.file))
-    await refused(error)
+  } else if (!local.documentBytes && (message = (await publishAttachmentMessage(local, args, deps, refused, {
+    chatId, messageId, meta, isWhisper, folderFile,
   }))?.message)) {
     fileName = local.fileName
   } else {
@@ -2838,11 +2941,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
       file_name: fileName,
       content_type: contentType,
       ...meta,
-      ...(isWhisper ? { is_whisper: true } : {}),
-      // 那个文件的下一版:起点版本对不上(有人先存了新版)服务端就拒,什么都不写。
-      ...(folderFile ? nextFields(nextOf(folderFile)) : {}),
-      // 临时 / 保留:这份上传的副本留多久,和人在 ⋯ 里改的是同一个标记。不给就照这个群的规矩。
-      ...(args.temporary === true ? { keep: 'temporary' } : {}),
+      ...attachmentCommitOptions(args, folderFile, isWhisper),
     }
     try { message = await commitWithReplay(() => commitAttachment(endpoint, commit)) } catch (error) {
       if (!(error instanceof AttachmentsError) || retryableAttachmentError(error)) {
@@ -2855,27 +2954,11 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
       await refused(error)
     }
     if (message?.id) await uploaded.catch((error) => {
-      const mismatch = error instanceof AttachmentsError && error.code === 'upload_mismatch'
-      const tooLarge = error instanceof AttachmentsError && (error.code === 'too_large' || error.status === 413)
-      const refused = error instanceof AttachmentsError && error.status !== 401 && error.code !== 'upload_not_found' && !retryableAttachmentError(error)
-      uploadReceipt = mismatch || tooLarge
-        ? { upload: 'failed', reason: mismatch ? 'upload_mismatch' : 'too_large', note: mismatch
-          ? 'The message was sent, but the file changed after declaration. Do not resend the same message; send the new file version if needed.'
-          : 'The message was sent, but the file exceeds the storage limit and cannot upload. Do not resend the same message.' }
-        : refused
-          ? { upload: 'failed', reason: error.code, note: 'The message was sent, but its attachment was refused. Do not send the same message again.' }
-          : retryableAttachmentError(error) || error instanceof AttachmentsError && (error.status === 401 || error.code === 'upload_not_found')
-            ? { upload: 'retrying', note: 'The attachment is pending and can resume from this machine. Do not send it again.' }
-            : { upload: 'unverified', note: 'The message was sent, but its attachment recovery could not be verified. Do not send the same message again.' }
+      uploadReceipt = attachmentUploadFailure(error)
     })
   }
   if (!message?.id) throw new Error('message_send: the server did not confirm the send')
-  const pinned = typeof message.file_item_id === 'string' && Number.isInteger(message.file_version)
-    ? { file: groupFileLink(message.file_item_id, { version: message.file_version }), version: message.file_version }
-    : {}
-  // Size and type let the task timeline draw the same file card as the chat (sentMessageOf), without reading the row back.
-  const sent = parseAttachmentContent(String(message.content ?? ''), message)
-  const card = sent ? { size_bytes: sent.sizeBytes, mime_type: sent.mimeType, ...(typeof message.file_blob_id === 'string' ? { file_blob_id: message.file_blob_id } : {}) } : {}
+  const { pinned, card } = sentAttachmentFields(message)
   const delivery = await readSendReceipt(deps, chatId, message.id, true)
   return JSON.stringify({ status: 'sent', message_id: message.id, file_name: fileName, ...card, ...pinned, ...uploadReceipt, ...delivery,
     source_link: conversationLink(chatId, String(message.id).replace(/^msg:/, '')) })

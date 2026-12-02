@@ -30,24 +30,19 @@ export type ModelList =
   | { kind: 'unlisted'; reason: Extract<ConnectionModelList, { kind: 'unlisted' }>['reason']; endpoints?: CustomModelMeta['endpoints']; refused?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[] }
   | { kind: 'failed'; message: string }
 
-function unlistedProbeReason(failures: CustomModelProtocolProbe['failures']): Extract<ModelList, { kind: 'unlisted' }>['reason'] {
-  const failure = failures.find(({ reason }) => reason !== 'no-list' && reason !== 'no-model' && reason !== 'refused' && reason !== 'model-not-found')
-  const reason = failure?.reason
-  return reason && reason !== 'no-model' && reason !== 'refused' && reason !== 'model-not-found' ? reason : 'unreachable'
-}
-
 /** The background check's answer as the model list a typed address gives. */
 export function probeModelList(probe: CustomModelProtocolProbe): ModelList {
   const { models, failures } = probe
   const undecided = failures.flatMap(({ step, reason }) => step !== 'models' && reason !== 'refused' && reason !== 'unauthorized' && reason !== 'model-not-found' ? [step] : [])
   const endpoints = probe.endpoints
-  const undecidedField = undecided.length ? { undecided } : {}
-  if (models.length) return { kind: 'listed', models, endpoints, ...undecidedField }
-  if (failures.some(({ reason }) => reason === 'unauthorized')) return { kind: 'unlisted', reason: 'unauthorized', endpoints, refused: probe.refused ?? [], ...undecidedField }
+  if (models.length) return { kind: 'listed', models, endpoints, ...(undecided.length ? { undecided } : {}) }
+  if (failures.some(({ reason }) => reason === 'unauthorized')) return { kind: 'unlisted', reason: 'unauthorized', endpoints, refused: probe.refused ?? [], ...(undecided.length ? { undecided } : {}) }
   // The address answered, just without a list (or only that it does not offer the model it was asked about): the person
   // names the model and the check reruns with it on save.
-  if (endpoints.length || probe.unserved?.length || failures.some(({ step, reason }) => step === 'models' && reason === 'no-list')) return { kind: 'unlisted', reason: 'no-list', endpoints, ...undecidedField }
-  return { kind: 'unlisted', reason: unlistedProbeReason(failures), endpoints, ...undecidedField }
+  if (endpoints.length || probe.unserved?.length || failures.some(({ step, reason }) => step === 'models' && reason === 'no-list')) return { kind: 'unlisted', reason: 'no-list', endpoints, ...(undecided.length ? { undecided } : {}) }
+  const failure = failures.find(({ reason }) => reason !== 'no-list' && reason !== 'no-model' && reason !== 'refused' && reason !== 'model-not-found')
+  const reason = failure?.reason
+  return { kind: 'unlisted', reason: reason && reason !== 'no-model' && reason !== 'refused' && reason !== 'model-not-found' ? reason : 'unreachable', endpoints, ...(undecided.length ? { undecided } : {}) }
 }
 
 /**

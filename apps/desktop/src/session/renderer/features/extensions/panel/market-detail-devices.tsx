@@ -14,7 +14,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { formatAgo, TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { machineLibraryHost, type LibraryHost } from '@renderer/features/library/library-host';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { useMarketDetailConfirming } from './market-detail-dialog';
 
@@ -49,7 +49,7 @@ export function useMarketDevicePicker<Reading, Plan>({
   const devices = opened
     ? [...remoteHostsStore.hosts.values()]
       .map(({ device }) => device)
-      .filter((device) => !device.isCurrentMachine && !device.assistantHome)
+      .filter((device) => !device.isCurrentMachine && !device.cloudComputerHost)
       .sort((a, b) => a.label.localeCompare(b.label))
     : [];
   useEffect(() => remoteHostsStore.start(), []);
@@ -131,6 +131,22 @@ export function useMarketDevicePicker<Reading, Plan>({
   };
 }
 
+function renderMatchingDevices(
+  matched: readonly PickerRow[], hasRows: boolean, selected: ReadonlySet<string>, batch: ReadonlySet<string>,
+  toggle: (id: string, checked: boolean) => void, translate: SessionTranslate,
+) {
+  return matched.length > 0 ? <ul>{matched.map((row) => (
+    <DeviceLine
+      key={row.id}
+      row={row}
+      checked={row.state === 'current' || row.state === 'working' && batch.has(row.id) || selected.has(row.id)}
+      onCheck={(checked) => toggle(row.id, checked)}
+    />
+  ))}</ul> : (
+    <p className="px-2 py-3 text-foreground-muted">{translate(hasRows ? 'marketDetail.noMatchingDevices' : 'marketDetail.noOtherDevices')}</p>
+  );
+}
+
 export function MarketDevicePicker({ open, onOpenChange, rows, submitLabel, blockDismiss = false, size }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -184,16 +200,7 @@ export function MarketDevicePicker({ open, onOpenChange, rows, submitLabel, bloc
           </div>
         )}
         <div className="max-h-[min(360px,45vh)] overflow-y-auto px-3 py-2">
-          {matched.length > 0 ? <ul>{matched.map((row) => (
-            <DeviceLine
-              key={row.id}
-              row={row}
-              checked={row.state === 'current' || row.state === 'working' && batch.has(row.id) || selected.has(row.id)}
-              onCheck={(checked) => toggle(row.id, checked)}
-            />
-          ))}</ul> : (
-            <p className="px-2 py-3 text-foreground-muted">{translate(rows.length ? 'marketDetail.noMatchingDevices' : 'marketDetail.noOtherDevices')}</p>
-          )}
+          {renderMatchingDevices(matched, rows.length > 0, selected, batch, toggle, translate)}
         </div>
         <div className="flex justify-end border-t border-border p-3">
           <Button disabled={selectedRows.length === 0} onClick={start} data-testid="market-detail-install-selected">

@@ -9,8 +9,7 @@ import { pillCite } from '@gugu/session-shared/markdown';
 import { selectionConversationOf } from '@shared/extensions/file-selection';
 import type { ExtensionChatFolder } from '@shared/extensions/bridge-protocol';
 import { log } from '@main/lib/logger';
-import { supabase } from '../../../../supabase';
-import { subscribeAuthenticatedElectronRealtimeChannel, type ElectronManagedRealtimeChannel } from '../../../../realtime-channel';
+import { subscribeAppCloudRealtime } from './app-cloud-realtime';
 import type { AppMessageAction, AppMessageOptions, AppMessageReceipt, RemoteAppCaller } from '@gugu/session-core/session-record/contract';
 import type { AppComposeDetail } from '@shared/extensions/app-runtime-protocol';
 import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';
@@ -36,24 +35,12 @@ export const messagesForApp = createAppMessages({ account });
 const cloudChannel: CloudChannel = (topic, event, onPayload, onSubscribed) => {
   let stop: (() => Promise<void>) | null = null;
   let stopped = false;
-  const create = () =>
-    (supabase.channel(topic, { config: { private: true, broadcast: { self: false, ack: true } } }) as unknown as {
-      on(kind: 'broadcast', filter: { event: string }, fn: (message?: { payload?: Record<string, unknown> }) => void): ElectronManagedRealtimeChannel;
-    }).on('broadcast', { event }, (message) => onPayload(message?.payload ?? {}));
   void (async () => {
     await account();
-    const unsubscribe = await subscribeAuthenticatedElectronRealtimeChannel(
-      { realtime: supabase.realtime, removeChannel: (channel) => supabase.removeChannel(channel as never) },
-      create(),
-      {
-        label: `cloud:${topic}`,
-        createChannel: create,
-        onStatus: (status) => {
-          const name = subscribeStatusName(status);
-          if (!stopped && (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED'))) onSubscribed();
-        },
-      },
-    );
+    const unsubscribe = await subscribeAppCloudRealtime(topic, event, onPayload, (status) => {
+      const name = subscribeStatusName(status);
+      if (!stopped && (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED'))) onSubscribed();
+    });
     if (stopped) await unsubscribe();
     else stop = unsubscribe;
   })().catch((error: unknown) => log.error({ topic, err: error instanceof Error ? error.message : String(error) }, 'cloud channel did not subscribe'));
@@ -73,6 +60,8 @@ interface DesktopDispatchEffects {
   draftInSession(session: { id: string; projectId: string }, text: string): Promise<void>;
   from?: string;
 }
+
+type DesktopDispatchPage = Omit<DispatchHere, 'preselect' | 'local'> & { session: string | null; folders: readonly ExtensionChatFolder[] };
 
 /**
  * `gugu.dispatch` on the desktop. An agent the call names is one this App reaches (`agents:control`: the ones it started,
@@ -110,16 +99,28 @@ async function draftOfComputerRefs(args: Record<string, unknown>, page: { sessio
   return { session: { id, projectId }, text: `${pillCite(words, pills).draft}\n` };
 }
 
+function isBoundDestination(to: unknown): boolean {
+  return !!(to && typeof to === 'object' && Object.hasOwn(to, 'binding'));
+}
+
+function desktopDispatchHere(page: DesktopDispatchPage, sheet: Map<string, string> | null): DispatchHere {
+  const { session, folders: _folders, ...rest } = page;
+  return {
+    ...rest,
+    preselect: (sheet && session && [...sheet].find(([, conversation]) => conversation === session)?.[0]) || null,
+    ...(sheet ? { local: [...sheet.keys()] } : {}),
+  };
+}
+
 export async function dispatchForApp(
   extensionId: string,
   args: Record<string, unknown>,
-  page: Omit<DispatchHere, 'preselect' | 'local'> & { session: string | null; folders: readonly ExtensionChatFolder[] },
+  page: DesktopDispatchPage,
   effects: DesktopDispatchEffects,
 ): Promise<{ to: unknown; id?: string; deferred?: true } | { cancelled: true }> {
   // #1927 `{ binding }`: the one conversation the person chose for this App, found and checked by the host — the answer
   // names the binding, never the chat.
-  const to = args.to as { binding?: unknown } | null | undefined;
-  if (to && typeof to === 'object' && Object.hasOwn(to, 'binding')) {
+  if (isBoundDestination(args.to)) {
     const { draftIntoBoundConversation } = await import('./app-unread-bindings');
     return draftIntoBoundConversation(extensionId, args, effects.draftInChat);
   }
@@ -137,12 +138,7 @@ export async function dispatchForApp(
   // This computer's agents → their sessions: a draft's only composers, and for the sheet the page's own agent, ticked first.
   const agentsHere = () => visibleAgentsForExtension({ scope: 'all', extensionId });
   const sheet = args.to === undefined || args.to === null ? await agentsHere() : null;
-  const { session, folders: _folders, ...rest } = page;
-  const here: DispatchHere = {
-    ...rest,
-    preselect: (sheet && session && [...sheet].find(([, conversation]) => conversation === session)?.[0]) || null,
-    ...(sheet ? { local: [...sheet.keys()] } : {}),
-  };
+  const here = desktopDispatchHere(page, sheet);
   return dispatchFromApp(
     {
       account,
