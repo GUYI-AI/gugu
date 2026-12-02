@@ -5,7 +5,7 @@ import { localizedManifestText } from '@shared/extensions/catalog';
 import { programName } from '@shared/extensions/manifest';
 import { libraryMcpToolOf, type LibraryMcpCheck, type LibraryMcpProvided, type LibraryMcpProvidedServer } from '@shared/mcp-library';
 import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
-import { extensionServerName } from '../extensions/extension-skills';
+import { extensionServerName } from '../agents/extension-skills';
 import { extensionPrograms } from '../extensions/extension-programs';
 import { extensionsService } from '../extensions/extensions-root';
 import { connectedSessionIntegrations } from '../integrations/session-integrations';

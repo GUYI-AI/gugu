@@ -50,7 +50,7 @@ import {
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
 import type { ExtensionHostAction, ExtensionHostActionResult } from '@shared/extensions/host-actions';
-import { requireHost } from './extension-bridge-host';
+import { extensionPresentation, requireHost, setExtensionBridgeHost, type ExtensionBridgeHost } from '../extension-pages/bridge-host';
 import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { EXTENSION_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
@@ -66,7 +66,7 @@ import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/a
 import { coalescedReads } from '@shared/extensions/coalesced-reads';
 import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/extensions/app-files';
-export { extensionPresentation, setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
+export { extensionPresentation, setExtensionBridgeHost, type ExtensionBridgeHost };
 import type { BridgeCaller, SurfaceBinding } from './extension-bridge-types';
 import { bindingDispatchHandlers } from './extension-bridge-bindings';
 import { bindings } from './extension-surface-bindings';

@@ -8,8 +8,7 @@ import { APP_RUNTIME_VERSION } from '@shared/extensions/app-runtime-protocol';
  *
  * The main build writes it to `dist-electron/app-runtime/` (vite.config.mts,
  * `gugu-bundle-app-runtime`), beside the flat main bundle — the same place the bridge
- * preload is looked for, and for the same reason both candidates are tried
- * (`bridge-preload-path.ts`: the sibling is today's layout, the parent the legacy one).
+ * preload is looked for. Both check the sibling and legacy parent layout.
  * Missing is a build fault; the protocol handler answers it with a 500 rather than serve
  * an App page whose `window.gugu` silently never appears.
  */

@@ -71,7 +71,7 @@ vi.mock('electron', () => ({
   },
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: () => undefined } }));
-vi.mock('./bridge-preload-path', () => ({ resolveExtensionBridgePreload: () => '/preload.js' }));
+vi.mock('../extension-pages/webview', () => ({ resolveExtensionBridgePreload: () => '/preload.js', isAllowedExtensionNavigation: () => true }));
 vi.mock('./extension-check-source', () => ({ sourceLine: () => null, staticHints: () => [] }));
 vi.mock('./extension-bridge', () => ({
   extensionPresentation: () => ({ locale: 'en-US', themeMode: 'dark', fullscreen: false, windowFocused: false }),
@@ -105,7 +105,6 @@ vi.mock('./extension-look-picture', async (importOriginal) => ({
     return [];
   },
 }));
-vi.mock('./extension-webview-security', () => ({ isAllowedExtensionNavigation: () => true }));
 const widgetAvailability = vi.hoisted(() => ({ missing: false, enabled: true, view: true, platforms: ['desktop', 'phone'] }));
 vi.mock('./extensions-root', () => ({
   extensionsService: () => {

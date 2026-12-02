@@ -9,17 +9,15 @@ import {
   isAllowedExtensionNavigation,
   stripExtensionWebviewParams,
   validateExtensionWebviewAttach,
-} from '@main/core/extensions/extension-webview-security';
-import {
   extensionBridgePreloadCandidates,
   resolveExtensionBridgePreload,
-} from '@main/core/extensions/bridge-preload-path';
+} from '../core/extension-pages/webview';
 import { configuredExtensionIds, extensionIdForSession } from '@main/core/extensions/extension-session';
 import { log } from '@main/lib/logger';
 import { extensionIdFromPartition } from '@shared/extensions/partition';
 import { browserWebContentsRegistry } from '@main/core/browser/browser-webcontents-registry';
 
-/** Where the bridge preload landed in this build, or null if it did not — see bridge-preload-path.ts. */
+/** Where the bridge preload landed in this build, or null if it did not. */
 function extensionBridgePreloadPath(): string | null {
   return resolveExtensionBridgePreload(__dirname);
 }
