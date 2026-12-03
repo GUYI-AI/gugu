@@ -51,7 +51,7 @@ export function registerSessionpagePlatformIpcHandlers(deps: SessionpagePlatform
   const readAccountAccessToken = async () => (await readAuth())?.accessToken ?? null
   setAccountAccessTokenReader(readAccountAccessToken)
   setAccountAccessTokenSource(readAccountAccessToken)
-  setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish, (itemId) => desktopFiles.forgetFile(itemId))
+  setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish, (itemId) => desktopFiles.forgetFile(itemId), desktopFiles.uploadKept)
 
   // #7337 设置页「用模型给会话起名」的候选:这个账号能在 Chat Completions 上用的在售平台模型(起名走的就是这条协议)。
   ipcMain.handle(SESSION_TITLE_MODELS_CHANNEL, async () => {

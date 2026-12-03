@@ -45,7 +45,7 @@ import {
   FORWARD_MAX_BYTES,
 } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
-import { currentAccountAccessToken, resolveAccountFile, publishAccountFile, forgetAccountFile } from '@main/core/apps/account-token';
+import { currentAccountAccessToken, resolveAccountFile, uploadAccountKeptFile, publishAccountFile, forgetAccountFile } from '@main/core/apps/account-token';
 import { fileServiceUrl, fileSync, localFileService } from '@main/core/apps/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/apps/local-files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
@@ -157,6 +157,7 @@ async function accounts(token: string, ids: readonly string[]) {
 
 const files = createAppFiles({
   resolveFile: resolveAccountFile,
+  uploadKept: uploadAccountKeptFile,
   publishFile: publishAccountFile,
   forgetFile: forgetAccountFile,
   async account() {
