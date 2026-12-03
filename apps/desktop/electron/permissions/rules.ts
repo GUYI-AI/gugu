@@ -56,7 +56,7 @@ const matches = (rule: PermissionRule, operation: PermissionOperation) =>
   (rule.tool === '*' || rule.tool === operation.tool) &&
   (!rule.namespace || rule.namespace === operation.namespace) &&
   Object.entries(rule.resource ?? {}).every(([key, value]) => Object.hasOwn(operation.resource, key) && operation.resource[key] === value)
-const strongest = (rules: PermissionRule[]) => [...rules].sort((a, b) => order[b.effect] - order[a.effect])[0]
+const strongest = (rules: PermissionRule[]) => [...rules].sort((a, b) => order[b.effect] - order[a.effect]).at(0)
 
 /** The caller/owner and pre-existing resource boundaries are supplied by the host, never by tool arguments. */
 export function decidePermission(input: {
