@@ -246,26 +246,26 @@ class ClaudeJsonlSource implements SessionRecordSource {
     const reader = this.reader;
     if (!reader || !this.primaryPath) return null;
     this.rememberConsumed(reader.currentPath, Math.max(this.consumedFiles.get(reader.currentPath) ?? 0, reader.consumedBytes));
-    const consumedBytes = this.consumedBytes;
+    const primaryPath = this.primaryPath, tailPath = reader.currentPath;
+    const files = [...this.consumedFiles].map(([file, bytes]): [string, number] => [file, file === tailPath ? reader.consumedBytes : bytes]);
+    const consumedBytes = files.reduce((total, [, bytes]) => total + bytes, 0);
     if (budget && (budget.remainingBytes -= consumedBytes) < 0) return null;
-    // Capture offset and decoder generation in the same turn, before either stat can yield or stop can close the index.
+    // Capture offset, chain bounds and decoder generation before stat yields or disposal closes the index.
     const pending = reader.resumePoint();
     const generation = this.index!.save(this.decoderState());
     const tail = await pending;
     if (!tail) return null;
-    this.rememberConsumed(reader.currentPath, Math.max(this.consumedFiles.get(reader.currentPath) ?? 0, tail.lineOffset));
-    if (budget && (budget.remainingBytes -= this.consumedBytes - consumedBytes) < 0) return null;
     const data: ClaudeResumeData = {
       version: CLAUDE_RESUME_VERSION,
       generation,
-      primaryPath: this.primaryPath,
-      tailPath: reader.currentPath,
+      primaryPath,
+      tailPath,
       tail,
-      consumedFiles: await Promise.all([...this.consumedFiles].map(async ([file, bytes]): Promise<[string, number, string?]> => [file, bytes, await fileSignature(file)])),
+      consumedFiles: await Promise.all(files.map(async ([file, bytes]): Promise<[string, number, string?]> => [file, bytes, await fileSignature(file)])),
     };
     return {
       data,
-      fingerprint: `claude:${this.primaryPath}:${tail.ino}:${tail.size}:${tail.mtimeMs}:${generation ?? ''}`
+      fingerprint: `claude:${primaryPath}:${tail.ino}:${tail.size}:${tail.mtimeMs}:${generation ?? ''}`
     };
   }
 

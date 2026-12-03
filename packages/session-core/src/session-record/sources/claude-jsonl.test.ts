@@ -98,6 +98,30 @@ describe('claude jsonl 记录源', () => {
     } finally { prefix.mockRestore(); }
   });
 
+  it('keeps the decoder generation and sealed prefix at the same offset while a checkpoint stat yields', async () => {
+    const { root, file } = await stage();
+    const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
+    const options = { tailDriver: 'external' as const, indexFile: join(root, 'decoder'), repairIndex: true };
+    const source = createClaudeJsonlSource(locator, options); await startAll(source);
+    const release = Promise.withResolvers<void>(), began = Promise.withResolvers<void>();
+    const resumePoint = TailReader.prototype.resumePoint;
+    const stat = vi.spyOn(TailReader.prototype, 'resumePoint').mockImplementationOnce(async function (this: TailReader) {
+      const pending = resumePoint.call(this); began.resolve(); await release.promise; return pending;
+    });
+    let point;
+    try {
+      const pending = source.resumePoint!(); await began.promise;
+      await appendFile(file, JSON.stringify({ type: 'user', uuid: 'during-checkpoint', parentUuid: null,
+        message: { role: 'user', content: 'arrived during checkpoint' } }) + '\n');
+      await source.catchUp!(); release.resolve(); point = await pending;
+    } finally { release.resolve(); stat.mockRestore(); source.stop(); }
+    for (const name of await readdir(root)) if (name.endsWith('.sqlite')) await rm(join(root, name));
+    const repair = createClaudeJsonlSource(locator, options); disposers.push(() => repair.stop());
+    const entries: RecordEntry[] = [];
+    await repair.start({ onEntries: batch => entries.push(...batch), onReset: () => { throw new Error('prefix reset'); } }, point!);
+    expect(contentEntries(entries).map(entry => entry.event)).toContainEqual(expect.objectContaining({ text: 'arrived during checkpoint' }));
+  });
+
   it.each(['missing', 'corrupt'])('repairs a %s generation on the worker and persists that repair for the next open', async failure => {
     const { root } = await stage();
     const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
