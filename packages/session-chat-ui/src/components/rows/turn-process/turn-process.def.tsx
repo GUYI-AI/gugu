@@ -79,12 +79,14 @@ export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }
     // 会每来一片就重跑一次。定时器挂在那一次 effect 上(effect 内 onCleanup)⇒ 任何时刻至多一个。
     // ❌ 拿外层变量接 setInterval 的返回值:重跑会覆盖它,前一个再也清不掉,每秒一跳、永远活着,
     // 还把整棵已卸载的转录(ChatRoot + DOM)钉在内存里。
-    const [now, setNow] = createSignal(Date.now());
+    // The turn was stamped on its session's machine: count on that clock (`conversationClock`), as ConversationProcess.
+    const clock = () => commands().conversationClock?.() ?? Date.now();
+    const [now, setNow] = createSignal(clock());
     const ticking = createMemo(() => !theme().layout.agentConversation && props.data.live === true && props.data.startedAt !== undefined);
     createEffect(() => {
       if (!ticking()) return;
-      setNow(Date.now());
-      const timer = setInterval(() => setNow(Date.now()), 1000);
+      setNow(clock());
+      const timer = setInterval(() => setNow(clock()), 1000);
       onCleanup(() => clearInterval(timer));
     });
 

@@ -1,4 +1,5 @@
 import { useObserver } from 'mobx-react-lite'
+import { hostNow } from '@/lib/devices/hostClocks'
 import { AnnotationTray } from '@renderer/features/sessions/annotations/annotation-tray'
 import { annotatedSend, sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareAnnotationImages } from '@renderer/features/sessions/annotations/annotation-images'
@@ -588,6 +589,8 @@ function useSessionTranscriptCommands(
     ...(nativeRecord && !phoneHost ? userAttachments : { onViewAttachment: userAttachments.onViewAttachment }),
     classifyLink: classifyFileLink, onOpenLink: followConversationLink, onOpenSender: openMessageSender,
     onOpenFile: ({ path, source }) => openFile(path, source),
+    // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
+    conversationClock: () => hostNow(local ? null : deviceId),
     conversationAgentSession: () => sessionId, conversationAgentUserId: () => agentUserId ?? null, readConversationFile: input => readConversationFile(local, deviceId, input),
     ...quotes.commands,
     onDismissBackgroundTask: ({ entryId }) => { dismissSubagent(sessionId, entryId); setDismissals(value => value + 1) },

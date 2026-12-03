@@ -6,6 +6,7 @@
 //
 // 版本错位:那台机器不认 `taskhost.open`,或开窗口的应答里报的协议低于 MIN_SERVER_PROTOCOL,开线失败并带
 // SessionHostTooOldError,界面据此把这台机器标成「版本太旧」,❌ 退回别的界面。
+import { observeHostClock } from './hostClocks'
 import { unwrapPayload } from '@gugu/core/cloud/payload'
 import { helloProtocol, MIN_SERVER_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
@@ -221,10 +222,13 @@ export function openRemoteSessionHostPipe(
     }
     let opened: Awaited<ReturnType<DeviceRpcDeps['call']>>
     let request: ReturnType<DeviceRpcDeps['call']> | null = null
+    let openSentAt = 0
     try {
       const protocol = await deps.protocol?.(deviceId).catch(() => REMOTE_PROTOCOL_VERSION) ?? REMOTE_PROTOCOL_VERSION
+      openSentAt = Date.now()
       request = deps.call(deviceId, SESSION_HOST_RPC.open, { client, protocol, ...(readsPackedFrames() ? { pack: [SESSION_HOST_PACK] } : {}) }, { timeoutMs: OPEN_TIMEOUT_MS })
       opened = await Promise.race([request, new Promise<never>((_, reject) => { abandonOpen = reject })])
+      observeHostClock(deviceId, (opened.result as { now?: unknown } | undefined)?.now, openSentAt, Date.now())
     } catch (error) {
       retire()
       // 放弃了的那一问若迟到成功,那台机器上就多开了一条没人用的窗口:关掉它。
@@ -279,7 +283,9 @@ export function openRemoteSessionHostPipe(
           try {
             for (let attempt = 1; !closed; attempt += 1) {
               try {
+                const sentAt = Date.now()
                 const reply = await deps.call(deviceId, SESSION_HOST_RPC.frame, batch, { timeoutMs })
+                observeHostClock(deviceId, (reply.result as { now?: unknown } | undefined)?.now, sentAt, Date.now())
                 // 那台机器已经不认这条窗口(重启过 / 频道换过):断开,客户端会重开一条。
                 if (reply.error) shut(`frame rejected: ${reply.error.code} (client ${client})`)
                 else heard += 1
