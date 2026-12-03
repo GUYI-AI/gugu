@@ -1,0 +1,64 @@
+import { useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/Button'
+import { ChevronLeft, Plug } from '@/lib/icons'
+import { useReplica, useReplicas } from '@/lib/replica'
+import { keepLibraryHost, useLibraryHost } from '@renderer/features/library/library-host'
+import { SkillFileView, skillIcon, useAgentNames } from './InstalledSkills'
+import type { InstalledGroupHead } from './InstalledItems'
+import type { InstalledItem } from './installed-item'
+import { libraryProjects, projectMcp, projectSkills } from './use-skill-library'
+
+type Render = (items: readonly InstalledItem[], state?: {
+  loading?: boolean; error?: boolean; groupHeads?: ReadonlyMap<string, InstalledGroupHead>
+}) => ReactNode
+
+/** Each folder is read by its own device. Its files can be inspected alongside managed installs. */
+export function FolderInstallations({ section, children, render }: {
+  section: 'skills' | 'connectors'; children: (withFolders: Render) => ReactNode; render: Render
+}) {
+  const { t } = useTranslation('main')
+  const host = keepLibraryHost(useLibraryHost())
+  const names = useAgentNames()
+  const [detail, setDetail] = useState<ReactNode>(null)
+  const projects = useReplica(libraryProjects, [host.key])
+  const owners = projects.state === 'value' ? projects.value : []
+  const keys = owners.map(({ id }): [string, string] => [host.key, id])
+  const skills = useReplicas(projectSkills, section === 'skills' ? keys : [])
+  const connectors = useReplicas(projectMcp, section === 'connectors' ? keys : [])
+  if (detail) return detail
+
+  const folderItems = new Map<string, InstalledItem>()
+  for (const [index, reading] of skills.entries()) {
+    if (reading.state !== 'value') continue
+    const owner = owners[index]!
+    for (const { folder, items } of reading.value) for (const skill of items) {
+      if (folderItems.has(skill.dir)) continue
+      const meta = t('installedManager.skillFrom.project', { project: owner.name, names: names(skill.readers), root: skill.root })
+      folderItems.set(skill.dir, { id: skill.dir, name: skill.name, group: folder.path, icon: skillIcon,
+        version: t('installedManager.projectReaders', { names: names(skill.readers), root: skill.root }),
+        open: () => setDetail(<SkillFileView dir={skill.dir} name={skill.name} meta={meta} projectId={owner.id} onBack={() => setDetail(null)} />),
+      })
+    }
+  }
+  for (const reading of connectors) {
+    if (reading.state !== 'value') continue
+    for (const { folder, items } of reading.value) for (const { server, readers } of items) {
+      const id = JSON.stringify([folder.path, readers, server.name])
+      const version = t('installedManager.folderReaders', { names: names(readers) })
+      folderItems.set(id, { id, name: server.name, group: folder.path, version,
+        icon: size => <span className="gg-installed-connector-icon" style={{ width: size, height: size }}><Plug size={Math.round(size * .55)} /></span>,
+        open: () => setDetail(<div className="gg-installed-connector-detail">
+          <Button variant="ghost" size="sm" onClick={() => setDetail(null)}><ChevronLeft size={16} />{t('installedManager.sectionsBack')}</Button>
+          <h3>{server.name}</h3><p>{folder.path}</p><p>{version}</p><p>{server.transport}</p>
+        </div>),
+      })
+    }
+  }
+  const readings = [projects, ...skills, ...connectors]
+  return children((managed, state) => render([...managed, ...folderItems.values()], {
+    ...state,
+    loading: state?.loading || readings.some(reading => reading.state === 'unknown'),
+    error: state?.error || readings.some(reading => reading.state === 'error'),
+  }))
+}

@@ -90,7 +90,7 @@ function groupsOf(items: readonly InstalledItem[]): [string | undefined, Install
   return [...groups]
 }
 
-export function InstalledItems({ items, groupHeads, loading, error, offline, section, layout, setLayout, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride, readOnly = false }: {
+export function InstalledItems({ items, groupHeads, loading, error, offline, section, layout, setLayout, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride }: {
   items: readonly InstalledItem[]
   /** Groups drawn as foldable headings, by `group`; any other group keeps its plain heading. */
   groupHeads?: ReadonlyMap<string, InstalledGroupHead>
@@ -109,8 +109,7 @@ export function InstalledItems({ items, groupHeads, loading, error, offline, sec
   setQuery: (query: string) => void
   /** The search box names what it searches when it is not "installed on this device" (a project's own files). */
   searchLabel?: string
-  /** #1800 Listed only (a project's own files, which each agent reads itself): no managing, rows a shade lighter. */
-  readOnly?: boolean
+
 }) {
   const { t } = useTranslation('main')
   const [managing, setManaging] = useState(false)
@@ -166,7 +165,7 @@ export function InstalledItems({ items, groupHeads, loading, error, offline, sec
   }
 
   return (
-    <section className="gg-installed-inventory" data-readonly={readOnly || undefined}>
+    <section className="gg-installed-inventory">
       <div className="gg-installed-bar">
         {managing ? (<>
           <span role="status">{t('installedManager.selected', { count: picked.length })}</span>
@@ -186,8 +185,8 @@ export function InstalledItems({ items, groupHeads, loading, error, offline, sec
         </>) : (<>
           <SearchInput type="search" value={query} onChange={(event) => setQuery(event.target.value)} containerClassName="min-w-0 flex-1"
             placeholder={searchLabel} aria-label={searchLabel} disabled={offline || busy} />
-          {!readOnly && <Button size="sm" variant="secondary" disabled={offline || loading || error || items.length === 0}
-            onClick={() => { setQuery(''); setManaging(true) }}>{t('installedManager.manage')}</Button>}
+          <Button size="sm" variant="secondary" disabled={offline || !items.some(item => item.remove || item.update)}
+            onClick={() => { setQuery(''); setManaging(true) }}>{t('installedManager.manage')}</Button>
         </>)}
         <div className="gg-installed-toggle">
           <IconButton aria-label={t('installedManager.grid')} aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')}><LayoutGrid size={16} /></IconButton>
@@ -195,10 +194,10 @@ export function InstalledItems({ items, groupHeads, loading, error, offline, sec
         </div>
       </div>
       <div ref={itemsRef}>
-        {loading ? <div className="gg-installed-empty"><LoadingIndicator size="inline" /></div>
-          : offline ? <p className="gg-installed-empty">{t('installedManager.offline')}</p>
-          : error ? <p className="gg-installed-empty">{t('installedManager.readFailed')}</p>
-          : shown.length === 0 ? <p className="gg-installed-empty">{t(query.trim() ? 'installedManager.noResults' : 'installedManager.empty', { section: phrase })}</p>
+        {loading && <div className="gg-installed-empty"><LoadingIndicator size="inline" /></div>}
+        {error && <p className="gg-installed-empty">{t('installedManager.readFailed')}</p>}
+        {offline ? <p className="gg-installed-empty">{t('installedManager.offline')}</p>
+          : shown.length === 0 && !loading && !error ? <p className="gg-installed-empty">{t(query.trim() ? 'installedManager.noResults' : 'installedManager.empty', { section: phrase })}</p>
           : groupsOf(shown).map(([group, rows]) => {
             const head = group === undefined ? undefined : groupHeads?.get(group)
             const open = !head || !!query.trim() || unfolded.has(group!)

@@ -123,7 +123,6 @@
   border-radius: var(--radius-xl);
 }
 .gg-installed-danger { color: var(--danger); }
-/* #1800 Left column: devices, then the projects on that device (read-only project level). */
 .gg-installed-side {
   display: flex;
   min-width: 0;
@@ -133,17 +132,6 @@
   border-inline-end: 1px solid var(--border);
 }
 .gg-installed-side > .gg-machine-list { border-inline-end: 0; overflow: visible; }
-.gg-installed-project { display: grid; min-width: 0; align-content: start; }
-.gg-installed-project > .gg-installed-inventory { padding-top: var(--spacing-md); }
-.gg-installed-project-note {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  margin: 0;
-  padding: var(--spacing-xl) var(--spacing-xl) 0;
-  color: var(--text-secondary);
-  font-size: var(--font-caption);
-}
 .gg-installed-version { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-installed-group {
   margin: var(--spacing-md) 0 var(--spacing-xs);
