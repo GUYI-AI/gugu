@@ -5,10 +5,7 @@ import { until, untilStable } from '../../../../../../../tests/support/awaitCond
 import { SessionSettingsContent } from '@renderer/features/settings/components/SettingsPage';
 import { CustomModelsGroup } from '@/components/settings/CustomModelsGroup';
 import { GuguSubscriptionRow } from '@renderer/features/settings/subscriptions/GuguSubscriptionRow';
-import { agentOffersConnections } from '@renderer/features/settings/agents-page/agent-account';
-import { useManagementAgents } from '@renderer/lib/stores/use-agents';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
-import { useLayoutEffect } from 'react';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { followRendererSession, queryClient } from '@/lib/replica';
@@ -227,17 +224,6 @@ const thrown: unknown[] = [];
 // 两步落在同一轮 ResizeObserver 回调里(设计如此，见 @base-ui/react useAnchorPositioning 的 flip padding)。
 // 菜单正好贴着视口边时(Qwen 那格：下方 220px、内容 221px)这条提示时有时无，算进来就时红时绿。
 const onError = (event: ErrorEvent) => { if (event.error !== null) thrown.push(event.error); };
-
-/** 那一行「连接」那一块里的几样(与资源库详情同一块,#2507)。 */
-const addButton = (provider: string) => host.querySelector<HTMLButtonElement>(`[data-testid="subscription-add-${provider}"]`);
-const switchTrigger = (provider: string) => host.querySelector<HTMLElement>(`[data-testid="subscription-switch-${provider}"]`);
-const noConnection = (provider: string) => host.querySelector(`[data-testid="subscription-no-connection-${provider}"]`);
-/** 表单顶上的方式分段;只有一种方式时不画(空)。 */
-const methodButtons = () => [...host.querySelectorAll('.subscription-connection-form [role="tab"]')].map(b => b.textContent);
-async function openSwitch(provider: string) {
-  await until('the current connection can be switched', () => switchTrigger(provider)?.hasAttribute('data-disabled') === false);
-  await userEvent.click(page.getByTestId(`subscription-switch-${provider}`));
-}
 
 // Account-scoped replicas read only for a live account.
 followRendererSession('SIGNED_IN', 'subscription-test');

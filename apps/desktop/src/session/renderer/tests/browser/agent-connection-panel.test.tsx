@@ -186,14 +186,6 @@ vi.mock('@renderer/lib/acp/auth-login-binding', () => ({
   }
 }))
 
-/** The sign-in a detail asked for opens nested in that detail (@@@modal-surface): the real window, and its login. */
-const nestedSignIn = async (login: Record<string, unknown>) => {
-  await until('the sign-in opens nested in the detail', () => document.querySelector('[data-surface-modal="agentSignInModal"][data-nested]') !== null)
-  expect(modalStore.isOpen, 'not through the global modal store').toBe(false)
-  await until('the real sign-in starts its login', () => control.login !== null)
-  expect(control.login).toMatchObject(login)
-}
-
 // The panels open inside the signed-in app: the model catalog a switch refreshes is an account's reading.
 followRendererSession('SIGNED_IN', 'reader')
 
