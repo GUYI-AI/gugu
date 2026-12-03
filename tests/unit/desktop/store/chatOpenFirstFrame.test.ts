@@ -127,6 +127,7 @@ vi.mock('@gugu/core/cloud/attachmentsApi', async original => ({ ...await origina
 const { ChatProvider } = await import('../../../../apps/desktop/src/store/chat')
 const { useChatStore } = await import('../../../../apps/desktop/src/store/chatContext')
 const { useChatConversation } = await import('../../../../apps/desktop/src/store/useChatConversation')
+const { conversationOpened } = await import('../../../../apps/desktop/src/lib/conversationChannel')
 const { chatService } = await import('../../../../apps/desktop/src/lib/chat')
 const { openConversation } = await import('../../../../apps/desktop/src/lib/conversationReads')
 const { topicService } = await import('../../../../apps/desktop/src/lib/topics')
@@ -562,7 +563,11 @@ describe('打开会话的第一帧', () => {
       await act(async () => { select('chatB') })
       await vi.waitFor(() => expect(framesOf('chatB').at(-1)?.messages.map((row) => row.id)).toEqual(['msgB1']), WAIT)
       expect(framesOf('chatB').at(-1)?.memberReadSeqs).toEqual({})
-      await act(async () => { watermarks.resolve({ b1: 1 }) })
+      // The network gate releases the reads, but the chat line still has to publish them.
+      await act(async () => {
+        watermarks.resolve({ b1: 1 })
+        await conversationOpened('user1', 'chatB')
+      })
       expect(framesOf('chatB').at(-1)?.memberReadSeqs).toEqual({ b1: 1 })
     } finally {
       watermarks.resolve({ b1: 1 })
