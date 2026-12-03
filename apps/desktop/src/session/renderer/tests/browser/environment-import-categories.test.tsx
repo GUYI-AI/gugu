@@ -13,7 +13,7 @@ import '@/styles/tokens.css'
 import '@/components/settings/data-import/data-import.css'
 
 const state = vi.hoisted(() => ({
-  counts: {} as Record<string, number | 'error' | 'unknown' | 'pending' | 'absent'>,
+  counts: {} as Record<string, number | 'error' | 'denied-after-scan' | 'unknown' | 'pending' | 'absent'>,
   enqueue: vi.fn(), refresh: vi.fn(), cancel: vi.fn(), cancelAutomatic: vi.fn(),
   owners: { fixture: { automatic: true, sources: ['codex'], categories: ['tasks'] as string[] } },
   update: vi.fn(),
@@ -28,6 +28,8 @@ vi.mock('@renderer/lib/ipc', async load => ({
 vi.mock('@/lib/replica', async load => ({ ...await load<typeof import('@/lib/replica')>(),
   useReplicas: (_source: unknown, keys: [string, string | null][]) => keys.map(([id, deviceId]) => state.counts[id] === 'error'
     ? { state: 'error', error: new Error('fixture'), retry: async () => { state.refresh(id, deviceId) } }
+    : state.counts[id] === 'denied-after-scan' ? { state: 'value', value: { count: 4, pending: false }, stale: true,
+      error: new Error('import-permission-denied:Downloads'), retry: async () => { state.refresh(id, deviceId) } }
     : state.counts[id] === 'unknown' ? { state: 'unknown' }
     : state.counts[id] === 'absent' ? { state: 'value', value: null }
     : { state: 'value', value: { count: typeof state.counts[id] === 'number' ? state.counts[id] : 0, pending: state.counts[id] === 'pending' } }),
@@ -183,4 +185,11 @@ it('offers a source its export message, and totals only the categories this comp
   expect(rows[1]!.textContent).toContain(i18n.t('settings.dataImport.categoryUnavailable', { ns: 'main' }))
   await clickElement(importAll())
   expect(state.enqueue.mock.calls.map(call => call[1].provider.category)).toEqual(['projects', 'memories', 'skills', 'connectors'])
+})
+
+it('shows a permission error after a successful scan and disables the stale import count', async () => {
+  state.counts[providers[0]!.id] = 'denied-after-scan'
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} />))
+  expect(harness.container.textContent).toContain('Downloads')
+  expect(importAll().disabled).toBe(true)
 })

@@ -31,7 +31,12 @@ function useSources(providers: readonly ImportProvider[], deviceId: string | nul
     const timer = setInterval(() => { void importSourceCounts.refresh(undefined, deviceId) }, 1200)
     return () => clearInterval(timer)
   }, [indexing, enabled, deviceId])
-  return providers.map((provider, index) => ({ provider, reading: readings[index] }))
+  return providers.map((provider, index) => {
+    const reading = readings[index]
+    // The replica retains its last count after a failed refresh. That count cannot be imported.
+    return { provider, reading: reading?.state === 'value' && reading.error
+      ? { state: 'error' as const, error: reading.error, retry: reading.retry } : reading }
+  })
 }
 
 export function ImportSourceIcon({ provider }: { provider: ImportProvider }) {

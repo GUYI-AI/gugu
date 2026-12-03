@@ -42,6 +42,18 @@ export function workBuddySessions(machine = thisMachine()): HistorySelection {
   } finally { db.close() }
 }
 
+type WorkBuddyEvent = { type?: unknown; sessionId?: unknown; role?: unknown; content?: unknown; timestamp?: unknown }
+
+function visibleMessage(event: WorkBuddyEvent | null, sourceId: string): ExternalMessage | null {
+  if (event?.type !== 'message' || event.sessionId !== sourceId
+    || (event.role !== 'user' && event.role !== 'assistant') || !Array.isArray(event.content)) return null
+  const body = event.content.flatMap((part: { type?: string; text?: string } | null) =>
+    (part?.type === 'input_text' || part?.type === 'output_text' || part?.type === 'text') && typeof part.text === 'string' ? [part.text] : []).join('\n')
+  const visible = event.role === 'user' ? /<user_query>([\s\S]*?)<\/user_query>/.exec(body)?.[1] ?? body.replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/g, '') : body
+  const text = redactSecretsInText(visible.trim())
+  return text ? { role: event.role, text, at: typeof event.timestamp === 'number' && Number.isSafeInteger(event.timestamp) ? event.timestamp : null } : null
+}
+
 export function workBuddyConversation(row: HistorySelection['rows'][number], machine: SetupMachine = thisMachine()): ExternalConversation | null {
   if (!row.path || !plainHomePath(machine, row.path)) return null
   if (row.error) throw new Error(row.error)
@@ -52,20 +64,15 @@ export function workBuddyConversation(row: HistorySelection['rows'][number], mac
   const lines = bytes.toString('utf8').split('\n')
   for (const [index, line] of lines.entries()) {
     if (!line.trim()) continue
-    let event
+    let event: WorkBuddyEvent | null
     try { event = JSON.parse(line) }
     catch {
       if (index !== lines.length - 1) throw importError('transcript-unreadable', 'WorkBuddy')
       warning = importErrorMessage('history-partial-line')
       break
     }
-    if (event?.type !== 'message' || event.sessionId !== row.sourceId
-      || (event.role !== 'user' && event.role !== 'assistant') || !Array.isArray(event.content)) continue
-    const body = event.content.flatMap((part: { type?: string; text?: string } | null) =>
-      (part?.type === 'input_text' || part?.type === 'output_text' || part?.type === 'text') && typeof part.text === 'string' ? [part.text] : []).join('\n')
-    const visible = event.role === 'user' ? /<user_query>([\s\S]*?)<\/user_query>/.exec(body)?.[1] ?? body.replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/g, '') : body
-    const text = redactSecretsInText(visible.trim())
-    if (text) messages.push({ role: event.role, text, at: Number.isSafeInteger(event.timestamp) ? event.timestamp : null })
+    const message = visibleMessage(event, row.sourceId)
+    if (message) messages.push(message)
   }
   if (!messages.length && warning) throw new Error(warning)
   if (!messages.length) return null
