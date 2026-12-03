@@ -588,6 +588,26 @@ describe('codex rollout 记录源', () => {
       return { ...staged, timeline };
     }
 
+    it('replays a native generation once and preserves failed status after the model-facing result', async () => {
+      const line = (type: string, payload: unknown) => JSON.stringify({ timestamp: '2026-12-04T02:40:00Z', type, payload });
+      const event = (type: string, call_id: string, more = {}) => line('event_msg', { type, call_id, ...more });
+      const call = (call_id: string) => line('response_item', { type: 'function_call', namespace: 'image_gen', name: 'imagegen', arguments: '{}', call_id });
+      const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
+      const { timeline } = await build([
+        call('successful'), event('image_generation_begin', 'successful'),
+        event('image_generation_end', 'successful', { status: 'completed', result: pixel }),
+        line('response_item', { type: 'function_call_output', call_id: 'successful', output: 'Saved the image' }),
+        call('failed'), event('image_generation_begin', 'failed'),
+        event('image_generation_end', 'failed', { status: 'failed', result: '' }),
+        line('response_item', { type: 'function_call_output', call_id: 'failed', output: 'The image service returned an error' }),
+      ]);
+      const tools = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      expect(tools).toMatchObject([
+        { toolCallId: 'successful', title: 'image_gen.imagegen', status: 'done', images: [{ mimeType: 'image/png', data: pixel }] },
+        { toolCallId: 'failed', title: 'image_gen.imagegen', status: 'error', outputText: 'The image service returned an error' },
+      ]);
+    });
+
     it('MCP 工具记成 namespace + 名字:按 mcp__<server>__<tool> 认成 MCP 调用(#6900,手机看 Codex 会话)', async () => {
       const call = (name: string, namespace: string, args: unknown) => JSON.stringify({
         timestamp: '2026-10-05T08:25:43.440Z',

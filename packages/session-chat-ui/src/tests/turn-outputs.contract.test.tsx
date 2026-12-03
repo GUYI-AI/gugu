@@ -149,7 +149,7 @@ for (const theme of ['light', 'dark'] as const) {
     const onViewAttachment = vi.fn();
     const host = document.createElement('div');
     host.classList.add(theme === 'dark' ? 'emdark' : 'emlight');
-    host.style.cssText = 'position:fixed;inset:0;width:960px;height:760px;';
+    host.style.cssText = 'position:fixed;inset:0;width:960px;height:760px;background:var(--chat-bg);color:var(--chat-fg)';
     document.body.appendChild(host);
     const view = createChatView({ context: ctx, state, parent: host, commands: { onViewAttachment } });
     const call = { kind: 'unknown-tool-call', id: 'generate', seq: 1, toolCallId: 'call-1',

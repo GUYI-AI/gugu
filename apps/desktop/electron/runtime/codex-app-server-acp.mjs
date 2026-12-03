@@ -1261,7 +1261,7 @@ function itemTool(item, terminalId = item?.id) {
   if (type === 'imageView') return imageViewTool(item)
   if (type === 'imageGeneration') {
     const image = item.status === 'completed' && codexGeneratedImage(item.result, item.savedPath,
-      process.env.CODEX_HOME || join(homedir(), '.codex'), sessionId ?? '', String(item.id ?? ''))
+      [process.env.CODEX_HOME || join(homedir(), '.codex')], sessionId ?? '', String(item.id ?? ''))
     return {
       name: CODEX_IMAGE_TOOL, title: CODEX_IMAGE_TOOL, kind: 'other',
       ...(item.revisedPrompt ? { rawInput: { prompt: item.revisedPrompt } } : {}),

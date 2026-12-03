@@ -14,7 +14,7 @@ function imageBlock(bytes: Buffer) {
   return mimeType ? { type: 'image' as const, mimeType, data: bytes.toString('base64') } : undefined;
 }
 
-export function codexGeneratedImage(result: unknown, savedPath: unknown, home: string, threadId: string, callId: string) {
+export function codexGeneratedImage(result: unknown, savedPath: unknown, homes: readonly string[], threadId: string, callId: string) {
   if (typeof result === 'string' && result.length > 0 && result.length <= Math.ceil(MAX_BYTES / 3) * 4) {
     const bytes = Buffer.from(result, 'base64');
     const image = bytes.length <= MAX_BYTES ? imageBlock(bytes) : undefined;
@@ -24,7 +24,8 @@ export function codexGeneratedImage(result: unknown, savedPath: unknown, home: s
   if (typeof savedPath !== 'string' || !isAbsolute(savedPath)
     || !/^[\w-]+$/.test(threadId) || !/^[\w-]+$/.test(callId)) return;
   const relative = join('generated_images', threadId, `${callId}.png`);
-  if (resolve(savedPath) !== resolve(home, relative)) return;
+  const home = homes.find(candidate => resolve(savedPath) === resolve(candidate, relative));
+  if (!home) return;
   try {
     const path = join(realpathSync(home), relative);
     if (realpathSync(path) !== path) return;

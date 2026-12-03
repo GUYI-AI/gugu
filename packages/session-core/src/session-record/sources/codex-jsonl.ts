@@ -46,6 +46,7 @@ type Ordinals = {
   last: string; turns: Array<{ id: string; parent: string }>;
   /** The running turn's own id (`task_started.turn_id`), null when its line has none. */
   turnId: string | null;
+  failedImageCalls: readonly string[];
   /**
    * @@@codex-output-items - Codex's history is the items it completes in a turn (`item_completed` `AgentMessage` /
    * `Reasoning`), each written just before the model output it names. A record that writes them (`outputItems`) shows
@@ -62,7 +63,7 @@ type Ordinals = {
 };
 
 const initialOrdinals = (): Ordinals => ({ turn: 0, item: -1, userSeen: false, calls: {}, children: {}, last: RECORD_START, turns: [], turnId: null,
-  outputItems: false, completed: [], held: [], userMessage: null });
+  outputItems: false, completed: [], held: [], userMessage: null, failedImageCalls: [] });
 
 export function createCodexJsonlSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions, nativeChild = false, ancestors: ReadonlySet<string> = new Set()): SessionRecordSource {
   const lineage = new Set(ancestors);
@@ -136,6 +137,13 @@ function decodeCodexLine(
   // A turn's bounds let out what it held: it was no compaction's summary.
   const released = (codex.turnStart || codex.end) ? ordinals.held.map((held) => held.entry) : [];
   if (codex.turnStart || codex.end) { ordinals.held = []; ordinals.completed = []; }
+  if (codex.turnStart || codex.end) ordinals.failedImageCalls = [];
+  const item = codex.item;
+  if (item?.kind === 'image_generation' && item.status === 'failed') {
+    ordinals.failedImageCalls = [...ordinals.failedImageCalls, item.id];
+  }
+  // A model-facing explanation can follow the native failure without a failure flag of its own.
+  if (item?.kind === 'tool_result' && ordinals.failedImageCalls.includes(item.callId)) item.failed = true;
   if (nativeChild && codex.turnStart) return [...released, { key, at: parseTimestamp(codex.timestamp), event: childState(locator.providerSessionId, 'in_progress') }];
   const peer = decodeCodexPeer(record, codex, key, ordinals, lineage);
   if (peer) return peer;
@@ -454,12 +462,9 @@ function toEvent(item: CodexRecordItem, messageId: string, locator: SessionRecor
     case 'tool_call':
       return toolCallStart(item.id, item.name, codexToolKind(item.name), item.input);
     case 'image_generation': {
-      const images = item.status === 'completed' ? threadRoots(locator).flatMap(root => {
-        if (basename(root) !== 'sessions') return [];
-        const image = codexGeneratedImage(item.result, item.savedPath, dirname(root), locator.providerSessionId, item.id);
-        return image ? [image] : [];
-      }).slice(0, 1) : [];
-      return { ...toolCallResult(item.id, item.status, { images }), title: CODEX_IMAGE_TOOL, toolKind: 'other' };
+      const image = item.status === 'completed' && codexGeneratedImage(item.result, item.savedPath,
+        threadRoots(locator).filter(root => basename(root) === 'sessions').map(dirname), locator.providerSessionId, item.id);
+      return { ...toolCallResult(item.id, item.status, image ? { images: [image] } : {}), title: CODEX_IMAGE_TOOL, toolKind: 'other' };
     }
     case 'mcp_call': {
       // Read as the live bridge reads the same app-server item (codexMcpCall): a send's receipt is its text, and the task
