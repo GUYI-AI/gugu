@@ -24,7 +24,7 @@ import {
 } from '../lib/imRepository'
 import { closeImRepository, completeWindowIdentities } from '../lib/chatMessageWindowPublication'
 import { paintLocalChats, publishLocalFirstFrame } from '../lib/chatSnapshotPublication'
-import { createChatListProjectionLedger, useChatProjectionBinding, notifyForArrival } from './chatListProjection'
+import { createChatListProjectionLedger, createNotificationHistory, useChatProjectionBinding, notifyForArrival } from './chatListProjection'
 import { subscribeMessageArrivals } from '../lib/messageArrivals'
 import { adoptOptimisticChatRow } from '../lib/optimisticChatIdentity'
 import { bindRepositoryMessageCache } from './chatDiskWindow'
@@ -90,7 +90,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const revisionCoordinatorRef = useRef<AccountRevisionCoordinator | null>(null)
   const revisionCoordinatorPromiseRef = useRef<Promise<AccountRevisionCoordinator> | null>(null)
   const revisionRegistrationsRef = useRef(new Set<RevisionRegistration>()) // @@@revision-registrations, see accountStartBeat
-  const imRepositoryScope = useMemo(() => ({ accountId: userId, disposed: false }), [userId])
+  const imRepositoryScope = useMemo(() => ({ accountId: userId, disposed: false, claimNotification: createNotificationHistory() }), [userId])
   const outboxRef = useRef<OutboxWiring | null>(null)
   // Live mirrors for the debug bridge; async window reads are fenced by their observer and snapshot epoch.
   const activeChatIdRef = useRef<string | null>(null)
@@ -289,7 +289,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         const chat = chatsRef.current.find(row => row.id === arrival.chat_id)
         if (!chat) { revisionLog.error({ chatId: arrival.chat_id }, 'an announced message has no published list row'); continue }
         const peerName = chat.peer_user_id && imRepositoryRef.current ? imSelectors.identitiesById(imRepositoryRef.current.snapshot())[chat.peer_user_id]?.display_name : null
-        void notifyForArrival(userId, chat, arrival, { onScreen: isChatOnScreen, isCurrent: () => !imRepositoryScope.disposed, notificationsEnabled, soundEnabled, peerName })
+        void notifyForArrival(userId, chat, arrival, { claimNotification: imRepositoryScope.claimNotification, onScreen: isChatOnScreen, isCurrent: () => !imRepositoryScope.disposed, notificationsEnabled, soundEnabled, peerName })
           .catch((error: unknown) => revisionLog.error({ error, chatId: arrival.chat_id }, 'message notification failed'))
       }
     })
