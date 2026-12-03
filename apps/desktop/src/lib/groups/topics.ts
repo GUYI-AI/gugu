@@ -39,7 +39,7 @@ type RawTopicSummary = Partial<Record<keyof TopicSummary, unknown>>
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
 
 /** 自动调档台账的一条:界面在它挂着的那条系统消息上画「全部撤回」。 */
-export type AgentFloodAdjustment = {
+type AgentFloodAdjustment = {
   id: string
   chat_id: string
   message_id: string
