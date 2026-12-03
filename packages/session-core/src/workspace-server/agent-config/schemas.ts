@@ -84,6 +84,9 @@ export const installCommandErrorSchema = z.union([
   z.object({
     type: z.literal('command-failed'),
     message: z.string(),
+    // @@@legacy-shim - hosts before this field send no cause; expires once the stable pin includes it and older
+    // clients are under 5% of 14-day active devices: then make it required and drop the renderer fallback.
+    cause: z.string().optional(),
     output: z.string(),
     exitCode: z.number().int().optional(),
     stage: z.string().optional(),

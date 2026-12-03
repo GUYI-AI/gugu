@@ -483,13 +483,6 @@ export const enUSCapabilityMessages = {
   'agentsPage.reinstall': 'Reinstall',
   'agentsPage.errorDetails': 'Error details',
   'agentsPage.phaseDownloadingPackage': 'Downloading package',
-  'agentsPage.failureNetwork': 'The download connection was interrupted. {operation} did not finish.',
-  'agentsPage.failurePermission': 'Cannot write to the installation directory.',
-  'agentsPage.failureDisk': 'There is not enough disk space. {operation} did not finish.',
-  'agentsPage.failureExists': 'The installation location is already in use. {operation} did not finish.',
-  'agentsPage.failureIncomplete': '{operation} did not finish.',
-  'agentsPage.failureDependencies': '{operation} stopped while resolving package dependencies.',
-  'agentsPage.failureCancelled': '{operation} cancelled.',
 
   'agentsPage.installOptions': 'Installation options',
   'agentsPage.connectionGroup': 'Accounts',
@@ -578,7 +571,6 @@ export const enUSCapabilityMessages = {
   'agentsPage.updateFailedTitle': 'Could not update {name}',
   'agentsPage.errPermissionDenied': 'Not enough permission to run that command.',
   'agentsPage.errCommandFailed': 'The command failed',
-  'agentsPage.errDownloadHostUnreachable': 'Cannot reach the download source {host}. Check that your network can access this address, then try again.',
   'agentsPage.errPtyOpenFailed': 'Could not open a terminal to run the command: {detail}',
   'agentsPage.errUnsupportedHost':
     'Automatic install not supported. Install it yourself, then select it above.',
@@ -602,10 +594,6 @@ export const enUSCapabilityMessages = {
   'agentsPage.errNotDetectedAfterUpdate': 'The command finished, but the agent still cannot be found.',
   'agentsPage.errVersionUnchanged':
     'Update finished, but v{version} is still in use ({path}). The new version was installed elsewhere.',
-  'agentsPage.errBinPathTakenByKnown':
-    '{path} already holds another program ({who}) that npm will not overwrite. Select it under “Source”, or remove it and retry.',
-  'agentsPage.errBinPathTakenByUnknown':
-    '{path} holds a file npm does not own, so it will not overwrite it and retrying cannot help. Remove that file, or install from a different source.',
   'agentsPage.uninstalling': 'Uninstalling {name}...',
   'agentsPage.agentFallbackName': 'Agent',
   'agentsPage.updateAction': 'Update',
@@ -1511,13 +1499,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'agentsPage.reinstall': '重新安装',
   'agentsPage.errorDetails': '错误详情',
   'agentsPage.phaseDownloadingPackage': '正在下载安装包',
-  'agentsPage.failureNetwork': '下载连接中断，未完成{operation}',
-  'agentsPage.failurePermission': '没有写入安装目录的权限',
-  'agentsPage.failureDisk': '磁盘空间不足，未完成{operation}',
-  'agentsPage.failureExists': '安装位置已被占用，未完成{operation}',
-  'agentsPage.failureIncomplete': '{operation}未完成',
-  'agentsPage.failureDependencies': '未能解析软件包依赖，{operation}未完成。',
-  'agentsPage.failureCancelled': '已取消{operation}',
 
   'agentsPage.installOptions': '安装选项',
   'agentsPage.connectionGroup': '账号',
@@ -1596,7 +1577,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'agentsPage.updateFailedTitle': '无法更新 {name}',
   'agentsPage.errPermissionDenied': '权限不足，无法运行此命令。',
   'agentsPage.errCommandFailed': '命令失败',
-  'agentsPage.errDownloadHostUnreachable': '无法连接下载源 {host}。请确认当前网络能访问该地址后重试。',
   'agentsPage.errPtyOpenFailed': '无法打开终端运行此命令：{detail}',
   'agentsPage.errUnsupportedHost': '不支持自动安装。请手动安装后在上方选择。',
   'agentsPage.errUnknownDependency': '未知依赖：{id}',
@@ -1618,10 +1598,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'agentsPage.errNotDetectedAfterUpdate': '命令已执行完成，但仍未找到该智能体。',
   'agentsPage.errVersionUnchanged':
     '更新已完成，但在用的仍是 v{version}（{path}），新版本装在了别的位置。',
-  'agentsPage.errBinPathTakenByKnown':
-    '{path} 已有另一份程序（{who}），npm 不会覆盖。请在「程序来源」中选择它，或删除后重试。',
-  'agentsPage.errBinPathTakenByUnknown':
-    '{path} 上有一个不属于 npm 的文件，npm 不会覆盖它，重试无效。请删除该文件，或改用其他来源安装。',
   'agentsPage.uninstalling': '正在卸载 {name}...',
   'agentsPage.agentFallbackName': '智能体',
   'agentsPage.updateAction': '更新',
