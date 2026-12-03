@@ -21,9 +21,9 @@ function setup() {
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const selfGuguNumber = createSelfGuguNumber(')
-  const end = source.indexOf('// @@@close-to-tray-hint', start)
+  const end = source.indexOf('\n})', start)
   if (start < 0 || end < 0) throw new Error('Missing own identity wiring')
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
+  const { outputText } = ts.transpileModule(source.slice(start, end + '\n})'.length), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/self-gugu-number.ts', import.meta.url), 'utf8')

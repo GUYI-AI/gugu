@@ -1,7 +1,7 @@
 import { buildSessionPermissionOptions } from '@shared/session-permission-options';
 import { customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { createFailureLogFields } from './create-failure-log-fields';
-import { catalogAllowsAutoReview } from '@gugu/session-core/acp/client';
+import { catalogAllowsAutoReview, turnFileSchema } from '@gugu/session-core/acp/client';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -27,7 +27,6 @@ import {
 import { db } from '@main/db/client';
 import { readProjects } from '@main/core/projects/operations/getProjects';
 import { sessions, projects } from '@main/db/schema';
-import type { SessionRow } from '@main/db/schema';
 import {
   agentOffersSessionView,
   agentSupportsPermissionMode,
@@ -153,7 +152,7 @@ async function harnessOptions(): Promise<SessionpageHarnessOption[]> {
 
 export async function createOptions(): Promise<CreateSessionResult<SessionpageSessionCreateOptions>> {
   try {
-    const rows = readProjects().map(({ id, name, path }) => ({ id, name, path }));
+    const projects = readProjects().map(({ id, name, path }) => ({ id, name, path }));
     /*
      * 最近用过的项目排最前 —— 手机端默认选第一个,而人多半是想接着刚才那个项目干。
      * 真机实测按建表顺序排时,第一个永远是内置的「任务工作区」(id 固定、最早建),
@@ -169,10 +168,10 @@ export async function createOptions(): Promise<CreateSessionResult<SessionpageSe
       .groupBy(sessions.projectId)
       .all();
     const lastUsed = new Map(recent.map((r) => [r.projectId, r.last ?? '']));
-    const ordered = [...rows].sort((a, b) => (lastUsed.get(b.id) ?? '').localeCompare(lastUsed.get(a.id) ?? ''));
+    projects.sort((a, b) => (lastUsed.get(b.id) ?? '').localeCompare(lastUsed.get(a.id) ?? ''));
     return {
       ok: true,
-      value: { projects: ordered, harnesses: await harnessOptions(), lastUsed: await lastUsedCreateSelection() },
+      value: { projects, harnesses: await harnessOptions(), lastUsed: await lastUsedCreateSelection() },
     };
   } catch (error) {
     return fail('create_options_failed', (error as Error)?.message ?? String(error));
@@ -335,7 +334,7 @@ export async function createModels(
         ...(customFacts ? { session: customFacts } : {}),
       })
       : null;
-    const customEntry = customRef && customRecords.find(({ id }) => id === customRef.connectionId)?.models.find(({ id }) => id === customRef.modelId);
+    const customEntry = customRef && reviewConnection?.models.find(({ id }) => id === customRef.modelId);
     const customEfforts = customRef ? customModelEfforts(customEntry ?? undefined, agent.capabilities?.effort) : null;
     const resolvedEfforts = customRef && !customEfforts ? null : resolveCreateEfforts({
       state,
@@ -416,13 +415,7 @@ export async function createModels(
   }
 }
 
-export interface StagedAttachmentCreation {
-  sessionId: string; attachmentNames: readonly string[]; beforeCommit: () => Promise<void>;
-}
-
 export interface CreateSessionDeps {
-  /** Trusted host-only hook; no initial payload or model dispatch before file admission. */
-  stagedAttachmentCreation?: StagedAttachmentCreation;
   /** 这台机器上还没装所选 harness 时先装上;默认是云端 agent.create 用的**同一个** ensureAgentInstalled。 */
   ensureAgentInstalled: (provider: string) => Promise<void>;
 }
@@ -467,33 +460,26 @@ export async function createSession(
   return result;
 }
 
-/** Separate host verb. The request still passes every ordinary creation preflight. */
-export function createAttachmentDraft(request: SessionpageSessionCreateRequest, staged: StagedAttachmentCreation) {
-  return createSession(request, { ...defaultCreateSessionDeps, stagedAttachmentCreation: staged });
+async function rejectUndeclaredFast(request: SessionpageSessionCreateRequest, sessionView: SessionpageSessionView) {
+  const { harness, model } = request;
+  const modelId = model?.trim();
+  if (!modelId) return fail('fast_rejected', 'Fast requires an explicit model');
+  const fastCustom = customModelRefFromOption(modelId);
+  if (fastCustom) {
+    const { customModelFastAllowed } = await import('@main/core/agents/custom-models');
+    if (!await customModelFastAllowed(harness, fastCustom)) {
+      return fail('fast_rejected', 'This custom model does not declare Fast over an OpenAI Chat or Responses address');
+    }
+    return;
+  }
+  const catalog = await createModels({ harness, sessionView, model });
+  if (!catalog.ok || catalog.value.fast?.model !== modelId) {
+    return fail('fast_rejected', 'Cannot verify Fast for the selected model');
+  }
 }
 
-type SessionCreationContext = {
-  request: SessionpageSessionCreateRequest;
-  staged: StagedAttachmentCreation | undefined;
-  prompt: string;
-  titleSource: string;
-  projectId: string;
-  workspaceId: string;
-  provider: AgentProviderId;
-  sessionView: SessionpageSessionView;
-};
-
-type SessionCreationChoices = {
-  runtime: ReturnType<typeof sessionRuntimeOfView>;
-  permissionMode: GuguPermissionMode;
-  model: string | null;
-  platformModel: { modelId: string } | null | undefined;
-  requestedPlatform: boolean;
-  effort: string | null;
-};
-
 function rejectedCreationPermission(request: SessionpageSessionCreateRequest, agent: AgentPayload, provider: AgentProviderId,
-  runtime: SessionCreationChoices['runtime']): CreateSessionResult<never> | undefined {
+  runtime: ReturnType<typeof sessionRuntimeOfView>): CreateSessionResult<never> | undefined {
   if (
     request.permissionMode
     && !agentSupportsPermissionMode(agent.capabilities, request.permissionMode, runtime === 'pty' ? 'tui' : 'acp')
@@ -503,20 +489,36 @@ function rejectedCreationPermission(request: SessionpageSessionCreateRequest, ag
 }
 
 function creationInstallFailure(provider: AgentProviderId, error: unknown): CreateSessionResult<never> {
+  // 装法那边已经翻成人话(AgentInstallFailedError);别的异常(探测失败之类)也套同一句开头,
+  // 发起方看到的永远是「在那台机器上装 X 失败:原因」,❌ 不是一个裸错误码。
   const message = error instanceof AgentInstallFailedError
     ? error.message
     : describeAgentInstallFailure(provider, error instanceof Error ? error : new Error(String(error)));
   return fail('harness_install_failed', message);
 }
 
+/** The first turn the request names: its words, and what titles the session (the words, else its files' names). */
+function requestedFirstTurn(request: SessionpageSessionCreateRequest): CreateSessionResult<{ prompt: string; titleSource: string }> {
+  const prompt = request.prompt.trim();
+  if (request.files !== undefined && (!request.taskChatId?.trim() || !turnFileSchema.array().safeParse(request.files).success)) {
+    return fail('invalid_request', 'First-turn files go with a card in a chat, each a file of its folder');
+  }
+  if (request.fileNames !== undefined && (request.files !== undefined || !Array.isArray(request.fileNames)
+    || request.fileNames.some(name => typeof name !== 'string' || !name.trim()))) return fail('invalid_request', 'Invalid first-turn file names');
+  const fileNames = request.fileNames ?? request.files?.map(file => file.name) ?? [];
+  if (!prompt && !fileNames.length) return fail('prompt_empty', '要开一条会话,总得先有一句话');
+  return { ok: true, value: { prompt, titleSource: prompt || fileNames.join(' ') } };
+}
+
 async function createSessionSteps(
   request: SessionpageSessionCreateRequest,
   deps: CreateSessionDeps
 ): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
-  const prompt = request.prompt.trim();
-  const staged = deps.stagedAttachmentCreation;
-  if (!prompt && !staged?.attachmentNames.length) return fail('prompt_empty', '要开一条会话,总得先有一句话');
-  const titleSource = prompt || staged!.attachmentNames.join(' ');
+  const firstTurn = requestedFirstTurn(request);
+  if (!firstTurn.ok) return firstTurn;
+  const { prompt, titleSource } = firstTurn.value;
+  // The first turn is sent by the caller once the session and its agent's DM exist (`fileNames`).
+  const firstTurnLater = !!request.fileNames?.length;
 
   const resolved = await resolveProjectWorkspace({ projectId: request.projectId, projectPath: request.projectPath });
   if (!resolved.ok) return resolved;
@@ -531,166 +533,128 @@ async function createSessionSteps(
   const provider = agent.id as AgentProviderId;
   const view = await resolveSessionView(agent, request.sessionView);
   if (!view.ok) return fail('session_view_rejected', view.message);
-  return configureSessionCreation({ request, staged, prompt, titleSource, projectId, workspaceId, provider, sessionView: view.view }, agent, deps);
-}
+  return configure(agent, view.view);
 
-async function configureSessionCreation(context: SessionCreationContext, agent: AgentPayload, deps: CreateSessionDeps):
-  Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
-  const { request, provider, sessionView } = context;
-  const runtime = sessionRuntimeOfView(sessionView);
+  async function configure(agent: AgentPayload, sessionView: SessionpageSessionView): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+    const runtime = sessionRuntimeOfView(sessionView);
 
-  const permissionError = rejectedCreationPermission(request, agent, provider, runtime);
-  if (permissionError) return permissionError;
-  // 桌面 composer 的默认档由它的状态 hook 定(上次用过的 / 该面的默认);手机不给就按「可改文件」——
-  // 与 permissionModeFromAutoApprove(false) 同一个答案:那是「改之前问我」,不是只读。
-  const permissionMode: GuguPermissionMode = request.permissionMode ?? NEW_SESSION_PERMISSION_MODE;
+    const permissionError = rejectedCreationPermission(request, agent, provider, runtime);
+    if (permissionError) return permissionError;
+    // 桌面 composer 的默认档由它的状态 hook 定(上次用过的 / 该面的默认);手机不给就按「可改文件」——
+    // 与 permissionModeFromAutoApprove(false) 同一个答案:那是「改之前问我」,不是只读。
+    const permissionMode: GuguPermissionMode = request.permissionMode ?? NEW_SESSION_PERMISSION_MODE;
 
-  /*
-   * 这台机器上还没装这家:当场装上再往下走(#6264 product spec 第 6 条 —— 刚装好的咕咕 server
-   * 上一个 agent 都没有,发起方看不到、也替不了那台机器点「安装」)。两种展示都要:下面建任务那一步
-   * (prepareCreateSession 的引擎闸)对聊天腿和终端腿一视同仁,没装就报 harness-unavailable。
-   * 放在建任务之前:装失败时库里一行都还没写,❌ 不留一条起不来的空壳会话。
-   */
-  if (agent.status !== 'available') {
-    try {
-      await deps.ensureAgentInstalled(provider);
-    } catch (error) {
-      // 装法那边已经翻成人话(AgentInstallFailedError);别的异常(探测失败之类)也套同一句开头,
-      // 发起方看到的永远是「在那台机器上装 X 失败:原因」,❌ 不是一个裸错误码。
-      return creationInstallFailure(provider, error);
+    /*
+     * 这台机器上还没装这家:当场装上再往下走(#6264 product spec 第 6 条 —— 刚装好的咕咕 server
+     * 上一个 agent 都没有,发起方看不到、也替不了那台机器点「安装」)。两种展示都要:下面建任务那一步
+     * (prepareCreateSession 的引擎闸)对聊天腿和终端腿一视同仁,没装就报 harness-unavailable。
+     * 放在建任务之前:装失败时库里一行都还没写,❌ 不留一条起不来的空壳会话。
+     */
+    if (agent.status !== 'available') {
+      try {
+        await deps.ensureAgentInstalled(provider);
+      } catch (error) {
+        return creationInstallFailure(provider, error);
+      }
+    }
+
+    // Validate the selected model against the spawn catalog for this runtime.
+    let model: string | null = null;
+    let platformModel: { modelId: string } | null | undefined;
+    const requestedPlatform = request.model?.trim().startsWith('platform:') === true;
+    if (request.model?.trim()) {
+      try {
+        const { resolveCreateModelChoice } = await import('@main/core/sessions/spawn-model-selection');
+        // 手机是从 createModels 给的两组里**点**出来的,解释规则见 resolveCreateModelChoice。
+        const choice = await resolveCreateModelChoice(provider, runtime, request.model);
+        if (choice) ({ model, platformModel } = choice);
+      } catch (error) {
+        return failStart('model_rejected', (error as Error)?.message ?? String(error), provider, requestedPlatform);
+      }
+    }
+    const resolvedEffort = await resolveCreateEffort({ ...request, sessionView });
+    if (!resolvedEffort.ok) return resolvedEffort;
+    const effort = resolvedEffort.value;
+    if (request.fastMode !== undefined && typeof request.fastMode !== 'boolean') return fail('fast_rejected', 'Fast mode must be a boolean');
+    if (request.fastMode) {
+      const fastError = await rejectUndeclaredFast(request, sessionView);
+      if (fastError) return fastError;
+    }
+
+    return commit();
+
+    async function commit(): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+      // Keep creation dependencies lazy for the session page's option and model queries.
+      const [{ generateRandom }, createSessionOps, { sessionService }] = await Promise.all([
+        import('@main/core/sessions/name-generation/generateSessionName'),
+        import('@main/core/sessions/operations/createSession'),
+        import('@main/core/sessions/session-service'),
+      ]);
+
+      // 派任务(gugu-dev#181):第一句是一条真的咕咕消息(那张卡),要稳定 id —— 与桌面 use-create-session-callback 同。
+      // 不派任务时首句用发起方铸的 id(#2296):手机画的乐观首句与待发行、原生消息是同一个身份。
+      const agentCardChatId = request.taskChatId?.trim() || undefined;
+      const agentCardMessageId = agentCardChatId && !firstTurnLater ? randomUUID() : undefined;
+      const sessionId = randomUUID();
+      const files = request.files ?? [];
+      // 与桌面 composer 同一个翻译点。首轮内容的投递方式跟着腿走:聊天腿把第一句放进 ACP 启动队列,
+      // 终端腿放进 initialPrompt(与 use-create-session-callback 对 startup-capable provider 的做法同)。
+      const initialSession = {
+        ...buildInitialSessionDocument({
+          id: sessionId,
+          provider,
+          sessionView,
+          prompt: request.prompt,
+          attachmentNames: request.fileNames ?? files.map(file => file.name),
+          permissionMode,
+          model,
+          effort,
+          ...(request.fastMode !== undefined ? { fastMode: request.fastMode } : {}),
+          ...(platformModel !== undefined ? { platformModel } : {}),
+          startupOrigin: 'session-page',
+        }),
+        // A terminal reads one text: the files' lines after the words.
+        ...(!firstTurnLater ? (runtime === 'acp' ? { initialQueue: [{ text: prompt, origin: 'manual' as const, ...(files.length ? { files } : {}) }] }
+          : { initialPrompt: [prompt, ...files.map(file => file.promptText)].filter(Boolean).join('\n\n') }) : {}),
+        ...(agentCardChatId ? { taskChatId: agentCardChatId, ...(agentCardMessageId ? { initialMessageId: agentCardMessageId } : {}) } : request.initialMessageId ? { initialMessageId: request.initialMessageId } : {}),
+      };
+      const params: CreateSessionParams = {
+        projectId,
+        sessionConfig: { version: '1', name: generateRandom(), initialSession },
+        workspaceConfig: { version: '2', workspace: { kind: 'repository-instance', workspaceId } },
+        // 派的任务进群坐任务座位(不发入群提示),与桌面派任务同一口径。
+        ...(request.chatId ? { birthGroup: { chatId: request.chatId, asTask: Boolean(agentCardChatId) } } : {}),
+      };
+
+      const prepared = await createSessionOps.prepareCreateSession(params);
+      if (!prepared.success) return failStart('create_task_failed', JSON.stringify(prepared.error), provider, requestedPlatform);
+
+      const convRow = db.transaction(tx => createSessionOps.commitCreateSession(prepared.data, tx));
+      createSessionOps.finalizeCreateSession(prepared.data, convRow);
+
+      const value: SessionpageSessionCreateResult = {
+        conversationId: sessionId,
+        projectId,
+        title: initialSession.title ?? titleSource.slice(0, 60),
+        ...(agentCardMessageId ? { taskMessageId: agentCardMessageId } : {}),
+      };
+
+      // ── 从这里起会话行已经写下了:再失败也 ❌ 回一个错误让发起方留在新建页 —— 那会留下一条点不开的死行
+      //    (#6264 走查实测:侧栏一行灰字、红点,点不动)。改为照常进这条会话:第一句话在转录里,
+      //    失败原因是其后的一行、可以再试一次(spec session-always-openable)。原因码记在这台机器上,
+      //    另一台桌面、另一天打开它也看得到;日志只记固定原因码。
+      const launched = await launchCreatedSession({
+        sessionId, projectId, runtime, launchWorkspace: () => sessionService.provisionWorkspace(sessionId),
+      });
+      if (!launched.ok) {
+        const code = classifyCreateFailure(launched.code, launched.detail, { platformModel: requestedPlatform });
+        logCreateFailure(code);
+        recordStartFailure(sessionId, code);
+        return { ok: true, value: { ...value, startFailure: code } };
+      }
+      return { ok: true, value };
     }
   }
-
-  // 模型按 spawn **同一套**规则解释(`platform:` 前缀 = 咕咕平台模型,须在这条腿的目录里;
-  // 其它 = harness 自家 id)。❌ 平台 id 不在目录里不会降级成 BYOK。
-  let model: string | null = null;
-  let platformModel: { modelId: string } | null | undefined;
-  const requestedPlatform = request.model?.trim().startsWith('platform:') === true;
-  if (request.model?.trim()) {
-    try {
-      // 手机是从 createModels 给的两组里**点**出来的,解释规则见 resolveCreateModelChoice。
-      const { resolveCreateModelChoice } = await import('@main/core/sessions/spawn-model-selection');
-      const choice = await resolveCreateModelChoice(provider, runtime, request.model);
-      if (choice) ({ model, platformModel } = choice);
-    } catch (error) {
-      return failStart('model_rejected', (error as Error)?.message ?? String(error), provider, requestedPlatform);
-    }
-  }
-  const resolvedEffort = await resolveCreateEffort({ ...request, sessionView });
-  if (!resolvedEffort.ok) return resolvedEffort;
-  const effort = resolvedEffort.value;
-  return commitSessionCreation(context, { runtime, permissionMode, model, platformModel, requestedPlatform, effort });
-}
-
-function sessionCommitInput(context: SessionCreationContext, choices: SessionCreationChoices, generateRandom: () => string) {
-  const { request, staged, prompt, projectId, workspaceId, provider, sessionView } = context;
-  const { runtime, permissionMode, model, platformModel, effort } = choices;
-  // 派任务(gugu-dev#181):第一句是一条真的咕咕消息(那张卡),要稳定 id —— 与桌面 use-create-session-callback 同。
-  // 不派任务时首句用发起方铸的 id(#2296):手机画的乐观首句与待发行、原生消息是同一个身份。
-  const taskChatId = request.taskChatId?.trim() || undefined;
-  const taskMessageId = taskChatId ? (staged ? request.initialMessageId : randomUUID()) : undefined;
-  const sessionId = staged?.sessionId ?? randomUUID();
-  // 与桌面 composer 同一个翻译点。首轮内容的投递方式跟着腿走:聊天腿把第一句放进 ACP 启动队列,
-  // 终端腿放进 initialPrompt(与 use-create-session-callback 对 startup-capable provider 的做法同)。
-  const initialSession = {
-    ...buildInitialSessionDocument({
-      id: sessionId,
-      provider,
-      sessionView,
-      prompt: request.prompt,
-      ...(staged ? { attachmentNames: staged.attachmentNames } : {}),
-      permissionMode,
-      model,
-      effort,
-      ...(request.fastMode !== undefined ? { fastMode: request.fastMode } : {}),
-      ...(platformModel !== undefined ? { platformModel } : {}),
-      startupOrigin: 'session-page',
-    }),
-    ...(!staged ? (runtime === 'acp' ? { initialQueue: [{ text: prompt, origin: 'manual' as const }] } : { initialPrompt: prompt }) : {}),
-    ...(taskChatId ? { taskChatId, initialMessageId: taskMessageId } : request.initialMessageId ? { initialMessageId: request.initialMessageId } : {}),
-  };
-  const params: CreateSessionParams = {
-    projectId: projectId,
-    sessionConfig: { version: '1', name: generateRandom(), initialSession },
-    workspaceConfig: {
-      version: '2',
-      workspace: { kind: 'repository-instance', workspaceId },
-    },
-    // 派的任务进群坐任务座位(不发入群提示),与桌面派任务同一口径。
-    ...(request.chatId ? { birthGroup: { chatId: request.chatId, asTask: Boolean(taskChatId) } } : {}),
-  };
-
-  return { params, initialSession, sessionId, taskMessageId };
-}
-
-async function commitSessionCreation(context: SessionCreationContext, choices: SessionCreationChoices):
-  Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
-  const { request, staged, titleSource, projectId, provider, sessionView } = context;
-  const { runtime, requestedPlatform } = choices;
-  if (request.fastMode !== undefined && typeof request.fastMode !== 'boolean') {
-    return fail('fast_rejected', 'Fast mode must be a boolean');
-  }
-  const fastCustom = request.fastMode === true ? customModelRefFromOption(request.model?.trim()) : null;
-  if (fastCustom) {
-    if (!await (await import('@main/core/agents/custom-models')).customModelFastAllowed(request.harness, fastCustom)) {
-      return fail('fast_rejected', 'This custom model does not declare Fast over an OpenAI Chat or Responses address');
-    }
-  } else if (request.fastMode === true) {
-    if (!request.model?.trim()) return fail('fast_rejected', 'Fast requires an explicit model');
-    const catalog = await createModels({ harness: request.harness, sessionView, model: request.model });
-    if (!catalog.ok || catalog.value.fast?.model !== request.model.trim()) {
-      return fail('fast_rejected', 'Cannot verify Fast for the selected model');
-    }
-  }
-
-  /*
-   * ⚠️ 建会话那整条配方**用时再取**,❌ 不在模块顶层 import(理由见 agentPayloads 抬头)。
-   */
-  const [{ generateRandom }, createSessionOps, { sessionService }] = await Promise.all([
-    import('@main/core/sessions/name-generation/generateSessionName'),
-    import('@main/core/sessions/operations/createSession'),
-    import('@main/core/sessions/session-service'),
-  ]);
-  const { prepareCreateSession, commitCreateSession, finalizeCreateSession } = createSessionOps;
-  const { params, initialSession, sessionId, taskMessageId } = sessionCommitInput(context, choices, generateRandom);
-  const prepared = await prepareCreateSession(params);
-  if (!prepared.success) {
-    return failStart('create_task_failed', JSON.stringify(prepared.error), provider, requestedPlatform);
-  }
-
-  await staged?.beforeCommit();
-  let convRow!: SessionRow;
-  db.transaction((tx) => {
-    convRow = commitCreateSession(prepared.data, tx);
-  });
-  finalizeCreateSession(prepared.data, convRow);
-
-  const value: SessionpageSessionCreateResult = {
-    conversationId: sessionId,
-    projectId: projectId,
-    title: initialSession.title ?? titleSource.slice(0, 60),
-    ...(taskMessageId ? { taskMessageId } : {}),
-  };
-
-  // ── 从这里起会话行已经写下了:再失败也 ❌ 回一个错误让发起方留在新建页 —— 那会留下一条点不开的死行
-  //    (#6264 走查实测:侧栏一行灰字、红点,点不动)。改为照常进这条会话:第一句话在转录里,
-  //    失败原因是其后的一行、可以再试一次(spec session-always-openable)。原因码记在这台机器上,
-  //    另一台桌面、另一天打开它也看得到;日志只记固定原因码。
-  if (staged) return { ok: true, value };
-
-  const launched = await launchCreatedSession({
-    sessionId,
-    projectId,
-    runtime,
-    launchWorkspace: () => sessionService.provisionWorkspace(sessionId),
-  });
-  if (!launched.ok) {
-    const code = classifyCreateFailure(launched.code, launched.detail, { platformModel: requestedPlatform });
-    logCreateFailure(code);
-    recordStartFailure(sessionId, code);
-    return { ok: true, value: { ...value, startFailure: code } };
-  }
-  return { ok: true, value };
 }
 
 /**

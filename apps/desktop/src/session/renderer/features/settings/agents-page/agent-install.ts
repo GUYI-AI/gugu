@@ -8,130 +8,40 @@ export type AgentInstallErrorPresentation = {
 };
 
 /**
- * npm 的进度条画的是**盲文点阵**(U+2800–U+28FF)，不是控制字符也不是 ANSI 序列，
- * 所以上面两条清洗一个都盖不住它 —— 真实现场里用户看到的是一屏 `⣿⣿⣿…` 顶着
- * `npm error code EEXIST`，真正的原因被挤到看不见的地方。
+ * The details box: what the installer logged (mise's log records, progress and fixed tail already dropped by the main
+ * process), then the facts it reported about where it stopped and what it left behind.
  */
-const SPINNER_GLYPHS = /[\u2800-\u28ff]+/g;
-
-function sanitizeCommandOutput(output: string): string {
-  return output
-    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
-    .replace(SPINNER_GLYPHS, ' ')
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ')
-    .replace(/[^\S\n]{2,}/g, ' ')
-    .split('\n')
-    .map((line) => line.trim())
-    .join('\n')
-    .trim();
-}
-
-/** 够用来回答「那个路径上是谁」的最小形状；`Installation` 天然满足。 */
-type OccupantCandidate = {
-  realpath: string;
-  pathEntry: string | null;
-  version: string | null;
-  provenance: { kind: string };
-};
-
-const METHOD_LABELS: Record<string, string> = {
-  npm: 'npm',
-  homebrew: 'Homebrew',
-  go: 'go',
-  curl: 'a script install',
-  'version-manager': 'a version manager',
-  manual: 'a manual install',
-};
-
-/**
- * npm 装 -g 时若要写的 bin 链接已经被一个**不属于它**的文件占着，就报 EEXIST 并把那个路径
- * 写在 `npm error path`。这不是网络问题也不是权限问题，重试一百次都是同一个结果 —— 所以要把
- * 路径挖出来,好让上层能回答「谁占着」。拿不准就返回 null:宁可不解释,也不瞎猜一个路径。
- */
-function npmBlockedBinPath(output: string): string | null {
-  const clean = sanitizeCommandOutput(output);
-  if (!/\bEEXIST\b/.test(clean)) return null;
-  const raw =
-    clean.match(/npm error path (\S+)/)?.[1] ?? clean.match(/File exists:\s*(\S+)/)?.[1] ?? null;
-  const path = raw?.trim();
-  if (!path) return null;
-  return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) ? path : null;
-}
-
-function occupiedBinPathPresentation(
-  path: string,
-  output: string | undefined,
-  context: InstallFailureContext | undefined,
-): AgentInstallErrorPresentation {
-  const diagnostic = output ? sanitizeCommandOutput(output) : null;
-  // 只有能在枚举到的副本里认出占位者时才点名 —— 认不出就照实说「不是 npm 的文件」，
-  // ❌ 不编造一个来源。
-  const occupant = context?.installations?.find(
-    (i) => i.realpath === path || i.pathEntry === path,
-  );
-  if (!occupant) {
-    return {
-      message: copy(context?.translate, 'agentsPage.errBinPathTakenByUnknown', { path }),
-      diagnostic,
-    };
-  }
-  const method = METHOD_LABELS[occupant.provenance.kind] ?? occupant.provenance.kind;
-  const who = occupant.version ? `${method} v${occupant.version}` : method;
-  return {
-    message: copy(context?.translate, 'agentsPage.errBinPathTakenByKnown', { path, who }),
-    diagnostic,
-  };
-}
-
 function commandFailurePresentation(
   message: string,
-  output?: string,
-  facts?: {
+  facts: {
+    output?: string;
     stage?: string;
     artifacts?: Array<{ path: string; bytes: number | null }>;
   },
-  translate?: Translate,
 ): AgentInstallErrorPresentation {
-  const diagnosticParts = output ? [sanitizeCommandOutput(output)] : [];
-  if (facts?.stage) diagnosticParts.unshift(`Failed at stage: ${facts.stage}`);
-  for (const artifact of facts?.artifacts ?? []) {
+  const diagnosticParts = facts.output?.trim() ? [facts.output.trim()] : [];
+  if (facts.stage) diagnosticParts.push(`Failed at stage: ${facts.stage}`);
+  for (const artifact of facts.artifacts ?? []) {
     const size = artifact.bytes === null ? 'size unavailable' : `${artifact.bytes} bytes`;
     diagnosticParts.push(`Partial install remains at ${artifact.path} (${size}).`);
   }
-  const diagnostic = diagnosticParts.length ? diagnosticParts.join('\n\n') : null;
-  const lines = diagnostic?.split(/\n|\s{2,}/).map((line) => line.trim()).filter(Boolean) ?? [];
-  const specificCause = lines.find(
-    (line) =>
-      /\b(?:E[A-Z][A-Z0-9_]+|ECONNRESET)\b/.test(line) ||
-      /network aborted|timed out/i.test(line),
-  );
-  const genericCause = lines.find((line) => /failed|error/i.test(line));
-  const cause = specificCause ?? genericCause ?? lines[0];
-  const networkFailure = /tls handshake[^\n]*(?:eof|timeout|timed out)|\b(?:ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN)\b|connection (?:timed out|refused|reset)|tcp connect error|dns error|failed to lookup address|could not resolve host/i.test(output ?? '');
-  const hosts = new Set([...sanitizeCommandOutput(output ?? '').matchAll(/https?:\/\/([a-z0-9][a-z0-9.-]*)(?=[:/?#\s)'"\]]|$)/gi)].map((m) => m[1].toLowerCase()));
-  if (networkFailure && hosts.size === 1) {
-    return { message: copy(translate, 'agentsPage.errDownloadHostUnreachable', { host: [...hosts][0] }), diagnostic };
-  }
-  return { message: cause ? `${message}: ${cause}` : message, diagnostic };
+  return { message, diagnostic: diagnosticParts.length ? diagnosticParts.join('\n\n') : null };
 }
 
 /**
  * 文案在渲染层按错误的**类型**写,不转发主进程那边的英文 `message` —— 主进程负责事实,
- * 渲染层负责措辞。`translate` 缺省时退回英文,好让还没接上 i18n 的调用方和单测照常工作。
+ * 渲染层负责措辞。唯一例外是 `cause`:那是失败的工具自己的原话(事实,不是措辞),原样显示。`translate` 缺省时退回英文,好让还没接上 i18n 的调用方和单测照常工作。
  */
 export type Translate = ReturnType<typeof useSessionMessages>['translate'];
 type MessageKey = Parameters<Translate>[0];
 
-/** 本机枚举到的副本；给了才可能点名占位者。 */
 type InstallFailureContext = {
-  installations?: readonly OccupantCandidate[];
   translate?: Translate;
 };
 
 const FALLBACK_COPY: Partial<Record<MessageKey, string>> = {
   'agentsPage.errPermissionDenied': 'Not enough permission to run that command.',
   'agentsPage.errCommandFailed': 'The command failed',
-  'agentsPage.errDownloadHostUnreachable': 'Cannot reach the download source {host}. Check that your network can access this address, then try again.',
   'agentsPage.errPtyOpenFailed': 'Could not open a terminal to run the command: {detail}',
   'agentsPage.errUnsupportedHost':
     'Gugu cannot install this one here. Install it yourself, then pick that copy above.',
@@ -148,10 +58,6 @@ const FALLBACK_COPY: Partial<Record<MessageKey, string>> = {
     'The command finished, but the agent still cannot be found.',
   'agentsPage.errVersionUnchanged':
     'The command finished, but v{version} is still what runs ({path}) — the new version landed somewhere else.',
-  'agentsPage.errBinPathTakenByKnown':
-    '{path} already holds another copy ({who}). npm will not overwrite a file it does not own, so retrying cannot help. Pick that copy under "Change source", or remove it and try again.',
-  'agentsPage.errBinPathTakenByUnknown':
-    '{path} holds a file npm does not own, so it will not overwrite it and retrying cannot help. Remove that file, or install from a different source.',
 };
 
 function copy(
@@ -173,25 +79,21 @@ export function getAgentInstallErrorPresentation(
   const t = context?.translate;
   return match(error)
     .with({ type: 'permission-denied' }, (e) =>
-      e.stage || e.artifacts?.length
-        ? commandFailurePresentation(copy(t, 'agentsPage.errPermissionDenied'), e.output, e)
-        : { message: copy(t, 'agentsPage.errPermissionDenied'), diagnostic: null },
+      commandFailurePresentation(copy(t, 'agentsPage.errPermissionDenied'), e),
     )
-    .with({ type: 'command-failed' }, (e) => {
-      const blocked = npmBlockedBinPath(e.output);
-      return blocked
-        ? occupiedBinPathPresentation(blocked, e.output, context)
-        : commandFailurePresentation(copy(t, 'agentsPage.errCommandFailed'), e.output, e, t);
-    })
+    // @@@legacy-shim - the tool's own words lead; a host older than `cause` sends none and gets the plain sentence.
+    // Expires with the optional `cause` in the agent-config schema.
+    .with({ type: 'command-failed' }, (e) =>
+      commandFailurePresentation(e.cause ?? copy(t, 'agentsPage.errCommandFailed'), e),
+    )
     .with({ type: 'cancelled' }, (e) =>
-      commandFailurePresentation(copy(t, 'agentsPage.errInstallCancelled'), e.output, e),
+      commandFailurePresentation(copy(t, 'agentsPage.errInstallCancelled'), e),
     )
     .with({ type: 'stalled' }, (e) =>
       commandFailurePresentation(
         copy(t, 'agentsPage.errInstallStalled', {
           minutes: Math.round(e.idleMs / 60_000),
         }),
-        e.output,
         e,
       ),
     )
@@ -303,14 +205,6 @@ function pickLastFailure(
   return null;
 }
 
-export type AgentUpdateActionState = {
-  render: boolean;
-  disabled: boolean;
-  updating: boolean;
-  label: string;
-  versionLabel: string | null;
-};
-
 export function getAgentUpdateErrorPresentation(
   error: AgentUpdateError,
   context?: InstallFailureContext,
@@ -318,25 +212,21 @@ export function getAgentUpdateErrorPresentation(
   const t = context?.translate;
   return match(error)
     .with({ type: 'permission-denied' }, (e) =>
-      e.stage || e.artifacts?.length
-        ? commandFailurePresentation(copy(t, 'agentsPage.errPermissionDenied'), e.output, e)
-        : { message: copy(t, 'agentsPage.errPermissionDenied'), diagnostic: null },
+      commandFailurePresentation(copy(t, 'agentsPage.errPermissionDenied'), e),
     )
-    .with({ type: 'command-failed' }, (e) => {
-      const blocked = npmBlockedBinPath(e.output);
-      return blocked
-        ? occupiedBinPathPresentation(blocked, e.output, context)
-        : commandFailurePresentation(copy(t, 'agentsPage.errCommandFailed'), e.output, e, t);
-    })
+    // @@@legacy-shim - the tool's own words lead; a host older than `cause` sends none and gets the plain sentence.
+    // Expires with the optional `cause` in the agent-config schema.
+    .with({ type: 'command-failed' }, (e) =>
+      commandFailurePresentation(e.cause ?? copy(t, 'agentsPage.errCommandFailed'), e),
+    )
     .with({ type: 'cancelled' }, (e) =>
-      commandFailurePresentation(copy(t, 'agentsPage.errInstallCancelled'), e.output, e),
+      commandFailurePresentation(copy(t, 'agentsPage.errInstallCancelled'), e),
     )
     .with({ type: 'stalled' }, (e) =>
       commandFailurePresentation(
         copy(t, 'agentsPage.errInstallStalled', {
           minutes: Math.round(e.idleMs / 60_000),
         }),
-        e.output,
         e,
       ),
     )
@@ -369,29 +259,4 @@ export function getAgentUpdateErrorPresentation(
       diagnostic: e.path ? `${e.path} (v${e.version ?? '?'})` : null,
     }))
     .exhaustive();
-}
-
-export function getAgentUpdateActionState({
-  updateAvailable,
-  updateStrategyKind,
-  version,
-  latestVersion,
-  isUpdating,
-}: {
-  updateAvailable: boolean;
-  updateStrategyKind: string;
-  version: string | null;
-  latestVersion: string | null;
-  isUpdating: boolean;
-}): AgentUpdateActionState {
-  const canUpdate = updateAvailable && updateStrategyKind !== 'none';
-  const versionLabel = version && latestVersion ? `v${version} → v${latestVersion}` : null;
-
-  return {
-    render: canUpdate,
-    disabled: isUpdating,
-    updating: isUpdating,
-    label: isUpdating ? 'Updating...' : 'Update',
-    versionLabel,
-  };
 }

@@ -9,6 +9,7 @@ import { clearViewState } from '@/lib/viewStateTable';
 import { queryClient as replicaQueries } from '@/lib/replica';
 import type { Session } from '@shared/core/sessions/sessions';
 import type { SearchItem } from '@shared/core/search';
+import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-session-in-session';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import type { SessionPageStore } from '@renderer/features/sessions/stores/session-store';
@@ -73,9 +74,7 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({ translate: (key: string) => key }),
 }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({}) } });
-vi.mock('@renderer/lib/commands/registry', () => ({ commandRegistry: { activeCommands: [] } }));
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => ({ navigate: vi.fn() }) }));
-vi.mock('@renderer/lib/ui/shortcut', () => ({ Shortcut: () => null }));
 vi.mock('@renderer/lib/components/agent-status-indicator', () => ({ AgentStatusIndicator: () => null }));
 vi.mock('@renderer/features/global-search/search-session', () => ({ openGlobalSearch: vi.fn() }));
 vi.mock('@/lib/guguLinks', () => ({ followLink: vi.fn() }));
@@ -270,6 +269,29 @@ describe('palette search reading', () => {
       </QueryClientProvider>);
     });
   }
+
+  it('offers the composer model command without native Map.groupBy or checkVisibility', async () => {
+    const groupBy = Object.getOwnPropertyDescriptor(Map, 'groupBy')!;
+    const checkVisibility = Object.getOwnPropertyDescriptor(Element.prototype, 'checkVisibility');
+    const trigger = document.body.appendChild(document.createElement('button'));
+    const unregister = registerComposerModelCommand(trigger, vi.fn());
+    Reflect.deleteProperty(Map, 'groupBy');
+    Reflect.deleteProperty(Element.prototype, 'checkVisibility');
+    try {
+      await import('@/lib/engine-polyfills');
+      await typed('');
+      const input = host.querySelector('input')!;
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      await act(async () => { setValue.call(input, '>'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+      expect(host.querySelector('input')?.value).toBe('>');
+      expect(host.querySelector('[role="option"][data-value="session.switchModel"]')).not.toBeNull();
+    } finally {
+      Object.defineProperty(Map, 'groupBy', groupBy);
+      if (checkVisibility) Object.defineProperty(Element.prototype, 'checkVisibility', checkVisibility);
+      unregister();
+      trigger.remove();
+    }
+  });
 
   it('holds the result rows while the words are being searched, never "no results" first', async () => {
     let answer!: (items: SearchItem[]) => void;

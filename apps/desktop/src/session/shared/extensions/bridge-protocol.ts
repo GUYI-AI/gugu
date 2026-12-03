@@ -197,7 +197,11 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // `gugu.projects.list()`'s `id` and `workspace`, `{ workspace: 'project:<id>' }` in `gugu.files`, `getContext().workspace.projectId`,
 // `listAgents()[].projectId` (null: in no project), `appState.activeProjectId`, `sessions.index({ project })`. This computer's
 // own row id is refused, naming the id to use. An older host lists and takes the computer's row id.
-export const EXTENSION_API_VERSION = 70;
+// 71 (app-files-core): a chat file is one object, with no versions: `files.versions` / `files.readVersion` are gone, an entry
+// has no `version` and carries `readOnly` (fixed when the file was made; a change to it is refused `read-only`);
+// `files.replace` takes `expectedUpdatedAt` only; `files.copy(file, { name?, folder? })` makes a writable copy;
+// `files.create` / `files.upload` take `readOnly`. An older host has no `files.copy`.
+export const EXTENSION_API_VERSION = 71;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -1099,8 +1103,8 @@ export const BRIDGE_VERBS = {
   /** A `files.download` under way stopped: what it had saved goes. */
   filesDownloadStop: { needs: null, only: 'page' },
   /**
-   * A stored file's content replaced: the same file, its next version (G1), the one it had kept as history. Gated like
-   * open read-write: the file the host handed this page needs nothing, any other `files:write` (checked in `app-files.ts`).
+   * A stored file's content replaced: the same file, its new content (G1). Gated like open read-write: the file the host
+   * handed this page needs nothing, any other `files:write` (checked in `app-files.ts`).
    */
   filesReplace: { needs: null },
   /**
@@ -1108,9 +1112,8 @@ export const BRIDGE_VERBS = {
    * by a program for the files it is about to delete, all at once (the folder App's delete with item_ids).
    */
   filesCanDelete: { needs: 'files:read' },
-  /** A chat file's kept versions, and one version's content (G2). Gated like open read-only, in `app-files.ts`. */
-  filesVersions: { needs: null },
-  filesReadVersion: { needs: null },
+  /** A writable copy of a chat file (a read-only one's way to change): read like opening it, made like `filesCreate`. */
+  filesCopy: { needs: 'files:write' },
   /** Hear (or stop hearing) that files changed in one place: `files.onChanged(place, fn)`, the `filesChanged` event. */
   filesWatch: { needs: 'files:read' },
   /**
@@ -1240,8 +1243,9 @@ export function callRefusal(
  * - `not-found` / `ambiguous`: `gugu.files` naming a file that is not there, or not only once.
  * - `too-large`: an upload over the workspace's per-file limit.
  * - `rate-limited`: `dispatch` to a member of a chat over the server's limit (30 a minute per person and App); later ones go through.
- * - `stale-version`: the pinned version of a range-read file is no longer available.
- * - `content-changed`: `files.replace(…, { expectedVersion })` on a file replaced since that version was read.
+ * - `content-changed`: `files.replace(…, { expectedUpdatedAt })` on a file changed since it was read; a range read of a
+ *   stored file whose content changed since it was opened.
+ * - `read-only`: a change to a read-only file (`entry.readOnly`): `files.copy` makes a writable copy.
  * - `unavailable`: `readAgentHistory` on an agent that is there, whose conversation gugu has no way to read now (not open,
  *   and its engine keeps no record gugu reads) — apart from `not-found`, an agent you cannot see (#7126); and a `machine`
  *   verb (`callProgram`, the data folder) for a session on another machine that is offline, too old or did not answer;
@@ -1253,7 +1257,7 @@ export function callRefusal(
  */
 export const BRIDGE_ERROR_CODES = [
   'denied', 'invalid', 'failed', 'not-found', 'ambiguous', 'too-large', 'rate-limited', 'content-changed', 'unavailable',
-  'name-taken', 'not-installed', 'version-mismatch', 'stale-version', 'machine-outdated',
+  'name-taken', 'not-installed', 'version-mismatch', 'read-only', 'machine-outdated',
   // This computer cannot open that file: it is on another machine, with nothing here to open it through.
   'elsewhere',
 ] as const;
@@ -1261,7 +1265,7 @@ export type BridgeErrorCode = (typeof BRIDGE_ERROR_CODES)[number];
 
 /**
  * What a failure says beyond its code, for an App to branch on without reading the sentence: `reason` names which refusal
- * of that code it was (`invalid` → `folder`, `live-text-file`, `expected-version`; `content-changed` → `replaced-since`
+ * of that code it was (`invalid` → `folder`, `live-text-file`, `expected-updated-at`; `content-changed` → `replaced-since`
  * with the file's `name`, `now` and `expected`, `old-not-found`; `ambiguous` → `old-matches-many`), plus the numbers it is about.
  */
 export type ErrorDetail = { reason: string } & Record<string, string | number>;

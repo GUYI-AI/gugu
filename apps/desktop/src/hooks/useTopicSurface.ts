@@ -4,7 +4,7 @@
 // ❌ 不另开分栏/右栏 —— 纠正清单 #62「点话题 = 换主会话,不开在右侧栏」。
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react'
 import type { ChatItem, MessageItem, TopicSummary } from '@gugu/core/shared/types/chat'
-import { parseComposerCard } from '@gugu/core/shared/ui/taskCardModels'
+import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { topicService } from '@/lib/topics'
 import { useChatStore, type ChatContextValue } from '@/store/chatContext'
 import { topicsSourceChatId, useTopicsOfChat } from './useTopics'
@@ -76,7 +76,7 @@ async function openTopicForMessage(
     const created = await createTopic({
       sourceChatId: chatId,
       sourceMessageId,
-      // 任务卡上开的话题(手机点卡、老卡还没有话题时)叫任务那句话,❌ 落成服务端的默认名。
+      // Agent 卡 上开的话题(手机点卡、老卡还没有话题时)叫任务那句话,❌ 落成服务端的默认名。
       name: source.content_type === 'text' ? topicNameFromMessage(source.content)
         : source.content_type === 'card' ? topicNameFromMessage(parseComposerCard(source.content)?.text) : null,
     })

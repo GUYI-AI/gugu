@@ -1,6 +1,6 @@
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { OpenSuperseded } from '@/lib/guguLinks';
-import { action, runInAction } from 'mobx';
+import { action, reaction, runInAction } from 'mobx';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import type { AppOpenWithDetail } from '@shared/extensions/app-runtime-protocol';
 import { displayNameOf, fileOpenersFor } from '@shared/extensions/file-openers';
@@ -14,6 +14,8 @@ import type { PaneStore } from '@renderer/features/tabs/pane-store';
 import { createTabView } from '@renderer/features/tabs/tab-view-factory';
 import { TabViewPersistor } from '@renderer/features/tabs/tab-view-persistor';
 import { readChatSummary } from '@/lib/chatSummariesBridge';
+import { groupParticipantPanes } from '../group-participant-panes';
+import { returnToScreen } from '@renderer/app/screen-layout-actions';
 import { groupPageSlot, isWaitingItem, type PanelItem } from './chat-panel-item';
 import { keepRestore, takeRestore } from './chat-tab-restores';
 import {
@@ -56,6 +58,13 @@ export function chatLayoutOf(chatId: string): ChatLayout {
     if (!chatTabOf(layout)) layout.open(CHAT_TAB_KIND, { chatId }, { from: null, intent: 'newTab' });
     layout.setViewActive(true);
     layout.startPersistence();
+  });
+  // A page asked for (its tab) while the block has no room to draw it beside the chat: the participant
+  // beside the group gives its width back. With room for all of them, nothing leaves.
+  reaction(() => layout.focusedPane.resolvedActiveTabId, (tabId) => {
+    const kind = tabId ? layout.focusedPane.entries.get(tabId)?.kind : undefined;
+    if (!tabId || !kind || kind === CHAT_TAB_KIND || !layout.narrow) return;
+    if (groupParticipantPanes.hide(chatId)) returnToScreen();
   });
   return layout;
 }
@@ -154,7 +163,7 @@ export const openPanelItem = action(function openPanelItem(
   // A waiting page becomes what was asked, in place: the one this open put up (`wait`); else, for a waiting page asked
   // again, the chat's waiting page (the later ask takes it over); else the one waiting for this same file.
   const waiting = panelTabsOf(chatId).find((tab) => isWaitingItem(tab.item)
-    && (opts?.wait ? tab.item.waitId === opts.wait : isWaitingItem(item) || tab.item.itemId === item.itemId && tab.item.snapshot === item.snapshot));
+    && (opts?.wait ? tab.item.waitId === opts.wait : isWaitingItem(item) || tab.item.itemId === item.itemId));
   if (waiting) {
     replacePanelItem(chatId, waiting.tabId, item);
     return waiting.tabId;
@@ -299,7 +308,7 @@ type ChatOpenAsk =
   | { app: string; tab?: string; from?: string }
   | { itemId: string; at?: Record<string, string>; opener: AppOpenWithDetail; message?: MessageItem; restore?: () => void; from?: string; receipt?: ChatFileOpenReceipt }
   | { waiting: FileWait & { waitId: string } };
-type FileWait = { itemId: string; snapshot?: number; fileName?: string; message?: MessageItem; from?: string; intent?: TabOpenIntent };
+type FileWait = { itemId: string; fileName?: string; message?: MessageItem; from?: string; intent?: TabOpenIntent };
 
 const asks = new Map<string, ChatOpenAsk>();
 /**

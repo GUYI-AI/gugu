@@ -374,7 +374,7 @@ test('client identity survives real Pi snapshot, incremental, older and reopened
 
 test('file input projection survives a host restart and job cleanup, without changing unmatched native records', async () => {
   const f = await fixture(), at = 1_700_000_000_000;
-  const files = [{ itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }];
+  const files = [{ itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }];
   try {
     f.agent.fileInputs = { u1: { text: 'original caption', files } };
     await f.write([row('u1', null, at, { role: 'user', content: 'original caption\n\n[File saved at local path: /private/brief.txt]' }), row('a1', 'u1', at + 1, assistant('read it'))]);

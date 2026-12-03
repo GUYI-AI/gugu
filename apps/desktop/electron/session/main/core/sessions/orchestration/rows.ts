@@ -2,16 +2,14 @@ import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatMo
 import type { SessionSummary } from '@gugu/session-core/acp';
 import { and, eq, inArray, like } from 'drizzle-orm';
 import { readSessionPreview } from '@main/core/session-timeline/preview-rpc';
-import {
-  parseAgentStatus,
-  parseAgentStatusDetail,
-} from '@gugu/core/shared/agentStatus';
+import { parseAgentStatus, parseAgentStatusDetail } from '@gugu/core/shared/agentStatus';
 import { db } from '@main/db/client';
 import { messages, sessions } from '@main/db/schema';
 import { sessionLife } from '../session-life';
 import { displayStatus } from '@shared/core/sessions/session-life';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { sessionModelFromDecision, type SessionModel } from '../session-model-fact';
+import { sessionReportedModels } from '../session-reported-model';
 import { sessionParentId, sessionSpawnerId } from '../utils';
 import { sessionName } from '../session-name';
 import { transportOf } from '../session-row-readers';
@@ -19,10 +17,7 @@ import type { SessionCallerContext, SessionPreview, SessionRow, SessionSnapshot 
 
 export { allSessionRows, projectSessionRows, transportOf } from '../session-row-readers';
 
-/**
- * 一条会话的近况:与 working 栏悬浮卡同一份投影(MessagePreview,#6357),`ended` 是最后一轮怎么收的。
- * entries 去掉给界面对位用的 id。读不到这一条的记录就照实说读不到,❌ 让整张列表失败。
- */
+/** Share the UI preview, dropping its row keys and returning failures per session. */
 export async function sessionPreview(sessionId: string): Promise<SessionPreview> {
   const read = await readSessionPreview(sessionId);
   if (!read.ok) return { error: read.error };
@@ -30,31 +25,19 @@ export async function sessionPreview(sessionId: string): Promise<SessionPreview>
   return { ...rest, entries: entries.map(({ id: _id, ...entry }) => entry) };
 }
 
-/**
- * 平台决策在会话**创建时**写一次、删除会话时收回，生命期内不变（`platform-model-selection` 的
- * 唯一两个写入点）。
- */
 export async function sessionModel(row: SessionRow): Promise<SessionModel> {
-  return sessionModelFromDecision(
-    await sessionPlatformModel(row.id),
-    row.config?.model ?? null,
-  );
+  const [decision, reported] = await Promise.all([sessionPlatformModel(row.id), sessionReportedModels([row.id])]);
+  return sessionModelFromDecision(decision, row.config?.model ?? null, reported.get(row.id) ?? null);
 }
 
-/** 这几个 id 里哪些是这台机器上的会话(含已归档)。 */
 export async function localSessionIds(ids: readonly string[]): Promise<string[]> {
   if (!ids.length) return [];
-  const rows = await db
-    .select({ id: sessions.id })
-    .from(sessions)
+  const rows = await db.select({ id: sessions.id }).from(sessions)
     .where(inArray(sessions.id, [...new Set(ids)]));
   return rows.map((row) => row.id);
 }
 
-/**
- * The msg ids of the deliveries this session was given that start with `prefix` — what session_message's
- * reply_to_message_id may name when written short (idPrefix.ts). Read from the envelopes as stored (`msg="msg:<uuid>"`).
- */
+/** Resolve a short reply id against the stored delivery envelopes. */
 export async function receivedMessageIds(sessionId: string, prefix: string): Promise<string[]> {
   const wanted = prefix.toLowerCase();
   if (!/^[0-9a-f-]+$/.test(wanted)) return [];
@@ -64,11 +47,7 @@ export async function receivedMessageIds(sessionId: string, prefix: string): Pro
   return [...new Set(ids.filter((id) => id.startsWith(wanted)))];
 }
 
-/**
- * agent 看见的 `session_id` **就是** conversation id —— 产品只有这一枚会话地址，不再有第二个 id 与它并列
- * 或需要互相翻译。graph channel 用它，宿主行关联也用它；它是主键，因此天然唯一、稳定，且对 agent 可见。
- * ❌ 别再为「产品地址」另起一列：那既造出翻译层，也造出两个 id 不一致时谁说了算的问题。
- */
+/** The conversation key is the address used by agents and the host. */
 export function resolveSessionRow(rows: SessionRow[], sessionId: string): SessionRow {
   const row = rows.find((candidate) => candidate.id === sessionId);
   if (!row) throw new Error('session not found on this machine — session_peers lists the sessions here (session_peers with device lists another machine\'s), a chat member is reached via message_send.');
@@ -82,9 +61,8 @@ export function snapshot(
   /** Outward project ids (project-public-id.ts): a session in no project group has project_id null. */
   outward: (localProjectId: string) => string | null,
 ): SessionSnapshot {
-  const transport = transportOf(row);
-  const runtime = transport === 'acp' ? (summaries[row.id] ?? null) : null;
-  return { ...sessionMetadata(row, outward), model, runtime };
+  const metadata = sessionMetadata(row, outward);
+  return { ...metadata, model, runtime: metadata.transport === 'acp' ? (summaries[row.id] ?? null) : null };
 }
 
 export function sessionMetadata(row: SessionRow, outward: (localProjectId: string) => string | null): Omit<SessionSnapshot, 'model' | 'runtime'> {
@@ -108,43 +86,26 @@ export function sessionMetadata(row: SessionRow, outward: (localProjectId: strin
   };
 }
 
-/**
- * 列表工具的默认顺序:最近活动在前(侧栏同一列 `last_interacted_at`,侧栏也按解析后的时间比)。从没交互过的排在最后。
- */
-export function byLastActiveDesc(a: { session_id: string; last_active_at: string | null }, b: { session_id: string; last_active_at: string | null }): number {
-  // 同一刻(含从没交互过的)按会话 id:次序稳定,翻页、跨机器合并后都一样(compareByRecentActivity)。
+export function byLastActiveDesc(a: { session_id: string; last_active_at: string | null }, b: typeof a): number {
+  // Stable session-id ties keep local and cross-device pagination in the same order.
   const stamp = (row: typeof a) => ({ id: row.session_id, activityMs: activityMs(row.last_active_at, null) });
   return compareByRecentActivity(stamp(a), stamp(b));
 }
 
-/**
- * 一条会话在工具里的状态 = 运行时这一轴压过活动这一轴(spec agent-status-writer):
- *  - 运行时:ACP 读 session-life 的投影(displayStatus);终端腿是 spawn 起动门还开着;
- *  - 否则是状态写入者写下的那一句,用 core 的词原样给(侧栏、session_peers、手机读的是同一份)——
- *    两种腿同一个来源,❌ 从 ACP 摘要再推一遍活动,❌ 另起一套词。没有状态源就是 `null`,❌ 猜一个终态。
- * 进程在不在不是一种状态(#6546):停掉、没起的会话照样收得进 `session_message`(发送方按原会话唤醒它),
- * 所以 ❌ 由「没有运行时」推出一个 `closed`。
- */
+/** Runtime startup can override persisted activity. Offline sessions may still receive messages. */
 export function sessionStatus(row: SessionRow): SessionSnapshot['status'] {
-  // 归档 = 离开会话列表、只在会话历史里(#6720):行照列,状态说它已经收起,❌ 从列表里滤掉。
+  // #6720 Archived rows leave the active session list but remain available to session history.
   if (row.archivedAt) return 'archived';
-  // ACP: session-life's projection is the lifecycle axis (contract §3, the one composition point).
   if (transportOf(row) === 'acp') return displayStatus(sessionLife().status(row.id), parseAgentStatus(row.agentStatus));
   if (row.config?.spawnStartupState === 'starting') return 'starting';
   return parseAgentStatus(row.agentStatus);
 }
 
+// Capability-bundle A2: session-page actions apply to both panel and terminal; the bridge has already rejected non-session-page callers.
 export async function callerRow(context: SessionCallerContext): Promise<SessionRow> {
-  const [row] = await db
-    .select()
-    .from(sessions)
-    .where(
-      and(eq(sessions.id, context.sessionId), eq(sessions.projectId, context.projectId))
-    )
+  const [row] = await db.select().from(sessions)
+    .where(and(eq(sessions.id, context.sessionId), eq(sessions.projectId, context.projectId)))
     .limit(1);
   if (!row) throw new Error('current session no longer exists');
-  // No transport gate here on purpose. Being a session-page conversation is what makes these actions
-  // meaningful; whether the user is looking at a panel or a terminal is not (spec capability-bundle A2).
-  // Callers with no session-page conversation at all are turned away upstream, at the bridge.
   return row;
 }

@@ -54,7 +54,7 @@ afterEach(() => {
 })
 
 it('exposes all controls on the first local queue frame and edits in place without losing attachments', async () => {
-  await installed.outbox.edit('first', { ...held('first', 1), files: [{ itemId: 'file', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] })
+  await installed.outbox.edit('first', { ...held('first', 1), files: [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] })
   vi.useFakeTimers()
   await render()
   expect(queue.props.queuedPrompts.map(prompt => [prompt.id, prompt.locked])).toEqual([['first', undefined], ['second', undefined]])

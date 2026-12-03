@@ -135,20 +135,16 @@ class HermesSqliteSource extends SqlitePollSource<SessionRecordLocator> {
         if (!row._compressed_summary) this.seen += 1;
         entries.push(...this.decode(row));
       }
-      if (rows.length < READ_PAGE_ROWS) { this.finishNew(entries); return; }
+      const lastPage = rows.length < READ_PAGE_ROWS;
+      // 会话关了(`ended_at`)还没收尾的那一轮,就停在了它最后一行的形状上。
+      if (lastPage && this.openTurn) {
+        const session = this.db!.prepare('select ended_at from sessions where id = ?')
+          .get(this.locator.providerSessionId) as { ended_at: number | null } | undefined;
+        if (session?.ended_at != null) entries.push(this.close(this.openTurn, millis(session.ended_at)));
+      }
       if (entries.length > 0) this.events!.onEntries(entries);
+      if (lastPage) return;
     }
-  }
-
-  private finishNew(entries: RecordEntry[]): void {
-    // 会话关了(`ended_at`)还没收尾的那一轮,就停在了它最后一行的形状上。
-    if (this.openTurn) {
-      const session = this.db!.prepare('select ended_at from sessions where id = ?').get(this.locator.providerSessionId) as
-        | { ended_at: number | null }
-        | undefined;
-      if (session?.ended_at != null) entries.push(this.close(this.openTurn, millis(session.ended_at)));
-    }
-    if (entries.length > 0) this.events!.onEntries(entries);
   }
 
   private close(open: OpenTurn, at: number): RecordEntry {

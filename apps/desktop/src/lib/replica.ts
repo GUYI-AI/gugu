@@ -157,7 +157,8 @@ const readFromKey = async (context: QueryFunctionContext) => {
   const hash = hashKey(queryKey)
   const before = writes.get(hash) ?? 0
   const overtaken = () => (writes.get(hash) ?? 0) !== before && queryClient.getQueryData(queryKey) !== undefined
-  const start = starting = { context, asked: false }
+  const start = { context, asked: false }
+  starting = start
   try {
     let read: Promise<unknown>
     try { read = definition.read(owner, ...args) } finally { starting = null }
@@ -167,8 +168,7 @@ const readFromKey = async (context: QueryFunctionContext) => {
   } catch (error) {
     // A read stopped because nobody shows its entry any more did not fail.
     if (start.asked && context.signal.aborted) throw error
-    // A failed read is logged here with its model, once until the entry reads again (a poll failing every 750 ms says it
-    // once): ❌ a catch that logs and rethrows in each reader.
+    // Repeated poll failures log once until the entry reads successfully.
     if (!failing.has(hash)) replicaLog.warn({ model: name, args, error: String(error) }, `${name}: read failed`)
     failing.add(hash)
     if (!overtaken()) throw error
@@ -424,8 +424,9 @@ export function followRendererSession(event: string, userId: string | null, gene
   setAccount({ id: account.id, live: false })
 }
 
+const readIdentityGeneration = (user: { app_metadata?: Record<string, unknown> }) => String(user.app_metadata?.gugu_identity_generation ?? 0)
 observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null,
-  session ? String(session.user.app_metadata?.gugu_identity_generation ?? 0) : undefined))
+  session ? readIdentityGeneration(session.user) : undefined))
 
 function subscribeAccount(listener: () => void): () => void {
   accountListeners.add(listener)
@@ -436,7 +437,7 @@ const accountSnapshot = () => account
 // ── snapshot across restarts ─────────────────────────────────────────────────────────────────────────────────────
 
 type SnapshotEntry = { key: QueryKey; value: unknown; at: number }
-type Snapshot = Record<string, SnapshotEntry>
+type Snapshot = Partial<Record<string, SnapshotEntry | null>>
 type Limits = NonNullable<Definition<unknown[], unknown>['persist']>
 
 function dropKept(key: QueryKey): void {
@@ -472,10 +473,9 @@ function writeSnapshotEntry(key: QueryKey, value: unknown, at: number, limits: L
   if (owner !== DEVICE && owner !== account.id) return
   const name = String(key[0])
   const snapshot = readSnapshot(owner)
-  // Entries are dropped by age: models load with their chunks, so "not registered yet" is not "gone". A model whose
-  // value changes shape takes a new name; its old entries age out here.
+  // Entries age out even before their lazy model registers.
   for (const [hash, entry] of Object.entries(snapshot)) {
-    if (!(entry?.at > Date.now() - SNAPSHOT_MAX_AGE_MS)) delete snapshot[hash]
+    if (!entry || !(entry.at > Date.now() - SNAPSHOT_MAX_AGE_MS)) delete snapshot[hash]
   }
   let entry: SnapshotEntry
   try {
@@ -494,7 +494,8 @@ function writeSnapshotEntry(key: QueryKey, value: unknown, at: number, limits: L
     refuseSnapshotWrite(name, `entry is ${bytes} B, its limit ${limits.maxBytes} B`)
   } else {
     snapshot[hashKey(key)] = entry
-    const own = Object.entries(snapshot).filter(([, kept]) => kept.key[0] === name).sort(([, x], [, y]) => y.at - x.at)
+    const own = Object.entries(snapshot).flatMap(([hash, kept]) => kept?.key[0] === name ? [[hash, kept.at] as const] : [])
+      .sort(([, x], [, y]) => y - x)
     for (const [hash] of own.slice(limits.maxEntries)) delete snapshot[hash]
   }
   writeSnapshot(owner, snapshot, name)
@@ -659,13 +660,37 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
   const first = !definitions.has(definition.name)
   definitions.set(definition.name, definition as Definition<unknown[], unknown>)
   if (first) pruneSnapshot(definition as Definition<unknown[], unknown>)
-  const { written, read } = replicaSharing(definition)
+  // Writes reuse equal values; reads can also merge. Freeze development values so readers safely compare identities.
+  const written = (shown: unknown, next: unknown) => freezeInDev(replaceEqualDeep(shown, next))
+  const read = definition.merge
+    ? (shown: unknown, next: unknown) => freezeInDev(shown === undefined ? next : definition.merge!(shown as V, next as V))
+    : written
   queryClient.setQueryDefaults([definition.name], { gcTime: definition.keep ?? Infinity, structuralSharing: written })
-  const options = (key: QueryKey) => replicaQueryOptions(definition, read, key)
+  const options = (key: QueryKey) => ({
+    queryKey: key,
+    staleTime: definition.fresh ?? 0,
+    gcTime: definition.keep ?? Infinity,
+    retry: typeof definition.retry === 'function' ? retryPolicyOf(definition.retry, key) : definition.retry ?? false,
+    ...(definition.retryDelay ? { retryDelay: definition.retryDelay } : {}),
+    ...(definition.refreshEvery ? { refetchInterval: refetchIntervalOf(definition.refreshEvery, key) } : {}),
+    refetchOnWindowFocus: definition.refreshOnFocus ? (definition.fresh === Infinity ? 'always' as const : true) : false,
+    networkMode: typeof definition.networkMode === 'function' ? definition.networkMode(...(key.slice(2) as Later<A>))
+      : definition.networkMode ?? (definition.scope === DEVICE ? 'always' : 'online'),
+    structuralSharing: read,
+  })
   const key = (...args: A): QueryKey | null => {
     const owner = ownerOf(definition.scope)
     return owner ? [definition.name, owner, ...args] : null
   }
+  const matches = (queryKey: QueryKey, args: Partial<A>) => {
+    const owner = ownerOf(definition.scope)
+    return queryKey[0] === definition.name && !!owner && queryKey[1] === owner && argsMatch(queryKey, args)
+  }
+  const entryOf = (query: Query): Entry<A, V> => ({
+    args: query.queryKey.slice(2) as A,
+    reading: readingOfState(query.state, query.isStaleByTime(definition.fresh ?? 0), query.queryKey) as Reading<V>,
+    fetching: query.state.fetchStatus === 'fetching',
+  })
   const requireKey = (args: A): QueryKey => {
     const k = key(...args)
     if (!k) throw new Error(`${definition.name}: no signed-in account to read for`)
@@ -696,68 +721,6 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       const k = requireKey(args)
       return { set: (value) => { if (k[1] === ownerOf(definition.scope)) putValue(k, value) } }
     },
-    ...replicaEntries(definition),
-    isFetching: (...args) => {
-      const k = key(...args)
-      return !!k && queryClient.getQueryState(k)?.fetchStatus === 'fetching'
-    },
-    isShown: (...args) => {
-      const k = key(...args)
-      return !!k && (queryClient.getQueryCache().find({ queryKey: k, exact: true })?.getObserversCount() ?? 0) > 0
-    },
-    // A holder follows the same entry and watch feed as a visible reader.
-    hold: (...args) => holdReplicaEntry(key(...args), options),
-    reset: replicaReset(key),
-    refresh: async (...args) => {
-      const owner = ownerOf(definition.scope)
-      if (owner) await refreshWhere(definition as Definition<unknown[], unknown>, matching(definition as Definition<unknown[], unknown>, owner, args))
-    },
-    reread: replicaReread(definition, requireKey, () => model),
-  }
-  models.set(definition.name, model as unknown as Replica<unknown[], unknown>)
-  return model
-}
-
-function replicaSharing<A extends unknown[], V>(definition: Definition<A, V>) {
-  // Sharing is react-query's own, as it always was: a write (setQueryData, an optimistic write, a restored snapshot) keeps
-  // equal data's existing object (`replaceEqualDeep`); a read also goes through the model's `merge`. The only addition:
-  // in development the result is frozen — readers keep values by identity (`useReplica`), so a value changed in place
-  // would never reach them.
-  const written = (shown: unknown, next: unknown) => freezeInDev(replaceEqualDeep(shown, next))
-  const read = definition.merge
-    ? (shown: unknown, next: unknown) => freezeInDev(shown === undefined ? next : definition.merge!(shown as V, next as V))
-    : written
-  return { written, read }
-}
-
-function replicaQueryOptions<A extends unknown[], V>(
-  definition: Definition<A, V>, read: (shown: unknown, next: unknown) => unknown, key: QueryKey,
-) {
-  return {
-    queryKey: key,
-    staleTime: definition.fresh ?? 0,
-    gcTime: definition.keep ?? Infinity,
-    retry: typeof definition.retry === 'function' ? retryPolicyOf(definition.retry, key) : definition.retry ?? false,
-    ...(definition.retryDelay ? { retryDelay: definition.retryDelay } : {}),
-    ...(definition.refreshEvery ? { refetchInterval: refetchIntervalOf(definition.refreshEvery, key) } : {}),
-    refetchOnWindowFocus: definition.refreshOnFocus ? (definition.fresh === Infinity ? 'always' as const : true) : false,
-    networkMode: typeof definition.networkMode === 'function' ? definition.networkMode(...(key.slice(2) as Later<A>))
-      : definition.networkMode ?? (definition.scope === DEVICE ? 'always' : 'online'),
-    structuralSharing: read,
-  }
-}
-
-function replicaEntries<A extends unknown[], V>(definition: Definition<A, V>): Pick<Replica<A, V>, 'subscribe' | 'entries'> {
-  const matches = (queryKey: QueryKey, args: Partial<A>) => {
-    const owner = ownerOf(definition.scope)
-    return queryKey[0] === definition.name && !!owner && queryKey[1] === owner && argsMatch(queryKey, args)
-  }
-  const entryOf = (query: Query): Entry<A, V> => ({
-    args: query.queryKey.slice(2) as A,
-    reading: readingOfState(query.state, query.isStaleByTime(definition.fresh ?? 0), query.queryKey) as Reading<V>,
-    fetching: query.state.fetchStatus === 'fetching',
-  })
-  return {
     subscribe: (args, listener) => queryClient.getQueryCache().subscribe((event: ReplicaCacheEvent) => {
       if (event.type !== 'updated' && event.type !== 'removed') return
       if (!matches(event.query.queryKey, args)) return
@@ -767,65 +730,67 @@ function replicaEntries<A extends unknown[], V>(definition: Definition<A, V>): P
     }),
     entries: (...args) => queryClient.getQueryCache().findAll({ queryKey: [definition.name] })
       .filter((query) => matches(query.queryKey, args)).map(entryOf),
-  }
-}
-
-// A holder is an observer of the entry, as a surface is: read when missing or stale, read again on every refresh, and
-// its feed followed (followWatch). ❌ A feed without the observer: refresh reads only observed entries, so a held entry
-// would keep its first answer while its feed fired.
-function holdReplicaEntry(k: QueryKey | null, options: (key: QueryKey) => ReturnType<typeof replicaQueryOptions>) {
-  if (!k) return () => undefined
-  const stop = new QueryObserver(queryClient, options(k)).subscribe(() => undefined)
-  let held = true
-  return () => { if (held) { held = false; stop() } }
-}
-
-function replicaReset<A extends unknown[]>(key: (...args: A) => QueryKey | null): (...args: A) => Promise<void> {
-  return async (...args) => {
-    const k = key(...args)
-    if (!k) return
-    // The kept copy goes too: a reset whose read never lands must not come back at the next start.
-    dropKept(k)
-    lastFailure.delete(hashKey(k))
-    await queryClient.resetQueries({ queryKey: k, exact: true }).catch(() => undefined)
-  }
-}
-
-function replicaReread<A extends unknown[], V>(
-  definition: Definition<A, V>, requireKey: (args: A) => QueryKey, model: () => Replica<A, V>,
-): Replica<A, V>['reread'] {
-  return async (...args) => {
-    const k = requireKey(args)
-    if (model().isShown(...args)) {
-      await model().refresh(...args)
-      // Shown, the refresh has read it: that answer, ❌ a second read (a `fresh: 0` value is stale at once).
-      const state = queryClient.getQueryState(k)
-      if (state?.data !== undefined && !state.isInvalidated) return state.data as V
-    }
-    // Not shown (or the refresh left it unread): a read of its own, begun now, ❌ joining one already on its way (it may
-    // predate a change). Its answer is put as a write (@@@write-over-read): the earlier read cannot overwrite it, and of
-    // two rereads the later one stays.
-    const hash = hashKey(k)
-    const mine = (rereads.get(hash) ?? 0) + 1
-    rereads.set(hash, mine)
-    const latest = () => rereads.get(hash) === mine && k[1] === ownerOf(definition.scope)
-    let value: V
-    try {
-      value = await readFromKey({ queryKey: k } as QueryFunctionContext) as V
-    } catch (error) {
-      // The failure is the reading's (a surface shown later says it), ❌ the earlier answer left standing as now.
-      if (latest()) {
-        const query = queryClient.getQueryCache().build(queryClient, { queryKey: k })
-        query.setState({ ...query.state, status: 'error', error: error as Error, errorUpdatedAt: Date.now() })
+    isFetching: (...args) => {
+      const k = key(...args)
+      return !!k && queryClient.getQueryState(k)?.fetchStatus === 'fetching'
+    },
+    isShown: (...args) => {
+      const k = key(...args)
+      return !!k && (queryClient.getQueryCache().find({ queryKey: k, exact: true })?.getObserversCount() ?? 0) > 0
+    },
+    // Hold with an observer so both feed updates and refresh reads reach the held entry.
+    hold: (...args) => {
+      const k = key(...args)
+      if (!k) return () => undefined
+      const stop = new QueryObserver(queryClient, options(k)).subscribe(() => undefined)
+      let held = true
+      return () => { if (held) { held = false; stop() } }
+    },
+    reset: async (...args) => {
+      const k = key(...args)
+      if (!k) return
+      // The kept copy goes too: a reset whose read never lands must not come back at the next start.
+      dropKept(k)
+      lastFailure.delete(hashKey(k))
+      await queryClient.resetQueries({ queryKey: k, exact: true }).catch(() => undefined)
+    },
+    refresh: async (...args) => {
+      const owner = ownerOf(definition.scope)
+      if (owner) await refreshWhere(definition as Definition<unknown[], unknown>, matching(definition as Definition<unknown[], unknown>, owner, args))
+    },
+    reread: async (...args) => {
+      const k = requireKey(args)
+      if (model.isShown(...args)) {
+        await model.refresh(...args)
+        const state = queryClient.getQueryState(k)
+        // Use the refresh result even at fresh:0, where it is already stale; reading again doubles the request.
+        if (state?.data !== undefined && !state.isInvalidated) return state.data as V
       }
-      throw error
-    }
-    if (latest()) {
-      const shown = queryClient.getQueryData(k) as V | undefined
-      putValue(k, shown !== undefined && definition.merge ? definition.merge(shown, value) : value)
-    }
-    return value
+      // @@@write-over-read Start afresh; an earlier read cannot overwrite this result, and the latest reread wins.
+      const hash = hashKey(k)
+      const mine = (rereads.get(hash) ?? 0) + 1
+      rereads.set(hash, mine)
+      const latest = () => rereads.get(hash) === mine && k[1] === ownerOf(definition.scope)
+      let value: V
+      try {
+        value = await readFromKey({ queryKey: k } as QueryFunctionContext) as V
+      } catch (error) {
+        // The failure is the reading's (a surface shown later says it), ❌ the earlier answer left standing as now.
+        if (latest()) {
+          const query = queryClient.getQueryCache().build(queryClient, { queryKey: k })
+          query.setState({ ...query.state, status: 'error', error: error as Error, errorUpdatedAt: Date.now() })
+        }
+        throw error
+      }
+      if (latest()) {
+        const shown = queryClient.getQueryData(k) as V | undefined
+        putValue(k, shown !== undefined && definition.merge ? definition.merge(shown, value) : value)
+      }
+      return value
+    },
   }
+  models.set(definition.name, model as unknown as Replica<unknown[], unknown>)
+  return model
 }
 
 /** react-query asks the interval and the retry of the query; a definition asks them of the value shown, the failure and its arguments. */
@@ -904,12 +869,13 @@ let readsOnce = 0
  * One read that is not kept (a file's bytes for one preview, a one-off check), retried as a model's reads are: ❌ a hand
  * loop with timers. Nothing is cached: the next call reads again.
  */
-export function readOnce<V>(read: () => Promise<V>, options: Pick<Definition<[], V>, 'retry' | 'retryDelay'> = {}): Promise<V> {
+export function readOnce<V>(read: () => Promise<V>, options: Pick<Definition<[], V>, 'retry' | 'retryDelay'> & { networkMode?: 'online' | 'always' } = {}): Promise<V> {
   return queryClient.fetchQuery({
     queryKey: ['read-model:once', ++readsOnce],
     queryFn: read,
     gcTime: 0,
     retry: options.retry ?? 0,
+    ...(options.networkMode ? { networkMode: options.networkMode } : {}),
     ...(options.retryDelay ? { retryDelay: options.retryDelay } : {}),
   })
 }

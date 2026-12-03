@@ -8,7 +8,6 @@ import { Popover } from '../ui/Popover'
 import { useTranslation } from 'react-i18next'
 import { useToast } from '../toastContext'
 import { downloadAttachment } from '../../lib/attachmentBytes'
-import { motion, AnimatePresence } from 'framer-motion'
 import { GroupAvatarSlot } from './StickyGroupAvatar'
 import { MessageSenderAvatar } from './MessageSenderAvatar'
 import { platform } from '../../platform'
@@ -20,13 +19,11 @@ import { MessageMetaRow } from './MessageMetaRow'
 import { useMentionRender } from './useMentionRender'
 import { parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
-import { reactionLabel } from '@gugu/core/shared/ui/reactionCatalog'
-import { i18n } from '../../i18n/runtime'
-import type { MessageItem, MessageSendState, ReactionGroup } from '@gugu/core/shared/types/chat'
+import type { MessageItem, MessageSendState } from '@gugu/core/shared/types/chat'
 import { MemberProfileAvatarButton } from '../MemberProfileAvatarButton'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MemberProfileOpener } from '../memberProfileModels'
-import { COLOR_MUTED, readReceiptLabel } from './chatPresentation'
+import { readReceiptLabel } from './chatPresentation'
 import { MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
 import { downloadSendFiles } from './messageAlbumDownload'
@@ -38,7 +35,7 @@ import { MessageBody } from './MessageBody'
 import { parseQuotedContent, selectionActions, type QuoteSelection } from './messageQuoteContent'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { DirectMessageQuote, MessageQuote } from './MessageQuote'
-import { parseComposerCard } from '@gugu/core/shared/ui/taskCardModels'
+import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import { HoverActionBar, MessageHoverRegion, MessageHoverTrigger } from './HoverActionBar'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
@@ -49,6 +46,9 @@ import { canSourceTopic } from './topicAnchorModels' // @@@5856 与顶栏那颗�
 import { SystemMessageNotice } from './SystemMessageNotice'
 import { BubbleSender, BubbleTime, ReadReceiptRing } from './MessageBubbleChrome'
 import { fmtMsgTime } from './messageRowTime'
+import { ReactionBar } from './ReactionBar'
+import { AgentReplyFailureBody, ReplyFailureRecovery } from './AgentReplyFailure'
+import { replyFailureReason } from '@gugu/core/shared/replyFailure'
 import { messageLinkActions, selectLinkForMenu } from './messageLink'
 // Sending/failed state and its retry/discard menu live in MessageSendStatus.
 
@@ -227,7 +227,7 @@ export const MessageBubble = memo(function MessageBubble({
   // @@@2017 owner 终版 — 路由真源 → 高亮名单(backedNames)+ 兜底徽标名单(fallbackLabels),单重显示(见 hook)。
   const mentionRender = useMentionRender(msg, isGroup, memberProfiles)
 
-  // gugu-dev#181 任务卡自己就是一个面,❌ 再套一层气泡。
+  // gugu-dev#181 Agent 卡 自己就是一个面,❌ 再套一层气泡。
   const card = msg.content_type === 'card' ? parseComposerCard(msg.content) : null
   const bubbleStyle = card ? { maxWidth: '100cqw' } : buildBubbleStyle(msg.is_mine, !!msg.is_whisper, compactMobile, groupedWithPrev)
 
@@ -235,24 +235,20 @@ export const MessageBubble = memo(function MessageBubble({
   const senderIdentity = useAvatarIdentity(avatarIsAgent ? msg.sender_user_id ?? '' : '')
   const avatarName = useShownAgentName({ name: memberProfile?.displayName ?? msg.via_webhook_name ?? '', createdAt: avatarIsAgent ? senderIdentity?.created_at ?? undefined : undefined })
   const avatarUrl = memberProfile?.avatar ?? null
-  // @@@avatar-status-badge (#793 rollout) - the agent sender's status lives on its memberProfile
-  // (populated for both group agents and the DM peer in ChatAreaPanel's messageMemberProfiles).
-  // Pass it through so the avatar shows the unified status corner badge.
-  // @@@msg-avatar (#1102) - 消息头像对齐设计稿 .av.s(28–32px 小号);原 md=40 偏大显「旧/重」。
-  // @@@1355 sender avatars are projected only from the canonical sender URL.
-  // Display-only naming never changes the sender id or profile actions.
+  // Sender avatars use the canonical sender URL and existing status badge.
   const avatar = <MessageSenderAvatar senderUserId={msg.sender_user_id} webhook={!!msg.via_webhook} name={avatarName} avatarUrl={avatarUrl} seed={msg.is_mine ? user?.id : (msg.sender_user_id ?? undefined)} size="sm" isAgent={avatarIsAgent} agentStatus={avatarIsAgent ? memberProfile?.agentStatus : undefined} />
   const profile = memberProfile && memberProfileOpener ? { handle: memberProfileOpener.handle, payload: { member: memberProfile, preferredSide: msg.is_mine ? 'left' as const : 'right' as const } } : null
 
-  if (msg.content_type === 'system') return <SystemMessageNotice message={msg} senderName={avatarName} onOpenTopic={onOpenTopicAnchor} />
+  const failure = replyFailureReason(msg)
+  if (msg.content_type === 'system' && !failure) return <SystemMessageNotice message={msg} senderName={avatarName} onOpenTopic={onOpenTopicAnchor} />
   const showSender = (isGroup || !!msg.via_webhook) && !msg.is_mine && !groupedWithPrev && !card && !!avatarName
-  // 时间在气泡右下角:正文是文字 ⇒ 和最后一行同一行;引用回复、附件、小组件 ⇒ 单独占最后一行。任务卡自己的行尾写着时间。
+  // 时间在气泡右下角:正文是文字 ⇒ 和最后一行同一行;引用回复、附件、小组件 ⇒ 单独占最后一行。Agent 卡 自己的行尾写着时间。
   const showTime = !hideTime && !card
-  const timeInline = isRetracted || (msg.content_type === 'text' && !parseQuotedContent(msg.content ?? '')?.replyText)
+  const timeInline = !!failure || isRetracted || (msg.content_type === 'text' && !parseQuotedContent(msg.content ?? '')?.replyText)
   const timeRoom = `"${fmtMsgTime(msg.created_at)}"`
   const replyQuote = msg.reply_to_message_id && showReplyQuote ? (isGroup ? <MessageQuote disclosure={{ showMarker: true, mobile: compactMobile }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : <DirectMessageQuote disclosure={{ showMarker: true, mobile: compactMobile }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} />) : null
   return (
-    <MessageHoverRegion enabled={!streaming && !compactMobile} forceOpen={showMoreMenu || showEmojiPicker}
+    <ReplyFailureRecovery message={msg} name={avatarName}><MessageHoverRegion enabled={!streaming && !compactMobile} forceOpen={showMoreMenu || showEmojiPicker}
       actions={<HoverActionBar
         isMine={msg.is_mine} anchorRef={bubbleRef}
         isRetracted={isRetracted}
@@ -323,7 +319,7 @@ export const MessageBubble = memo(function MessageBubble({
 
         {/* @@@2017 元指示行 — 定向兜底徽标(仅旧数据:路由有、正文缺 @) + 转发指示;抽到 MessageMetaRow。 */}
         <MessageMetaRow
-          targetingLabels={mentionRender.fallbackLabels}
+          targetingLabels={failure ? [] : mentionRender.fallbackLabels}
           sentByAgent={msg.sent_by_agent} agentSender={msg.is_mine ? msg.agent_sender : null} forwardedFromMessageId={msg.forwarded_from_message_id ?? null} viaApp={msg.via_app ?? null} viaAppSender={msg.is_mine ? null : avatarName}
         />
         {/* 气泡 + 表情回应这一块。工具条不再锚在这里:这一层是整列宽(70%/78%),锚在它的边上,
@@ -342,7 +338,7 @@ export const MessageBubble = memo(function MessageBubble({
               有已读进度时只显环(MessageStatus 已 return null)→ 永远单一指示,无新老双勾。
               showReadReceipt：每条本人消息各自挂环（#2098 owner 要逐条，撤 #1779 只挂末条的降噪）。
               read=0 的空环 = 「已发出、还没人读」(#5649 owner 拍板四态:发送中/已发出/已读/失败;发送中已改成虚线流动环,与空环可区分)。
-              任务卡不挂环:它是交给一个 agent 的事件(gugu-dev#181),接没接、做到哪看卡行尾的状态,❌ 再问谁读了。 */}
+              Agent 卡 不挂环:它是交给一个 agent 的事件(gugu-dev#181),接没接、做到哪看卡行尾的状态,❌ 再问谁读了。 */}
           {showReadReceipt && msg.is_mine && !card && !msg.retracted_at && sendState !== 'sending' && sendState !== 'failed' && readReceiptTotal != null && readReceiptTotal > 0 && readReceiptRead != null && (() => {
             const ring = (
               <button
@@ -373,14 +369,14 @@ export const MessageBubble = memo(function MessageBubble({
             {...bubbleMenuGestures(longPress, openMenuAt, phone.selecting)}
             onPointerDownCapture={(e) => setMenuLink(e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('a[href]') : null)}
           >
-            {/* 名字只在群里收到的、一组的第一条上(DM 头栏已经说了是谁);任务卡自己写着是谁发的。 */}
+            {/* 名字只在群里收到的、一组的第一条上(DM 头栏已经说了是谁);Agent 卡 自己写着是谁发的。 */}
             {showSender && <BubbleSender member={memberProfile} displayName={avatarName} senderId={msg.sender_user_id} replyMark={replyQuote} profile={compactMobile ? null : profile} webhook={msg.via_webhook ? { chatId: msg.chat_id, id: msg.via_webhook } : null} />}
             {isRetracted ? (
               // #1323 模块3 — 撤回文字 --text-tertiary→--muted-fg(原偏淡)
               <span className="gg-md-tail-room-inline" style={{ color: 'var(--muted-fg)', fontStyle: 'italic', '--gg-md-tail-text': timeRoom } as React.CSSProperties}>{t('message.retracted')}</span>
             ) : (
               <div className={timeInline ? 'gg-md-tail-room' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', '--gg-md-tail-text': timeRoom } as React.CSSProperties}>
-                <MessageBody message={msg} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={replyQuote ? <>{replyQuote}{fmtMsgTime(msg.created_at)}</> : fmtMsgTime(msg.created_at)} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} />
+                {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody message={msg} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={replyQuote ? <>{replyQuote}{fmtMsgTime(msg.created_at)}</> : fmtMsgTime(msg.created_at)} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} />}
               </div>
             )}
             {!card && (showTime || (!showSender && replyQuote)) && <BubbleTime iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={!showSender ? replyQuote : undefined} hideTime={!showTime} />}
@@ -406,42 +402,6 @@ export const MessageBubble = memo(function MessageBubble({
         : showMenu && <MsgMoreMenu x={menuPos.x} y={menuPos.y} {...messageActions(() => setShowMenu(false))} />}
       {phone.selecting && phone.source && <PhoneTextSelection source={phone.source} onDone={() => phone.setSelecting(false)} onComment={hasWords ? (words) => commentOn(bubbleRef.current!.getBoundingClientRect(), words) : undefined} />}
 
-    </MessageHoverRegion>
+    </MessageHoverRegion></ReplyFailureRecovery>
   )
 })
-
-function ReactionBar({ reactions, isMine, onToggle }: {
-  reactions: ReactionGroup[]
-  isMine: boolean
-  onToggle: (emoji: string) => void
-}) {
-  return (
-    <div data-message-reactions="true" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', justifyContent: isMine ? 'flex-end' : 'flex-start' }}>
-      <AnimatePresence>
-        {reactions.map((r) => (
-          <motion.button
-            key={r.emoji} title={reactionLabel(r.emoji, i18n.language) ?? undefined}
-            onClick={() => onToggle(r.emoji)}
-            whileTap={{ scale: 0.9 }}
-            animate={r.my_reaction ? { scale: [1, 1.2, 1] } : { scale: 1 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
-            style={{
-              background: r.my_reaction ? 'var(--live-soft)' : 'var(--input-bg)', // @@@live-accent (Refs #6105) 「我点过」是 selected 态
-              border: r.my_reaction ? '1px solid var(--live)' : '1px solid transparent',
-              borderRadius: 'var(--radius-surface)',
-              padding: '1px 6px',
-              fontSize: 'var(--font-caption)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '2px',
-            }}
-          >
-            <span>{r.emoji}</span>
-            <span style={{ fontSize: 'var(--font-caption)', color: COLOR_MUTED }}>{r.count}</span>
-          </motion.button>
-        ))}
-      </AnimatePresence>
-    </div>
-  )
-}

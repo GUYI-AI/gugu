@@ -1,6 +1,6 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import { retainDeviceSessions, updateDeviceSessions } from '../../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+import { retainDeviceSessions, updateDeviceSessions } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { showPhoneAppView } from '../../../../apps/desktop/src/components/appSlot/phoneAppState'
 // @vitest-environment jsdom
 import { rpcQuery } from '../../../support/rpcQuery'
@@ -24,7 +24,7 @@ const ORIGIN = 'https://board.acct.apps.gugu.invalid'
 /** The chat compose names: one the person signed in to this page is in (`composeInChat` reads it as them). */
 const CHAT = '0b000000-0000-4000-8000-0000000000b4'
 const DECK = '0c000000-0000-4000-8000-0000000000b4'
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions', async (original) => {
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps', async (original) => {
   const installed = { manifests: [], icons: {}, isEnabled: () => true, manifestFor: () => ({ id: 'board', name: 'Board' }) }
   return { ...(await original<object>()), peekInstalledApps: () => installed, fetchInstalledApps: async () => installed }
 })
@@ -40,7 +40,7 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
       eq: () => query,
       maybeSingle: async () => ({ data: { id: CHAT }, error: null }),
       // The file a compose's refs point at (App 引用 pill), read as the person.
-      in: async () => ({ data: [{ id: DECK, chat_id: CHAT, filename: 'deck.pptx', version: 3 }], error: null }),
+      in: async () => ({ data: [{ id: DECK, chat_id: CHAT, filename: 'deck.pptx' }], error: null }),
     }
     // The folder's doors, as the person: the deck by its id, who may delete what (everyone, everything).
     // (Built when asked: this client is made while the module loads, before DECK is.)
@@ -52,7 +52,7 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
         // Not kept on a machine: a cloud file.
         : name === 'file_resolve_as'
         ? { data: { status: 'ready', source: 'managed-object' }, error: null }
-        : { data: [{ id: DECK, chat_id: CHAT, kind: 'file', filename: 'deck.pptx', version: 3, parent_id: null, system_role: null, path: 'deck.pptx' }], error: null })
+        : { data: [{ id: DECK, chat_id: CHAT, kind: 'file', filename: 'deck.pptx', read_only: false, parent_id: null, system_role: null, path: 'deck.pptx' }], error: null })
     return { from: () => query, rpc }
   },
 }))
@@ -256,7 +256,7 @@ describe('the phone refuses a verb outside the gesture it needs, in the same sen
     window.removeEventListener(APP_COMPOSE_EVENT, take)
     expect(composed).toEqual([
       { chatId: CHAT, text: '> picked\n' },
-      { chatId: CHAT, text: '', refs: [{ label: 'deck.pptx (第 2 页)', link: `gugu-file://${DECK}?v=3#slide=2` }] },
+      { chatId: CHAT, text: '', refs: [{ label: 'deck.pptx (第 2 页)', link: `gugu-file://${DECK}#slide=2` }] },
     ])
   })
 })

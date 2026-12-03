@@ -12,7 +12,40 @@ import {
   untilSessionSummary,
 } from '../acp-test-support';
 import { AcpRuntime } from './runtime';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AcpStartInput } from './types';
+
+it('keeps the native record identity with session metadata for the central reader (#2075)', async () => {
+  const h = makeAcpHarness();
+  const providerSessionId = '01a23857-43de-7223-8104-0d01219f9cb4';
+  const path = join(tmpdir(), `rollout-2026-12-03T00-00-00-${providerSessionId}.jsonl`);
+  h.agent.newSession.mockResolvedValueOnce({ sessionId: providerSessionId,
+    _meta: { guguTranscript: { providerSessionId, path } } });
+  const rt = new AcpRuntime(h.deps);
+  try {
+    await expect(rt.startSession(makeStartInput({ sessionId: 'native-location' }))).resolves.toMatchObject({ success: true });
+    expect(rt.sessionsListLiveModel().states.list.snapshot().data['native-location']).toMatchObject({
+      providerSessionId, transcriptPath: path,
+    });
+  } finally { await rt.dispose(); }
+});
+
+it('ignores a mismatched record identity without failing session open (#2075)', async () => {
+  const warn = vi.fn();
+  const h = makeAcpHarness();
+  h.deps.logger = { ...h.deps.logger, warn };
+  h.agent.newSession.mockResolvedValueOnce({ sessionId: 'opened-thread',
+    _meta: { guguTranscript: { providerSessionId: 'another-thread', path: join(tmpdir(), 'rollout-another-thread.jsonl') } } });
+  const rt = new AcpRuntime(h.deps);
+  try {
+    await expect(rt.startSession(makeStartInput({ sessionId: 'mismatched-location' }))).resolves.toEqual({ success: true, data: { providerSessionId: 'opened-thread' } });
+    const summary = rt.sessionsListLiveModel().states.list.snapshot().data['mismatched-location'];
+    expect(summary).toMatchObject({ lifecycle: 'ready' });
+    expect(summary?.transcriptPath).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith('SessionManager: ignored invalid native record location', expect.objectContaining({ sessionId: 'mismatched-location' }));
+  } finally { await rt.dispose(); }
+});
 
 function modeConfigOptions(selected: 'agent' | 'agent-full-access') {
   return [
@@ -29,6 +62,29 @@ function modeConfigOptions(selected: 'agent' | 'agent-full-access') {
     },
   ];
 }
+
+it.each([undefined, 'gpt-6.2-sol'])('#2038 summaries carry the reported model and runtime route (%s)', async platformModel => {
+  const h = makeAcpHarness();
+  const options = (selected: string): SessionConfigOption[] => [{
+    id: 'model', category: 'model', name: 'Model', type: 'select', currentValue: selected,
+    options: ['gpt-6.2-sol', 'gpt-6.2-astra'].map(value => ({ value, name: value })),
+  }];
+  h.agent.newSession.mockResolvedValueOnce({ sessionId: 'session-1', configOptions: options('gpt-6.2-sol') });
+  const rt = new AcpRuntime(h.deps);
+  const id = 'reported-model-2038';
+  try {
+    await expect(rt.startSession(makeStartInput({ sessionId: id, platformModel }))).resolves.toMatchObject({ success: true });
+    const summary = () => rt.sessionsListLiveModel().states.list.snapshot().data[id];
+    expect(summary()).toMatchObject({ modelId: 'gpt-6.2-sol', modelSource: platformModel ? 'gugu' : 'harness' });
+    await h.client().sessionEvent({ sessionId: 'session-1', event: decodeSessionUpdate({
+      sessionUpdate: 'config_option_update', configOptions: options('gpt-6.2-astra'),
+    } as SessionUpdate) });
+    await until('changed model is published in the session summary', () => summary()?.modelId === 'gpt-6.2-astra');
+    expect(summary()).toMatchObject({ modelId: 'gpt-6.2-astra', modelSource: platformModel ? 'gugu' : 'harness' });
+  } finally {
+    await rt.dispose();
+  }
+});
 
 async function startHarness(
   sessionId = 'conv-1',

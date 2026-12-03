@@ -21,17 +21,19 @@ export type NotificationLevel = 'all' | 'important' | 'none'
 /** A message position in a conversation's main line. */
 export type ChatMessagePosition = { message_id: string; seq: number }
 
+export type ChatCallPreview = ChatMessagePosition & {
+  chat_id: string
+  created_at: string
+  preview: string
+}
+
 export interface ChatItem {
   id: string
-  /** Personal server list state; neither timestamp revokes history or membership. */
-  conversation_cleared_at?: string | null
   native_personal_activity_at?: string | null
   native_personal_activity_revision?: string
   personal_state_observed_revision?: string
-  conversation_hidden_at?: string | null
-  source_conversation_hidden_at?: string | null
-  conversation_visibility_revision?: string
-  source_conversation_visibility_revision?: string
+  /** Hidden on this device (chatModels.applyConversationHides); never from the server. */
+  hidden?: boolean
   public_id?: number | null
   kind: ChatKind
   status: ChatStatus
@@ -60,6 +62,8 @@ export interface ChatItem {
   calls: number
   /** The first unread message that names me, @all or replies to me (in any kind); opening lands here. */
   first_call: ChatMessagePosition | null
+  /** Latest unread explicit call in this stream. Older cached rows acquire it on refresh. */
+  latest_call?: ChatCallPreview | null
   pinned_message_id: string | null
   last_read_seq: number
   /** Monotonic version selecting the whole {cursor, unread projection} tuple. */
@@ -115,9 +119,8 @@ export interface MessageItem {
   agent_sender?: { id: string | null; name: string } | null
   /** The conversation's event number of this message's latest change, as the server read it (absent on local drafts). */
   ev?: number
-  /** #7290 附件消息指向群文件夹的条目与版本(新式附件;老式的字节在正文的 [URL] 里)。条目删了 ⇒ item 为 null、正文还在。 */
+  /** #7290 附件消息指向群文件夹的条目(新式附件;老式的字节在正文的 [URL] 里)。条目删了 ⇒ item 为 null、正文还在。 */
   file_item_id?: string | null
-  file_version?: number | null
   /** #7290 悄悄话的附件:不进群文件夹,直接指字节;能读这条消息的人才签得到链接。 */
   file_blob_id?: string | null
   /** A file an agent handed its owner in the task timeline (an owner notification): it stays in that session's folder on
@@ -188,7 +191,7 @@ export type AgentActivityStatus = 'idle' | 'running'
  * pending(spec agent-status)。「进程在不在内存」不让用户感知:没有活 runtime 但可达 = idle,会话正在起 = working。
  * 它是 `presentAgentStatus` 的输出折出来的(`displayStatusOf`),❌ 另有推导;文案与颜色读完整的 presentation。
  */
-export type AgentDisplayStatus = 'pending' | 'starting' | 'idle' | 'working' | 'parked' | 'needs_user' | 'offline' | 'archived' | 'removed' | 'error'
+export type AgentDisplayStatus = 'pending' | 'starting' | 'resuming' | 'idle' | 'working' | 'parked' | 'needs_user' | 'offline' | 'archived' | 'removed' | 'error'
 export type AgentConversationActivityStatus =
   | Extract<AgentRuntimeStatus, 'starting'>
   | AgentActivityStatus

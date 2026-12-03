@@ -1,9 +1,13 @@
+import { isAuthError } from '@supabase/supabase-js'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
 import { sessionStartupFailureCopy } from '@/session/renderer/features/sessions/session-input-failure-copy'
+import { authSessionFailureCopy } from './authSessionFailureCopy'
 
 const CONVERSATION_FAILURES = {
+  GHH01: 'groupSettings.hideHistoryRetired',
+  native_conversation_publication_denied: 'nativePublication.denied',
   dm_friendship_required: 'humanDm.friendshipRequired',
   conversation_delete_owner_required: 'conversationDelete.ownerRequired',
   conversation_dm_identity_unverified: 'conversationDelete.identityUnverified',
@@ -29,11 +33,16 @@ export function serverDenial(error: unknown): ServerDenial | null {
     .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
     .replace(/^Error:\s*/, '').split(/\r?\n/, 1)[0]!.trim()
     .replace(/^attachments\/[a-z-]+:\s*/, '')
+    .replace(/^Native personal-message publication failed:\s*/, '')
   return isServerDenial(line) ? line : null
 }
 
 /** The existing UI error boundary preserves the cause and removes sensitive text. */
 export function messageForUser(error: unknown): string {
+  const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code.toLowerCase() : ''
+  const auth = isAuthError(error) || code.startsWith('auth_') || ['pgrst301', 'pgrst303'].includes(code)
+    ? authSessionFailureCopy(error) : null
+  if (auth) return auth
   const kind = codexStartupKind(error)
   if (isCodexProviderStartupKind(kind)) return sessionStartupFailureCopy({ startupReason: kind }, translateSessionMessage)
   const denial = serverDenial(error)

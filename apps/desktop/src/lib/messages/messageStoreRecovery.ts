@@ -1,4 +1,4 @@
-import { validatePage, type AccountRevisionPage, type AccountRevisionSource } from '../accountRevisionRuntime'
+import { isRevisionGap, RESNAPSHOT_AFTER_ROWS, validatePage, type AccountRevisionPage, type AccountRevisionSource } from '../accountRevisionRuntime'
 import { ingestMessages, localMessageQueries } from '../messageIngest'
 import { messageRevisionWrites } from '../messageRevisionWrites'
 import { initializeMessageWindows, messageWindow } from '../messageWindows'
@@ -10,15 +10,20 @@ export async function alignMessageStore(accountId: string, target: string,
   const initial = await localMessageQueries().throughRevision(accountId)
   const baseline = () => ingestMessages(accountId, { writes: [], revisions: [], throughRevision: target })
   if (initial === null) { await baseline(); return }
+  // The store is a cache: when its rows are gone from the server, or replaying them costs more than reading again
+  // (@@@bounded-catch-up — both ends are known, so the distance is exact), it starts over empty at the target.
+  const startOver = async () => {
+    await ingestMessages(accountId, 'clear')
+    initializeMessageWindows(accountId)
+    await baseline()
+  }
+  if (BigInt(target) - BigInt(initial) > BigInt(RESNAPSHOT_AFTER_ROWS)) { await startOver(); return }
   let cursor = initial
   while (BigInt(cursor) < BigInt(target)) {
     signal.throwIfAborted()
     const page: AccountRevisionPage | null = await source.syncSince(cursor, 100, signal).catch(async (error: unknown) => {
-      const message = error && typeof error === 'object' && 'message' in error ? error.message : null
-      if (typeof message !== 'string' || !/^revision gap after \d+, first available (?:\d+|<NULL>)$/.test(message)) throw error
-      await ingestMessages(accountId, 'clear')
-      initializeMessageWindows(accountId)
-      await baseline()
+      if (!isRevisionGap(error)) throw error
+      await startOver()
       return null
     })
     if (!page) return

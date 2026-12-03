@@ -14,6 +14,30 @@ import { PaneLayoutStore } from '../tabs/pane-layout-store';
 const session = createTabProvider({ kind: 'session', conversation: true, resourceKey: (state: { id: string }) => state.id,
   initialize: () => ({ dispose() {} }), dispose() {}, TabBarItem: () => null, TabBarItemDragPreview: () => null, TabContent: () => null });
 
+it.each(['desktop', 'phone'] as const)('keeps source order and close behavior on %s', (platform) => {
+  const model = new LiveWindowModel(platform);
+  const context = { conversationId: 's', sessionId: 's', deviceId: 'd', agentId: 'a', privateAgentChat: true, shown: true };
+  const source = (id: string, kind: 'browser' | 'computer', activity: number) =>
+    ({ ...context, id, kind, title: id, activity, size: null, status: 'operating' as const });
+  model.activate(context);
+  model.observe(context, [source('pc', 'computer', 1), source('web', 'browser', 1), source('', 'browser', 5)]);
+  expect(model.getSnapshot()).toMatchObject({ headerSource: { id: 'web' }, source: { id: 'web' }, visible: true });
+  model.dispatch({ type: 'select-source', sourceId: '' });
+  expect(model.getSnapshot().source?.id).toBe('web');
+
+  model.dispatch({ type: 'close-small' });
+  expect(model.getSnapshot()).toMatchObject({
+    visible: false,
+    presentation: { mode: platform === 'desktop' ? 'tabbed' : 'closed', dismissedSourceIds: platform === 'desktop' ? [] : ['web', 'pc'] },
+  });
+  model.dispatch({ type: 'toggle-window' });
+  expect(model.getSnapshot()).toMatchObject({ source: { id: 'web' }, visible: true });
+  model.dispatch({ type: 'close' });
+  expect(model.getSnapshot()).toMatchObject({
+    visible: false, sources: [], presentation: { mode: 'closed', dismissedSourceIds: ['web', 'pc'] },
+  });
+});
+
 it('keeps one screen tab per source in the side pane of a chat workspace, and X closes one for good', async () => {
   const model = new LiveWindowModel('desktop'); conversation.model = model;
   const context = { conversationId: 's', sessionId: 's', deviceId: 'd', agentId: 'a', privateAgentChat: true, shown: true };

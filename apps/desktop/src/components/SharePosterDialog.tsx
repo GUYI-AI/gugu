@@ -1,17 +1,13 @@
 import { messageForUser } from '@/lib/userFacingError';
-import { useEffect, useRef, useState, useCallback, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
 import { createSharePosterCanvas, copyPosterToClipboard, downloadPoster } from './sharePosterCanvas'
 import { Sheet } from './ui/Sheet'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import { rendererLogger } from '@/lib/log'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { useQrCode } from '../lib/qrCode'
 
-// @@@share-poster (#903) - Share poster dialog: canvas-composed image with QR + branding.
-// Supports copy-to-clipboard and download. QR rendering uses the existing `qrcode` dependency.
-// Pure canvas logic lives in sharePosterCanvas.ts to satisfy
-// react-refresh "only export components" constraint.
+// @@@share-poster (#903): sharePosterCanvas composes the QR code and branding for copy/download.
 
 export interface SharePosterDialogProps {
   /** Primary heading drawn on the poster (e.g. group name or agent name) */
@@ -35,13 +31,8 @@ export interface SharePosterDialogProps {
   onClose: () => void
 }
 
-type SharePosterInput = Pick<SharePosterDialogProps,
-  'title' | 'subtitle' | 'qrValue' | 'memberAvatarUrls' | 'totalMemberCount' | 'qrCaption' | 'ctaText' | 'posterVariant'>
-
-function useSharePosterCanvas(
-  { title, subtitle, qrValue, memberAvatarUrls, totalMemberCount, qrCaption, ctaText, posterVariant }: SharePosterInput,
-  t: TFunction<'contacts'>,
-) {
+export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, totalMemberCount, qrCaption, ctaText, posterVariant, heading, headerContent, previewContent, onClose }: SharePosterDialogProps) {
+  const { t } = useTranslation('contacts')
   const qr = useQrCode(qrValue || null, 280)
   const qrDataUrl = qr.state === 'value' ? qr.value : null
   const [posterDataUrl, setPosterDataUrl] = useState<string | null>(null)
@@ -53,13 +44,12 @@ function useSharePosterCanvas(
   // 用 JSON.stringify(非 join('|')):URL 含字面 '|' 时 split round-trip 会损坏。直接把数组传给 canvas。
   const memberKey = JSON.stringify(memberAvatarUrls ?? [])
 
-  // Step 2: Composite poster once QR is ready
   useEffect(() => {
     if (!qrDataUrl) return
     let cancelled = false
     setGenerating(true)
     setGenError(null)
-    // 从 memberKey(JSON) 反序列化,使 effect 只依赖 primitive memberKey、不依赖每渲染新引用的数组。
+    // The effect depends on this primitive key, not on a new members array on every render.
     const members = JSON.parse(memberKey) as Array<string | null>
     createSharePosterCanvas({
       title,
@@ -77,7 +67,7 @@ function useSharePosterCanvas(
         setPosterDataUrl(canvas.toDataURL('image/png'))
       })
       .catch((err) => {
-        // @@@445 fail-loud:生成失败显式提示用户(别静默吞→空白海报让人以为成功)。
+        // @@@445 Tell the user when generation fails. A blank poster otherwise looks like a successful export.
         console.error('[SharePosterDialog] poster gen error', err)
         if (!cancelled) setGenError(messageForUser(err))
       })
@@ -85,10 +75,6 @@ function useSharePosterCanvas(
     return () => { cancelled = true }
   }, [qrDataUrl, title, subtitle, memberKey, totalMemberCount, qrCaption, ctaText, posterVariant, t])
 
-  return { qr, posterDataUrl, generating, genError, posterCanvasRef }
-}
-
-function useSharePosterActions(posterCanvasRef: RefObject<HTMLCanvasElement | null>, posterDataUrl: string | null, t: TFunction<'contacts'>) {
   const [copyState, setCopyState] = useState<string | null>(null)
   const [downloadDone, setDownloadDone] = useState(false)
 
@@ -119,16 +105,6 @@ function useSharePosterActions(posterCanvasRef: RefObject<HTMLCanvasElement | nu
     : copyState === 'copied' ? t('sharing.copied')
     : copyState ?? t('sharing.copyImage')
   const copyDisabled = !posterDataUrl || copyState === 'copying'
-
-  return { copyState, downloadDone, handleCopy, handleDownload, copyLabel, copyDisabled }
-}
-
-export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, totalMemberCount, qrCaption, ctaText, posterVariant, heading, headerContent, previewContent, onClose }: SharePosterDialogProps) {
-  const { t } = useTranslation('contacts')
-  const { qr, posterDataUrl, generating, genError, posterCanvasRef } = useSharePosterCanvas({
-    title, subtitle, qrValue, memberAvatarUrls, totalMemberCount, qrCaption, ctaText, posterVariant,
-  }, t)
-  const { copyState, downloadDone, handleCopy, handleDownload, copyLabel, copyDisabled } = useSharePosterActions(posterCanvasRef, posterDataUrl, t)
 
   return (
     <Sheet
@@ -163,8 +139,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
           <button
             onClick={onClose}
             aria-label={t('sharing.closePoster')}
-            // @@@2322 关闭钮走规范 gg-ghost(data-tone=strong):rest 色 --muted-fg ≡ 原 --text-secondary
-            // (明暗两主题同值),补上缺失的 hover/press 反馈(spec:缺态=bug)。
+            // @@@2322 Keep the shared ghost button's hover and press feedback.
             className="gg-ghost"
             data-tone="strong"
             style={{
@@ -178,105 +153,108 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
         </div>
 
         {headerContent}
-        {previewContent ?? (<>
-        {/* Poster preview */}
-        <div
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            padding: '20px 20px 8px',
-            gap: 12,
-          }}
-        >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: 360,
-              aspectRatio: posterVariant === 'contact' ? '360 / 376' : '3 / 4',
-              background: 'var(--bg-elevated)',
-              borderRadius: 'var(--radius-xl)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              overflow: 'hidden',
-              position: 'relative',
-            }}
-          >
-            {genError || qr.state === 'error' ? (
-              <span style={{ fontSize: 'var(--font-body)', color: 'var(--danger-fg)', textAlign: 'center', padding: '0 16px' }}>
-                {genError ?? (qr.state === 'error' ? messageForUser(qr.error) : null)}
-              </span>
-            ) : generating || !posterDataUrl ? (
-              <span style={{ fontSize: 'var(--font-body)', color: 'var(--text-tertiary)' }}>
-                {generating ? t('sharing.generatingPoster') : t('sharing.generatingQr')}
-              </span>
-            ) : (
-              <img
-                src={posterDataUrl}
-                alt={t('sharing.posterTitle')}
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-              />
-            )}
-          </div>
-
-        </div>
-
-        {/* Footer actions */}
-        <div
-          style={{
-            padding: '12px 16px 16px',
-            borderTop: '1px solid var(--border-color)',
-            display: 'flex',
-            gap: 8,
-            flexShrink: 0,
-          }}
-        >
-          <button
-            onClick={handleCopy}
-            disabled={copyDisabled}
-            style={{
-              flex: 1,
-              height: 36,
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-control)',
-              background: copyState === 'copied' ? 'var(--bg-accent-soft)' : 'var(--bg-elevated)',
-              color: copyState === 'copied' ? 'var(--accent)' : 'var(--text-primary)',
-              fontSize: 'var(--font-body)',
-              fontWeight: 500,
-              cursor: copyDisabled ? 'default' : 'pointer',
-              transition: 'background var(--transition-fast)',
-            }}
-          >
-            {copyLabel}
-          </button>
-          <button
-            onClick={handleDownload}
-            disabled={!posterDataUrl}
-            style={{
-              flex: 1,
-              height: 36,
-              border: 'none',
-              borderRadius: 'var(--radius-control)',
-              // 2026-09-22 按 design.md 统一:「已下载」不是一个 live 态,而这抹硬编码橙
-              // 与公开落地页那套是同一个第二 accent(A-06)。完成态改由 --ok 这个语义色承担,
-              // 底色不再另起一个色系。
-              background: downloadDone ? 'var(--ok)' : 'var(--accent)',
-              color: downloadDone ? 'var(--color-white)' : 'var(--text-on-accent)',
-              fontSize: 'var(--font-body)',
-              fontWeight: 500,
-              cursor: posterDataUrl ? 'pointer' : 'default',
-              transition: 'background var(--transition-fast)',
-            }}
-          >
-            {downloadDone ? t('sharing.downloaded') : t('sharing.downloadImage')}
-          </button>
-        </div>
-        </>)}
+        {previewContent ?? renderPreview()}
       </div>
     </Sheet>
   )
+
+  function renderPreview() {
+    return <>
+      {/* Poster preview */}
+      <div
+        style={{
+          flex: 1,
+          overflowY: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          padding: '20px 20px 8px',
+          gap: 12,
+        }}
+      >
+        <div
+          style={{
+            width: '100%',
+            maxWidth: 360,
+            aspectRatio: posterVariant === 'contact' ? '360 / 376' : '3 / 4',
+            background: 'var(--bg-elevated)',
+            borderRadius: 'var(--radius-xl)',
+            border: '1px solid var(--border-subtle)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+            position: 'relative',
+          }}
+        >
+          {genError || qr.state === 'error' ? (
+            <span style={{ fontSize: 'var(--font-body)', color: 'var(--danger-fg)', textAlign: 'center', padding: '0 16px' }}>
+              {genError ?? (qr.state === 'error' ? messageForUser(qr.error) : null)}
+            </span>
+          ) : generating || !posterDataUrl ? (
+            <span style={{ fontSize: 'var(--font-body)', color: 'var(--text-tertiary)' }}>
+              {generating ? t('sharing.generatingPoster') : t('sharing.generatingQr')}
+            </span>
+          ) : (
+            <img
+              src={posterDataUrl}
+              alt={t('sharing.posterTitle')}
+              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+            />
+          )}
+        </div>
+
+      </div>
+
+      {/* Footer actions */}
+      <div
+        style={{
+          padding: '12px 16px 16px',
+          borderTop: '1px solid var(--border-color)',
+          display: 'flex',
+          gap: 8,
+          flexShrink: 0,
+        }}
+      >
+        <button
+          onClick={handleCopy}
+          disabled={copyDisabled}
+          style={{
+            flex: 1,
+            height: 36,
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 'var(--radius-control)',
+            background: copyState === 'copied' ? 'var(--bg-accent-soft)' : 'var(--bg-elevated)',
+            color: copyState === 'copied' ? 'var(--accent)' : 'var(--text-primary)',
+            fontSize: 'var(--font-body)',
+            fontWeight: 500,
+            cursor: copyDisabled ? 'default' : 'pointer',
+            transition: 'background var(--transition-fast)',
+          }}
+        >
+          {copyLabel}
+        </button>
+        <button
+          onClick={handleDownload}
+          disabled={!posterDataUrl}
+          style={{
+            flex: 1,
+            height: 36,
+            border: 'none',
+            borderRadius: 'var(--radius-control)',
+            // Completed downloads use the semantic success color.
+            // 2026-09-22 design.md：已下载是完成态，用 --ok；旧硬编码橙与公开落地页是同一个第二 accent（A-06）。
+            background: downloadDone ? 'var(--ok)' : 'var(--accent)',
+            color: downloadDone ? 'var(--color-white)' : 'var(--text-on-accent)',
+            fontSize: 'var(--font-body)',
+            fontWeight: 500,
+            cursor: posterDataUrl ? 'pointer' : 'default',
+            transition: 'background var(--transition-fast)',
+          }}
+        >
+          {downloadDone ? t('sharing.downloaded') : t('sharing.downloadImage')}
+        </button>
+      </div>
+    </>
+  }
 }

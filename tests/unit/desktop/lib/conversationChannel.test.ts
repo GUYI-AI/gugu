@@ -12,8 +12,7 @@ const CHAT = 'chat-1'
 const row = (seq: number, ev: number, extra: Record<string, unknown> = {}) => ({
   ev, id: `m-${seq}`, seq, chat_id: CHAT, content: `message ${seq}`, via_app: null, edited_at: null, reactions: [],
   created_at: '2026-11-29T10:27:54.280742+00:00', deleted_at: null, deliveries: [], is_whisper: false, annotations: null,
-  to_user_ids: ['*'], via_webhook: null, agent_sender: null, content_type: 'text', file_blob_id: null, file_item_id: null,
-  file_version: null, retracted_at: null, file_metadata: null, send_group_id: null, sent_by_agent: false, is_thread_root: false,
+  to_user_ids: ['*'], via_webhook: null, agent_sender: null, content_type: 'text', file_blob_id: null, file_item_id: null, retracted_at: null, file_metadata: null, send_group_id: null, sent_by_agent: false, is_thread_root: false,
   sender_user_id: A, thread_root_id: null, delivery_blocks: [], send_group_size: null, reply_to_content: null, via_webhook_name: null,
   client_message_id: null, reply_to_message_id: null, reply_to_sender_user_id: null, forwarded_from_message_id: null, ...extra,
 })
@@ -43,14 +42,17 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async () => ({ events: [], truncated: false })) {
   const bus = topicBus()
   const landed: Array<{ from: number; to: number; evs: number[] }> = []
+  const wakes = new Set<() => void>()
   const ports = {
     open: vi.fn(async () => opened),
     land: vi.fn(async (span: Parameters<Ports['land']>[0]) => { landed.push({ from: span.from, to: span.to, evs: span.events.map(event => event.ev) }) }),
     eventsSince: vi.fn(since),
     read: vi.fn(), room: vi.fn(), failed: vi.fn(),
+    wake: (listener: () => void) => { wakes.add(listener); return () => { wakes.delete(listener) } },
   }
   const { stop, reopen } = attachConversationChannel(CHAT, B, bus.port, ports)
-  return { bus, ports, landed, stop, reopen, emit: (event: string, payload: unknown) => bus.emit(`chat:${CHAT}`, event, payload) }
+  return { bus, ports, landed, stop, reopen, wake: () => { for (const listener of wakes) listener() }, wakes,
+    emit: (event: string, payload: unknown) => bus.emit(`chat:${CHAT}`, event, payload) }
 }
 
 describe('a conversation\'s channel', () => {
@@ -106,6 +108,25 @@ describe('a conversation\'s channel', () => {
     expect(r.ports.open).toHaveBeenCalledTimes(1)
     expect(r.ports.eventsSince).toHaveBeenCalledWith(6)
     expect(r.landed.map(span => span.evs)).toEqual([[6], [7]])
+  })
+
+  it('when the app wakes, reads what it missed without waiting for its channel to stand again', async () => {
+    const r = rig(undefined, async ev => ({ truncated: false, events: ev === 5
+      ? [readConversationEvent(CHAT, 'message', message(6, 6), B) as never] : [] }))
+    // Not opened yet: a wake has no number to read from.
+    r.wake(); await settle()
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+    r.bus.subscribed(); await settle()
+    r.wake(); await settle()
+    expect(r.ports.eventsSince).toHaveBeenCalledWith(5)
+    expect(r.landed.map(span => span.evs)).toEqual([[6]])
+    // The channel standing again reads once more from the number now held, and finds nothing new.
+    r.bus.subscribed(); await settle()
+    expect(r.ports.eventsSince).toHaveBeenLastCalledWith(6)
+    expect(r.landed.map(span => span.evs)).toEqual([[6]])
+    r.stop()
+    expect(r.wakes.size).toBe(0)
+    expect(r.ports.failed).not.toHaveBeenCalled()
   })
 
   it('reads and room versions carry no number: another member\'s read lands, mine does not; a room kind is read past the open', async () => {

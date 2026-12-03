@@ -31,12 +31,15 @@ export function reportAgentHomeMigrationFailure(error: unknown, area: keyof type
 }
 
 export function registerErrorSummaryReporting(deps: {
-  eligible: boolean
+  serverMode: boolean
+  tier: string
+  distribution: string
   owner: () => string | null | undefined
 }) {
+  const eligible = !deps.serverMode && (deps.tier === 'beta' || deps.tier === 'production') && deps.distribution === 'published'
   const destination = errorSummaryDestination(typeof __GUGU_ERROR_REPORTING_ENDPOINT__ === 'string' ? __GUGU_ERROR_REPORTING_ENDPOINT__ : '')
   // No endpoint means no queue reads/writes, hooks, timers or reporting requests.
-  if (!deps.eligible || !destination) return
+  if (!eligible || !destination) return
   const file = join(app.getPath('userData'), 'pending-error-summaries.json')
   const context = () => {
     let allowed = false
@@ -47,7 +50,7 @@ export function registerErrorSummaryReporting(deps: {
       }
     })
     const owner = deps.owner()
-    return { eligible: deps.eligible, allowed, scope: owner === undefined ? undefined : owner === null ? 'anonymous' : createHash('sha256').update(owner).digest('hex') }
+    return { eligible, allowed, scope: owner === undefined ? undefined : owner === null ? 'anonymous' : createHash('sha256').update(owner).digest('hex') }
   }
   const reporter = createErrorSummaryReporter({
     configured: true,

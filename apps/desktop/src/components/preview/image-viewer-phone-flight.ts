@@ -200,7 +200,7 @@ export function wirePhoneFlight(pswp: PhotoSwipe, items: readonly ImageViewerIte
     const thumb = thumbOf(index)
     if (thumb?.isConnected) return visibleBox(thumb)
     const rect = index === openedIndex ? items[index]?.thumbRect : undefined
-    return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null
+    return rect ? boxOf(rect) : null
   }
   const hideThumb = (index: number) => {
     showThumb()
@@ -227,21 +227,21 @@ export function wirePhoneFlight(pswp: PhotoSwipe, items: readonly ImageViewerIte
   // 没挂进页面,量出来是 0×0,替身就飞向左上角。
   const contentBox = (): Box | null => {
     const slide = pswp.currSlide
-    const holder = slide?.holderElement
-    if (!slide || !holder) return null
-    const origin = holder.getBoundingClientRect()
+    if (!slide?.holderElement) return null
+    const origin = slide.holderElement.getBoundingClientRect()
     const rect = { x: origin.x + slide.pan.x, y: origin.y + slide.pan.y, width: slide.width * slide.currZoomLevel, height: slide.height * slide.currZoomLevel }
     if (!(rect.width > 0 && rect.height > 0)) return null
     // 尺寸还不知道的那张按视口占位:按缩略图的比例放进去,别把替身拉成整屏。
     const img = thumbImage(items[pswp.currIndex])
-    const sized = (pswp.currSlide?.data as { sizeKnown?: boolean } | undefined)?.sizeKnown !== false
+    const sized = (slide.data as { sizeKnown?: boolean } | undefined)?.sizeKnown !== false
     return !sized && img?.naturalWidth ? containBox(img.naturalWidth / img.naturalHeight, rect) : rect
   }
+  const thumbSource = (index: number, img = thumbImage(items[index])) =>
+    img?.currentSrc || img?.src || items[index]?.url || ''
   const sourceFor = (index: number): string => {
     const shown = pswp.currSlide?.content.element
     if (shown instanceof HTMLImageElement && shown.complete && shown.naturalWidth > 0) return shown.currentSrc || shown.src
-    const img = thumbImage(items[index])
-    return img?.currentSrc || img?.src || items[index]?.url || ''
+    return thumbSource(index)
   }
   const open = (box: Box, radius: number, backdrop: number, src: string): Flight => {
     if (flight) { flight.image.src = src; stop(flight); return flight }
@@ -256,8 +256,8 @@ export function wirePhoneFlight(pswp: PhotoSwipe, items: readonly ImageViewerIte
     image.alt = ''
     image.decoding = 'sync'
     image.src = src
-    const objectPosition = thumbImage(items[pswp.currIndex]) ? getComputedStyle(thumbImage(items[pswp.currIndex])!).objectPosition : ''
-    if (objectPosition) image.style.objectPosition = objectPosition
+    const thumb = thumbImage(items[pswp.currIndex])
+    if (thumb) image.style.objectPosition = getComputedStyle(thumb).objectPosition
     document.body.append(layer)
     flight = { layer, backdrop: backdropEl, frame, image, running: [] }
     place(flight, box, radius, backdrop)
@@ -277,8 +277,7 @@ export function wirePhoneFlight(pswp: PhotoSwipe, items: readonly ImageViewerIte
     showViewer(false)
     hideThumb(pswp.currIndex)
     const img = thumbImage(items[pswp.currIndex])
-    const src = img?.currentSrc || img?.src || items[pswp.currIndex]?.url || ''
-    fly(open(from, thumbRadius(img ?? thumbOf(pswp.currIndex)), 0, src), to, 0, 1, OPEN_SPRING, () => {
+    fly(open(from, thumbRadius(img ?? thumbOf(pswp.currIndex)), 0, thumbSource(pswp.currIndex, img)), to, 0, 1, OPEN_SPRING, () => {
       if (!closing) landInViewer()
     })
   })
@@ -346,11 +345,11 @@ export function wirePhoneFlight(pswp: PhotoSwipe, items: readonly ImageViewerIte
       return
     }
     closing = true
-    const from = flight ? current(flight).box : contentBox()
+    const previous = flight && current(flight)
+    const from = previous ? previous.box : contentBox()
     if (!from) { land(); showThumb(); return }
-    const backdrop = flight ? current(flight).backdrop : 1
     const radius = thumbRadius(thumbImage(items[pswp.currIndex]) ?? thumbOf(pswp.currIndex))
-    const target = open(from, flight ? current(flight).radius : 0, backdrop, sourceFor(pswp.currIndex))
+    const target = open(from, previous?.radius ?? 0, previous?.backdrop ?? 1, sourceFor(pswp.currIndex))
     hideThumb(pswp.currIndex)
     fly(target, to, radius, 0, CLOSE_SPRING, () => { showThumb(); land() })
   })

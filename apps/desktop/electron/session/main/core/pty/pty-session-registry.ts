@@ -176,14 +176,10 @@ class PtySessionRegistry {
       // 否则一条已死的 PTY 仍会被读成「启动期已过、可以直接写」。在 isCurrentPty 那道守卫**之前**清:
       // 换代之后老对象也该忘掉自己的活动记录。
       forgetPtyOutput(pty);
-      const isCurrentPty = this.ptyMap.get(ptySessionId) === pty;
-      if (!isCurrentPty) return;
+      if (this.ptyMap.get(ptySessionId) !== pty) return;
 
       // Flush any buffered output before emitting exit
-      if (flushTimer !== null) {
-        clearTimeout(flushTimer);
-        flush();
-      }
+      if (flushTimer !== null) flush();
       events.emit(ptyExitChannel, info, ptySessionId);
       if (preserveBufferOnExit) {
         // Partial cleanup: keep the screen so late-connecting renderers still see the final output

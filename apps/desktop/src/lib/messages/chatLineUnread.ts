@@ -30,6 +30,24 @@ export function chatLineNews(chat: Pick<ChatItem, 'first_unread' | 'calls'>, cal
   return calls === 0 && chatHasUnread(chat)
 }
 
+/**
+ * Parent rows roll up their topic calls. Sequence numbers are local to a stream,
+ * so compare the server creation time across streams and use the ID to break ties.
+ */
+export function latestLineCalls(chats: readonly ChatItem[]) {
+  const latest = new Map<string, NonNullable<ChatItem['latest_call']>>()
+  for (const chat of chats) {
+    const id = chat.kind === 'topic' ? chat.source_chat_id : chat.id
+    const call = chat.latest_call
+    if (!id || !call || chat.calls === 0 || call.seq <= chat.last_read_seq) continue
+    const prior = latest.get(id)
+    if (!prior || (prior.chat_id === call.chat_id ? call.seq > prior.seq
+      : Date.parse(call.created_at) > Date.parse(prior.created_at) ||
+        (Date.parse(call.created_at) === Date.parse(prior.created_at) && call.message_id > prior.message_id))) latest.set(id, call)
+  }
+  return latest
+}
+
 /** Keyboard navigation's unread rows. Muting only silences notifications. */
 export function chatLineIsUnread(chat: Pick<ChatItem, 'first_unread' | 'calls'>, calls: number): boolean {
   return calls > 0 || chatLineNews(chat, calls)

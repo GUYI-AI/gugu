@@ -48,8 +48,8 @@ export function cronTrigger(trigger: TriggerConfig, expr: string): TriggerConfig
 }
 
 /** 明早 9 点(本地):快捷键之一。 */
-export function tomorrowNine(now = Date.now()): number {
-  const date = new Date(now);
+export function tomorrowNine(): number {
+  const date = new Date(Date.now());
   date.setDate(date.getDate() + 1);
   date.setHours(9, 0, 0, 0);
   return date.getTime();

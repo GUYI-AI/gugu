@@ -19,7 +19,7 @@ import type { HostDependencyInstallation } from '@renderer/lib/stores/use-agent-
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AgentPayload, Installation } from '@shared/core/agents/agent-payload';
 import { InstallProgressRow } from './InstallProgressRow';
-import { lastFailureSummary } from './install-failure-summary';
+import { InstallFailureDetails } from './InstallFailureDetails';
 import { useAgentUninstallConfirmation } from './agent-uninstall-confirmation';
 import { AgentLookupLine } from './agent-lookup-line';
 
@@ -65,7 +65,7 @@ export const AgentSourceList = observer(function AgentSourceList({
   const { translate } = useSessionMessages();
   const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
   const busy = vm.isInstalling || vm.isUpdating || vm.isUninstalling;
-  const failure = lastFailureSummary(vm, translate);
+  const failure = vm.lastInstallError ?? vm.lastUpdateError;
   const active = inUse === 'managed' ? managed : inUse === 'custom' ? custom : local;
   const available = active?.status === 'available';
   const companions = vm.data?.programs?.slice(1) ?? [];
@@ -109,7 +109,7 @@ export const AgentSourceList = observer(function AgentSourceList({
       </>
     );
   if (failure && !busy)
-    description = <span className="text-foreground-destructive">{failure.message}</span>;
+    description = <span className="whitespace-pre-line break-words text-foreground-destructive">{failure.message}</span>;
   const action =
     failure && (canInstall || onUpdate) ? (
       <Button
@@ -186,14 +186,7 @@ export const AgentSourceList = observer(function AgentSourceList({
         ) : (
           <>
             {!failure && !available && agentPayload?.lookup && <AgentLookupLine lookup={agentPayload.lookup} onCheck={vm.refresh} />}
-            {failure?.diagnostic && (
-              <details className="mt-1 text-xs text-foreground-muted">
-                <summary className="cursor-pointer">{translate('agentsPage.errorDetails')}</summary>
-                <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-all">
-                  {failure.diagnostic}
-                </pre>
-              </details>
-            )}
+            {failure && <InstallFailureDetails failure={failure} />}
             {!failure && needsUpdate && inUse !== 'managed' && canInstall && (
               <p className="m-0 text-xs text-foreground-muted">
                 {translate('agentsPage.managedNoteAbsent')}

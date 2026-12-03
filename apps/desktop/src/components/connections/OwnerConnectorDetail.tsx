@@ -31,8 +31,7 @@ export function OwnerConnectorDetail({ host,app,deviceId,panelNavigation,market 
   const { t } = useTranslation('connections'),copy = useTranslation('connections').t
   const devices = useDevicesStore(),data = useIntegrationsContext()
   const connected = connectOnly && app.state === 'connected'
-  const canMutate = useConnectionMutationAllowed()
-  const allowed = canMutate && !(app.connectionStatus && app.state === 'checking')
+  const allowed = useConnectionMutationAllowed() && !(app.connectionStatus && app.state === 'checking')
   const [busy,setBusy] = useState<string | null>(null)
   const showSetup = useShowModal('integrationSetupModal'),showGithub = useShowModal('githubConnectModal'),showConfirm = useShowModal('confirmActionModal')
   // This provider's saved accounts: a selection of the owner snapshot (`collection('integrations')` is that filter of it).
@@ -66,7 +65,7 @@ export function OwnerConnectorDetail({ host,app,deviceId,panelNavigation,market 
       onConnect={connect} disabled={!allowed || connected} /> : null}
     {app.id === 'wechat' ? <fieldset className="contents" disabled={!allowed}><WechatAppConnection connectOnly={connectOnly} /></fieldset> : null}
     {app.connectionStatus ? <p role="status">{app.name} : {app.connectionStatus}</p> : null}
-    {!connectOnly && snapshot.state === 'error' && !accounts ? <p role="alert">{copy('readUnavailable')} <Button size="sm" variant="ghost" onClick={retryOf(snapshot)}>{t('machine.retry')}</Button></p> : null}
+    {!connectOnly && snapshot.state === 'error' ? <p role="alert">{copy('readUnavailable')} <Button size="sm" variant="ghost" onClick={retryOf(snapshot)}>{t('machine.retry')}</Button></p> : null}
     {!connectOnly && !accounts && snapshot.state !== 'error' ? <AppConnectionListPlaceholder /> : null}
     {/* Read before, its read again failing: the accounts read stay, the failure said with a retry (❌ drawn as current). */}
     {!connectOnly && snapshot.state === 'value' ? <RefreshFailed reading={snapshot} /> : null}

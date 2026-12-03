@@ -17,12 +17,12 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/en-US/messaging.ts",
-    "count": 9
+    "count": 8
   },
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/en-US/settings.ts",
-    "count": 9
+    "count": 8
   },
   {
     "rule": "copy-leaks-internal-detail",
@@ -37,12 +37,12 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/zh-CN/messaging.ts",
-    "count": 9
+    "count": 8
   },
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/zh-CN/settings.ts",
-    "count": 9
+    "count": 8
   },
   {
     "rule": "copy-leaks-internal-detail",
@@ -81,7 +81,7 @@
   },
   {
     "rule": "copy-leaks-raw-error-field",
-    "file": "apps/desktop/electron/session/main/core/extensions/extensions-service.ts",
+    "file": "apps/desktop/electron/session/main/core/apps/apps-service.ts",
     "count": 1
   },
   {

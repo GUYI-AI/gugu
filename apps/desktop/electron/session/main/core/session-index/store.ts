@@ -5,7 +5,6 @@ import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { messageReferenceId } from '@gugu/session-core/acp/client';
 import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { nativeMessageTime } from '@gugu/session-core/session-record/conversation-history-clear';
 import { activityPreviewSources } from '@gugu/session-chat-ui/activity-preview';
 
 export const sessionIndexPath = (database: string) => `${database}.session-search.sqlite`;
@@ -86,8 +85,8 @@ export function createSessionIndexStore(sqlite: Database.Database) {
   const storedHash = sqlite.prepare('SELECT hash FROM session_index_hashes WHERE session_id = ? AND turn_id = ?').pluck();
   const setHash = sqlite.prepare('INSERT OR REPLACE INTO session_index_hashes VALUES (?, ?, ?)');
   const insertTurn = sqlite.prepare('INSERT OR REPLACE INTO session_index_turns VALUES (?, ?, ?, ?, ?, ?, ?)');
-  const insertText = sqlite.prepare(`INSERT INTO turn_text_rows (session_id, turn_id, started_at, item_id, role, text, activity, message_time)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+  const insertText = sqlite.prepare(`INSERT INTO turn_text_rows (session_id, turn_id, started_at, item_id, role, text, activity)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`);
   const storedIds = sqlite.prepare('SELECT turn_id FROM session_index_turns WHERE session_id = ?').pluck();
   const markIndexed = sqlite.prepare('INSERT OR REPLACE INTO session_index_state (session_id, stamp) VALUES (?, ?)');
   const clearStamp = sqlite.prepare('UPDATE session_index_state SET stamp = NULL WHERE session_id = ?');
@@ -108,9 +107,8 @@ export function createSessionIndexStore(sqlite: Database.Database) {
       const text = searchText(item.text);
       if (!text) continue;
       activity ??= activityPreviewSources(turn);
-      const time = nativeMessageTime(turn, item);
       const id = messageReferenceId(turn, item.id) ?? item.id;
-      rows.push([id, item.role, text, JSON.stringify(activity.get(id) ?? null), time === undefined ? null : String(time)]);
+      rows.push([id, item.role, text, JSON.stringify(activity.get(id) ?? null)]);
     }
     const hash = createHash('sha256').update(JSON.stringify([facts, rows])).digest('base64');
     if (storedHash.get(sessionId, turn.id) === hash) return false;

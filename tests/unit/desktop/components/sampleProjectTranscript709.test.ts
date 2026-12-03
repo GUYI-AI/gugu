@@ -43,9 +43,9 @@ describe('sample project conversation (#709)', () => {
     })
   }
 
-  it('shows the frozen task card, the files and the reply, and reads nothing from the network', async () => {
+  it('shows the frozen Agent card, the files and the reply, and reads nothing from the network', async () => {
     const { root } = await render()
-    const card = root.querySelector('[data-tour="sample-task-card"]')
+    const card = root.querySelector('[data-tour="sample-agent-card"]')
     const session = zhCNSampleProject.messages.find((message) => message.kind === 'task')!
     expect(card?.textContent).toContain(session.text.slice(0, 20))
     for (const file of zhCNSampleProject.files) expect(root.querySelector(`[aria-label="${file.name}"]`)).not.toBeNull()
@@ -56,7 +56,7 @@ describe('sample project conversation (#709)', () => {
 
   it('opens the task when its card is clicked, and a file when its card is clicked', async () => {
     const { root, onOpenFile, onOpenSession } = await render()
-    await clickElement(root.querySelector<HTMLElement>('[data-tour="sample-task-card"]')!)
+    await clickElement(root.querySelector<HTMLElement>('[data-tour="sample-agent-card"]')!)
     expect(onOpenSession).toHaveBeenCalledTimes(1)
     const file = zhCNSampleProject.files[0]!
     await clickElement(root.querySelector<HTMLElement>(`[aria-label="${file.name}"]`)!)

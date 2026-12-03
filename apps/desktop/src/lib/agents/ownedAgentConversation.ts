@@ -1,6 +1,6 @@
 import type { NativeComposerDraft } from '../nativeComposerHandoff'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import type { SessionDirectoryRow } from '@/session/shared/remote-sessions/session-directory'
+import type { SessionDirectoryRow } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { SessionpageAgentContext } from '../sessionpageAgentProjection'
 import type { SenderFile } from '../guguLinks'
 import { useSyncExternalStore } from 'react'

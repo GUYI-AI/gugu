@@ -1,3 +1,4 @@
+import { nativePublicationResult, onNativePublicationState } from '../sessions/native-publication-host';
 import {
   type RecordCursor,
   type SessionpageSessionEvent,
@@ -68,14 +69,16 @@ export async function subscribe(
   unsubscribe(subscriptionId);
   let stopped = false;
   let teardown: (() => void) | null = null;
-  let attached: TimelineEntry | null = null;
+  let attached: { entry: TimelineEntry; cursor: RecordCursor } | null = null;
   let stopFollow = () => {};
+  let stopPublication = () => {};
   const mine = {
     conversationId: input.conversationId,
     stop: () => {
       if (stopped) return;
       stopped = true;
       stopFollow();
+      stopPublication();
       teardown?.();
     },
     fail: (error: { code: string; message: string }) => {
@@ -92,22 +95,24 @@ export async function subscribe(
     const acquired = await acquire(input.conversationId);
     if (!acquired.ok) return acquired;
     const entry = acquired.value;
-    if (stopped || entry === attached) {
+    if (stopped || entry === attached?.entry) {
       release(entry);
       return stopped ? fail('unsubscribed', '订阅在建好之前就被退掉了') : { ok: true, value: null };
     }
+    const attachment = { entry, cursor: cursor ?? entry.timeline.getCursor() };
     let unsubscribeTimeline: () => void;
     try {
       unsubscribeTimeline = entry.timeline.subscribe(cursor ?? (input.recordEvents ? { epoch: 'initial-record', seq: 0 } : null), (result) => {
         if (stopped) return;
-        emit({ subscriptionId, result });
+        attachment.cursor = result.ok ? result.batch.cursor : result.snapshot.cursor;
+        emit({ subscriptionId, result: nativePublicationResult(input.conversationId, result) });
       }, { terminalPatch: input.terminalPatch === true });
     } catch (error) {
       release(entry);
       return fail('subscribe_failed', (error as Error)?.message ?? String(error));
     }
     const previous = teardown;
-    attached = entry;
+    attached = attachment;
     teardown = () => {
       try {
         unsubscribeTimeline();
@@ -119,17 +124,22 @@ export async function subscribe(
     return { ok: true, value: null };
   };
 
+  stopPublication = onNativePublicationState(event => {
+    if (!attached || stopped || event.sessionId !== input.conversationId) return;
+    const cursor = attached.cursor;
+    emit({ subscriptionId, result: { ok: true, batch: { from: cursor.seq, cursor, turns: [], removedTurnIds: [], settlements: [], nativePublicationFailures: event.failures } } });
+  });
   // The row moved to another agent record (see @@@record-moved), or got its first one while a stand-in was read:
   // follow it. A cursor from no epoch of the new timeline makes it answer with a reset and a whole snapshot, which the
   // viewer swaps in for what it holds.
   stopFollow = tapMainEvents((channel, data) => {
     if (channel !== sessionChangedChannel.name || !attached) return;
-    const { sessionId, changes } = data as { sessionId?: string; changes?: { providerSessionId?: unknown } };
+    const { sessionId, changes } = data as { sessionId?: string; changes?: { providerSessionId?: unknown; nativeRecordPath?: true } };
     if (sessionId !== input.conversationId) return;
     const next = changes?.providerSessionId;
-    const moved = attached.standIn
+    const moved = changes?.nativeRecordPath === true || (attached.entry.standIn
       ? recordReadable(input.conversationId)
-      : typeof next === 'string' && !!attached.providerSessionId && next !== attached.providerSessionId;
+      : typeof next === 'string' && !!attached.entry.providerSessionId && next !== attached.entry.providerSessionId);
     if (!moved) return;
     void attach({ epoch: 'record-moved', seq: 0 }).then((result) => {
       // A record that is not there yet keeps its stand-in, which goes on asking (`recordAvailable`).
@@ -142,6 +152,7 @@ export async function subscribe(
   const first = await attach(input.cursor);
   if (!first.ok) {
     stopFollow();
+    stopPublication();
     forget();
     return first;
   }

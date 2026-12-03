@@ -104,27 +104,6 @@ describe('task content search (turn_text, written from each session timeline)', 
     expect(searchController.taskTurnIndexStatus().state).toBe('ready');
   });
 
-  it('clears search by original message time', async () => {
-    const at = Date.parse('2026-11-14T00:00:00Z');
-    writeSessionIndex('s1', [turn('late-indexed', [
-      { ...said('old', 'user', 'privacy searchable old'), at: at + 5000, _meta: { guguPublicationAt: new Date(at - 1000).toISOString() } },
-      { ...said('new', 'assistant', 'privacy searchable new'), at: at + 1000 },
-    ])]);
-    vi.spyOn(await import('../sessions/native-publication-host'), 'nativeConversationHistoryFloor').mockResolvedValue('2026-11-14T00:00:00.000501Z');
-    const hits = await searchService.searchSessionTurns('privacy searchable');
-    expect(hits.map(hit => hit.excerpt)).toEqual(['privacy searchable new']);
-    expect(found('privacy searchable')).toHaveLength(2);
-  });
-
-  it('continues beyond cleared matches to find another conversation', async () => {
-    const at = Date.parse('2026-11-14T00:00:00Z');
-    writeSessionIndex('s2', [turn('retained', [{ ...said('keep', 'user', 'sharedsearch retained'), at: at - 1000 }])]);
-    writeSessionIndex('s1', Array.from({ length: 4 }, (_, index) => turn(`cleared-${index}`, [{ ...said(`old-${index}`, 'user', 'sharedsearch cleared'), at: at - 1000 }])));
-    vi.spyOn(await import('../sessions/native-publication-host'), 'nativeConversationHistoryFloor').mockImplementation(async id => id === 's1' ? '2026-11-14T00:00:00Z' : null);
-    const hits = await searchService.searchSessionTurns('sharedsearch', 2);
-    expect(hits.map(hit => [hit.sessionId, hit.excerpt])).toEqual([['s2', 'sharedsearch retained']]);
-  });
-
   it('indexes only what the person and the agent said', async () => {
     writeSessionIndex('s1', [turn('t0', [
       said('u', 'user', '请帮我修复登录页面的 crash'),

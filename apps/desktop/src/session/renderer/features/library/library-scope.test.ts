@@ -61,8 +61,8 @@ vi.mock('@renderer/lib/ipc', () => ({
 }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn(), useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@renderer/lib/chat/chat-mention-provider', () => ({ registerIssueMentionIcons: vi.fn() }));
-vi.mock('@renderer/features/settings/components/ExtensionsSettingsCard', () => ({
-  ExtensionsSettingsCard: () => React.createElement('div', { 'data-testid': 'local-extensions' }),
+vi.mock('@renderer/features/settings/components/AppsSettingsCard', () => ({
+  AppsSettingsCard: () => React.createElement('div', { 'data-testid': 'local-extensions' }),
 }));
 
 const { createRemoteLibraryHost, LibraryHostProvider } = await import('./library-host');
@@ -72,7 +72,7 @@ const { IntegrationsProvider, useIntegrationsContext } = await import(
 const { useGitHubAccounts } = await import('@renderer/lib/hooks/useGithubAccounts');
 const { useManagementAgents } = await import('@renderer/lib/stores/use-agents');
 const { followRendererSession, queryClient: replicaClient } = await import('@/lib/replica');
-const { ExtensionsLibraryPage } = await import('./extensions-library-page');
+const { AppsLibraryPage } = await import('./apps-library-page');
 
 type Seen = {
   integrations: ReturnType<typeof useIntegrationsContext>;
@@ -196,14 +196,14 @@ describe('资源库的机器选择管整个模块:每一格都跟着它(#6264)',
       lastSeenAt: null,
       hostKind: 'server',
     });
-    await render(React.createElement(LibraryHostProvider, { value: host }, React.createElement(ExtensionsLibraryPage)));
+    await render(React.createElement(LibraryHostProvider, { value: host }, React.createElement(AppsLibraryPage)));
     const doc = dom.window.document;
     expect(doc.querySelector('[data-testid="local-extensions"]')).not.toBeNull();
-    expect(doc.querySelector('[data-testid="extensions-on-server"]')?.textContent).toContain('Linux 1');
+    expect(doc.querySelector('[data-testid="apps-on-server"]')?.textContent).toContain('Linux 1');
 
-    await render(React.createElement(ExtensionsLibraryPage));
+    await render(React.createElement(AppsLibraryPage));
     expect(doc.querySelector('[data-testid="local-extensions"]')).not.toBeNull();
-    expect(doc.querySelector('[data-testid="extensions-on-server"]')).toBeNull();
+    expect(doc.querySelector('[data-testid="apps-on-server"]')).toBeNull();
   });
 
   it('扩展:看另一台咕咕桌面时是同一张卡片(那台机器的清单),❌ 那句「没有窗口」', async () => {
@@ -214,10 +214,10 @@ describe('资源库的机器选择管整个模块:每一格都跟着它(#6264)',
       lastSeenAt: null,
       hostKind: 'desktop',
     });
-    await render(React.createElement(LibraryHostProvider, { value: host }, React.createElement(ExtensionsLibraryPage)));
+    await render(React.createElement(LibraryHostProvider, { value: host }, React.createElement(AppsLibraryPage)));
     const doc = dom.window.document;
     expect(doc.querySelector('[data-testid="local-extensions"]')).not.toBeNull();
-    expect(doc.querySelector('[data-testid="extensions-on-server"]')).toBeNull();
+    expect(doc.querySelector('[data-testid="apps-on-server"]')).toBeNull();
     expect(host.extensions.local).toBe(false);
   });
 });

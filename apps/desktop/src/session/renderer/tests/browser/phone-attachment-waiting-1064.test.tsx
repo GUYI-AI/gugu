@@ -21,7 +21,7 @@ vi.mock('@/components/assistant-ui/session-transcript-view.aui', () => ({
   SessionTranscriptView: ({ composerContent }: { composerContent: import('react').ReactNode }) => <div>{composerContent}</div>,
 }))
 
-// 附件放进 agent 私聊的文件夹(P3):`place` 是那一步,放好交回引用。
+// 附件放进 agent 私聊的文件夹(P3):`place` 是那一步,放好交回这一轮带的文件。
 const { place, sendFailure } = vi.hoisted(() => ({ place: vi.fn(), sendFailure: vi.fn() }))
 vi.mock('@/lib/notices', async original => {
   const actual = await original<typeof import('@/lib/notices')>()
@@ -36,11 +36,10 @@ vi.mock('@/components/session-watch/sessionpage-rpc', async (importOriginal) => 
 }))
 vi.mock('@/lib/attachmentsEndpoint', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/attachmentsEndpoint')>(),
-  placeSessionAttachment: (file: File) => place(file),
-  prepareSessionAttachment: async () => null,
+  placeTurnFile: (file: File) => place(file),
 }))
 vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLifeView: () => ({ view: null, error: null }) }))
-const placed = (file: File) => ({ itemId: file.name, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size })
+const placed = (file: File) => ({ itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` })
 const sentNames = (call: unknown[] | undefined) => ((call?.[1] ?? []) as Array<{ name: string }>).map((file) => file.name)
 
 let harness: ReturnType<typeof createReactHarness> | null = null

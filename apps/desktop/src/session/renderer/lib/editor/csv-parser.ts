@@ -13,7 +13,6 @@ export function parseCsv(content: string): CsvParseResult {
   let row: string[] = [];
   let cell = '';
   let inQuotes = false;
-  let quotedCell = false;
   let cellStarted = false;
   let truncatedColumns = 0;
   let truncatedRows = 0;
@@ -25,7 +24,6 @@ export function parseCsv(content: string): CsvParseResult {
       truncatedColumns += 1;
     }
     cell = '';
-    quotedCell = false;
     cellStarted = false;
   };
   const append = (char: string) => {
@@ -44,8 +42,8 @@ export function parseCsv(content: string): CsvParseResult {
 
   for (let index = 0; index < content.length; index += 1) {
     const char = content[index];
-    if (togglesQuote(char, inQuotes, quotedCell, cellStarted)) {
-      quotedCell = true;
+    if (char === '"' && (inQuotes || !cellStarted)) {
+      cellStarted = true;
       if (inQuotes && content[index + 1] === '"') {
         append('"');
         index += 1;
@@ -54,7 +52,7 @@ export function parseCsv(content: string): CsvParseResult {
       }
     } else if (char === ',' && !inQuotes) {
       pushCell();
-    } else if (isLineBreak(char) && !inQuotes) {
+    } else if ((char === '\n' || char === '\r') && !inQuotes) {
       if (char === '\r' && content[index + 1] === '\n') index += 1;
       pushRow();
     } else {
@@ -62,23 +60,7 @@ export function parseCsv(content: string): CsvParseResult {
     }
   }
 
-  if (hasPendingRow(quotedCell, cellStarted, row, content)) {
-    pushRow();
-  }
+  if (cellStarted || row.length > 0) pushRow();
 
   return { rows, truncatedRows, truncatedColumns };
-}
-
-/** A quote opens a quoted cell, or (inside one) closes it or starts an escaped quote. */
-function togglesQuote(char: string, inQuotes: boolean, quotedCell: boolean, cellStarted: boolean): boolean {
-  return char === '"' && (inQuotes || (!quotedCell && !cellStarted));
-}
-
-function isLineBreak(char: string): boolean {
-  return char === '\n' || char === '\r';
-}
-
-/** The input ended inside a row that has not been pushed yet. */
-function hasPendingRow(quotedCell: boolean, cellStarted: boolean, row: string[], content: string): boolean {
-  return quotedCell || cellStarted || row.length > 0 || content.endsWith(',');
 }

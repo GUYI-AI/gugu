@@ -1,5 +1,5 @@
 import type { MessageItem, MessageSendState } from '../types/chat'
-import { parseComposerCard } from './taskCardModels'
+import { parseComposerCard } from './agentCardModels'
 
 type DeliveryStatus = NonNullable<MessageItem['delivery_status']>
 
@@ -27,14 +27,11 @@ function mergeReaders(existing: MessageItem, incoming: MessageItem): MessageItem
 
 // Question settlement is terminal. A page requested before it committed must not reopen the same card.
 function settledCardContent(existing: MessageItem, incoming: MessageItem): MessageItem['content'] {
-  let content = incoming.content
-  if (existing.content_type === 'card' && incoming.content_type === 'card' && !incoming.retracted_at) {
-    const previousCard = parseComposerCard(existing.content)
-    const nextCard = parseComposerCard(incoming.content)
-    if (previousCard?.type === 'question' && previousCard.settled && nextCard?.type === 'question'
-      && previousCard.questionId === nextCard.questionId && !nextCard.settled) content = existing.content
-  }
-  return content
+  if (existing.content_type !== 'card' || incoming.content_type !== 'card' || incoming.retracted_at) return incoming.content
+  const previous = parseComposerCard(existing.content)
+  const next = parseComposerCard(incoming.content)
+  return previous?.type === 'question' && previous.settled && next?.type === 'question'
+    && previous.questionId === next.questionId && !next.settled ? existing.content : incoming.content
 }
 
 export function mergeMessageState(existing: MessageItem | undefined, incoming: MessageItem): MessageItem {
@@ -44,24 +41,16 @@ export function mergeMessageState(existing: MessageItem | undefined, incoming: M
   if (typeof existing.ev === 'number' && typeof incoming.ev === 'number' && incoming.ev < existing.ev) return existing
 
   const deliveryStatus = maxDeliveryStatus(existing.delivery_status, incoming.delivery_status)
-  const delivered = existing.delivered || incoming.delivered || deliveryStatus !== null
-  const isPersisted = incoming.seq >= 0
-  const localSendState = isPersisted
-    ? null
-    : incoming.local_send_state ?? existing.local_send_state ?? null
-  const mergedReaders = mergeReaders(existing, incoming)
-  const content = settledCardContent(existing, incoming)
-
   return {
     ...incoming,
-    content,
+    content: settledCardContent(existing, incoming),
     // Body-only rows (page reads, message_created revisions) carry no overlay snapshot.
     reactions: incoming.reactions ?? existing.reactions,
     delivery_blocks: incoming.delivery_blocks ?? existing.delivery_blocks,
-    delivered,
+    delivered: existing.delivered || incoming.delivered || deliveryStatus !== null,
     delivery_status: deliveryStatus,
-    readers: mergedReaders,
-    local_send_state: localSendState,
+    readers: mergeReaders(existing, incoming),
+    local_send_state: incoming.seq >= 0 ? null : incoming.local_send_state ?? existing.local_send_state ?? null,
     local_timeline: incoming.seq < 1 ? existing.local_timeline ?? incoming.local_timeline : undefined,
   }
 }
@@ -143,18 +132,17 @@ function messageRecipientIds(message: MessageItem, memberIds: readonly string[],
     : ids.size === 0 || ids.has('*') || ids.has(id))
 }
 
-// @@@recipient-read (#521) - a message is read once every one of ITS recipients has read it (their
-function isReadByRecipients(message: MessageItem, memberReadSeqs: MemberReadSeqs, facts: MessageRecipientFacts): boolean {
-  const recipients = messageRecipientIds(message, Object.keys(memberReadSeqs), facts)
-  if (!recipients?.length) return false
-  return recipients.every((id) => memberReadSeqs[id] >= message.seq)
+// @@@recipient-read (#521): every current recipient must have read the message.
+function everyRecipientRead(message: MessageItem, memberIds: readonly string[], facts: MessageRecipientFacts, read: (id: string) => boolean): boolean {
+  const recipients = messageRecipientIds(message, memberIds, facts)
+  return !!recipients?.length && recipients.every(read)
 }
 
 // @@@per-message-read (#598) - per-message set of recipient user_ids that have read it, sourced from
 // chat.message_deliveries 'read' rows (agents). Decoupled from the monotonic last_read_seq watermark:
 // a directed message's receipt can flip to 已读 even when earlier directed-to-OTHERS messages keep the
 // agent's watermark behind (the watermark stays honest for unread counts; the guard is untouched).
-type MessageReaders = Record<string, ReadonlySet<string>>
+type MessageReaders = Partial<Record<string, ReadonlySet<string>>>
 
 // @@@per-message-read (#598) - extract the agent's user_id from a message_deliveries device_id
 // ('gugu-agent:<uid>'); null for anything that isn't an agent delivery row.
@@ -162,22 +150,6 @@ export function agentReaderUserId(deviceId: string | null | undefined): string |
   if (!deviceId) return null
   const prefix = 'gugu-agent:'
   return deviceId.startsWith(prefix) ? deviceId.slice(prefix.length) || null : null
-}
-
-// @@@per-message-read (#598) - a message is read once every one of ITS *current* recipients has a
-// per-message read row. `memberIds` = current OTHER members (excludes sender); a recipient who left
-// the group drops out of the denominator (S-L5).
-function isReadByRecipientsPrecise(
-  message: MessageItem,
-  memberIds: readonly string[],
-  messageReaders: MessageReaders,
-  facts: MessageRecipientFacts,
-): boolean {
-  const readers = messageReaders[message.id]
-  if (!readers || readers.size === 0) return false
-  const recipients = messageRecipientIds(message, memberIds, facts)
-  if (!recipients?.length) return false
-  return recipients.every((id) => readers.has(id))
 }
 
 export function deriveMessageSendState(
@@ -191,10 +163,10 @@ export function deriveMessageSendState(
   if (message.local_send_state === 'unknown') return 'unknown'
   if (message.local_send_state === 'failed') return 'failed'
   if (message.local_send_state === 'sending' || message.seq < 0) return 'sending'
-  const preciseRead = precise
-    ? isReadByRecipientsPrecise(message, precise.memberIds, precise.messageReaders, facts)
-    : false
-  if (message.delivery_status === 'read' || preciseRead || isReadByRecipients(message, memberReadSeqs, facts)) return 'read'
+  const readers = precise?.messageReaders[message.id]
+  const preciseRead = precise && readers?.size && everyRecipientRead(message, precise.memberIds, facts, (id) => readers.has(id))
+  if (message.delivery_status === 'read' || preciseRead || everyRecipientRead(message, Object.keys(memberReadSeqs), facts,
+    (id) => memberReadSeqs[id] >= message.seq)) return 'read'
   if (message.delivered || message.delivery_status === 'delivered') return 'delivered'
   return 'sent'
 }
@@ -235,7 +207,7 @@ export function deriveReadReceipt(
   const readCount = readerIds.length
   return {
     readCount,
-    unreadCount: Math.max(0, totalRecipients - readCount),
+    unreadCount: totalRecipients - readCount,
     totalRecipients,
     readerIds,
     recipientIds: recipients,

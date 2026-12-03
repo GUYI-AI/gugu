@@ -131,7 +131,8 @@ function nextTurnIndex(t: TranscriptSlice, base = 0): number {
 
 /** After the last committed turn; with none held, at the index base (a read that starts at a later turn of a record). */
 function nextTurnSeq(t: TranscriptSlice, base = 0): number {
-  return t.committed.at(-1)?.seq !== undefined ? t.committed.at(-1)!.seq + 1 : base;
+  const lastSeq = t.committed.at(-1)?.seq;
+  return lastSeq === undefined ? base : lastSeq + 1;
 }
 
 /**
@@ -1153,20 +1154,10 @@ function reduceConfigurationEvent(s: ParserState, event: NormalizedEvent): Parse
       return { ...s, config, pendingModeId: null };
     }
     case 'commands': {
-      const availableCommands = event.commands.map((c) => {
-        const raw = c as unknown as {
-          name: string;
-          description: string;
-          input?: { hint?: string };
-        };
-        const cmd: SessionCommand = {
-          name: raw.name,
-          description: raw.description,
-          source: 'provider-command',
-        };
-        if (raw.input?.hint) cmd.inputHint = raw.input.hint;
-        return cmd;
-      });
+      const availableCommands = event.commands.map(({ name, description, input }): SessionCommand => ({
+        name, description, source: 'provider-command',
+        ...(input?.hint ? { inputHint: input.hint } : {}),
+      }));
       return { ...s, config: { ...s.config, availableCommands } };
     }
     default:

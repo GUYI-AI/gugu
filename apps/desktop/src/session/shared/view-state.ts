@@ -46,14 +46,14 @@ export type BuiltInTabDescriptor =
       status?: GitChangeStatus;
     };
 
-export type ExtensionTabDescriptor = {
+export type AppTabDescriptor = {
   kind: 'extension';
   extensionKind: string;
   tabId: string;
   state?: Record<string, unknown>;
 };
 
-export type TabDescriptor = (BuiltInTabDescriptor | ExtensionTabDescriptor) & {
+export type TabDescriptor = (BuiltInTabDescriptor | AppTabDescriptor) & {
   history?: TabHistorySnapshot;
   openerTabId?: string;
 };

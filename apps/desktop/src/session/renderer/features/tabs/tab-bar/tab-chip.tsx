@@ -120,7 +120,6 @@ export function TabChip({
   // 摩擦单 F98:56px 的 App 页签上 × 紧挨图标、几乎在正中,透明也照样接点击 —— 想切过去就关掉了它(L6 两次)。
   // 中键、右键菜单照样能关。
   const iconClose = !!onClose && density.value === 'icon' && !statusSlot && isActive;
-  const noClose = !onClose || (density.value === 'icon' && !isActive);
   const closeFloats = !!onClose && !isActive && density.value === 'compact' && !statusSlot;
   return (
     <div
@@ -143,8 +142,7 @@ export function TabChip({
         // @@@state-ladder-mix 以前这里自己用 foreground/[0.07] / [0.12] 兑底色 —— 那是因为
         // 当时的阶梯 token 在 gugu 皮肤下会塌成白色。现在 row-* 就是亮暗自适应的叠色,
         // 且与侧栏/菜单/composer 同一深度,不必再自己兑(自己兑的那两个数也比统一档深一倍)。
-        !isActive && 'hover:bg-row-hover hover:text-foreground',
-        !isActive && 'active:bg-row-press',
+        !isActive && 'hover:bg-row-hover hover:text-foreground active:bg-row-press',
         // 活动:取内容区底色 + 两只耳朵 = 与下方内容连体。
         isActive && 'session-tab-ears bg-tab-face',
         pairRole && 'bg-tab-face',
@@ -188,7 +186,7 @@ export function TabChip({
         {density.value === 'icon' ? null : markSlot}
         {density.value === 'full' ? actionSlot : null}
         {/* 窄到只剩图标的活动页签:关闭钮也浮起来,图标居中(全名在悬浮提示里)。非活动的那种没有钮,状态照画。 */}
-        {noClose || !onClose ? (
+        {!onClose || (density.value === 'icon' && !isActive) ? (
           statusSlot ? <div className="relative flex size-5 shrink-0 items-center justify-center">{statusSlot}</div> : null
         ) : (
           <TabCloseButton

@@ -20,7 +20,7 @@ AGI 不会独自到来，它将以群体的形式到来。咕咕把你的 agent 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-hero-en-dark-20261201.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-hero-en-light-20261201.png" width="100%" alt="笔记本和手机上是同一个咕咕群：两个人和两个 agent 一起过发版清单，笔记本上开着话题、任务卡和成员列表">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-hero-en-light-20261201.png" width="100%" alt="笔记本和手机上是同一个咕咕群：两个人和两个 agent 一起过发版清单，笔记本上开着话题、Agent 卡 和成员列表">
 </picture>
 
 <a id="关于咕咕"></a>

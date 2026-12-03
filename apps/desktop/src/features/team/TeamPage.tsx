@@ -1,5 +1,5 @@
 import { TeamTopupDialog } from './TeamTopupDialog'
-import { useDeferredValue, useEffect, useState, type UIEvent } from 'react'
+import { useDeferredValue, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/store/auth'
 import { Avatar } from '@/components/Avatar'
@@ -59,10 +59,10 @@ export function TeamPage() {
   const directory = useReplicaPages(teamDirectoryPage,
     session.status === 'ready' && context ? [context.team_id, context.membership_revision, context.role, search] : null,
     page => page.next_cursor)
-  const invited = useReplicaPages(teamMembersPage, admin && context ? [context.team_id, 'invited' as const] : null, page => page.next_cursor)
-  const disabled = useReplicaPages(teamMembersPage, admin && context ? [context.team_id, 'disabled' as const] : null, page => page.next_cursor)
-  const orders = useReplica(teamTopupOrdersPage, admin && context ? [context.team_id, 3, null] : null)
   const followed = admin ? context?.team_id : undefined
+  const invited = useReplicaPages(teamMembersPage, followed !== undefined ? [followed, 'invited' as const] : null, page => page.next_cursor)
+  const disabled = useReplicaPages(teamMembersPage, followed !== undefined ? [followed, 'disabled' as const] : null, page => page.next_cursor)
+  const orders = useReplica(teamTopupOrdersPage, followed !== undefined ? [followed, 3, null] : null)
   useEffect(() => followed ? followDirectory(followed) : undefined, [followed])
   if (session.status !== 'ready' || !context) return null
   const summary = directory.pages[0], rows = directory.pages.flatMap(page => page.members)
@@ -82,11 +82,6 @@ export function TeamPage() {
   const recent = orders.state === 'value' ? orders.value : undefined
   const menu = (member: TeamMember, onCap?: () => void) => <TeamMemberMenu member={member} onCap={onCap} onChanged={refresh} onError={setError}
     onCommand={action => setCommand({ member, action })} />
-  // The member card scrolls by itself under the credits card; its end reads the next page.
-  const more = (event: UIEvent<HTMLElement>) => {
-    const card = event.target as HTMLElement
-    if (card.scrollHeight - card.scrollTop - card.clientHeight < 80 && list.more) list.more()
-  }
   return <SettingsPage className="gg-team-settings" data-testid="team-page">
     <SettingsGroup presentation="summary" title={t('teamCredits')}
       actions={recent?.next_cursor && <Button variant="ghost" size="sm" onClick={() => setHistory(true)}>{t('topupHistory')}</Button>}>
@@ -97,7 +92,11 @@ export function TeamPage() {
       </div>
       {recent && recent.orders.length > 0 && <div className="gg-team-lines"><TopupRows orders={recent.orders} /></div>}
     </SettingsGroup>
-    <SettingsGroup className="gg-team-members" onScrollCapture={more}
+    {/* The member card scrolls independently and reads the next page near its end. */}
+    <SettingsGroup className="gg-team-members" onScrollCapture={event => {
+      const card = event.target as HTMLElement
+      if (card.scrollHeight - card.scrollTop - card.clientHeight < 80 && list.more) list.more()
+    }}
       title={tabs.length > 1 ? <SegmentedTabs value={state} onChange={value => { setState(value); leaveBulk(); if (value !== 'active') void teamMembersPage.refresh(context.team_id, value) }} ariaLabel={t('memberList')}
         items={tabs.map(value => ({ value, label: `${t(value)} ${count(value)}` }))} />
         : <>{t('memberList')}{summary && <span className="gg-team-count"> {summary.total_count}</span>}</>}

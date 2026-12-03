@@ -20,11 +20,11 @@ import { edgeFirst, PANE_EDGES, PaneEdgeDropZones } from '@renderer/features/tab
 import { useTabDrag } from '@renderer/features/tabs/use-tab-drag';
 import { PaneTreeView } from '@renderer/features/tabs/pane-tree-view';
 import { TabDragOverlay } from '@renderer/features/tabs/tab-bar/tab-drag-preview';
-import { homeColumnAway } from '@renderer/features/sidebar/home-column';
+import { screenColumnRestoreLane } from '@renderer/features/sidebar/home-column';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionViewOfRuntime } from '@shared/core/sessions/sessions';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
-import { isSessionOwnedTab } from '../../extensions/session-owned-tab';
+import { isSessionOwnedTab } from '../../apps/session-owned-tab';
 import { openSessionInSessionWhenReady } from '../open-session-in-session';
 import { PaneEmptyState } from '../pane-empty-state';
 import { keepBlockFilled } from './keep-block-filled';
@@ -149,7 +149,7 @@ export const SessionMainColumn = observer(function SessionMainColumn() {
           <PaneTreeView layout={paneLayout} chatChrome={{
             actions: <SessionBlockActions />,
             addTab: <ChatWorkspaceNewTab layout={paneLayout} />,
-            reserveShellRestoreLane: homeColumnAway(place.blockId),
+            reserveShellRestoreLane: screenColumnRestoreLane(place.blockId),
             leadingReservePx: windowId ? auxLeadingReserve() : undefined,
           }} renderPane={(paneId, first, last, part) => <PaneCell paneId={paneId} part={part} atLeftEdge={first} atBlockEdge={last} draggingTabId={drag.dragging} />} />
         </div>
@@ -190,7 +190,7 @@ const PaneCell = observer(function PaneCell({
     tabFrameStart: atLeftEdge,
     tabTrailingSlot: <TabBarAddMenu />,
     actionsSlot: atBlockEdge ? <SessionBlockActions /> : undefined,
-    reserveShellRestoreLane: atLeftEdge && homeColumnAway(block.blockId),
+    reserveShellRestoreLane: atLeftEdge && screenColumnRestoreLane(block.blockId),
     leadingReservePx: atLeftEdge && block.windowId ? auxLeadingReserve() : undefined,
   };
   if (part === 'bar') return <PaneProvider group={group} isFocusedPane={focused} passive><PaneContent part="bar" {...strip} /></PaneProvider>;

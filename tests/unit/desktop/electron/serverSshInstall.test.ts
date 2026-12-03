@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { EXISTING_IDENTITY_BEGIN, EXISTING_IDENTITY_END } from '../../../../apps/desktop/electron/server/ssh-install/existing-account'
 import {
   buildForwardSshArgs,
@@ -41,7 +41,7 @@ import {
   UPLOAD_FILE,
   type ProbeResult,
 } from '../../../../apps/desktop/electron/server/ssh-install/logic'
-import { quoteShellArg as shQuote } from '../../../../apps/desktop/electron/session/main/utils/shellEscape'
+import { quoteShellArg as shQuote } from '../../../../apps/desktop/electron/foundation/shell-escape'
 import { downloadServerOnDesktop } from '../../../../apps/desktop/electron/server/ssh-install/desktop-download'
 import {
   hostForKnownHosts,
@@ -517,6 +517,14 @@ function mvShim(root: string, kind: 'gnu' | 'bsd' | 'neither'): string {
 const shells = ['sh', ...(fs.existsSync('/bin/dash') ? ['/bin/dash'] : [])]
 
 describe('重新执行安装命令升级(install.sh --package 真跑)', () => {
+  let archiveRoot: string
+  let upgradePackage: ReturnType<typeof fakePackage>
+  beforeAll(() => {
+    archiveRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-upgrade-package-'))
+    upgradePackage = fakePackage(archiveRoot, '0.2.112')
+  })
+  afterAll(() => fs.rmSync(archiveRoot, { recursive: true, force: true }))
+
   const install = (
     shell: string,
     home: string,
@@ -537,20 +545,15 @@ describe('重新执行安装命令升级(install.sh --package 真跑)', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-upgrade-'))
         try {
           const home = path.join(root, 'home')
-          fs.mkdirSync(home)
           const shim = mv === 'native' ? null : mvShim(root, mv)
-          const oldPkg = fakePackage(root, '0.2.111')
-          const newPkg = fakePackage(root, '0.2.112')
           const serverHome = path.join(home, '.gugu-server')
-
-          const first = install(shell, home, oldPkg, '0.2.111', shim)
-          expect(first.status, first.stderr).toBe(0)
-          expect(fs.readlinkSync(path.join(serverHome, 'current'))).toBe('versions/0.2.111')
+          const oldVersion = path.join(serverHome, 'versions', '0.2.111')
+          fs.mkdirSync(oldVersion, { recursive: true })
+          fs.symlinkSync('versions/0.2.111', path.join(serverHome, 'current'))
           // 旧安装脚本踩坑时留下的
-          fs.symlinkSync('versions/0.2.112', path.join(serverHome, 'versions', '0.2.111', 'current.tmp'))
-          fs.rmSync(path.join(home, 'calls.log'))
+          fs.symlinkSync('versions/0.2.112', path.join(oldVersion, 'current.tmp'))
 
-          const second = install(shell, home, newPkg, '0.2.112', shim)
+          const second = install(shell, home, upgradePackage, '0.2.112', shim)
           expect(second.status, second.stderr).toBe(0)
           expect(fs.readlinkSync(path.join(serverHome, 'current'))).toBe('versions/0.2.112')
           expect(fs.existsSync(path.join(serverHome, 'current.tmp'))).toBe(false)

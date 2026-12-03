@@ -49,21 +49,18 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 afterEach(() => vi.useRealTimers())
 
 describe('共用 topic', () => {
-  it('receives control hints and reconnect reconciliation on the one existing channel, even without a renderer', async () => {
+  it('receives control hints on the one existing channel, even without a renderer', async () => {
     const { supabase, channels, emit } = fakeSupabase()
-    const receive = vi.fn(), reconcile = vi.fn()
-    const stop = await createDesktopDeviceRpcSubscription({ supabase: supabase as never, broadcastEvents: { 'files.transfer': receive }, onSubscribed: reconcile })({ deviceId: 'dev-1' } as never)
+    const receive = vi.fn()
+    const stop = await createDesktopDeviceRpcSubscription({ supabase: supabase as never, broadcastEvents: { 'files.upload': receive } })({ deviceId: 'dev-1' } as never)
     expect([...channels.keys()]).toEqual([SHARED])
     subs.list[0]!.onStatus('SUBSCRIBED')
-    subs.list[0]!.onStatus('SUBSCRIBED')
-    expect(reconcile.mock.calls).toEqual([['dev-1'], ['dev-1']])
-    emit(SHARED, 'files.transfer', { request_id: 'transfer' })
-    expect(receive).toHaveBeenCalledWith('dev-1', { type: 'broadcast', event: 'files.transfer', payload: { request_id: 'transfer' } })
+    emit(SHARED, 'files.upload', { item_id: 'item', sha256: 'a'.repeat(64) })
+    expect(receive).toHaveBeenCalledWith('dev-1', { type: 'broadcast', event: 'files.upload', payload: { item_id: 'item', sha256: 'a'.repeat(64) } })
     expect(channels.get(SHARED)!.sent).toEqual([])
     stop()
-    emit(SHARED, 'files.transfer', { request_id: 'late' })
-    subs.list[0]!.onStatus('SUBSCRIBED')
-    expect(receive).toHaveBeenCalledTimes(1); expect(reconcile).toHaveBeenCalledTimes(2)
+    emit(SHARED, 'files.upload', { item_id: 'late', sha256: 'b'.repeat(64) })
+    expect(receive).toHaveBeenCalledTimes(1)
   })
 
   it('不报到直接问(协议 9 以前的咕咕):回 client_outdated,❌ 办', async () => {

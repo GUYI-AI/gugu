@@ -14,28 +14,25 @@ export function createFileDownloadSession({ cdnIdleMs = CDN_IDLE_MS }: { cdnIdle
   const unavailable = new Map<string, number>()
   const advertised = new Map<string, string>()
   const scopeKey = (url: string) => { const parsed = parsedUrl(url); return parsed.origin + parsed.pathname.replace(/\/+$/, '') }
-  const cooling = (origin: string) => {
-    const until = unavailable.get(origin)
-    if (until === undefined) return false
-    if (until > Date.now()) return true
-    unavailable.delete(origin)
-    return false
-  }
   return {
     cdnIdleMs,
     advertise(scope: string, url: string) { advertised.set(scopeKey(scope), parsedUrl(url).origin) },
     prefersOrigin(scope: string) {
       const route = advertised.get(scopeKey(scope))
-      return !!route && cooling(route)
+      if (!route) return false
+      const until = unavailable.get(route)
+      if (until !== undefined && until > Date.now()) return true
+      unavailable.delete(route)
+      return false
     },
     failed(url: string, error: unknown) {
       if (isTransientFileReadError(error)) unavailable.set(parsedUrl(url).origin, Date.now() + ORIGIN_COOLDOWN_MS)
     },
   }
 }
-export type FileDownloadSession = ReturnType<typeof createFileDownloadSession>
-// Shared by providers in this JS runtime; restarting the client forgets the preference.
+/** Shared in this JS runtime. Restarting the client forgets its preference. */
 export const fileDownloadSession = createFileDownloadSession()
+export type FileDownloadSession = typeof fileDownloadSession
 
 async function fetchByteHop(fetch: typeof globalThis.fetch, hop: ByteHop, init: RequestInit | undefined,
   signal: AbortSignal | undefined, active: AbortController): Promise<Response> {
@@ -46,18 +43,6 @@ async function fetchByteHop(fetch: typeof globalThis.fetch, hop: ByteHop, init: 
   }
   return response
 }
-
-function waitForByteRead<T>(work: Promise<T>, signal: AbortSignal | undefined,
-  detach: (cleanup: () => void) => void): Promise<T> {
-  if (!signal) return work
-  return Promise.race([work, new Promise<never>((_, reject) => {
-    const aborted = () => reject(signal.reason)
-    signal.addEventListener('abort', aborted, { once: true })
-    detach(() => signal.removeEventListener('abort', aborted))
-    if (signal.aborted) aborted()
-  })])
-}
-
 /** Deadline each CDN network wait, not an actively progressing transfer's total duration. */
 export function createFileDownloadTransport(target: () => ByteHop, fetcher: () => Promise<typeof globalThis.fetch>,
   session: FileDownloadSession, signal?: AbortSignal) {
@@ -70,7 +55,13 @@ export function createFileDownloadTransport(target: () => ByteHop, fetcher: () =
     let detachDeadline: (() => void) | undefined, detachAbort: (() => void) | undefined
     const run = () => {
       const work = Promise.resolve().then(() => { signal?.throwIfAborted(); active?.signal.throwIfAborted(); return operation() })
-      return waitForByteRead(work, signal, cleanup => { detachAbort = cleanup })
+      if (!signal) return work
+      return Promise.race([work, new Promise<never>((_, reject) => {
+        const aborted = () => reject(signal.reason)
+        signal.addEventListener('abort', aborted, { once: true })
+        detachAbort = () => signal.removeEventListener('abort', aborted)
+        if (signal.aborted) aborted()
+      })])
     }
     try {
       return await (hop.stage === 'cdn' ? withBoundedOperation(session.cdnIdleMs,

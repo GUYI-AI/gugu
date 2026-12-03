@@ -49,7 +49,7 @@ vi.mock('@renderer/lib/ipc', async (importOriginal) => {
       ...(control.detectedPlan ? [{ id: 'copilot', name: 'Copilot', reading: 'installed', status: 'available', capabilities: { ...CLAUDE.capabilities, subscription: true } }] : []),
       ...(control.keyed ? [QWEN, KIRO, MIMO] : []),
       ...(control.antigravity ? [{ id: 'antigravity', name: 'Antigravity', reading: 'installed', status: 'available', capabilities: {
-        subscription: true, auth: { kind: 'supported', connections: { kind: 'managed' }, methods: [{ kind: 'acp-authenticate', id: 'google', name: 'Google', methodId: 'oauth-personal' }],
+        subscription: true, subscriptionProgram: 'antigravity-cli', auth: { kind: 'supported', connections: { kind: 'managed' }, methods: [{ kind: 'acp-authenticate', id: 'google', name: 'Google', methodId: 'oauth-personal' }],
           programs: { 'antigravity-cli': { methods: [{ kind: 'cli-login', id: 'google', name: 'Google', args: ['acp', '--login'], headlessArgs: ['acp', '--login'] }] } } },
       } }] : []),
     ].map(agent => ({
@@ -390,6 +390,10 @@ it.each(['claude', 'codex'])('an unsigned native %s connection is not listed; Ad
   expect(row.querySelector('form button[type="submit"]')?.textContent).toBe('Add and sign in');
   expect(row.querySelector('form input[type="password"], form input[type="url"]')).toBeNull();
   expect(row.querySelector('form')?.closest('[aria-hidden="true"], [inert]')).toBeNull();
+  expect(addButton(provider)).toBeNull();
+  expect(noConnection(provider)?.textContent).toBe('None');
+  await userEvent.click(page.getByTestId(`subscription-row-${provider}`).getByRole('button', { name: 'Cancel', exact: true }));
+  await until('cancel restores Add connection', () => !!addButton(provider) && !row.querySelector('form'));
   expect(layer.querySelector('[role="menu"]')).toBeNull();
   expect(control.created).toBeNull();
   expect(thrown).toEqual([]);
@@ -510,6 +514,8 @@ it('a failed connection read shows its failure instead of staying in the loading
   root.render(<ConnectionDetailsFixture />);
   await until('the row shows the connection error', () => host.querySelector('[data-testid="subscription-row-claude"]')?.textContent?.includes('Connections offline') === true);
   expect(host.querySelector('[data-testid="subscription-row-claude"]')?.textContent).not.toMatch(/正在读|Reading[.…]|Checking/);
+  expect(switchTrigger('claude')).toBeNull();
+  expect(noConnection('claude')).toBeNull();
 });
 
 it('a failed dropdown switch keeps the previous current connection', async () => {

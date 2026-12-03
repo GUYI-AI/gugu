@@ -8,6 +8,7 @@ import {
 import {
   createUnverifiedSessionBundleBehavior,
   UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+  UNVERIFIED_SESSION_BUNDLE_UNITS,
 } from '../../helpers/session-bundle';
 import { buildStandardCommand, recognisedDependency } from '@gugu/session-core/agents/plugins/helpers';
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
@@ -22,13 +23,7 @@ const sessionBundle = {
     'acp': { identity: 'none', messageTransport: 'none' },
     'tui': { identity: 'addressable', messageTransport: 'local-session' },
   },
-  units: {
-    mcp: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    env: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    model: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    autonomy: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    promptBlocks: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-  },
+  units: { ...UNVERIFIED_SESSION_BUNDLE_UNITS },
   extension: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
   coexistence: {
     // acp leg: the protocol cancel settles the turn as its own `cancelled` outcome —

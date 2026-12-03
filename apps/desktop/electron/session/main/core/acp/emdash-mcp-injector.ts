@@ -8,7 +8,7 @@
 import type { McpServer } from '@agentclientprotocol/sdk';
 import type { GuguPermissionMode } from '@gugu/session-core/acp';
 import type { SessionPlatformModel } from '@main/core/sessions/platform-model-selection';
-import type { SessionExtensionDelivery } from '@shared/core/sessions/sessions';
+import type { SessionAppDelivery } from '@shared/core/sessions/sessions';
 
 /** The slice of the ACP start input the injector needs to decide what (if anything) to inject. */
 export interface EmdashSessionStartInfo {
@@ -68,8 +68,8 @@ export interface EmdashSessionStartInfo {
   startupOrigin?: 'chat-page' | 'session-page';
   initialMessageId?: string;
   initialMessageText?: string;
-  initialMessageFiles?: import('@gugu/session-core/session-record/contract').TurnFileRef[];
-  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as a task card. */
+  initialMessageFiles?: import('@gugu/session-core/session-record/contract').TurnFile[];
+  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
   taskChatId?: string;
   /** Provider session recorded on the conversation row; `null` = never started (first spawn / restart). */
   providerSessionId?: string | null;
@@ -92,7 +92,7 @@ export type EmdashSessionCapabilityInjection = {
    * #6387 What installed extensions put into this session (programs and skills, each with its
    * extension). Recorded on the conversation once the start succeeds, for the `/mcp` panel.
    */
-  extensionDelivery?: SessionExtensionDelivery;
+  extensionDelivery?: SessionAppDelivery;
   /** Trusted provider-process environment emitted by the selected adapter. */
   spawnEnv?: Record<string, string>;
   /** Trusted provider-process arguments emitted by the selected adapter. */

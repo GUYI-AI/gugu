@@ -43,15 +43,10 @@ export function useTabOrderPreview(pane: PaneStore, scrollerRef: RefObject<HTMLD
         return;
       }
       const center = at.rect.left + at.rect.width / 2 - bounds.left + scroller.scrollLeft;
-      let to = current.from;
-      for (let i = 0; i < current.from; i++) {
-        if (center < current.centers[i]) { to = i; break; }
-      }
-      for (let i = current.from + 1; i < current.centers.length; i++) {
-        if (center > current.centers[i]) to = i;
-      }
+      const right = current.centers.findLastIndex((x, index) => index > current.from && center > x);
+      const to = right >= 0 ? right : current.centers.findIndex((x, index) => index < current.from && center < x);
       event.active.data.current.tabReorderTarget = current.shown;
-      setTarget(to);
+      setTarget(to >= 0 ? to : current.from);
     },
     onDragEnd: reset,
     onDragCancel: reset,

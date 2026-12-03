@@ -35,19 +35,6 @@ import {
 } from '@gugu/core/shared/enums/settingsSectionModels'
 import { useTranslation } from 'react-i18next'
 
-/** The first half of sectionsFor's filter: passwords, permissions, apps. */
-const sectionPassesDeviceRules = (section: ActiveSection, mobile: boolean) =>
-  (section !== 'passwords' || (platform.kind === 'electron' && !mobile)) &&
-  (section !== 'permissions' || platform.kind === 'electron' || platform.systemPermissions.length > 0 || platform.capabilities.calendarSettings) &&
-  (section !== 'apps' || (mobile && platform.capabilities.mobileApps))
-
-/** The second half of sectionsFor's filter: data import, phone, connectors, the session page's sections. */
-const sectionPassesHostRules = (section: ActiveSection, mobile: boolean) =>
-  (section !== 'data-import' || (!mobile && platform.capabilities.sessionHost)) &&
-  (section !== 'phone' || platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost) &&
-  section !== 'connectors' &&
-  (!SESSION_HOST_SETTINGS_SECTIONS.includes(section) || (!mobile && platform.capabilities.sessionHost))
-
 /**
  * 设置只有一份清单(core 的 SETTINGS_SECTION_GROUPS);哪台宿主显示哪几格只在这一道过滤里定(product spec),
  * ❌ 桌面手机各写一个判断:
@@ -57,10 +44,16 @@ const sectionPassesHostRules = (section: ActiveSection, mobile: boolean) =>
  * - 会话页那几格只在有会话页宿主的桌面形态上(它们是会话页的组件);手机「我的」不画。
  * - 手机的连接应用入口在市场的连接器页。
  */
-const sectionsFor = (mobile: boolean): ActiveSection[] =>
-  SETTINGS_SECTIONS.filter(
-    (section) => sectionPassesDeviceRules(section, mobile) && sectionPassesHostRules(section, mobile),
-  )
+const sectionsFor = (mobile: boolean): ActiveSection[] => SETTINGS_SECTIONS.filter(section => {
+  switch (section) {
+    case 'passwords': return platform.kind === 'electron' && !mobile
+    case 'permissions': return platform.kind === 'electron' || platform.systemPermissions.length > 0 || platform.capabilities.calendarSettings
+    case 'apps': return mobile && platform.capabilities.mobileApps
+    case 'phone': return platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost
+    case 'connectors': return false
+    default: return section !== 'data-import' && !SESSION_HOST_SETTINGS_SECTIONS.includes(section) || (!mobile && platform.capabilities.sessionHost)
+  }
+})
 const MOBILE_SECTIONS_FOR_PLATFORM = sectionsFor(true)
 const DESKTOP_SECTIONS_FOR_PLATFORM = sectionsFor(false)
 /** 内页自己没有一句话说明的几页:由这里补在最上面(其余各页自己有,❌ 重复)。 */

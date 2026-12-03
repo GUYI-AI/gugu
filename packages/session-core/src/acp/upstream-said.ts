@@ -40,23 +40,16 @@ function bodyMessage(body: string): string | undefined {
 }
 
 /**
- * The sentence the failing side said, as one line for the failed-turn row (#7103). **The only reader of failure text**:
- * the live `session/prompt` rejection and a turn failure decoded from any harness's record both go through it, so the
- * row says the same kind of thing however the transcript was built.
- *
- * Takes structured `data.message` over the text; unwraps the JSON-RPC internal-error prefix, an HTTP status line and an
- * `{"error":{"message"}}` / `{"message"}` body; keeps the first line, redacted (tokens, paths, IPs), capped by code
- * point. The HTTP status, when the failing side gave one (its status line, or `httpStatusCode` / `statusCode` in `data`),
- * follows the sentence as `(HTTP 400)` unless the sentence already names it; the full body stays in the turn's detail.
- * An HTML page (nginx in front of the gateway) or a JSON body without a message says nothing. Whether the text is the
- * provider's at all is the caller's call (a dropped connection is not a sentence anyone said).
+ * Summarize live and recorded failures identically (#7103). Prefer structured data.message, unwrap JSON-RPC and HTTP
+ * framing, then redact and cap the first nonempty line. Append a reported HTTP status only if absent from the line.
+ * HTML and JSON without a message contribute no sentence. The caller decides whether the provider authored the error.
  */
 export function upstreamSaid(text: string, data?: unknown): string | undefined {
   const message = data && typeof data === 'object' ? (data as Record<string, unknown>).message : undefined;
   const trimmed = (typeof message === 'string' ? message : text).trim().replace(JSON_RPC_INTERNAL_ERROR, '');
   const line = STATUS_LINE.exec(trimmed);
-  const body = line ? (line[2] ?? line[4]!).trim() : trimmed;
-  const status = dataStatus(data) ?? (line ? Number(line[1] ?? line[3]) : undefined);
+  const body = (line?.at(2) ?? line?.at(4) ?? trimmed).trim();
+  const status = dataStatus(data) ?? (line ? Number(line.at(1) ?? line.at(3)) : undefined);
   const said = bodyMessage(body);
   const first = said?.split(/\r?\n/).map((part) => part.trim()).find(Boolean);
   if (!first || first.startsWith('<')) return undefined;

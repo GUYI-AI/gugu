@@ -92,15 +92,11 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const flush = () => act(async () => { for (let i = 0; i < 100; i += 1) await Promise.resolve() })
-const advance = async (ms: number) => {
-  await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
-  await flush()
-}
+const flush = () => act(async () => {})
+const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 const open = async (props: Record<string, unknown> = {}) => {
   const onClose = vi.fn()
   await harness.render(createNode(CustomModelDialog, { machine: null, onClose, ...props }))
-  await flush()
   return onClose
 }
 const q = <T extends HTMLElement = HTMLElement>(id: string) => document.querySelector<T>(`[data-testid="${id}"]`)
@@ -114,12 +110,11 @@ const failure = () => q('custom-model-save-failure')?.textContent
 /** A limit's own preset button, beside its field. */
 const limitPreset = (key: string, text: string) =>
   [...field(`custom-model-${key}`).closest('label')!.querySelectorAll('button')].find(element => element.textContent === text)!
-const type = async (id: string, text: string) => { await typeInto(field(id), text); await flush() }
-const click = async (element: HTMLElement) => { await clickElement(element); await flush() }
+const type = (id: string, text: string) => typeInto(field(id), text)
+const click = clickElement
 /** Submits the form as Save does, so the dialog's own checks are what refuses, not the browser's required fields. */
 const submit = async () => {
   await act(async () => { document.getElementById('custom-model-form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
-  await flush()
 }
 /** Names a model by hand in a connection's model list, as when its address lists none. */
 const addByName = async (name: string) => {

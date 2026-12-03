@@ -9,7 +9,7 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 
 // The shipped Files App on a session's working copy that is on another machine: its images are listed with their
 // suffix, and none is read whole over that machine's link for a 16px picture.
-const base = { workspace: 'session:far', type: 'binary', contentType: 'image/png', size: 3 * 1024 * 1024, parentId: null, systemRole: null, version: 1, createdAt: null, updatedAt: null, createdBy: null, sourceMessageIds: [], keep: null, availability: 'available' };
+const base = { workspace: 'session:far', type: 'binary', contentType: 'image/png', size: 3 * 1024 * 1024, parentId: null, systemRole: null, readOnly: false, createdAt: null, updatedAt: null, createdBy: null, sourceMessageIds: [], keep: null, availability: 'available' };
 const entries = [
   { ...base, id: 'shots/a.png', path: 'shots/a.png', name: 'a.png', displayName: 'a.png' },
   { ...base, id: 'shots/b.png', path: 'shots/b.png', name: 'b.png', displayName: 'b.png' },

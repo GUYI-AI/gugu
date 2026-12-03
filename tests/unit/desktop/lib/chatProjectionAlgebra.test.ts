@@ -18,7 +18,7 @@ const member: MembershipValue = {
   is_pinned: false, updated_at: messageAt, joined_at: chat.created_at, inbox_published: true, role: 'owner',
 }
 const line: LineValue = {
-  chat_id: chatId, preview: { chat_id: chatId, created_at: messageAt, preview: 'visible preview', notice: null },
+  chat_id: chatId, preview: { chat_id: chatId, created_at: messageAt, preview: 'visible preview', notice: null, send_group_size: 2 },
   latest_seq: 7, first_unread: null, calls: 0, first_call: null, order: 7, seen_seq: 7, origin: 'read',
 }
 function projection(own: Partial<MembershipValue> = {}, extra: [string, EntityValue][] = []): ProjectionCache {
@@ -34,20 +34,15 @@ function projection(own: Partial<MembershipValue> = {}, extra: [string, EntityVa
 it('leaves activity empty when the viewer line has no preview', () => {
   const rows = assemble(projection({}, [[entityKey('line', chatId), { ...line, preview: null }]]), viewer)
   expect(rows).toHaveLength(1)
-  expect(rows[0]).toMatchObject({ last_message_at: null, last_message_preview: null, last_message_notice: null })
+  expect(rows[0]).toMatchObject({ last_message_at: null, last_message_preview: null, last_message_notice: null, last_message_send_group_size: null })
 })
 
 it.each([
-  { nativeActivity: messageAt, expectedAt: messageAt, preview: 'visible preview' },
-  { nativeActivity: nativeAt, expectedAt: nativeAt, preview: null },
-])('selects the activity at $expectedAt without using a mismatched message preview', ({ nativeActivity, expectedAt, preview }) => {
+  { nativeActivity: messageAt, expectedAt: messageAt, preview: 'visible preview', count: 2 },
+  { nativeActivity: nativeAt, expectedAt: nativeAt, preview: null, count: null },
+])('selects the activity at $expectedAt without using a mismatched message preview', ({ nativeActivity, expectedAt, preview, count }) => {
   const rows = assemble(projection({ native_personal_activity_at: nativeActivity }), viewer)
-  expect(rows[0]).toMatchObject({ last_message_at: expectedAt, last_message_preview: preview })
-})
-
-it('hides message activity at the clear floor and keeps later native activity', () => {
-  const rows = assemble(projection({ conversation_cleared_at: messageAt, native_personal_activity_at: nativeAt }), viewer)
-  expect(rows[0]).toMatchObject({ last_message_at: nativeAt, last_message_preview: null, conversation_cleared_at: messageAt })
+  expect(rows[0]).toMatchObject({ last_message_at: expectedAt, last_message_preview: preview, last_message_send_group_size: count })
 })
 
 function event(name: string, changes: Partial<ProjectionOperation> = {}): ProjectionOperation {

@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { queryClient, refreshFailure, replica, useReplica } from '@/lib/replica';
-import { writeOver } from '@/lib/replicaWrite';
+import { writeOver } from '../../../../../lib/messages/replicaWrite';
 import { keepLibraryHost, libraryHostOf, useLibraryHost } from '@renderer/features/library/library-host';
 import { useManagementAgents } from '@renderer/lib/stores/use-agents';
 import { compareAgents, isInstalledAgent } from '@renderer/features/settings/agents-page/agent-order';

@@ -2,9 +2,8 @@ import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder';
 import { SUBSCRIPTION_IDLE_MS } from '@gugu/session-core/session-record';
 import { createSessionHostDeviceRpcHandlers } from '../../host-ws/device-session-host';
 import { createMessagePreviewHost, type MessagePreviewHostDeps } from './preview-rpc';
-import { createSessionpageProjectionDeviceHost, type ProjectionDeviceFactoryOptions } from '../extensions/projection-device-factory';
-import { observeLiveWindowSources } from '../extensions/live-window-source-changes';
-import { createProjectionRemoteHost } from '../extensions/projection-remote-host';
+import { appProjectionSources, createSessionpageProjectionDeviceHost } from '../apps/projection-remote-sources';
+import { createProjectionRemoteHost } from '../app-pages/projection-remote-host';
 
 /**
  * 这台机器在设备 RPC 上应答的会话页动词。
@@ -23,16 +22,15 @@ export function createSessionpageSessionDeviceRpcHandlers(options?: {
   /** MessagePreview(#6357);不给 = 不接 `taskpage.preview.*`。 */
   preview?: Omit<MessagePreviewHostDeps, 'now' | 'idleMs'>;
   /** Only the real authenticated cloud responder supplies this. SSH has no private asker proof. */
-  projection?: ProjectionDeviceFactoryOptions;
+  projection?: Parameters<typeof createSessionpageProjectionDeviceHost>[0];
 }): {
   handlers: DeviceRpcHandlers;
   dispose: () => Promise<void> | void;
   /** 测试钩子:立刻做一次清扫,返回被拆掉的订阅 id。 */
   sweep: () => string[];
 } {
-  const now = options?.now ?? (() => Date.now());
   const previewHost = options?.preview
-    ? createMessagePreviewHost({ ...options.preview, now, idleMs: options?.idleMs ?? SUBSCRIPTION_IDLE_MS })
+    ? createMessagePreviewHost({ ...options.preview, now: options.now ?? (() => Date.now()), idleMs: options.idleMs ?? SUBSCRIPTION_IDLE_MS })
     : null;
   const sweep = (): string[] => previewHost?.sweep() ?? [];
   const sweepTimer = previewHost ? setInterval(sweep, options?.sweepIntervalMs ?? SUBSCRIPTION_SWEEP_INTERVAL_MS) : null;
@@ -42,26 +40,15 @@ export function createSessionpageSessionDeviceRpcHandlers(options?: {
   const sessionHost = createSessionHostDeviceRpcHandlers();
   const projection = options?.projection ? createSessionpageProjectionDeviceHost(options.projection) : null;
   // #1607 node 5: an App's projection watched from another of the person's computers, on cloud and SSH alike.
-  const appProjections = createProjectionRemoteHost(() => ({
-    list: async sessionId => (await import('../extensions/live-window-sources')).readLiveWindowSources(sessionId),
-    observe: (sessionId, changed) => observeLiveWindowSources(sessionId, changed),
-    connect: async (input, send) => (await import('../extensions/projection-remote-admit')).admitRemoteProjection(input, send),
-    page: async (session, send, state, presentation) => {
-      const [{ connectSessionAppPageScreen }, { sessionAppPageForScreen }] = await Promise.all([
-        import('../browser/session-app-page-screen'), import('../extensions/session-app-page-host')]);
-      return connectSessionAppPageScreen(session, () => sessionAppPageForScreen(session), send, state, presentation);
-    },
-  }));
-
-  const handlers: DeviceRpcHandlers = {
-    ...sessionHost.handlers,
-    ...previewHost?.handlers,
-    ...projection?.handlers,
-    ...appProjections.handlers,
-  };
+  const appProjections = createProjectionRemoteHost(appProjectionSources);
 
   return {
-    handlers,
+    handlers: {
+      ...sessionHost.handlers,
+      ...previewHost?.handlers,
+      ...projection?.handlers,
+      ...appProjections.handlers,
+    },
     sweep,
     dispose: () => {
       sessionHost.dispose();

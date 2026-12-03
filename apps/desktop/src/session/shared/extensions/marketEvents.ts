@@ -17,7 +17,7 @@ export const marketDownloadProgressChannel = defineEvent<MarketDownloadProgress>
  * 主进程 → 渲染层:这台机器上装着的扩展被**别的桌面**改了(#6264,资源库切到这台机器后装 / 卸 / 开关)。
  * 本机窗口里的改动由界面自己跟进;别处来的改动没人告诉这个窗口,它据此重读清单、补上或撤下 tab。
  */
-export const extensionsInventoryChangedChannel = defineEvent<{ extensionId?: string }>(
+export const appsInventoryChangedChannel = defineEvent<{ extensionId?: string }>(
   'extensions.inventory.changed'
 );
 
@@ -25,7 +25,7 @@ export const extensionsInventoryChangedChannel = defineEvent<{ extensionId?: str
  * 主进程 → 渲染层:「退出了、还没再打开」的 App 变了(#7050)。退出是界面按的,再打开却可能发生在任何一处
  * (左栏、「+」、群右栏「用 X 打开」、agent 开的页签)—— 主进程在它的页被要的那一刻知道,推给界面,左栏那个小点据此跟上。
  */
-export const extensionsQuitChangedChannel = defineEvent<{ quit: string[] }>('extensions.quit.changed');
+export const appsQuitChangedChannel = defineEvent<{ quit: string[] }>('extensions.quit.changed');
 
 /**
  * 主进程 → 渲染层:去下载站取了一趟市场目录(market-snapshot.ts),变了 / 没变 / 没取到。市场页和「有新版 / 被撤回」读的是
@@ -38,7 +38,7 @@ export const marketRefreshedChannel = defineEvent<MarketRefreshed>('extensions.m
  * 主进程 → 每个连着这台机器的窗口:这台机器上一个 App 的程序发了一条通知(owner 10-16「程序跟着数据」)。本机的页面由主进程直接收;
  * 别的桌面上绑在这台机器某条会话上的页面,由那台桌面的界面收下、交给它的主进程送到那几张页(`programNotifiedElsewhere`)。
  */
-export const extensionProgramNotifiedChannel = defineEvent<{ extensionId: string; server: string; method: string; params?: unknown }>(
+export const appProgramNotifiedChannel = defineEvent<{ extensionId: string; server: string; method: string; params?: unknown }>(
   'extensions.program.notified'
 );
 

@@ -11,7 +11,7 @@ import { ProjectsPage } from '../../../apps/desktop/src/mobile/agent-watch/Proje
 import {
   retainDeviceSessions,
   updateDeviceSessions,
-} from '../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+} from '../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { createReactHarness } from '../../support/testHarness'
 import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
 import { readInterface, writeInterface } from '../../../apps/desktop/src/lib/viewStateTable'
@@ -40,7 +40,7 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
 /** 通讯录里自己的 agent(显示名只有 identity.users 那一份,手机上就在这里)。 */
 const contacts = vi.hoisted(() => ({ list: [{ id: 'agent-1', display_name: 'Codex 3' }, { id: 'agent-7', display_name: 'Claude 7' }] }))
 vi.mock('../../../apps/desktop/src/store/contactsContext', () => ({ useContactsStore: () => ({ contacts: contacts.list }) }))
-vi.mock('../../../apps/desktop/src/session/shared/remote-sessions/session-list-cache', () => ({
+vi.mock('@renderer/lib/remote-sessions/session-list-cache', () => ({
   readCachedSessionList: vi.fn(async () => null),
   writeCachedSessionList: vi.fn(),
 }))

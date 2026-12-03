@@ -3,7 +3,7 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAgentSession } from '@/lib/projectGroupChatsBridge'
 import type { AgentSession } from '@/session/renderer/features/projects/stores/project-group-chats-bridge'
 import { useDevicesStore } from '@/store/devicesContext'
-import { directoryRows, useLiveDeviceSessions, type SessionDirectoryRow } from '@/session/shared/remote-sessions/session-directory'
+import { directoryRows, useLiveDeviceSessions, type SessionDirectoryRow } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 /**
  * 这个 agent 是哪台机器上的哪条会话(#7197):从手机现有的会话目录里找(行上带 agent 的 id),❌ 另问一遍。

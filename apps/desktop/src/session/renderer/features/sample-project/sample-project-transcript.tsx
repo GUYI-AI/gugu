@@ -4,7 +4,7 @@ import { Avatar } from '@/components/Avatar';
 import { EngineIcon } from '@/components/AgentHarnessIdentity';
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard';
 import { memberNameHue } from '@/lib/memberNameHue';
-import { ComposerCardFrame, TaskCardHandedTo, SessionStatusMark } from '@/components/chat/ComposerCardView';
+import { ComposerCardFrame, AgentCardHandedTo, SessionStatusMark } from '@/components/chat/ComposerCardView';
 import { FileAttachmentCard } from '@/components/chat/FileAttachmentCard';
 import { MessageQuoteFrame } from '@/components/chat/MessageQuoteFrame';
 import { buildBubbleStyle } from '@/components/chat/messageBubbleStyle';
@@ -13,6 +13,7 @@ import '@/components/chat/messageBubbleChrome.css';
 import { Markdown } from '@/components/markdown/Markdown';
 import { Chip } from '@/components/ui/Chip';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { prependMentions } from '@gugu/core/shared/prependMentions';
 import type { SampleFile, SampleMessage, SampleProjectContent } from './content/types';
 import type { SampleProjectOwner } from './use-sample-project';
 
@@ -27,7 +28,7 @@ const senderOf = (message: SampleMessage) => (message.kind === 'task' ? 'owner' 
 
 /**
  * 示例项目群里那段已经发生过的对话(#709):一次真跑固化下来的。长相照群聊(MessageBubble 那一套量值、气泡、分组、时刻、
- * 任务卡、文件卡、引用、@),但这是读的 ❌ 悬停菜单、回应、已读 —— 那些在这里什么都做不了,就不画。
+ * Agent 卡、文件卡、引用、@),但这是读的 ❌ 悬停菜单、回应、已读 —— 那些在这里什么都做不了,就不画。
  */
 export function SampleProjectTranscript({ content, owner, onOpenFile, onOpenSession }: {
   content: SampleProjectContent;
@@ -41,7 +42,7 @@ export function SampleProjectTranscript({ content, owner, onOpenFile, onOpenSess
       {messages.map((message, index) => {
         const previous = messages[index - 1];
         const next = messages[index + 1];
-        // 群聊同一条(computeGroupedWithPrev):同一个人、中间没另起时刻,就并成一组 —— 任务卡也算它发的人的。
+        // 群聊同一条(computeGroupedWithPrev):同一个人、中间没另起时刻,就并成一组 —— Agent 卡 也算它发的人的。
         const groupedWithPrev = !!previous && !message.divider && senderOf(previous) === senderOf(message);
         const groupedWithNext = !!next && !next.divider && senderOf(next) === senderOf(message);
         return (
@@ -88,13 +89,13 @@ function SampleMessageRow({ message, content, owner, groupedWithPrev, groupedWit
       <ComposerCardFrame
         cardType="task"
         mark={<EngineIcon engine={content.agent.engine} size={13} />}
-        title={t('message.taskCard.task')}
+        title={t('message.agentCard.title')}
         time={message.time}
         text={message.text}
         onOpen={onOpenSession}
-        tour="sample-task-card"
+        tour="sample-agent-card"
       >
-        <TaskCardHandedTo agentName={content.agent.name} agentAvatar={null} agentUserId={SAMPLE_AGENT_SEED} note="" mark={<SessionStatusMark status="idle" />} />
+        <AgentCardHandedTo agentName={content.agent.name} agentAvatar={null} agentUserId={SAMPLE_AGENT_SEED} note="" mark={<SessionStatusMark status="idle" />} />
       </ComposerCardFrame>
     );
   } else if (message.kind === 'file') {
@@ -154,7 +155,7 @@ function SampleMessageRow({ message, content, owner, groupedWithPrev, groupedWit
 function SampleText({ message, owner, onOpenFile }: { message: Extract<SampleMessage, { kind: 'text' }>; owner: SampleProjectOwner; onOpenFile: (fileId: string) => void }) {
   const mine = message.from === 'owner';
   const mention = message.mentionsOwner && owner.name ? owner : null;
-  const text = mention ? `@${mention.name} ${message.text}` : message.text;
+  const text = mention ? prependMentions([`@${mention.name}`], message.text) : message.text;
   const rendered = useMentionRender(
     { content: text, to_user_ids: mention ? [mention.id] : [], is_whisper: false, reply_to_sender_user_id: null },
     true,
@@ -179,14 +180,14 @@ function SampleText({ message, owner, onOpenFile }: { message: Extract<SampleMes
   );
 }
 
-/** agent 回群时引的那一条(它自己那张任务卡,或人说的话),画群聊引用块那一面。 */
+/** agent 回群时引的那一条(它自己那张 Agent 卡,或人说的话),画群聊引用块那一面。 */
 function SampleQuote({ quoted, mine, content, owner }: { quoted: SampleMessage; mine: boolean; content: SampleProjectContent; owner: SampleProjectOwner }) {
   const { t } = useTranslation('messaging');
   if (quoted.kind === 'task') {
     const head = (
       <span className="inline-flex items-center gap-1 align-middle">
         <EngineIcon engine={content.agent.engine} size={12} />
-        {t('message.taskCard.task')}
+        {t('message.agentCard.title')}
       </span>
     );
     return <MessageQuoteFrame mine={mine} head={head} text={quoted.text} />;
@@ -213,6 +214,6 @@ function SampleAgentSender({ name }: { name: string }) {
 }
 
 /** The sample agent's avatar: the same face every agent row draws (no corner mark: an agent's engine is not drawn on its avatar). */
-function SampleAgentAvatar({ name, size = 32 }: { name: string; size?: number }) {
-  return <Avatar name={name} avatarUrl={null} seed={SAMPLE_AGENT_SEED} size={size} isAgent />;
+function SampleAgentAvatar({ name }: { name: string }) {
+  return <Avatar name={name} avatarUrl={null} seed={SAMPLE_AGENT_SEED} size={32} isAgent />;
 }

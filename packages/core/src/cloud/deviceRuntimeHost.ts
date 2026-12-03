@@ -240,7 +240,7 @@ export async function stopRuntimeHostWithTimeout(
   host: RuntimeStopHost,
   timeoutMs: number
 ): Promise<void> {
-  let timeout: ReturnType<typeof setTimeout> | null = null
+  let timeout: ReturnType<typeof setTimeout> | undefined
   try {
     await Promise.race([
       Promise.resolve(host.stop()),
@@ -250,7 +250,7 @@ export async function stopRuntimeHostWithTimeout(
       })
     ])
   } finally {
-    if (timeout) clearTimeout(timeout)
+    clearTimeout(timeout)
   }
 }
 
@@ -309,8 +309,11 @@ const HEARTBEAT_TIMER_LAG_WARN_MS = 5_000
 const WAKE_SUBSCRIBE_FAILURE_ESCALATE_AT = 3
 const TICK_FAILURE_ESCALATE_AT = 3
 
+function runtimeErrorText(error: unknown): string {
+  return String((error as { message?: unknown } | null | undefined)?.message ?? error)
+}
+
 class DeviceRuntimeLoop {
-  private readonly options: DeviceRuntimeHostOptions
   private readonly env: NodeJS.ProcessEnv
   private readonly intervalMs: number
   private readonly superviseIntervalMs: number
@@ -346,7 +349,7 @@ class DeviceRuntimeLoop {
   private queueBelievedEmpty = false
   // 「这些行没被事件通知过」的判定(见 reportUnannouncedCommands):这一轮期间被点名的行 / 泛指的通知,
   // 以及等着落槌的那批行 id。
-  private readonly announcedDuringTick: Set<string>
+  private readonly announcedDuringTick = new Set<string>()
   private blanketAnnouncementDuringTick = false
   private unannouncedVerdict: { pending: Map<string, string>; timer: ReturnType<typeof setTimeout> } | null = null
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
@@ -366,8 +369,8 @@ class DeviceRuntimeLoop {
   private ticking = false
   private activeTick: Promise<DeviceRuntimeHostTickResult> | null = null
   private activeTickAbortController: AbortController | null = null
-  private readonly heartbeatFlights: Map<string, Promise<void>>
-  private readonly publishedCapabilities: Map<string, string>
+  private readonly heartbeatFlights = new Map<string, Promise<void>>()
+  private readonly publishedCapabilities = new Map<string, string>()
   private lastHeartbeatAt: number | null = null
   // 心跳诊断(只记日志,不改行为):上一次心跳**成功落库**的时刻,和心跳定时器下一拍该在何时触发。
   // 用来区分「进程卡住(定时器晚到)」「心跳没发出 / 没写成(两次落库间隔过长)」「写被吞(0 行,见 syncDeviceHeartbeat)」。
@@ -400,8 +403,8 @@ class DeviceRuntimeLoop {
   // @@@activity-edge (#3961) — 「已发布过什么」的记忆,让 2 秒一轮的节律只在读数**变化**时才写。
   // presence 行的每一次写(对账、边沿、建 / 停的收敛写、下线)都经 reportPresence 记进这里,
   // 所以谁都不会把另一个写回旧值,也不会对一个已经写过的值再写一遍。
-  private readonly publishedActivity: Map<string, PublishedAgentStatus & Pick<AgentRuntimeStateWrite, 'runtimeKind' | 'runtimeLabel'>>
-  private readonly publishedRecentActions: Map<string, PublishedAgentActions>
+  private readonly publishedActivity = new Map<string, PublishedAgentStatus & Pick<AgentRuntimeStateWrite, 'runtimeKind' | 'runtimeLabel'>>()
+  private readonly publishedRecentActions = new Map<string, PublishedAgentActions>()
   private stopped = false
   private queuedCommandWake: {
     promise: Promise<void>
@@ -415,22 +418,14 @@ class DeviceRuntimeLoop {
   private consecutiveTickFailures = 0
   private scheduledTickObserver: Promise<DeviceRuntimeHostTickResult> | null = null
 
-  constructor(options: DeviceRuntimeHostOptions) {
-    this.options = options
+  constructor(private readonly options: DeviceRuntimeHostOptions) {
     this.env = options.env ?? process.env
     this.intervalMs = options.intervalMs ?? DEVICE_COMMAND_DRAIN_RETRY_INTERVAL_MS
     this.superviseIntervalMs = options.superviseIntervalMs ?? DEVICE_SUPERVISE_INTERVAL_MS
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEVICE_HEARTBEAT_INTERVAL_MS
-    // @@@1676 — orphan 恢复改为**周期性**(非仅启动一次)。多并发 runtime 下,某实例运行中崩溃后其在途命令
-    // (claimed_by=死实例)需被回收重派;若只在实例启动时恢复,得等下一个实例启动才清理 → 并发测试里崩溃常态
-    // 下孤儿长期卡 running。恢复已按实例归属(只回收心跳过期/缺失或 legacy 的孤儿),对活兄弟零误伤,故周期化纯增益。
-    // 周期 ≈ stale 窗口量级:死实例心跳过期(默认 90s)后,下一轮恢复(~60s 一次)即重派 → 端到端 ~90-150s 自愈。
+    // @@@1676 — 周期回收只处理租约已过期的实例，使进程崩溃后无需重启也能重派在途命令。
     this.orphanRecoveryIntervalMs = options.orphanRecoveryIntervalMs ?? ORPHAN_RECOVERY_INTERVAL_MS
-    // @@@activity-reconcile — agent_runtime_states 的 activity 周期对账。settle 时的 idle 上报是单次
-    // best-effort 写:丢一次(网络抖动/auth 瞬断)且 host 不重启,行就永远卡 running(实测:成员回合正常结束、
-    // 会话正常闲置驱逐,UI 却整夜「运行中」;#1947 的 UI 自愈信权威行,权威行错了反而治不到)。对账 = 复用
-    // @@@1528 的 online/idle sweep,但跳过真有 turn 在飞的 agent(runtimeBridge.agentStatus 的读数是权威真值),
-    // 周期化后单次写丢失的伤害从「永久」降到「一个对账周期」。
+    // @@@activity-reconcile — 周期收敛遗漏的 idle 上报，仍以本机会话状态为准。
     this.activityReconcileIntervalMs = options.activityReconcileIntervalMs ?? ACTIVITY_RECONCILE_INTERVAL_MS
     this.safetyIntervalMs = options.safetyIntervalMs ?? DEVICE_SAFETY_INTERVAL_MS
     this.legacyCleanupIntervalMs = options.legacyCleanupIntervalMs ?? LEGACY_DEVICE_CLEANUP_INTERVAL_MS
@@ -438,12 +433,11 @@ class DeviceRuntimeLoop {
     // @@@1676 — 本 runtime 进程的实例 id,host loop 生命周期内固定一次。一台 device 可并发多进程(deviceId
     // 相同),靠它把命令认领归属到具体进程,orphan 恢复只回收死实例(心跳过期)的孤儿,不误清活兄弟在途命令。
     this.instanceId = `${hostname().split('.')[0]}:${randomUUID()}`
-    this.announcedDuringTick = new Set<string>()
-    this.heartbeatFlights = new Map<string, Promise<void>>()
-    this.publishedCapabilities = new Map<string, string>()
-    this.publishedActivity = new Map<string, PublishedAgentStatus & Pick<AgentRuntimeStateWrite, 'runtimeKind' | 'runtimeLabel'>>()
-    this.publishedRecentActions = new Map<string, PublishedAgentActions>()
     this.publishRuntimeState = createAgentRuntimeStatePublisher({ published: this.publishedActivity, recent: this.publishedRecentActions, nowMs: this.nowMs })
+  }
+
+  private isRunningGeneration(generation: number): boolean {
+    return generation === this.lifecycleGeneration && !this.stopped
   }
 
   private readNowMs(): number {
@@ -463,14 +457,7 @@ class DeviceRuntimeLoop {
     return lastAt === null || at - lastAt >= intervalMs - Math.min(intervalMs, this.superviseIntervalMs) / 10
   }
 
-  // @@@2151 gone-agent 守卫收口:所有 runtime-state 写点都经此 guarded reporter。RPC 命中「not writable」
-  // (agent 别处删/非本 owner)时 → 本地 drop + swallow(❌ 不 throw、不 stderr),一处覆盖全部写点
-  // (startup sweep / 周期 tick-report / command-wake 触发的 tick)。drop 以
-  // gugu_user_id(= reporter 拿到的 agentUserId)本身就是这一行的身份,直接按它删。
-  // #5331 例外:公网身份**还在飞**的行不是「别处删了」,是还没铸出来。守卫的前提(名册有行 ⇒ 云端
-  // 必然有过对应行)在本地优先铸身份之后不再成立,而这里删掉的正是一条刚起、正在用的会话的行。
-  // fail-loud:跳过要说出来,否则「守卫没发作」和「守卫误删了」在日志里同形。
-  // Not writable only revokes routing/cards; only an explicit account_status='removed' proves deletion.
+  // @@@2151 — 所有状态写点共用守卫。只有明确的 removed 回执证明删除，铸造中的身份保留。
   private async dropLocalAgentByGuguUserId(
     agentUserId: string,
     reason: 'cloud-gone' | 'cloud-removed' = 'cloud-gone',
@@ -511,7 +498,7 @@ class DeviceRuntimeLoop {
     const generation = this.lifecycleGeneration
     return (state: AgentRuntimeStateWrite) => this.publishRuntimeState(async () => {
       const recent = await this.recentActionsForAgent(state.agentUserId)
-      if (generation !== this.lifecycleGeneration || this.stopped) throw new Error('device runtime was stopped before state publication')
+      if (!this.isRunningGeneration(generation)) throw new Error('device runtime was stopped before state publication')
       return { ...state, ...this.presenceFields(publishedStatusOf(this.agentStatusOf(state.agentUserId), this.lastInteractedAtOf(state.agentUserId), this.modelNameOf(state.agentUserId))),
         ...(recent ? { recentActions: recent.actions, lastActionAt: recent.lastActionAt } : {}) }
     }, report)
@@ -535,15 +522,19 @@ class DeviceRuntimeLoop {
     this.ownedAgentChangesEpoch += 1
   }
 
+  private unsubscribeOwner(): void {
+    this.unsubscribeCommandWake()
+    this.unsubscribeDeviceRpc()
+    this.unsubscribeOwnedAgentChanges()
+  }
+
   private async establishOwnerBoundary(ownerUserId: string): Promise<void> {
     if (this.persistedOwnerUserId === undefined) {
       this.persistedOwnerUserId = await readDeviceRuntimeOwner(this.env)
     }
     const previousOwnerUserId = this.activeOwnerUserId ?? this.persistedOwnerUserId
     if (previousOwnerUserId !== null && previousOwnerUserId !== ownerUserId) {
-      this.unsubscribeCommandWake()
-      this.unsubscribeDeviceRpc()
-      this.unsubscribeOwnedAgentChanges()
+      this.unsubscribeOwner()
       if (this.activeHeartbeat) await this.activeHeartbeat
       await clearLocalAgentRuntimesForOwnerChange({
         env: this.env,
@@ -669,14 +660,17 @@ class DeviceRuntimeLoop {
     this.lastHeartbeatLandedAt = at
   }
 
-  private writeHeartbeatSingleFlight(
-    client: DeviceHeartbeatTableClient,
-    heartbeatOptions: DeviceHeartbeatOptions,
-    heartbeatEnv: NodeJS.ProcessEnv,
-  ): Promise<void> {
+  private heartbeatOptions(userId: string, deviceId: string | undefined): DeviceHeartbeatOptions {
+    const { nowIso, capabilities, sessionDigest, deviceActions, label, capabilityTimeoutMs,
+      machineIdentifier, deviceIdCacheWriter, operationTimeouts } = this.options
+    return { userId, deviceId, nowIso, capabilities, sessionDigest, deviceActions, label, capabilityTimeoutMs,
+      machineIdentifier, deviceIdCacheWriter, operationTimeouts }
+  }
+
+  private writeHeartbeatSingleFlight(client: DeviceHeartbeatTableClient, heartbeatOptions: DeviceHeartbeatOptions): Promise<void> {
     const active = this.heartbeatFlights.get(heartbeatOptions.userId)
     if (active) return active
-    const flight = syncDeviceHeartbeat(client, heartbeatOptions, heartbeatEnv, this.publishedCapabilities).then(this.noteHeartbeatLanded).catch((error: unknown) => {
+    const flight = syncDeviceHeartbeat(client, heartbeatOptions, this.env, this.publishedCapabilities).then(this.noteHeartbeatLanded).catch((error: unknown) => {
       this.noteDeviceRegistrationFailure(error)
       throw error
     }).finally(() => {
@@ -694,30 +688,31 @@ class DeviceRuntimeLoop {
     if (this.commandWake?.deviceId === deviceId) return
     this.unsubscribeCommandWake()
     const wakeEpoch = this.commandWakeEpoch
-    let failed = false
+    const subscription = { failed: false }
+    const isCurrent = () => wakeEpoch === this.commandWakeEpoch && generation === this.lifecycleGeneration
     const unsubscribe = await this.options.subscribeCommandWake({
       deviceId,
       onCommand: async (commandId) => {
-        if (wakeEpoch !== this.commandWakeEpoch || generation !== this.lifecycleGeneration) return
+        if (!isCurrent()) return
         if (commandId !== undefined) this.lastWakeEventAt = this.readNowMs()
         this.noteCommandAnnouncement(commandId)
         await this.requestCommandWake()
       },
       onSubscribed: () => {
-        if (wakeEpoch !== this.commandWakeEpoch || generation !== this.lifecycleGeneration) return
+        if (!isCurrent()) return
         this.wakeSubscribed = true
         this.wakeSubscribedAt = this.readNowMs()
         this.wakeSubscribeFailures = 0
       },
       onSubscriptionLost: () => {
-        if (wakeEpoch !== this.commandWakeEpoch || generation !== this.lifecycleGeneration) return
+        if (!isCurrent()) return
         this.wakeSubscribed = false
         // 刚取到的「没被通知的行」有了解释:频道当时就是断的。
         this.clearUnannouncedVerdict()
       },
       onSubscribeFailure: () => {
-        failed = true
-        if (wakeEpoch !== this.commandWakeEpoch || generation !== this.lifecycleGeneration) return
+        subscription.failed = true
+        if (!isCurrent()) return
         if (this.commandWake?.deviceId === deviceId) {
           this.unsubscribeCommandWake()
         }
@@ -725,7 +720,7 @@ class DeviceRuntimeLoop {
       }
     })
     // @@@subscribe-failure-gap - A failure can fire before commandWake is assigned; this branch owns cleanup for that gap.
-    if (failed || generation !== this.lifecycleGeneration) {
+    if (subscription.failed || generation !== this.lifecycleGeneration) {
       unsubscribe()
       return
     }
@@ -782,21 +777,18 @@ class DeviceRuntimeLoop {
     return true
   }
 
-  // @@@pre-claim-phases — 一轮 tick 从开始到认领命令,每一段各花多久。只在总时长超过 intervalMs 时说一句:
-  // intervalMs 是宿主自己对「pending 的行最迟多久再看一眼」的约定(排空跟进的间隔),认领之前就耗掉比它还久,
-  // 等着的那条消息就晚过了宿主自己的复查节律。10-22 一次重启后这一段拖到 20–66 s,当时日志里没有一行能还原它。
-  private startPreClaimTimer(trigger: DeviceRuntimeTickTrigger): { mark: (phase: string) => void } {
+  // @@@pre-claim-phases — 认领前的步骤耗时，只在超过排空跟进间隔时告警。
+  private startPreClaimTimer(trigger: DeviceRuntimeTickTrigger): (phase: string) => void {
     const startedAt = this.readNowMs()
     const phases: string[] = []
     let last = startedAt
-    const mark = (phase: string): void => {
+    return (phase) => {
       const at = this.readNowMs()
       phases.push(`${phase} ${at - last} ms`)
       last = at
       if (phase !== 'claim' || at - startedAt <= this.intervalMs) return
       this.options.warn?.(`[device-runtime] ${trigger} tick reached the claim after ${at - startedAt} ms: ${phases.join(', ')}`)
     }
-    return { mark }
   }
 
   private async runTickOnce(
@@ -810,9 +802,7 @@ class DeviceRuntimeLoop {
     try {
       const auth = await this.readWorkAuth()
       if (!auth?.accessToken || !auth.userId) {
-        this.unsubscribeCommandWake()
-        this.unsubscribeDeviceRpc()
-        this.unsubscribeOwnedAgentChanges()
+        this.unsubscribeOwner()
         this.lastAuth = null
         this.lastTickAt = this.readNowMs()
         this.queueBelievedEmpty = false
@@ -825,24 +815,16 @@ class DeviceRuntimeLoop {
       // @@@activity-edge (#3961/#4008) — 逐 agent 的维护与边沿发布都在 activity 的 flight 上跑(见 maintainLocalAgents),
       // ❌ 不在这条认领命令的 tick 上。这里只保证「刚拿到鉴权就先说一次」。
       this.scheduleActivityPublish()
-      preClaim.mark('auth')
+      preClaim('auth')
       const client = this.options.makeIdentityClient(auth.accessToken)
       const currentTime = this.readNowMs()
       const syncHeartbeat =
         this.lastHeartbeatAt === null || currentTime - this.lastHeartbeatAt >= this.heartbeatIntervalMs
-      // @@@5912 租约在**一个跳过窗口**内被任何一条腿续过 ⇒ tick 不必再续一次。
-      // ❌ 只记独立那条腿是不够的:那样每个对账 tick 都会自己续,而对账节拍比续租周期密一个数量级。
-      // 判据问的是「租约新不新鲜」,不是「谁续的」。
-      // ⚠️ 窗口**显式夹在租约 TTL 的一半以内**,不靠「续租周期恰好是 30 s」这个巧合:
-      // heartbeatIntervalMs 是公开可注入的选项,谁把它调到 ≥ 90 s,这里就会放一个**已经过期**的租约去认领命令,
-      // 而兄弟实例的孤儿恢复会把这台正在跑的命令收走重跑(@@@1676 要防的正是这件事)。
+      // @@@5912 — 任何一条腿续租都算新鲜。跳过窗口最多半个 TTL，避免调长周期后用过期租约认领。
       const leaseSkipWindowMs = Math.min(this.heartbeatIntervalMs, RUNTIME_INSTANCE_STALE_MS / 2)
       const leaseRenewalFresh =
         this.lastLeaseRenewAt !== null && currentTime - this.lastLeaseRenewAt < leaseSkipWindowMs
-      // @@@5912 一台机器在**一个 owner** 下只有一个设备 id,它不会在一次身份期内改口。
-      // 此前每一轮对账 tick 都整解析一遍,而解析里有一次云端 `GET gugu_devices`(identity lookup):
-      // 空闲时每 30 秒一个请求,问的是上一拍刚答过、且不可能改口的问题。
-      // 换 owner 时 establishOwnerBoundary 会清掉 lastDeviceId ⇒ 下一轮自然重解析。
+      // @@@5912 — 同一 owner 的设备 id 可复用，换 owner 时清空。
       const deviceId = this.lastDeviceId ?? await resolveLocalDeviceId({
         env: this.env,
         userId: auth.userId,
@@ -856,48 +838,26 @@ class DeviceRuntimeLoop {
       // 先订设备 RPC,再写心跳:设备行里出现这台(心跳带 app_version)就等于它已经接得了 RPC。看到机器上线 / 换完版
       // 就去开线的路径(会话页的机器线)发来的请求是 broadcast,频道还没订上就直接丢了,只能等它超时。
       await this.ensureDeviceRpc(deviceId, generation)
-      preClaim.mark('device-rpc')
+      preClaim('device-rpc')
       let heartbeatSynced = false
       if (syncHeartbeat) {
         try {
-          await this.writeHeartbeatSingleFlight(
-            client,
-            {
-              userId: auth.userId,
-              deviceId,
-              nowIso: this.options.nowIso,
-              capabilities: this.options.capabilities,
-              sessionDigest: this.options.sessionDigest,
-              deviceActions: this.options.deviceActions,
-              label: this.options.label,
-              capabilityTimeoutMs: this.options.capabilityTimeoutMs,
-              machineIdentifier: this.options.machineIdentifier,
-              deviceIdCacheWriter: this.options.deviceIdCacheWriter,
-              operationTimeouts: this.options.operationTimeouts,
-            },
-            this.env,
-          )
+          await this.writeHeartbeatSingleFlight(client, this.heartbeatOptions(auth.userId, deviceId))
           heartbeatSynced = true
         } catch (error) {
-          if (error instanceof DeviceOperationTimeoutError) throw error
-          if (error instanceof DeviceCapabilityTimeoutError) throw error
+          if (error instanceof DeviceOperationTimeoutError || error instanceof DeviceCapabilityTimeoutError) throw error
           this.options.warn?.(`[device-runtime] ${(error as Error).message}`)
         }
       }
-      preClaim.mark('heartbeat')
+      preClaim('heartbeat')
       // @@@1676 — 周期性 orphan 恢复:首 tick + 每 orphanRecoveryIntervalMs 一次(实例归属保证不误清活兄弟)。
       const shouldRecoverOrphans = this.gateOpen(this.lastOrphanRecoveryAt, this.orphanRecoveryIntervalMs, currentTime)
       const result = await this.drainDeviceCommands({
-        auth, client, deviceId, generation, signal, leaseRenewalFresh, shouldRecoverOrphans, onPhase: preClaim.mark,
+        auth, client, deviceId, generation, signal, leaseRenewalFresh, shouldRecoverOrphans, onPhase: preClaim,
       })
       await this.ensureCommandWake(result.deviceId, generation)
       this.recordTickResult(result, currentTime, { shouldRecoverOrphans, heartbeatSynced, leaseRenewalFresh })
-      // @@@5912 legacy / 陈旧行清理从「每拍一次」降成一个**周期闸**,与孤儿恢复、activity 对账同一种形状。
-      // ⚠️ 它**不是**「一次就够」:清理的判据本身带时间(同 hostname 的 legacy 行要租约过期 2 分钟、
-      // 陈旧行要 30 天没上线),所以同一个 owner 下答案会随时间改口 —— 一台还活着的兄弟实例在本宿主
-      // 第一轮时不够格,两分钟后它退出就够格了。锁死成「每个 owner 一次」会让那一行一直留在设备列表上
-      // 直到 app 重启。⇒ 给它自己的节律,而不是取消它。
-      // best-effort:它清的是历史垃圾,清不掉不该让这一轮 tick 失败;失败不推进闸,下一轮重试。
+      // @@@5912 — 过期判据随时间变化，周期清理；失败保留原闸，下一轮重试。
       if (this.gateOpen(this.lastLegacyCleanupAt, this.legacyCleanupIntervalMs, currentTime)) {
         try {
           await cleanupLegacyDeviceRows(client, result.deviceId, {
@@ -937,7 +897,7 @@ class DeviceRuntimeLoop {
     const reportRuntimeState = this.makeRuntimeStateReporter(client)
     return runDeviceRuntimeTick(
       {
-        userId: auth.userId,
+        ...this.heartbeatOptions(auth.userId, deviceId),
         signal,
         accessToken: auth.accessToken,
         refreshToken: auth.refreshToken ?? null,
@@ -953,16 +913,6 @@ class DeviceRuntimeLoop {
           return this.options.makeIdentityClient(current.accessToken)
         },
         heartbeatClient: client,
-        deviceId,
-        nowIso: this.options.nowIso,
-        capabilities: this.options.capabilities,
-        sessionDigest: this.options.sessionDigest,
-        deviceActions: this.options.deviceActions,
-        label: this.options.label,
-        capabilityTimeoutMs: this.options.capabilityTimeoutMs,
-        machineIdentifier: this.options.machineIdentifier,
-        deviceIdCacheWriter: this.options.deviceIdCacheWriter,
-        operationTimeouts: this.options.operationTimeouts,
         instanceId: this.instanceId,
         skipInstanceLeaseRenewal: leaseRenewalFresh,
         syncHeartbeat: false,
@@ -1018,9 +968,7 @@ class DeviceRuntimeLoop {
     // PERMANENT auth loss: drop subscriptions, raise the distinct one-time signal, and end the tick
     // cleanly (skipped) instead of re-throwing a spin-y error every interval.
     if (this.handleAuthExpired(err)) {
-      this.unsubscribeCommandWake()
-      this.unsubscribeDeviceRpc()
-      this.unsubscribeOwnedAgentChanges()
+      this.unsubscribeOwner()
       this.lastAuth = null
       this.queueBelievedEmpty = false
       return { skipped: true }
@@ -1156,7 +1104,7 @@ class DeviceRuntimeLoop {
     try {
       const auth = await this.readWorkAuth()
       if (!auth?.accessToken || !auth.userId) return
-      if (generation !== this.lifecycleGeneration || this.stopped) return
+      if (!this.isRunningGeneration(generation)) return
       // 身份边界未确立之前不跑:owner 还没被 tick 认定时,扫到的可能是上一个人的任务。
       if (this.activeOwnerUserId !== auth.userId) return
       const { nextDueAtMs } = await this.options.runScheduledTasks!({
@@ -1166,7 +1114,7 @@ class DeviceRuntimeLoop {
         nowMs: serverNow(),
         deviceId: this.lastDeviceId,
       })
-      if (generation !== this.lifecycleGeneration || this.stopped) return
+      if (!this.isRunningGeneration(generation)) return
       this.clearScheduledTasksTimer()
       if (nextDueAtMs === null || this.superviseTimer === null) return
       // setTimeout 的上限约 24.8 天;更远的到期时刻由监督 tick 的重排逐步逼近。
@@ -1190,7 +1138,7 @@ class DeviceRuntimeLoop {
     try {
       const auth = await this.readWorkAuth()
       if (!auth?.accessToken || !auth.userId) return
-      if (generation !== this.lifecycleGeneration || this.stopped || this.activeOwnerUserId !== auth.userId || !this.lastDeviceId) return
+      if (!this.isRunningGeneration(generation) || this.activeOwnerUserId !== auth.userId || !this.lastDeviceId) return
       const reading = await reportRuntimeInstanceHeartbeat(
         this.options.makeIdentityClient(auth.accessToken),
         this.instanceId,
@@ -1235,26 +1183,10 @@ class DeviceRuntimeLoop {
     try {
       const auth = await this.readWorkAuth()
       if (!auth?.accessToken || !auth.userId) return
-      if (generation !== this.lifecycleGeneration || this.stopped) return
+      if (!this.isRunningGeneration(generation)) return
       if (this.activeOwnerUserId !== auth.userId) return
       const client = this.options.makeIdentityClient(auth.accessToken)
-      await this.writeHeartbeatSingleFlight(
-        client,
-        {
-          userId: auth.userId,
-          deviceId: this.lastDeviceId ?? undefined,
-          nowIso: this.options.nowIso,
-          capabilities: this.options.capabilities,
-          sessionDigest: this.options.sessionDigest,
-          deviceActions: this.options.deviceActions,
-          label: this.options.label,
-          capabilityTimeoutMs: this.options.capabilityTimeoutMs,
-          machineIdentifier: this.options.machineIdentifier,
-          deviceIdCacheWriter: this.options.deviceIdCacheWriter,
-          operationTimeouts: this.options.operationTimeouts,
-        },
-        this.env
-      )
+      await this.writeHeartbeatSingleFlight(client, this.heartbeatOptions(auth.userId, this.lastDeviceId ?? undefined))
       this.lastHeartbeatAt = this.readNowMs()
       noteBackendAnswer(true) // the host's reading of backendReachability (no window needed)
     } catch (error) {
@@ -1277,7 +1209,7 @@ class DeviceRuntimeLoop {
     this.consecutiveTickFailures += 1
     if (this.consecutiveTickFailures === TICK_FAILURE_ESCALATE_AT) {
       this.options.warn?.(
-        `[device-runtime] tick failed ${this.consecutiveTickFailures} times consecutively; cloud agent may be stalled (latest: ${(err as Error)?.message ?? String(err)})`,
+        `[device-runtime] tick failed ${this.consecutiveTickFailures} times consecutively; cloud agent may be stalled (latest: ${runtimeErrorText(err)})`,
       )
     }
   }
@@ -1389,7 +1321,7 @@ class DeviceRuntimeLoop {
     } catch (error) {
       if (this.handleAuthExpired(error)) return
       this.options.warn?.(
-        `[device-runtime] activity publish failed: ${String((error as Error)?.message ?? error)}`,
+        `[device-runtime] activity publish failed: ${runtimeErrorText(error)}`,
       )
     }
   }
@@ -1436,14 +1368,7 @@ class DeviceRuntimeLoop {
     }) ?? null
   }
 
-  // 云端的行就是「已发布过什么」:一次批量读(每 200 个一发)拿回本机每个 agent 的那一行,填进 publishedActivity /
-  // publishedRecentActions,随后的边沿发布只写与云端不一样的行。空闲且一致的 agent 一发写都没有 —— 一轮的代价不随
-  // 空闲会话数长。从前这里给每个 agent 都重写一遍 online(10-22 一台 82 个 agent 的机器,每小时 2 508 发里只有 308 发
-  // 是真变化):那是在给后端 180 s 的 derived_status 续命,而它的 offline 自 #2774(0.2.30)起总被 desired 盖过 ——
-  // 在线只看设备行与 desired。
-  // 删了的 agent 由这一读显式认出:remove_owned_agent 留的墓碑让主人照样读得到它,account_status='removed' ⇒
-  // 收回名册行并交 cloud-removed 删除证明。'unauthorized' 分不清「别处删了」「不是我的」「还没铸出来」
-  // ⇒ 只说一声、❌ 不删(写路径的 not writable 守卫照旧兜底)。
+  // 云端读数作为发布基线；removed 墓碑才授权删除，unauthorized 或未铸造身份只报读数。
   private async reconcileWithCloud(auth: RuntimeAuth, generation: number): Promise<boolean> {
     try {
       const client = this.options.makeIdentityClient(auth.accessToken)
@@ -1452,11 +1377,10 @@ class DeviceRuntimeLoop {
         const chunk = agentUserIds.slice(i, i + 200)
         const { data, error } = await client.rpc('get_agent_presence_batch', { p_agent_user_ids: chunk })
         if (error) throw new Error(error.message)
-        if (generation !== this.lifecycleGeneration || this.stopped) return false
-        const results = (data as { results?: Record<string, { status?: string; presence?: unknown }> } | null)?.results ?? {}
+        if (!this.isRunningGeneration(generation)) return false
+        const results = (data as { results?: Partial<Record<string, { status?: string; presence?: unknown }>> } | null)?.results ?? {}
         for (const agentUserId of chunk) {
           const row = results[agentUserId]
-          // 契约:问了的每个 id 都有一条结果;少了 key 是契约坏了,❌ 猜成任何一种结局。
           if (!row) throw new Error(`presence batch omitted ${agentUserId}`)
           const presence = row.status === 'presence' ? parseAgentPresencePayload({ presence: row.presence }) : null
           if (!presence) {
@@ -1477,7 +1401,7 @@ class DeviceRuntimeLoop {
       return true
     } catch (error) {
       if (error instanceof RuntimeAuthExpiredError) throw error
-      this.options.warn?.(`[device-runtime] presence reconcile failed: ${String((error as Error)?.message ?? error)}`)
+      this.options.warn?.(`[device-runtime] presence reconcile failed: ${runtimeErrorText(error)}`)
       return false
     }
   }
@@ -1543,7 +1467,7 @@ class DeviceRuntimeLoop {
       if (!somethingChanged) return
       const auth = await this.readWorkAuth()
       if (!auth?.accessToken || !auth.userId) return
-      if (generation !== this.lifecycleGeneration || this.stopped) return
+      if (!this.isRunningGeneration(generation)) return
       if (this.activeOwnerUserId !== auth.userId) return
       const client = this.options.makeIdentityClient(auth.accessToken)
       const reportRuntimeState = this.makeRuntimeStateReporter(client)
@@ -1562,15 +1486,13 @@ class DeviceRuntimeLoop {
           })
         },
         shouldPublish: recentActionsChanged,
-        shouldBail: () => generation !== this.lifecycleGeneration || this.stopped,
+        shouldBail: () => !this.isRunningGeneration(generation),
         warn: this.options.warn
       })
     } catch (error) {
-      // @@@4395 auth 永久失效是**终态**,必须逃出这层 catch 交给外层的 @@@auth-expired-once 守卫。
-      // 原先这里无差别吞掉:外层 publishAgentActivityOnce 的 handleAuthExpired 因此永远等不到它,
-      // 一次性的「请重新登录」被 activityTimer(2s)变成无限刷屏 —— 用户侧表现为提示不断重复。
+      // @@@4395 — 让外层一次性报告永久鉴权失效。
       if (error instanceof RuntimeAuthExpiredError) throw error
-      this.options.warn?.(`[device-runtime] activity edge publish failed: ${String((error as Error)?.message ?? error)}`)
+      this.options.warn?.(`[device-runtime] activity edge publish failed: ${runtimeErrorText(error)}`)
     }
   }
 
@@ -1578,7 +1500,7 @@ class DeviceRuntimeLoop {
     if (!this.options.ownerWorkAllowed || await this.options.ownerWorkAllowed(ownerId)) throw new Error('Account closure work admission is not paused')
     const detach = () => {
       if (this.activeOwnerUserId !== ownerId) return
-      this.unsubscribeCommandWake(); this.unsubscribeDeviceRpc(); this.unsubscribeOwnedAgentChanges()
+      this.unsubscribeOwner()
       this.clearScheduledTasksTimer()
       this.lastLeaseRenewAt = null
       if (this.lastAuth?.userId === ownerId) this.lastAuth = null
@@ -1621,9 +1543,7 @@ class DeviceRuntimeLoop {
     const unsubscribeAgentTurnState = this.unsubscribeAgentTurnState
     unsubscribeAgentTurnState?.()
     this.unsubscribeAgentTurnState = null
-    this.unsubscribeCommandWake()
-    this.unsubscribeDeviceRpc()
-    this.unsubscribeOwnedAgentChanges()
+    this.unsubscribeOwner()
     this.lastAuth = null
     if (runningTick) await runningTick.catch(() => undefined)
     // 定时任务那一轮从前是在 tick 里被 await 的;现在它有自己的 flight,停机同样要等它落地 ——

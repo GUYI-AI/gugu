@@ -25,6 +25,7 @@ import type { Session } from '@shared/core/sessions/sessions';
 import { state as inputState, changed as inputsChanged, EMPTY as NO_INPUTS } from '@/lib/outbox/kinds/sessionInput';
 import { host as timeline, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
 import { sessionLifeView } from '../stores/session-life-views';
+import { startPhase } from '@shared/core/sessions/session-life';
 
 const records = vi.hoisted(() => new Map<string, Partial<Session>>());
 const link = vi.hoisted(() => ({
@@ -81,17 +82,21 @@ type Failure = { at: string; message: string; cause: { name: string; message: st
 type PendingRow = { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary'; sentAt?: number; discardable?: boolean; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown'; failure: string | null };
 vi.mock('../stores/session-life-views', async () => {
   const { observable, runInAction } = await import('mobx');
-  type View = { kind: string; hold: string | null; version: number; failure: Failure | null; pending: { items: PendingRow[]; count: number } };
+  type View = { kind: string; hold: string | null; version: number; failure: Failure | null; resumes: boolean; pending: { items: PendingRow[]; count: number } };
   const views = observable.map<string, View>();
+  // The host's own rule: a start continues the engine's session it already has or forks (session-pending), and a side
+  // chat's fork entry always continues its parent's (session-life-forks).
+  const resumes = (sessionId: string) => !!(records.get(sessionId)?.providerSessionId || records.get(sessionId)?.forkFromProviderSessionId)
+    || life.fork.mock.calls.some(([fork]) => (fork as { forkId: string }).forkId === sessionId);
   life.settle = (sessionId, kind, failure) => runInAction(() =>
-    views.set(sessionId, { kind, hold: null, version: (views.get(sessionId)?.version ?? 0) + 1, failure: failure ?? null, pending: { items: [], count: 0 } } as View));
+    views.set(sessionId, { kind, hold: null, version: (views.get(sessionId)?.version ?? 0) + 1, failure: failure ?? null, resumes: resumes(sessionId), pending: { items: [], count: 0 } } as View));
   life.pend = (sessionId, kind, items, hold = null, failure) => runInAction(() =>
-    views.set(sessionId, { kind, hold, version: (views.get(sessionId)?.version ?? 0) + 1, failure: failure ?? null, pending: { items, count: items.filter(row => row.state === 'queued' || row.state === 'dispatching').length } } as View));
+    views.set(sessionId, { kind, hold, version: (views.get(sessionId)?.version ?? 0) + 1, failure: failure ?? null, resumes: resumes(sessionId), pending: { items, count: items.filter(row => row.state === 'queued' || row.state === 'dispatching').length } } as View));
   return {
     sessionLifeView: (sessionId: string) => { life.viewed.add(sessionId); return views.get(sessionId) ?? null; },
     readSessionLife: async (sessionId: string) => {
       life.reads++;
-      if (!views.has(sessionId)) runInAction(() => views.set(sessionId, { kind: 'dormant', hold: null, version: 0, failure: null, pending: { items: [], count: 0 } } as View));
+      if (!views.has(sessionId)) runInAction(() => views.set(sessionId, { kind: 'dormant', hold: null, version: 0, failure: null, resumes: resumes(sessionId), pending: { items: [], count: 0 } } as View));
       return views.get(sessionId)!;
     },
     startSessionLife: (sessionId: string) => life.start(sessionId),
@@ -137,11 +142,11 @@ vi.mock('@renderer/lib/acp/running-sessions', () => ({
 
 const attachment = vi.hoisted(() => ({ wait: null as Promise<void> | null, calls: vi.fn() }));
 vi.mock('@renderer/lib/acp/acp-session-attachment', () => ({
-  attachAcpSessionWhenReady: async (id: string, signal: AbortSignal) => {
+  attachAcpSessionWhenReady: async (id: string, signal: AbortSignal, options: { transcript: boolean }) => {
     attachment.calls(id);
     await attachment.wait;
     signal.throwIfAborted();
-    return (await import('@renderer/lib/acp/acp-live-session')).AcpLiveSession.create(id);
+    return (await import('@renderer/lib/acp/acp-live-session')).AcpLiveSession.create(id, options);
   },
 }));
 
@@ -173,7 +178,12 @@ const host = {
   storedPending: null as Promise<StoredPage> | null,
 };
 
-installAcpChatStoreHost();
+let nativeRecordChanged: ((data: unknown) => void) | undefined;
+installAcpChatStoreHost(undefined, (channel, receive) => {
+  if (channel !== 'session:changed') return () => {};
+  nativeRecordChanged = receive;
+  return () => { if (nativeRecordChanged === receive) nativeRecordChanged = undefined; };
+});
 timeline.read = async () => {
   host.storedReads += 1;
   if (host.storedFailure) throw host.storedFailure;
@@ -502,6 +512,23 @@ describe('#980 打开一条没在跑的会话', () => {
     store.dispose();
   });
 
+  it('#2075 resumes drawing an old history and attaches the live runtime when its native location arrives', async () => {
+    const { store } = storeFor({ providerId: 'codex', providerSessionId: 'native-old' });
+    host.storedFailure = Object.assign(new Error('native record not found'), { code: 'record_not_found' });
+    store.bootstrap();
+    await vi.waitFor(() => expect(store.loadError?.kind).toBe('history_unavailable'));
+    expect(nativeRecordChanged).toBeTypeOf('function');
+    host.storedFailure = null;
+    create.mockResolvedValue(liveSession());
+    running.set(store.sessionId, 'running');
+    nativeRecordChanged!({ sessionId: store.sessionId, changes: { nativeRecordPath: true } });
+    await vi.waitFor(() => expect(committedIds(store)).toEqual(['s0', 's1']));
+    await vi.waitFor(() => expect(store.session).not.toBeNull());
+    expect(store.loadError).toBeNull();
+    expect(life.start).not.toHaveBeenCalled();
+    store.dispose();
+  });
+
   it.each([false, true])('a failed history read stays visible and retries without starting the agent (released=%s)', async (released) => {
     const { store } = storeFor();
     if (released) {
@@ -718,13 +745,13 @@ describe('restoring without a pending input is stoppable', () => {
     await parked(store);
     life.pend(store.sessionId, 'starting', []);
     expect(store.transcriptPendingId).toBeNull();
-    expect(store.startPhaseOf(sessionLifeView(store.runtimeSessionId))).toBe('restoring');
+    expect(startPhase(sessionLifeView(store.runtimeSessionId))).toBe('restoring');
     expect(store.affordances.isWorking).toBe(true);
     store.stop();
     expect(life.stop).toHaveBeenCalledWith(store.runtimeSessionId);
     life.pend(store.sessionId, 'dormant', [], 'user-stop');
     expect(store.affordances.isWorking).toBe(false);
-    expect(store.startPhaseOf(sessionLifeView(store.runtimeSessionId))).toBeUndefined();
+    expect(startPhase(sessionLifeView(store.runtimeSessionId))).toBeUndefined();
   });
 });
 

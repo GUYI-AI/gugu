@@ -95,8 +95,7 @@ function watchPresenceInterrupt(options: {
   const fs = options.fs ?? nodeFs;
   const isAlive = options.isAlive ?? isProcessAlive;
   const now = options.now ?? Date.now;
-  let directory: string | null = null;
-  let pid: number | null = null;
+  let target: Awaited<ReturnType<typeof findBySession>> = null;
   let last: HarnessPresenceStatus | null = options.initialStatus ?? null;
   let activeSince: number | null = null;
   let fault: string | null = null;
@@ -120,11 +119,10 @@ function watchPresenceInterrupt(options: {
     } else {
       activeSince ??= now();
     }
-    if (pid === null || directory === null) {
+    if (!target) {
       const sessionId = harnessSessionId();
-      const found = sessionId === undefined ? null : await findBySession(presence, options.configRoots(), sessionId, fs, isAlive);
-      if (found === null) {
-        pid = null;
+      target = sessionId === undefined ? null : await findBySession(presence, options.configRoots(), sessionId, fs, isAlive);
+      if (!target) {
         if (overdue()) {
           setFault(sessionId === undefined
             ? 'the harness has not reported its session id for this spawn'
@@ -132,8 +130,8 @@ function watchPresenceInterrupt(options: {
         }
         return;
       }
-      ({ pid, directory } = found);
     }
+    const { pid, directory } = target;
     const path = join(directory, `${pid}.json`);
     let text: string;
     try {
@@ -144,7 +142,7 @@ function watchPresenceInterrupt(options: {
         return;
       }
       // 进程换了(Windows 上的自重启):按会话 id 重新找,新进程照样有一段宽限去写它的文件。
-      pid = null;
+      target = null;
       last = null;
       if (activeSince !== null) activeSince = now();
       return;

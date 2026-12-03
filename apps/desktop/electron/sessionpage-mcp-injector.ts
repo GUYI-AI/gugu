@@ -16,7 +16,7 @@ import { sessionBundleModelFor } from './sessionpage/sessionpage-platform-model'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import {
   buildSessionBundle,
-  sessionExtensionDelivery,
+  sessionAppDelivery,
   sessionBundleUserMcpFor,
   loadSessionAcpCapabilities,
   PRODUCT_CAPABILITY_PACKAGES,
@@ -51,7 +51,7 @@ export interface SessionpageMcpInjectorDeps {
   primaryGuguMcpHost: () => DesktopGuguMcpHost | null
   /** main.ts `let emdashBridge`: read when the session-only bridge is built. */
   emdashBridge: () => EmdashBridgeModule | null
-  extensionActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runExtensionAction']>
+  appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
   runLocalSessionAction: (
     auth: RuntimeAuth,
     context: Omit<EmdashSessionStartInfo, 'lifecycle'>,
@@ -68,7 +68,7 @@ export interface SessionpageMcpInjectorDeps {
     knownChatId: string | null | undefined
     messageId: string
     text: string
-    files?: import('@gugu/session-core/session-record/contract').TurnFileRef[]
+    files?: import('@gugu/session-core/session-record/contract').TurnFile[]
     taskChatId?: string
     projectId: string
   }) => Promise<{ chatId: string; render: FirstTurnRender }>
@@ -78,7 +78,7 @@ export interface SessionpageMcpInjectorDeps {
 
 export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): SessionpageMcpInjector {
   const {
-    authProvider, primaryGuguMcpHost, emdashBridge, extensionActionsFor, runLocalSessionAction, sessionSocialBridge,
+    authProvider, primaryGuguMcpHost, emdashBridge, appActionsFor, runLocalSessionAction, sessionSocialBridge,
     sessionpagePlatformHooks, landChatPageFirstTurn, openedProviderSession, sessionToolsListed,
   } = deps
   return async (info, provisioned, applyMaterialization = (apply) => apply()) => {
@@ -188,7 +188,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
           ...(forkCapabilities.promptAwaitsGuguTools
             ? { awaitToolsListed: sessionToolsListed(forkBundle.mcpServers, info.sessionId) }
             : {}),
-          extensionDelivery: sessionExtensionDelivery(forkBundle),
+          extensionDelivery: sessionAppDelivery(forkBundle),
           ...(forkNotice ? { notices: [forkNotice] } : {}),
           spawnEnv: forkCapabilities.spawnEnv,
           spawnArgs: forkCapabilities.extraArgs,
@@ -229,7 +229,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
           // 加载成功时这条腿就不接,gugu_session 的 app_* 动作于是在调用时报错 ——
           // ❌ 不给一个看起来能用却调不通的动作。
           ...(emdashBridge()
-            ? { runExtensionAction: extensionActionsFor(info.sessionId) }
+            ? { runAppAction: appActionsFor(info.sessionId) }
             : {}),
         },
       )
@@ -242,9 +242,9 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         mcpDisabled: undefined,
         env: { GUGU_HOME: resolveGuguHome(process.env) },
         // 侧边聊天只挂咕咕自己那台桥(已连接的集成也不挂),扩展同此。
-        extensionSkills: [],
-        extensionApps: [],
-        extensionServerOrigins: [],
+        appSkills: [],
+        apps: [],
+        appServerOrigins: [],
         model: null,
         autonomy: { permissionMode: resolveSessionPermissionMode(info) },
         // ❌ 运行时分叉(侧边聊天)**不得**在这里多加一格。owner 2026-08-21 定调:分叉会话的
@@ -304,7 +304,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
     // 这一腿上两种不一致仍响亮失败:载荷在而稳定 id 缺(没有 id 就写不出那条幂等的聊天行);
     // 行上 sessionId 为空(首次 spawn / 重来)却没带载荷 —— 那是载荷没跟上会话行,❌ 不许静默开一条
     // 空会话冒充首轮(重来路径的载荷失联本身归 session-resume 那条票,这里只保证它响亮)。
-    // gugu-dev#181:派出去的任务(taskChatId)与对话页同形 —— 首句是一条真的咕咕消息(那张任务卡)。
+    // gugu-dev#181:派出去的任务(taskChatId)与对话页同形 —— 首句是一条真的咕咕消息(那张 Agent 卡)。
     const chatPageFirstTurnText = (info.startupOrigin === 'chat-page' || info.taskChatId) && info.lifecycle === 'fresh'
       ? info.initialMessageText?.trim()
       : undefined
@@ -469,7 +469,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         ...(capabilities.promptAwaitsGuguTools
           ? { awaitToolsListed: sessionToolsListed(bundle.mcpServers, info.sessionId) }
           : {}),
-        extensionDelivery: sessionExtensionDelivery(bundle),
+        extensionDelivery: sessionAppDelivery(bundle),
         ...(skillNotice ? { notices: [skillNotice] } : {}),
         ...(firstTurn ? { firstTurn } : {}),
         spawnEnv: capabilities.spawnEnv,

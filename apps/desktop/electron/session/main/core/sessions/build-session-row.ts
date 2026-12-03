@@ -129,9 +129,7 @@ export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
     );
   }
 
-  const config = input.runtime === 'acp'
-    ? acpConfigAtBirth(input, initialQueue, firstUtterance, agentDisplayName)
-    : ptyConfigAtBirth(input, initialPrompt, firstUtterance, agentDisplayName);
+  const config = configAtBirth(input, { initialQueue, initialPrompt, firstUtterance, agentDisplayName });
 
   return {
     id: input.id,
@@ -153,22 +151,24 @@ export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
   };
 }
 
-function acpConfigAtBirth(
+function configAtBirth(
   input: BuildSessionRowInput,
-  initialQueue: InitialQueuePrompt[] | undefined,
-  firstUtterance: string | undefined,
-  agentDisplayName: string,
+  { initialPrompt, initialQueue, firstUtterance, agentDisplayName }: Pick<BuildSessionRowInput,
+    'initialPrompt' | 'initialQueue' | 'agentDisplayName'> & { firstUtterance?: string },
 ): SessionConfig {
+  const opening = input.runtime === 'acp'
+    ? (initialQueue?.length ? { initialQueue } : {})
+    : (initialPrompt ? { initialPrompt } : {});
   return {
     version: '1',
-    type: 'acp',
+    type: input.runtime,
     permissionMode: input.permissionMode,
     ...(input.model && { model: input.model }),
     ...(input.effort && { effort: input.effort }),
     ...(input.fastMode !== undefined && { fastMode: input.fastMode }),
     ...(input.contextChoice && { contextChoice: input.contextChoice }),
     ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
-    ...(initialQueue?.length && { initialQueue }),
+    ...opening,
     ...(firstUtterance && { firstUtterance }),
     ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
     ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
@@ -177,43 +177,16 @@ function acpConfigAtBirth(
     agentDisplayName,
     ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
     ...(input.parentRemote && { parentRemote: input.parentRemote }),
-    // spec session-fork-share:ACP 分叉把「分叉自谁」和「要分叉哪条 provider 会话」
-    // 一起落进 config —— 后者是首启时走 `session/fork` 的输入,拿回独立新 id 才算分叉成功。
-    ...(input.origin?.kind === 'fork' && {
-      forkedFrom: input.origin.forkedFrom,
-      ...(input.forkFromProviderSessionId && {
-        forkFromProviderSessionId: input.forkFromProviderSessionId,
-      }),
-    }),
+    ...forkConfigAtBirth(input),
   };
 }
 
-function ptyConfigAtBirth(
-  input: BuildSessionRowInput,
-  initialPrompt: string | undefined,
-  firstUtterance: string | undefined,
-  agentDisplayName: string,
-): SessionConfig {
-  return {
-    version: '1',
-    type: 'pty',
-    permissionMode: input.permissionMode,
-    ...(input.model && { model: input.model }),
-    ...(input.effort && { effort: input.effort }),
-    ...(input.fastMode !== undefined && { fastMode: input.fastMode }),
-    ...(input.contextChoice && { contextChoice: input.contextChoice }),
-    ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
-    ...(initialPrompt && { initialPrompt }),
-    ...(firstUtterance && { firstUtterance }),
-    ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
-    ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
-    ...(input.taskChatId && { taskChatId: input.taskChatId }),
-    ...birthGroupConfig(input.birthGroup),
-    agentDisplayName,
-    ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
-    ...(input.parentRemote && { parentRemote: input.parentRemote }),
-    ...(input.origin?.kind === 'fork' && { forkedFrom: input.origin.forkedFrom }),
-  };
+// spec session-fork-share: ACP records both its parent and the provider session to fork. The first start uses session/fork to get an independent ID.
+function forkConfigAtBirth(input: BuildSessionRowInput) {
+  if (input.origin?.kind !== 'fork') return {};
+  // ACP needs the source provider ID at lazy startup. PTY uses it before the row reaches startup.
+  const source = input.runtime === 'acp' ? input.forkFromProviderSessionId : undefined;
+  return { forkedFrom: input.origin.forkedFrom, ...(source && { forkFromProviderSessionId: source }) };
 }
 
 /**

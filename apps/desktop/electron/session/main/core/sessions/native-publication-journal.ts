@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq, like } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import { db, type AppDb } from '@main/db/client';
 import { kv, sessions } from '@main/db/schema';
 
@@ -58,6 +58,12 @@ export function queueNativeInput(context: NativePublicationContext, sessionId: s
   return entry;
 }
 
+/** Read the existing admission alias; publication pause state is never stored. */
+export function nativePublicationInputId(id: string): string[] {
+  return db.select({ key: kv.key }).from(kv).where(and(like(kv.key, 'native-personal-input:%'), eq(kv.value, JSON.stringify(id)))).all()
+    .map(row => (JSON.parse(row.key.slice('native-personal-input:'.length)) as [string, string])[1]);
+}
+
 export function pendingNativePublications(source: PublicationDb = db): NativePublication[] {
   return source.select({ value: kv.value }).from(kv).where(like(kv.key, PREFIX + '%')).all()
     .map(row => JSON.parse(row.value) as NativePublication).filter(entry => !entry.ack).sort((a, b) => a.order - b.order);
@@ -76,11 +82,4 @@ export function saveNativePublication(entry: NativePublication, source: Publicat
 export function onNativePublicationQueued(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
-}
-
-export function nativeHistoryFloorCache(ownerUserId: string, sessionId: string): { floor: string | null } | undefined {
-  return readPublicationValue(`native-history-floor:${JSON.stringify([ownerUserId, sessionId])}`, db);
-}
-export function saveNativeHistoryFloor(ownerUserId: string, sessionId: string, floor: string | null): void {
-  writePublicationValue(`native-history-floor:${JSON.stringify([ownerUserId, sessionId])}`, { floor }, db);
 }

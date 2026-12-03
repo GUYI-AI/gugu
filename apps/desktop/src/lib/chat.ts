@@ -66,7 +66,6 @@ import { readGroupMemberIdentities } from './chatGroupIdentity'
 import { requireThreadCapableChat } from './chatThreadGate'
 import { addGroupAgent, type GroupAgentJoinOutcome, groupJoinError, listMyAgentJoinRequests } from './groupAgentJoinService'
 import { currentGroupAdmin } from './groupAdmin'
-import { hideListedConversation } from './hideListedConversation'
 export type {
   MessageOverlay,
 } from './chatMessageRevalidation'
@@ -355,7 +354,7 @@ export const chatService = {
   async getChatFiles(chatId: string, userId: string): Promise<ChatFileItem[]> {
     const { data, error } = await chatDb
       .from('messages_view')
-      .select('id, sender_user_id, content, created_at, file_item_id, file_version, file_blob_id')
+      .select('id, sender_user_id, content, created_at, file_item_id, file_blob_id')
       .eq('chat_id', chatId)
       .eq('content_type', 'attachment')
       .is('deleted_at', null)
@@ -365,7 +364,7 @@ export const chatService = {
       .limit(200)
     if (error) throw new Error(error.message)
     const out: ChatFileItem[] = []
-    for (const row of (data ?? []) as Array<{ id: string; sender_user_id: string; content: string | null; created_at: string; file_item_id: string | null; file_version: number | null; file_blob_id: string | null }>) {
+    for (const row of (data ?? []) as Array<{ id: string; sender_user_id: string; content: string | null; created_at: string; file_item_id: string | null; file_blob_id: string | null }>) {
       const meta = parseAttachmentContent(row.content, row)
       if (!meta) continue
       if (typeof row.sender_user_id !== 'string' || !row.sender_user_id) throw new Error(`History file ${row.id} has no sender identity id`)
@@ -439,13 +438,6 @@ export const chatService = {
       chatId: row.chat_id,
       globallyDeleted: Boolean(row.globally_deleted)
     }
-  },
-
-  async clearMessagesForMe(chatId: string): Promise<void> {
-    const { error } = await chatDb.rpc('clear_messages_for_me', {
-      p_chat_id: chatId
-    })
-    if (error) throw new Error(error.message)
   },
 
   async setChatPinned(chatId: string, userId: string, pinned: boolean): Promise<void> {
@@ -789,8 +781,7 @@ export const chatService = {
     return createGroupWithInvitations(chatDb, name, creatorId, await getCurrentAuthUserId(), identities, groupPrompt)
   },
 
-  hideConversation: hideListedConversation,
-  /** Archive the group globally; personal list removal uses hideConversation. */
+  /** Archive the group globally; hiding a row is local to the device (useLocalConversationHiding). */
   async archiveChat(chatId: string) { await (await currentGroupAdmin()).archive(chatId) },
 
   /**

@@ -41,8 +41,3 @@ export function phoneAccountProjects(
     return [{ project, members: members.sort((a, b) => groupRowOrder(orderRow(a), orderRow(b))) }]
   })
 }
-
-/** 这个项目的文件夹里有读不到、列着上次那份的机器(设备 store 的 projects_error)。 */
-export function hasStaleMember(members: readonly PhoneProjectMember[]): boolean {
-  return members.some((member) => !!member.device.projects_error)
-}

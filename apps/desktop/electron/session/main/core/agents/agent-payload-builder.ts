@@ -35,6 +35,7 @@ import { providerOverrideSettings } from '../settings/provider-settings-service'
 import { getPlugin, listPlugins } from './plugin-registry';
 import { foldAgentPrograms } from './agent-programs';
 import { forkRuntimes } from './fork-legs';
+import { customModelHarnessCapabilities } from '@gugu/session-core/models/custom-model';
 
 /**
  * Optional callback injected by the controller so the builder can enrich the
@@ -58,14 +59,11 @@ function buildMetadata(provider: CLIAgentPluginProvider): AgentMetadata {
       // 只服务显式声明 supported 的家，❌ 不给没声明的家伪造通用 cli-login
       // （spec: harness-auth-surface，owner 2026-09-19「sign in to use PI models 那套删了」）。
       auth: capabilities.auth,
-      customModel: capabilities.sessionBundle.customModel && {
-        ...(capabilities.sessionBundle.customModel.modelOptional ? { modelOptional: true } : {}),
-        ...(capabilities.sessionBundle.customModel.convertFrom ? { convertFrom: capabilities.sessionBundle.customModel.convertFrom } : {}),
-      },
-      modelProtocols: metadata.id === 'antigravity' ? ['gemini-generate-content'] : capabilities.sessionBundle.platform.kind === 'supported'
-        ? [...new Set([capabilities.sessionBundle.platform.wireProtocol, ...(capabilities.sessionBundle.platform.protocols ?? [])])] : [],
+      ...customModelHarnessCapabilities(metadata.id, capabilities.sessionBundle),
       hostDependency: capabilities.hostDependency,
       subscription: capabilities.subscription.kind === 'supported',
+      ...(capabilities.subscription.kind === 'supported' && capabilities.subscription.program
+        ? { subscriptionProgram: capabilities.subscription.program } : {}),
       models: capabilities.models,
       effort: capabilities.effort,
       prompt: capabilities.prompt,

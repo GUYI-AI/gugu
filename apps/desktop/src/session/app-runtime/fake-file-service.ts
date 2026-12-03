@@ -6,16 +6,15 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { FRAME_TYPE, splitRoutingKey, type AppFileOpened } from '@shared/extensions/app-runtime-protocol';
 
+type Frame = Uint8Array;
+const AUTH_PERMISSION_DENIED = 1;
+const AUTHENTICATED = 2;
+
 /**
  * For the runtime's tests: one page (the runtime loaded afresh, its module state its own) whose sync port reaches a
  * small in-test file service speaking the Hocuspocus 4.7 frames the real one does (Auth → Authenticated; SyncStep1 →
  * SyncStep2 + its own SyncStep1; an update → SyncStatus, and to everyone else on the file).
  */
-
-type Frame = Uint8Array;
-const AUTH_PERMISSION_DENIED = 1;
-const AUTHENTICATED = 2;
-
 export class FakeService {
   readonly docs = new Map<string, Y.Doc>();
   /** routing key → the page it belongs to (one page here). */
@@ -58,8 +57,8 @@ export class FakeService {
     if (!doc) {
       doc = new Y.Doc();
       doc.on('update', (update: Uint8Array, origin: unknown) => {
-        for (const key of this.keys) {
-          if (key === origin || splitRoutingKey(key).docName !== docName) continue;
+        for (const key of this.keysOf(docName)) {
+          if (key === origin) continue;
           this.send(key, (e) => {
             encoding.writeVarUint(e, FRAME_TYPE.Sync);
             syncProtocol.writeUpdate(e, update);
@@ -281,23 +280,23 @@ export class FakeService {
 }
 
 export function fileOpened(type: 'text' | 'json'): AppFileOpened {
+  const name = type === 'json' ? 'board.json' : 'notes.md';
   return {
     entry: {
       id: 'item-1',
       chat: 'chat-1',
-      name: type === 'json' ? 'board.json' : 'notes.md',
-      savedName: type === 'json' ? 'board.json' : 'notes.md',
+      name, savedName: name,
       contentType: type === 'json' ? 'application/json' : 'text/markdown',
       type,
       parentId: null,
-      path: type === 'json' ? 'board.json' : 'notes.md',
+      path: name,
       systemRole: null,
       suffix: type === 'json' ? '.json' : '.md',
       displayName: type === 'json' ? 'board' : 'notes',
       claimedBy: null,
       appState: false,
       size: 0,
-      version: 1,
+      readOnly: false,
       createdAt: null,
       updatedAt: null,
       createdBy: null,

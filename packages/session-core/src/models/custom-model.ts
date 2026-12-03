@@ -1,10 +1,22 @@
 import { z } from 'zod';
 import type { HarnessWireProtocol } from '../agents/plugins/capabilities/platform';
+import type { SessionBundleDescriptor } from '../agents/plugins/capabilities/session-bundle-descriptor';
 
 export const modelProtocolSchema = z.enum([
   'anthropic-messages', 'openai-responses', 'openai-chat-completions', 'gemini-generate-content',
 ]);
 export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
+
+/** The same protocol facts feed the picker and the connection the harness actually launches. */
+export function customModelHarnessCapabilities(id: string, descriptor: Pick<SessionBundleDescriptor, 'platform' | 'customModel'>) {
+  const platform = descriptor.platform;
+  const modelProtocols: ModelProtocol[] = id === 'antigravity' ? ['gemini-generate-content'] : platform.kind === 'supported'
+    ? [...new Set([platform.wireProtocol, ...(platform.protocols ?? [])])] : [];
+  return { modelProtocols, customModel: descriptor.customModel && {
+    ...(descriptor.customModel.modelOptional ? { modelOptional: true as const } : {}),
+    ...(descriptor.customModel.convertFrom ? { convertFrom: descriptor.customModel.convertFrom } : {}),
+  } };
+}
 
 /** Keep the provider's root, including any version prefix the provider requires. */
 export function normalizeModelBaseUrl(value: string): string {
@@ -21,12 +33,7 @@ export function customModelApiUrl(connection: Pick<CustomModelMeta, 'apiUrl' | '
   return normalizeModelBaseUrl(connection.apiUrl ?? connection.endpoints[0]!.baseUrl);
 }
 
-/**
- * The protocol an address names by its own path, before any network request: the vendor's documented route tail or
- * prefix, or a vendor's own API host that speaks one protocol (Anthropic's, like Gemini's below). `undefined` when the
- * address doesn't say (a bare `/v1` is served by several protocols). The probe tries this one first; an address that
- * refuses every path (Anthropic and Zhipu check the key before routing) is then added as it.
- */
+/** Infer the first probe from a protocol-specific path or vendor host. A shared path such as `/v1` is ambiguous. */
 export function detectModelProtocol(value: string): ModelProtocol | undefined {
   let url: URL;
   try { url = new URL(value.trim()); } catch { return undefined; }
@@ -98,16 +105,17 @@ export const customModelRouteSchema = z.object({
 });
 export type CustomModelRoute = z.infer<typeof customModelRouteSchema>;
 
+const modelEntriesSchema = z.array(customModelEntrySchema).max(200)
+  .refine(entries => new Set(entries.map(({ id }) => id)).size === entries.length, 'Model IDs must be unique');
+
 export const customModelMetaSchema = z.object({
   apiUrl: modelEndpointSchema.shape.baseUrl.optional(),
   preset: z.string().nullable(),
   endpoints: z.array(modelEndpointSchema).min(1).max(4)
     .refine((entries) => new Set(entries.map(({ protocol }) => protocol)).size === entries.length, 'Use one address per protocol'),
-  models: z.array(customModelEntrySchema).max(200)
-    .refine((entries) => new Set(entries.map(({ id }) => id)).size === entries.length, 'Model IDs must be unique'),
+  models: modelEntriesSchema,
   // Keep per-model settings when a model is switched off. Runtime pickers read only `models`.
-  disabledModels: z.array(customModelEntrySchema).max(200)
-    .refine(entries => new Set(entries.map(({ id }) => id)).size === entries.length, 'Model IDs must be unique').optional(),
+  disabledModels: modelEntriesSchema.optional(),
   routes: z.array(customModelRouteSchema).max(100)
     .refine((routes) => new Set(routes.map(({ id }) => id)).size === routes.length, 'Route IDs must be unique').optional(),
   /** The protocol the person picked for a harness (harness id → protocol); a harness not named here takes `matchCustomModel`'s order. */
@@ -251,6 +259,11 @@ export const customModelConnectionSchema = z.object({
 });
 export type CustomModelConnection = z.infer<typeof customModelConnectionSchema>;
 
+/** A managed native API configuration is represented by its saved models, not a second harness catalog. */
+export function nativeModelMenuOptions<T>(harnessId: string | null | undefined, connections: readonly Pick<CustomModelConnection, 'managedNativeHarnesses'>[], options: T): T | null {
+  return connections.some(connection => connection.managedNativeHarnesses?.some(id => id === harnessId)) ? null : options;
+}
+
 /** Electron IPC from this computer's own window: the key a connection reads with, to show it. Never on the device wire. */
 export const CUSTOM_MODEL_KEY_CHANNEL = 'custom-models:key';
 
@@ -278,11 +291,7 @@ export type CustomModelUnavailableReason = 'protocol' | 'missing-key' | 'unsuppo
  */
 export const CONVERSION_PREFERENCE: readonly ModelProtocol[] = ['openai-responses', 'openai-chat-completions', 'anthropic-messages', 'gemini-generate-content'];
 
-/**
- * The protocol the person picked for this harness wins when the harness can use it; otherwise native protocol, then the
- * writer's other explicitly supported protocols, then a protocol the harness declares the bundled local router can
- * convert (`converted: true`), in `CONVERSION_PREFERENCE` order.
- */
+/** Explicit routes constrain selection. Otherwise prefer the harness setting, then native, supported and convertible. */
 export function matchCustomModel(input: {
   harness?: string;
   nativeProtocol?: HarnessWireProtocol;
@@ -299,7 +308,7 @@ export function matchCustomModel(input: {
   const routes = input.connection.routes;
   const route = routes?.find(({ incoming, modelId }) =>
     (incoming === 'any' || incoming === input.nativeProtocol) && (modelId === undefined || modelId === input.modelId));
-  const endpoint = selectCustomEndpoint(input, routes, route, direct, convertible);
+  const endpoint = selectCustomEndpoint(input, route, direct, convertible);
   if (!endpoint) return { reason: 'protocol' };
   if (!input.connection.keySaved) return { reason: 'missing-key' };
   if (input.hasModel === false && !input.allowDefaultModel) return { reason: 'no-model' };
@@ -312,31 +321,24 @@ export function matchCustomModel(input: {
 
 function selectCustomEndpoint(
   input: Parameters<typeof matchCustomModel>[0],
-  routes: CustomModelRoute[] | undefined,
   route: CustomModelRoute | undefined,
   direct: HarnessWireProtocol[],
   convertible: HarnessWireProtocol[]
 ): CustomModelMeta['endpoints'][number] | undefined {
   const find = (protocols: readonly HarnessWireProtocol[]) =>
     protocols.map((protocol) => input.connection.endpoints.find((item) => item.protocol === protocol)).find(Boolean);
-  let endpoint: CustomModelMeta['endpoints'][number] | undefined;
-  if (routes?.length) {
-    if (route && [...direct, ...convertible].includes(route.outgoing)) {
-      endpoint = route.baseUrl ? { protocol: route.outgoing, baseUrl: route.baseUrl } : find([route.outgoing]);
-    }
-  } else {
-    const chosen = input.harness ? input.connection.harnessProtocols?.[input.harness] : undefined;
-    endpoint = (chosen && [...direct, ...convertible].includes(chosen) ? find([chosen]) : undefined)
-      ?? find(direct) ?? find(convertible);
+  const supported = [...direct, ...convertible];
+  if (input.connection.routes?.length) {
+    if (!route || !supported.includes(route.outgoing)) return;
+    return route.baseUrl ? { protocol: route.outgoing, baseUrl: route.baseUrl } : find([route.outgoing]);
   }
-  return endpoint;
+  const chosen = input.harness ? input.connection.harnessProtocols?.[input.harness] : undefined;
+  return (chosen && supported.includes(chosen) ? find([chosen]) : undefined) ?? find(supported);
 }
 
 /** Resolve only within the provider addressing reported by this running custom session. */
 export function customModelRuntimeOption(ref: CustomModelRef, modelId: string, selected: string | null | undefined, advertised: readonly string[]): string | undefined {
-  if (ref.modelId && selected?.endsWith(`/${ref.modelId}`)) {
-    const candidate = selected.slice(0, -ref.modelId.length) + modelId;
-    return advertised.includes(candidate) ? candidate : undefined;
-  }
-  return advertised.includes(modelId) ? modelId : undefined;
+  const candidate = ref.modelId && selected?.endsWith(`/${ref.modelId}`)
+    ? selected.slice(0, -ref.modelId.length) + modelId : modelId;
+  return advertised.includes(candidate) ? candidate : undefined;
 }

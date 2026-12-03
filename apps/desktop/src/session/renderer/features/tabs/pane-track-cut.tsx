@@ -35,15 +35,30 @@ type TrackCutProps = {
   children?: ReactNode;
 };
 
-function useCutTrack(
-  { axis, items, animate, hardEdges }: Pick<TrackCutProps, 'axis' | 'items' | 'animate'> & { hardEdges: boolean },
-  extent: RefObject<number>,
-) {
+/**
+ * @@@track-cut — a cut (the pane tree's, the screen's blocks, the changes sections) as a PanelTrack: every child but the
+ * last is a slot holding its share of the measured span plus the one-pixel divider drawn over its far edge; the last takes
+ * the rest. `animate`: a change of shares moves on the spring, and so does a last child coming (a side page opening); a
+ * drag, a resize and any other set of children jump.
+ */
+export function TrackCut({
+  axis,
+  shares,
+  items,
+  animate,
+  disabled = false,
+  onShares,
+  onEqualize,
+  onLanded,
+  divider,
+  hardEdges = false,
+  children,
+}: TrackCutProps) {
+  const extent = useRef(0);
   const ids = items.map((item) => item.id);
   const idsKey = ids.join(',');
   const last = useRef<{ track: PanelTrack | null; ids: string[] }>({ track: null, ids: [] });
-  // Another set of children is another track. A last child added comes in from where the cut's end was drawn; the rest
-  // are placed where they are, ❌ moved there.
+  // A new track starts at rest, except an appended slot enters from the previous end.
   const { track, entering } = useMemo(() => {
     const was = last.current;
     const entering = animate && was.track !== null && ids.length === was.ids.length + 1 && was.ids.every((id, at) => id === ids[at]);
@@ -54,23 +69,21 @@ function useCutTrack(
     return { track: next, entering };
   }, [idsKey, axis]);
   track.hardEdges = hardEdges;
-  return { ids, track, entering };
-}
 
-function useCutGeometry(
-  { shares, items }: Pick<TrackCutProps, 'shares' | 'items'>,
-  ids: string[],
-  extent: RefObject<number>,
-) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  const moved = useRef(false);
+  const horizontal = axis === 'x';
+
   const span = () => Math.max(0, extent.current - (items.length - 1));
-  // The shares and the children (their minimums change with what the cut shows) are read when placed, ❌ as they were
-  // when a callback was made: the resize observer's lives as long as the track.
+  // The resize observer outlives changes to shares and child minimums.
+  // Read shares and child sizes at placement time. Capturing either in the observer callback would keep old geometry after the track changes.
   const sharesFor = useRef(shares);
   sharesFor.current = shares;
   const itemsFor = useRef(items);
   itemsFor.current = items;
   const sharesNow = (): readonly number[] => (typeof sharesFor.current === 'function' ? sharesFor.current(span()) : sharesFor.current);
-  /** The children's minimums, shrunk alike when together they do not fit the cut: each child keeps its part, ❌ runs off it. */
+  // Scale minimums proportionally if the cut cannot fit them.
   const minsNow = () => {
     const mins = itemsFor.current.map((item) => item.min);
     const fit = Math.min(1, span() / Math.max(1, mins.reduce((sum, min) => sum + min, 0)));
@@ -112,22 +125,6 @@ function useCutGeometry(
   };
   const edgeOf = (at: number) => sizes().slice(0, at + 1).reduce((sum, value) => sum + value, 0) + at;
 
-  return { span, sharesNow, targets, edgeless, sharesAt, edgeOf };
-}
-
-type CutGeometry = ReturnType<typeof useCutGeometry>;
-
-function useCutPlacement(
-  { axis, animate, onLanded }: Pick<TrackCutProps, 'axis' | 'animate' | 'onLanded'>,
-  { track, entering }: ReturnType<typeof useCutTrack>,
-  { rootRef, extent, dragging, moved }: {
-    rootRef: RefObject<HTMLDivElement | null>;
-    extent: RefObject<number>;
-    dragging: RefObject<boolean>;
-    moved: RefObject<boolean>;
-  },
-  { sharesNow, targets }: Pick<CutGeometry, 'sharesNow' | 'targets'>,
-) {
   const landedRef = useRef(onLanded);
   landedRef.current = onLanded;
   useLayoutEffect(() => track.onLanded(() => landedRef.current?.()), [track]);
@@ -141,20 +138,17 @@ function useCutPlacement(
       track.measure(next);
       track.jump(targets());
     };
-    measure(axis === 'x' ? root.clientWidth : root.clientHeight);
-    // The size the observer delivers (the cut has no padding or scrollbar: its content box is its client box, rounded as
-    // clientWidth is), ❌ the box read again: in a panel's frame an earlier observer of the same delivery has written styles,
-    // and the read laid the whole page out again for them.
+    measure(horizontal ? root.clientWidth : root.clientHeight);
+    // The rounded content box matches client size and avoids a forced layout after another observer writes styles.
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) measure(Math.round(axis === 'x' ? entry.contentRect.width : entry.contentRect.height));
+      if (entry) measure(Math.round(horizontal ? entry.contentRect.width : entry.contentRect.height));
     });
     observer.observe(root);
     return () => observer.disconnect();
   }, [track]);
 
-  // @@@mount-lands — a cut not yet on screen has nowhere to move from: every share it gets before its first frame is
-  // placed. A chat workspace learns only on attaching that its tools are hidden; mounted again (its page re-drawn), it
-  // was springing the hidden page shut from the saved split.
+  // @@@mount-lands — place shares before the first frame so hidden tools do not spring shut on remount.
+  // A cut that has not been painted has no visible starting position. Animating its saved shares would make dormant tools spring open.
   const drawn = useRef(false);
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(() => { drawn.current = true; });
@@ -175,17 +169,8 @@ function useCutPlacement(
       landedRef.current?.();
     }
   }, [sharesKey, track]);
-}
 
-function cutDividerHandlers(
-  { axis, onShares }: Pick<TrackCutProps, 'axis' | 'onShares'>,
-  { rootRef, dragging, moved }: {
-    rootRef: RefObject<HTMLDivElement | null>;
-    dragging: RefObject<boolean>;
-    moved: RefObject<boolean>;
-  },
-  { span, sharesAt, edgeOf }: Pick<CutGeometry, 'span' | 'sharesAt' | 'edgeOf'>,
-) {
+  // The placement effect jumps to shares set by either divider gesture.
   const userShares = (next: number[]) => {
     moved.current = true;
     onShares(next, span());
@@ -193,45 +178,31 @@ function cutDividerHandlers(
   const drag = (at: number) => (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     const handle: HTMLDivElement = event.currentTarget;
-    const root = rootRef.current!;
-    const start = root.getBoundingClientRect()[axis === 'x' ? 'left' : 'top'];
-    const grab = (axis === 'x' ? event.clientX : event.clientY) - start - edgeOf(at);
+    const start = rootRef.current!.getBoundingClientRect()[horizontal ? 'left' : 'top'];
+    const grab = (horizontal ? event.clientX : event.clientY) - start - edgeOf(at);
     dragging.current = true;
     setDragShield(true);
     handle.setPointerCapture(event.pointerId);
     const gesture = new AbortController();
     const { signal } = gesture;
-    handle.addEventListener('pointermove', (next) => userShares(sharesAt(at, (axis === 'x' ? next.clientX : next.clientY) - start - grab)), { signal });
+    handle.addEventListener('pointermove', (next) => userShares(sharesAt(at, (horizontal ? next.clientX : next.clientY) - start - grab)), { signal });
     const end = () => { dragging.current = false; setDragShield(false); gesture.abort(); };
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) handle.addEventListener(type, end, { signal });
   };
   const step = (at: number) => (event: KeyboardEvent<HTMLDivElement>) => {
-    const back = axis === 'x' ? 'ArrowLeft' : 'ArrowUp';
-    const forth = axis === 'x' ? 'ArrowRight' : 'ArrowDown';
+    const back = horizontal ? 'ArrowLeft' : 'ArrowUp';
+    const forth = horizontal ? 'ArrowRight' : 'ArrowDown';
     if (event.key !== back && event.key !== forth) return;
     event.preventDefault();
     userShares(sharesAt(at, edgeOf(at) + (event.key === forth ? KEYBOARD_STEP_PX : -KEYBOARD_STEP_PX)));
   };
 
-  return { drag, step };
-}
-
-function resizeDivider(
-  { axis, at, inert, own, sharesNow, edgeless, dragging, drag, step, onEqualize }:
-    Pick<TrackCutProps, 'axis' | 'onEqualize'> & Pick<CutGeometry, 'sharesNow' | 'edgeless'> &
-    ReturnType<typeof cutDividerHandlers> & {
-      at: number;
-      inert: boolean | undefined;
-      own: TrackCutProps['divider'];
-      dragging: RefObject<boolean>;
-    },
-) {
-  return (
+  const dividerAt = (at: number, inert: boolean | undefined, own: TrackCutProps['divider']) => (
     <div
       ref={own ? (element) => { own.ref.current = element; } : undefined}
       role="separator"
       tabIndex={inert ? -1 : 0}
-      aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
+      aria-orientation={horizontal ? 'vertical' : 'horizontal'}
       aria-valuenow={Math.round(sharesNow()[at] ?? 0)}
       aria-disabled={inert || undefined}
       aria-valuemin={0}
@@ -239,7 +210,7 @@ function resizeDivider(
       data-slot="resizable-handle"
       className={cn(
         'absolute bg-[var(--border-subtle)] focus-visible:outline-hidden after:absolute',
-        axis === 'x'
+        horizontal
           ? 'top-0 right-0 h-full w-px cursor-col-resize after:inset-y-0 after:-left-1 after:w-2'
           : 'bottom-0 left-0 h-px w-full cursor-row-resize after:inset-x-0 after:-top-1 after:h-2',
         own && 'touch-none',
@@ -254,39 +225,6 @@ function resizeDivider(
       {...own?.props}
     />
   );
-}
-
-/**
- * @@@track-cut — a cut (the pane tree's, the screen's blocks, the changes sections) as a PanelTrack: every child but the
- * last is a slot holding its share of the measured span plus the one-pixel divider drawn over its far edge; the last takes
- * the rest. `animate`: a change of shares moves on the spring, and so does a last child coming (a side page opening); a
- * drag, a resize and any other set of children jump.
- */
-export function TrackCut({
-  axis,
-  shares,
-  items,
-  animate,
-  disabled = false,
-  onShares,
-  onEqualize,
-  onLanded,
-  divider,
-  hardEdges = false,
-  children,
-}: TrackCutProps) {
-  const extent = useRef(0);
-  const trackState = useCutTrack({ axis, items, animate, hardEdges }, extent);
-  const { track, ids } = trackState;
-  const rootRef = useRef<HTMLDivElement>(null);
-  const dragging = useRef(false);
-  // The person moved a divider: the shares that come of it are placed, ❌ moved on the spring.
-  const moved = useRef(false);
-  const geometry = useCutGeometry({ shares, items }, ids, extent);
-  const { sharesNow, edgeless } = geometry;
-  useCutPlacement({ axis, animate, onLanded }, trackState, { rootRef, extent, dragging, moved }, geometry);
-  const { drag, step } = cutDividerHandlers({ axis, onShares }, { rootRef, dragging, moved }, geometry);
-  const size = axis === 'x' ? 'width' : 'height';
 
   return (
     // Clipped along the track only, ❌ hidden (a hidden box is scrolled when a page still off the edge takes focus).
@@ -302,15 +240,13 @@ export function TrackCut({
         const own = divider?.at === at ? divider : undefined;
         const inert = fill || disabled || item.fixed || items[at + 1].fixed;
         // The divider is its slot's far edge, drawn in the slot's place: where the edge is in every frame.
-        const edge = fill ? null : resizeDivider({
-          axis, at, inert, own, sharesNow, edgeless, dragging, drag, step, onEqualize,
-        });
+        const edge = fill ? null : dividerAt(at, inert, own);
         return (
           <PanelSlot key={item.id} track={track} id={item.id} axis={axis} fill={fill} edge={edge}>
             {/* A slot's last pixel is the divider's. */}
             <div style={{
-              display: 'flex', flexDirection: 'column', [size]: fill || edgeless(at) ? '100%' : 'calc(100% - 1px)',
-              [axis === 'x' ? 'height' : 'width']: '100%'
+              display: 'flex', flexDirection: 'column', [horizontal ? 'width' : 'height']: fill || edgeless(at) ? '100%' : 'calc(100% - 1px)',
+              [horizontal ? 'height' : 'width']: '100%'
             }}>{item.node}</div>
           </PanelSlot>
         );

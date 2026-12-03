@@ -7,7 +7,7 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { AccountProject } from '@gugu/core/cloud/deviceProjects'
 import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
-import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions, type DeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions, type DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { SidebarPinnedAgent } from '../sidebarChatsBridge'
 import type { OneListAgentRow } from '../innerSidebarBridge'
 import type { SampleProjectContent } from '@/session/renderer/features/sample-project/content/types'
@@ -150,18 +150,20 @@ export function oneListShows(
 }
 
 /**
- * The rows at the very top of the one list, above everything else: each pinned agent's DM row, in the order of `pins`
- * (the task page's: newest interaction first, pinnedSidebarAgents), with the pin it stands for. An agent with no DM chat yet has no row; nothing is drawn in its place. `shown` = the list's rule.
+ * The task rows that stand for an agent's conversation while that conversation is not in the chat list yet: a pinned
+ * agent's pinned session (the rows at the very top, in the order of `pins`: newest interaction first,
+ * pinnedSidebarAgents), and a standalone task (the rows after every conversation, oneListTail). Once the agent's DM chat
+ * is there, its chat row is the row. A task with no agent (`agentUserId` null) is always its own row.
  */
 const isAgentDm = (kind: string | null, peer: string | null | undefined, agent: string) =>
   (kind === 'dm' || kind === 'ai') && peer === agent
 
-export function pinsWithoutChat<P extends Pick<SidebarPinnedAgent, 'agentUserId'>>(
-  pins: readonly P[],
+export function withoutAgentDm<P extends { readonly agentUserId: string | null }>(
+  items: readonly P[],
   chats: Iterable<{ kind: string | null; peerUserId?: string | null }>,
 ): P[] {
   const rows = [...chats]
-  return pins.filter((pin) => !rows.some((row) => isAgentDm(row.kind, row.peerUserId, pin.agentUserId)))
+  return items.filter((item) => item.agentUserId === null || !rows.some((row) => isAgentDm(row.kind, row.peerUserId, item.agentUserId!)))
 }
 
 export function sidebarPinnedRows<C extends Pick<ChatItem, 'kind' | 'peer_user_id'>, P extends Pick<SidebarPinnedAgent, 'agentUserId'>>(
@@ -327,18 +329,18 @@ type OneListTailRow =
   | { readonly kind: 'sample' }
 
 export function oneListTail(
-  sessionsWithoutAgent: readonly { readonly projectId: string; readonly sessionId: string }[],
+  sessionsWithoutChat: readonly { readonly projectId: string; readonly sessionId: string }[],
   sampleShown: boolean,
 ): OneListTailRow[] {
   return [
-    ...sessionsWithoutAgent.map(({ projectId, sessionId }) => ({ kind: 'task' as const, projectId, sessionId })),
+    ...sessionsWithoutChat.map(({ projectId, sessionId }) => ({ kind: 'task' as const, projectId, sessionId })),
     ...(sampleShown ? [{ kind: 'sample' as const }] : []),
   ]
 }
 
 /**
  * The sample project's row: its transcript's last message as a group row shows one, `<sender>: <text>`. The sender is
- * the sample's agent or the person looking at it (`ownerName`, the sample's other member); a task card is always theirs.
+ * the sample's agent or the person looking at it (`ownerName`, the sample's other member); an Agent card is always theirs.
  */
 export function sampleProjectLastLine(content: SampleProjectContent, ownerName: string): string {
   const last = content.messages.at(-1)

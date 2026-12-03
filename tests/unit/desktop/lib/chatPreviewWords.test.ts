@@ -16,6 +16,13 @@ describe('chat list preview words', () => {
     expect(chatPreviewText(chat)).toBe('[2 attachments]')
   })
 
+  it('keeps the cached words until sync provides the attachment count', () => {
+    const oldRow = { last_message_preview: '[2 个附件]', last_message_notice: null }
+    setLocalePreference('en-US')
+    expect(chatPreviewText(oldRow)).toBe('[2 个附件]')
+    expect(chatPreviewText({ ...oldRow, last_message_send_group_size: 2 })).toBe('[2 attachments]')
+  })
+
   it('draws a single message as its stored preview', () => {
     expect(chatPreviewText({ last_message_preview: 'hello', last_message_notice: null, last_message_send_group_size: null })).toBe('hello')
     expect(chatPreviewText({ last_message_preview: 'a.png', last_message_notice: null, last_message_send_group_size: 1 })).toBe('a.png')

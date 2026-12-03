@@ -235,21 +235,14 @@ type RouterEntry = {
 
 export class ConversionRouterPool {
   private readonly entries = new Map<string, RouterEntry>();
-  private readonly installation: Pick<RouterOptions, 'executable' | 'scratchRoot'>;
-  get executable(): string { return this.installation.executable; }
-  private readonly idleMs: number;
-  private readonly reportCleanupError: (error: unknown) => void;
   private closing?: Promise<void>;
+  get executable(): string { return this.installation.executable; }
 
   constructor(
-    installation: Pick<RouterOptions, 'executable' | 'scratchRoot'>,
-    idleMs: number,
-    reportCleanupError: (error: unknown) => void,
-  ) {
-    this.installation = installation;
-    this.idleMs = idleMs;
-    this.reportCleanupError = reportCleanupError;
-  }
+    private readonly installation: Pick<RouterOptions, 'executable' | 'scratchRoot'>,
+    private readonly idleMs: number,
+    private readonly reportCleanupError: (error: unknown) => void,
+  ) {}
 
   async acquire(
     harness: ConversionHarness,

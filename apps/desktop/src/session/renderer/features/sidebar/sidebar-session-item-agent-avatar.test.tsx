@@ -76,7 +76,7 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({
   useWorkspaceSlots: () => ({ currentView: 'chat' }),
 }));
 vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => null }));
-vi.mock('@renderer/features/extensions/installed-extensions', () => ({ LOCAL_HOST: 'local', useInstalledApps: () => ({ state: 'value', value: { appName: () => undefined }, stale: false, error: null }) }));
+vi.mock('@renderer/features/apps/installed-apps', () => ({ LOCAL_HOST: 'local', useInstalledApps: () => ({ state: 'value', value: { appName: () => undefined }, stale: false, error: null }) }));
 vi.mock('@renderer/features/sessions/archive-session-flow', () => ({ requestArchiveSession: () => {} }));
 vi.mock('@renderer/features/sessions/set-session-parent-flow', () => ({ moveSessionUnder: () => {} }));
 vi.mock('@renderer/features/sessions/fork-session', () => ({ startSessionFork: () => {} }));

@@ -51,6 +51,8 @@ export interface EmdashPtySessionpageStartInfo {
   onProviderSessionId?: (providerSessionId: string) => Promise<void>;
   /** A diverting host observed the harness naming this session (e.g. codex `thread/name/updated`). */
   onHarnessTitle?: (title: string) => void;
+  /** Persist the model actually selected by a diverting native runtime. */
+  onProviderModel?: (modelId: string, source: 'harness' | 'gugu') => void;
   /** Persist the host-owned control endpoint used to resolve future runtime forks. */
   onProviderSessionEndpoint?: (endpoint: string) => Promise<void>;
   /** The argv the session backend was about to spawn. A host that only needs to ADD a flag (e.g. claude's
@@ -162,7 +164,7 @@ export interface EmdashPtyChatStartupRequest {
   messageId: string;
   /** 用户真打的那句话(未裹信封)。 */
   text: string;
-  /** gugu-dev#181:派这件任务的那个对话 —— 首句落成那里的一张任务卡,而不是 agent 私聊里的一条消息。 */
+  /** gugu-dev#181:派这件任务的那个对话 —— 首句落成那里的一张 Agent 卡,而不是 agent 私聊里的一条消息。 */
   taskChatId?: string;
 }
 

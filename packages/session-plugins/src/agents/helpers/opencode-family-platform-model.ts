@@ -29,10 +29,9 @@ const OPENCODE_PLATFORM_OUTPUT_LIMIT = 131_072
  *
  * ❌ 非平台会话只钉模型、不写 provider:写了就会把用户自己配的端点顶掉。
  */
-/**
- * opencode 系的协议旋钮是平台 provider 的 `npm` 包(它自己文档的原话:「`@ai-sdk/openai-compatible`(用于 `/v1/chat/completions`);
- * 如果模型走 `/v1/responses`,用 `@ai-sdk/openai`」),由调用方那一家声明的 `wireProtocol` 查出:表里没有那一档就编译不过。
- */
+/** #5824 The SDK selects the request path. OpenCode 1.18.28 returned 503 for every platform
+ * model when fixed to openai-compatible after the gateway switched routes on 2026-09-17.
+ * Changing just npm switched the observed endpoint from Chat Completions to Responses. */
 const OPENCODE_FAMILY_SDK_PACKAGE = {
   'openai-responses': '@ai-sdk/openai',
   'openai-chat-completions': '@ai-sdk/openai-compatible',
@@ -51,31 +50,17 @@ export function openCodeFamilyConfigContent(
     return { spawnEnv: { [envKey]: JSON.stringify({ model: selectedModel }) } }
   }
   const contextWindow = model.contextWindow
-  // 自定义 provider 下的模型在 catalog 里没有条目,不声明窗口它就没有窗口。
-  // `limit.context` 就是那个字段,和模型 id 写在同一条上。
-  // ⚠️ 窗口未知(一把 API Key 连接说不出窗口,#2507)就**整个不写 `limit`**:opencode 1.18.28 的 schema 里
-  //    `limit` 一出现就要 `context`(实测「Missing key provider.gugu-platform.models.<m>.limit.context」,
-  //    session/new 起不来);不写 `limit` 它用自己的默认、照常起会话。平台会话的窗口恒已知(平台那条路缺窗口先抛),不受影响。
+  // A limit requires its own context window. Omit the limit when the window is unknown.
   const modelEntry = (id: string, window: number | null | undefined) => openCodeFamilyModelEntry(model, reasoning, id, window)
-  /**
-   * 这个 provider 下声明**整组**可切模型,而不只是选中的那一个。
-   *
-   * opencode 的模型 id 是 `provider/model`,而它的清单是 spawn 时那份配置文档决定的 ——
-   * 没写进来的模型在会话里根本选不中(实测:只声明一个 ⇒ 417 条清单里咕咕只有 1 条)。
-   * 令牌那一侧的白名单是同一组(服务端 `switchableModelSet` = 这条协议下上架的全部平台模型),
-   * 所以这里声明的每一条,网关都认。
-   *
-   * 每条用**它自己的**窗口:拿选中模型的窗口套给全组会让换过去之后的压缩点整段错位。
-   * 服务端没报窗口的省略 `limit.context`,让 opencode 用它自己的默认 —— ❌ 不猜一个数。
-   */
+  // Declare the full switchable model set with each entry's own context window.
+  // Spawn config is the session's model list. With only one declared model, just one Gugu option appeared among 417; copying one context size across the set shifts the compaction point after a switch.
   const platformModels = model.platformModels?.length
     ? model.platformModels
-    : [{ id: selectedModel, displayName: selectedModel, contextWindow }]
+    : [{ id: selectedModel, contextWindow }]
   const models: Record<string, unknown> = {}
-  for (const entry of platformModels) {
-    const id = entry.id.trim()
-    if (!id) continue
-    models[id] = modelEntry(id, entry.contextWindow ?? (id === selectedModel ? contextWindow : null))
+  for (const { id: rawId, contextWindow: window } of platformModels) {
+    const id = rawId.trim()
+    if (id) models[id] = modelEntry(id, window ?? (id === selectedModel ? contextWindow : null))
   }
   // 选中的那个必须在表里 —— 目录与令牌之间有任何时序差时,至少这一轮跑得动。
   if (!models[selectedModel]) models[selectedModel] = modelEntry(selectedModel, contextWindow)
@@ -88,14 +73,6 @@ export function openCodeFamilyConfigContent(
       [envKey]: JSON.stringify({
         provider: {
           [provider.id]: {
-            // ⚠️ 这一个字段就是 opencode 系的**协议旋钮**。它自己的文档原话:
-            //   「对其它 OpenAI 兼容供货商用 `@ai-sdk/openai-compatible`(用于 `/v1/chat/completions`);
-            //     如果模型走 `/v1/responses`,用 `@ai-sdk/openai`」。
-            // 从前这里是 `@ai-sdk/openai-compatible` ⇒ 打 `/v1/chat/completions`,而 2026-09-17
-            // 之后网关按路径选渠道、没有那条路由 ⇒ opencode 对每一个自营模型都 503(#5824,
-            // owner 在 1.18.28 上撞到的就是这一格)。
-            // 实测同一份配置只换这一个字段:compatible → chat/completions;openai → responses。
-            // ⇒ 值由那一家 platform.ts 的 wireProtocol 查出(`OPENCODE_FAMILY_SDK_PACKAGE`),只有一处可改。
             npm: OPENCODE_FAMILY_SDK_PACKAGE[protocol],
             name: provider.name,
             options: { baseURL: platform.baseUrl, apiKey: platform.apiKey },

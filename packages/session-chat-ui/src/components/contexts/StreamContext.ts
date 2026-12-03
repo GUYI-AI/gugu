@@ -3,8 +3,9 @@
  *
  * Provided by every row that draws a reply's blocks (AssistantRender, and the
  * conversation bubble the agent-conversation layout draws replies in) while the
- * message is streaming; null for committed messages so there is zero animation
- * overhead in the non-streaming case.
+ * message is streaming; null for messages that mount committed. A context value
+ * is read once, so a row whose message commits keeps it: readers check
+ * `streaming()` before animating.
  *
  * `frontier` maps blockId → number of characters already painted on the
  * previous render. An html block fades only the text past it, not text that was

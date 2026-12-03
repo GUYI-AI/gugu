@@ -84,7 +84,13 @@ export async function openTarget(target: OpenTarget, groupParticipantRequestId?:
       ? await (await import('../../session/renderer/lib/ipc')).rpc.extensions.openLink({ target, ...(groupParticipantRequestId ? { groupParticipantRequestId } : {}), ...(source ? { source } : {}) })
       : await (await loadPhoneHost()).openPhoneLink(target, source)
     if (outcome.kind === 'not-gugu-link') return false
-    if (outcome.kind === 'failed') throw new Error(`${outcome.name}: ${outcome.detail ?? outcome.reason}`)
+    if (outcome.kind === 'failed') {
+      if (target.kind === 'session' && outcome.reason === 'no-session') {
+        const { i18n } = await import('../../i18n')
+        throw new Error(i18n.t('messaging:agent.turnFailure.reply.sessionUnavailable'))
+      }
+      throw new Error(`${outcome.name}: ${outcome.detail ?? outcome.reason}`)
+    }
     return true
   } catch (error) {
     if (target.kind === 'file') throw new Error(await fileFailureMessage(target), { cause: error })
@@ -96,7 +102,7 @@ async function fileFailureMessage(target: Extract<GuguLinkTarget, { kind: 'file'
   const [{ i18n }, { fileMetadata }] = await Promise.all([
     import('../../i18n'), import('../fileAccess'), import('../../i18n/registerLinksCatalog'),
   ])
-  const file = await Promise.resolve().then(() => fileMetadata(target.itemId, target.version)).catch(() => null)
+  const file = await Promise.resolve().then(() => fileMetadata(target.itemId)).catch(() => null)
   const key = file?.status === 'ready' && file.revision.source === 'local' && file.revision.host_online === false
     ? 'fileHostOffline'
     : file && file.status !== 'ready' ? 'fileMissing' : 'fileOpenFailed'

@@ -29,6 +29,7 @@ const HOST_CATALOG = {
     teamPaymentTitle: '团队积分充值',
     fatalBoot: {
       title: '咕咕无法启动：任务页启动失败',
+      appDirectoryInUse: 'App 目录正被别的程序占用，没能移动。请关闭占用它的程序，然后重启 Gugu。',
     },
     /** 主进程答给界面、界面原样显示的那一句(electron/main.ts、model-access.ts、macDmgUpdater.ts)。 */
     hostErrors: {
@@ -110,6 +111,7 @@ const HOST_CATALOG = {
      * 用设备的语言)。
      */
     sessionHost: {
+      timelineRecordTooLong: '记录太长，暂时折叠不了。',
       /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
       linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
@@ -146,7 +148,7 @@ const HOST_CATALOG = {
       },
     },
     /** #6387 点了一条 gugu://ext 链接却没打开时,告诉人为什么。{name} = 扩展名(没装时是它的 id)。 */
-    extensionLinks: {
+    appLinks: {
       title: '无法打开链接',
       notInstalled: '此链接需要打开 App「{name}」,但该 App 未安装。',
       disabled: '此链接需要打开「{name}」,但它已停用。请在左栏「App」中启用。',
@@ -214,6 +216,7 @@ const HOST_CATALOG = {
     teamPaymentTitle: 'Team credit payment',
     fatalBoot: {
       title: 'Gugu cannot start: the task page failed to start',
+      appDirectoryInUse: 'Gugu could not move the App directory because another program is using it. Close that program, then restart Gugu.',
     },
     hostErrors: {
       agentNotOnDevice: 'This agent does not run on this device.',
@@ -280,6 +283,7 @@ const HOST_CATALOG = {
       text: 'Notifies you when someone needs your reply',
     },
     sessionHost: {
+      timelineRecordTooLong: 'This record is too long to fold at the moment.',
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',
@@ -314,7 +318,7 @@ const HOST_CATALOG = {
         failedWithoutReason: 'The option could not be changed. The provider gave no reason.',
       },
     },
-    extensionLinks: {
+    appLinks: {
       title: 'Could not open the link',
       notInstalled: 'This link opens the App "{name}", which is not installed.',
       disabled: 'This link opens {name}, which is turned off. Turn it on in Apps, in the left rail.',

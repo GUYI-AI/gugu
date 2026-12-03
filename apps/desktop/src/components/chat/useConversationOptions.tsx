@@ -1,6 +1,5 @@
 import { withAutoReviewHint, type ReviewCostSource } from '@renderer/features/sessions/acp/auto-review-permission-hint'
-import { useRef, useState } from 'react'
-import type { ComponentProps } from 'react'
+import { useRef, useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionOptionDimension } from '@gugu/session-core/session-record/contract'
 import type { SessionpageSessionOptionsWithMenu } from '@main/core/session-timeline/session-model-menu'
@@ -40,31 +39,29 @@ function reviewCostSourceOf(menu: SessionpageSessionOptionsWithMenu['modelMenu']
   return menu?.conversationSelection === null && auth?.kind === 'authenticated' ? auth.credentialKind ?? 'unknown' : 'unknown'
 }
 
-type OptionArgs = [deviceId: string, sessionId: string, local: boolean, phoneHost: boolean]
-type OptionScope = { key: string }
-type Options = SessionpageSessionOptionsWithMenu
-type ComposerProps = Partial<ComponentProps<typeof AgentConversationComposer>>
-type WriteOptions = (send: () => Promise<Options>) => Promise<boolean>
-type PickOption = (dimension: SessionOptionDimension, value: string) => Promise<void>
-type Restart = { modelId: string; label: string; source: 'platform' | 'own' }
-
-function conversationOptionAddress(target: ConversationTarget | null): { args: OptionArgs | null; key: string } {
-  const deviceId = target?.deviceId, sessionId = target?.sessionId, local = target?.local, phoneHost = target?.phoneHost, reachable = target?.reachable !== false
+/** Adapts the host facts through the project page's model, effort and permission assemblers. */
+export function useConversationOptions(target: ConversationTarget | null, agentName: string, mobile = false) {
+  const { t } = useTranslation('main')
+  const { deviceId, sessionId, local, phoneHost, reachable } = target ?? {}
   // While that machine is away there is nothing to ask: unknown, read once it is back.
-  const args: OptionArgs | null = deviceId && sessionId && local !== undefined && reachable ? [deviceId, sessionId, local, phoneHost === true] : null
+  const args: [string, string, boolean, boolean] | null = deviceId && sessionId && local !== undefined && reachable !== false ? [deviceId, sessionId, local, phoneHost === true] : null
+  const reading = useReplica(conversationOptions, args)
   const key = target ? `${deviceId}/${sessionId}/${local}/${phoneHost}` : ''
-  return { args, key }
-}
-
-function useConversationOptionWrites(key: string, args: OptionArgs | null) {
   const scopeRef = useRef({ key })
   if (scopeRef.current.key !== key) scopeRef.current = { key }
   const scope = scopeRef.current
-  const [writeFailure, setWriteFailure] = useState<{ scope: OptionScope; message: string } | null>(null)
+  const [writeFailure, setWriteFailure] = useState<{ scope: typeof scope; message: string } | null>(null)
   const writeError = writeFailure?.scope === scope ? writeFailure.message : null
-  const [pendingScope, setPendingScope] = useState<OptionScope | null>(null)
+  const [pendingScope, setPendingScope] = useState<typeof scope | null>(null)
   const pending = pendingScope === scope
-  const write: WriteOptions = async (send) => {
+  const fastWrite = useRef<typeof scope | null>(null)
+  const [pendingFastScope, setPendingFastScope] = useState<typeof scope | null>(null)
+  const fastModePending = pendingFastScope === scope
+  const [restart, setRestart] = useState<{ modelId: string; label: string; source: 'platform' | 'own' } | null>(null)
+  const options = reading.state === 'value' ? reading.value : null
+  // Unread, or read before and its read again failing (the options read before stay drawn): said in the composer notice.
+  const readFailure = refreshFailure(reading)
+  const write = async (send: () => Promise<SessionpageSessionOptionsWithMenu>) => {
     if (!args) return false
     const entry = conversationOptions.at(...args)
     setPendingScope(scope)
@@ -78,26 +75,15 @@ function useConversationOptionWrites(key: string, args: OptionArgs | null) {
       return false
     } finally { setPendingScope(current => current === scope ? null : current) }
   }
-  return { scope, pending, write, writeError, dismissWriteError: () => setWriteFailure(null) }
-}
-
-function useConversationOptionPick(
-  target: ConversationTarget | null,
-  options: Options | null,
-  scope: OptionScope,
-  write: WriteOptions,
-) {
-  const fastWrite = useRef<OptionScope | null>(null)
-  const [pendingFastScope, setPendingFastScope] = useState<OptionScope | null>(null)
-  const fastModePending = pendingFastScope === scope
-  const pick: PickOption = async (dimension, value) => {
+  const pick = async (dimension: SessionOptionDimension, value: string) => {
     if (!target || options?.[dimension]?.selected === value) return
     // One fast-mode change at a time: a second click while the first is on its way is not a second write.
-    if (dimension !== 'fast') { await write(() => conversationOptionClient(target).set(dimension, value)); return }
+    const send = () => conversationOptionClient(target).set(dimension, value)
+    if (dimension !== 'fast') { await write(send); return }
     if (fastWrite.current === scope) return
     fastWrite.current = scope
     setPendingFastScope(scope)
-    try { await write(() => conversationOptionClient(target).set(dimension, value)) }
+    try { await write(send) }
     finally {
       if (fastWrite.current === scope) {
         fastWrite.current = null
@@ -105,22 +91,15 @@ function useConversationOptionPick(
       }
     }
   }
-  return { pick, fastModePending }
-}
-
-function conversationModelProps(
-  target: ConversationTarget | null,
-  args: OptionArgs | null,
-  model: ReturnType<typeof sessionModelView> | null,
-  busy: boolean,
-  pick: PickOption,
-  setRestart: (restart: Restart) => void,
-): Pick<ComposerProps, 'modelOptions' | 'onModelMenuOpen' | 'selectedModel' | 'onModelChange'> {
-  return {
+  const provider = useAgent(options?.fast ? options.modelMenu?.providerId : null)
+  const model = options?.modelMenu && options.model ? sessionModelView(options.modelMenu, options.model) : null
+  const permissions = options?.mode ? Object.fromEntries(options.mode.available.map(item => [item.id, { name: item.name, description: item.description, disabled: item.disabled, reviewByHaiku: item.reviewByHaiku, reviewer: item.reviewer }])) : null
+  const reviewCostSource = reviewCostSourceOf(options?.modelMenu)
+  const props = ((): Partial<ComponentProps<typeof AgentConversationComposer>> => ({
     modelOptions: model ? Object.fromEntries(model.groups.flatMap(group => group.items.map(({ id, ...option }) => [id, option]))) : undefined,
     // Opening the model menu reads the options again with this agent's own model catalog (asked only then: it is slow).
     onModelMenuOpen: () => {
-      if (!target || !args || busy) return
+      if (!target || !args || pending || fastModePending) return
       const entry = conversationOptions.at(...args)
       void conversationOptionClient(target).read(true).then(options => entry.set(options), cause => log.warn({ error: String(cause) }, 'conversation options with the model catalog unreadable'))
     },
@@ -130,74 +109,19 @@ function conversationModelProps(
       if (plan?.kind === 'hot') void pick('model', plan.wireValue)
       else if (plan?.kind === 'reload') setRestart({ modelId: plan.modelId, label: plan.displayName, source: plan.source === 'platform' ? 'platform' : 'own' })
     },
-  }
-}
-
-function conversationEffortAndFastProps(
-  options: Options | null,
-  provider: ReturnType<typeof useAgent>,
-  mobile: boolean,
-  pick: PickOption,
-): Pick<ComposerProps, 'effortOptions' | 'selectedEffort' | 'onEffortChange' | 'fastMode' | 'onFastModeChange' | 'renderFastModeHint'> {
-  return {
     effortOptions: localizeEffortOptions(options?.effort ? Object.fromEntries(options.effort.available.map(item => [item.id, { name: item.name, description: item.description, disabled: item.disabled, reviewByHaiku: item.reviewByHaiku }])) : null, translateSessionMessage, mobile ? 'known' : 'all-or-none'),
     selectedEffort: options?.effort?.selected ?? undefined,
     onEffortChange: id => { void pick('effort', id) },
-    // The host filters this group by the current model's acknowledged native capability.
     fastMode: fastModeValue(options?.fast),
     onFastModeChange: enabled => { void pick('fast', enabled ? 'on' : 'off') },
     renderFastModeHint: fastModeHint(fastTokenMultiplier(provider.state === 'value' ? provider.value?.capabilities : null, false)),
-  }
-}
-
-function conversationPermissionProps(
-  options: Options | null,
-  agentName: string,
-  pick: PickOption,
-  nameForTier: Parameters<typeof localizePermissionModeOptions>[4],
-): Pick<ComposerProps, 'permissionModeOptions' | 'selectedPermissionMode' | 'onPermissionModeChange'> {
-  const permissions = options?.mode ? Object.fromEntries(options.mode.available.map(item => [item.id, { name: item.name, description: item.description, disabled: item.disabled, reviewByHaiku: item.reviewByHaiku, reviewer: item.reviewer }])) : null
-  const reviewCostSource = reviewCostSourceOf(options?.modelMenu)
-  return {
     permissionModeOptions: withAutoReviewHint(localizePermissionModeOptions(permissions, translateSessionMessage, options?.permissionAgentName ?? options?.modelMenu?.agentName ?? agentName, options?.modeMap,
-      nameForTier), options?.modelMenu?.providerId, reviewCostSource, options?.modeMap),
+      mobile ? tier => t(`agentWatch.create.permission.${tier}.name`) : undefined), options?.modelMenu?.providerId, reviewCostSource, options?.modeMap),
     selectedPermissionMode: selectedPermissionModeId(options?.mode?.selected ?? undefined, permissions, options?.modeMap),
     onPermissionModeChange: id => { void pick('mode', id) },
-  }
-}
-
-function conversationNotice(
-  args: OptionArgs | null,
-  writeError: string | null,
-  dismissWriteError: () => void,
-  readError: string | null,
-): Pick<ComposerProps, 'notice'> {
-  if (writeError) return { notice: { variant: 'error', message: writeError, onDismiss: dismissWriteError } }
-  if (readError && args) return { notice: { variant: 'error', message: readError, onDismiss: () => { void conversationOptions.refresh(...args) } } }
-  return {}
-}
-
-/** Adapts the host facts through the project page's model, effort and permission assemblers. */
-export function useConversationOptions(target: ConversationTarget | null, agentName: string, mobile = false) {
-  const { t } = useTranslation('main')
-  const { args, key } = conversationOptionAddress(target)
-  const reading = useReplica(conversationOptions, args)
-  const { scope, pending, write, writeError, dismissWriteError } = useConversationOptionWrites(key, args)
-  const options = reading.state === 'value' ? reading.value : null
-  const { pick, fastModePending } = useConversationOptionPick(target, options, scope, write)
-  const [restart, setRestart] = useState<Restart | null>(null)
-  // Unread, or read before and its read again failing (the options read before stay drawn): said in the composer notice.
-  const readFailure = refreshFailure(reading)
-  const readError = readFailure ? messageForUser(readFailure) : null
-  // Fast's cost comes from the running provider's declaration (the host already filtered Fast to what it offers).
-  const provider = useAgent(options?.fast ? options.modelMenu?.providerId : null)
-  const model = options?.modelMenu && options.model ? sessionModelView(options.modelMenu, options.model) : null
-  const props: ComposerProps = {
-    ...conversationModelProps(target, args, model, pending || fastModePending, pick, setRestart),
-    ...conversationEffortAndFastProps(options, provider, mobile, pick),
-    ...conversationPermissionProps(options, agentName, pick, mobile ? tier => t(`agentWatch.create.permission.${tier}.name`) : undefined),
-    ...conversationNotice(args, writeError, dismissWriteError, readError),
-  }
+    ...(writeError ? { notice: { variant: 'error', message: writeError, onDismiss: () => setWriteFailure(null) } }
+      : readFailure && args ? { notice: { variant: 'error', message: messageForUser(readFailure), onDismiss: () => { void conversationOptions.refresh(...args) } } } : {}),
+  }))()
   const confirmation = <SessionReloadConfirm open={!!restart} onOpenChange={open => { if (!open) setRestart(null) }}
     reason="model-switch" target={restart?.label ?? ''} isReloading={pending} onConfirm={async () => {
       if (!target || !restart) return

@@ -1,4 +1,4 @@
-import { Combobox as ComboboxPrimitive } from '@base-ui/react';
+import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox';
 import { Button } from '@session-ui/react/primitives/button';
 import { InputGroup } from '@session-ui/react/primitives/input-group';
 import { useUiPortalContainer, useUiPopupZIndex } from '@session-ui/react/lib/portal-container';

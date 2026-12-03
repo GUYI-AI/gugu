@@ -5,10 +5,11 @@ import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context
 import { spawnLocalPty } from '@main/core/pty/local-pty';
 import { spillLargePrompt } from '@main/core/sessions/spill-large-prompt';
 import { emitSessionSpawnFailure } from '@main/core/sessions/spawn-failure';
+import { recordReportedSessionModel } from '../session-reported-model';
 import { events } from '@main/lib/events';
 import type { Session } from '@shared/core/sessions/sessions';
 import { sessionStartStageChannel } from '@shared/core/sessions/sessionEvents';
-import { setEmdashPtyChatStartupEnvelope } from './emdash-pty-sessionpage-hook';
+import { setEmdashPtyChatStartupEnvelope, setEmdashPtySessionpageHook } from './emdash-pty-sessionpage-hook';
 import { LocalSessionProvider } from './local-session';
 
 vi.mock('@gugu/session-core/agents/plugins', async (importOriginal) => ({
@@ -23,6 +24,8 @@ vi.mock('@main/core/agents/workspace-trust', () => ({
 vi.mock('@main/core/pty/local-pty', () => ({ spawnLocalPty: vi.fn() }));
 vi.mock('@main/core/sessions/spill-large-prompt', () => ({ spillLargePrompt: vi.fn() }));
 vi.mock('@main/core/sessions/spawn-failure', () => ({ emitSessionSpawnFailure: vi.fn() }));
+vi.mock('../session-reported-model', () => ({ recordReportedSessionModel: vi.fn(async () => {}) }));
+vi.mock('../platform-model-selection', () => ({ sessionPlatformModel: vi.fn(async () => null) }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn(), on: vi.fn(() => () => {}) } }));
 vi.mock('@main/worker-manifest', async (importOriginal) => ({
   ...await importOriginal<typeof import('@main/worker-manifest')>(),
@@ -79,9 +82,24 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   setEmdashPtyChatStartupEnvelope(null);
+  setEmdashPtySessionpageHook(null);
 });
 
 describe('local session startup through the terminal provider', () => {
+  it('#2038 writes native runtime observations through the session backend hook', async () => {
+    const boundary = new Error('Stop before fixture PTY spawn');
+    setEmdashPtySessionpageHook(async info => {
+      info.onProviderModel?.('gpt-6.2-sol', 'harness');
+      info.onProviderModel?.('gpt-6.2-astra', 'harness');
+      throw boundary;
+    });
+    await expect(provider().startSession({ ...session, providerId: 'codex' })).rejects.toBe(boundary);
+    expect(vi.mocked(recordReportedSessionModel).mock.calls).toEqual([
+      [session.id, 'gpt-6.2-sol', 'harness'], [session.id, 'gpt-6.2-astra', 'harness'],
+    ]);
+    expect(spawnLocalPty).not.toHaveBeenCalled();
+  });
+
   it('clears the checking stage and allows a second attempt after a failed version probe', async () => {
     const runner = provider();
     const firstFailure = new Error('first version probe failed');

@@ -1,3 +1,4 @@
+import { AgentCardGroupHint } from '@/components/chat/AgentCardGroupHint';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import { resolveInitialEffort } from '@shared/core/agents/create-efforts';
 import { rememberPickedEffort } from './last-live-effort';
@@ -125,7 +126,7 @@ import { buildIssueContextText } from '../context-bar/context-actions';
 import { rpcOn } from '@renderer/lib/ipc';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { asMounted, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
-import { pushSessionDirectory, sessionAttachmentUsesSsh } from '@/lib/sessionAttachmentTarget';
+import { pushSessionDirectory, usesSshLink } from '@/lib/files/sshFolderDrop';
 import { droppedDirectoryMention, pathMention } from '@renderer/lib/drag-files';
 import {
   createLocalSessionMentionProvider,
@@ -134,8 +135,9 @@ import {
 import { useSessionAgentCreationTools } from '@renderer/lib/chat/use-session-agent-creation-tools';
 import { useSessionMentionDrop } from '@renderer/lib/chat/use-session-mention-drop';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { useComposerFileUploads, type SessionAttachmentTarget } from '@renderer/features/sessions/acp/use-composer-file-uploads';
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
+import { useComposerFileUploads } from '@renderer/features/sessions/acp/use-composer-file-uploads';
+import type { TurnFileTarget } from '@/lib/attachmentsEndpoint';
+import type { TurnFile } from '@gugu/session-core/session-record/contract';
 import { guguReasonInText } from '@gugu/session-core/session-record/contract';
 import type { ComposerDraft, DraftContextSelection, SubmittedComposerDraft } from '../composer-drafts';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
@@ -318,15 +320,11 @@ export type InitialSessionState = {
   /** 把文件收进待发队列。异步:入列时要读一份文本预览(#5269)。 */
   enqueueAttachments: (files: File[]) => Promise<void>;
   /**
-   * path-mention 通道:任务建好、私聊开好之后,把待发的那几件放进这个 agent 私聊的文件夹(进度在 chip 上,P3),
-   * 交回这一轮要带的引用;有一件没放成 → null(那一件的 chip 上写着,能重试)。已放好的不再放第二遍。
+   * 把待发的那几件放进 `to` 那个会话的文件夹(进度在 chip 上,P3),交回这一轮要带的文件;有一件没放成 → null
+   * (那一件的 chip 上写着,能重试)。`placed` 是已经放进那个会话的(按文件本身,❌ 按 chip id:改过的图还是那枚
+   * chip,却是另一份文件):里面有的不再放第二遍,新放进去的一件一件记进去。
    */
-  placeAttachments: (to: () => Promise<SessionAttachmentTarget>) => Promise<TurnFileRef[] | null>;
-  /**
-   * path-mention 通道,建任务之前:给待发的那几件定名(它们放进私聊文件夹之后的 id、agent 要用的本机文件),
-   * 首轮正文按这几个引用写(P3)。定不了名(这台不是桌面)→ null。
-   */
-  prepareAttachments: () => Promise<TurnFileRef[] | null>;
+  placeAttachments: (to: () => Promise<TurnFileTarget>, placed: Map<File, TurnFile>) => Promise<TurnFile[] | null>;
   pendingAttachmentFiles: () => Array<{ id: string; file: File }>;
   dropAttachment: (id: string) => void;
   /** 点了失败 chip 上的「重试」。 */
@@ -352,7 +350,7 @@ interface InitialSessionStateOptions {
    * 但用户已经写好的话要跟着走 —— ❌ 换一台机器就把草稿清空。
    */
   initialPrompt?: string;
-  /** 这个框把首句派成群里的一张任务卡(`taskChatId`):首句是一条真的咕咕消息,见 `terminalLegUnstartableForCreation`。 */
+  /** 这个框把首句派成群里的一张 Agent 卡(`agentCardChatId`):首句是一条真的咕咕消息,见 `terminalLegUnstartableForCreation`。 */
   dispatchesToChat?: boolean;
 }
 
@@ -386,24 +384,17 @@ function useInitialDraftAttachmentPlacement(
   setAttachmentsState: Dispatch<SetStateAction<ComposerAttachment[]>>,
   translate: InitialSessionTranslate,
 ) {
-  const placeTarget = useRef<() => Promise<SessionAttachmentTarget>>(() => Promise.reject(new Error('no task to attach to yet')));
+  const placeTarget = useRef<() => Promise<TurnFileTarget>>(() => Promise.reject(new Error('no task to attach to yet')));
   const placements = useComposerFileUploads({ to: () => placeTarget.current(), setAttachments: setAttachmentsState, translate });
-  const placeAttachments = useCallback(async (to: () => Promise<SessionAttachmentTarget>) => {
+  const placeAttachments = useCallback(async (to: () => Promise<TurnFileTarget>, placed: Map<File, TurnFile>) => {
     placeTarget.current = to;
-    const sources = [...pendingAttachmentFilesRef.current].map(([id, file]) => ({ id, file }));
-    const ids = sources.map(({ id }) => id);
-    for (const { id, file } of sources) {
+    const entries = [...pendingAttachmentFilesRef.current].flatMap(([id, file]) => {
       const chip = attachmentsRef.current.find((attachment) => attachment.id === id);
-      if (chip && !placements.has(id)) void placements.add(chip, file);
-    }
-    if (!(await placements.waitForUploads())) return null;
-    return placements.files(ids);
+      return chip ? [{ chip, file }] : [];
+    });
+    return placements.placeEach(entries, placed);
   }, [placements]);
-  const prepareAttachments = useCallback(
-    () => placements.prepare([...pendingAttachmentFilesRef.current].map(([id, file]) => ({ id, file }))),
-    [placements]
-  );
-  return { placements, placeAttachments, prepareAttachments };
+  return { placements, placeAttachments };
 }
 
 function useEnqueueInitialDraftAttachments(
@@ -491,11 +482,11 @@ function useInitialDraftAttachments(
   const { attachments, fileSelection, setAttachmentsState } = useInitialDraftAttachmentSelection(draft);
   // 用户**自己**动过附件多少次(见 use-create-session-callback 的 deliveryErrorSubject)。
   const [attachmentEditSeq, setAttachmentEditSeq] = useState(0);
-  // path-mention 通道:同一个队列,只是送达在任务建好之后 —— 放进这个 agent 私聊的文件夹(P3),进度在 chip 上,
-  // 与任务内输入框同一套(use-composer-file-uploads.ts)。
+  // path-mention 通道:同一个队列,送达时放进首轮所在那个会话的文件夹(派成任务卡:那个群,建任务之前;否则:任务建好后
+  // 这个 agent 的私聊,P3),进度在 chip 上,与任务内输入框同一套(use-composer-file-uploads.ts)。
   const pendingAttachmentFilesRef = useRef(new Map<string, File>());
   const attachmentsRef = useRef<ComposerAttachment[]>([]);
-  const { placements, placeAttachments, prepareAttachments } = useInitialDraftAttachmentPlacement(
+  const { placements, placeAttachments } = useInitialDraftAttachmentPlacement(
     pendingAttachmentFilesRef, attachmentsRef, setAttachmentsState, translate,
   );
   const enqueueAttachments = useEnqueueInitialDraftAttachments(
@@ -533,7 +524,6 @@ function useInitialDraftAttachments(
     pendingAttachmentFiles,
     dropAttachment,
     placeAttachments,
-    prepareAttachments,
     retryAttachment: placements.retry,
     setAttachments,
     takeDraft,
@@ -1638,7 +1628,7 @@ export function useInitialSessionState(
   } = useInitialSessionDraftSettings(draft, initialPrompt, handed);
   const {
     attachments, attachmentEditSeq, enqueueAttachments, pendingAttachmentFiles, dropAttachment,
-    placeAttachments, prepareAttachments, retryAttachment, setAttachments, takeDraft,
+    placeAttachments, retryAttachment, setAttachments, takeDraft,
   } = useInitialDraftAttachments(draft, translate);
   useInitialSessionProjectReset(projectId, () => {
     if (resetPromptOnProjectChange) {
@@ -1844,7 +1834,6 @@ export function useInitialSessionState(
     pendingAttachmentFiles,
     dropAttachment,
     placeAttachments,
-    prepareAttachments,
     retryAttachment,
     setAttachments,
     draft,
@@ -1892,6 +1881,7 @@ interface InitialSessionFieldProps {
   placeholder?: string | ((agentName: string) => string);
   /** 这一框是一件事(新任务 / 定时任务,gugu-dev#181):框换那件事的色,标签排在输入行最前面。 */
   verb?: ComposerVerbLook;
+  showAgentCardGroupHint?: boolean;
   textareaClassName?: string;
   showAutoApproveToggle?: boolean;
   /**
@@ -2136,7 +2126,7 @@ function useInitialSessionDirectoryDrop(
     (files: File[], entries: FileSystemDirectoryEntry[]) => {
       if (files.length === 0) return;
       if (remoteMachine) {
-        if (!sessionAttachmentUsesSsh(remoteMachine)) {
+        if (!usesSshLink(remoteMachine)) {
           toast({ title: translate('chat.folderDropUnsupportedTitle'), description: translate('chat.folderDropUnsupportedDescription'), variant: 'destructive' });
           return;
         }
@@ -2152,7 +2142,7 @@ function useInitialSessionDirectoryDrop(
           if (!acquired.success) throw new Error('The task workspace is not available');
           try {
             for (const entry of entries) {
-              const path = await pushSessionDirectory({ deviceId: remoteMachine, projectId, workspaceId, chatId: '', owner: '' }, entry);
+              const path = await pushSessionDirectory({ deviceId: remoteMachine, projectId, workspaceId }, entry);
               editorApiRef.current?.insertMention({ id: path, label: path, kind: 'file', name: entry.name });
             }
           } finally {
@@ -2328,6 +2318,7 @@ export function InitialSessionField({
   enableMentions = true,
   onPromptBlur,
   placeholder,
+  showAgentCardGroupHint,
   verb,
   textareaClassName,
   showAutoApproveToggle = true,
@@ -2362,7 +2353,9 @@ export function InitialSessionField({
   const modelOptions = useComposerModelOptions(
     harnessModelOptions,
     state.platformModels,
-    state.provider
+    state.provider,
+    null,
+    composerSelectedOptionId(state)
   );
   const agentOptions = useInitialSessionAgentOptions(agents, state, remoteCreateForActions, translate);
   const defaultIssueContext = useMemo(
@@ -2427,6 +2420,9 @@ export function InitialSessionField({
   return (
     <Field>
       {state.connectionPanel}
+      {showAgentCardGroupHint && state.providerKnown && state.provider && !state.providerError
+        ? <AgentCardGroupHint engine={selectedAgentName} className="break-words px-3 pb-1 text-xs text-(--em-foreground-muted)" />
+        : null}
       <input
         ref={attachInputRef}
         type="file"

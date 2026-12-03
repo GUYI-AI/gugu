@@ -35,9 +35,6 @@ const SIDEBAR_ROW_BASE_INSET_PX = { project: 0, tree: 20, section: 0 } as const;
 
 const SIDEBAR_ROW_DEPTH_STEP_PX = 16;
 
-/** 16px 的箭头按钮 + 行自己的 `gap-1`(4px)。 */
-export const SIDEBAR_TWISTY_LANE_PX = 20;
-
 type SidebarRowVariant = keyof typeof SIDEBAR_ROW_BASE_INSET_PX;
 
 /** 行自己的左内距 —— 折叠箭头的车道从这里开始。 */

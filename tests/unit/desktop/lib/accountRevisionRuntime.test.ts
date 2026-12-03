@@ -4,6 +4,7 @@ import {
   createAccountRevisionRuntime,
   type AccountRevisionPage,
 } from '../../../../apps/desktop/src/lib/account/accountRevisionRuntime'
+import { createAccountRevisionCoordinator } from '../../../../apps/desktop/src/lib/account/accountRevisionCoordinator'
 import { imSelectors, openImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 
@@ -30,6 +31,7 @@ it('coalesces a wake already covered by the in-flight page and publishes after c
       wake = onWake
       return unsubscribe
     },
+    resnapshot: async () => { throw new Error('unexpected account snapshot') },
   })
   onTestFinished(() => runtime.stop())
   const published = vi.fn(() => selectCursor(repository.snapshot()))
@@ -61,6 +63,7 @@ it('stopping during apply scheduling aborts the page and leaves its cursor uncom
   const runtime = createAccountRevisionRuntime(repository.accountId, repository, {
     syncSince: async () => ({ operations: [operation], hasMore: false }),
     subscribeWake: () => unsubscribe,
+    resnapshot: async () => { throw new Error('unexpected account snapshot') },
   }, 100, { beforeRequest: async () => {}, beforeApply })
   const apply = vi.fn()
   runtime.register(operation.event, apply)
@@ -76,4 +79,130 @@ it('stopping during apply scheduling aborts the page and leaves its cursor uncom
   expect(unsubscribe).toHaveBeenCalledTimes(1)
   expect(apply).not.toHaveBeenCalled()
   expect(selectCursor(repository.snapshot())).toEqual({ revision: '0' })
+})
+
+// @@@bounded-catch-up — a page source that always has more: `head` rows after the cursor, 100 a page.
+function endlessPages(head: () => number, event = 'sample', payload: unknown = null) {
+  return vi.fn(async (cursor: string, limit: number): Promise<AccountRevisionPage> => {
+    const first = Number(cursor) + 1
+    const last = Math.min(head(), first + limit - 1)
+    const operations = Array.from({ length: Math.max(0, last - first + 1) }, (_, index) => ({ revision: String(first + index), event, payload }))
+    return { operations, hasMore: last < head() }
+  })
+}
+
+it('replaces a replay longer than the bound with one account snapshot, then drains from its revision', async ({ onTestFinished }) => {
+  const repository = await openRepository()
+  onTestFinished(() => repository.close())
+  let head = 9000
+  const syncSince = endlessPages(() => head)
+  const resnapshot = vi.fn(async () => {
+    await repository.transaction(tx => tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: '9000' }))
+    head = 9003 // three more rows land while the snapshot is read
+  })
+  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, subscribeWake: () => () => {}, resnapshot })
+  onTestFinished(() => runtime.stop())
+  const applied: string[] = []
+  runtime.register('sample', (operation) => { applied.push(operation.revision) })
+
+  runtime.start()
+  await runtime.whenIdle()
+
+  expect(resnapshot).toHaveBeenCalledTimes(1)
+  expect(syncSince.mock.calls.map(([cursor]) => cursor)).toEqual([...Array.from({ length: 20 }, (_, page) => String(page * 100)), '9000'])
+  expect(applied.slice(-3)).toEqual(['9001', '9002', '9003'])
+  expect(applied).toHaveLength(2003)
+  expect(selectCursor(repository.snapshot())).toEqual({ revision: '9003' })
+})
+
+it('replays page by page while the account is within the bound', async ({ onTestFinished }) => {
+  const repository = await openRepository()
+  onTestFinished(() => repository.close())
+  const syncSince = endlessPages(() => 1999)
+  const resnapshot = vi.fn(async () => {})
+  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, subscribeWake: () => () => {}, resnapshot })
+  onTestFinished(() => runtime.stop())
+  runtime.register('sample', () => undefined)
+
+  runtime.start()
+  await runtime.whenIdle()
+
+  expect(resnapshot).not.toHaveBeenCalled()
+  expect(syncSince).toHaveBeenCalledTimes(20)
+  expect(selectCursor(repository.snapshot())).toEqual({ revision: '1999' })
+})
+
+it('takes the account snapshot when the server no longer holds the rows after the cursor', async ({ onTestFinished }) => {
+  const repository = await openRepository()
+  onTestFinished(() => repository.close())
+  const syncSince = vi.fn(async (cursor: string) => {
+    if (cursor === '0') throw new Error('revision gap after 0, first available 4000')
+    return { operations: [], hasMore: false }
+  })
+  const resnapshot = vi.fn(async () => {
+    await repository.transaction(tx => tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: '5000' }))
+  })
+  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, subscribeWake: () => () => {}, resnapshot })
+  onTestFinished(() => runtime.stop())
+
+  runtime.start()
+  await runtime.whenIdle()
+
+  expect(resnapshot).toHaveBeenCalledTimes(1)
+  expect(syncSince.mock.calls.map(([cursor]) => cursor)).toEqual(['0', '5000'])
+  expect(selectCursor(repository.snapshot())).toEqual({ revision: '5000' })
+})
+
+it('a gap that outlives the snapshot goes to the retry backoff instead of snapshotting again', async ({ onTestFinished }) => {
+  vi.useFakeTimers()
+  onTestFinished(() => { vi.useRealTimers() })
+  const repository = await openRepository()
+  onTestFinished(() => repository.close())
+  // The snapshot lands at 4000 but the journal now starts at 4500: every read after it is still a gap.
+  const syncSince = vi.fn(async (cursor: string) => { throw new Error(`revision gap after ${cursor}, first available 4500`) })
+  const resnapshot = vi.fn(async () => {
+    await repository.transaction(tx => tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: '4000' }))
+  })
+  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, subscribeWake: () => () => {}, resnapshot })
+  onTestFinished(() => runtime.stop())
+
+  runtime.start()
+  await expect(runtime.whenIdle()).rejects.toThrow('revision gap after 4000')
+
+  expect(resnapshot).toHaveBeenCalledTimes(1)
+  expect(syncSince.mock.calls.map(([cursor]) => cursor)).toEqual(['0', '4000'])
+
+  await vi.advanceTimersByTimeAsync(999)
+  expect(syncSince).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(1)
+  await expect(runtime.whenIdle()).rejects.toThrow('revision gap after 4000')
+  // The retry is a new drain: it may answer its first gap with one snapshot, then backs off again.
+  expect(resnapshot).toHaveBeenCalledTimes(2)
+  expect(syncSince.mock.calls.map(([cursor]) => cursor)).toEqual(['0', '4000', '4000', '4000'])
+})
+
+it('a snapshot has every consumer read again once, before the operations that follow it', async ({ onTestFinished }) => {
+  const repository = await openRepository()
+  onTestFinished(() => repository.close())
+  let head = 2500
+  const syncSince = endlessPages(() => head, 'chat_changed', { chat_id: 'c' })
+  const coordinator = createAccountRevisionCoordinator(repository.accountId, repository, {
+    syncSince,
+    subscribeWake: () => () => {},
+    resnapshot: async () => {
+      await repository.transaction(tx => { tx.clear(); tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: '2500' }) })
+      head = 2502
+    },
+  })
+  onTestFinished(() => coordinator.stop())
+  const order: string[] = []
+  coordinator.subscribe('chat_changed', (operations) => { order.push(...operations.map(operation => `op:${operation.revision}`)) }, () => { order.push('resync') })
+
+  coordinator.start()
+  await coordinator.whenIdle()
+  await coordinator.whenIdle()
+
+  expect(order.filter(entry => entry === 'resync')).toHaveLength(1)
+  expect(order.slice(order.indexOf('resync'))).toEqual(['resync', 'op:2501', 'op:2502'])
+  expect(repository.snapshot().view.filter(row => row.key.startsWith('account-revision-operation:'))).toEqual([])
 })

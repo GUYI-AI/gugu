@@ -236,7 +236,7 @@ describe('native session input persistence', () => {
 it('keeps an image and its caption in one durable request across a reopened database', async () => {
   const factory = new IDBFactory()
   install({ send: async () => { throw new Error('offline') }, storage: openOutboxStorage(factory) })
-  const files = [{ itemId: 'image-item', version: 1, name: 'image.png', mimeType: 'image/png', sizeBytes: 4 }]
+  const files = [{ itemId: 'image-item', name: 'image.png', mimeType: 'image/png', sizeBytes: 4, promptText: '[附件] image.png' }]
   const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'look at this', files })
   await settle()
   installed!.dispose()

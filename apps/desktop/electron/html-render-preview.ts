@@ -6,7 +6,7 @@ import {
   htmlRenderPalette,
   htmlRenderRootCss,
 } from '@gugu/session-chat-ui/html-render'
-import { endPictures, keepPainting, pictureOf, showAtSize } from './sessionpage/host-api/extension-look'
+import { endPictures, keepPainting, pictureOf, showAtSize } from './sessionpage/host-api/app-look'
 import type { HtmlPreviewRequest, HtmlPreviewResult } from './mcp/gugu-html-preview-tool'
 
 /**

@@ -61,6 +61,45 @@ export default {
       }
     },
     "turnFailure": {
+      "reply": {
+        "quota": {
+          "lead": "My model account has ",
+          "cause": "run out of quota",
+          "tail": ". "
+        },
+        "rateLimited": {
+          "lead": "My model account is ",
+          "cause": "rate limited",
+          "tail": ". "
+        },
+        "modelUnavailable": {
+          "lead": "My ",
+          "cause": "model is unavailable",
+          "tail": ". "
+        },
+        "network": {
+          "lead": "My connection to the model service was ",
+          "cause": "interrupted",
+          "tail": ". "
+        },
+        "timeout": {
+          "lead": "The model ",
+          "cause": "timed out",
+          "tail": ". "
+        },
+        "authentication": {
+          "lead": "My model account is ",
+          "cause": "not authorized",
+          "tail": ". "
+        },
+        "one": "I couldn’t reply to this message. ",
+        "many": "I couldn’t reply to the recent messages. ",
+        "changeModel": "Switch models and send it to me again.",
+        "afterRecovery": "Send it to me again after it recovers.",
+        "tryAgain": "Try sending it to me again.",
+        "openSession": "Open session",
+        "sessionUnavailable": "This Agent’s session could not be found."
+      },
       "card": {
         "appUnavailable": "App unavailable",
         "deliveryRejected": "Message not delivered",
@@ -147,11 +186,8 @@ export default {
     "loadFailedRetry": "Retry",
     "loadFailedStale": "Could not load the latest messages. Showing messages loaded earlier.",
     "loadFailedTitle": "Could not load this chat",
+    "loadingMessages": "Loading messages…",
     "management": {
-      "actionFailed": "{{action}} failed: {{reason}}",
-      "clear": "Clear",
-      "clearConfirm": "Clear all chat history?",
-      "clearHistory": "Clear chat history",
       "dissolve": "Dissolve group",
       "dissolveConfirm": "Dissolving this group removes every member. Continue?",
       "exit": "Leave group",
@@ -266,21 +302,8 @@ export default {
     }
   },
   "chatList": {
-    "undoHideRetry": "Retry",
-    "undoHideChanged": "The conversation changed; this action can no longer be undone",
-    "clearHistory": "Delete",
-    "clearHistoryTitle": "Delete “{{name}}”?",
-    "clearHistoryConfirm": "Delete",
-    "hiddenNotice": "“{{name}}” is hidden",
-    "undoHide": "Undo",
-    "undoHideFailed": "Could not undo hiding",
     "unpinFromSidebar": "Unpin from sidebar",
-    "hiddenRefreshFailed": "Removed from list, but the list could not refresh. Please retry.",
     "agentDeleted": "Agent deleted",
-    "hideAgentDescription": "This conversation will leave your list and return when a new message arrives.",
-    "removeFromList": "Remove from list",
-    "hideFailed": "Could not remove this conversation from the list",
-    "deleteHistoryDescription": "Removes it from your list and clears your chat history. Other members are not affected. It comes back when a new message arrives.",
     "hide": "Hide from list",
     "createAgent": "Create agent",
     "addContact": "Add contact",
@@ -319,6 +342,7 @@ export default {
     "markAllReadPartial_other": "{{count}} chats could not be marked as read. Try again.",
     "muted": "Notifications muted",
     "newMessage": "New message",
+    "openLatestCall": "Open latest mention ({{count}} unread calls)",
     "newsNotCallingYou": "New messages, none mentioning you",
     "sendPreview": "[{{count}} attachments]",
     "noResults": "No chats found",
@@ -386,7 +410,7 @@ export default {
   "attachmentView": {
     "types": {"pdf": "PDF document", "word": "Word document", "excel": "Excel spreadsheet", "presentation": "Presentation", "text": "Text", "markdown": "Markdown document", "csv": "CSV spreadsheet", "html": "Web page", "json": "JSON document", "archive": "Archive", "image": "Image", "audio": "Audio", "video": "Video"},
     "fileGone": "File deleted",
-    "fileVersion": "Version {{n}}",
+    "readOnly": "Read-only",
     "fileExpired": "File expired",
     "originalExpired": "The original has expired; only this preview is left",
     "fileMissing": "Expired",
@@ -413,7 +437,6 @@ export default {
     "uploading": "Uploading",
     "notUploaded": "Not uploaded yet",
     "uploadFailed": "Upload failed, tap to retry", "uploadOriginalChanged": "Not sent: the file changed or was removed before its upload finished. Send it again.",
-    "newerInFolder": "Newer version in the folder",
     "retry": "Retry"
   },
   "dispatchPick": {
@@ -874,6 +897,7 @@ export default {
     "agents_one": "{{count}} agent"
   },
   "conversationCard": {
+    "groupDetailsHint": "Announcements, members",
     "rename": "Rename",
     "notifications": "Notifications",
     "details": "Details"
@@ -1024,8 +1048,9 @@ export default {
       "noViewbox": "This SVG could not be drawn: its root needs a viewBox",
       "tooLarge": "This SVG could not be drawn: it is larger than 64 KB"
     },
-    "taskCard": {
-      "task": "New agent",
+    "agentCard": {
+      "groupDestination": "Your message will go to the new {{engine}} Agent, which will join this group.",
+      "title": "New agent",
       "schedule": "Scheduled",
       "handedTo": "Assigned to",
       "onMachine": "on {{machine}}",
@@ -1141,8 +1166,5 @@ export default {
     "pathConflict": "This folder already belongs to another project. Choose a different folder.",
     "stateChanged": "The project status has changed. Confirm again.",
     "failed": "The operation did not complete. Check the folder access permissions and the project group permissions, then try again."
-  },
-  "filePill": {
-    "picked": "Picked on version {{version}}"
   }
 } as const;

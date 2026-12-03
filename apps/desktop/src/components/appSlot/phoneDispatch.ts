@@ -5,7 +5,7 @@ import { rendererLogger } from '../../lib/log'
 import { isCloudComputer } from '../../lib/cloudComputerDevice'
 import { readCachedDevices } from '../../store/devicesCache'
 import { appDeviceId } from '../../session/shared/extensions/machine-call'
-import { directoryRows, liveDeviceSessions, rowOpens } from '../../session/shared/remote-sessions/session-directory'
+import { directoryRows, liveDeviceSessions, rowOpens } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { visibleMachines, workspaceDevices } from '../session-watch/machine-list'
 import { composeSessionDraft } from '@/lib/composeDraft'
 import { AppSendError, type AppDispatchPlatform, type DispatchAgent } from '../../session/shared/extensions/app-send-core'
@@ -13,23 +13,31 @@ import { grantedReach, type ExtensionCapability } from '../../session/shared/ext
 import { phoneAppCaller } from './phoneProgramCall'
 import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
 
-type PhoneDispatchContext = { deviceId?: string; chatId?: string | null; agents?: readonly string[] }
-
 /** Read the phone's existing directory; never open another set of machine subscriptions for an App. */
-export function phoneDispatch(app: { extensionId: string; extensionName: string }, capabilities: readonly ExtensionCapability[], context: PhoneDispatchContext) {
-  const devices = workspaceDevices(readCachedDevices())
+export function phoneDispatch(app: { extensionId: string; extensionName: string }, capabilities: readonly ExtensionCapability[], context: { deviceId?: string; chatId?: string | null; agents?: readonly string[] }) {
+  const cached = readCachedDevices()
+  const devices = workspaceDevices(cached)
   const live = liveDeviceSessions()
   const rows = directoryRows(devices, live)
-  const local = rows.filter((row) => phoneDispatchDeviceReady(row.deviceId) && rowOpens(row.session) && row.session.agent)
-    .map((row) => `user:${row.session.agent!.userId}`)
+  const directory: Partial<typeof live> = live
+  const local = rows.flatMap(({ deviceId, session }) => {
+    const listed = directory[deviceId]
+    return cached.find(device => device.device_id === deviceId)?.is_online && listed
+      && !listed.cached && !listed.loading && !listed.error && rowOpens(session) && session.agent
+      ? [`user:${session.agent.userId}`] : []
+  })
   const computers = visibleMachines(devices, (device) => isCloudComputer(device, null)).filter((device) => device.is_online)
     .sort((a, b) => b.last_seen_at.localeCompare(a.last_seen_at))
-  const spawnOn = phoneSpawnTarget(computers, rows, context)
+  const inGroup = (deviceId: string) => rows.some(({ deviceId: id, session }) => id === deviceId &&
+    ((context.chatId && session.chatId === context.chatId) || (session.agent && context.agents?.includes(`user:${session.agent.userId}`))))
+  const spawnOn = (computers.find(device => device.device_id === context.deviceId)
+    ?? computers.find(device => inGroup(device.device_id)))?.device_id ?? (computers.length ? computers[0].device_id : null)
   function listAgents(): Promise<ExtensionAgentView[]>
   function listAgents(report: true): Promise<ReturnType<typeof agentReport>>
   async function listAgents(report?: true) {
-    const { rows, unread, unreached } = await readPhoneDispatchDirectory()
-    if (unread.length) rendererLogger('app-slot/phone-dispatch').warn({ extensionId: app.extensionId, machines: unread }, 'listAgents: computers were not read')
+    const { rows, unreached } = await readPhoneDispatchDirectory()
+    if (unreached.length) rendererLogger('app-slot/phone-dispatch').warn(
+      { extensionId: app.extensionId, machines: unreached.map(device => device.label) }, 'listAgents: computers were not read')
     const agents = viewsOf(rows, app.extensionId, capabilities)
     if (!report) return agents
     const all = grantedReach(capabilities, 'agents:read') === 'all-machines'
@@ -66,61 +74,38 @@ export function phoneDispatch(app: { extensionId: string; extensionName: string 
   return { agents, local, spawnOn, listAgents }
 }
 
-function phoneDispatchDeviceReady(deviceId: string) {
-  const device = readCachedDevices().find((one) => one.device_id === deviceId)
-  const listed = liveDeviceSessions()[deviceId]
-  return !!device?.is_online && !!listed && !listed.cached && !listed.loading && !listed.error
-}
-
-function phoneSpawnTarget(
-  computers: ReturnType<typeof visibleMachines>,
-  rows: ReturnType<typeof directoryRows>,
-  context: PhoneDispatchContext,
-) {
-  const inGroup = (deviceId: string) => rows.some((row) => row.deviceId === deviceId &&
-    ((context.chatId && row.session.chatId === context.chatId) || (row.session.agent && context.agents?.includes(`user:${row.session.agent.userId}`))))
-  return (computers.find((device) => device.device_id === context.deviceId) ?? computers.find((device) => inGroup(device.device_id)) ?? computers[0])?.device_id ?? null
-}
-
 // Read the same list as the task tab, afresh for an App call: a just-started agent may precede its subscription push.
 async function readPhoneDispatchDirectory() {
   const { fetchSessionsList } = await import('../session-watch/sessionpage-rpc')
-  const computers = workspaceDevices(readCachedDevices())
-  const answers = await Promise.allSettled(computers.map(async (device) => {
-    if (!device.is_online) throw new Error(`${device.label} is offline`)
-    const list = await fetchSessionsList(device.device_id)
-    if (list.sessions.some((session) => session.agent === undefined)) throw new Error(`${device.label} is too old to list its agents`)
-    return list.sessions.map((session): ListedSession & { deviceId: string } => ({ session, deviceId: device.device_id, deviceLabel: device.label }))
-  }))
-  const rows: Array<ListedSession & { deviceId: string }> = []
-  const unread: string[] = []
-  const unreached: UnreachedMachine[] = []
-  answers.forEach((answer, index) => {
-    if (answer.status === 'fulfilled') rows.push(...answer.value)
-    else {
-      const device = computers[index]!
-      unread.push(device.label)
-      unreached.push({ deviceId: device.device_id, label: device.label, detail: answer.reason instanceof Error ? answer.reason.message : String(answer.reason) })
+  const answers = await Promise.all(workspaceDevices(readCachedDevices()).map(async ({ device_id: deviceId, label, is_online }) => {
+    try {
+      if (!is_online) throw new Error(`${label} is offline`)
+      const { sessions } = await fetchSessionsList(deviceId)
+      if (sessions.some(session => session.agent === undefined)) throw new Error(`${label} is too old to list its agents`)
+      return { rows: sessions.map((session): ListedSession & { deviceId: string } => ({ session, deviceId, deviceLabel: label })) }
+    } catch (cause) {
+      return { failure: { deviceId, label, detail: cause instanceof Error ? cause.message : String(cause) } satisfies UnreachedMachine }
     }
-  })
-  return { rows, unread, unreached }
+  }))
+  return { rows: answers.flatMap(answer => answer.rows ?? []), unreached: answers.flatMap(answer => answer.failure ? [answer.failure] : []) }
 }
 
 async function locatePhoneDispatchAgent(agent: string) {
-  const { rows, unread } = await readPhoneDispatchDirectory()
+  const { rows, unreached } = await readPhoneDispatchDirectory()
   const row = rows.find((one) => `user:${one.session.agent?.userId}` === agent)
   if (row) return row
+  const unread = unreached.map(device => device.label)
   throw new AppSendError(unread.length ? 'failed' : 'not-found', `${agent} is not in your computers' current agent lists${unread.length ? ` (not read: ${unread.join(', ')})` : ''}`)
 }
 
-function viewsOf(rows: ListedSession[], extensionId: string, capabilities: readonly ExtensionCapability[]) {
-  const visible = rows.filter(({ session }) => grantedReach(capabilities, 'agents:read') === 'all-machines' || session.spawnedByExtensionId === extensionId)
+function viewsOf(rows: ListedSession[], appId: string, capabilities: readonly ExtensionCapability[]) {
+  const visible = rows.filter(({ session }) => grantedReach(capabilities, 'agents:read') === 'all-machines' || session.spawnedByExtensionId === appId)
   const ids = new Map(visible.flatMap(({ session }) => session.agent ? [[session.conversationId, `user:${session.agent.userId}`] as const] : []))
-  return visible.flatMap((row) => agentViewOf(row, ids, extensionId, null, accountProjectsStore.projectOfLocal(row.session.projectId, row.deviceId)?.chatId ?? null) ?? [])
+  return visible.flatMap((row) => agentViewOf(row, ids, appId, null, accountProjectsStore.projectOfLocal(row.session.projectId, row.deviceId)?.chatId ?? null) ?? [])
 }
 
 /** Events observe the shell's existing directory, without opening another computer subscription. */
-export function cachedPhoneAgents(extensionId: string, capabilities: readonly ExtensionCapability[]) {
+export function cachedPhoneAgents(appId: string, capabilities: readonly ExtensionCapability[]) {
   const devices = workspaceDevices(readCachedDevices())
-  return viewsOf(directoryRows(devices, liveDeviceSessions()).map((row) => ({ ...row, deviceLabel: devices.find((device) => device.device_id === row.deviceId)?.label ?? null })), extensionId, capabilities)
+  return viewsOf(directoryRows(devices, liveDeviceSessions()).map((row) => ({ ...row, deviceLabel: devices.find((device) => device.device_id === row.deviceId)?.label ?? null })), appId, capabilities)
 }
