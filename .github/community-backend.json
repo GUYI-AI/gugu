@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "304dc25949be1324dedeaf01982feb5be6f65a9f",
-  "status": "gugu-supabase#518 (account sync batch: agent_presence_changed events, account revision catch-up) is not merged yet; this pins its branch head. Re-pin to its merge commit once merged. Merge this client into dev only after the backend is deployed to devdb and verified."
+  "ref": "9036aafaea93f0994b9d2ebb18704cb723eb5ac3",
+  "status": "gugu-supabase#518 (account sync batch: agent_presence_changed events, account revision catch-up) is merged into dev. Merge this client into dev only after the backend is deployed to devdb and verified."
 }
