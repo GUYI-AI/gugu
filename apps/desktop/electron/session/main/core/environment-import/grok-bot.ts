@@ -80,8 +80,16 @@ export function scanGrokChats(machine: SetupMachine = thisMachine()) {
   return availableGrokChats(machine, readBots(machine).bots.map(bot => bot.name));
 }
 
-export function readGrokChats(machine: SetupMachine = thisMachine(), selected?: ReadonlySet<string>): ExternalConversation[] | null {
-  const chats = readBots(machine).bots.filter(bot => !selected || selected.has(bot.name.toLowerCase())).map(bot => ({ bot, chat: readGrokChat(machine, bot.name) }));
+export function readGrokChats(machine: SetupMachine = thisMachine(), selected?: ReadonlySet<string>,
+  onError?: (sourceId: string, error: unknown) => void): ExternalConversation[] | null {
+  const chats = readBots(machine).bots.filter(bot => !selected || selected.has(bot.name.toLowerCase())).flatMap(bot => {
+    try { return [{ bot, chat: readGrokChat(machine, bot.name) }]; }
+    catch (error) {
+      if (!onError) throw error;
+      onError(bot.name.toLowerCase(), error);
+      return [];
+    }
+  });
   if (chats.length && chats.every(({ chat }) => 'reason' in chat && chat.reason === 'noApp')) return null;
   return chats.flatMap(({ bot, chat }) => {
     if ('reason' in chat) return [];

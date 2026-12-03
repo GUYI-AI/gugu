@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -123,4 +123,22 @@ it('reads the chat of each exported Bot from the Grok Bot app, and says when the
     { role: 'user', text: 'Who is at risk?', at: 1_754_000_000_000 },
     { role: 'assistant', text: 'Acme, three weeks idle.', at: 1_754_000_060_000 },
   ] }]);
+});
+
+it('keeps colliding display names in the same folders across reordered and expanded exports', async () => {
+  const name = 'grok-bot-export-collisions.json';
+  const here = machine({ [name]: exportOf({ name: 'A B' }, { name: 'A/B' }) });
+  const before = (await scanGrokBot('projects', here)).items;
+  writeFileSync(join(here.home, 'Downloads', name), JSON.stringify(exportOf({ name: 'A-B' }, { name: 'A/B' }, { name: 'A B' })));
+  const after = (await scanGrokBot('projects', here)).items;
+  expect(new Set(after.map(item => item.folder)).size).toBe(3);
+  for (const item of before) expect(after.find(row => row.localSourceId === item.localSourceId)?.folder).toBe(item.folder);
+});
+
+it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports denied Downloads access as a permission error', async () => {
+  const here = machine({});
+  const downloads = join(here.home, 'Downloads');
+  chmodSync(downloads, 0);
+  try { await expect(scanGrokBot('projects', here)).rejects.toThrow('import-permission-denied:Downloads'); }
+  finally { chmodSync(downloads, 0o700); }
 });

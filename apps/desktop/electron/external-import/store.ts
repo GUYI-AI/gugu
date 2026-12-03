@@ -95,7 +95,9 @@ export class ExternalHistoryStore {
       if (version !== undefined) db.prepare('INSERT INTO external_history_version VALUES (?, ?) ON CONFLICT(historyId) DO UPDATE SET version = excluded.version')
         .run(sessionId, version)
       if (!added.changes && offset === row.messages.length) return null
-      return { sessionId, projectId: null, title: row.title, importedAt }
+      if (added.changes) return { sessionId, projectId: null, title: row.title, importedAt }
+      const existing = db.prepare('SELECT title, importedAt FROM external_history WHERE id = ?').get(sessionId) as { title: string; importedAt: number }
+      return { sessionId, projectId: null, ...existing }
     })
     return add.immediate()
   }

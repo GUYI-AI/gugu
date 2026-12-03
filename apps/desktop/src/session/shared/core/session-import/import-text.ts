@@ -1,5 +1,5 @@
-// Copied from OpenMausBot (https://github.com/milind-soni/OpenMausBot, Apache-2.0), shared/grok-import.ts at
-// Adapted from shared/grok-import.ts at c92fe04905bc91ab85f3ff93358b9b59d2ce1304 (Apache-2.0).
+// Adapted from OpenMausBot's shared/grok-import.ts at c92fe04905bc91ab85f3ff93358b9b59d2ce1304 (Apache-2.0).
+// Shared by the desktop importers. See THIRD_PARTY_NOTICES.md.
 import { redactSecretsInText } from "./redact";
 
 /** One line of plain text: control and separator characters become spaces (a scan, as in bot-profile.ts). */
@@ -13,8 +13,6 @@ export function oneLine(value: string): string {
 }
 export const clip = (value: string, max: number) => (value.length <= max ? value : `${value.slice(0, max - 1).trimEnd()}…`);
 
-// Kept from the same file's package plan, unchanged apart from `export`: names, the server address check and the
-// memory notes.
 export const slug = (value: string, max: number) =>
   value.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, max).replace(/-+$/, "");
 
@@ -55,4 +53,3 @@ export function serverAddress(raw: string): string | null {
   const redactedEarlier = /«redacted|%C2%ABredacted/i.test(text);
   return redactedEarlier || redactSecretsInText(text) !== text || url.pathname.split("/").some((part) => KEY_LIKE_SEGMENT.test(part)) ? null : text;
 }
-

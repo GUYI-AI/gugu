@@ -33,20 +33,29 @@ it('imports visible turns of catalogued live sessions and leaves deleted session
     message('message', 'assistant', 'Answer'),
   ].join('\n'))
   writeFileSync(join(folder, deleted + '.jsonl'), message('message', 'user', 'Deleted'))
+  const unidentified = '00000000-0000-4000-8000-000000000003'
+  writeFileSync(join(folder, unidentified + '.jsonl'), '')
   const machine = { ...thisMachine(), home }
   const { rows } = workBuddySessions(machine)
-  expect(rows.map(row => row.sourceId)).toEqual([live])
-  expect(workBuddyConversation(rows[0]!, machine)).toEqual({ sourceId: live, title: 'Desk', messages: [
+  expect(rows.filter(row => !row.error).map(row => row.sourceId)).toEqual([live])
+  expect(rows.find(row => row.sourceId === unidentified)?.error).toBe('history-unidentified-account:')
+  const liveRow = rows.find(row => row.sourceId === live)!
+  const rescan = () => workBuddySessions(machine).rows.find(row => row.sourceId === live)!
+  expect(workBuddyConversation(liveRow, machine)).toEqual({ sourceId: live, title: 'Desk', messages: [
     { role: 'user', text: 'Question', at: 123 }, { role: 'assistant', text: 'Answer', at: 123 },
   ] })
-  const path = rows[0]!.path!
-  appendFileSync(path, '\n{"type":')
-  expect(workBuddyConversation(workBuddySessions(machine).rows[0]!, machine)).toMatchObject({
+  const path = liveRow.path!
+  const fragment = '{"sessionId":'
+  appendFileSync(path, '\n' + fragment)
+  expect(workBuddyConversation(rescan(), machine)).toMatchObject({
     messages: [{ text: 'Question' }, { text: 'Answer' }], warning: 'history-partial-line:',
   })
-  expect(workBuddySessions(machine).rows[0]!.version).not.toBe(rows[0]!.version)
-  appendFileSync(path, '\n' + message('message', 'user', 'After corruption'))
-  expect(() => workBuddyConversation(rows[0]!, machine)).toThrow('transcript-unreadable')
+  expect(rescan().version).not.toBe(liveRow.version)
+  const complete = message('message', 'user', 'The third turn')
+  appendFileSync(path, complete.slice(fragment.length))
+  expect(workBuddyConversation(rescan(), machine)?.messages.map(m => m.text)).toEqual(['Question', 'Answer', 'The third turn'])
+  appendFileSync(path, '\n{"type":\n' + message('message', 'user', 'After corruption'))
+  expect(() => workBuddyConversation(liveRow, machine)).toThrow('transcript-unreadable')
   truncateSync(path, 32 * 1024 * 1024 + 1)
-  expect(workBuddySessions(machine).rows[0]!.error).toBe('history-too-large:')
+  expect(rescan().error).toBe('history-too-large:')
 })

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -96,4 +96,12 @@ it('reports malformed marketplace data and frontmatter while keeping unrelated a
     'import-invalid-metadata:marketplace.json', 'import-invalid-metadata:weekly-report.md',
   ]);
   expect(scan.items.find(row => row.name === 'WorkBuddy')?.status).toBe('ready');
+});
+
+it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('distinguishes a denied WorkBuddy folder from an absent one', async () => {
+  const here = workBuddyHome();
+  const root = join(here.home, '.workbuddy');
+  chmodSync(root, 0);
+  try { await expect(scanAgentFolders(workBuddySource, 'projects', here)).rejects.toThrow('import-permission-denied:.workbuddy'); }
+  finally { chmodSync(root, 0o700); }
 });
