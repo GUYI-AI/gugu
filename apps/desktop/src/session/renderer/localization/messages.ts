@@ -60,7 +60,7 @@ const enUSCoreMessages = {
   'sidebar.sessionHistory': 'Agent history',
   'sidebar.scheduled': 'Automations',
   'sidebar.searchConversations': 'Search agents',
-  'sidebar.openProject': 'Open project {project}',
+  'sidebar.openProject': 'Open group {project}',
   'sidebar.openConversation': 'Open agent {title}',
   'sidebar.expandChildSessions': 'Expand child agents',
   'sidebar.collapseChildSessions': 'Collapse child agents',
@@ -83,7 +83,7 @@ const enUSCoreMessages = {
   'sidebar.collapseAgents': 'Collapse agents',
   'sidebar.noAgents': 'No agents created here yet',
   'sidebar.emptyHintCreate': 'Click “Create agent” above, then describe your request.',
-  'sidebar.emptyHintPlace': 'New agents appear here, alongside your groups and projects.',
+  'sidebar.emptyHintPlace': 'New agents appear here, alongside your groups.',
   'sidebar.agentsRunning': '{count} running',
   'sidebar.collapseInner': 'Collapse inner sidebar',
   'sidebar.expandInner': 'Expand inner sidebar',
@@ -98,7 +98,7 @@ const enUSCoreMessages = {
   'sidebar.introHistoryTitle': 'Agent history',
   'sidebar.introHistoryBody': 'Every agent is here, and archived ones can be restored. Sessions you ran with {tools} on this computer can be imported into Gugu and continued.',
   'sidebar.introOpenHistory': 'Open agent history',
-  'palette.switchPlaceholder': 'Go to an agent, group, project, or contact…',
+  'palette.switchPlaceholder': 'Go to an agent, group, or contact…',
   'palette.commandPlaceholder': 'Type a command…',
   'keyboard.currentConversation': 'Current conversation',
   'keyboard.categoryCreate': 'Create',
@@ -164,7 +164,6 @@ const enUSCoreMessages = {
   'globalSearch.hintFilter': 'Filter',
   'globalSearch.hintClose': 'Back',
   'palette.prefixHint': 'Type > for commands',
-  'palette.placeholder': 'Search agents, projects, chats and actions...',
   'palette.noResults': 'No results for "{query}"',
   'palette.searchFailed': 'Search failed. Try again.',
   'palette.suggestedActions': 'Suggested actions',
@@ -353,7 +352,7 @@ const enUSCoreMessages = {
   'apps.permissionsAgentsRead':
     'See the agents this App started: what they are, and whether each is busy, waiting on you, or done',
   'apps.permissionsAgentsReadAll':
-    'See EVERY agent in every project on {computer}: what they are, and whether each is busy, waiting on you, or done',
+    'See EVERY agent on {computer}: what they are, and whether each is busy, waiting on you, or done',
   'apps.permissionsAgentsReadAllMachines':
     'See the agents on ALL your computers, not just {computer}: what they are, and whether each is busy, waiting on you, or done',
   'apps.permissionsAgentsHistory':
@@ -364,9 +363,9 @@ const enUSCoreMessages = {
   'apps.permissionsAgentsControl':
     'Start agents (and have a new one join a chat you are in), and stop and give work to the ones it started. Starting one and giving it work both use your quota',
   'apps.permissionsAgentsControlAll':
-    'Start, stop and give work to EVERY agent in every project on {computer}. Starting one and giving it work both use your quota',
+    'Start, stop and give work to EVERY agent on {computer}. Starting one and giving it work both use your quota',
   'apps.permissionsAgentsControlAllMachines':
-    'Start, stop and give work to every agent in every project on {computer}, and send messages to the agents on ALL your other computers. Giving them work uses your quota',
+    'Start, stop and give work to every agent on {computer}, and send messages to the agents on ALL your other computers. Giving them work uses your quota',
   'apps.permissionsAgentsTools':
     'Runs a program of its own on your computer to give the agents here its tools. The program can reach the internet and read and write your files{skills}',
   'apps.permissionsAgentsToolsSkills': '; it also brings skills for the agents to read',
@@ -764,7 +763,7 @@ const enUSCoreMessages = {
   'workspace.files': 'Files',
   'workspace.sideTask': 'Side chat',
   'workspace.sideTaskUnavailable':
-    'This agent cannot be forked: side chat needs a local project and an agent that supports forking.',
+    'This agent cannot be forked: side chat needs a local folder and an agent that supports forking.',
   'chat.turnInProgress': 'Reply in progress',
   'chat.cancelAndSendDescription': 'Cancel the reply in progress and send this queued prompt first? Queued entries that can merge with it go in the same message.',
   'chat.cancelAndSend': 'Send now',
@@ -1354,7 +1353,6 @@ const enUSCoreMessages = {
   'sidebar.showLess': 'Collapse',
   'sidebar.sessionsNeedYou_one': '{count} agent needs you',
   'sidebar.sessionsNeedYou_other': '{count} agents need you',
-  'sidebar.newSessionIn': 'New agent in {project}',
   'sidebar.newSession': 'New agent',
   'sidebar.forkSession': 'Fork agent',
   'sidebar.forkFailed': 'Fork failed',
@@ -1373,8 +1371,7 @@ const enUSCoreMessages = {
   'sidebar.statusSourceFault': "This agent's status source is broken: interrupting it with Esc may not update its status",
   'sidebar.forkedFrom': 'forked from {source}',
   'sidebar.launchedByAssistant': 'Started by {name}',
-  'sidebar.inProject': 'in project {project}',
-  'sidebar.workspaceNotReady': 'The project workspace is not ready yet. Try again in a moment.',
+  'sidebar.workspaceNotReady': 'The working folder is not ready yet. Try again in a moment.',
   'sidebar.conversationNotOpenable': 'That agent cannot be opened right now',
   // #6264 侧栏里别的机器上的项目(按 Zed 混排):项目行挨着项目名标机器名,离线时标出来。
   // 侧边栏「正在创建」那一行转圈图标的 tooltip。进行中的三档复用 `projects.pending.*`
@@ -1417,11 +1414,6 @@ const enUSCoreMessages = {
   'composer.platformCatalogTimeout': 'The Gugu model list timed out',
   'composer.unknownError': 'Unknown error',
   'newAgent.title': 'Create agent',
-  'newAgent.workspaceFailed': 'Could not prepare the default project workspace. Try again in a moment.',
-  'newAgent.contextUnavailable':
-    'The create context (device / project defaults) could not be read. Reopen the draft; if it keeps happening, the host has not loaded the create-context bridge.',
-  'newAgent.projectsUnavailable':
-    'The project list on the selected device could not be read. Cross-device project lists are not supported yet. Local projects are not shown in their place.',
   'newAgent.birthGroupHint': 'Joins this group once created',
   'newAgent.birthGroup': 'Joins: {name}',
   'groupAgent.title': 'Create an Agent in this group',
@@ -1448,7 +1440,7 @@ const enUSCoreMessages = {
   'sessionDispatch.agent': 'New agent',
   'sessionDispatch.cancel': 'Back to messages',
   'sessionDispatch.placeholderAgent': 'What should the new agent do?',
-  'sessionDispatch.projectMemoryFailed': 'Could not read the project this chat used last. Try again to pick up where you left off.',
+  'sessionDispatch.projectMemoryFailed': 'Could not read the folder this chat used last. Try again to pick up where you left off.',
 } as const;
 
 type CoreSessionMessageKey = keyof typeof enUSCoreMessages;
@@ -1481,7 +1473,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'sidebar.sessionHistory': 'Agent 历史',
   'sidebar.scheduled': '自动化',
   'sidebar.searchConversations': '搜索 Agent',
-  'sidebar.openProject': '打开项目 {project}',
+  'sidebar.openProject': '打开群 {project}',
   'sidebar.openConversation': '打开 Agent {title}',
   'sidebar.expandChildSessions': '展开子 Agent',
   'sidebar.collapseChildSessions': '收起子 Agent',
@@ -1502,7 +1494,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'sidebar.collapseAgents': '收起 Agent',
   'sidebar.noAgents': '还没有在这里创建 Agent',
   'sidebar.emptyHintCreate': '点上方「创建 Agent」，然后输入需求。',
-  'sidebar.emptyHintPlace': '新建的 Agent 显示在这里，与群和项目并列。',
+  'sidebar.emptyHintPlace': '新建的 Agent 显示在这里，与群并列。',
   'sidebar.agentsRunning': '{count} 个在运行',
   'sidebar.collapseInner': '收起内层栏',
   'sidebar.expandInner': '展开内层栏',
@@ -1515,7 +1507,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'sidebar.introHistoryTitle': 'Agent 历史',
   'sidebar.introHistoryBody': '所有 Agent 都在这里，已归档的 Agent 可以恢复；在这台电脑上用 {tools} 运行过的会话，也可以导入咕咕继续使用。',
   'sidebar.introOpenHistory': '打开 Agent 历史',
-  'palette.switchPlaceholder': '前往 Agent、群、项目或联系人…',
+  'palette.switchPlaceholder': '前往 Agent、群或联系人…',
   'palette.commandPlaceholder': '输入命令…',
   'keyboard.currentConversation': '当前会话',
   'keyboard.categoryCreate': '创建',
@@ -1581,7 +1573,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'globalSearch.hintFilter': '切换',
   'globalSearch.hintClose': '回到会话',
   'palette.prefixHint': '输入 > 切换到命令',
-  'palette.placeholder': '搜索 Agent、项目、对话和操作...',
   'palette.noResults': '未找到“{query}”的结果',
   'palette.searchFailed': '搜索失败，请重试。',
   'palette.suggestedActions': '建议操作',
@@ -1749,13 +1740,13 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'apps.unreadBindingReadFailed': '未能读取可选会话',
   'apps.permissionsChatRead': '查看你所在的对话及其成员，并读取其中你可见的消息',
   'apps.permissionsAgentsRead': '查看此应用启动的 agent：它们是谁，以及各自处于忙碌、等待你还是已结束状态',
-  'apps.permissionsAgentsReadAll': '查看{computer}上所有项目中的全部 agent：它们是谁，以及各自处于忙碌、等待你还是已结束状态',
+  'apps.permissionsAgentsReadAll': '查看{computer}上的全部 agent：它们是谁，以及各自处于忙碌、等待你还是已结束状态',
   'apps.permissionsAgentsReadAllMachines': '查看你所有电脑（不只是{computer}）上的 agent：它们是谁，以及各自处于忙碌、等待你还是已结束状态',
   'apps.permissionsAgentsHistory': '读取此应用启动的 agent 的完整对话，包括你粘贴进去的内容',
   'apps.permissionsAgentsHistoryAll': '读取{computer}或你其他电脑上所有 agent 和 CLI 的完整对话及上下文元信息，包括你粘贴进去的内容',
   'apps.permissionsAgentsControl': '启动 agent（可让新 agent 加入你所在的对话），停止它启动的 agent 并向其分派任务。启动和分派任务都会消耗你的额度',
-  'apps.permissionsAgentsControlAll': '在{computer}上所有项目中启动、停止任意 agent 并向其分派任务。启动和分派任务都会消耗你的额度',
-  'apps.permissionsAgentsControlAllMachines': '在{computer}上所有项目中启动、停止任意 agent 并向其分派任务，并可向你所有其他电脑上的 agent 发送消息。分派任务会消耗你的额度',
+  'apps.permissionsAgentsControlAll': '在{computer}上启动、停止任意 agent 并向其分派任务。启动和分派任务都会消耗你的额度',
+  'apps.permissionsAgentsControlAllMachines': '在{computer}上启动、停止任意 agent 并向其分派任务，并可向你所有其他电脑上的 agent 发送消息。分派任务会消耗你的额度',
   'apps.permissionsAgentsTools': '会在你的电脑上运行它自带的程序，为本机的 agent 提供工具。该程序可以联网，也可以读写你的文件{skills}',
   'apps.permissionsAgentsToolsSkills': '；附带供 agent 阅读的技能说明',
   'apps.permissionsAgentsToolsConfined': '会在你的电脑上运行它自带的程序，为本机的 agent 提供工具。咕咕会阻止程序联网{hosts}；它只能通过咕咕读写你的文件{skills}',
@@ -2129,7 +2120,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'workspace.browser': '浏览器',
   'workspace.files': '文件',
   'workspace.sideTask': '侧边聊天',
-  'workspace.sideTaskUnavailable': '这个 Agent 无法创建侧边聊天：它需要本机项目，且该引擎支持分叉。',
+  'workspace.sideTaskUnavailable': '这个 Agent 无法创建侧边聊天：它需要本机文件夹，且该引擎支持分叉。',
   'chat.turnInProgress': '回复仍在进行',
   'chat.cancelAndSendDescription': '取消正在进行的回复并优先发送这条排队提示吗？队列里能与它合并的条目会随它同发。',
   'chat.cancelAndSend': '直接发送',
@@ -2699,7 +2690,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'sidebar.showLess': '收起',
   'sidebar.sessionsNeedYou_one': '{count} 个 Agent 需要你',
   'sidebar.sessionsNeedYou_other': '{count} 个 Agent 需要你',
-  'sidebar.newSessionIn': '在 {project} 中新建 Agent',
   'sidebar.newSession': '新建 Agent',
   'sidebar.forkSession': 'Fork Agent',
   'sidebar.forkFailed': 'Fork 失败',
@@ -2717,8 +2707,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'sidebar.statusSourceFault': '这个 Agent 的状态来源失效:按 Esc 打断后状态可能不会更新',
   'sidebar.forkedFrom': 'fork 自 {source}',
   'sidebar.launchedByAssistant': '由{name}发起',
-  'sidebar.inProject': '属于项目 {project}',
-  'sidebar.workspaceNotReady': '项目工作区尚未就绪，请稍后重试。',
+  'sidebar.workspaceNotReady': '工作文件夹尚未就绪，请稍后重试。',
   'sidebar.conversationNotOpenable': 'Agent 暂时无法打开',
   'apps.actions': '应用操作',
   'apps.spawnedBy': '由应用「{name}」发起',
@@ -2757,11 +2746,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'composer.platformCatalogTimeout': '平台模型目录响应超时',
   'composer.unknownError': '未知错误',
   'newAgent.title': '创建 Agent',
-  'newAgent.workspaceFailed': '无法准备默认项目工作区，请稍后重试',
-  'newAgent.contextUnavailable':
-    '无法读取创建上下文（设备/项目默认值）。请重新打开创建草稿；若持续出现，说明宿主未加载创建上下文桥。',
-  'newAgent.projectsUnavailable':
-    '无法读取所选设备上的项目列表。尚不支持跨设备项目列表；此处不会以本机项目代替显示。',
   'newAgent.birthGroupHint': '创建后加入此群',
   'newAgent.birthGroup': '加入：{name}',
   'groupAgent.title': '在这个群里创建 Agent',
@@ -2788,7 +2772,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'sessionDispatch.agent': '新建 Agent',
   'sessionDispatch.cancel': '返回消息',
   'sessionDispatch.placeholderAgent': '新 Agent 要做什么？',
-  'sessionDispatch.projectMemoryFailed': '无法读取此对话上次使用的项目，请重试。',
+  'sessionDispatch.projectMemoryFailed': '无法读取此对话上次使用的文件夹，请重试。',
 };
 
 export const enUSMessages = {

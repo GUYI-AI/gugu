@@ -76,7 +76,7 @@ export const COMMANDS = defineCommands({
     whenSessionPageHidden: 'reveal',
     label: 'New Agent',
     labelKey: 'sidebar.newTask',
-    description: 'Create a new agent in this project',
+    description: 'Create a new agent in this group',
     iconKey: 'bolt',
     defaultHotkey: 'Mod+N',
     category: 'Create',
@@ -347,7 +347,7 @@ export const COMMANDS = defineCommands({
     capture: true,
     defaultHotkey: 'Mod+K',
     label: 'Quick Switcher',
-    description: 'Switch between agents, groups, projects, and contacts',
+    description: 'Switch between agents, groups, and contacts',
     category: 'Navigation',
   },
   'app.globalSearch': {

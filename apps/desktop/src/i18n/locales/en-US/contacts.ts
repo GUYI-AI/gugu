@@ -107,7 +107,7 @@ export default {
     "namePlaceholder": "Group name (optional)",
     "noResults": "No members found",
     "removeMember": "Remove {{name}}",
-    "searchPlaceholder": "Search names, agents, projects or devices",
+    "searchPlaceholder": "Search names, agents, groups or devices",
     "selectAtLeastOne": "Select at least one member",
     "title": "New group chat"
   },
@@ -383,7 +383,7 @@ export default {
     "ownedSource": "Created by this account",
     "privateValue": "Private",
     "profileDialog": "{{name}} profile",
-    "projectPath": "Project path",
+    "projectPath": "Working folder",
     "publicAgent": "Public Agent",
     "publicStatus": "Public status",
     "publicValue": "Public; people can request to join",

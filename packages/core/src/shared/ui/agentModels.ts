@@ -8,7 +8,7 @@ export function normalizeAgentProjectPath(projectPath: string | null | undefined
   const path = projectPath?.trim() || ''
   if (!path) return null
   if (!isAbsoluteProjectPath(path)) {
-    throw new Error('项目目录必须是设备上的绝对路径，请等待目录加载完成后再选择。')
+    throw new Error('工作目录必须是设备上的绝对路径，请等待目录加载完成后再选择。')
   }
   return path
 }

@@ -55,8 +55,6 @@ export const enUSRemoteHostMessages = {
   'remoteHost.installOnCreate': '{agent} is not installed on {device}; it installs when you send.',
   'remoteHost.installing': 'Installing {agent} on {device}…',
   'remoteHost.installingDetail': 'Installing {agent} on {device}, {progress}',
-  'remoteHost.noProjects': 'No projects yet',
-  'remoteHost.loadingProjects': 'Loading projects…',
   'remoteHost.notResponding': 'Not responding · retrying',
   // ── 聊天界面:消息列表末尾那一行 ─────────────────────────────────────────
   'remoteHost.condition.offline': '{device} is offline; last online {ago}. If you just moved your account, sign in to Gugu on {device} with your original email to continue this conversation.',
@@ -242,8 +240,6 @@ export const zhCNRemoteHostMessages: Record<RemoteHostMessageKey, string> = {
   'remoteHost.installOnCreate': '{device} 上未安装 {agent}，发送时会自动安装。',
   'remoteHost.installing': '正在 {device} 上安装 {agent}…',
   'remoteHost.installingDetail': '正在 {device} 上安装 {agent}，{progress}',
-  'remoteHost.noProjects': '暂无项目',
-  'remoteHost.loadingProjects': '正在读取项目…',
   'remoteHost.notResponding': '无响应 · 正在重试',
   'remoteHost.condition.offline': '{device} 离线，上次在线是 {ago}。如果刚迁移过账号，请到 {device} 用原邮箱重新登录，原会话随后可继续。',
   'remoteHost.condition.offlineNever': '{device} 离线。如果刚迁移过账号，请到 {device} 用原邮箱重新登录，原会话随后可继续。',

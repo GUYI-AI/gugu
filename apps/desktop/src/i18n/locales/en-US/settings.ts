@@ -4,7 +4,7 @@ export default {
   "accountDeletion": {
     "phoneRetryUnavailable": "The result of this step is unconfirmed. Retrying is not available.",
     "entry": "Close account",
-    "compactImpact": "Your agents, projects and files will be deleted.",
+    "compactImpact": "Your agents, groups and files will be deleted.",
     "compactHistory": "Sent messages remain, with the sender shown as \"Closed account\".",
     "compactWaive": "Forfeit the remaining {{amount}} credits",
     "sendCode": "Send code",
@@ -1004,7 +1004,7 @@ export default {
       "why": "It has the same host name and kind as “{{name}}”, which is online, while this one is offline and appeared before it. That is what a reinstall or a new data directory leaves behind: the old row does not go away on its own. Two machines can also share a name; remove it only if it is the same one.",
       "remove": "Remove",
       "confirm": "This one may have been replaced by “{{name}}”.",
-      "cascade": "The projects the account keeps for it, and the records of files kept only on it, are removed with it."
+      "cascade": "The records of files kept only on it are removed with it."
     },
     "retry": "Retry",
     "runsAsRoot": "Runs as administrator",
@@ -1030,8 +1030,8 @@ export default {
       "done": "Uninstalled from {{target}}. Sign-in was revoked and archived agents remain on the machine.",
       "failed": "Could not uninstall: {{reason}}",
       "finishCleanup": "Finish removing",
-      "keep": "Agent history, saved agent data and project files stay on this machine. Reinstall and sign in with the same account to open your archived agents.",
-      "keepAt": "Agent history and saved agent data stay in {{path}}. Project files stay in place. Reinstall and sign in with the same account to open your archived agents.",
+      "keep": "Agent history, saved agent data and the files in working folders stay on this machine. Reinstall and sign in with the same account to open your archived agents.",
+      "keepAt": "Agent history and saved agent data stay in {{path}}. Files in working folders stay in place. Reinstall and sign in with the same account to open your archived agents.",
       "label": "Uninstall Gugu server from \"{{name}}\"",
       "notInstalled": "Gugu server is no longer there. Remove it from the list.",
       "otherAccount": "Another account is signed in on this installation. Switch to that account to archive its agents before uninstalling.",

@@ -28,8 +28,8 @@ export default {
       "created": "{{name}} 已创建，消息已发送",
       "device": "选择设备",
       "deviceRequired": "请选择一台在线设备",
-      "project": "选择项目",
-      "projectRequired": "请选择 Agent 要工作的项目目录",
+      "project": "选择文件夹",
+      "projectRequired": "请选择 Agent 工作的文件夹",
       "prompt": "给 Agent 发消息…",
       "provider": "智能体",
       "providerLocked": "创建中已锁定 {{name}}",
@@ -41,7 +41,7 @@ export default {
     },
     "defaults": {
       "devicesFailed": "设备列表加载失败。请重试。",
-      "readFailed": "无法读取上次使用的设备和项目，请重新选择。",
+      "readFailed": "无法读取上次使用的设备和文件夹，请重新选择。",
       "saveFailed": "无法保存本次选择，下次可能需要重新选择。"
     },
     "devices": {
@@ -136,8 +136,8 @@ export default {
         "unsupported": "该设备上的咕咕版本过旧，无法新建文件夹",
         "unknown": "创建失败，请重试"
       },
-      "broadRoot": "这是根目录，agent 将可以修改该设备上的所有文件。建议选择具体的项目文件夹。",
-      "broadHome": "这是主目录，agent 将可以修改其中的所有文件。建议选择具体的项目文件夹。",
+      "broadRoot": "这是根目录，agent 将可以修改该设备上的所有文件。建议选择具体的文件夹。",
+      "broadHome": "这是主目录，agent 将可以修改其中的所有文件。建议选择具体的文件夹。",
       "broadUseAnyway": "仍然使用",
       "broadPickAnother": "换一个"
     },
