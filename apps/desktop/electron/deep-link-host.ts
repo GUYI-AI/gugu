@@ -105,12 +105,10 @@ export function installDeepLinkHost(deps: DeepLinkHostDeps): DeepLinkHost {
 export function registerDefaultDesktopProtocol(scheme: string, isTestMode: boolean): void {
   // @@@deeplink-register #6387 Electron-builder also declares the scheme, so installed tiers on one machine handle their own links.
   if (isTestMode) return
-  if (process.defaultApp) {
-    if (process.argv.length >= 2) {
-      // Use getAppPath(). Resolving argv[1] here uses the userData working directory (@@@app-cwd).
-      app.setAsDefaultProtocolClient(scheme, process.execPath, [app.getAppPath()])
-    }
-  } else {
+  if (!process.defaultApp) {
     app.setAsDefaultProtocolClient(scheme)
+  } else if (process.argv.length >= 2) {
+    // Use getAppPath(). Resolving argv[1] here uses the userData working directory (@@@app-cwd).
+    app.setAsDefaultProtocolClient(scheme, process.execPath, [app.getAppPath()])
   }
 }
