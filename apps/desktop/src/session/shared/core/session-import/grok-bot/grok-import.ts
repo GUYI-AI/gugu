@@ -1,8 +1,8 @@
 // Copied from OpenMausBot (https://github.com/milind-soni/OpenMausBot, Apache-2.0), shared/grok-import.ts at
 // c92fe04905bc91ab85f3ff93358b9b59d2ce1304. Modified for Gugu: the OpenMausBot package plan (grokMovePlan and its skill,
 // routine and event-note builders) and the export re-writer (grokExportDocument) are removed, the route answer type is
-// removed, a few helpers are exported, and the BOM character is
-// written as an escape; the export message, reader repairs, merge and credential refusal are unchanged. See THIRD_PARTY_NOTICES.md.
+// removed, and a few helpers are exported. The export prompt asks for material the user owns or may transfer.
+// The reader repairs, merge and credential checks follow upstream. See THIRD_PARTY_NOTICES.md.
 //
 // Moving a Grok Bot here. Grok Bot keeps a Bot's setup in its own cloud account and has no export button, so the Bot
 // writes its own: the person pastes GROK_EXPORT_PROMPT into its chat and brings back what it wrote. (Gugu: what it wrote
