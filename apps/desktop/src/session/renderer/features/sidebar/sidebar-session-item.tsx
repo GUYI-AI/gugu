@@ -1,7 +1,7 @@
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { commandRegistry } from '@renderer/lib/commands/registry';
-import { isScreenView, leaveSplit, openInWindow, showSessionBeside } from '@renderer/app/screen-layout-actions';
+import { isScreenView, leaveSplit, openInWindow, raiseWindowOf, showInWindow, showSessionBeside } from '@renderer/app/screen-layout-actions';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { blockKey } from '@/lib/sidebarJoinedGroups';
 import { AlertTriangle, LayoutGrid, PanelLeft, Sparkles } from '@/lib/icons'
@@ -57,6 +57,8 @@ import { useConversationSessionSummary } from '@/hooks/useConversationSessionSum
 import { sidebarPinMenuAction } from './sidebar-pin';
 import { setPinnedToSidebar } from './sidebar-pin-actions';
 import { rowPinOf } from './row-pin';
+import { useScreenBlock } from '@renderer/app/screen-block-context';
+import { auxWindows } from '@renderer/app/aux-windows';
 
 // @@@sessionpage otty-state — sidebar CONVERSATION row, hanging directly under its project (spec
 // session-page: conversations ARE the sessions; tasks are an invisible workspace container). A
@@ -92,7 +94,13 @@ type SidebarSessionItemProps = {
 };
 
 /** Open a session of the sidebar the way clicking its row does. */
-export function openSidebarSession(projectId: string, sessionId: string, beside = false): void {
+export function openSidebarSession(projectId: string, sessionId: string, beside = false, windowId?: string): void {
+  const content = { kind: 'session' as const, projectId, sessionId };
+  if (raiseWindowOf(content)) return;
+  if (windowId) {
+    openSessionInSessionWhenReady({ projectId, sessionId, onReady: () => showInWindow(windowId, content) });
+    return;
+  }
   // behavior session-page「键盘导航」: the highlight is the cursor, so a click moves the cursor too —
   // pressing ↓ right after clicking must continue from the row you just clicked.
   sessionKeyboardNav.syncCursorFromPointer({ kind: 'conversation', projectId, sessionId });
@@ -121,6 +129,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   sidebarPinMark = false,
   agentAvatar = false,
 }: SidebarSessionItemProps) {
+  const { windowId } = useScreenBlock();
   const { navigate } = useNavigate();
   const { currentView } = useWorkspaceSlots();
   const installed = useInstalledApps(LOCAL_HOST);
@@ -163,8 +172,10 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   const presentation = shownStatus.presentation(agentUserId, session
     ? mountedSessionPresentation(session, agentUserId)
     : sessionPresentation(listed!.summary, listed!.live, agentUserId));
-  const sessionIsActive =
-    currentView === 'session' && params.sessionId === sessionId && params.projectId === projectId;
+  const windowContent = windowId ? auxWindows.windows.get(windowId)?.content : undefined;
+  const sessionIsActive = windowId
+    ? windowContent?.kind === 'session' && windowContent.sessionId === sessionId
+    : currentView === 'session' && params.sessionId === sessionId && params.projectId === projectId;
   const sessionView = getSessionView(projectId, sessionId);
   // Active = this conversation's tab is the focused pane's active tab — kind differs by
   // conversation type ('conversation' for PTY, 'acp-chat' for ACP), so check both.
@@ -200,7 +211,8 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
 
   // A row of the inner column (a group's agents) opens inside that group: the screen stays the group's (screen-layout `entry`).
   const openSession = ({ beside = false }: { beside?: boolean } = {}) =>
-    rowVariant === 'section' ? screenLayout.withinEntry(() => openSidebarSession(projectId, sessionId, beside)) : openSidebarSession(projectId, sessionId, beside);
+    windowId ? openSidebarSession(projectId, sessionId, beside, windowId)
+      : rowVariant === 'section' ? screenLayout.withinEntry(() => openSidebarSession(projectId, sessionId, beside)) : openSidebarSession(projectId, sessionId, beside);
 
   const cursor = sessionKeyboardNav.cursor;
   const isCursor = cursor?.kind === 'conversation' && cursor.sessionId === sessionId;
@@ -231,7 +243,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
     fork: () => startSessionFork({ projectId, sessionId, navigate, translate }),
     'copy-id': () => void copySessionId(sessionId),
     'leave-split': () => leaveSplit(blockKey.session(sessionId)),
-    'open-window': () => openInWindow({ kind: 'session', projectId, sessionId }),
+    'open-window': () => openInWindow({ kind: 'session', projectId, sessionId }, undefined, windowId),
   };
   const menuItems = sessionMenu('sidebar-row', {
     pinned: isPinned,
