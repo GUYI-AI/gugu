@@ -11,9 +11,9 @@ import {
   rendererCommandReadyChannel,
   rendererCommandResultChannel,
   type RendererCommandDomain,
-} from '../src/lib/rendererCommandProtocol'
-import { UI_EVENTS } from '../src/lib/uiEvents'
-import { MAIN_UI_EVENTS } from '../src/lib/mainUiEvents'
+} from '../shared/renderer-command-protocol'
+import { UI_EVENTS } from '../shared/ui-events'
+import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
 import { FIRST_FRAME_CHANNEL, FIRST_FRAME_GLOBAL, type FirstFrameAnswer, type FirstFrameGlobal, type FirstFrameRequest } from '../shared/first-frame'
 import { documentStorage, removeStoredPreferences, storedPreferenceStrings } from '../shared/device-preferences'
@@ -113,12 +113,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // @@@5758 更新说明走主进程取:渲染层 origin 跨源,下载站不发 CORS 头,fetch 会被拦。
   fetchChangelog: (): Promise<unknown> => ipcRenderer.invoke('updates:changelog'),
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('app:get-version'),
-  getFeedbackLogTail: (): Promise<unknown> => ipcRenderer.invoke('feedback:log-tail'),
+  collectFeedback: (context: unknown): Promise<unknown> => ipcRenderer.invoke('feedback:collect', context),
   getAgentCreationTools: (): Promise<unknown> => ipcRenderer.invoke('agent-creation-tools:list'),
   writeClipboardText: (value: string): Promise<boolean> => ipcRenderer.invoke('clipboard:write-text', value),
   showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean }): Promise<unknown> => {
     return ipcRenderer.invoke('notifications:show', payload)
   },
+  prepareAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:prepare', ownerId),
+  finishAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:finish', ownerId),
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
   // #5906 —— 渲染层把一条设备命令放回 pending 之后说一声(见 main.ts 的同名通道)。

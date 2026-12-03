@@ -1,7 +1,7 @@
 import type { ConnectionStatus } from '@/session/shared/issue-providers'
 import type { IntegrationMetadata } from '@/session/renderer/features/integrations/integrations-provider'
-import { assistantAccountDisplayName } from '../assistant/assistant-app-connections'
-import type { ConnectionMetadataItem, ConnectionMetadataSnapshot } from './connection-metadata'
+import { connectionAccountDisplayName } from '@/components/connections/connected-apps'
+import type { ConnectionMetadataItem, ConnectionMetadataSnapshot } from '@/lib/connection-metadata'
 
 /** Saved does not mean verified. Pending operations suppress old health observations. */
 export function connectionMetadataView(items: IntegrationMetadata[], rows: ConnectionMetadataItem[], snapshot: ConnectionMetadataSnapshot) {
@@ -19,8 +19,8 @@ export function connectionMetadataView(items: IntegrationMetadata[], rows: Conne
     configured[item.id] = saved.length > 0
     const primary = saved.find(row => row.data.isDefault === true) ?? saved[0]
     const metadata = primary?.data.publicMetadata as Record<string, unknown> | undefined
-    const accountName = assistantAccountDisplayName(metadata?.displayName) ?? assistantAccountDisplayName(metadata?.login)
-      ?? assistantAccountDisplayName(primary?.data.displayName)
+    const accountName = connectionAccountDisplayName(metadata?.displayName) ?? connectionAccountDisplayName(metadata?.login)
+      ?? connectionAccountDisplayName(primary?.data.displayName)
     const result = primary && accountChecks.has(primary.resource_key) ? primary.data.checkResult : undefined
     if (result === 'ok' || result === 'connected' || result === 'reauth' || result === 'failed') statuses[item.id] = {
       connected: result === 'ok' || result === 'connected',capabilities: item.capabilities,

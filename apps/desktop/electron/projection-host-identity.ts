@@ -1,5 +1,5 @@
 /** Local host identity only. Neither a request envelope nor SDP supplies these fields. */
-export type ProjectionRuntimeIdentity = Readonly<{ ownerId: string; deviceId: string; runtimeInstanceId: string }>;
+type ProjectionRuntimeIdentity = Readonly<{ ownerId: string; deviceId: string; runtimeInstanceId: string }>;
 export type ProjectionIdentityLease = ProjectionRuntimeIdentity & Readonly<{
   signal: AbortSignal;
   assertCurrent(): void;

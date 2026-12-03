@@ -26,8 +26,6 @@ import type {
   SessionTuiInterrupt,
 } from './session-bundle';
 
-export type { SessionTuiInterrupt };
-
 /**
  * hooks descriptor 的结构切片 —— 只取本模块判定要用的两个字段。
  *

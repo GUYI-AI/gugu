@@ -6,7 +6,7 @@ import type { PluginFs } from '../../runtime/fs';
 import type { AgentHomeProvisioner } from '../plugin-host';
 import { createLocalPluginFs } from './local-plugin-fs';
 import { readJsonConfig, writeJsonConfig, writeTomlOverlay } from './hook-config';
-import { initializeManagedAgentHome } from './agent-home-import';
+import { initializeManagedAgentHome, readAgentHomeMarker } from './agent-home-import';
 export * from './agent-home-import';
 
 /**
@@ -33,7 +33,7 @@ export function createAgentHomeProvisioner(
         osHomeDir,
         sourceEnv,
       });
-      if (!home) return null;
+      if (!home || !(await managedAgentHomeReady(home))) return null;
       await ensureAgentHome(home);
       return home;
     },
@@ -131,7 +131,20 @@ export function resolveAgentHome(input: {
   };
 }
 
-/** A managed home works as a fresh installation until migration supplies its configuration. */
+/**
+ * The managed home replaces the user's configuration root only once its import has settled (marker written,
+ * imported or skipped), or when the user's root has nothing to import. Until then every spawn keeps using the
+ * user's root: switching earlier hides the user's sessions and settings from the CLI.
+ */
+export async function managedAgentHomeReady(home: ResolvedAgentHome): Promise<boolean> {
+  if (await readAgentHomeMarker(home)) return true;
+  const entries = await fs.readdir(home.userConfigRoot).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  return !entries.some((name) => name !== '.DS_Store');
+}
+
 export type AgentHomeSeed = 'already-present';
 export async function ensureAgentHome(home: ResolvedAgentHome): Promise<AgentHomeSeed> {
   await initializeManagedAgentHome(home);

@@ -1,16 +1,11 @@
-/**
- * spec agent-status-vocabulary「展示」—— 一个 agent 在任何一面上画成什么,只在这里定义一次。
- *
- * 三根互相独立的轴:可达(云端:账号 / 设备 / 意图 / runtime)× 读数(宿主的状态写入者)× 未读(看的人)。
- * 会话页、聊天、手机都调同一个 `presentAgentStatus`,界面之间只在密度上不同(整句、点、字形),
- * ❌ 在界面里另写一份「这个状态叫什么、什么颜色、动不动」。
- */
+/** Spec agent-status-vocabulary. Reachability, the host’s reading, and the viewer’s unread state
+ * are independent. Chat, session and phone render different densities of this same presentation. */
 import type { AgentAttention, AgentStatusView, AgentWaitKind } from './agentStatus'
 
 /** 可达:只有聊天侧有这一轴(会话页与手机会话行上的会话就在那台机器上)。 */
 export type AgentReachability = 'online' | 'offline' | 'archived' | 'removed' | 'pending'
 
-export const AGENT_STATUS_TONES = [
+const AGENT_STATUS_TONES = [
   'running',
   'parked',
   'needs_user',
@@ -97,23 +92,21 @@ const still = (tone: AgentStatusTone, label: AgentStatusLabel = tone as AgentSta
   emphasis: false,
 })
 
-/**
- * 三根轴 → 一格状态。
- * - 可达压过读数:已移除 > 不在线 > 首次快照还在途。
- * - 没有读数:可达时是「在线」,否则(会话页上没有状态源的终端会话)是 `none`,❌ 画成空闲。
- * - 读数:在跑(动)/ 后台在跑(静止)/ 需要你(按在等什么写)/ 出错 / 做完(未读才算,加粗不上色)/ 空闲
- *   (聊天侧可达时写「在线」)。
- * - 没有身份的任务只有宿主的读数:宿主连不上时,「在干活」已经说不准,不画(`null`)。
- */
+/** Reachability and lifecycle take priority. Without a reading, show online only when reachable. */
 export function presentAgentStatus(input: AgentStatusInput & { hostOnline: boolean }): AgentStatusPresentation | null
 export function presentAgentStatus(input: AgentStatusInput): AgentStatusPresentation
 export function presentAgentStatus(input: AgentStatusInput & { hostOnline?: boolean }): AgentStatusPresentation | null {
   const { reading, reachability, unseen = false, hostOnline = true, lifecycle } = input
   if (reachability === 'removed' || reachability === 'archived' || reachability === 'offline' || reachability === 'pending') return still(reachability)
   if (lifecycle) return still(lifecycle)
+  // A disconnected host cannot confirm work is still running. Keep the state unknown.
   if (!hostOnline && reading?.status === 'working') return null
-  const idle = reachability === 'online' ? still('online') : still('idle')
-  if (reading === null) return reachability === 'online' ? idle : still('none')
+  const online = reachability === 'online'
+  return reading === null ? still(online ? 'online' : 'none') : presentReading(reading, online, unseen)
+}
+
+/** The reading's own cell, once reachability and lifecycle have had their say. */
+function presentReading(reading: AgentStatusView, online: boolean, unseen: boolean): AgentStatusPresentation {
   switch (reading.status) {
     case 'working':
       return reading.detail === 'parked' ? still('parked') : { tone: 'running', label: 'running', animate: true, emphasis: false }
@@ -122,6 +115,6 @@ export function presentAgentStatus(input: AgentStatusInput & { hostOnline?: bool
     case 'error':
       return still('error')
     case 'idle':
-      return reading.detail === 'done' && unseen ? { tone: 'done', label: 'done', animate: false, emphasis: true } : idle
+      return reading.detail === 'done' && unseen ? { tone: 'done', label: 'done', animate: false, emphasis: true } : still(online ? 'online' : 'idle')
   }
 }

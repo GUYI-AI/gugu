@@ -32,14 +32,14 @@ export function ConversationProcess(props: {
     const timer = setInterval(() => setNow(clock()), 1000);
     onCleanup(() => clearInterval(timer));
   });
-  const elapsed = () => {
-    const { startedAt, endedAt } = props.process;
-    const end = props.process.live ? now() : endedAt;
-    return startedAt !== undefined && end !== undefined && Number.isFinite(startedAt) && Number.isFinite(end)
-      ? formatElapsed(Math.max(0, end - startedAt - (props.process.idleMs ?? 0))) : null;
+  const summary = () => {
+    const { startedAt, endedAt, idleMs, live } = props.process;
+    const end = live ? now() : endedAt;
+    const elapsed = startedAt !== undefined && end !== undefined && Number.isFinite(startedAt) && Number.isFinite(end)
+      ? formatElapsed(Math.max(0, end - startedAt - (idleMs ?? 0))) : null;
+    // Owner's design 0: “1m14s · 10 步”, the duration followed by the count of folded rows.
+    return processSummary(props.process, translate, elapsed);
   };
-  // owner 0 号图:「1m14s · 10 步」—— 时长后面跟这一段过程有几步(折起来的那些行一共几条)。
-  const summary = () => processSummary(props.process, translate, elapsed()) || null;
   const notice = () => commands().conversationProcessNotice?.(props.process.id);
   const label = () => notice()?.text ?? `${translate(props.process.starting ? `transcript.${props.process.starting}` : 'transcript.thinkingAndExecution')}${summary() ? `${translate('metadata.separator')}${summary()}` : ''}`;
   // 在跑:共用的运行字形代替大脑(占大脑那一格),字写「执行中 · 1m15s」;跑完换回大脑 + 用时。

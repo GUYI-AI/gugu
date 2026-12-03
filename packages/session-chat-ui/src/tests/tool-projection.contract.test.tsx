@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { toolFromItem } from '@session-chat/components/rows/tools/tool/tool.def';
+import type { SegmentCtx } from '@session-chat/core/units';
+import { defaultChatTranslator } from '@session-chat/localization';
+import type { ToolNode } from '@session-chat/model';
+import { makeContractCtx } from './contract';
+
+const fixture = { id: 'call', seq: 1, toolCallId: 'call', title: 'Call', status: 'done' } as const;
+const translate = defaultChatTranslator;
+
+function project(item: ToolNode, pending = new Set<string>()) {
+  const ctx: SegmentCtx = {
+    caches: makeContractCtx({}).caches,
+    active: true,
+    expanded: () => false,
+    plan: () => null,
+    translate,
+    pendingToolCallIds: () => pending,
+    terminalSnapshot: () => null,
+  };
+  return toolFromItem(item, ctx);
+}
+
+describe('tool row projection', () => {
+  it('keeps a zero match count and marks only the pending call as awaiting permission', () => {
+    const call: ToolNode = { ...fixture, kind: 'search-tool-call', query: 'subject', matchCount: 0, status: 'running' };
+    expect(project(call, new Set(['call']))).toMatchObject({
+      kind: 'tool', name: translate('transcript.search'), status: 'running',
+      inputSummary: 'subject (0 matches)', awaitingPermission: true,
+    });
+    expect(project(call, new Set(['other'])).awaitingPermission).toBe(false);
+  });
+
+  it('keeps provider summary and output ahead of raw fallbacks while retaining the raw request', () => {
+    const call: ToolNode = {
+      ...fixture, kind: 'unknown-tool-call', name: '', toolKind: 'other', inputSummary: 'provider summary',
+      rawInput: '{"url":"https://example.invalid"}', rawOutput: 'raw response', outputText: 'provider output', trimmedChars: 32,
+    };
+    expect(project(call)).toMatchObject({
+      name: translate('transcript.tool'), inputSummary: 'provider summary',
+      request: call.rawInput, result: 'provider output',
+      transportNote: translate('transcript.outputTrimmed', { chars: 32 }),
+    });
+    expect(project({ ...call, inputSummary: undefined, outputText: undefined })).toMatchObject({
+      inputSummary: 'https://example.invalid', result: 'raw response',
+    });
+  });
+
+  it('puts unsuccessful outcomes in completion labels and keeps the notification rows done', () => {
+    expect(project({
+      ...fixture, kind: 'subagent-done-tool-call', outcome: 'failed', name: '', agentId: 'internal-id', launchToolCallId: 'launch',
+    })).toMatchObject({
+      name: translate('transcript.subagentFailed'), status: 'done', inputSummary: undefined,
+    });
+    expect(project({
+      ...fixture, kind: 'background-command-done-tool-call', outcome: 'stopped', name: 'build', launchToolCallId: 'launch',
+    })).toMatchObject({
+      name: translate('transcript.commandStopped'), status: 'done', inputSummary: 'build',
+    });
+  });
+});

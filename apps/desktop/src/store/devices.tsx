@@ -10,21 +10,22 @@ import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAuth } from './auth'
 import { useChatStore } from './chatContext'
 import { DevicesContext } from './devicesContext'
-import { publishDirectoryDevices } from '@/session/shared/remote-sessions/session-directory'
+import { publishDirectoryDevices } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { readDeviceRevision } from '../lib/accountRevisionCoordinator'
 import type { AccountRevisionOperation } from '../lib/accountRevisionRuntime'
-import { devicesModel, readCachedDevices } from './devicesCache'
-import { useReplica } from '../lib/replica'
+import { cachedDevicesAccount, devicesModel, readCachedDevices } from './devicesCache'
+import { replica, useReplica } from '../lib/replica'
 import { withDeviceProjects } from '@gugu/core/cloud/deviceProjects'
 import { withProjectsRead } from './deviceProjectsRead'
 import { listMyDeviceProjects } from '../lib/deviceProjects'
 import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
+import { verifySshVersionOnHeartbeat } from '../lib/sshLinkChannel'
 import { withSshLinkOnline } from '../lib/sshLinkOnline'
 import { useSshLinkProblems, useSshMachineIds } from '../hooks/useSshLinkProblems'
 import { desktopIpc } from '../platform/desktopIpc'
 import { platform } from '../platform'
-import { SERVER_SSH_MACHINES_CHANNELS } from '../lib/serverSshMachines'
+import { SERVER_SSH_MACHINES_CHANNELS } from '../../shared/server-ssh-machines'
 import {
   cloudComputer,
   cloudComputerPollMs,
@@ -39,6 +40,20 @@ import {
 // (注册/心跳状态翻转/改名/删除都重拉) + rename/remove 动作。面板与 selector 共用这一份状态。
 const devicesLog = rendererLogger('devices')
 
+// Routine heartbeats do not publish directory revisions. Read just the unresolved rows while SSH and the server may disagree.
+const sshVersionReports = replica({
+  name: 'sshVersionReports',
+  scope: 'account',
+  read: async (_owner, deviceIds: readonly string[]) => {
+    const rows = await chatService.listDevices({ includePhones: true, deviceIds })
+    return rows.filter(row => deviceIds.includes(row.device_id))
+  },
+  fresh: Infinity,
+  keep: 0,
+  refreshOnFocus: true,
+  refreshEvery: 30_000,
+})
+
 export function DevicesProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
   const { user: authenticatedUser, loading: authLoading } = useAuth()
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
@@ -47,7 +62,7 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   // 界面还不活跃(active=false)时只画、不读。
   const reading = useReplica(devicesModel, [], { read: userId !== null })
   const readError = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
-  const error = readError ? String(readError.message ?? readError) : null
+  const error = readError?.message ?? null
   // 列着的(含快照)各台的项目这一次没读到:标成「上次的」。
   const devices = useMemo(() => {
     if (reading.state !== 'value') return []
@@ -68,8 +83,6 @@ export function DevicesProvider({ children, active = true }: { children: React.R
     return platform.subscribeLocalDeviceIdentified?.(() => { void refresh() })
   }, [userId, refresh])
 
-
-  // #7199 云电脑此刻怎样:replica `cloudComputer`(管家的 /state)。
   const cloud = useCloudComputer()
   // 开通、唤醒途中(管家每 3 秒问一次)每问到一次也重读设备列表:新机器第一次出现得快一点(❌ 只等 device_changed)。
   useEffect(() => {
@@ -125,9 +138,13 @@ export function DevicesProvider({ children, active = true }: { children: React.R
       // 与整读同一条:本机还没认出自己时不算失败,认出那一刻会整读一次(上面)。
       if (isLocalDeviceUnidentified(err)) return
       if (!isLifecycleCancellation(err)) {
-        devicesLog.error({ err: String((err as Error)?.message ?? err) }, 'read changed devices failed')
-        // 重读那几台的项目没成(游标会重试):重试成功前它们列着的是上次的。
-        if (projectsOf.size > 0) cache.set(withProjectsRead(readCachedDevices(), String((err as Error)?.message ?? err), readCachedDevices(), projectsOf))
+        const message = err instanceof Error ? err.message : String((err as { message?: unknown } | null)?.message ?? err)
+        devicesLog.error({ err: message }, 'read changed devices failed')
+        // 项目重读失败时保留上次快照，游标会重试。
+        if (projectsOf.size > 0) {
+          const previous = readCachedDevices()
+          cache.set(withProjectsRead(previous, message, previous, projectsOf))
+        }
       }
       throw err
     }
@@ -157,6 +174,10 @@ export function DevicesProvider({ children, active = true }: { children: React.R
         return key.removed || key.deviceId === cloudDeviceId || !known.has(key.deviceId)
       })) void cloudComputer.refresh()
       return applyDeviceRevisions(operations)
+    }, () => {
+      // Skipped revisions: every device, and the cloud computer's, read again as the mount reads them.
+      void cloudComputer.refresh()
+      return devicesModel.refresh()
     })
   }, [userId, applyDeviceRevisions, subscribeAccountRevision])
 
@@ -174,6 +195,35 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   // 侧栏、选择器、设置 → 设备同一个说法。别的机器照常读心跳。
   const sshMachineIds = useSshMachineIds()
   const linkProblems = useSshLinkProblems()
+  const pendingVersions = devices.filter(device => {
+    const reason = linkProblems.get(device.device_id)
+    return reason === 'outdated' || reason === 'updateFailed'
+  }).map(device => device.device_id).sort()
+  const reports = useReplica(sshVersionReports, userId && pendingVersions.length ? [pendingVersions] : null)
+  const heartbeats = reports.state === 'value' && !reports.error ? reports.value : null
+  useEffect(() => {
+    if (!heartbeats || !userId || cachedDevicesAccount() !== userId) return
+    const current = readCachedDevices()
+    const newer = new Map(heartbeats.map(row => [row.device_id, row]))
+    const rows = current.map(device => {
+      const report = newer.get(device.device_id)
+      if (!report || Date.parse(report.last_seen_at) <= Date.parse(device.last_seen_at)) return device
+      // Keep concurrent edits and the projects read separately from this heartbeat.
+      return { ...device, last_seen_at: report.last_seen_at, status: report.status, is_online: report.is_online, capabilities: report.capabilities }
+    })
+    if (rows.some((row, index) => row !== current[index])) devicesModel.set([], rows)
+  }, [userId, heartbeats])
+  useEffect(() => {
+    if (!userId || cachedDevicesAccount() !== userId || reading.state !== 'value' || reading.stale || reading.error) return
+    for (const device of reading.value) {
+      const problem = linkProblems.get(device.device_id)
+      if (problem === 'outdated' || problem === 'updateFailed') {
+        void verifySshVersionOnHeartbeat(device).catch(err => {
+          devicesLog.warn({ deviceId: device.device_id, err: String(err) }, 'could not verify reported SSH server protocol')
+        })
+      }
+    }
+  }, [userId, reading, linkProblems])
   // #7199 云电脑那一行补上「休眠中 / 正在唤醒 / 运行中」,再排一次(休眠中的排在在线那一组)。
   const listedHere = useMemo(
     () =>
@@ -197,9 +247,7 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   // 布局期发布:头像角标、收回着与否从这份读,首帧就要是这份,❌ 先画一帧旧的再翻。
   useLayoutEffect(() => { publishDirectoryDevices(directoryDevices) }, [directoryDevices])
 
-  const listBoundAgents = useCallback(async (deviceId: string) => {
-    return chatService.listAgentsOnDevice(deviceId)
-  }, [])
+  const listBoundAgents = useCallback(async (deviceId: string) => chatService.listAgentsOnDevice(deviceId), [])
 
   // A fresh value on every provider render re-rendered every device reader (sidebar, composer, contacts sections) even when
   // the render changed nothing they read.
@@ -207,9 +255,5 @@ export function DevicesProvider({ children, active = true }: { children: React.R
     () => ({ devices: machines, phones, loading, error, refresh, rename, remove, listBoundAgents }),
     [machines, phones, loading, error, refresh, rename, remove, listBoundAgents],
   )
-  return (
-    <DevicesContext.Provider value={value}>
-      {children}
-    </DevicesContext.Provider>
-  )
+  return <DevicesContext.Provider value={value}>{children}</DevicesContext.Provider>
 }

@@ -179,7 +179,7 @@ describe('hermes state.db 记录源', () => {
     expect(added).toContain('hermes:17#end');
   });
 
-  it('撤回(行变成 active=0、compacted=0)⇒ 整份重来;原地压缩(总结掉的行 compacted=1)⇒ 不重来，总结行不显示', async () => {
+  it('撤回(行变成 active=0、compacted=0)⇒ 整份重来;原地压缩(总结掉的行 compacted=1)⇒ 不重来，总结行读成那次压缩', async () => {
     const fixture = await loadFixture();
     const { path, db, insert } = await stageDb(fixture, fixture.messages, true);
     const source = createHermesSqliteSource({ harness: 'hermes', providerSessionId: fixture.session.id, roots: [path] }, { pollIntervalMs: 60_000 });
@@ -191,6 +191,9 @@ describe('hermes state.db 记录源', () => {
     await source.catchUp?.();
     expect(resets).toEqual([]);
     expect(texts(entries, 'user')).not.toContain('SUMMARY OF EARLIER TURNS');
+    // The summary row is that compaction, done: a step with the summary, ❌ a message anyone said.
+    expect(contentEntries(entries).filter((entry) => entry.event.kind === 'compaction').map((entry) => entry.event))
+      .toEqual([{ kind: 'compaction', compactionId: 'hermes:18', status: 'completed', summary: 'SUMMARY OF EARLIER TURNS' }]);
 
     entries.length = 0;
     db.prepare('update messages set active = 0, compacted = 0 where id = 16').run();

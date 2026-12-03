@@ -34,6 +34,8 @@ enum GuguIOSCloudOperation {
     case chatMembers(chatId: String, agentId: String)
     case chatList(agentId: String)
     case chatHistory(chatId: String, agentId: String, before: Int?, limit: Int, thread: String?)
+    /// The messages of a chat the agent can read named by `ref`: 8+ leading characters of an id, or `#<seq>` (any timeline).
+    case messagesById(chatId: String, agentId: String, ref: String)
 }
 
 private final class GuguIOSBrokerRedirects: NSObject, URLSessionTaskDelegate {
@@ -186,7 +188,7 @@ final class GuguIOSCloudBroker {
             return Spec(path: "rest/v1/gugu_device_commands", method: "PATCH", body: ["status": "error", "error": message, "completed_at": at, "claim_token": NSNull()],
                 query: [.init(name: "id", value: "eq.\(try id(command))"), .init(name: "device_id", value: "eq.\(b.deviceId)"), .init(name: "claim_token", value: "eq.\(try id(token))"), .init(name: "status", value: "eq.running"), .init(name: "select", value: "id")], prefer: "return=representation")
         case .inbox(let agent, let chat, let seq, let scan, let fence):
-            return rpc("pull_agent_inbox_v2", ["p_agent_user_id": try id(agent), "p_chat_id": try chat.map(id) as Any? ?? NSNull(), "p_after_seq": seq as Any? ?? NSNull(), "p_limit": 80, "p_scan_after": scan as Any? ?? NSNull(), "p_scan_max_ingest_seq": fence as Any? ?? NSNull()])
+            return rpc("pull_agent_inbox_v2", ["p_agent_user_id": try id(agent), "p_chat_id": try chat.map(id) as Any? ?? NSNull(), "p_after_seq": seq as Any? ?? NSNull(), "p_limit": 80, "p_scan_after": scan as Any? ?? NSNull(), "p_scan_max_ingest_seq": fence as Any? ?? NSNull(), "p_group_rules_notices": true])
         case .markRead(let agent, let chat, let message): return rpc("mark_read_on_deliver", ["p_user_id": try id(agent), "p_chat_id": try id(chat), "p_message_id": try id(message)])
         case .runtimeState(let body): return rpc("set_agent_runtime_state", body)
         case .modelSelection(let agent, let model): return rpc("report_agent_model_selection", ["p_agent_user_id": try id(agent), "p_applied": ["source": "platform", "modelId": model], "p_error": NSNull()])
@@ -207,6 +209,11 @@ final class GuguIOSCloudBroker {
         case .chatHistory(let chat, let agent, let before, let limit, let thread):
             guard (1...100).contains(limit) else { throw Self.failure("invalid_args", "History limit must be between 1 and 100") }
             return rpc("message_history_as", ["p_chat_id": try id(chat), "p_as_user_id": try id(agent), "p_before_seq": before as Any? ?? NSNull(), "p_limit": limit, "p_thread_root_id": try thread.map(id) as Any? ?? NSNull()], schema: "chat")
+        case .messagesById(let chat, let agent, let ref):
+            let seq = ref.hasPrefix("#") && (2...16).contains(ref.count) && ref.dropFirst().allSatisfy { $0.isASCII && $0.isNumber }
+            let prefix = (8...36).contains(ref.count) && ref.allSatisfy { $0.isHexDigit || $0 == "-" }
+            guard seq || prefix else { throw Self.failure("invalid_args", "A message reference is 8 or more characters of its id, or #<seq>") }
+            return rpc("messages_by_id_as", ["p_as": try id(agent), "p_id": ref.lowercased(), "p_chat_id": try id(chat)], schema: "chat")
         }
     }
 

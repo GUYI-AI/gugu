@@ -7,7 +7,7 @@ import type { HarnessPresenceFile, HarnessPresenceStatus, HooksDescriptor } from
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { log } from '@main/lib/logger';
 import { sessionBootTasks } from '../boot-tasks';
-import { isProcessAlive } from '../../../../server/process-alive';
+import { isProcessAlive } from '../../../../foundation/server/process-alive';
 import { agentHookService } from './agent-hook-service';
 import { harnessConfigRootOf } from './harness-config-roots';
 
@@ -36,9 +36,9 @@ const nodeFs: PresenceWatchFs = {
   readdir: (path) => readdir(path),
 };
 
-export const PRESENCE_POLL_MS = 500;
+const PRESENCE_POLL_MS = 500;
 /** 在跑或在等了这么久还没有它的在场文件 = 声明的协议不成立。 */
-export const PRESENCE_APPEAR_WITHIN_MS = 10_000;
+const PRESENCE_APPEAR_WITHIN_MS = 10_000;
 /** One deadline for the complete boot scan, independent of the number of surviving sessions. */
 export const PRESENCE_BOOT_TIMEOUT_MS = 2_000;
 
@@ -71,7 +71,7 @@ function presenceConfigRoots(presence: HarnessPresenceFile, sessionId: string, s
   return [...new Set([harnessConfigRootOf(sessionId), fromEnv, fallback].filter((root): root is string => Boolean(root)))];
 }
 
-export function watchPresenceInterrupt(options: {
+function watchPresenceInterrupt(options: {
   presence: HarnessPresenceFile;
   /**
    * 这次 spawn 的配置目录候选,每次找都现取:harness 自己在 hook 里报的那个(`transcript_path` 推出,见
@@ -95,8 +95,7 @@ export function watchPresenceInterrupt(options: {
   const fs = options.fs ?? nodeFs;
   const isAlive = options.isAlive ?? isProcessAlive;
   const now = options.now ?? Date.now;
-  let directory: string | null = null;
-  let pid: number | null = null;
+  let target: Awaited<ReturnType<typeof findBySession>> = null;
   let last: HarnessPresenceStatus | null = options.initialStatus ?? null;
   let activeSince: number | null = null;
   let fault: string | null = null;
@@ -120,11 +119,10 @@ export function watchPresenceInterrupt(options: {
     } else {
       activeSince ??= now();
     }
-    if (pid === null || directory === null) {
+    if (!target) {
       const sessionId = harnessSessionId();
-      const found = sessionId === undefined ? null : await findBySession(presence, options.configRoots(), sessionId, fs, isAlive);
-      if (found === null) {
-        pid = null;
+      target = sessionId === undefined ? null : await findBySession(presence, options.configRoots(), sessionId, fs, isAlive);
+      if (!target) {
         if (overdue()) {
           setFault(sessionId === undefined
             ? 'the harness has not reported its session id for this spawn'
@@ -132,8 +130,8 @@ export function watchPresenceInterrupt(options: {
         }
         return;
       }
-      ({ pid, directory } = found);
     }
+    const { pid, directory } = target;
     const path = join(directory, `${pid}.json`);
     let text: string;
     try {
@@ -144,7 +142,7 @@ export function watchPresenceInterrupt(options: {
         return;
       }
       // 进程换了(Windows 上的自重启):按会话 id 重新找,新进程照样有一段宽限去写它的文件。
-      pid = null;
+      target = null;
       last = null;
       if (activeSince !== null) activeSince = now();
       return;
@@ -266,7 +264,7 @@ export async function reconcileSurvivorsWithPresence(tmuxSessionNames: ReadonlyS
         provider: sessions.provider, providerSessionId: sessions.providerSessionId }).from(sessions);
       const fs = options.fs ?? nodeFs, isAlive = options.isAlive ?? isProcessAlive;
       const spawnEnv = options.spawnEnv ?? (async (providerId: string) =>
-        (await import('@main/core/agents/agent-run-context')).resolveLocalAgentSpawnEnv(providerId));
+        (await import('@main/core/agents/agent-spawn-env')).resolveLocalAgentSpawnEnv(providerId));
       const readings: Array<{ sessionId: string; status: HarnessPresenceStatus; writeVersion: symbol }> = [];
       for (const row of rows) {
         if (controller.signal.aborted) return;

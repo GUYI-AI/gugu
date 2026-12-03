@@ -3,8 +3,8 @@ import { observer } from 'mobx-react-lite';
 import { useEffect } from 'react';
 import { SessionMachineStatus } from './session-machine-status';
 import { useScreenBlock } from '@renderer/app/screen-block-context';
-import { auxLeadingReserve, PutBackButton } from '@renderer/app/aux-window-host';
-import { BlockGrip } from '@renderer/app/block-grip';
+import { auxLeadingReserve } from '@renderer/app/aux-window-chrome';
+import { BlockEdgeActions, BlockFrame } from '@renderer/app/block-grip';
 import { screenLayout, type WindowableContent } from '@renderer/app/screen-layout';
 import {
   closeScreenBlock,
@@ -20,17 +20,16 @@ import { edgeFirst, PANE_EDGES, PaneEdgeDropZones } from '@renderer/features/tab
 import { useTabDrag } from '@renderer/features/tabs/use-tab-drag';
 import { PaneTreeView } from '@renderer/features/tabs/pane-tree-view';
 import { TabDragOverlay } from '@renderer/features/tabs/tab-bar/tab-drag-preview';
-import { shellRestoreLaneTaken } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { screenColumnRestoreLane } from '@renderer/features/sidebar/home-column';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionViewOfRuntime } from '@shared/core/sessions/sessions';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
-import { isTaskOwnedTab } from '../../extensions/task-owned-tab';
+import { isSessionOwnedTab } from '../../apps/session-owned-tab';
 import { openSessionInSessionWhenReady } from '../open-session-in-session';
 import { PaneEmptyState } from '../pane-empty-state';
 import { keepBlockFilled } from './keep-block-filled';
 import { ChatWorkspaceNewTab } from '@renderer/features/tabs/chat-workspace-new-tab';
 import { SplitPaneHotkey, TabBarAddMenu } from '../tab-bar-actions';
-import { TabBarActionRow } from '../titlebar-actions';
 import { useSessionViewContext, useWorkspaceViewModel } from '../session-view-context';
 import { SessionActionsProvider, SessionReadyGate } from './session-actions';
 import { activeChatSessionId, CHAT_TAB_KINDS } from './session-pane-policy';
@@ -75,27 +74,27 @@ export const SessionMainColumn = observer(function SessionMainColumn() {
       const state = entry.state as { sessionId?: string; filePath?: string } | undefined;
       if (CHAT_TAB_KINDS.has(entry.kind) && state?.sessionId === pageSessionId) return { kind: 'session', projectId, sessionId: pageSessionId };
       // A tab that is one per task (#7317) is this task's own page: it never leaves for a window of its own.
-      if (parseExtensionTabKind(entry.kind) && !state?.filePath && !isTaskOwnedTab(entry)) return { kind: 'app', tabKind: entry.kind };
+      if (parseExtensionTabKind(entry.kind) && !state?.filePath && !isSessionOwnedTab(entry)) return { kind: 'app', tabKind: entry.kind };
       return null;
     }
     return null;
   };
   /** 一个任务一份的 App 页签(#7317):❌ 单独成窗(右键里没有这一项,拖出窗外也不开)。 */
-  const ownedByTask = (tabId: string): boolean => {
+  const ownedBySession = (tabId: string): boolean => {
     for (const { pane } of paneLayout.groups) {
       const entry = pane.entries.get(tabId);
-      if (entry) return isTaskOwnedTab(entry);
+      if (entry) return isSessionOwnedTab(entry);
     }
     return false;
   };
 
   /**
    * 页签右键「在新窗口打开」:App 那枚 = 这个 App,别的附页 = 这一枚单独成窗。要打开的那枚正在某扇窗里 = 把那扇窗提到前面。
-   * 会话自己那枚没有这一项:整个会话单独成窗只在内层侧栏它那一行的右键里(一处入口)。
+   * 会话自己那枚没有这一项:整个会话单独成窗在左栏它那一行(右键「在新窗口打开」、双击)和它的详情页那一格。
    */
   useEffect(() => {
     paneLayout.setWindowOpener((tabId) => {
-      if (ownedByTask(tabId)) return null;
+      if (ownedBySession(tabId)) return null;
       const content = windowContentOf(tabId);
       if (content?.kind === 'session') return null;
       if (content) return windowId ? null : () => openInWindow(content);
@@ -115,7 +114,7 @@ export const SessionMainColumn = observer(function SessionMainColumn() {
     // 一个任务一份的 App 页签不成窗(#7317)。
     openWindow: (tabId) => {
       const content = windowContentOf(tabId);
-      if (ownedByTask(tabId) || (content && windowId)) return null;
+      if (ownedBySession(tabId) || (content && windowId)) return null;
       return (at) => (content ? openInWindow(content, at) : openTabInWindow({ projectId, sessionId: pageSessionId }, paneLayout, tabId, at));
     },
   });
@@ -131,7 +130,10 @@ export const SessionMainColumn = observer(function SessionMainColumn() {
     ),
   ];
 
+  const { translate } = useSessionMessages();
+  const title = sessionRegistry.get(pageSessionId)?.sessions.get(pageSessionId)?.data.title ?? '';
   return (
+    <BlockFrame blockId={windowId ? null : blockId} content={{ kind: 'session', projectId, sessionId: pageSessionId, title }} label={translate('screen.grip')}>
     <SessionActionsProvider>
       {shownChats.map((sessionId) => (
         <SessionReadyGate key={sessionId} sessionId={sessionId} />
@@ -147,14 +149,14 @@ export const SessionMainColumn = observer(function SessionMainColumn() {
           <PaneTreeView layout={paneLayout} chatChrome={{
             actions: <SessionBlockActions />,
             addTab: <ChatWorkspaceNewTab layout={paneLayout} />,
-            leading: <SessionGrip />,
-            reserveShellRestoreLane: place.topLeft && !windowId && shellRestoreLaneTaken(),
+            reserveShellRestoreLane: screenColumnRestoreLane(place.blockId),
             leadingReservePx: windowId ? auxLeadingReserve() : undefined,
           }} renderPane={(paneId, first, last, part) => <PaneCell paneId={paneId} part={part} atLeftEdge={first} atBlockEdge={last} draggingTabId={drag.dragging} />} />
         </div>
         <TabDragOverlay />
       </DndContext>
     </SessionActionsProvider>
+    </BlockFrame>
   );
 });
 
@@ -185,10 +187,10 @@ const PaneCell = observer(function PaneCell({
   const splitEdges = draggingTabId === null ? [] : PANE_EDGES.filter((edge) => paneLayout.allowsTabEdgeDrop(paneId, draggingTabId, edge));
   const focused = sessionView.focusedRegion === 'main' && paneLayout.activePaneId === paneId;
   const strip = {
-    tabLeadingSlot: atLeftEdge ? <SessionGrip /> : undefined,
+    tabFrameStart: atLeftEdge,
     tabTrailingSlot: <TabBarAddMenu />,
     actionsSlot: atBlockEdge ? <SessionBlockActions /> : undefined,
-    reserveShellRestoreLane: atLeftEdge && block.topLeft && !block.windowId && shellRestoreLaneTaken(),
+    reserveShellRestoreLane: atLeftEdge && screenColumnRestoreLane(block.blockId),
     leadingReservePx: atLeftEdge && block.windowId ? auxLeadingReserve() : undefined,
   };
   if (part === 'bar') return <PaneProvider group={group} isFocusedPane={focused} passive><PaneContent part="bar" {...strip} /></PaneProvider>;
@@ -216,12 +218,11 @@ const PaneCell = observer(function PaneCell({
 const SessionBlockActions = observer(function SessionBlockActions() {
   const { sessionId: pageSessionId, projectId } = useSessionViewContext();
   const { paneLayout } = useWorkspaceViewModel();
-  const { windowId } = useScreenBlock();
   const sessionId = activeChatSessionId(paneLayout);
   const session = sessionId ? sessionRegistry.get(pageSessionId)?.sessions.get(sessionId) : undefined;
   const startupFailure = useSessionStartupFailure(sessionId ?? null);
   return (
-    <TabBarActionRow>
+    <BlockEdgeActions>
       <SessionMachineStatus />
       <DesktopLiveWindowHeader projectId={projectId} sessionId={sessionId} paneLayout={paneLayout} iconless />
       {/* spec session-terminal-model-switch:终端会话看不到输入框,换模型的入口在这里;通用模式的输入框里已经有一颗。
@@ -236,17 +237,6 @@ const SessionBlockActions = observer(function SessionBlockActions() {
           notStarted={!session.data.providerSessionId}
         />
       ) : null}
-      {/* 单独成窗时这里是「放回咕咕」。 */}
-      {windowId ? <PutBackButton windowId={windowId} /> : null}
-    </TabBarActionRow>
+    </BlockEdgeActions>
   );
-});
-
-/** 这一块左上的 ⋮⋮(屏上不止一块时才有,BlockGrip):按住 = 整个会话连同它分好的格子一起挪,拖出窗外 = 单独成窗。 */
-const SessionGrip = observer(function SessionGrip() {
-  const { translate } = useSessionMessages();
-  const { projectId, sessionId } = useSessionViewContext();
-  const { blockId } = useScreenBlock();
-  const title = sessionRegistry.get(sessionId)?.sessions.get(sessionId)?.data.title ?? '';
-  return <BlockGrip blockId={blockId} content={{ kind: 'session', projectId, sessionId, title }} label={translate('screen.grip')} />;
 });

@@ -4,7 +4,7 @@ import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-ho
 import { SESSION_HOME_SECTION_KEY, isSessionHomeDirectory } from '@shared/core/session-history/session-history';
 import { findRepoRoot } from './repo-root';
 
-export type LocalSessionGroup = { key: string | null; label: string | null };
+type LocalSessionGroup = { key: string | null; label: string | null };
 type SessionProject = { projectId: string; projectPath: CanonicalPath; projectName: string };
 
 /**

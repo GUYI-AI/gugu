@@ -11,12 +11,11 @@ import { IconButton } from '@/components/ui/IconButton'
 import { Pane, PaneHeader } from '@/components/ui/Pane'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { Sheet } from '@/components/ui/Sheet'
-import { withoutAssistantHome } from '@/lib/assistantHome'
+import { withoutCloudComputer } from '@/lib/cloudComputerDevice'
 import { ChevronLeft } from '@/lib/icons'
 import { queryClient } from '@/lib/replica'
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
 import { useDevicesStore } from '@/store/devicesContext'
-import type { PhoneAssistantState } from '../assistant/usePhoneAssistant'
 import { PhoneMarketAgents, PhoneMarketLocalAgents } from './PhoneMarketAgents'
 import { PhoneMarketConnections } from './PhoneMarketConnections'
 import { PhoneMarketRemoteApps } from './PhoneMarketRemoteApps'
@@ -27,7 +26,6 @@ type Area = typeof AREAS[number]
 
 interface Props {
   initialArea: Area
-  assistant?: PhoneAssistantState
   appDetail?: ExtensionAppDetailLink
   onHandledAppDetail?: () => void
   showMarketTabs: boolean
@@ -35,7 +33,7 @@ interface Props {
   onCloseInstalled(): void
 }
 
-export function PhoneMarketplace({ initialArea, assistant, appDetail, onHandledAppDetail, showMarketTabs, installedOpen, onCloseInstalled }: Props) {
+export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, showMarketTabs, installedOpen, onCloseInstalled }: Props) {
   const [area, setArea] = useState(initialArea)
   const [requestedApp, setRequestedApp] = useState(() => appDetail ? { link: appDetail, installed: true } : undefined)
   useEffect(() => { if (appDetail) setRequestedApp({ link: appDetail, installed: true }) }, [appDetail])
@@ -43,7 +41,7 @@ export function PhoneMarketplace({ initialArea, assistant, appDetail, onHandledA
   const homeId = cloudSnapshotOf(useCloudComputer())?.deviceId ?? null
   const { desktopDevices, thisPhone } = useMemo(() => {
     const endpoints = [...devices, ...(phones ?? [])]
-    const desktopDevices = deviceMachines(withoutAssistantHome(endpoints.filter(device => !isPhoneDevice(device)), homeId))
+    const desktopDevices = deviceMachines(withoutCloudComputer(endpoints.filter(device => !isPhoneDevice(device)), homeId))
       .map(machine => machine.device)
     return { desktopDevices, thisPhone: endpoints.find(device => device.is_current_device && isPhoneDevice(device)) ?? null }
   }, [devices, phones, homeId])
@@ -51,15 +49,15 @@ export function PhoneMarketplace({ initialArea, assistant, appDetail, onHandledA
   return <QueryClientProvider client={queryClient}>
     <div className="phone-market" data-testid="phone-market">
       <MarketAreas area={area} onAreaChange={setArea} showTabs={showMarketTabs}>
-        {area === 'agents' && <PhoneMarketAgents device={catalogHost} targets={desktopDevices} installed={false} onOpenApp={link => setRequestedApp({ link, installed: false })} />}
+        {area === 'agents' && <PhoneMarketAgents device={catalogHost} targets={desktopDevices} installed={false} />}
         {(area === 'apps' || requestedApp) && <MobileAppsSection mode={area === 'apps' ? 'market' : 'detail'} devices={desktopDevices}
           appDetail={requestedApp?.link} openInstalledDetail={requestedApp?.installed}
           onHandledAppDetail={onHandledAppDetail} onCloseRequestedDetail={requestedApp ? () => setRequestedApp(undefined) : undefined} />}
-        {area === 'connectors' && <PhoneMarketConnections assistant={assistant} mode="market" devices={desktopDevices} installedDeviceId={null} />}
+        {area === 'connectors' && <PhoneMarketConnections mode="market" devices={desktopDevices} installedDeviceId={null} />}
       </MarketAreas>
     </div>
     {installedOpen && <InstalledMarket initialArea={area} devices={desktopDevices} thisPhone={thisPhone}
-      assistant={assistant} onClose={onCloseInstalled} />}
+      onClose={onCloseInstalled} />}
   </QueryClientProvider>
 }
 
@@ -80,11 +78,10 @@ function MarketAreas({ area, onAreaChange, showTabs = true, children }: {
   </>
 }
 
-function InstalledMarket({ initialArea, devices, thisPhone, assistant, onClose }: {
+function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
   initialArea: Area
   devices: readonly Device[]
   thisPhone: Device | null
-  assistant?: PhoneAssistantState
   onClose(): void
 }) {
   const { t } = useTranslation('main')
@@ -112,15 +109,14 @@ function InstalledMarket({ initialArea, devices, thisPhone, assistant, onClose }
         </label>}
         <SettingsDetailNavigation.Provider value={setDetail}>
           <MarketAreas area={area} onAreaChange={setArea} showTabs={!detail}>
-            {area === 'agents' && (selected ? <>
-              <PhoneMarketRemoteApps key={`assistant:${selected.device_id}`} device={selected} devices={devices} assistant />
-              <PhoneMarketAgents key={selected.device_id} device={selected} targets={devices} installed />
-            </> : <PhoneMarketLocalAgents device={thisPhone} />)}
+            {area === 'agents' && (selected
+              ? <PhoneMarketAgents key={selected.device_id} device={selected} targets={devices} installed />
+              : <PhoneMarketLocalAgents device={thisPhone} />)}
             {area === 'apps' && (selected
               ? <PhoneMarketRemoteApps key={selected.device_id} device={selected} devices={devices} />
               : <MobileAppsSection mode="installed" devices={devices} />)}
             {area === 'connectors' && <PhoneMarketConnections key={selectedId} mode="installed" devices={devices}
-              installedDeviceId={selectedId} assistant={assistant} />}
+              installedDeviceId={selectedId} />}
           </MarketAreas>
         </SettingsDetailNavigation.Provider>
       </div>

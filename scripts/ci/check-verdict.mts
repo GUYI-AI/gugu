@@ -48,6 +48,8 @@ export interface CheckProfile {
   checks: string[]
   /** Checks a decider job may skip by design: check name -> decider check name and its output key. */
   pathFiltered?: Record<string, PathFilterCondition>
+  /** When a matrix job is skipped before expansion, GitHub reports its literal job name. */
+  skippedMatrixNames?: Record<string, string>
   noMatchReason?: 'event' | 'paths'
 }
 
@@ -390,8 +392,9 @@ function pathFilterCondition(workflow: Parsed, jobId: string, job: Parsed, label
   if (decider.strategy?.matrix !== undefined) {
     throw new Error(`${label} job ${jobId} is conditioned on matrix job ${deciderId}`)
   }
-  if (output === 'tests' && (deciderId !== 'changes' || !hasVerifiedDocsClassifier(workflow))) {
-    throw new Error(`${label} job ${jobId}: tests filter lacks the verified documentation classifier`)
+  if (['tests', 'full', 'browser', 'unit-hosted', 'unit-mac', 'policy-hosted', 'policy-mac', 'db', 'contract'].includes(output)
+    && (deciderId !== 'changes' || !hasVerifiedDocsClassifier(workflow))) {
+    throw new Error(`${label} job ${jobId}: ${output} filter lacks the verified documentation classifier`)
   }
   return {
     decider: expandJobName(String(decider.name ?? deciderId), {}, `${label} job ${deciderId} name`),
@@ -484,7 +487,7 @@ export function pinnedWorkflow(use: unknown, label: string): { path: string; sha
   return { path: match[1], sha: match[2] }
 }
 
-type DerivedJobCheck = { name: string; condition?: PathFilterCondition }
+type DerivedJobCheck = { name: string; condition?: PathFilterCondition; skippedMatrixName?: string }
 
 function jobCheckNames(
   entry: WorkflowEntry, id: string, job: Parsed, label: string, parents: WorkflowEntry[] = [],
@@ -505,9 +508,13 @@ function jobCheckNames(
       if: `${match[1]} == 'true'`, needs: caller.job.needs
     }, label)
   }
-  const names = matrixAssignments(job, `${label} job ${id}`).map((assignment) =>
-    expandJobName(String(job.name ?? id), assignment, `${label} job ${id} name`))
-  if (job.uses === undefined) return names.map((name) => ({ name, condition }))
+  const assignments = matrixAssignments(job, `${label} job ${id}`)
+  const template = String(job.name ?? id)
+  const names = assignments.map((assignment) =>
+    expandJobName(template, assignment, `${label} job ${id} name`))
+  if (job.uses === undefined) return names.map((name) => ({
+    name, condition, skippedMatrixName: condition && name !== template ? template : undefined
+  }))
   // A skipped caller may not register child checks at all. Keep calls unconditional and gate
   // the child build on the original decider output instead of inventing missing check runs.
   if (job.if !== undefined) throw new Error(`${label} job ${id}: conditional reusable callers are not supported`)
@@ -530,7 +537,8 @@ function jobCheckNames(
   })
   if (children.length === 0) throw new Error(`${job.uses}: reusable workflow has no checks`)
   return names.flatMap((name) => children.map((child) => ({
-    name: `${name} / ${child.name}`, condition: child.condition
+    name: `${name} / ${child.name}`, condition: child.condition,
+    skippedMatrixName: child.skippedMatrixName ? `${name} / ${child.skippedMatrixName}` : undefined
   })))
 }
 
@@ -571,11 +579,12 @@ export function deriveCheckProfiles(events: VerdictEvent[]): CheckProfile[] {
       }
       const checks: string[] = []
       const pathFiltered: Record<string, PathFilterCondition> = {}
+      const skippedMatrixNames: Record<string, string> = {}
       for (const [jobId, job] of Object.entries<Parsed>(workflow.jobs)) {
         if (!job || typeof job !== 'object' || Array.isArray(job)) {
           throw new Error(`${label} job ${jobId} must be an object`)
         }
-        for (const { name, condition } of jobCheckNames(entry, jobId, job, label)) {
+        for (const { name, condition, skippedMatrixName } of jobCheckNames(entry, jobId, job, label)) {
           const key = `${event.type}\0${name}`
           const previous = expectedKeys.get(key)
           if (previous) {
@@ -586,6 +595,7 @@ export function deriveCheckProfiles(events: VerdictEvent[]): CheckProfile[] {
           expectedKeys.set(key, entry.path)
           checks.push(name)
           if (condition) pathFiltered[name] = condition
+          if (skippedMatrixName) skippedMatrixNames[name] = skippedMatrixName
         }
       }
       profiles.push({
@@ -595,7 +605,8 @@ export function deriveCheckProfiles(events: VerdictEvent[]): CheckProfile[] {
         generation,
         workflow: entry.path,
         checks: checks.sort(),
-        pathFiltered
+        pathFiltered,
+        ...(Object.keys(skippedMatrixNames).length > 0 ? { skippedMatrixNames } : {})
       })
     }
     if (matchedWorkflows === 0) {
@@ -634,14 +645,26 @@ export function classifyCheckSnapshot(profiles: CheckProfile[], checkRuns: Check
       expected.set(`${profile.eventType}\0${name}`, { profile, name })
   }
   const latest = latestRunsByKey(checkRuns)
+  const matchedRuns = new Map(latest)
+  const matchedTemplates = new Set<string>()
   const missing: string[] = []
   const pending: string[] = []
   const failed: string[] = []
   const successful: string[] = []
   const skippedNotDue: string[] = []
   for (const [key, item] of expected) {
-    const run = latest.get(key)
+    let run = latest.get(key)
     const label = `${item.profile.eventType}/${item.name}`
+    const template = item.profile.skippedMatrixNames?.[item.name]
+    if (!run && template) {
+      const templateKey = `${item.profile.eventType}\0${template}`
+      const skipped = latest.get(templateKey)
+      if (!expected.has(templateKey) && skipped?.status === 'completed' && skipped.conclusion === 'skipped') {
+        run = skipped
+        matchedRuns.set(key, run)
+        matchedTemplates.add(templateKey)
+      }
+    }
     if (!run) {
       missing.push(label)
       continue
@@ -677,7 +700,7 @@ export function classifyCheckSnapshot(profiles: CheckProfile[], checkRuns: Check
   }
 
   const ignoredNotApplicable = [...latest]
-    .filter(([key]) => !expected.has(key))
+    .filter(([key]) => !expected.has(key) && !matchedTemplates.has(key))
     .map(([, run]) => `${run.event}/${run.name}`)
     .sort()
   const state: SnapshotClassification['state'] =
@@ -704,7 +727,7 @@ export function classifyCheckSnapshot(profiles: CheckProfile[], checkRuns: Check
         ? successful
             .map((label) => {
               const [event, ...name] = label.split('/')
-              const run = latest.get(`${event}\0${name.join('/')}`)
+              const run = matchedRuns.get(`${event}\0${name.join('/')}`)
               return `${label}:${run!.id}`
             })
             .sort()

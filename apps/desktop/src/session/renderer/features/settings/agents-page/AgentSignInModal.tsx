@@ -10,7 +10,7 @@ import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
 import { cancelsLoginOnClose, loginAttemptSucceeded, pendingUrlToOpen, rereadOnReturn } from './login-success';
 import { SignInLinkBody, type SignInCodeEntry, type SignInLinkPhase } from './SignInLinkBody';
 import { AcpAuthenticateSignIn } from './AcpAuthenticateSignIn';
-import { resolveSignInMethods } from './agent-account';
+import { resolveSignInMethods, signInManualCommand } from './agent-account';
 import { useAgent } from '@renderer/lib/stores/use-agents';
 import { SignInTitle } from './SignInTitle';
 import { Button } from '@renderer/lib/ui/button';
@@ -29,7 +29,7 @@ import { rendererLogger } from '@/lib/log';
  *  · 跑这家「不靠回跳」的登录方式(设备码 / 把码贴回终端)—— 浏览器在这台电脑上,回跳到不了那台机器;
  *  · 这家没有这种登录方式时,不起终端,如实说「到那台机器的终端里敲哪条命令」。
  */
-export type AgentSignInRemoteTarget = {
+type AgentSignInRemoteTarget = {
   deviceId: string;
   deviceLabel: string;
   /** 这家声明了不靠回跳的登录方式(`headlessArgs`)。 */
@@ -39,7 +39,7 @@ export type AgentSignInRemoteTarget = {
 };
 
 /** 一步登录:哪个方法、哪个程序、怎么登。 */
-export type AgentSignInStep = {
+type AgentSignInStep = {
   methodId: string;
   /**
    * 登哪个程序(#6335)。缺席 = 主程序;给了 = 那个伴随程序(Antigravity 终端腿的 `agy`)——
@@ -53,7 +53,7 @@ export type AgentSignInStep = {
   transport?: 'terminal' | 'acp-authenticate';
 };
 
-export type AgentSignInModalArgs = {
+type AgentSignInModalArgs = {
   /**
    * 登进哪个连接、读哪个连接的登录态:Claude / Codex 的账号连接;其余有连接的家登它 CLI 自己那一份时是
    * `native`(#2507,选着 API Key 时主读数是那把 key,❌ 拿它判这一趟登没登上)。Antigravity 的
@@ -98,7 +98,7 @@ export function AgentSignInModal({ providerId, providerName, steps, remote, conn
   // 这一步的程序声明了不止一种登录方法(CodeBuddy 国际版 / 中国版)时,先让用户挑;挑过的按步记着。
   const agentReading = useAgent(providerId);
   const agent = agentReading.state === 'value' ? agentReading.value : null;
-  const [chosen, setChosen] = useState<Record<number, string>>({});
+  const [chosen, setChosen] = useState<Partial<Record<number, string>>>({});
   // 远端但这家登不了 / 宿主给不了:不起终端,说清楚下一步。
   if (remote && !remote.headless) {
     const values = { provider: providerName, device: remote.deviceLabel };
@@ -119,10 +119,33 @@ export function AgentSignInModal({ providerId, providerName, steps, remote, conn
       </>
     );
   }
-  const listed = steps[index];
+  const listed = steps.at(index);
   if (!listed) return null;
   // 远端只走终端登录那一种(见 `remote`),不摆选择。
   const choices = remote ? [] : resolveSignInMethods(agent?.capabilities, listed.program);
+  // 这份 CLI 的登录命令在窗口里跑不通(OpenCode 2.x):不起它，说清楚去终端里登。
+  const manual = remote || listed.program !== undefined
+    ? null
+    : signInManualCommand(choices.find((method) => method.id === listed.methodId), agent);
+  if (manual) {
+    const values = { provider: providerName, version: manual.version };
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>{translate('agentsPage.signInToProvider', { provider: providerName })}</DialogTitle>
+        </DialogHeader>
+        <DialogContentArea className="flex flex-col gap-3">
+          <p className="text-sm text-foreground">{translate('agentsPage.signInManualOnly', values)}</p>
+          <CommandBlock command={manual.command} />
+        </DialogContentArea>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {translate('common.close')}
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
   if (choices.length > 1 && chosen[index] === undefined) {
     return (
       <>
@@ -311,20 +334,17 @@ function LinkSignIn({
   const failed = startFailed || (exit !== null && (!exitedCleanly || exitGraceOver));
   // 登录命令自己打出来的最后几行是给人看的原话(厂商写给用户的),不是我们的内部异常。
   const failure = !startFailed && failed ? exit?.tail || null : null;
-  const phase: SignInLinkPhase = failed
-    ? 'failed'
-    : exit !== null || (submittedAt !== null && !askingAgain)
-      ? 'verifying'
-      : !login || (!link && !login.userCode)
-        ? 'starting'
-        : 'waiting';
+  const signInPhase = (): SignInLinkPhase => {
+    if (failed) return 'failed';
+    if (exit || (submittedAt !== null && !askingAgain)) return 'verifying';
+    return login && (link || login.userCode) ? 'waiting' : 'starting';
+  };
   // 宿主读得出「在不在要码」(新版本)⇒ 只在它要的时候开;读不出(老版本的机器)⇒ 留手动入口。
-  const hostReadsPrompt = login?.awaitingInput !== undefined;
-  const codeEntry: SignInCodeEntry | null = login && !failed
+  const signInCode = (): SignInCodeEntry | null => login && !failed
     ? {
         open: login.awaitingInput === true || revealed,
         rejected: askingAgain,
-        canReveal: !hostReadsPrompt || returned,
+        canReveal: login.awaitingInput === undefined || returned,
         kind: login.inputKind ?? 'code',
         onReveal: () => setRevealed(true),
         onSubmit: (code) => {
@@ -337,6 +357,24 @@ function LinkSignIn({
 
   const remoteValues = remote ? { provider: providerName, device: remote.deviceLabel } : null;
 
+  const linkFooter = () => (
+      <DialogFooter>
+        <Button variant="outline" onClick={failed ? onClose : () => {
+          bindingRef.current?.dispose(true);
+          bindingRef.current = null;
+          onClose();
+        }}>
+          {translate(failed ? 'common.close' : 'agentsPage.signInCancel')}
+        </Button>
+        {failed ? <Button variant="default" onClick={() => setAttempt((n) => n + 1)}>
+          {translate('agentsPage.signInRetry')}
+        </Button> : <Button variant="default" disabled={!link} onClick={() => link && openExternalLinkInBrowser(link)}
+          data-testid="agent-sign-in-open-page">
+          <ExternalLink className="h-4 w-4" />
+          {translate('agentsPage.signInOpenPage')}
+        </Button>}
+      </DialogFooter>
+  );
   return (
     <>
       <DialogHeader>
@@ -349,47 +387,14 @@ function LinkSignIn({
       </DialogHeader>
       <DialogContentArea className="pt-1" data-testid="agent-sign-in-link-body">
         <SignInLinkBody
-          phase={phase}
+          phase={signInPhase()}
           link={link}
           userCode={login?.userCode ?? null}
-          codeEntry={codeEntry}
+          codeEntry={signInCode()}
           failure={failure}
         />
       </DialogContentArea>
-      <DialogFooter>
-        {failed ? (
-          <>
-            <Button variant="outline" onClick={onClose}>
-              {translate('common.close')}
-            </Button>
-            <Button variant="default" onClick={() => setAttempt((n) => n + 1)}>
-              {translate('agentsPage.signInRetry')}
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button
-              variant="outline"
-              onClick={() => {
-                bindingRef.current?.dispose(true);
-                bindingRef.current = null;
-                onClose();
-              }}
-            >
-              {translate('agentsPage.signInCancel')}
-            </Button>
-            <Button
-              variant="default"
-              disabled={!link}
-              onClick={() => link && openExternalLinkInBrowser(link)}
-              data-testid="agent-sign-in-open-page"
-            >
-              <ExternalLink className="h-4 w-4" />
-              {translate('agentsPage.signInOpenPage')}
-            </Button>
-          </>
-        )}
-      </DialogFooter>
+      {linkFooter()}
     </>
   );
 }

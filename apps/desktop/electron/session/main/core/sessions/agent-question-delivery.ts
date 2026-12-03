@@ -1,7 +1,7 @@
 import { questionAnswerError, type PendingRequest, type Settlement } from '@gugu/session-core/session-record';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { log } from '@main/lib/logger';
-import type { AskAnswer } from '../asks';
+import type { AskAnswer, AskResult } from '../asks/ask';
 import { publicQuestionCard, type PublicQuestionCard } from './agent-question-model';
 
 type Question = PendingRequest & { origin: NonNullable<PendingRequest['origin']> };
@@ -12,18 +12,36 @@ export function questionDeliveryPayload(sourceLink: string | undefined, answerMe
   return { sourceLink: sourceLink ?? null, answerMessageId, deliveryVersion: 1, ...(publicCard ? { publicCard } : {}) };
 }
 
+function validStoredQuestionLink(sourceLink: unknown): boolean {
+  return sourceLink == null || (typeof sourceLink === 'string' && Boolean(parseConversationLink(sourceLink)?.messageId));
+}
+
+function restoredAnswerId(settlement: Settlement, data: Record<string, unknown>): string {
+  const legacyId = settlement.itemId.replace(/^agent-question:/, '');
+  // Old pending cards had no outbox id. Their UUID can safely become one before the first answer.
+  // Never replay an old resolved card: its former process used a different, unrecorded id.
+  return data.deliveryVersion === 1 && typeof data.answerMessageId === 'string' ? data.answerMessageId
+    : settlement.state === 'pending' && settlement.itemId.startsWith('agent-question:') ? legacyId : '';
+}
+
+function restoredQuestionAnswer(settlement: Settlement, questions: NonNullable<Settlement['questions']>): AskAnswer | null {
+  if (settlement.optionId === 'discuss') return { optionId: 'discuss', by: settlement.resolvedBy ?? 'owner' };
+  if (!settlement.optionId) return null;
+  try {
+    const answers: unknown = JSON.parse(settlement.optionId);
+    if (!Array.isArray(answers) || questionAnswerError(questions, answers)) return null;
+    return { optionId: 'answered', by: settlement.resolvedBy ?? 'owner', answers };
+  } catch { return null; }
+}
+
 export function restoredAgentQuestion(settlement: Settlement): { request: Question; answerMessageId: string; answer?: AskAnswer } | null {
   if (settlement.origin?.source !== 'agent-question' || settlement.kind !== 'question' || !settlement.questions?.length
     || !settlement.title || !['pending', 'resolved'].includes(settlement.state)) return null;
   const payload = settlement.origin.payload;
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
   const data = payload as Record<string, unknown>;
-  if (data.sourceLink != null && (typeof data.sourceLink !== 'string' || !parseConversationLink(data.sourceLink)?.messageId)) return null;
-  const legacyId = settlement.itemId.replace(/^agent-question:/, '');
-  // Old pending cards had no outbox id. Their UUID can safely become one before the first answer.
-  // Never replay an old resolved card: its former process used a different, unrecorded id.
-  const answerMessageId = data.deliveryVersion === 1 && typeof data.answerMessageId === 'string' ? data.answerMessageId
-    : settlement.state === 'pending' && settlement.itemId.startsWith('agent-question:') ? legacyId : '';
+  if (!validStoredQuestionLink(data.sourceLink)) return null;
+  const answerMessageId = restoredAnswerId(settlement, data);
   if (!uuid.test(answerMessageId)) return null;
   const request: Question = { itemId: settlement.itemId, kind: 'question', title: settlement.title,
     skippable: true, canDiscuss: true,
@@ -31,17 +49,12 @@ export function restoredAgentQuestion(settlement: Settlement): { request: Questi
     ...(settlement.askedAt !== undefined ? { askedAt: settlement.askedAt } : {}),
     origin: { source: 'agent-question', payload: questionDeliveryPayload(typeof data.sourceLink === 'string' ? data.sourceLink : undefined, answerMessageId,publicQuestionCard(payload)) } };
   if (settlement.state === 'pending') return { request, answerMessageId };
-  if (settlement.optionId === 'discuss') return { request, answerMessageId, answer: { optionId: 'discuss', by: settlement.resolvedBy ?? 'owner' } };
-  if (!settlement.optionId) return null;
-  try {
-    const answers: unknown = JSON.parse(settlement.optionId);
-    if (!Array.isArray(answers) || questionAnswerError(settlement.questions, answers)) return null;
-    return { request, answerMessageId, answer: { optionId: 'answered', by: settlement.resolvedBy ?? 'owner', answers } };
-  } catch { return null; }
+  const answer = restoredQuestionAnswer(settlement, settlement.questions);
+  return answer ? { request, answerMessageId, answer } : null;
 }
 
 export function deliverAgentQuestionAnswer(sessionId: string, projectId: string, request: Question, answerMessageId: string,
-  result: Promise<import('../asks').AskResult>): void {
+  result: Promise<AskResult>): void {
   void result.then(async (answer) => {
     if (typeof answer === 'string') return;
     const submitted = Boolean(answer.answers);

@@ -64,48 +64,35 @@ function mentionChip(mention: MdastMention): Element {
   const text = mentionLabel(mention);
   // A file's place stays whole: the name is what gets cut when the pill is too wide (`fileLabelParts`).
   const { name, place } = mention.mentionKind === 'file' ? fileLabelParts(text) : { name: text, place: '' };
-  const span = (className: string, value: string): Element => ({ type: 'element', tagName: 'span', properties: { className: [className] }, children: [{ type: 'text', value }] });
+  const span = (className: string, value: string): Element => element('span', { className: [className] }, [{ type: 'text', value }]);
   const label = place ? [span('gg-md-mention-label', name), span('gg-md-mention-place', place)] : [span('gg-md-mention-label', name)];
-  const icon: Element = {
-    type: 'element',
-    tagName: 'span',
-    properties: {
-      className: ['gg-md-mention-icon'],
-      dataIcon: mention.iconUrl ? 'url' : mention.mentionKind,
-      dataIconUrl: mention.iconUrl,
-      // A file's slot draws its family glyph (`FileMark`), read from the name.
-      dataIconName: mention.mentionKind === 'file' ? name : undefined,
-    },
-    children: [],
-  };
-  return {
-    type: 'element',
-    tagName: 'span',
-    properties: {
-      className: ['gg-md-mention'],
-      dataMentionId: id,
-      dataMentionLabel: mention.label,
-      dataMentionKind: mention.mentionKind,
-      dataPaneOpener: '',
-      dataMentionEngine: mention.engine,
-      dataMentionTitle: mention.title,
-      dataMentionTone: mention.tone,
-      // The label is cut to one line: the whole of it, then where it points.
-      title: [text, ...(text === id ? [] : [id]), ...(mention.title ? [mention.title] : [])].join('\n'),
-    },
-    children: mention.mentionKind ? [icon, ...label] : label,
-  };
+  const icon = element('span', {
+    className: ['gg-md-mention-icon'],
+    dataIcon: mention.iconUrl ? 'url' : mention.mentionKind,
+    dataIconUrl: mention.iconUrl,
+    // A file's slot draws its family glyph (`FileMark`), read from the name.
+    dataIconName: mention.mentionKind === 'file' ? name : undefined,
+  });
+  return element('span', {
+    className: ['gg-md-mention'],
+    dataMentionId: id,
+    dataMentionLabel: mention.label,
+    dataMentionKind: mention.mentionKind,
+    dataPaneOpener: '',
+    dataMentionEngine: mention.engine,
+    dataMentionTitle: mention.title,
+    dataMentionTone: mention.tone,
+    // The label is cut to one line: the whole of it, then where it points.
+    title: [text, ...(text === id ? [] : [id]), ...(mention.title ? [mention.title] : [])].join('\n'),
+  }, mention.mentionKind ? [icon, ...label] : label);
 }
 
 function imageChip(image: Element, slot: boolean): Element {
   const src = typeof image.properties.src === 'string' ? image.properties.src : '';
   const alt = typeof image.properties.alt === 'string' && image.properties.alt ? image.properties.alt : src;
-  return {
-    type: 'element',
-    tagName: src ? 'a' : 'span',
-    properties: { className: ['gg-md-image'], ...(src ? { href: src, dataPaneOpener: '' } : {}), ...(src && slot ? { dataGgImage: '' } : {}) },
-    children: [{ type: 'text', value: alt }],
-  };
+  return element(src ? 'a' : 'span',
+    { className: ['gg-md-image'], ...(src ? { href: src, dataPaneOpener: '' } : {}), ...(src && slot ? { dataGgImage: '' } : {}) },
+    [{ type: 'text', value: alt }]);
 }
 
 function rehypeChips(mentions: readonly MdastMention[], imageSlots = false) {
@@ -115,7 +102,7 @@ function rehypeChips(mentions: readonly MdastMention[], imageSlots = false) {
         if (child.type !== 'element') return child;
         const slot = typeof child.properties.id === 'string' ? child.properties.id : '';
         const index = slot.startsWith(SANITIZED_MENTION_SLOT) ? Number(slot.slice(SANITIZED_MENTION_SLOT.length)) : -1;
-        const mention = mentions[index];
+        const mention = Number.isInteger(index) && index >= 0 ? mentions.at(index) : undefined;
         if (mention) return mentionChip(mention);
         if (child.tagName === 'img') return imageChip(child, imageSlots);
         if (child.tagName === 'a') child.properties.dataPaneOpener = '';
@@ -151,7 +138,7 @@ function artifactBlock(node: RootContent, id: BlockId, source: string | undefine
 function readerText(node: Nodes | MdastMention): string {
   if (node.type === 'mention') return mentionLabel(node as MdastMention);
   if (node.type === 'break') return '\n';
-  if ('value' in node && typeof node.value === 'string') return node.value;
+  if ('value' in node) return node.value;
   if ('children' in node) return (node.children as Nodes[]).map(readerText).join('');
   return '';
 }
@@ -186,9 +173,7 @@ function hasPendingStrong(nodes: readonly Nodes[]): boolean {
   return false;
 }
 
-/** Split a parsed message into blocks; `nextId` hands out ids in document order. */
-/** `markdown` is the text `tree` was parsed from: it says whether a fence has closed yet. */
-export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: string): Block[] {
+function transcriptHast(tree: Root) {
   const artifacts: RootContent[] = [];
   const mentions: MdastMention[] = [];
   const children = tree.children.map((child): RootContent => {
@@ -198,18 +183,20 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
   });
   const hast = toHast({ type: 'root', children }, {
     handlers: {
-      ggArtifact: (_state: State, node: ArtifactNode): Element => ({
-        type: 'element',
-        tagName: ARTIFACT_TAG,
-        properties: { dataIndex: node.index },
-        children: [],
-      }),
+      ggArtifact: (_state: State, node: ArtifactNode) => element(ARTIFACT_TAG, { dataIndex: node.index }),
       mention: (_state: State, node: MdastMention): Element => {
         mentions.push(node);
-        return { type: 'element', tagName: 'span', properties: { id: `${MENTION_SLOT}${mentions.length - 1}` }, children: [] };
+        return element('span', { id: `${MENTION_SLOT}${mentions.length - 1}` });
       },
     } as never,
   }) as HastRoot;
+  return { artifacts, mentions, hast };
+}
+
+/** Split a parsed message into blocks; `nextId` hands out ids in document order. */
+/** `markdown` is the text `tree` was parsed from: it says whether a fence has closed yet. */
+export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: string): Block[] {
+  const { artifacts, mentions, hast } = transcriptHast(tree);
   const rehype = unified().use(markdownRehypePlugins(TRANSCRIPT_DIALECT, [rehypeChips(mentions), rehypeLinkIcons])).freeze();
 
   // Which markdown nodes each html run came from (by source offset): their text feeds find and screen readers.
@@ -277,9 +264,22 @@ export function documentToHtml(text: string, options: MarkdownDialectOptions & {
   // The dialect turned a leading `---` block into a yaml code node; a fenced ```yaml on line 1 starts with fences, not `---`.
   const frontmatter = !!options.frontmatter && /^---\r?\n/.test(source.text) && tree.children[0]?.type === 'code';
   const hast = toHast(tree, { allowDangerousHtml: options.trust === 'document' }) as HastRoot;
-  const after = [...(options.sourceLines ? [rehypeSourceLines(source.lineOf)] : []), rehypeChips([], true), rehypeDocumentBlocks(frontmatter)];
+  const after = [...(options.sourceLines ? [rehypeSourceLines(source.lineOf, source.text)] : []), rehypeChips([], true), rehypeDocumentBlocks(frontmatter)];
   const rehype = unified().use(markdownRehypePlugins(options, after)).freeze();
   return toHtml(rehype.runSync(hast as never) as unknown as HastRoot);
+}
+
+function isDisplayMath(node: Element): boolean {
+  return node.tagName === 'pre' && node.children.some((child) =>
+    child.type === 'element' && (child.properties.className as string[] | undefined)?.includes('language-math'));
+}
+
+/** The body's lines, excluding a code block's opening fence and any matching closing fence. */
+function codeBodyLines(lines: readonly string[], { start, end }: NonNullable<Element['position']>, inPre: boolean) {
+  const fence = inPre ? /^(`{3,}|~{3,})/.exec(lines[start.line - 1]?.slice(start.column - 1) ?? '')?.[1] : undefined;
+  const closed = !!fence && end.line > start.line && (lines[end.line - 1]?.trim().startsWith(fence) ?? false);
+  const first = start.line + (fence ? 1 : 0);
+  return { first, last: Math.max(first, end.line - (closed ? 1 : 0)) };
 }
 
 /**
@@ -288,22 +288,41 @@ export function documentToHtml(text: string, options: MarkdownDialectOptions & {
  * block's lines. After the sanitizer, which keeps each node's position; read back through the rewrites (`lineOf`: a
  * one-line `$$…$$` is set as three). Display math says them on a `div` around its `pre`: KaTeX, after this, replaces the
  * `pre` whole.
+ *
+ * A selection's lines come from finer marks, `data-file-source-start` / `-end` (the contract of the desktop's own file
+ * preview): each run of the source's text is a `span` saying its first and last line, and a code block's `code` the lines
+ * of its body (not its fences). The page's own text between blocks (the newlines HTML puts around a loose list item's
+ * paragraphs, a code block's language) has none, so it is never counted as a line of the file.
  */
-function rehypeSourceLines(lineOf: (line: number) => number) {
-  const isMath = (node: Element) =>
-    node.tagName === 'pre' && node.children.some((c) => c.type === 'element' && (c.properties.className as string[] | undefined)?.includes('language-math'));
-  const stamp = (nodes: ElementContent[] | HastRoot['children'], top: boolean) => {
+function rehypeSourceLines(lineOf: (line: number) => number, source: string) {
+  const lines = source.split(/\r?\n/);
+  const sourceMarks = (first: number, last: number) => ({ dataFileSourceStart: lineOf(first), dataFileSourceEnd: lineOf(last) });
+  const stamp = (nodes: ElementContent[] | HastRoot['children'], top: boolean, inPre: boolean) => {
     nodes.forEach((node, i) => {
+      if (node.type === 'text') {
+        // Blank text says nothing (and a span between raw HTML's table rows would be moved out of the table).
+        if (node.position && node.value.trim()) nodes[i] = element('span', sourceMarks(node.position.start.line, node.position.end.line), [node]);
+        return;
+      }
       if (node.type !== 'element') return;
       if (node.position && (top || node.tagName === 'li' || node.tagName === 'tr')) {
         const dataLine = `${lineOf(node.position.start.line)}-${lineOf(node.position.end.line)}`;
-        if (isMath(node)) nodes[i] = { type: 'element', tagName: 'div', properties: { dataLine }, children: [node] };
+        if (isDisplayMath(node)) nodes[i] = { type: 'element', tagName: 'div', properties: { dataLine, ...sourceMarks(node.position.start.line, node.position.end.line) }, children: [node] };
         else node.properties = { ...node.properties, dataLine };
       }
-      stamp(node.children, false);
+      // Code and math renderers consume their raw text: their element says the lines, their text stays as it is.
+      if (node.tagName === 'code' && node.position) {
+        const { first, last } = codeBodyLines(lines, node.position, inPre);
+        const marks = sourceMarks(first, last);
+        // KaTeX replaces an inline formula's `code` whole: its lines go on a span around it.
+        if (!inPre && (node.properties.className as string[] | undefined)?.includes('language-math')) nodes[i] = element('span', marks, [node]);
+        else node.properties = { ...node.properties, ...marks };
+        return;
+      }
+      stamp(node.children, false, node.tagName === 'pre');
     });
   };
-  return () => (tree: HastRoot) => stamp(tree.children, true);
+  return () => (tree: HastRoot) => stamp(tree.children, true, false);
 }
 
 const element = (tagName: string, properties: Element['properties'], children: ElementContent[] = []): Element => ({ type: 'element', tagName, properties, children });
@@ -341,7 +360,9 @@ function rehypeDocumentBlocks(frontmatter: boolean) {
       const line = dataLine === undefined ? {} : { dataLine };
       const pairs = frontmatter && index === first && lang === 'yaml' ? propertiesOf(textOf(code)) : null;
       if (pairs) {
-        return element('dl', { className: ['gg-md-props'], ...line }, pairs.flatMap(([key, value]) => [element('dt', {}, [{ type: 'text', value: key }]), element('dd', {}, [{ type: 'text', value }])]));
+        const { dataFileSourceStart, dataFileSourceEnd } = code.properties;
+        const marks = dataFileSourceStart === undefined ? {} : { dataFileSourceStart, dataFileSourceEnd };
+        return element('dl', { className: ['gg-md-props'], ...line, ...marks }, pairs.flatMap(([key, value]) => [element('dt', {}, [{ type: 'text', value: key }]), element('dd', {}, [{ type: 'text', value }])]));
       }
       const head = element('div', { className: ['gg-md-code-head'] }, [
         element('span', {}, lang ? [{ type: 'text', value: lang }] : []),

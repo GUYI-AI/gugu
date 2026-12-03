@@ -1,9 +1,9 @@
 // @@@2062 反馈草稿本地持久化。截图改「提交才上传」后,草稿期的图只以 dataURL 留在本地(绝不进
-// 公有桶,隐私红线),关窗保留、重开续填。文字/模块小,图 dataURL 可达数 MB(4 张)→ 统一用
+// 公有桶,隐私红线),关窗保留、重开续填。文字小,图 dataURL 可达数 MB(4 张)→ 统一用
 // IndexedDB(localStorage 会超配额);按 userId 分键,共享机上不串草稿。
 
 export type FeedbackDraftImage = { id: string; dataUrl: string; name: string }
-export type FeedbackDraft = { content: string; module: string; images: FeedbackDraftImage[] }
+type FeedbackDraft = { content: string; images: FeedbackDraftImage[] }
 
 const DB_NAME = 'gugu-feedback-draft'
 const STORE = 'draft'
@@ -37,7 +37,7 @@ export async function loadFeedbackDraft(userId: string): Promise<FeedbackDraft |
       req.onerror = () => reject(req.error)
     })
     if (!row) return null
-    return { content: row.content ?? '', module: row.module ?? 'chat', images: row.images ?? [] }
+    return { content: row.content ?? '', images: row.images ?? [] }
   } finally {
     db.close()
   }

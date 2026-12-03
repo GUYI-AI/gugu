@@ -1,5 +1,5 @@
 import { agentHomeOperationSchema } from '@gugu/session-core/workspace-server/agent-config'
-import { AGENT_HOME_CALL, ATTACH_EXIT } from '../session/main/core/pty/attach/attach-protocol'
+import { AGENT_HOME_CALL, ATTACH_EXIT } from '../foundation/server/attach-protocol'
 import { accountRequestError, callAccountProcess } from './account-call'
 import { readServerAccount } from './server-layout'
 

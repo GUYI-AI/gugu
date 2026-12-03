@@ -9,11 +9,11 @@ import type { AppDb } from '@main/db/client';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import type { RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival';
 import type { SessionLife } from './session-life';
-import { setTaskNamer } from './task-name';
+import { setSessionNamer } from './session-name';
 
-// Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
-beforeEach(() => setTaskNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
-afterEach(() => setTaskNamer(null));
+// Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
+beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
+afterEach(() => setSessionNamer(null));
 
 /**
  * spec session-graph 的归档合同,打在真 SQLite 上。
@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData }, clipboard: {}, nativeImage: {} }));
 // Only the assistant ownership UI helper is replaced; close/delete/archive below are real.
-vi.mock('@/lib/myAssistant', () => ({ myAssistant: { peek: () => ({ state: 'unknown' }), fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => undefined } }));
+vi.mock('@/lib/retiredAssistant', async (original) => ({ ...(await original<object>()), retiredAssistant: { peek: () => ({ state: 'unknown' }), fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => undefined } }));
 
 vi.mock('./sendMessage', () => ({ drainSessionMessageOutbox: vi.fn(async () => undefined) }));
 vi.mock('./session-life', async importOriginal => ({
@@ -541,7 +541,7 @@ describe('archiveSession', () => {
         ],
         unreached: [{ deviceId: 'dev-d', label: 'dev-d', detail: 'offline' }],
       }));
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, appSpawn: vi.fn(), sessionHome: vi.fn(),
+      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, accountProjects: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
         sessions,
         archive: async (_deviceId, sessionId) => {
           archivedThere.push(sessionId);
@@ -571,7 +571,7 @@ describe('archiveSession', () => {
     it('那台机器收不动的那一条说出来,别的照收;问不到别的机器也说出来', async () => {
       insertSession('parent');
       insertSession('child', { parent: 'parent' });
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, appSpawn: vi.fn(), sessionHome: vi.fn(),
+      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, accountProjects: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
         sessions: async () => ({ sessions: [remote('b-child', 'dev-b', 'parent')], unreached: [] }),
         archive: async () => {
           throw new Error('on "dev-b" (device:dev-b): failed to stop ACP conversation');
@@ -588,7 +588,7 @@ describe('archiveSession', () => {
       });
 
       insertSession('second');
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, appSpawn: vi.fn(), sessionHome: vi.fn(),
+      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, accountProjects: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
         sessions: async () => {
           throw new Error('not signed in');
         },
@@ -605,7 +605,7 @@ describe('archiveSession', () => {
     it('不勾「连同子会话」就只动点名的这一条,别的机器一台都不问', async () => {
       insertSession('only');
       const sessions = vi.fn();
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(), appMessage, appCall });
+      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, accountProjects: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(), appMessage, appCall });
       await archiveSession('p1', 'only');
       expect(sessions).not.toHaveBeenCalled();
     });
@@ -824,90 +824,6 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
     await expect(restoring).resolves.toMatchObject({ id: 'archive-race', archivedAt: null });
     expect(identityHost.restore).toHaveBeenCalledExactlyOnceWith({ projectId: 'p1', sessionId: 'archive-race' }, receipt);
     expect(fixture.sqlite.prepare('SELECT id FROM sessions').all()).toEqual([{ id: 'archive-race' }]);
-  });
-
-  it.each([false, true])('closes through real identity cleanup and SQLite archival, delete-started=%s', async (deleteStarted) => {
-    insert('assistant-task');
-    insert('assistant-unbound');
-    insert('started-task');
-    insert('other-task');
-    const { closeLocalAssistant } = await import('@/lib/assistantClose');
-    const { createAgentSchedule, getAutomation, listAutomations, softDeleteAutomation } = await import('../automations/repo');
-    const schedules = new Map<string, string>();
-    for (const sessionId of ['assistant-task', 'assistant-unbound', 'started-task', 'other-task']) {
-      const { automation } = await createAgentSchedule({
-        agentSessionId: sessionId, projectId: 'p1', name: sessionId,
-        prompt: 'Continue the original task', provider: 'codex',
-        triggerConfig: { expr: '', at: Date.now() + 3_600_000, tz: 'UTC' },
-      });
-      schedules.set(sessionId, automation.id);
-    }
-    const startedSchedule = schedules.get('started-task')!;
-    const originalSchedule = fixture.sqlite.prepare('SELECT * FROM automations WHERE id = ?').get(startedSchedule);
-    const originalRuns = fixture.sqlite.prepare('SELECT * FROM automation_runs WHERE automation_id = ?').all(startedSchedule);
-    const { createAgent, updateAgent, listAgents } = await import('@gugu/core');
-    const home = await mkdtemp(join(tmpdir(), 'gugu-close-chain-'));
-    const env = { GUGU_HOME: home };
-    const binding = new Map([['assistant-id', 'assistant-task'], ['child-id', 'started-task']]);
-    for (const [agentId, sessionId] of binding) {
-      await createAgent({ name: agentId, gugu_user_id: agentId, agent_type: 'codex' }, env);
-      await updateAgent({ guguUserId: agentId }, { cache: { emdash_session_id: sessionId, sessionpage_owner_user_id: 'owner' } }, env);
-    }
-    const summary = (id: string, agentId: string) => ({ conversationId: id, projectId: 'p1', title: id, agent: { userId: agentId } });
-    const own = summary('assistant-task', 'assistant-id');
-    const unbound = summary('assistant-unbound', 'assistant-id');
-    const child = summary('started-task', 'child-id');
-    const removedIdentities: string[] = [];
-    const { releaseAgentLocalFootprint } = await import('../../../../sessionpage/agent-local-footprint');
-    identityHost.release.mockImplementation(async identity => {
-      await releaseAgentLocalFootprint({ agentUserId: identity.userId, identityRemoved: true, env });
-    });
-    const wipeHome = vi.fn(async () => {});
-    const resetLocalState = vi.fn();
-    try {
-      await closeLocalAssistant({ assistantId: 'assistant-id', deleteStarted }, { own: [own, unbound], started: [child] }, {
-        listSessions: async () => [own, unbound, child].filter(session => fixture.sqlite.prepare('SELECT id FROM sessions WHERE id = ?').get(session.conversationId)),
-        // Use the real SQLite repository at the automation RPC boundary. Close,
-        // identity cleanup, archive and Restore below keep their real implementation.
-        listAutomations,
-        deleteAutomation: async id => { await softDeleteAutomation(id); },
-        removeAgent: async agentId => {
-          removedIdentities.push(agentId); // Inject only the cloud single-write receipt.
-          const sessionId = binding.get(agentId)!;
-          await archiveSession('p1', sessionId, {}, { userId: agentId, removedAt: '2026-10-31T03:00:00Z' });
-        },
-        archiveSession: async (projectId, sessionId) => { await archiveSession(projectId, sessionId, { removeSocialIdentity: false }); },
-        wipeHome, resetLocalState,
-      });
-      expect(wipeHome).toHaveBeenCalledOnce();
-      expect(resetLocalState).toHaveBeenCalledOnce();
-      expect(removedIdentities).toEqual(deleteStarted ? ['child-id', 'assistant-id'] : ['assistant-id']);
-      const history = await listSessionHistory({ source: 'gugu', status: 'archived' });
-      expect(history.rows.map(row => row.gugu?.sessionId).sort()).toEqual(['assistant-task', 'assistant-unbound', 'started-task']);
-      expect(archivedAt('assistant-unbound')).not.toBeNull();
-      await expect(restoreSession('p1', 'assistant-task')).resolves.toMatchObject({ id: 'assistant-task' });
-      expect(await getAutomation(schedules.get('assistant-task')!)).toBeNull();
-      expect(await getAutomation(schedules.get('assistant-unbound')!)).toBeNull();
-      expect(await getAutomation(schedules.get('other-task')!)).toMatchObject({ agentSessionId: 'other-task', enabled: true });
-      if (deleteStarted) {
-        expect(await getAutomation(startedSchedule)).toBeNull();
-        await expect(restoreSession('p1', 'started-task')).resolves.toMatchObject({ id: 'started-task' });
-        expect(await listAgents(env)).toEqual([]);
-      } else {
-        expect((await listAgents(env)).map(agent => agent.gugu_user_id)).toEqual(['child-id']);
-        expect(await getAutomation(startedSchedule)).toMatchObject({
-          id: startedSchedule, agentSessionId: 'started-task', enabled: true,
-          agentSession: { archived: true, gone: false },
-        });
-        expect(fixture.sqlite.prepare('SELECT * FROM automations WHERE id = ?').get(startedSchedule)).toEqual(originalSchedule);
-        expect(fixture.sqlite.prepare('SELECT * FROM automation_runs WHERE automation_id = ?').all(startedSchedule)).toEqual(originalRuns);
-        await expect(restoreSession('p1', 'started-task')).resolves.toMatchObject({ id: 'started-task', archivedAt: null });
-        const restoredSchedule = (await listAutomations()).find(row => row.id === startedSchedule);
-        expect(restoredSchedule).toMatchObject({ id: startedSchedule, agentSessionId: 'started-task', enabled: true });
-        expect(restoredSchedule?.agentSession?.archived).toBeUndefined();
-        expect(fixture.sqlite.prepare('SELECT * FROM automation_runs WHERE automation_id = ?').all(startedSchedule)).toEqual(originalRuns);
-      }
-    } finally { await rm(home, { recursive: true, force: true }); }
   });
 
   it('把这条会话放回列表', async () => {

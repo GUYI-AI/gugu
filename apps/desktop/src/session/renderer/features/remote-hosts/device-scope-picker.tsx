@@ -14,12 +14,13 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus';
 import type { DeviceScopeNotice } from './device-scope-notice';
+import { isSshAttention } from './connection-status';
 import { headerConnectionState } from './header-connection-state';
 import { LOCAL_DEVICE_SCOPE, deviceScopeTrayDevices, type DeviceScopeStore } from './device-scope-store';
 import { MachinePicker } from './machine-picker';
 import { useWakeCloudOnce } from './use-wake-cloud-once';
 
-export type SelectedRemoteDevice = {
+type SelectedRemoteDevice = {
   deviceId: string;
   device: RemoteHostDevice;
 };
@@ -45,7 +46,7 @@ export const DeviceScopePicker = observer(function DeviceScopePicker({
   const { translate } = useSessionMessages();
   useEffect(() => remoteHostsStore.start(), []);
   const machines = deviceScopeTrayDevices(
-    translate('task.deviceLocal'),
+    translate('session.deviceLocal'),
     [...remoteHostsStore.hosts.values()].map(({ device }) => ({
       device,
       connection: remoteHostsStore.connectionState(device.id),
@@ -79,7 +80,8 @@ export const DeviceScopeStatus = observer(function DeviceScopeStatus({
 }) {
   const deviceId = store.effective((id) => remoteHostsStore.hosts.has(id));
   const device = deviceId === LOCAL_DEVICE_SCOPE ? null : remoteHostsStore.device(deviceId);
-  const state = device ? headerConnectionState(remoteHostsStore.connectionState(device.id)) : null;
+  const connection = device ? remoteHostsStore.connectionState(device.id) : null;
+  const state = headerConnectionState(connection);
   const { t } = useTranslation('common');
   const { translate } = useSessionMessages();
   if (!device || !state) return null;
@@ -91,6 +93,7 @@ export const DeviceScopeStatus = observer(function DeviceScopeStatus({
   return (
     <ConnectionStatus
       state={state}
+      word={isSshAttention(connection) ? translate(`remoteHost.ssh.${connection}`) : undefined}
       lastSeenAt={device.lastSeenAt}
       subject={withName ? device.label : null}
       detail={detail}

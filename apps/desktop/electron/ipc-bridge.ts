@@ -5,18 +5,15 @@ import {
   rendererCommandReadyChannel,
   rendererCommandResultChannel,
   type RendererCommandDomain,
-} from '../src/lib/rendererCommandProtocol'
+} from '../shared/renderer-command-protocol'
 import {
-  EXTENSION_INSTALL_CONSENT_METHOD,
-  EXTENSION_PICK_DISPATCH_TARGET_METHOD,
-  EXTENSION_CONFIRM_RESOURCE_REMOVAL_METHOD,
-  EXTENSION_CHOOSE_CREDENTIAL_METHOD,
-  EXTENSION_EXPORT_VOICE_NOTE_METHOD,
+  APP_INSTALL_CONSENT_METHOD,
+  APP_PICK_DISPATCH_TARGET_METHOD,
+  APP_CHOOSE_CREDENTIAL_METHOD,
   INSTALL_CONSENT_HUMAN_WINDOW_MS,
 } from '../src/session/shared/extensions/host-actions'
-import { rendererDrawingId } from './window-drawer'
-
-let _window: BrowserWindow | null = null
+import { rendererDrawingId } from './foundation/window-drawer'
+import { registeredMainWindow as _window, setRegisteredMainWindow } from './foundation/main-window'
 
 interface PendingRendererCommand {
   accept: (result: unknown) => void
@@ -42,12 +39,9 @@ const RENDERER_COMMAND_TIMEOUT_MS = 30_000
  * 而它们等的是进程、不是人,30 秒不回就是真出事了。
  */
 const HUMAN_DECISION_TIMEOUT_MS = new Map<string, number>([
-  [EXTENSION_INSTALL_CONSENT_METHOD, INSTALL_CONSENT_HUMAN_WINDOW_MS + 30_000],
-  [EXTENSION_PICK_DISPATCH_TARGET_METHOD, INSTALL_CONSENT_HUMAN_WINDOW_MS + 30_000],
-  // #50 The assistant page's own question before a delete, and its save dialog: as long as the person takes.
-  [EXTENSION_CONFIRM_RESOURCE_REMOVAL_METHOD, INSTALL_CONSENT_HUMAN_WINDOW_MS + 30_000],
-  [EXTENSION_EXPORT_VOICE_NOTE_METHOD, INSTALL_CONSENT_HUMAN_WINDOW_MS + 30_000],
-  [EXTENSION_CHOOSE_CREDENTIAL_METHOD, INSTALL_CONSENT_HUMAN_WINDOW_MS + 30_000],
+  [APP_INSTALL_CONSENT_METHOD, INSTALL_CONSENT_HUMAN_WINDOW_MS + 30_000],
+  [APP_PICK_DISPATCH_TARGET_METHOD, INSTALL_CONSENT_HUMAN_WINDOW_MS + 30_000],
+  [APP_CHOOSE_CREDENTIAL_METHOD, INSTALL_CONSENT_HUMAN_WINDOW_MS + 30_000],
 ])
 
 const pendingByDomain = new Map<RendererCommandDomain, Map<string, PendingRendererCommand>>(
@@ -72,16 +66,11 @@ function isRendererRpcErrorResult(result: unknown): result is RendererRpcErrorRe
   )
 }
 
-/** The actual application host registered by main.ts; never infer it from window enumeration order. */
-export function getMainWindow(): BrowserWindow | null {
-  return _window && !_window.isDestroyed() ? _window : null
-}
-
 export function setMainWindow(win: BrowserWindow): void {
   if (_window && _window !== win) {
     rejectReadyWaiters(new Error('Renderer window changed before command channel became ready'))
   }
-  _window = win
+  setRegisteredMainWindow(win)
   resetRendererCommandReadiness('Renderer window changed before command response')
   win.webContents.on(
     'did-start-navigation',
@@ -100,7 +89,7 @@ export function setMainWindow(win: BrowserWindow): void {
   win.on('blur', notifyFocusChange)
   win.once('closed', () => {
     if (_window !== win) return
-    _window = null
+    setRegisteredMainWindow(null)
     resetRendererCommandReadiness('Renderer closed before command response')
     rejectReadyWaiters(new Error('Renderer closed before command channel became ready'))
   })
@@ -263,7 +252,7 @@ function notifyFocusChange(): void {
   for (const listener of focusListeners) listener()
 }
 
-const rawInvokeRendererExtensions = makeInvoker('extensions')
+const rawInvokeRendererApps = makeInvoker('extensions')
 
 /** Scales an image in the window's renderer (src/lib/imagePreview.ts scaleImage); see electron/imagePreview.ts. */
 export const invokeRendererImages = makeInvoker('images')
@@ -277,7 +266,7 @@ export const invokeRendererImages = makeInvoker('images')
  * of having its action delivered to a renderer that draws a *different* tab strip. ❌ 不做「反正大概率是主窗口」的假设。
  * Refs #2374.
  */
-export function invokeRendererExtensions(
+export function invokeRendererApps(
   method: string,
   params: unknown,
   embedderId: number,
@@ -291,7 +280,7 @@ export function invokeRendererExtensions(
       Object.assign(new Error('This surface is drawn by a window that has no App command channel'), { code: 'unavailable' }),
     )
   }
-  return rawInvokeRendererExtensions(method, params)
+  return rawInvokeRendererApps(method, params)
 }
 
 export function setupRendererCommandIpcHandlers(): void {

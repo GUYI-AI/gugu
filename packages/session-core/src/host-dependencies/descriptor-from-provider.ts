@@ -40,6 +40,7 @@ function toDescriptor(
     commands: hostDep.binaryNames,
     ...(hostDep.knownPaths ? { knownPaths: hostDep.knownPaths } : {}),
     skipVersionProbe: hostDep.skipVersionProbe,
+    ...(hostDep.programKind ? { programKind: hostDep.programKind } : {}),
     versionArgs: hostDep.versionArgs,
     ...(hostDep.versionLine ? { versionLine: hostDep.versionLine } : {}),
     probeEnv,

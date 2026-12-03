@@ -42,7 +42,7 @@ vi.mock('@/session/renderer/lib/ipc', () => ({
   } },
 }));
 // What is installed here, as the replica reads it (a value): the test's inventory, switches and publishers.
-vi.mock('@/session/renderer/features/extensions/installed-extensions', () => {
+vi.mock('@/session/renderer/features/apps/installed-apps', () => {
   const installed = {
     get manifests() { return state.inventory; },
     get origins() { return {}; },
@@ -68,7 +68,7 @@ vi.mock('@/components/ChatAreaPanel', async () => {
 const { AppConversationSurfaceHost } = await import('../../../../apps/desktop/src/components/appSlot/AppConversationSurfaceHost');
 const { readShellSlots } = await import('../../../../apps/desktop/src/lib/shellSlots');
 const { followRendererSession, queryClient } = await import('../../../../apps/desktop/src/lib/replica');
-const { appConversationSurfaceShows, publishAppConversationSurfaces, readAppConversationSurfaceBridge } = await import('../../../../apps/desktop/src/lib/appConversationSurfaceBridge');
+const { appConversationSurfaceShows, readAppConversationSurfaceBridge } = await import('../../../../apps/desktop/src/lib/appConversationSurfaceBridge');
 
 let root: Root;
 let host: HTMLDivElement;
@@ -86,8 +86,8 @@ const waiting = () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   };
 };
-const note = async (extensionId: string) => {
-  await act(async () => { for (const listener of state.inventoryNotes) listener({ extensionId }); });
+const note = async (appId: string) => {
+  await act(async () => { for (const listener of state.inventoryNotes) listener({ extensionId: appId }); });
   // What the note put (the App undrawn) reaches the host on react-query's turn: a task boundary, not a wall-clock wait.
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 };
@@ -288,91 +288,3 @@ describe('the native conversation beside an App\'s page', () => {
   });
 });
 
-describe('46: the host\'s row above it (`conversationSurface.header`)', () => {
-  const headed = (id: string, version = '1.0.0') => ({ id, version, contributes: { conversationSurface: { binding: 'main', placement: 'side-panel', header: 'assistant' } } });
-  const answer = (header: 'assistant' | null, ownerId = 'owner-a') => ({ success: true, data: { ownerId,
-    bindings: { today: { ownerId, name: 'main', chatId: CHAT, handle: 'handle-today', authority: 'first-today', header } } } });
-  const headers = () => readAppConversationSurfaceBridge()?.getHeaders();
-
-  it('published with the conversation only as main verified it (the account\'s own assistant chat) and the App declares it', async () => {
-    state.inventory = [headed('today')];
-    query.mockResolvedValue(answer('assistant'));
-    await render();
-    expect(published()).toEqual({ today: CHAT });
-    expect(headers()).toEqual({ today: { kind: 'assistant', ownerId: 'owner-a' } });
-  });
-
-  it('main found it is not that chat: the conversation without the row; an App that never declared it: no row, whatever main says', async () => {
-    state.inventory = [headed('today')];
-    query.mockResolvedValue(answer(null));
-    await render();
-    expect(published()).toEqual({ today: CHAT });
-    expect(headers()).toEqual({});
-    await act(async () => root.unmount());
-    root = createRoot(host);
-    state.inventory = [placing('today')];
-    query.mockResolvedValue(answer('assistant'));
-    await render();
-    expect(published()).toEqual({ today: CHAT });
-    expect(headers()).toEqual({});
-  });
-
-  // Real window (verify-pass1 11-b): the built-in assistant's composer said 「和咕咕聊天」; the App's said the generic
-  // 「发送消息…」. Over the account's own assistant chat (the row's word) it now says what the built-in's did, with the name
-  // the row shows. Control (the parent commit): no placeholder was passed, whatever the chat.
-  it('over the own assistant chat the composer says 「和<its name>聊天」, as the built-in\'s; any other chat keeps the ordinary one', async () => {
-    const { installAssistantShellBridge, publishAssistantShell } = await import('../../../../apps/desktop/src/lib/assistantShellBridge');
-    installAssistantShellBridge();
-    const shell = (chatId: string | null, ownerId = 'owner-a') => publishAssistantShell({ cloudAvailable: false, canHostHere: true, cloud: null, loadError: null,
-      assistant: { id: 'assistant-1', display_name: '咕咕', avatar: null, created_at: null }, assistantState: 'found', ownerName: null, ownerId, chatId, home: null, setup: null, member: null, preparing: false });
-    const placeholder = () => (state.panels.at(-1)?.chrome as { placeholder?: string } | undefined)?.placeholder;
-    await act(async () => shell(CHAT));
-    state.inventory = [headed('today')];
-    query.mockResolvedValue(answer('assistant'));
-    await render();
-    // The built-in's own wording (assistant catalog `chat.placeholder`), in the test's language.
-    expect(placeholder()).toBe('和咕咕聊天');
-    // And the row above the composer (AppComposerRow: the 自定义 hint, the App's capsule), only over that chat.
-    const header = () => (state.panels.at(-1)?.chrome as { composerHeader?: unknown } | undefined)?.composerHeader;
-    expect(header()).toBeTruthy();
-    // The shell's assistant is another chat's, or another account's: the ordinary placeholder.
-    await act(async () => shell(OTHER_CHAT));
-    expect(placeholder()).toBeUndefined();
-    expect(header()).toBeUndefined();
-    await act(async () => shell(CHAT, 'owner-b'));
-    expect(placeholder()).toBeUndefined();
-    // Main did not verify it as that chat: the ordinary placeholder too.
-    await act(async () => shell(CHAT));
-    await act(async () => root.unmount());
-    root = createRoot(host);
-    query.mockResolvedValue(answer(null));
-    await render();
-    expect(drawn()).not.toBeNull();
-    expect(placeholder()).toBeUndefined();
-    await act(async () => shell(null));
-  });
-
-  it('the bridge keeps a row only with a conversation it draws: never one for an App with none beside it', async () => {
-    const row = { kind: 'assistant', ownerId: 'owner-a' } as const;
-    await act(async () => publishAppConversationSurfaces({ today: CHAT }, { today: row, notes: row }));
-    expect(headers()).toEqual({ today: row });
-    await act(async () => publishAppConversationSurfaces({}));
-  });
-
-  it('goes at once with the conversation: an account switch, a withdrawn grant or choice (main names it), the App switched off', async () => {
-    for (const leave of [
-      async () => { state.owner = 'owner-b'; query.mockResolvedValue(answer(null, 'owner-b')); await render(); },
-      async () => { waiting(); await note('today'); },
-      async () => { state.disabled = ['today']; await render(); },
-    ]) {
-      await act(async () => root.unmount());
-      root = createRoot(host);
-      Object.assign(state, { owner: 'owner-a', inventory: [headed('today')], disabled: [] });
-      query.mockReset().mockResolvedValue(answer('assistant'));
-      await render();
-      expect(headers()).toEqual({ today: { kind: 'assistant', ownerId: 'owner-a' } });
-      await leave();
-      expect(headers()).toEqual({});
-    }
-  });
-});

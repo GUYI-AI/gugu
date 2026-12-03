@@ -131,7 +131,7 @@ export type TweenRegistry = {
 
 // ── createTweenRegistry ───────────────────────────────────────────────────────
 
-export type TweenRegistryOptions = {
+type TweenRegistryOptions = {
   durationMs?: number;
   reducedMotion?: () => boolean;
   /**

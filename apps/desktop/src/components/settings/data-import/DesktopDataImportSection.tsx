@@ -18,7 +18,7 @@ export function DesktopDataImportSection({ onClose }: { onClose: () => void }) {
   )
 }
 
-export function AgentHomeMigrationResults() {
+function AgentHomeMigrationResults() {
   const { t } = useTranslation('main')
   const reading = useReplica(agentHomeUpgradeResults, [])
   const preparing = reading.state === 'value' && reading.value.some((home) => home.migrationPreparation)
@@ -35,7 +35,7 @@ export function AgentHomeMigrationResults() {
   return <AgentHomeMigrationResultList homes={reading.value} />
 }
 
-export function TerminalConfigImports({ machine }: { machine: string | null }) {
+function TerminalConfigImports({ machine }: { machine: string | null }) {
   const { t } = useTranslation('main')
   const reading = useReplica(agentConfigImportHomes, [machine])
   if (reading.state === 'error') return <p role="status" className="gg-import-meta">{t('agentHome.migrationReadFailed')}</p>

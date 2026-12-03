@@ -21,7 +21,7 @@ import { ChatPickSheet, type ChatPickRow, type ChatPickSection } from './ChatPic
 import { NoteEditor } from './NoteEditor'
 import { useGroupMentionProvider } from './useGroupMentionProvider'
 import { DispatchMachine } from './DispatchMachine'
-import { takeDispatchAsks, type DispatchAsked } from './dispatchAsk'
+import { takeDispatchAsks, type DispatchAsked } from '@/lib/dispatchAsk'
 
 const NEW_AGENT = 'new:agent'
 

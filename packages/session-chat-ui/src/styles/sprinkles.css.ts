@@ -226,4 +226,3 @@ export const sx = createSprinkles(
   colorProps,
   borderProps
 );
-export type Sprinkles = Parameters<typeof sx>[0];

@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./turn-files', () => ({ prefetchFiles: vi.fn() }));
 
 vi.mock('../sessions/session-conversation-read', () => ({
   markNativeConversationVisible: vi.fn(), nativeConversationUnread: () => [], nativeOwnerNotificationUnread: () => [],
@@ -12,7 +11,6 @@ const state = vi.hoisted(() => ({
   legacyStarts: vi.fn(),
   unsubscribe: vi.fn(),
   unsubscribeSessions: vi.fn(),
-  unwatch: vi.fn(),
   /** 设了就让订阅停在「等底」那一步,直到测试放行。 */
   gate: null as null | Promise<void>,
 }));
@@ -20,11 +18,7 @@ const state = vi.hoisted(() => ({
 vi.mock('@main/lib/events', () => ({
   events: { emit: (event: { name: string }, data: unknown, topic?: string) => state.emits.push({ name: event.name, data, topic }) },
 }));
-vi.mock('./task-exchanges', () => ({
-  readTaskExchanges: () => ({ entries: [], cursor: 0, hasMore: false }),
-  watchTaskExchanges: (id: string, _request: unknown, changed: () => void) => state.pushes.set(id, changed),
-  unwatchTaskExchanges: (id: string) => state.unwatch(id),
-}));
+
 vi.mock('./create-session', () => ({
   createSession: async () => ({ ok: true, value: { conversationId: 'c-new', projectId: 'p', title: 'hi' } }),
 }));
@@ -72,7 +66,6 @@ beforeEach(() => {
   state.legacyStarts.mockClear();
   state.unsubscribe = vi.fn();
   state.unsubscribeSessions = vi.fn();
-  state.unwatch = vi.fn();
   state.gate = null;
 });
 
@@ -83,15 +76,6 @@ describe('会话时间线路由(本机、别的电脑、手机同一张)', () =>
     await expect(call(813, 'sessionSubscribe', input)).resolves.toMatchObject({ ok: true });
     expect(state.legacyStarts).toHaveBeenCalledTimes(2);
     releaseSubscriptionsOf(812); releaseSubscriptionsOf(813);
-  });
-  it('task exchange subscriptions are scoped to the requesting connection and released with it', async () => {
-    await call(700, 'taskExchangesSubscribe', { conversationId: 'task', fromSessionId: 'assistant', subscriptionId: 'exchange-a' });
-    await call(701, 'taskExchangesUnsubscribe', { subscriptionId: 'exchange-a' });
-    expect(state.unwatch).not.toHaveBeenCalled();
-    state.pushes.get('700:exchange-a')!({});
-    expect(state.emits.at(-1)).toMatchObject({ name: 'session:task-exchanges', topic: 'exchange-a' });
-    releaseSubscriptionsOf(700);
-    expect(state.unwatch).toHaveBeenCalledWith('700:exchange-a');
   });
   it('推送按订阅号发(topic = subscriptionId),❌ 一件事推给每条线', async () => {
     await call(1_000_001, 'sessionSubscribe', { conversationId: 'c1', subscriptionId: 'sub-1', cursor: null });

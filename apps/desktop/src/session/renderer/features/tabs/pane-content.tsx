@@ -1,6 +1,7 @@
 import { useDroppable } from '@dnd-kit/core';
 import { observer } from 'mobx-react-lite';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import type { TabProvider } from './core/tab-provider';
 import { createPaneDimensionSink, PaneDimensionProvider, type PaneDimensionSink } from './pane-dimension-provider';
 import { usePaneContext } from './pane-context';
 import { TabBar } from './tab-bar';
@@ -23,7 +24,7 @@ type PaneContentProps = {
    */
   part?: 'all' | 'bar' | 'body';
   emptyState?: ReactNode;
-  tabLeadingSlot?: ReactNode;
+  tabFrameStart?: boolean;
   tabTrailingSlot?: ReactNode;
   actionsSlot?: ReactNode;
   hideTabBar?: boolean;
@@ -37,12 +38,12 @@ type PaneContentProps = {
 /** One actual pane: its page, with the session's strip over it unless the strip is drawn above a pair. */
 export const PaneContent = observer(function PaneContent({ part = 'all', ...props }: PaneContentProps) {
   return part === 'bar'
-    ? <TabBar leadingSlot={props.tabLeadingSlot} tabTrailingSlot={props.tabTrailingSlot} actionsSlot={props.actionsSlot} reserveShellRestoreLane={props.reserveShellRestoreLane} leadingReservePx={props.leadingReservePx} />
+    ? <TabBar frameStart={props.tabFrameStart} tabTrailingSlot={props.tabTrailingSlot} actionsSlot={props.actionsSlot} reserveShellRestoreLane={props.reserveShellRestoreLane} leadingReservePx={props.leadingReservePx} />
     : <PaneBody {...props} hideTabBar={props.hideTabBar || part === 'body'} underStrip={part === 'body'} />;
 });
 
 const PaneBody = observer(function PaneBody({
-  emptyState, tabLeadingSlot, tabTrailingSlot, actionsSlot, hideTabBar,
+  emptyState, tabFrameStart, tabTrailingSlot, actionsSlot, hideTabBar,
   reserveShellRestoreLane, leadingReservePx, contentOverlay, underStrip, conversationsOnly = false,
 }: Omit<PaneContentProps, 'part'> & { underStrip: boolean }) {
   const { paneId, pane, isFocusedPane } = usePaneContext();
@@ -98,7 +99,7 @@ const PaneBody = observer(function PaneBody({
   const unavailable = active && (!pane.registry.has(active.kind) || isUnavailableTabResource(active.resource)) ? active : null;
   const kinds = [...new Set(pane.resolvedTabs.map((tab) => tab.kind))];
   const recent = useRetainedTabs(kinds, active ? [active.kind] : [], pane.resolvedTabs.filter((tab) => tab.resource.holdsUnsaved).map((tab) => tab.kind));
-  const retained = new Set([...recent, ...pane.registry.all().filter((provider) => provider.keepMounted && kinds.includes(provider.kind)).map((provider) => provider.kind)]);
+  const retained = new Set([...recent, ...pane.registry.all().filter((provider: TabProvider) => provider.keepMounted && kinds.includes(provider.kind)).map((provider: TabProvider) => provider.kind)]);
   const fullscreen = tabFullscreen.isOn(pane);
   return (
     <div ref={shellRef} className={fullscreen ? 'flex min-w-0 flex-col overflow-hidden bg-background' : 'flex h-full min-w-0 flex-col overflow-hidden'} style={fullscreen ? (underStrip ? FULLSCREEN_UNDER_STRIP_STYLE : FULLSCREEN_STYLE) : undefined} data-tab-fullscreen={fullscreen ? '' : undefined}
@@ -109,11 +110,11 @@ const PaneBody = observer(function PaneBody({
         event.preventDefault();
         void pane.go(id, event.button === 3 ? -1 : 1);
       }}>
-      {pane.resolvedTabs.length > 0 && !hideTabBar && <TabBar leadingSlot={tabLeadingSlot} tabTrailingSlot={tabTrailingSlot} actionsSlot={actionsSlot} reserveShellRestoreLane={reserveShellRestoreLane} leadingReservePx={leadingReservePx} />}
+      {pane.resolvedTabs.length > 0 && !hideTabBar && <TabBar frameStart={tabFrameStart} tabTrailingSlot={tabTrailingSlot} actionsSlot={actionsSlot} reserveShellRestoreLane={reserveShellRestoreLane} leadingReservePx={leadingReservePx} />}
       <div ref={setContentRef} data-pane-content="" tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 bg-tab-face">
         <PaneDimensionProvider sink={pane}>
           {isOver && <div data-pane-content-drop-preview="" className="pointer-events-none absolute inset-0 z-20 bg-foreground/10" />}
-          {pane.registry.all().filter((provider) => retained.has(provider.kind) && (!conversationsOnly || provider.conversation)).map((provider) => {
+          {pane.registry.all().filter((provider: TabProvider) => retained.has(provider.kind) && (!conversationsOnly || provider.conversation)).map((provider: TabProvider) => {
             const Content = provider.TabContent;
             return (
               <RetainedTabContent key={provider.kind} visible={!unavailable && active?.kind === provider.kind} className="absolute inset-0" data-pane-layer={provider.kind} data-pane-layer-key={provider.kind} data-pane-tab={active?.kind === provider.kind ? active?.tabId : undefined}>

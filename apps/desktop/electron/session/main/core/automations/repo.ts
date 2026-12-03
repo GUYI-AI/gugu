@@ -32,7 +32,7 @@ import type {
   TriggerConfig,
 } from '@shared/core/automations/config';
 import { storedAutomationSessionConfig } from '@shared/core/automations/config';
-import { getLocalTimeZone } from '@shared/core/automations/timezone';
+import { LAUNCH_TIME_ZONE } from '@shared/core/automations/timezone';
 import {
   compareSessionSchedules,
   MISSED_RUN_CODES,
@@ -41,7 +41,8 @@ import {
 } from '@shared/core/automations/session-schedule';
 import { assertValidCronTrigger } from '@shared/core/automations/validation';
 import { assertTimeZone, MIN_ONE_TIME_LEAD_MS } from './schedule-time';
-import { taskName } from '@main/core/sessions/task-name';
+import { parseRunError } from './utils';
+import { sessionName } from '@main/core/sessions/session-name';
 
 /**
  * The one way this module inserts or updates automation_runs rows. `write` performs the write and returns the rows it
@@ -60,7 +61,7 @@ function writeRuns(at: number, write: () => AutomationRunRow[]): AutomationRun[]
   return runs;
 }
 
-const DEFAULT_TZ = getLocalTimeZone();
+const DEFAULT_TZ = LAUNCH_TIME_ZONE;
 
 export function assertValidAutomationInput(input: {
   triggerConfig: TriggerConfig;
@@ -123,7 +124,7 @@ function mapAutomationRow(row: AutomationRow): Automation {
 }
 
 /**
- * #7221 给 agent 排的那几条补上「谁建的」:那条会话的名字(task-name.ts 的那一个名字),
+ * #7221 给 agent 排的那几条补上「谁建的」:那条会话的名字(session-name.ts 的那一个名字),
  * `gone` 只指身份行已删除;可恢复归档单独标记。读的是这台机器自己的会话表。
  */
 export async function withAgentSessions(list: Automation[]): Promise<Automation[]> {
@@ -141,7 +142,7 @@ export async function withAgentSessions(list: Automation[]): Promise<Automation[
   return list.map((automation) => {
     if (!automation.agentSessionId) return automation;
     const row = byId.get(automation.agentSessionId);
-    const name = row ? taskName(row) : null;
+    const name = row ? sessionName(row) : null;
     return { ...automation, agentSession: { name, gone: !row, ...(row?.archivedAt != null ? { archived: true } : {}) } };
   });
 }
@@ -163,26 +164,6 @@ function mapAutomationRows(rows: AutomationRow[]): Automation[] {
     const automation = mapAutomationRowSafely(row);
     return automation ? [automation] : [];
   });
-}
-
-function parseRunError(raw: string | null | undefined): RunError | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (
-      parsed !== null &&
-      typeof parsed === 'object' &&
-      'step' in parsed &&
-      'code' in parsed &&
-      typeof (parsed as RunError).step === 'string' &&
-      typeof (parsed as RunError).code === 'string'
-    ) {
-      return parsed as RunError;
-    }
-  } catch {
-    // fall through
-  }
-  return null;
 }
 
 function parseSnapshotTriggerConfig(raw: string, runId: string): TriggerConfig {
@@ -243,18 +224,7 @@ function mapAutomationRunRow(row: AutomationRunRow, sessionId: string | null = n
   };
 }
 
-export function automationRunDeadline(
-  automation: Automation,
-  scheduledAt: number,
-  triggerKind: AutomationRunTriggerKind
-): number | null {
-  if (triggerKind === 'cron' && automation.triggerConfig) {
-    return getNextRunAt(automation.triggerConfig, scheduledAt);
-  }
-  return null;
-}
-
-export function getNextRunAt(
+function getNextRunAt(
   trigger: TriggerConfig,
   from: number | Date = new Date()
 ): number | null {
@@ -534,48 +504,7 @@ export async function updateAutomationSettings(
       .all();
     if (!existingRow) return null;
 
-    const existing = mapAutomationRow(existingRow);
-    // #7221 agent 排的那条:交代只归它自己的工具;界面上能停、能删、能改名,也能改时间(owner 10-19),别的不改。
-    if (existing.agentSessionId) {
-      const onlyTime =
-        patch.triggerConfig !== undefined &&
-        patch.agentConfig === undefined &&
-        patch.sessionConfig === undefined &&
-        patch.projectId === undefined;
-      if (!onlyTime) throw new Error('agent_schedule_not_editable');
-      assertAgentScheduleTrigger(patch.triggerConfig!);
-      const [row] = tx
-        .update(automations)
-        .set({ triggerConfig: patch.triggerConfig, updatedAt: Date.now() })
-        .where(eq(automations.id, id))
-        .returning()
-        .all();
-      return row ? mapAutomationRow(row) : null;
-    }
-    const finalTriggerConfig = patch.triggerConfig ?? existing.triggerConfig;
-    const finalSessionConfig = patch.agentConfig ?? existing.agentConfig;
-    const finalProjectId = patch.projectId !== undefined ? patch.projectId : existing.projectId;
-
-    if (finalTriggerConfig && finalSessionConfig) {
-      assertValidAutomationInput({
-        triggerConfig: finalTriggerConfig,
-        agentConfig: finalSessionConfig,
-      });
-    }
-    if (existing.enabled && finalProjectId == null) throw new Error('no_project_attached');
-
-    const values: Partial<typeof automations.$inferInsert> = { updatedAt: Date.now() };
-    if (patch.projectId !== undefined) values.projectId = patch.projectId;
-    if (patch.triggerConfig !== undefined) {
-      values.triggerConfig = patch.triggerConfig;
-    }
-    if (patch.agentConfig !== undefined) {
-      values.agentConfig = patch.agentConfig;
-    }
-    if (patch.sessionConfig !== undefined) {
-      values.sessionConfig = patch.sessionConfig ?? null;
-    }
-
+    const values = automationSettingsValues(mapAutomationRow(existingRow), patch);
     const [row] = tx
       .update(automations)
       .set(values)
@@ -584,6 +513,44 @@ export async function updateAutomationSettings(
       .all();
     return row ? mapAutomationRow(row) : null;
   });
+}
+
+function automationSettingsValues(existing: Automation, patch: UpdateAutomationSettingsPatch) {
+  // #7221 The settings surface only edits the trigger on an agent's own schedule.
+  // #7221 The 10-19 owner decision permits changing the trigger time from settings. Only the agent's tools change what its schedule asks it to do.
+  if (existing.agentSessionId) {
+    const { triggerConfig, agentConfig, sessionConfig, projectId } = patch;
+    if (triggerConfig === undefined || agentConfig !== undefined || sessionConfig !== undefined || projectId !== undefined) {
+      throw new Error('agent_schedule_not_editable');
+    }
+    assertAgentScheduleTrigger(triggerConfig);
+    return { triggerConfig, updatedAt: Date.now() };
+  }
+
+  const finalTriggerConfig = patch.triggerConfig ?? existing.triggerConfig;
+  const finalSessionConfig = patch.agentConfig ?? existing.agentConfig;
+  const finalProjectId = patch.projectId !== undefined ? patch.projectId : existing.projectId;
+
+  if (finalTriggerConfig && finalSessionConfig) {
+    assertValidAutomationInput({
+      triggerConfig: finalTriggerConfig,
+      agentConfig: finalSessionConfig,
+    });
+  }
+  if (existing.enabled && finalProjectId == null) throw new Error('no_project_attached');
+
+  const values: Partial<typeof automations.$inferInsert> = { updatedAt: Date.now() };
+  if (patch.projectId !== undefined) values.projectId = patch.projectId;
+  if (patch.triggerConfig !== undefined) {
+    values.triggerConfig = patch.triggerConfig;
+  }
+  if (patch.agentConfig !== undefined) {
+    values.agentConfig = patch.agentConfig;
+  }
+  if (patch.sessionConfig !== undefined) {
+    values.sessionConfig = patch.sessionConfig ?? null;
+  }
+  return values;
 }
 
 export async function renameAutomation(id: string, name: string): Promise<Automation | null> {
@@ -705,7 +672,7 @@ export async function nextScheduledRunAt(now = Date.now()): Promise<number | nul
         isNull(automations.deletedAt)
       )
     );
-  return row?.at ?? null;
+  return row.at;
 }
 
 export async function markDueCronRunsQueued(
@@ -880,7 +847,7 @@ export async function startCreatingSession(
   return run ?? null;
 }
 
-export type AutomationRunCleanupTarget = {
+type AutomationRunCleanupTarget = {
   runId: string;
   status: AutomationRunStatus;
   sessionId: string | null;
@@ -989,26 +956,21 @@ export async function findRunsStuckInCreatingSession(): Promise<Array<{ id: stri
   return rows;
 }
 
-export async function findRunsStuckInLaunchingSession(): Promise<
-  Array<{ id: string; sessionId: string }>
-> {
+async function findRunsWithSession(status: 'launching_session' | 'starting_agent') {
   const rows = await db
     .select({ id: automationRuns.id, sessionId: sessions.id })
     .from(automationRuns)
     .leftJoin(sessions, eq(sessions.automationRunId, automationRuns.id))
-    .where(eq(automationRuns.status, 'launching_session'));
+    .where(eq(automationRuns.status, status));
   return rows.filter((r): r is { id: string; sessionId: string } => r.sessionId !== null);
 }
 
-export async function findRunsStuckInStartingAgent(): Promise<
-  Array<{ id: string; sessionId: string }>
-> {
-  const rows = await db
-    .select({ id: automationRuns.id, sessionId: sessions.id })
-    .from(automationRuns)
-    .leftJoin(sessions, eq(sessions.automationRunId, automationRuns.id))
-    .where(eq(automationRuns.status, 'starting_agent'));
-  return rows.filter((r): r is { id: string; sessionId: string } => r.sessionId !== null);
+export function findRunsStuckInLaunchingSession() {
+  return findRunsWithSession('launching_session');
+}
+
+export function findRunsStuckInStartingAgent() {
+  return findRunsWithSession('starting_agent');
 }
 
 export async function getRun(id: string): Promise<AutomationRun | null> {

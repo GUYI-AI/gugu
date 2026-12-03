@@ -32,7 +32,7 @@ function isGuguProbePath(path: string): boolean {
 }
 
 /** 纯函数:返回摘完之后的文本与摘掉的条数。没有可摘的 ⇒ 原文原样返回。 */
-export function stripGuguProbeTrustEntries(text: string): { text: string; removed: number } {
+function stripGuguProbeTrustEntries(text: string): { text: string; removed: number } {
   const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const out: string[] = [];
   let removed = 0;

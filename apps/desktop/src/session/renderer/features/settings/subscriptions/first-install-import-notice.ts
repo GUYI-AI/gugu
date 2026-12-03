@@ -36,10 +36,11 @@ export function showFirstInstallImportNotice(homes: readonly AgentHomeScan[], ma
     try { localStorage.setItem(noticeKey, '1') } catch { /* The in-memory flag still prevents repeats in this window. */ }
   }
   const t = i18n.getFixedT(null, 'main')
+  // The card stays up: its words are read when it is drawn (NoticeText), so a language switch redraws them.
   notify({
-    key: noticeKey, title: t('firstInstallImport.title'), description: machine ? t('firstInstallImport.remoteDescription', { machine: machineLabel(machine) }) : t('firstInstallImport.description'),
+    key: noticeKey, title: () => t('firstInstallImport.title'), description: () => machine ? t('firstInstallImport.remoteDescription', { machine: machineLabel(machine) }) : t('firstInstallImport.description'),
     ongoing: true, onDismiss: handled,
-    action: { label: t('settings.dataImport.action'), onClick: () => {
+    action: { label: () => t('settings.dataImport.action'), onClick: () => {
       openAgentHomeImportPage(machine)
       handled()
       dismissNotice(noticeKey)

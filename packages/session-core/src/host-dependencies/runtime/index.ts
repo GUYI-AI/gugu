@@ -62,6 +62,7 @@ export {
 export { installSourceIntent } from './install-source-intent';
 export type { InstallSourceIntent, InstallCommandOutcome } from './types';
 export {
+  MAC_DEVELOPER_TOOL_STUBS,
   resolveAllCommandPaths,
   resolveCommandPath,
   resolveRealpath,

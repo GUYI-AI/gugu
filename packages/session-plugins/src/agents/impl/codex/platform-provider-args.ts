@@ -1,5 +1,5 @@
 import type { PlatformCallableRoutes } from '@gugu/session-core/agents/plugins';
-import { PLATFORM_STANDALONE_SEARCH_ROUTE, platformStandaloneSearchGranted } from '@gugu/session-core/agents/plugins';
+import { platformStandaloneSearchGranted } from '@gugu/session-core/agents/plugins';
 import { CODEX_WIRE_API } from './platform';
 
 // Fresh gateway threads share one native provider. Existing custom threads can still
@@ -46,22 +46,17 @@ export const CODEX_PLATFORM_DISABLE_APPS_ARGS: readonly string[] = ['-c', 'featu
  * `gpt-image-2`(`ext/image-generation/src/tool.rs:58`);咕咕给 codex 的 base_url 是网关的 `/v1` 根,
  * ⇒ 网关看到的路由就是下面这一条。服务端没给 `callable_routes`(老版 edge function)= 没有出图能力。
  */
-export const CODEX_IMAGE_GENERATION_ROUTE = '/v1/images/generations';
-export const CODEX_IMAGE_GENERATION_MODEL = 'gpt-image-2';
+const CODEX_IMAGE_GENERATION_ROUTE = '/v1/images/generations';
+const CODEX_IMAGE_GENERATION_MODEL = 'gpt-image-2';
 export const CODEX_ACTOR_AUTHORIZATION_HEADER = 'x-openai-actor-authorization';
-export const CODEX_ACTOR_AUTHORIZATION_SWITCH = 'gugu-image-generation-switch';
-/**
- * 同一个头也能打开 codex 的独立联网搜索工具 `web.run`(`ext/web-search/src/extension.rs:47`),它打
- * `<base_url>/alpha/search`(`codex-api/src/endpoint/search.rs:15`)。
- */
-export const CODEX_STANDALONE_SEARCH_ROUTE = PLATFORM_STANDALONE_SEARCH_ROUTE;
+const CODEX_ACTOR_AUTHORIZATION_SWITCH = 'gugu-image-generation-switch';
 
 // HTTP retries emit no app-server notification. Use the visible stream retry loop instead.
 // Codex defaults (4 HTTP retries nested in 5 stream retries) allow 30 attempts with ~24.2s
 // of local backoff. Seven stream retries allow 8 attempts with ~25.4s of local backoff.
 export const CODEX_PLATFORM_RETRY_CONFIG = { request_max_retries: 0, stream_max_retries: 7 } as const;
 
-export function codexImageGenerationGranted(routes: PlatformCallableRoutes | undefined): boolean {
+function codexImageGenerationGranted(routes: PlatformCallableRoutes | undefined): boolean {
   return routes?.[CODEX_IMAGE_GENERATION_ROUTE]?.includes(CODEX_IMAGE_GENERATION_MODEL) ?? false;
 }
 

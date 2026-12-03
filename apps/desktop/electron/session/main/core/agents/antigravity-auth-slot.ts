@@ -1,5 +1,6 @@
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { directoryLinkType } from '@gugu/session-core/agents/plugins/helpers';
 
 /** agy 1.5 bypasses the shared OS keyring in SSH mode. Apply only to an explicitly saved account.
  * https://github.com/google-antigravity/antigravity-cli/issues/1610
@@ -17,18 +18,18 @@ export async function ensureAntigravityVault(root: string, managed: string): Pro
   }
   // A new subscription account must not inherit an API-key provider selection.
   await writeFile(join(root, 'antigravity-cli/settings.json'), '{}\n', { flag: 'wx', mode: 0o600 })
-    .catch(error => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; });
+    .catch((error: unknown) => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; });
   async function share(relative: string) {
     const source = join(managed, relative);
     await mkdir(source, { recursive: true, mode: 0o700 });
-    await symlink(source, join(root, relative), process.platform === 'win32' ? 'junction' : 'dir')
-      .catch(error => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; });
+    await symlink(source, join(root, relative), directoryLinkType(source))
+      .catch((error: unknown) => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; });
   }
 }
 
 export async function antigravitySignInSaved(root: string): Promise<boolean> {
   try {
-    const stored = JSON.parse(await readFile(join(root, 'antigravity-cli/antigravity-oauth-token'), 'utf8'));
+    const stored: { token?: { refresh_token?: unknown } | null } | null = JSON.parse(await readFile(join(root, 'antigravity-cli/antigravity-oauth-token'), 'utf8'));
     return typeof stored?.token?.refresh_token === 'string' && !!stored.token.refresh_token.trim();
   } catch { return false; }
 }

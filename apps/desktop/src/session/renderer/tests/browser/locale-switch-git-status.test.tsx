@@ -20,6 +20,8 @@ registerSessionLocaleResources()
 const say = (key: string, locale: 'en-US' | 'zh-CN', values: Record<string, string> = {}) =>
   i18n.t(key, { ns: 'session', lng: locale, ...values, interpolation: { prefix: '{', suffix: '}' } })
 const { GitStatusSection } = await import('@renderer/features/sessions/diff-view/changes-panel/git-status-section')
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state')
 
 let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(() => { harness?.cleanup(); harness = undefined; setLocalePreference('system') })

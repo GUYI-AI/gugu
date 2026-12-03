@@ -1,0 +1,46 @@
+import { nativeTheme, type BrowserWindow } from 'electron'
+import type { DevicePreferences } from '../shared/device-preferences'
+import type { createDesktopTrayHost } from './desktop-tray-host'
+import { hostCopy, hostLocaleStore } from './host-locale-store'
+import { applyNativeThemePreference } from './native-appearance'
+interface DesktopHostPresentationDeps {
+  readonly emdashBridge: Pick<typeof import('./sessionpage/emdash-main-bridge'), 'setSessionHostCopy' | 'setSessionHostLocale'> | null
+  readonly mainWindow: BrowserWindow | null
+  trayHost: Pick<ReturnType<typeof createDesktopTrayHost>, 'refreshTrayChrome' | 'setTrayBadgeEnabled'>
+  refreshApplicationMenu: () => void
+}
+
+export function createDesktopHostPresentation(deps: DesktopHostPresentationDeps) {
+  const { trayHost, refreshApplicationMenu } = deps
+  const hostPresentationListeners = new Set<() => void>()
+  const host = {
+    // @@@5301 The session page cannot read the host store across the boundary. Send the current locale and
+    // notification copy at boot and on locale changes so the agent sees the right app name and wording.
+    publishSessionHostLocale() {
+      const bridge = deps.emdashBridge
+      if (!bridge) return
+      bridge.setSessionHostCopy(hostCopy().sessionHost)
+      bridge.setSessionHostLocale(hostLocaleStore().current())
+    },
+    applyHostLocale(preference?: DevicePreferences['locale']) {
+      if (!hostLocaleStore().apply(preference)) return
+      trayHost.refreshTrayChrome()
+      refreshApplicationMenu()
+      host.publishSessionHostLocale()
+      deps.mainWindow?.webContents.send('window-chrome:labels-changed', hostCopy().windowChrome)
+      host.tellHostPresentationChanged()
+    },
+    // Startup and subsequent settings updates share the native preference source.
+    applyDevicePreferences({ theme, locale, trayBadge }: DevicePreferences) {
+      applyNativeThemePreference(process.platform, nativeTheme, theme)
+      host.applyHostLocale(locale)
+      trayHost.setTrayBadgeEnabled(trayBadge)
+    },
+    currentHostLocale: () => hostLocaleStore().current(),
+    hostPresentationListeners,
+    tellHostPresentationChanged() {
+      for (const listener of hostPresentationListeners) listener()
+    },
+  }
+  return host
+}

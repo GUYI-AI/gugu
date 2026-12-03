@@ -29,6 +29,8 @@ export function InstallProgressRow({
   const { translate } = useSessionMessages()
   const [cancelRequested, setCancelRequested] = useState(false)
   const line = installProgressLine(progress, translate)
+  const ratio = line?.ratio
+  const fill = compact ? 'bg-foreground' : 'bg-foreground-info'
   const heading =
     progress?.phase === 'downloading'
       ? [
@@ -42,14 +44,15 @@ export function InstallProgressRow({
   return (
     <>
       <div className="flex min-h-9 items-center gap-3">
-        {/* 实测读数优先；这一拍还没有读数时才退回那句「装到咕咕自己的目录」。
+        {/* 调用方给了 label（首装说明为什么要装咕咕自己那份）就显示 label；否则实测读数优先，
+            这一拍还没有读数时才退回「正在下载…」。
             ❌ 不给一个「正在安装…」了事 —— 那正是 owner 说的「提心吊胆，等半天」。 */}
         <div className="min-w-0 text-xs/5 text-foreground-muted">
           <p className="m-0" data-testid="install-progress-heading">
             {compact ? (
               <>
                 {heading}
-                {line?.ratio != null && `${metadataSeparator()}${Math.round(line.ratio * 100)}%`}
+                {ratio != null && `${metadataSeparator()}${Math.round(ratio * 100)}%`}
               </>
             ) : (
               (label ?? line?.text ?? translate('agentsPage.installingToGuguHome'))
@@ -72,30 +75,22 @@ export function InstallProgressRow({
           {translate('agentsPage.installCancel')}
         </Button>
       </div>
-      {(!compact || line?.ratio != null) && (
+      {(!compact || ratio != null) && (
         <div
           data-testid="install-progress-track"
           className="mt-1 h-1.5 overflow-hidden rounded-full bg-background-2"
         >
           {/* 设置行只画有真实分母的进度；其他既有入口保留原有未知进度样式。 */}
-          {line !== null && line.ratio !== null ? (
+          {ratio != null ? (
             <span
               data-testid="install-progress-determinate"
-              className={
-                compact
-                  ? 'block h-full w-full origin-left bg-foreground transition-transform duration-500 motion-reduce:transition-none'
-                  : 'block h-full w-full origin-left bg-foreground-info transition-transform duration-500 motion-reduce:transition-none'
-              }
-              style={{ transform: `scaleX(${Math.round(line.ratio * 100) / 100})` }}
+              className={`block h-full w-full origin-left ${fill} transition-transform duration-500 motion-reduce:transition-none`}
+              style={{ transform: `scaleX(${Math.round(ratio * 100) / 100})` }}
             />
           ) : (
             <span
               data-testid="install-progress-indeterminate"
-              className={
-                compact
-                  ? 'gg-progress-indeterminate block h-full w-[38%] bg-foreground'
-                  : 'gg-progress-indeterminate block h-full w-[38%] bg-foreground-info'
-              }
+              className="gg-progress-indeterminate block h-full w-[38%] bg-foreground-info"
             />
           )}
         </div>

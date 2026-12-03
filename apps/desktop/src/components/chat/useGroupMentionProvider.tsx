@@ -41,8 +41,7 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
   const { contacts } = useContactsStore()
   const groupAvatarUrl = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.avatar ?? null)
   const sourceChatId = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.source_chat_id ?? null)
-  const projectMembers = useProjectGroupMembers()
-  const projectMemberIds = projectMembers.get(sourceChatId ?? chatId ?? '')
+  const projectMemberIds = useProjectGroupMembers().get(sourceChatId ?? chatId ?? '')
   const identitiesById = useChatStoreSelect((store) => store.identitiesById)
   const agentIds = useMemo(() => groupMembers.filter((member) => member.type === 'agent').map((member) => member.id), [groupMembers])
   const activityMs = useAgentActivityMs(agentIds, identitiesById)
@@ -70,17 +69,14 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
         replyToMessageId, activityMs, now: Date.now() }).map((member): MentionItem => ({
         id: member.type === 'all' ? MENTION_ALL_USER_ID : member.id,
         label: member.name, name: member.name, kind: 'custom', role: member.type === 'all' ? undefined : member.type,
-        // The row says what a person is in the UI language (the members panel's「人」), not the raw role value.
-        // Agents are left alone: their row already names the owner in the UI language, and a description
-        // would turn it into the stacked session row.
+        // A human gets a localized role; the agent row already names its owner.
         ...(member.type === 'human' ? { description: t('composer.mentionRoleHuman') } : {}),
-        optionLabel: <span {...mentionOptionStatusProps(member, agentStatuses ?? {})}><AgentMentionOptionLabel member={member} status={agentStatuses?.[member.id]} /></span>,
+        optionLabel: <span {...mentionOptionStatusProps(member, agentStatuses)}><AgentMentionOptionLabel member={member} status={agentStatuses[member.id]} /></span>,
       }))
     },
     resolve(target: string, label: string): MentionItem | null {
       const file = parseGroupFileLink(target)
-      if (file) return { id: target, label: target, name: label, kind: 'file',
-        description: file.version === undefined ? label : `${label} (${t('filePill.picked', { version: file.version })})` }
+      if (file) return { id: target, label: target, name: label, kind: 'file', description: label }
       if (!target.startsWith('aid:')) return null
       return decorate({ id: target, label: target, name: label, role: 'agent', kind: 'custom' })
     },
@@ -99,16 +95,29 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
 }
 
 /**
+ * Who is in a chat, read from the group roster replica (the one the open chat's @ reads): every member a room has, as
+ * mention candidates. Not a room (a DM, an agent chat): no one; the caller knows the peer. One roster for every place
+ * that offers a chat's people: a note's @ into another chat, the search panel's `from:`.
+ * `identitiesById` is the caller's view of the one identity cache (the chat page's store, or the session page's identity
+ * directory bridge): a member without a name there is not offered (buildGroupRosterCandidates).
+ */
+export function useChatRoster(chatId: string | null | undefined, kind: string | null | undefined, identitiesById: Parameters<typeof buildGroupRosterCandidates>[1]) {
+  const room = !!chatId && !!kind && isRoomChat(kind as ChatItem['kind'])
+  const { snapshot } = useRoomCollab(room ? chatId : null, kind === 'topic' ? 'topic' : 'group')
+  const members = useMemo(() => snapshot ? buildGroupRosterCandidates(snapshot, identitiesById) : [], [snapshot, identitiesById])
+  return { snapshot, members }
+}
+
+/**
  * A note into a chat that is not the one on screen (a forward's, a selection's Send): the group composer's @ over that
  * chat's members (the same roster replica the open chat reads), and whom its words address. Not a room: no one.
  */
 export function useChatNote(chat: ChatItem | null) {
-  const { identitiesById } = useChatStore('identitiesById')
   const { user } = useAuth()
   const [picks, setPicks] = useState<MentionTarget[]>([])
   const room = !!chat && isRoomChat(chat.kind)
-  const { snapshot } = useRoomCollab(room ? chat.id : null, chat?.kind === 'topic' ? 'topic' : 'group')
-  const groupMembers = useMemo(() => snapshot ? buildGroupRosterCandidates(snapshot, identitiesById) : [], [snapshot, identitiesById])
+  const { identitiesById } = useChatStore('identitiesById')
+  const { snapshot, members: groupMembers } = useChatRoster(chat?.id, chat?.kind, identitiesById)
   const agentStatuses = useAgentDisplayStatuses(useMemo(() => snapshot?.agents.map((agent) => agent.id) ?? [], [snapshot?.agents]))
   const { members, mentionProvider, renderMentionIcon, pickOf } = useGroupMentionProvider({ chatId: room ? chat.id : null, isGroupChat: room, groupMembers, currentUserId: user?.id ?? null, agentStatuses })
   const onMentionInsert = useCallback((item: MentionItem) => {

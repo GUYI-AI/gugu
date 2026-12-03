@@ -5,13 +5,13 @@ import { promisify } from 'node:util'
 import {
   buildExternalToolEnv,
   SHELL_ENV_CAPTURE_GUARD,
-} from './session/main/utils/childProcessEnv'
+} from './foundation/external-tool-env'
 import {
   getWindowsEnvValue,
   getWindowsPathEnvKey,
   mergeWindowsPath,
   prependWindowsPathEntry,
-} from './session/main/utils/windows-env'
+} from './foundation/windows-env'
 
 const FIELD_DELIMITER = '\x1f'
 const ENV_RECORD_DELIMITER = '\x1e'
@@ -53,13 +53,13 @@ export function loginShellProbeArgs(shell: string): string[] {
   return name === 'csh' || name === 'tcsh' ? ['-ic', CSH_ENV_CAPTURE_SCRIPT] : ['-lic', ENV_CAPTURE_SCRIPT]
 }
 
-export type ShellPathProbe = (
+type ShellPathProbe = (
   shell: string,
   args: string[],
   env: NodeJS.ProcessEnv,
 ) => string
 
-export type AsyncShellPathProbe = (
+type AsyncShellPathProbe = (
   command: string,
   args: string[],
   env: NodeJS.ProcessEnv,
@@ -80,7 +80,7 @@ const probeAsync: AsyncShellPathProbe = async (command, args, env) =>
  * 一次 PATH 读取:从哪读的(macOS/Linux 是登录 shell,Windows 是注册表)、什么时候读的、读没读成。
  * 读不成时 PATH 保持上一次的值 —— 「检测为什么没找到」要把这一格原样告诉用户。
  */
-export type UserPathRead = {
+type UserPathRead = {
   from: 'login-shell' | 'windows-registry'
   /** 问的是哪个登录 shell;Windows 上没有。 */
   shell?: string
@@ -89,7 +89,7 @@ export type UserPathRead = {
   tookMs: number
 } & ({ hydrated: true; path: string } | { hydrated: false; reason: 'timed-out' | 'probe-failed' | 'invalid-output'; detail: string })
 
-export type LoginShellPathResult = UserPathRead | { hydrated: false; reason: 'windows' }
+type LoginShellPathResult = UserPathRead | { hydrated: false; reason: 'windows' }
 
 /**
  * 最近一次采样到的**整份**登录 shell 环境(#5873)。
@@ -286,7 +286,7 @@ const WINDOWS_PATH_KEYS = [
 ] as const
 
 /** 一个注册表键 `reg export` 出来的整份文本。 */
-export type RegistryKeyExporter = typeof exportWindowsRegistryKey
+type RegistryKeyExporter = typeof exportWindowsRegistryKey
 
 async function readWindowsRegistryPath(env: NodeJS.ProcessEnv, exportKey: RegistryKeyExporter): Promise<UserPathRead> {
   const started = Date.now()

@@ -10,7 +10,7 @@
 #     → 手动 --appimage-extract 后显式设 APPDIR 再跑。
 #  2. ❌ --ozone-platform=headless:electron 28 在 ci-device 上 Chromium 初始化段 segfault。
 #     → xvfb-run 虚拟显示(ci-device 已装;缺失 fail-loud)。
-# 日志契约:main.ts 的 boot OK / FAILED 文案改动须同步本脚本 grep。
+# 日志契约:apps/desktop/electron/sessionpage-boot-continuation.ts 的 boot OK、main.ts 的 FAILED 文案改动须同步本脚本 grep。
 #  ⚠ 打包版默认不写 stdout(#2382 起按 app.isPackaged 静音)→ 本脚本显式 GUGU_LOG_STDOUT=1,并同时接受
 #    落盘文件里的同一行。改这两处任一,先想清楚这条断言还找不找得到那行。
 # 用法: bash scripts/appimage-boot-smoke.sh <AppImage> [timeout-sec=120]

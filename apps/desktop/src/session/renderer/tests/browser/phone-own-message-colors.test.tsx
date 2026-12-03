@@ -9,7 +9,6 @@ import { createReactHarness } from '../../../../../../../tests/support/testHarne
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 import '@/mobile/phone-look.css';
-import '@/components/assistant/assistant-task-chat.css';
 
 const cleanups: (() => void)[] = [];
 const oldTheme = document.documentElement.dataset.theme;
@@ -21,7 +20,7 @@ afterEach(() => {
   else delete document.documentElement.dataset.theme;
 });
 
-it.each(['light', 'dark'].flatMap(theme => ['conversation', 'task'].map(surface => ({ theme: theme as 'light' | 'dark', surface }))))('keeps a phone $surface own message readable inside the scoped $theme session theme', async ({ theme, surface }) => {
+it.each(['light', 'dark'].flatMap(theme => ['conversation'].map(surface => ({ theme: theme as 'light' | 'dark', surface }))))('keeps a phone $surface own message readable inside the scoped $theme session theme', async ({ theme, surface }) => {
   await page.viewport(390, 780);
   document.documentElement.dataset.theme = theme;
   document.documentElement.classList.remove('emlight', 'emdark');
@@ -43,8 +42,7 @@ it.each(['light', 'dark'].flatMap(theme => ['conversation', 'task'].map(surface 
   const message = { kind: 'message', id: 'own-email', seq: 0, role: 'user',
     text: '请检查这个构造邮箱：someone@example.com', sentTo: { kind: 'session', count: 1 } } satisfies ChatMessage;
   state.transcript.history.seed([{ id: 'owner-input', seq: 1, initiator: 'user', outcome: { kind: 'done' }, items: [message] }]);
-  const mount = surface === 'task' ? shell.appendChild(document.createElement('section')) : shell;
-  if (surface === 'task') mount.className = 'assistant-task-chat-window';
+  const mount = shell;
   const harness = createReactHarness();
   harness.container.style.display = 'contents';
   mount.append(harness.container);

@@ -92,11 +92,6 @@ class AnsiDecoder {
       return [];
     }
 
-    if (finalByte === 'D') return [{ type: 'move-left', count: this.readCount(payload) }];
-    if (finalByte === 'C') return [{ type: 'move-right', count: this.readCount(payload) }];
-    if (finalByte === 'H') return [{ type: 'move-home' }];
-    if (finalByte === 'F') return [{ type: 'move-end' }];
-
     if (finalByte === '~') {
       const code = Number.parseInt(payload.split(';', 1)[0] ?? '', 10);
       if (payload === '200') { this.paste = ''; return []; }
@@ -105,12 +100,12 @@ class AnsiDecoder {
       if (code === 4 || code === 8) return [{ type: 'move-end' }];
     }
 
-    return [];
+    return this.decodeCursor(finalByte, () => this.readCount(payload));
   }
 
-  private decodeSs3(finalByte: string): InputAction[] {
-    if (finalByte === 'D') return [{ type: 'move-left', count: 1 }];
-    if (finalByte === 'C') return [{ type: 'move-right', count: 1 }];
+  private decodeCursor(finalByte: string, count: () => number): InputAction[] {
+    if (finalByte === 'D') return [{ type: 'move-left', count: count() }];
+    if (finalByte === 'C') return [{ type: 'move-right', count: count() }];
     if (finalByte === 'H') return [{ type: 'move-home' }];
     if (finalByte === 'F') return [{ type: 'move-end' }];
     return [];
@@ -181,7 +176,7 @@ class AnsiDecoder {
           this.mode = ch === '\x1b' ? 'osc-escape' : 'osc';
           continue;
         case 'ss3':
-          actions.push(...this.decodeSs3(ch));
+          actions.push(...this.decodeCursor(ch, () => 1));
           this.mode = 'normal';
           continue;
       }
@@ -280,7 +275,7 @@ export class SubmittedInputBuffer {
 }
 
 /** Returns true if the message looks like a real task description. */
-export function isRealTaskInput(message: string): boolean {
+export function isRealSessionInput(message: string): boolean {
   const trimmed = message.trim();
   if (!trimmed || trimmed.length < MIN_MESSAGE_LENGTH) return false;
   if (!HAS_ALPHA.test(trimmed)) return false;
@@ -288,49 +283,4 @@ export function isRealTaskInput(message: string): boolean {
     if (pattern.test(trimmed)) return false;
   }
   return true;
-}
-
-export class TerminalInputBuffer {
-  private readonly submittedInput = new SubmittedInputBuffer();
-  private pendingMessage: string | null = null;
-  private captured = false;
-  private readonly onCapture: (message: string) => void;
-
-  constructor(onCapture: (message: string) => void) {
-    this.onCapture = onCapture;
-  }
-
-  /** Feed raw terminal input data (keystrokes). */
-  feed(data: string): void {
-    if (this.captured) return;
-    const submittedMessages = this.submittedInput.feed(data);
-    if (submittedMessages.length > 0) {
-      this.pendingMessage = submittedMessages.at(-1) ?? null;
-    }
-  }
-
-  /**
-   * Called when PTY output indicates the agent is "busy" (processing).
-   * If we have a pending message that passes validation, fire the callback.
-   */
-  confirmSubmit(): void {
-    if (this.captured) return;
-    if (!this.pendingMessage) return;
-
-    if (isRealTaskInput(this.pendingMessage)) {
-      this.captured = true;
-      const message = this.pendingMessage;
-      this.pendingMessage = null;
-      this.submittedInput.clearLine();
-      this.onCapture(message);
-    } else {
-      // Not a real task input — discard and keep listening
-      this.pendingMessage = null;
-    }
-  }
-
-  /** Whether the buffer has already fired its callback. */
-  get isComplete(): boolean {
-    return this.captured;
-  }
 }

@@ -13,7 +13,7 @@ export interface FileViewState {
   isExternal?: boolean;
 }
 
-export interface FileViewOpenArgs {
+interface FileViewOpenArgs {
   path: string;
   /** Outside the session's working copy: addressed by its absolute path, on the session's machine. */
   external?: boolean;

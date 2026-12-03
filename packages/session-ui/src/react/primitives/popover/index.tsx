@@ -1,7 +1,7 @@
 'use client';
 
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
-import { useUiPopupZIndex, useUiPortalContainer } from '@session-ui/react/lib/portal-container';
+import { UiPortalContainerProvider, useUiPopupZIndex, useUiPortalContainer } from '@session-ui/react/lib/portal-container';
 import { cx } from '@session-ui/styles/utilities/cx';
 import * as React from 'react';
 import type { FixedDataSlotProps } from '../fixed-data-slot';
@@ -24,6 +24,7 @@ function PopoverContent({
   sideOffset = 4,
   anchor,
   collisionAvoidance,
+  children,
   ...props
 }: FixedDataSlotProps<PopoverPrimitive.Popup.Props> &
   Pick<
@@ -31,6 +32,7 @@ function PopoverContent({
     'align' | 'alignOffset' | 'side' | 'sideOffset' | 'anchor' | 'collisionAvoidance'
   >) {
   const portalContainer = useUiPortalContainer();
+  const zIndex = useUiPopupZIndex();
   return (
     <PopoverPrimitive.Portal container={portalContainer}>
       <PopoverPrimitive.Positioner
@@ -41,14 +43,17 @@ function PopoverContent({
         anchor={anchor}
         collisionAvoidance={collisionAvoidance}
         className={styles.positioner}
-        style={{ zIndex: useUiPopupZIndex() }}
+        style={{ zIndex }}
       >
         <OpenLayer />
         <PopoverPrimitive.Popup
           data-slot="popover-content"
           className={cx('surface-elevated', styles.popupContent, className)}
           {...props}
-        />
+        >
+          {/* The popover is a layer: what opens from it (a menu, a select) stacks above it, as from a dialog. */}
+          <UiPortalContainerProvider zIndex={zIndex ?? 'var(--z-popover, 50)'}>{children}</UiPortalContainerProvider>
+        </PopoverPrimitive.Popup>
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>
   );

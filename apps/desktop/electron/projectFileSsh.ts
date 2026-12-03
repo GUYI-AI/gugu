@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createDeviceRpcRequestEnvelope, parseDeviceRpcReply } from '@gugu/core/cloud/deviceRpcProtocol'
 import { requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FileRevision } from '@gugu/core/shared/fileResolver'
 import type { SharedSshLinks } from './device-rpc-requester'
-import { PROJECT_FILE_STREAM, snapshotProjectFile } from './projectFileHost'
+import { PROJECT_FILE_STREAM } from './projectFileHost'
 
 export type HeldFileSshLinks = Pick<SharedSshLinks, 'tap' | 'send' | 'open'> & {
   /** Real owner SSH mappings only; tunnels and connections from another account are excluded. */
@@ -14,8 +14,8 @@ export type HeldFileSshLinks = Pick<SharedSshLinks, 'tap' | 'send' | 'open'> & {
 }
 
 /** How many times a read starts over from where it got (the link dropped, or nothing came for STREAM_STALL_MS). */
-export const STREAM_ATTEMPTS = 6
-export const STREAM_STALL_MS = 30_000
+const STREAM_ATTEMPTS = 6
+const STREAM_STALL_MS = 30_000
 /** No bytes for this long: the reader is told the line is stuck (and told again it moves when the next piece lands). */
 export const STALL_NOTICE_MS = 3_000
 /** The reader's window: about this long at its measured rate (the server keeps no more than it on the line). */
@@ -26,23 +26,20 @@ const ACK_EVERY_BYTES = 256 * 1024
 /**
  * A version kept on a machine this account reaches over its own SSH link: read over that link and nowhere else (owner
  * 11-22: one path, the file never goes to the cloud). A link that is down is opened again; a read that keeps failing says
- * so. Not an owned SSH machine = null (the resolver's other paths are for those).
+ * so. Not an owned SSH machine = null (the resolver's other paths are for those). The stream holds the link until it is
+ * disposed; its reader verifies the bytes against the sha as it keeps them.
  */
-export function ownSshFileProvider(links: HeldFileSshLinks, tempRoot: string) {
+export function ownSshFileProvider(links: HeldFileSshLinks) {
   return async (revision: FileRevision, context: FileContext) => {
     const deviceId = revision.host_device_id!, accountId = context.actor.accountId
     if (context.actor.actorId !== accountId || revision.host_account_id !== accountId || !await links.owned(deviceId, accountId)) return null
     const release = links.hold(deviceId)
-    let held = false
     try {
       await openLink(links, deviceId)
       // One stream of raw bytes; a server below MIN_SERVER_PROTOCOL refuses it as outdated (no part reader to fall back on).
       const source = await openProjectFileStream(revision, { links, deviceId, accountId, signal: context.signal }, context.progress)
-      // A snapshot is local once it is verified: the link is let go now. A download still reads the line until it is done.
-      if (!context.download) return await snapshotProjectFile(revision, source, tempRoot, context.signal)
-      held = true
       return { ...source, async dispose() { try { await source.dispose() } finally { release() } } }
-    } finally { if (!held) release() } // The window still owns the SSH link.
+    } catch (error) { release(); throw error } // The window still owns the SSH link.
   }
 }
 
@@ -96,20 +93,20 @@ async function openLink(links: Pick<HeldFileSshLinks, 'open'>, deviceId: string)
  */
 export async function openProjectFileStream(revision: FileRevision, line: StreamLine, progress?: FileContext['progress']): Promise<FileBytes> {
   requireFileRevision(revision)
-  const ref = { item_id: revision.item_id!, version: revision.version! }
+  const ref = { item_id: revision.item_id! }
   return openLinkStream(line, PROJECT_FILE_STREAM, (offset, stream, etag) => ({ ref, offset, stream, ...(etag ? { etag } : {}) }), { size: revision.size_bytes }, progress)
 }
 
-export type StreamLine = { links: HeldFileSshLinks; deviceId: string; accountId: string; signal?: AbortSignal }
+type StreamLine = { links: HeldFileSshLinks; deviceId: string; accountId: string; signal?: AbortSignal }
 export type StreamVersion = { size: number; etag: string }
-export type LinkStream = FileBytes & { etag: string }
+type LinkStream = FileBytes & { etag: string }
 
 /**
  * What a server from before the stream head answers a stream request that names no version (its streamers required an etag):
  * read from that answer, not from the version number the link reports, so the read fails on what the machine said.
  */
 const OLD_SERVER_REFUSAL = /^Invalid (working copy |file )?stream request$/
-export function serverOutdated(): Error {
+function serverOutdated(): Error {
   return Object.assign(new Error('Gugu on this machine is too old to stream its files: update it, then open the file again'), { code: 'server_outdated' })
 }
 
@@ -196,9 +193,8 @@ export function openLinkStream(line: StreamLine, type: string, request: (offset:
           if (result !== 'done') send(`${type}.cancel`, { stream })
           if (result instanceof Error) reject(result); else resolve(result)
         }
-        const sent = line.links.send(line.deviceId, { type: 'broadcast', event: 'broadcast',
-          payload: createDeviceRpcRequestEnvelope(type, requestId, line.accountId, request(received, stream, version?.etag ?? pin.etag)) })
-        if (!sent) finish('again')
+        if (!line.links.send(line.deviceId, { type: 'broadcast', event: 'broadcast',
+          payload: createDeviceRpcRequestEnvelope(type, requestId, line.accountId, request(received, stream, version?.etag ?? pin.etag)) })) finish('again')
       })
       if (outcome === 'done') break
     }
@@ -210,7 +206,7 @@ export function openLinkStream(line: StreamLine, type: string, request: (offset:
     if (offset !== consumed) throw new Error('A file stream is read front to back')
     while (buffered < length) {
       if (failure) throw failure
-      if (finished && buffered < length) throw new Error('File stream ended before its size')
+      if (finished) throw new Error('File stream ended before its size')
       await new Promise<void>(resolve => { wake = resolve })
     }
     const out = new Uint8Array(length)

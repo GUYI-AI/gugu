@@ -1,39 +1,5 @@
 import type { CronPeriod, CronState } from './types';
 
-export const MONTH_LABELS: readonly string[] = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
-
-export const WEEKDAY_LABELS: readonly string[] = [
-  'Sunday',
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-];
-
-export const PERIOD_LABELS: Record<CronPeriod, string> = {
-  minute: 'Minute',
-  hour: 'Hour',
-  day: 'Day',
-  week: 'Week',
-  month: 'Month',
-  year: 'Year',
-};
-
 export const PERIOD_ORDER: readonly CronPeriod[] = [
   'minute',
   'hour',

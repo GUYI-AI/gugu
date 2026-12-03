@@ -35,13 +35,13 @@
 
 const MAX_CONVERGE = 6;
 
-export type FrameSchedulerPhases = {
+type FrameSchedulerPhases = {
   read: () => void;
   animate: () => boolean;
   write: () => boolean;
 };
 
-export type FrameScheduler = {
+type FrameScheduler = {
   /** Arm the loop for the next frame (idempotent if already requested). */
   request: () => void;
   /**

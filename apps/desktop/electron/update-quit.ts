@@ -18,9 +18,9 @@
  */
 
 /** 看门狗:库那条路若卡在「等一个不会再来的事件」上,到点我们自己走优雅停机退出。 */
-export const INSTALL_WATCHDOG_MS = 20_000
+const INSTALL_WATCHDOG_MS = 20_000
 
-export interface UpdateQuitHost {
+interface UpdateQuitHost {
   /**
    * 立起「这次是真退出」。必须先于 handOff —— 顺序反过来就是 #5793 那 20 秒。
    * 对应 main.ts 里的 `isQuitting`,也就是 Cmd+Q / 托盘退出走的同一个开关。
@@ -35,11 +35,11 @@ export interface UpdateQuitHost {
   logError: (detail: Record<string, unknown>, message: string) => void
 }
 
-export interface UpdateQuitTimer {
+interface UpdateQuitTimer {
   cancel: () => void
 }
 
-export interface UpdateQuitOptions {
+interface UpdateQuitOptions {
   watchdogMs?: number
   /** 注入定时器,测试里不必真等 20 秒。 */
   schedule?: (run: () => void, ms: number) => UpdateQuitTimer
@@ -138,9 +138,9 @@ export function createUpdateQuit(host: UpdateQuitHost, options: UpdateQuitOption
 }
 
 /** 兜底路径上给 Squirrel 写盘 + 起 ShipIt 的余量。正常路径不走这里(见 `exit` 里的判断)。 */
-export const SQUIRREL_HANDOFF_GRACE_MS = 5_000
+const SQUIRREL_HANDOFF_GRACE_MS = 5_000
 
-export interface SquirrelHandoffHost {
+interface SquirrelHandoffHost {
   platform: NodeJS.Platform
   /** 原生 autoUpdater 的 `update-downloaded`:Squirrel 把包备好了。 */
   onStaged: (listener: () => void) => void
@@ -151,7 +151,7 @@ export interface SquirrelHandoffHost {
   logError: (detail: Record<string, unknown>, message: string) => void
 }
 
-export interface SquirrelHandoff {
+interface SquirrelHandoff {
   /** 停机三段跑完之后的最后一步。`hardExit` 绕过 Electron 的退出流程,调了就不回来。 */
   exit: (forUpdate: boolean, hardExit: () => never) => void
 }

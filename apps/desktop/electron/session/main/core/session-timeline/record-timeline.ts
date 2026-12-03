@@ -1,6 +1,6 @@
 import { ptyTurnEnds, recordPtyEngineEnd } from '../sessions/pty-turn-ends';
 import { sessionEngine, sessionProcess } from '../sessions/session-process';
-import { nativePromptReceipt } from '../sessions/native-prompt-receipts';
+import { nativePromptReceipt, promptTurnByNativeId, promptTurnsByReceipt } from '../sessions/native-prompt-receipts';
 import {
   type RecordLineageNode,
   type SessionRecordLocator,
@@ -13,6 +13,7 @@ import {
 } from './archive-store';
 import { createFoldClient, type FoldClient } from './fold-client';
 import { readSessionRow } from './session-rows';
+import { countTurnHandover } from './turn-handovers';
 
 /** 记录源:一条会话的记录 + journal 怎么开成 timeline(`setSessionTimelineFactory` 换实现)。 */
 
@@ -58,6 +59,14 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
     ...(journal ? { journal: createSessionRecordSource(journal) } : {}),
     ...(answerableQuestions ? { answerableQuestions } : {}),
     hostPrompts: (digest) => nativePromptReceipt(sessionId, digest),
+    promptTurns: { byReceipt: (digest) => promptTurnsByReceipt(sessionId, digest), byNativeId: (nativeId) => promptTurnByNativeId(sessionId, nativeId) },
+    // @@@turn-identity - every handover is counted (resource monitor `turnHandovers`); a miss is the one case a running
+    // turn's rows are drawn again, so it is also logged.
+    onTurnHandedOver: (outcome) => {
+      const harness = locator?.harness ?? 'journal';
+      countTurnHandover(harness, outcome);
+      if (outcome !== 'kept') log.warn('turn identity: record turn kept its own id', { sessionId, harness, reason: outcome });
+    },
   });
   try {
     // Observe only an uncovered native turn. Reopening an ended record must not create new end facts.

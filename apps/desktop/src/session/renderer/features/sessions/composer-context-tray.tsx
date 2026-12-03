@@ -9,12 +9,10 @@
 // 设备维度的数据与 per-user 记忆都在 gugu 侧（identity.gugu_devices + identity.user_settings）；
 // 这里只负责渲染与回调。
 import { nameTwinIds } from '@renderer/features/projects/name-twins';
-import { ChevronDown, Folder, Plus, Users, X } from '@/lib/icons'
+import { ChevronDown, Folder, Users, X } from '@/lib/icons'
 import { MenuSearch } from '@/components/ui/Menu'
 import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
-import { ProjectCreationMenuItems } from '@renderer/features/projects/components/project-creation-menu-items';
-import { RemoteProjectMenuItems } from '@renderer/features/sidebar/remote-project-menu-items';
 import { ProjectPickerItem } from '@renderer/features/projects/components/project-picker-item';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { AccountProjectsError } from '@renderer/features/projects/components/account-projects-error';
@@ -27,9 +25,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger
 } from '@renderer/lib/ui/dropdown-menu';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
@@ -80,7 +75,7 @@ export const ComposerProjectPicker = observer(function ComposerProjectPicker({
   const selectedName = selectedId
     ? accountProjectsStore.projectOfLocal(selectedId)?.name || projectDisplayName(getProjectStore(selectedId))
     : null;
-  const displayName = selectedId ? (selectedName || translate('task.projectFallbackName')) : null;
+  const displayName = selectedId ? (selectedName || translate('session.projectFallbackName')) : null;
   const twins = nameTwinIds(projects.map((p) => ({ id: p.chatId, name: p.name })));
 
   return (
@@ -89,7 +84,7 @@ export const ComposerProjectPicker = observer(function ComposerProjectPicker({
         render={
           <button type="button" className={sessionComposerTrayTriggerClassName}>
             <Folder className="size-3 shrink-0" />
-            <span className="max-w-[240px] truncate">{selectedId ? displayName : translate('task.projectNone')}</span>
+            <span className="max-w-[240px] truncate">{selectedId ? displayName : translate('session.projectNone')}</span>
             <ChevronDown className="size-3 shrink-0" />
           </button>
         }
@@ -105,50 +100,30 @@ export const ComposerProjectPicker = observer(function ComposerProjectPicker({
             <MenuSearch
               value={projectQuery}
               onChange={setProjectQuery}
-              placeholder={translate('task.projectSearchPlaceholder')}
+              placeholder={translate('session.projectSearchPlaceholder')}
               className="top-0"
             />
             <div className="max-h-64 overflow-y-auto py-1">
               {allowNone ? (
                 <DropdownMenuItem onClick={() => onSelect(undefined)}>
                   <X className="size-3.5" />
-                  <span>{translate('task.projectSkip')}</span>
+                  <span>{translate('session.projectSkip')}</span>
                 </DropdownMenuItem>
               ) : null}
               {/* 读不到:一行读不到 + 重试,下面仍列上次读到的那份(与侧栏同一个样子)。 */}
               <AccountProjectsError className="px-3 py-2 text-xs" />
               {visibleProjects.length === 0 && projects.length > 0 ? (
                 <div className="px-3 py-2 text-xs text-foreground-muted">
-                  {translate('task.projectNoMatch')}
+                  {translate('session.projectNoMatch')}
                 </div>
               ) : null}
               {visibleProjects.map((p) => (
                 <ProjectPickerItem key={p.chatId} project={p} twin={twins.has(p.chatId)} onSelect={onSelect} />
               ))}
             </div>
-            <NewProjectSubmenu onProjectReady={onSelect} />
           </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 });
-
-/** 菜单底部「新建项目 ›」:新建空白项目 / 使用现有文件夹(本机,或其他机器上的文件夹 ›)。 */
-function NewProjectSubmenu({ onProjectReady }: { onProjectReady: (projectId: string) => void }) {
-  const { translate } = useSessionMessages();
-  return (
-    <div className="border-t border-border py-1">
-      <DropdownMenuSub>
-        <DropdownMenuSubTrigger data-testid="project-create-menu">
-          <Plus className="size-3.5" />
-          <span>{translate('task.projectNew')}</span>
-        </DropdownMenuSubTrigger>
-        <DropdownMenuSubContent className="min-w-52">
-          <ProjectCreationMenuItems onProjectReady={onProjectReady} />
-          <RemoteProjectMenuItems />
-        </DropdownMenuSubContent>
-      </DropdownMenuSub>
-    </div>
-  );
-}

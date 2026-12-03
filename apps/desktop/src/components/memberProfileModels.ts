@@ -2,7 +2,7 @@ import type { AgentDisplayStatus, GroupAgentItem, GroupCollabSnapshot, GroupMemb
 import type { DisplayIdentity } from '../lib/displayIdentity'
 import type { MemberProfileCardModel } from './MemberProfileCard'
 import type { Popover } from './ui/Popover'
-import { messageReferencedUserIds } from '../lib/messageReferencedUserIds'
+import { messageReferencedUserIds } from '../lib/messages/messageReferencedUserIds'
 
 export type MemberProfileSide = 'left' | 'right'
 
@@ -38,7 +38,7 @@ export function toIdentityProfile(identity: DisplayIdentity, role: GroupMemberRo
     profileScope: scope,
     agentStatus: identity.type === 'agent' ? identity.removed_at ? 'removed' : status : undefined,
     listenMode: agent?.listen_mode,
-    agentMeta: agent ? { currentTaskTitle: agent.current_task_title, lastAction: agent.last_action } : undefined,
+    agentMeta: agent ? { currentSessionTitle: agent.current_task_title, lastAction: agent.last_action } : undefined,
   }
 }
 

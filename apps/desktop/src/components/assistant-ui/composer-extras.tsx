@@ -22,7 +22,7 @@ import type { DraftAttachmentReplace } from '../chat/useDraftAttachmentPreview'
  * ⚠️ `above` 必须在 `ViewportFooter` 之内：那个容器会把自己的高度登记成视口的内容内边距，
  * 摆在外面不会报错，只会让「回到底部」少算这一块（它自己的源码就是这么算的）。
  */
-export type ComposerStop = { onStop: () => void; stopping: boolean }
+type ComposerStop = { onStop: () => void; stopping: boolean }
 
 type Slots = { editorApiRef?: MutableRefObject<PromptEditorRef | null>; inline: ReactNode; above: ReactNode; inputHeader: ReactNode; tail: ReactNode; placeholder: string | null; stop: ComposerStop | null; attachmentPlacement: 'menu' | 'input'; replaceAttachment?: DraftAttachmentReplace }
 

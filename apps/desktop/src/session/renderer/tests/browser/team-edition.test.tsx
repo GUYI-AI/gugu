@@ -5,6 +5,7 @@ import { i18n } from '@/i18n'
 import { AuthContext } from '@/store/auth'
 import { TeamApiProvider, TeamProvider, TeamAccessGate } from '@/features/team/context'
 import { TeamPage } from '@/features/team/TeamPage'
+import { TeamUsageCredits } from '@/features/team/TeamUsageCredits'
 import { SettingsPanel } from '@/components/SettingsPanel'
 import { TeamAuthPane } from '@/features/team/TeamAuthPane'
 import { TeamAccountMembership, TeamAccountMethods } from '@/features/team/TeamAccount'
@@ -18,6 +19,9 @@ import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@/features/team/team.css'
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 const auth = vi.hoisted(() => ({ accept: vi.fn(async () => undefined), begin: vi.fn(() => 41) }))
 vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: { beginInteractiveLogin: auth.begin, acceptInteractiveSession: auth.accept } }))
@@ -28,10 +32,11 @@ beforeEach(async () => {
 })
 afterEach(() => { harness?.cleanup(); queryClient.clear() })
 const click = (name: string) => userEvent.click(page.getByRole('button', { name, exact: true }))
+const clickItem = (name: string) => userEvent.click(page.getByRole('menuitem', { name, exact: true }))
 async function capture(name: string) {
   if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: `__screenshots__/team-desktop-${name}.png` })
 }
-async function mountTeam(role: TeamRole, api: TeamApi, node = <TeamPage onTopUp={vi.fn()} />) {
+async function mountTeam(role: TeamRole, api: TeamApi, node = <TeamPage />) {
   harness = createReactHarness(); harness.container.style.cssText = 'height:900px;width:1300px;display:flex'
   teamApiDouble.current = api
   await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate>{node}</TeamAccessGate></TeamProvider>, { auth: teamUser })
@@ -39,9 +44,11 @@ async function mountTeam(role: TeamRole, api: TeamApi, node = <TeamPage onTopUp=
 }
 
 it('shows Gugu IDs and searches names or exact IDs while omitting emails and management for ordinary members', async () => {
-  const base = mockTeamApi('member'), directorySummary = vi.fn(base.directorySummary), summary = vi.fn(), setCaps = vi.fn()
-  await mountTeam('member', { ...base, directorySummary, summary, setCaps })
-  await until('the permitted member rows load', () => harness.container.querySelectorAll('.gg-team-settings-member').length === 3)
+  // Nine people: the search field appears above eight.
+  const base = mockTeamApi('member'), directorySummary = vi.fn(async (input: Parameters<TeamApi['directorySummary']>[0]) => ({ ...await base.directorySummary(input), total_count: 9 }))
+  const summary = vi.fn(), setCaps = vi.fn(), topupOrders = vi.fn()
+  await mountTeam('member', { ...base, directorySummary, summary, setCaps, topupOrders })
+  await until('the permitted member rows load', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
   expect(harness.container.querySelector('.gg-team-nav')).toBeNull()
   expect(harness.container.textContent).not.toContain('成员账户管理')
   expect(harness.container.textContent).not.toContain('添加成员')
@@ -50,7 +57,7 @@ it('shows Gugu IDs and searches names or exact IDs while omitting emails and man
   expect(harness.container.textContent).toContain('1,236')
   await capture('member-identities')
   await userEvent.fill(page.getByRole('searchbox', { name: '搜索名字或咕咕号' }), '许澄')
-  await until('name search reaches the complete permitted directory', () => harness.container.querySelectorAll('.gg-team-settings-member').length === 1)
+  await until('name search reaches the complete permitted directory', () => harness.container.querySelectorAll('.gg-team-member').length === 1)
   expect(directorySummary.mock.calls.at(-1)?.[0]?.query).toBe('许澄')
   expect(harness.container.textContent).toContain('许澄')
   expect(harness.container.textContent).toContain('咕咕号 635814')
@@ -58,17 +65,17 @@ it('shows Gugu IDs and searches names or exact IDs while omitting emails and man
   await until('exact Gugu ID finds the permitted peer', () => Boolean(harness.container.textContent?.includes('周宁')) && !harness.container.textContent?.includes('许澄'))
   expect(harness.container.textContent).toContain('咕咕号 635813')
   await userEvent.fill(page.getByRole('searchbox', { name: '搜索名字或咕咕号' }), 'xu@example.test')
-  await until('email-only queries do not discover members', () => harness.container.querySelectorAll('.gg-team-settings-member').length === 0)
+  await until('email-only queries do not discover members', () => harness.container.querySelectorAll('.gg-team-member').length === 0)
   expect(harness.container.textContent).not.toContain('共享资源')
   expect(harness.container.textContent).not.toContain('本周期')
   expect(harness.container.textContent).not.toContain('·')
-  expect(summary).not.toHaveBeenCalled(); expect(setCaps).not.toHaveBeenCalled()
+  expect(summary).not.toHaveBeenCalled(); expect(setCaps).not.toHaveBeenCalled(); expect(topupOrders).not.toHaveBeenCalled()
   await capture('member-settings')
 })
 
 it('places team members inside Settings and redirects the old subscription destination', async () => {
   await mountTeam('member', mockTeamApi('member'), <SettingsPanel inline initialSection="subscriptions" />)
-  await until('settings resolves the team destination', () => harness.container.querySelectorAll('.gg-team-settings-member').length === 3)
+  await until('settings resolves the team destination', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
   expect(harness.container.querySelector('[data-settings-section="team"]')).not.toBeNull()
   expect(page.getByRole('button', { name: '团队', exact: true }).elements()).toHaveLength(1)
   expect(page.getByRole('button', { name: '订阅', exact: true }).elements()).toHaveLength(0)
@@ -89,17 +96,17 @@ it('loads and searches a 128-person team while keeping the summary above the mem
       next_cursor: start + members.length < matched.length ? members.at(-1)!.id : null }
   })
   await mountTeam('admin', { ...base, directorySummary })
-  await until('the first bounded page loads', () => harness.container.querySelectorAll('.gg-team-settings-member').length === 50)
-  const list = harness.container.querySelector<HTMLDivElement>('.gg-team-settings-list')!
-  const heading = harness.container.querySelector('.gg-team-settings-summary')!
+  await until('the first bounded page loads', () => harness.container.querySelectorAll('.gg-team-member').length === 50)
+  const list = harness.container.querySelector<HTMLDivElement>('.gg-team-members > .gg-settings-card')!
+  const heading = harness.container.querySelector('.gg-team-balance')!
   const before = heading.getBoundingClientRect().top
   list.scrollTop = list.scrollHeight
-  list.dispatchEvent(new Event('scroll', { bubbles: true }))
-  await until('the next page is appended', () => harness.container.querySelectorAll('.gg-team-settings-member').length === 100)
+  list.dispatchEvent(new Event('scroll'))
+  await until('the next page is appended', () => harness.container.querySelectorAll('.gg-team-member').length === 100)
   expect(heading.getBoundingClientRect().top).toBe(before)
   expect(directorySummary.mock.calls.some(([input]) => input?.cursor === 'membership-49')).toBe(true)
   await userEvent.fill(page.getByRole('searchbox', { name: '搜索名字、咕咕号或邮箱' }), 'member-127@')
-  await until('search reaches the member beyond loaded pages', () => harness.container.querySelectorAll('.gg-team-settings-member').length === 1)
+  await until('search reaches the member beyond loaded pages', () => harness.container.querySelectorAll('.gg-team-member').length === 1)
   expect(harness.container.textContent).toContain('成员 127')
   expect(harness.container.textContent).toContain('member-127@example.test')
   expect(harness.container.querySelector('.gg-team-nav')).toBeNull()
@@ -110,7 +117,7 @@ it('blocks a restored team context for another principal before loading any prod
   harness = createReactHarness()
   teamApiDouble.current = { ...api, directorySummary, context: async () => ({ ...await api.context(), member_identity_id: 'another-principal' }) }
   await renderWithAppProviders(harness, <TeamProvider user={teamUser}>
-    <TeamAccessGate><TeamPage onTopUp={vi.fn()} /></TeamAccessGate>
+    <TeamAccessGate><TeamPage /></TeamAccessGate>
   </TeamProvider>, { auth: teamUser })
   await until('the restored identity mismatch is blocked', () => !!harness.container.querySelector('.gg-team-access-blocker[role="alert"]'))
   expect(harness.container.querySelector('[data-testid="team-page"]')).toBeNull()
@@ -150,9 +157,9 @@ it('projects verified display details once and preserves a later saved self edit
 it('edits an exact decimal monthly cap using cap_revision rather than membership revision', async () => {
   const api = mockTeamApi('admin'), setCaps = vi.fn(api.setCaps)
   await mountTeam('admin', { ...api, setCaps })
-  await until('the current member credit rows load', () => harness.container.querySelectorAll('.gg-team-settings-member').length === 3)
+  await until('the current member credit rows load', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
   await click('管理林晓')
-  await click('设置成员上限')
+  await clickItem('设置成员上限')
   await capture('admin-credits')
   await userEvent.fill(page.getByRole('textbox', { name: '上限积分' }), '150.25')
   await capture('monthly-cap')
@@ -160,14 +167,35 @@ it('edits an exact decimal monthly cap using cap_revision rather than membership
   await until('the cap command is sent', () => setCaps.mock.calls.length === 1)
   expect(setCaps.mock.calls[0][0]).toEqual([{ member_id: 'member-lin', cap_credits: '150.25', expected_revision: 17 }])
   expect(setCaps.mock.calls[0][0][0].expected_revision).not.toBe(93)
-  await until('the saved cap is read back', () => harness.container.querySelector('.gg-team-settings-member')?.textContent?.includes('150.25') === true)
+  await until('the saved cap is read back', () => harness.container.querySelector('.gg-team-member')?.textContent?.includes('150.25') === true)
+})
+
+it('shows the team pool with its latest three top-ups and the rest one click away', async () => {
+  await mountTeam('superadmin', mockTeamApi('superadmin'))
+  await until('the latest top-ups load', () => harness.container.querySelectorAll('.gg-team-balance ~ .gg-team-lines .gg-team-line').length === 3)
+  const card = harness.container.querySelector('.gg-team-lines')!.textContent
+  expect(card).toContain('500 积分'); expect(card).toMatch(/[¥￥]475/); expect(card).toContain('已退款')
+  await capture('admin-page')
+  await click('充值记录')
+  await until('the history dialog reads every top-up', () => document.querySelectorAll('[role=dialog] .gg-team-line').length === 4)
+})
+
+it('shows a member their month against their cap and what used it, in the usage page parts', async () => {
+  await mountTeam('member', mockTeamApi('member'), <TeamUsageCredits />)
+  await until('the month reads', () => Boolean(harness.container.querySelector('[data-testid=team-usage-month]')))
+  const strip = (key: string) => harness.container.querySelector(`[data-testid=team-usage-month-${key}]`)?.textContent
+  expect(strip('used')).toContain('126')
+  expect(strip('cap')).toContain('200')
+  expect(strip('left')).toContain('74')
+  expect(harness.container.querySelector('[data-testid=team-usage-records]')?.textContent).toContain('模型调用')
+  await capture('usage')
 })
 
 it('sets an optional cap for a selected batch with one command', async () => {
   const api = mockTeamApi('superadmin'), setCaps = vi.fn(api.setCaps)
   await mountTeam('superadmin', { ...api, setCaps })
-  await until('the member selection loads', () => harness.container.querySelectorAll('.gg-team-settings-member').length === 3)
-  await click('批量设置上限')
+  await until('the member selection loads', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
+  await click('成员操作'); await clickItem('批量设置上限')
   await userEvent.click(page.getByRole('checkbox', { name: '选择已加载成员' }))
   await click('设置成员上限'); await click('保存')
   await until('the atomic batch is submitted', () => setCaps.mock.calls.length === 1)
@@ -179,9 +207,9 @@ it('keeps disablement pending until effective revocation is read back', async ()
   const api = mockTeamApi('superadmin'), revocationResult = vi.fn(api.revocationResult)
     .mockResolvedValueOnce({ state: 'revoking', operation_id: 'revocation-fixture' })
   await mountTeam('superadmin', { ...api, revocationResult })
-  await until('the member actions load', () => harness.container.querySelectorAll('.gg-team-settings-member').length === 3)
+  await until('the member actions load', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
   await click('管理许澄')
-  await click('停用并交接'); await click('停用并交接')
+  await clickItem('停用并交接'); await click('停用并交接')
   await until('the pending result is visible', () => document.body.textContent?.includes('正在确认停用结果') === true)
   expect(document.body.textContent).not.toContain('已停用，交接已完成。')
   await click('重试')
@@ -194,18 +222,18 @@ it('replays the original disable request after a lost response and a component r
   const api = mockTeamApi('superadmin'), disable = vi.fn(api.disable)
     .mockImplementationOnce(async (...args) => { await api.disable(...args); throw new TypeError('Synthetic lost response') })
   await mountTeam('superadmin', { ...api, disable })
-  await until('the active member loads', () => harness.container.querySelectorAll('.gg-team-settings-member').length === 3)
+  await until('the active member loads', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
   await click('管理许澄')
-  await click('停用并交接'); await click('停用并交接')
+  await clickItem('停用并交接'); await click('停用并交接')
   await until('the lost response is reported', () => !!document.querySelector('[role="dialog"] [role="alert"]'))
   const original = disable.mock.calls[0]
   harness.cleanup()
   await mountTeam('superadmin', { ...api, disable })
-  await click('成员账户管理'); await userEvent.click(page.getByRole('tab', { name: '已停用', exact: true }))
-  await until('the changed member is loaded after restart', () => document.body.textContent?.includes('许澄') === true)
-  await userEvent.click(page.getByRole('button', { name: /许澄.*xu@example/ }))
-  expect([...document.querySelectorAll('button')].some(button => button.textContent === '恢复')).toBe(false)
-  await click('查看停用进度')
+  await userEvent.click(page.getByRole('tab', { name: /^已停用/ }))
+  await until('the changed member is loaded after restart', () => harness.container.textContent?.includes('许澄') === true)
+  await click('管理许澄')
+  expect(page.getByRole('menuitem', { name: '恢复' }).query()).toBeNull()
+  await clickItem('查看停用进度')
   await capture('disable-recovery')
   await click('重试')
   await until('the original operation is verified', () => document.body.textContent?.includes('已停用，交接已完成。') === true)
@@ -231,7 +259,7 @@ it('verifies email before creating a team and installs only the independent team
   const api = mockTeamApi(), create = vi.fn(api.create), verify = vi.fn(api.verify)
   harness = createReactHarness()
   await renderWithAppProviders(harness, <TeamApiProvider api={{ ...api, create, verify }}><TeamAuthPane googleEnabled={false} onPersonal={vi.fn()} /></TeamApiProvider>, { auth: null })
-  await userEvent.click(page.getByRole('tab', { name: '创建团队' }))
+  await userEvent.click(page.getByRole('button', { name: '创建团队' }))
   await userEvent.fill(page.getByRole('textbox', { name: '团队名称' }), '测试团队')
   await userEvent.fill(page.getByRole('textbox', { name: '管理员邮箱' }), 'admin@example.test')
   await capture('create-team')
@@ -268,13 +296,17 @@ it('accepts an invitation only after verifying the invited email while keeping i
 
 it('keeps verified team choices in the same login form and reuses the verified receipt once', async () => {
   const api = mockTeamApi(), verify = vi.fn(api.verify), signIn = vi.fn(api.signIn).mockRejectedValueOnce(new TeamApiError('context_required', 409, undefined, undefined,
-    [{ team_id: 'team-ming', team_name: '明川研究院', role: 'member', member_state: 'active', region: 'cn' }]))
+    Array.from({ length: 20 }, (_, index) => ({ team_id: index === 0 ? 'team-ming' : `team-${index}`, team_name: index === 0 ? '明川研究院' : `协作团队 ${index}`, role: 'member' as const, member_state: 'active' as const, region: 'cn' as const }))))
   harness = createReactHarness()
   await renderWithAppProviders(harness, <TeamApiProvider api={{ ...api, signIn, verify }}><TeamAuthPane googleEnabled={false} onPersonal={vi.fn()} /></TeamApiProvider>, { auth: null })
   await userEvent.fill(page.getByRole('textbox', { name: '邮箱', exact: true }), 'lin@example.test'); await click('继续')
   await until('the verified-code field is available', () => !!harness.container.querySelector('input[autocomplete="one-time-code"]'))
   await userEvent.fill(page.getByRole('textbox', { name: '验证码' }), '123456'); await click('验证并登录')
-  await until('verified team choices appear inline', () => document.body.textContent?.includes('请选择本次登录的团队') === true)
+  await until('verified team choices appear inline', () => !!document.querySelector('[role="group"][aria-label="选择团队"]'))
+  await userEvent.fill(page.getByRole('searchbox', { name: '搜索团队' }), '不存在的团队')
+  await until('an unmatched search has an empty state', () => document.body.textContent?.includes('没有叫「不存在的团队」的团队') === true)
+  await userEvent.fill(page.getByRole('searchbox', { name: '搜索团队' }), '明川')
+  expect(signIn).toHaveBeenCalledOnce()
   await userEvent.click(page.getByRole('button', { name: /明川研究院.*成员/ }))
   await until('the chosen team session is accepted', () => auth.accept.mock.calls.length === 1)
   expect(verify).toHaveBeenCalledOnce(); expect(signIn).toHaveBeenLastCalledWith('receipt-fixture', 'team-ming')

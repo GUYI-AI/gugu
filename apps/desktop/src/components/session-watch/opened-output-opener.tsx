@@ -26,6 +26,7 @@ import { readOpenedFileChunk, SessionpageRpcError } from './sessionpage-rpc'
 
 const log = rendererLogger('mobile/opened-output')
 type FileOpenSource = Parameters<NonNullable<ChatCommands['onOpenFile']>>[0]['source']
+const workingCopySources = new Set<FileOpenSource | undefined>(['diff', 'resource-link', 'prose-link'])
 
 type Preview = {
   path: string
@@ -62,8 +63,7 @@ export function useOpenedOutputOpener({ deviceId, sessionId, onQuote, readFileCh
   // 卡上「预览 ▾ / 浏览器 ▾」点开的那张打开方式菜单:锚在那枚按钮下面(❌ 底部抽屉)。
   // 「▾」在 Solid 画的行里:按同一条 Trigger 规则(再点一次就关,按它不算点外面)。
   const menuTrigger = useExternalMenuTrigger<OpenedOutput>()
-  const menu = menuTrigger.opened ? { output: menuTrigger.opened.value, anchor: menuTrigger.opened.anchor } : null
-  const { press } = menuTrigger
+  const { opened: menu, press } = menuTrigger
   const requestRef = useRef<AbortController | null>(null)
   const blobUrlRef = useRef<{ url: string; image?: { name: string; path: string } } | null>(null)
 
@@ -81,14 +81,12 @@ export function useOpenedOutputOpener({ deviceId, sessionId, onQuote, readFileCh
   useEffect(() => () => { requestRef.current?.abort(); releaseBlobUrl() }, [releaseBlobUrl])
 
   const path = preview?.path
-  const previewKind = preview?.kind
   const viewerRef = useCallback((element: HTMLElement | null) => {
     if (!element || !path) return
     return bindFileViewerMenu(element, () => ({
       quote: selection => { onQuote(workspaceFileQuote(path, selection)); close() },
-      canSelectAll: previewKind !== 'html' && previewKind !== 'video' && previewKind !== 'unsupported',
     }), error => toast(String(error), 'error'))
-  }, [path, previewKind, onQuote, close, toast])
+  }, [path, onQuote, close, toast])
 
   const describeFailure = useCallback(
     (error: unknown, source?: FileOpenSource): string => {
@@ -121,7 +119,7 @@ export function useOpenedOutputOpener({ deviceId, sessionId, onQuote, readFileCh
         setPreview({ path: plan.path, file, kind, blob: null, content: null, loading: true })
         void readWholeOpenedFile({
           read: (chunk) => readFileChunk ? readFileChunk(chunk)
-            : readWorkingCopy && (opts.source === 'diff' || opts.source === 'resource-link' || opts.source === 'prose-link') ? readWorkingCopy(chunk)
+            : readWorkingCopy && workingCopySources.has(opts.source) ? readWorkingCopy(chunk)
               : readOpenedFileChunk(deviceId, chunk),
           conversationId: sessionId,
           path: plan.path,
@@ -204,28 +202,18 @@ export function useOpenedOutputOpener({ deviceId, sessionId, onQuote, readFileCh
     [t, openOutput, press],
   )
 
-  const menuPlan = menu ? phoneOpenPlan(menu.output) : null
+  const menuPlan = menu && phoneOpenPlan(menu.value)
   const menuNode =
     menu && menuPlan && menuPlan.kind !== 'machine-only' ? (
       <Menu anchor={menu.anchor} onClose={(details) => menuTrigger.onOpenChange(false, details)} minWidth={180}>
-        {menuPlan.kind === 'file' ? (
-          <>
-            <MenuItem shortcut={t('agentWatch.output.default')} onClick={() => openOutput(menu.output)}>
-              {t('agentWatch.output.preview')}
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem onClick={() => openOutput(menu.output, { download: true })}>{t('agentWatch.output.download')}</MenuItem>
-            <MenuItem onClick={() => copy(menuPlan.path)}>{t('agentWatch.output.copyPath')}</MenuItem>
-          </>
-        ) : (
-          <>
-            <MenuItem shortcut={t('agentWatch.output.default')} onClick={() => openOutput(menu.output)}>
-              {t('agentWatch.output.browser')}
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem onClick={() => copy(menuPlan.url)}>{t('agentWatch.output.copyLink')}</MenuItem>
-          </>
-        )}
+        <MenuItem shortcut={t('agentWatch.output.default')} onClick={() => openOutput(menu.value)}>
+          {t(menuPlan.kind === 'file' ? 'agentWatch.output.preview' : 'agentWatch.output.browser')}
+        </MenuItem>
+        <MenuSeparator />
+        {menuPlan.kind === 'file'
+          ? <><MenuItem onClick={() => openOutput(menu.value, { download: true })}>{t('agentWatch.output.download')}</MenuItem>
+            <MenuItem onClick={() => copy(menuPlan.path)}>{t('agentWatch.output.copyPath')}</MenuItem></>
+          : <MenuItem onClick={() => copy(menuPlan.url)}>{t('agentWatch.output.copyLink')}</MenuItem>}
       </Menu>
     ) : null
 

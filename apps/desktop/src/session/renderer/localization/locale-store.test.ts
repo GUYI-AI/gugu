@@ -137,6 +137,10 @@ function assertSessionCatalogsAligned(enUS: MessageCatalog, zhCN: MessageCatalog
   }
 
   for (const key of enUSKeys) {
+    // This catalog interpolates `{name}`: a `{{name}}` is never filled in and reaches the screen as written.
+    if (enUS[key].includes('{{') || zhCN[key].includes('{{')) {
+      throw new Error(`Task catalog entry ${key} uses {{…}}; this catalog interpolates {name}`);
+    }
     const enUSVariables = interpolationVariables(enUS[key]);
     const zhCNVariables = interpolationVariables(zhCN[key]);
     if (enUSVariables.join('\0') !== zhCNVariables.join('\0')) {
@@ -179,7 +183,7 @@ describe('task locale resources', () => {
     expect(zhCNCopy).not.toMatch(/Provider|引擎|首轮|咕咕|空壳|诚实的出路|存量/);
     expect(enUSMessages['chat.providerSessionMissingAction']).toBe('Start again');
     expect(zhCNMessages['chat.providerSessionMissingAction']).toBe('重新开始');
-    // #6949: the dead end offers archiving (the button reuses「归档任务」), never deleting.
+    // #6949: the dead end offers archiving (the button reuses「归档 Agent」), never deleting.
     expect(enUSMessages['chat.providerSessionMissingLegacyDescription']).not.toMatch(/delete/i);
     expect(zhCNMessages['chat.providerSessionMissingLegacyDescription']).not.toMatch(/删除/);
   });
@@ -192,6 +196,10 @@ describe('task locale resources', () => {
     expect(() =>
       assertSessionCatalogsAligned(enUS, zhCN)
     ).toThrow('missing in zh-CN [test.parity]');
+  });
+
+  it('identifies a double-brace placeholder this catalog never fills', () => {
+    expect(() => assertSessionCatalogsAligned({ a: 'Failed: {{reason}}' }, { a: '失败：{{reason}}' })).toThrow('uses {{');
   });
 
   it('identifies an interpolation mismatch', () => {

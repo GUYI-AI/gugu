@@ -191,8 +191,8 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     const h = await mount('tasks')
     try {
       expect(ring()).toEqual({ x: 72, y: 52 })
-      expect(h.card().querySelector('h2')!.textContent).toBe('创建智能体')
-      expect(h.card().textContent).toContain('输入一句需求以创建智能体，新智能体显示在左侧列表中。')
+      expect(h.card().querySelector('h2')!.textContent).toBe('创建 Agent')
+      expect(h.card().textContent).toContain('输入一句需求以创建 Agent，新 Agent 显示在左侧列表中。')
       await clickElement(createAgent)
       expect(h.card().dataset.testid).toBe('product-tour-step-tasks')
       await clickElement(h.button('next')!)
@@ -214,7 +214,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     try {
       expect(ring()).toEqual({ x: 60, y: 92 })
       expect(h.card().querySelector('h2')!.textContent).toBe('对话')
-      expect(h.card().textContent).toContain('智能体、群、项目和联系人显示在同一列表中，按最近活动排序；需要你处理的项显示红色数字。')
+      expect(h.card().textContent).toContain('Agent、群、项目和联系人显示在同一列表中，按最近活动排序；需要你处理的项显示红色数字。')
     } finally { h.cleanup() }
   })
   it.each([false, true])('skips an unavailable 创建智能体 without trapping or revisiting the step (lost during tour=%s)', async (during) => {
@@ -239,7 +239,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     try {
       await act(async () => { sample.remove() })
       await settleTargets()
-      await waitForCondition(() => h.card()?.textContent?.includes('输入一句需求以创建智能体') === true, '创建智能体 fallback shown')
+      await waitForCondition(() => h.card()?.textContent?.includes('输入一句需求以创建 Agent') === true, '创建智能体 fallback shown')
       await clickElement(h.button('next')!)
       expect(h.card().dataset.testid).toBe('product-tour-step-chats')
     } finally { h.cleanup() }

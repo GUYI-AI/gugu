@@ -50,7 +50,8 @@ export async function listEndpointModels(
     const models = [
       ...new Set(
         data
-          .map((entry) => entry && typeof entry === 'object' ? { ...entry, id: Reflect.get(entry, gemini ? 'name' : 'id') as unknown } : undefined)
+          .map<Parameters<typeof chatModel>[0] | undefined>((entry: unknown) =>
+            entry && typeof entry === 'object' ? { ...entry, id: Reflect.get(entry, gemini ? 'name' : 'id') } : undefined)
           .filter((entry): entry is { id: string } => typeof entry?.id === 'string' && entry.id.trim().length > 0 && chatModel(entry))
           .map(({ id }) => gemini ? id.trim().replace(/^models\//, '') : id.trim())
       ),
@@ -88,7 +89,7 @@ export async function verifyEndpointModel(input: Endpoint, modelId: string, fetc
   return result.ok ? result.value : { kind: 'unlisted', reason: result.reason };
 }
 
-export type ProtocolProbe = CustomModelProtocolProbe;
+type ProtocolProbe = CustomModelProtocolProbe;
 type ProbeReason = ProtocolProbe['failures'][number]['reason'];
 
 /** The smallest generating request each protocol accepts; any 2xx proves the address speaks it. */
@@ -135,9 +136,10 @@ async function saysModelNotServed(response: Response): Promise<boolean> {
  * The model asked about is the one the person named; only without one is the first listed model used. The lists and the
  * protocols are asked side by side under one `deadline` (gugu-dev#1617: a relay answering each request in seconds made a
  * one-after-another check outlast the person); what has not answered by then is reported as timed out.
+ * `listOnly` stops after the lists: the models are shown while the slower protocol requests are still out.
  */
 export async function probeEndpointProtocols(
-  input: { baseUrl: string; apiKey: string; modelId?: string; hint?: ModelProtocol; env?: NodeJS.ProcessEnv },
+  input: { baseUrl: string; apiKey: string; modelId?: string; listOnly?: boolean; hint?: ModelProtocol; env?: NodeJS.ProcessEnv },
   fetchImpl?: Fetch,
   deadline: AbortSignal = AbortSignal.timeout(CUSTOM_MODEL_PROBE_DEADLINE_MS),
 ): Promise<ProtocolProbe> {
@@ -154,23 +156,9 @@ export async function probeEndpointProtocols(
   ];
   const listing = Promise.all(lists.map((list) => listEndpointModels({ ...list, ...request }, fetchImpl)));
   /** Each protocol tries its bases in turn; the protocols run side by side. */
-  const tryProtocols = (modelId: string) => Promise.all(order.map(async (protocol) => {
-    let last: ProbeReason = 'unreachable';
-    let refusedAt: string | undefined;
-    for (const endpoint of basesFor(protocol)) {
-      const result = await sendMinimal(fetchImpl, { endpoint, protocol, ...request }, modelId);
-      if (result === 'connected') return { protocol, connected: endpoint, refusedAt };
-      // 401/403: this path exists and only the key was refused. A later base's 404 for the same protocol does not take that back.
-      if (result === 'unauthorized') refusedAt ??= endpoint;
-      if (last !== 'unauthorized') last = result;
-      if (result === 'model-not-found') return { protocol, unserved: endpoint, refusedAt, last };
-      // The deadline has passed: there is no time left for this protocol's other base.
-      if (result === 'timeout') break;
-    }
-    return { protocol, refusedAt, last };
-  }));
+  const tryProtocols = (modelId: string) => Promise.all(order.map((protocol) => probeProtocol(protocol, modelId, basesFor, fetchImpl, request)));
   // A named model is asked about while the lists are read; without one, the lists name it first.
-  const early = input.modelId ? tryProtocols(input.modelId) : undefined;
+  const early = input.modelId && !input.listOnly ? tryProtocols(input.modelId) : undefined;
   const listed = await listing;
   const failures: ProtocolProbe['failures'] = [];
   const found = listed.find((list) => list.kind === 'listed');
@@ -178,6 +166,7 @@ export async function probeEndpointProtocols(
   // What the last OpenAI-shaped list said is the reported reason, as before Gemini lists were read.
   const lastOpenAi = listed[openaiBases.length - 1];
   if (!models.length) failures.push({ step: 'models', reason: lastOpenAi?.kind === 'unlisted' ? lastOpenAi.reason : 'no-list' });
+  if (input.listOnly) return { endpoints: [], models, failures };
   const modelId = input.modelId ?? models[0];
   if (!modelId) {
     for (const protocol of order) failures.push({ step: protocol, reason: 'no-model' });
@@ -188,6 +177,36 @@ export async function probeEndpointProtocols(
   // asked one after another and the asking stopped there. A protocol that did carry it is never hidden by another's word.
   const firstUnserved = all.findIndex((answer) => answer.unserved);
   const answers = firstUnserved >= 0 && !all.some((answer) => answer.connected) ? all.slice(0, firstUnserved + 1) : all;
+  return probeOutcome(answers, models, failures);
+}
+
+async function probeProtocol(
+  protocol: ModelProtocol,
+  modelId: string,
+  basesFor: (protocol: ModelProtocol) => string[],
+  fetchImpl: Fetch | undefined,
+  request: { apiKey: string; env: NodeJS.ProcessEnv | undefined; deadline: AbortSignal },
+) {
+  let last: ProbeReason = 'unreachable';
+  let refusedAt: string | undefined;
+  for (const endpoint of basesFor(protocol)) {
+    const result = await sendMinimal(fetchImpl, { endpoint, protocol, ...request }, modelId);
+    if (result === 'connected') return { protocol, connected: endpoint, refusedAt };
+    // 401/403: this path exists and only the key was refused. A later base's 404 for the same protocol does not take that back.
+    if (result === 'unauthorized') refusedAt ??= endpoint;
+    if (last !== 'unauthorized') last = result;
+    if (result === 'model-not-found') return { protocol, unserved: endpoint, refusedAt, last };
+    // The deadline has passed: there is no time left for this protocol's other base.
+    if (result === 'timeout') break;
+  }
+  return { protocol, refusedAt, last };
+}
+
+function probeOutcome(
+  answers: readonly Awaited<ReturnType<typeof probeProtocol>>[],
+  models: ProtocolProbe['models'],
+  failures: ProtocolProbe['failures'],
+): ProtocolProbe {
   const endpoints: ProtocolProbe['endpoints'] = [];
   const refused: ProtocolProbe['endpoints'] = [];
   const unserved: ProtocolProbe['endpoints'] = [];

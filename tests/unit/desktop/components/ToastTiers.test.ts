@@ -19,10 +19,10 @@ vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => n
 import { ToastProvider } from '../../../../apps/desktop/src/components/Toast'
 import { ToastContext, type ToastType } from '../../../../apps/desktop/src/components/toastContext'
 import { persistentNotices, dismissNotice, notify, useNotice } from '../../../../apps/desktop/src/lib/notices'
-import { TOAST_DWELL_MS } from '../../../../apps/desktop/src/lib/toastTiers'
+import { TOAST_DWELL_MS } from '../../../../apps/desktop/src/lib/messages/toastTiers'
 import { createReactHarness } from '../../../support/testHarness'
 
-type Options = { id?: string; duration?: number; closeButton?: boolean; className?: string; icon?: unknown; description?: unknown; onDismiss?: () => void; onAutoClose?: () => void }
+type Options = { id?: string; duration?: number; className?: string; icon?: unknown; description?: unknown; onDismiss?: () => void; onAutoClose?: () => void }
 const lastOptions = (fn: ReturnType<typeof vi.fn>): Options => fn.mock.calls.at(-1)?.[1] as Options
 
 beforeEach(() => {
@@ -55,15 +55,14 @@ describe('提示的档位与停留(全 app 一份,#4891 / #137)', () => {
     expect(sonner.error).not.toHaveBeenCalled()
   })
 
-  it('失败 / 告警带关闭钮 —— 要读要复制的,挡路时能当场关;成功 / 提示没有', () => {
-    for (const tier of ['error', 'warning'] as const) {
+  it('关闭钮不由哪一条提示自己定:哪一档、停不停留都交给宿主(NoticeHost 的 closeButton,gugu-dev#1914)', () => {
+    for (const tier of ['error', 'warning', 'success', 'info'] as const) {
       notify({ title: tier, tier })
-      expect(lastOptions(sonner[tier]).closeButton, tier).toBe(true)
+      expect(lastOptions(sonner[tier]), tier).not.toHaveProperty('closeButton')
     }
-    for (const tier of ['success', 'info'] as const) {
-      notify({ title: tier, tier })
-      expect(lastOptions(sonner[tier]).closeButton, tier).toBe(false)
-    }
+    notify({ title: 'plain' })
+    notify({ key: 'meeting', title: 'Design review', duration: Infinity })
+    expect(lastOptions(sonner)).not.toHaveProperty('closeButton')
   })
 
   it('转瞬的成功 / 提示点击穿透,别挡住下面的按钮一个停留周期;带动作的、要读的不穿透', () => {
@@ -211,15 +210,21 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(keys()).toEqual([])
   })
 
-  it('dismissible:false 的常驻收不进铃铛,只由它的结果收掉', () => {
-    notify({ key: 'must-resolve', title: 'Resolve me', tier: 'warning', ongoing: true, dismissible: false })
-    persistentNotices.defer('must-resolve')
-    expect(persistentNotices.read()).toMatchObject([{ key: 'must-resolve', dismissible: false, deferred: false }])
+  it('收进铃铛的,窗口重载后同一条(同标题)再发,还在铃铛里;换了标题回到卡片叠', () => {
+    notify({ key: 'import', title: 'Import your data', ongoing: true })
+    persistentNotices.defer('import')
+    const reload = () => { delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')] }
+    reload()
+    notify({ key: 'import', title: 'Import your data', ongoing: true })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: true }])
+    reload()
+    notify({ key: 'import', title: 'Import failed', ongoing: true })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: false }])
   })
 
-  it('不自己消失的转瞬(定时提醒)在提示条上,一定带关闭钮', () => {
+  it('不自己消失的转瞬(定时提醒)在提示条上', () => {
     notify({ key: 'meeting', title: 'Design review', duration: Infinity })
-    expect(lastOptions(sonner)).toMatchObject({ duration: Infinity, closeButton: true })
+    expect(lastOptions(sonner)).toMatchObject({ duration: Infinity })
     expect(keys()).toEqual([])
   })
 })
@@ -261,7 +266,6 @@ describe('用户读到的失败 / 告警落盘', () => {
 it('keeps the shared transient placement unless a notice asks for the right corner', () => {
   notify({ key: 'one-stack', title: 'Copied', tier: 'success', duration: 1500 })
   expect(lastOptions(sonner.success)).not.toHaveProperty('position')
-  expect(lastOptions(sonner.success).closeButton).toBe(false)
   notify({ title: 'Switching model', tier: 'info', position: 'bottom-right' })
-  expect(lastOptions(sonner.info)).toMatchObject({ position: 'bottom-right', duration: 3000, closeButton: false })
+  expect(lastOptions(sonner.info)).toMatchObject({ position: 'bottom-right', duration: 3000 })
 })

@@ -3,7 +3,7 @@ import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import type { VersionedSettingsTableClient } from '@gugu/core/cloud/userSettings';
 import type { IInitializable } from '@gugu/session-shared';
 import { eq } from 'drizzle-orm';
-import { currentAccountAccessToken } from '@main/core/extensions/account-token';
+import { currentAccountAccessToken } from '@main/core/apps/account-token';
 import { db } from '@main/db/client';
 import { KV } from '@main/db/kv';
 import { log } from '@main/lib/logger';
@@ -29,7 +29,7 @@ type PromptEdit = (prompts: PromptLibraryPrompt[]) => PromptLibraryPrompt[];
 
 /**
  * The prompts are the account's (owner 11-07): one `user_settings` row (prompt-library.ts). Main reads and writes it
- * with the account's token — the session page is given no credentials (assistantPanelBridge.ts).
+ * with the account's token — the session page is given no credentials, only who is signed in (lib/shellIdentity.ts).
  */
 async function account(): Promise<{ client: VersionedSettingsTableClient; userId: string }> {
   const token = await currentAccountAccessToken();
@@ -41,7 +41,7 @@ async function account(): Promise<{ client: VersionedSettingsTableClient; userId
 const promptLibraryKV = new KV<PromptLibraryKV>('prompt-library');
 const warn = (message: string) => log.warn(message);
 
-export class PromptLibraryService implements IInitializable {
+class PromptLibraryService implements IInitializable {
   private seedPromise: Promise<void> | null = null;
 
   private async readPrompts(): Promise<PromptLibraryPrompt[]> {

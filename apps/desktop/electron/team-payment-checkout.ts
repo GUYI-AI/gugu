@@ -10,7 +10,7 @@ interface Dependencies {
   open(input: { url: string; parameters: Record<string, string>; closed(): void }): OpenedPayment
   report(error: unknown): void
 }
-export type TeamPaymentAnswer = { ok: true; order: TeamTopupOrder } | { ok: false; error: { code: string } }
+type TeamPaymentAnswer = { ok: true; order?: TeamTopupOrder } | { ok: false; error: { code: string } }
 const safeCodes = new Set(['unauthenticated', 'team_identity_required', 'forbidden', 'membership_disabled', 'region_mismatch',
   'invalid_request', 'invalid_amount', 'quote_expired', 'idempotency_conflict', 'coupon_invalid', 'coupon_unavailable',
   'coupon_not_applicable', 'rate_limited', 'not_found', 'billing_unavailable', 'dependency_unavailable', 'invalid_response', 'context_changed', 'payment_open_failed'])
@@ -66,7 +66,7 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
       if (order.credits !== quote.credits || !order.id.startsWith('gtt-')) throw new TeamCheckoutError('invalid_response')
       const current = await deps.auth()
       if (started !== generation || sessionIdentity(current) !== sessionIdentity(auth)) throw new TeamCheckoutError('context_changed')
-      if (order.status !== 'pending') {
+      if (order.status !== 'pending' || raw.action === 'replace') {
         windows.get(key)?.close(); windows.delete(key)
         return { ok: true, order }
       }
@@ -102,6 +102,8 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
         if (typeof raw.actorId !== 'string' || typeof raw.teamId !== 'string' || typeof raw.key !== 'string') throw new TeamCheckoutError('invalid_request')
         key = `${raw.actorId}:${raw.teamId}:${raw.key}`; fingerprint = JSON.stringify(value)
       } catch { return Promise.resolve({ ok: false, error: { code: 'invalid_request' } }) }
+      // The main renderer saw this order leave pending; closing the cashier is all that is left.
+      if (record(value).action === 'settled') { windows.get(key)?.close(); windows.delete(key); return Promise.resolve({ ok: true }) }
       const existing = pending.get(key)
       if (existing) return existing.fingerprint === fingerprint ? existing.result
         : Promise.resolve({ ok: false, error: { code: 'idempotency_conflict' } })

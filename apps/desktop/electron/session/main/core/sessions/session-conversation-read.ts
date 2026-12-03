@@ -13,7 +13,7 @@ function read(sessionId: string, source: JournalDb = db): NativeReadJournal {
   const record = source.select({ value: kv.value }).from(kv).where(eq(kv.key, keyFor(sessionId))).get();
   if (!record) return {};
   const journal: unknown = JSON.parse(record.value);
-  if (!journal || typeof journal !== 'object' || Array.isArray(journal) || Object.values(journal).some(value => !value || typeof value.read !== 'boolean' || !Array.isArray(value.aliases) || value.aliases.some((id: unknown) => typeof id !== 'string') || (value.at !== undefined && !Number.isFinite(value.at)))) {
+  if (!journal || typeof journal !== 'object' || Array.isArray(journal) || Object.values(journal).some((value: { read?: unknown; aliases?: unknown; at?: unknown } | null) => !value || typeof value.read !== 'boolean' || !Array.isArray(value.aliases) || value.aliases.some((id: unknown) => typeof id !== 'string') || (value.at !== undefined && !Number.isFinite(value.at)))) {
     throw new Error(`Invalid native conversation read journal: ${sessionId}`);
   }
   return journal as NativeReadJournal;
@@ -52,6 +52,7 @@ export function noteNativeConversationHistory(sessionId: string, turn: Transcrip
   return noteNativeConversationActivity(sessionId, turn, transaction ?? db) ? () => publishConversationActivity(sessionId) : undefined;
 }
 
+// 🔴 严禁提出、使用「轮的归属」（谁发起的那一轮）这个概念，见 @@@no-turn-ownership（personal-conversation.ts）。
 /** Delivery-envelope conversations retain IM read ownership. Raw personal inputs use the native journal. */
 export function noteNativeConversationReplies(sessionId: string, turn: TranscriptTurn, live: TranscriptTurn = turn, transaction?: JournalDb): (() => void) | undefined {
   const messages = personalConversationMessages(turn);

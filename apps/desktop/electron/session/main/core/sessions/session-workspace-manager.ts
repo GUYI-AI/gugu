@@ -9,12 +9,11 @@ import { HookCore, type Hookable } from '@main/lib/hookable';
 import { log } from '@main/lib/logger';
 import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 import type { SessionBootstrapStatus } from '@shared/core/sessions/create-session';
-import type { WorkspaceType as SharedWorkspaceType } from '@shared/core/workspaces/workspaces';
 import type {
   ProvisionResult,
   SessionMount,
 } from '../projects/project-provider';
-import { withTimeout } from '../projects/utils';
+import { withTimeout } from '@main/lib/timeout';
 import {
   formatProvisionSessionError,
   formatTeardownSessionError,
@@ -24,15 +23,9 @@ import {
   type TeardownSessionError,
 } from './provision-session-error';
 
-export type WorkspaceHint = {
-  id: string;
-  type: SharedWorkspaceType;
-  path?: string;
-};
-
 type StoredSession = ProvisionResult & { projectId: string; ctx: IExecutionContext };
 
-export type SessionManagerHooks = {
+type SessionManagerHooks = {
   'session:provisioned': (info: {
     projectId: string;
     sessionId: string;
@@ -64,10 +57,10 @@ export type SessionManagerHooks = {
  *   restorable. Without this, archiving a tmux-backed task leaked its session and agent
  *   process indefinitely (#2689).
  */
-export type SessionTeardownMode = TeardownMode | 'archive';
+type SessionTeardownMode = TeardownMode | 'archive';
 
 /** teardown 要问「这条会话上还有什么在跑」,而 ACP 那半边只有 id 能问。 */
-export type SessionIdentity = { projectId: string; sessionId: string };
+type SessionIdentity = { projectId: string; sessionId: string };
 
 /**
  * 停掉这个任务在 ACP 运行时里的会话。
@@ -76,7 +69,7 @@ export type SessionIdentity = { projectId: string; sessionId: string };
  * 的中心件 —— 静态引它等于让每个碰过任务生命周期的模块都拖起那套东西。宿主组合根本来就同时认识两边
  * (它装 `setEmdashPlatformRelease` 那批钩子也是这个形状),由它把这条腿递进来。
  */
-export type SessionAcpSessionStopper = (session: SessionIdentity, mode: Exclude<SessionTeardownMode, 'detach'>) => Promise<void>;
+type SessionAcpSessionStopper = (session: SessionIdentity, mode: Exclude<SessionTeardownMode, 'detach'>) => Promise<void>;
 
 let stopAcpSessionsForSession: SessionAcpSessionStopper | null = null;
 
@@ -84,7 +77,7 @@ export function setSessionAcpSessionStopper(stopper: SessionAcpSessionStopper | 
   stopAcpSessionsForSession = stopper;
 }
 
-export async function executeTeardown(
+async function executeTeardown(
   mount: SessionMount,
   workspaceId: string,
   mode: SessionTeardownMode,

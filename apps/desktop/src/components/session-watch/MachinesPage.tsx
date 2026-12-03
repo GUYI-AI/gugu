@@ -9,16 +9,14 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { formatRelativeTime } from '@/i18n/format'
 import { AgentWatchNote, AgentWatchScreen } from './AgentWatchChrome'
 import { LiveGlyph } from './StatusGlyph'
-import { sessionListFromDigest } from '@/session/shared/remote-sessions/session-list-sync'
-import { isAssistantSession } from '@/session/renderer/features/assistant/assistant-lineage'
-import { usePhoneAssistantIdentity } from '../../mobile/assistant/phoneAssistantIdentity'
+import { sessionListFromDigest } from '@renderer/lib/remote-sessions/session-list-sync'
 import { useMachineLabel } from './useMachineLabel'
 import { visibleMachines, workspaceDevices } from './machine-list'
 import { DeviceDirectoryRetry } from './DeviceDirectoryRetry'
 import { PhoneHostSetupEntry } from './PhoneHostSetupEntry'
 import { platform } from '@/platform'
 import { Unknown } from '@/components/ui/Unknown'
-import './task-flow-catalog'
+import './session-flow-catalog'
 
 /**
  * 选机器页:群里派任务选「在哪台电脑上」(DispatchMachine)。新建任务不再先选机器(DESIGN 点击路径 4a,机器是新建页上的一行)。
@@ -111,11 +109,9 @@ function MachineCard({
   const connectable = device.cloud_computer === 'asleep' || waking
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   const seen = formatRelativeTime(device.last_seen_at)
-  // #7199 个人助理自己的会话不算任务(它不住任务区)。
-  const assistant = usePhoneAssistantIdentity()
   // No digest = this row came from the last run's snapshot, which does not keep it: the count is not known yet.
   const count = device.session_digest === undefined ? null
-    : sessionListFromDigest(device.session_digest).sessions.filter((session) => !isAssistantSession(session, assistant?.id)).length
+    : sessionListFromDigest(device.session_digest).sessions.length
 
   return (
     <Button

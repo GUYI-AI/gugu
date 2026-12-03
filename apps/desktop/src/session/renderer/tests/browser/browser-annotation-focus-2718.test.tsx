@@ -167,7 +167,7 @@ it('returns keyboard routing from a real opaque HTML iframe for another Space br
   window.addEventListener('keydown', hostKey);
   try {
     await harness.render(<SessionLocalizationProvider><div style={{ position: 'relative', display: 'flex', flexDirection: 'column', width: 600, height: 360 }}>
-      <HtmlPreviewSurface fileName="focus.html" url={url} onLink={() => {}} annotation={{ sessionId: 'html-focus-routing', path: 'focus.html' }} />
+      <HtmlPreviewSurface fileName="focus.html" url={url} onLink={() => true} annotation={{ sessionId: 'html-focus-routing', path: 'focus.html' }} />
     </div></SessionLocalizationProvider>);
     await until('the loaded HTML preview offers annotations', () => !!harness!.container.querySelector('button'));
     await userEvent.click(harness.container.querySelector('button')!);

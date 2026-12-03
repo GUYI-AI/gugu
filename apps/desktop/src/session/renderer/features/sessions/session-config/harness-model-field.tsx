@@ -1,15 +1,27 @@
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
 import type { HarnessCatalogState } from '@renderer/lib/stores/use-harness-model-catalog';
+import type { HarnessCatalogFailure } from '@main/core/agents/harness-model-catalog';
 
 /** 本模块用到的词表 key —— 与 messages-capabilities 里的 `harnessCatalog.*` 一一对应。 */
-export type HarnessCatalogMessageKey =
+type HarnessCatalogMessageKey =
   | 'harnessCatalog.loading'
   | 'harnessCatalog.notInstalled'
   | 'harnessCatalog.authRequired'
   | 'harnessCatalog.authRequiredWith'
   | 'harnessCatalog.authExpired'
   | 'harnessCatalog.unavailable'
-  | 'harnessCatalog.probeFailedDetail';
+  | 'harnessCatalog.probeFailedDetail'
+  | `harnessCatalog.cause.${Exclude<HarnessCatalogFailure, 'probe-failed'>}`;
+
+/** 读取失败的类别 → 一句给人看的原因(gugu-dev#1822)。`probe-failed` 沿用原来那句带下一步的说明。 */
+const FAILURE_CAUSE: Record<HarnessCatalogFailure, HarnessCatalogMessageKey> = {
+  'probe-failed': 'harnessCatalog.probeFailedDetail',
+  stalled: 'harnessCatalog.cause.stalled',
+  exited: 'harnessCatalog.cause.exited',
+  spawn: 'harnessCatalog.cause.spawn',
+  protocol: 'harnessCatalog.cause.protocol',
+  'runtime-version': 'harnessCatalog.cause.runtime-version',
+};
 
 /**
  * harness 目录 → composer 下拉的选项表。
@@ -68,8 +80,10 @@ export function harnessCatalogNotice(
    * 它是长度不可控的外部字符串（实测拿到过整句英文
    * `opencode acp requires runtime exactly 1.18.18; found 1.18.16`），而这一排是 composer 工具栏，
    * 邻居是「编辑」「Chat UI」这种两三个字的标签。把它拼进内联文案会把工具栏撑破、溢出到卡片外
-   * —— 真机上就是这么炸的。所以内联只留一句定性，细节交给调用方走 toast 弹出。
+   * —— 真机上就是这么炸的。所以内联只留一句定性，细节交给调用方走 toast 弹出:
+   * `cause` 是按类别说的那一句(已翻译),`detail` 是原文,放在卡片可展开的地方。
    */
+  cause?: string;
   detail?: string;
   action?: 'install' | 'login' | 'retry';
 } | null {
@@ -111,9 +125,8 @@ export function harnessCatalogNotice(
         tone: 'warn',
         key: 'harnessCatalog.unavailable',
         values: { name: agentName },
-        detail: state.reasonCode === 'probe-failed'
-          ? translate('harnessCatalog.probeFailedDetail', { name: agentName })
-          : state.reason,
+        ...(state.reasonCode ? { cause: translate(FAILURE_CAUSE[state.reasonCode], { name: agentName }) } : {}),
+        detail: state.reason,
         action: 'retry',
       };
     case 'ready':

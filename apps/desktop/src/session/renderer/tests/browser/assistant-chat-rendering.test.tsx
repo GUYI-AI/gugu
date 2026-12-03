@@ -9,8 +9,7 @@ import { writeThemePreference } from '@renderer/lib/theme/host-theme'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
-import '@renderer/features/assistant/assistant-today.css'
-import '@/mobile/assistant/assistant-phone.css'
+import '@/session/renderer/features/apps/app-conversation.css'
 
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
@@ -25,7 +24,7 @@ it.each(['light', 'dark'] as const)('restores the assistant IM colours and trans
   await page.viewport(1100, 800)
   harness = createReactHarness()
   harness.container.style.height = '740px'
-  const dm = chat({ id: 'assistant-dm', kind: 'ai', peer_user_id: 'assistant' })
+  const dm = chat({ id: 'assistant-dm', kind: 'dm', peer_user_id: 'assistant' })
   await renderWithAppProviders(harness, <ThemeProvider><div className="ta-app"><div className="ta-chat-col"><div className="ta-chat">
     <ChatAreaPanel chrome={{ placeholder: '和咕咕聊天', attachGlyph: null, hideRunningStatus: true }} />
   </div></div></div></ThemeProvider>, { chat: {

@@ -11,6 +11,7 @@ import type {
   SessionMcpServer,
 } from '@gugu/session-core/agents/plugins';
 import { sessionPromptText, sessionRunHome } from '../../helpers/session-bundle';
+import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 import {
   assertSessionMcpStdioEnv,
   sessionMcpAuthorization,
@@ -43,6 +44,7 @@ const MCP_CONFIG_FILE = 'gugu-session-mcp.json';
 
 export const codebuddySessionBundleDescriptor = {
   injectionMode: 'runtime',
+  skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: {
     envVar: 'CODEBUDDY_CONFIG_DIR',
     userPath: '.codebuddy',
@@ -177,9 +179,7 @@ export function materializeCodebuddySessionBundle(
   if (ctx.surface !== 'acp' && ctx.surface !== 'tui') {
     throw new Error(`CodeBuddy session adapter does not support surface '${ctx.surface}'`);
   }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   const argsAppend: string[] = [];
   const artifacts: GeneratedArtifact[] = [];
   let runHome: string | undefined;
@@ -220,9 +220,7 @@ export function materializeCodebuddySessionBundle(
   if (ctx.surface === 'acp') {
     acp = { mcpServers: sessionMcpProtocolServers(bundle, 'CodeBuddy', deferMeta) };
     // 令牌随 ACP 条目的 header 走,不再留在适配器进程环境里。
-    for (const server of bundle.mcpServers) {
-      if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-    }
+    dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
     // ⚠️ `carrier` 必须显式写出来:缺席 = 静默回落系统位(`_meta.systemPrompt.append`),对厂商原生
     //    ACP server 是黑洞。
     if (prompt) acpPrompt = { ...prompt, carrier: 'session-context' };

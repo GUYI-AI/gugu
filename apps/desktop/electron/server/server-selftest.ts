@@ -87,10 +87,10 @@ export async function checkAccountBoot(binary: string): Promise<void> {
   }
 }
 
-export type SelftestCheck = { name: string; run: () => void | Promise<void> }
-export type SelftestResult = { name: string; ok: boolean; error?: string }
+type SelftestCheck = { name: string; run: () => void | Promise<void> }
+type SelftestResult = { name: string; ok: boolean; error?: string }
 
-export async function runChecks(checks: readonly SelftestCheck[]): Promise<SelftestResult[]> {
+async function runChecks(checks: readonly SelftestCheck[]): Promise<SelftestResult[]> {
   const results: SelftestResult[] = []
   for (const check of checks) {
     try {
@@ -103,7 +103,7 @@ export async function runChecks(checks: readonly SelftestCheck[]): Promise<Selft
   return results
 }
 
-export function defaultChecks(appPath: string | undefined): SelftestCheck[] {
+function defaultChecks(appPath: string | undefined): SelftestCheck[] {
   const checks: SelftestCheck[] = [
     {
       name: 'better-sqlite3',

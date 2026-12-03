@@ -35,3 +35,34 @@ export async function readAcpSessionState(sessionId: string): Promise<SessionSta
     void replica.dispose();
   }
 }
+
+/**
+ * @@@end-reply-before-restart - a reply still running when its session restarts is stopped the way Stop stops it,
+ * and the restart waits until that turn has ended. Cancelled, the agent writes the turn as far as it went to its own
+ * record and answers the prompt. Killed mid-reply, it never writes the reply: its record holds the prompt alone, and
+ * what the person was reading leaves the timeline once the runtime lets go of the turn.
+ */
+export async function endRunningReply(sessionId: string, cancelTurn: () => Promise<{ success: boolean }>): Promise<void> {
+  const replying = (lifecycle: SessionState['lifecycle'] | undefined) => lifecycle === 'working' || lifecycle === 'cancelling';
+  const summary = Object.values(await readAcpSessionSummaries()).find((row) => row.sessionId === sessionId);
+  if (!replying(summary?.lifecycle)) return;
+  const handle = await initializeAcpRuntimeProcess();
+  const replica = new ReplicaState<SessionState>(handle.client.session.state({ sessionId }, 'state'), { schema: sessionStateSchema });
+  try {
+    await replica.ready;
+    const ended = new Promise<void>((resolve) => {
+      if (!replying(replica.current().lifecycle)) return resolve();
+      const stop = replica.onChange((state) => {
+        if (replying(state.lifecycle)) return;
+        stop();
+        resolve();
+      });
+    });
+    if (replica.current().lifecycle === 'working' && !(await cancelTurn()).success) {
+      throw new Error(`session ${sessionId} could not stop its running reply before restarting`);
+    }
+    await ended;
+  } finally {
+    void replica.dispose();
+  }
+}

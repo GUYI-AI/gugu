@@ -2,7 +2,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { RecordCursor, Settlement } from '@gugu/session-core/session-record/contract'
 import type { AgentWatchTimeline } from './agent-watch-store'
 import { emptyAgentWatchTimeline } from './agent-watch-store'
-import { getAgentWatchStore, type AgentWatchLocalStore, type LocalRow } from '@/session/shared/remote-sessions/local-store'
+import { getAgentWatchStore, type AgentWatchLocalStore, type LocalRow } from '@renderer/lib/remote-sessions/local-store'
 import { createSelectStore, patch, type Readable, type SelectStore } from '@/lib/selectStore'
 import { onAccountChange } from '@/lib/replica'
 
@@ -46,7 +46,7 @@ const MAX_ENTRY_BYTES = 4 * 1024 * 1024
 /** 全部会话合计上限：超了按最后保存时间从旧到新删。 */
 const MAX_TOTAL_BYTES = 64 * 1024 * 1024
 
-export type TimelineCacheKey = { deviceId: string; sessionId: string }
+type TimelineCacheKey = { deviceId: string; sessionId: string }
 
 type CachedEntry = {
   key: string
@@ -235,17 +235,6 @@ async function pruneIfDue(store: AgentWatchLocalStore): Promise<void> {
   }
   if (kept.length !== rows.length) {
     await store.put('meta', { key: INDEX_KEY, savedAt: now, items: kept })
-  }
-}
-
-/** 测试与收尾用：内存与库一起清。 */
-export async function clearTimelineCache(): Promise<void> {
-  forgetInMemoryTimelines()
-  lastPruneAt = 0
-  try {
-    await (await getAgentWatchStore()).clear()
-  } catch {
-    /* 清不掉不是错误。 */
   }
 }
 

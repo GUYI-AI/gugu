@@ -3,12 +3,14 @@ import { availableParallelism, loadavg } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 import solid from 'vite-plugin-solid'
 import { vanillaExtractPlugin } from '@vanilla-extract/vite-plugin'
 import { playwright } from '@vitest/browser-playwright'
 import { emdashAliasEntries } from './apps/desktop/electron/sessionpage/emdash-aliases.mjs'
 import { WorkerAttributionReporter } from './scripts/test-infra/vitest-worker-attribution-reporter'
 import { lockfileScopedModuleCacheDir } from './scripts/test-infra/vitest-module-cache-dir'
+import { DurationSequencer } from './scripts/test-infra/vitest-duration-sequencer'
 import { LAZY_LANG_MODULES } from './packages/session-chat-ui/src/core/highlight/lazy-langs'
 import { pdfjsResources } from './scripts/build/pdfjs-resources.mts'
 
@@ -156,8 +158,19 @@ const BROWSER_CASE_CAP_MS = 60_000
 // 拿到同一个 instances 数组,于是第二个就报 `The project name "session-browser (chromium)" was
 // already defined`(实测)。instance 的 name 还会**整个取代**派生出来的 project 名,所以它必须
 // 既彼此唯一、又不能和外层 project 同名 —— 统一加 `-chromium` 后缀。
+// @@@shard-ports (GUYI-AI/gugu-dev#1834) — the browser server of each project binds 127.0.0.1, not "localhost": the
+// page's URL is the server's own address, so it cannot reach a same-numbered server in the other address family. The
+// shard runner (scripts/test-infra/vitest-browser-shards.mjs) hands every shard its own free port per project; that
+// port is pinned with strictPort, so a port taken in between fails at startup instead of serving another run's
+// pages. A direct `vitest` run without the runner keeps vitest's default port and its fallback.
+const browserApiPorts: Record<string, number> = JSON.parse(process.env.GUGU_BROWSER_API_PORTS || '{}')
+const browserApi = (name: string) => browserApiPorts[name]
+  ? { host: '127.0.0.1', port: browserApiPorts[name], strictPort: true }
+  : { host: '127.0.0.1' }
+
 const browserOptions = (name: string) => ({
   enabled: true as const,
+  api: browserApi(name),
   provider: playwright({ contextOptions: { locale: 'en-US' } }),
   headless: true,
   instances: [{ browser: 'chromium' as const, name: `${name}-chromium` }],
@@ -170,6 +183,12 @@ const browserOptions = (name: string) => ({
 
 export default defineConfig({
   resolve: { alias },
+  // Build-time constants vite.config.mts bakes from a file (not from the environment), so tests see the same value.
+  define: {
+    __GUGU_MARKET_URL__: JSON.stringify(
+      (JSON.parse(readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8')) as { market: string }).market,
+    ),
+  },
   // Dependency archives are workspace inputs for installation, not source to watch in every test collector.
   server: { watch: { ignored: ['**/.ci-cache/**'] } },
   // @@@shard-cache-dir — 同一份 checkout 上并发的几个 `--shard` 进程各自一份 vite 缓存。
@@ -188,6 +207,8 @@ export default defineConfig({
   plugins: [vanillaExtractPlugin()],
   test: {
     reporters: ['default', new WorkerAttributionReporter()],
+    // `--shard` over the four unit projects splits by measured duration (the file's header); other runs keep vitest's.
+    sequence: { sequencer: DurationSequencer },
     // Direct `vitest`/IDE launches must enforce the same exact Node pin as the package scripts.
     // The setup only validates the process; it never switches toolchains or changes PATH.
     // 第二项:每次运行一个专属临时根,结束删净(#6272),原因见文件头。
@@ -415,6 +436,7 @@ export default defineConfig({
             // #6699 表格全屏浮层 × 窗口 chrome 的几何判据:Streamdown 本身 + 真 WindowControls(标题栏行的菜单栏 / 菜单 / 图标钮)。
             'streamdown',
             '@base-ui/react/menubar',
+            '@base-ui/react/combobox',
             '@base-ui/react/menu',
             '@base-ui/react/button',
             // #6908 手机弹层几何判据挂真 MemberProfileCard,它引了分享海报(SharePosterDialog → qrcode)。CI 原文:

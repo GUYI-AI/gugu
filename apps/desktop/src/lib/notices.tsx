@@ -1,29 +1,33 @@
 import { useEffect, type ReactNode } from 'react'
 import { toast as sonner } from 'sonner'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
-import { TOAST_DWELL_MS, isReadableTier, type ToastTier } from './toastTiers'
+import { TOAST_DWELL_MS, type ToastTier } from './messages/toastTiers'
 import { rendererLogger } from './log'
 import { requestToasterId } from '@renderer/app/aux-layers'
 
 const noticeLog = rendererLogger('notice')
 
 /**
- * 全 app 唯一的提示出口(#137)。谁调都落到 NoticeHost.tsx 那一处,位置只由寿命决定(owner 11-22 选的 B):
- *  · 转瞬(默认):一条确认,到点消失,画在提示条上。通常在 composer 上方居中，也可指定右下角。
- *    `duration: Infinity` 是「要你当场看到、处理了才走」的提醒(会议即将开始):同一个位置,不自己消失,带关闭钮。
- *  · 常驻(`ongoing`):「这件事还没完、要你做个决定」,画在右上角那一叠卡上 —— 窗口按钮那条车道下面,浮在内容上、
- *    在所有弹窗之下(--z-notice),一次露一张,「‹ 1/N ›」翻其余。用户点「以后再说」= 收进铃铛(NeedsYou 列表),
- *    在铃铛里清掉才算关(onDismiss)。它描述的状态结束了(同 key 再发 / dismissNotice)就收掉,不管在卡上还是铃铛里。
- * ❌ 别处自己画提示框、自己定位、自己定 z(tests/unit/desktop/noticeOutlets.test.ts 钉着)。
- *
- * key —— 同一个 key 永远是同一条:再发一次 = 原地更新它,❌ 叠一条新的;一件事从转瞬变常驻(或反过来)也还是这一条,
- * 只换位置。一件事的状态在变(重连中 → 失败 / 恢复),就用 key 把它们串成一条。
+ * 唯一提示出口(#137)。NoticeHost 画提示并统一给关闭钮，调用方用同一个 key 更新原条或切换位置。
+ * 转瞬提示默认在输入区上方，也可放右下角。`duration: Infinity` 留在原位，等用户处理。
+ * 常驻提示在窗控下方、弹窗之下（--z-notice）翻阅。「以后再说」收到铃铛，从铃铛清掉才回调 onDismiss。
+ * NoticeHost 独自负责位置与层级，见 noticeOutlets.test.ts。
  */
+/**
+ * A notice's words. A function is read each time the notice is drawn: a notice that stays up (`ongoing`) and is sent from
+ * outside React passes one, so a language switch redraws it in the new language. A string is the words of the moment it
+ * was sent — right for a transient toast, and for a caller that re-sends on every render (`useNotice`).
+ */
+export type NoticeText = string | (() => string)
+export function noticeText<T extends ReactNode>(text: T | (() => string)): T | string {
+  return typeof text === 'function' ? (text as () => string)() : text
+}
+
 export interface Notice {
   /** 同 key = 同一条,原地更新。不给 = 一次性的新提示。 */
   key?: string
-  title?: string
-  description?: ReactNode
+  title?: NoticeText
+  description?: ReactNode | (() => string)
   /**
    * 档位与会话页、主 app 同一套(#4891)。没给 = 旧行为一字不变(见下面 `variant`),
    * ❌ 把没迁的调用一次性改成 info 样式 + 3s 停留,是一次没人审过的外观变更。
@@ -33,14 +37,11 @@ export interface Notice {
   variant?: 'default' | 'destructive'
   /** 这件事还没完、要你做个决定:进右上角那一叠卡(收起后在铃铛里),不按停留消失。 */
   ongoing?: boolean
-  /**
-   * 常驻的默认带关闭钮。`false` = 只能由它的结果收掉:它陈述的是一个持续为真、用户关了也改变不了的事实(登录失效)。
-   * 只对常驻有意义。
-   */
-  dismissible?: false
+  /** This decision is already visible at its point of use. Keep it available from the notification list. */
+  shownInline?: boolean
   /** 在等:图标是产品里唯一的那个加载态(loading-state spec),❌ 另画 spinner。 */
   waiting?: boolean
-  action?: { label: string; onClick: () => void }
+  action?: { label: NoticeText; onClick: () => void }
   icon?: ReactNode
   /** 转瞬的:带一次性动作(撤销)的要留够点它的时间;不给就是档位的停留。 */
   duration?: number
@@ -80,57 +81,59 @@ const SONNER_BY_TIER = {
 } as const
 
 export function notify(notice: Notice): string | number {
-  if (notice.key !== undefined) {
-    // 同一件事只在一个位置:换到另一处之前,把它在原处的那一条收掉(不算用户关的)。
-    if (notice.ongoing) dismissToast(notice.key)
-    else persistent().remove(notice.key)
+  const { key } = notice
+  if (notice.ongoing) {
+    if (key !== undefined) dismissToast(key)
+    return showPersistent(notice)
   }
-  if (notice.ongoing) return showPersistent(notice)
+  if (key !== undefined) persistent().remove(key)
   return showToast(notice)
 }
 
-function showToast({ key, title, description, tier, variant, waiting, action, icon, duration, position, onDismiss, onAutoClose, onHoverChange }: Notice): string | number {
-  // 转瞬的确认(成功 / 提示、没有动作)点击穿透,别挡住下面的按钮一个停留周期。
+function finishToast(key: string | undefined, id: string | undefined, callback: (() => void) | undefined, dismissed = false): void {
+  if (id !== undefined) {
+    settleClosing(id)
+    if (dismissed && dismissedByApp.delete(id)) return
+    if (key !== undefined && liveIds.get(key) === id) liveIds.delete(key)
+    hoverListeners.delete(id)
+  }
+  callback?.()
+}
+
+function toastRoute(key: string | undefined, listener: Notice['onHoverChange']) {
+  const liveId = key === undefined ? undefined : liveIds.get(key)
+  // Keyless notices still need an id when a hover listener must be tracked.
+  const id = liveId ?? (key !== undefined || listener ? `${key ?? 'hover'}#${++idSeq}` : undefined)
+  const live = liveId !== undefined
+  if (key !== undefined && id !== undefined) liveIds.set(key, id)
+  const toasterId = live ? hoverListeners.get(liveId)?.toasterId : requestToasterId()
+  if (id !== undefined) {
+    if (listener) {
+      hoverListeners.set(id, { toasterId, listener })
+      if (hoveredStrips.has(toasterId)) listener(true)
+    } else hoverListeners.delete(id)
+  }
+  return { id, live, toasterId }
+}
+
+function showToast(notice: Notice): string | number {
+  const { key, tier, variant, waiting, action, icon, duration, position, onDismiss, onAutoClose, onHoverChange } = notice
+  const title = noticeText(notice.title)
+  const description = noticeText(notice.description)
+  // 转瞬的确认(成功 / 提示、没有动作)点击穿透,别挡住下面的按钮一个停留周期;只有它的关闭钮接点击(notice-host.css)。
   const passthrough = !action && (tier === 'success' || tier === 'info')
   // 每个字段都显式给(没有就是 undefined):sonner 更新同 id 的提示时是 `{...旧的, ...新的}`,省略的字段会沿用上一次。
-  let id: string | undefined
-  const live = key !== undefined && liveIds.has(key)
-  if (key !== undefined) {
-    id = liveIds.get(key) ?? `${key}#${++idSeq}`
-    liveIds.set(key, id)
-  }
-  // A hover listener needs an id to be found again (and dropped) even when the notice has no key.
-  if (id === undefined && onHoverChange) id = `hover#${++idSeq}`
-  const retire = () => {
-    if (key !== undefined && liveIds.get(key) === id) liveIds.delete(key)
-    if (id !== undefined) hoverListeners.delete(id)
-  }
-  const toasterId = live ? hoverListeners.get(id!)?.toasterId : requestToasterId()
-  if (id !== undefined) {
-    if (onHoverChange) watchStripHover(id, toasterId, onHoverChange)
-    else hoverListeners.delete(id)
-  }
+  const { id, live, toasterId } = toastRoute(key, onHoverChange)
   const options = {
     ...(id !== undefined && { id }),
     description,
     icon: waiting ? <LoadingIndicator size="inline" /> : icon,
-    action: action ? { label: action.label, onClick: action.onClick } : undefined,
-    onDismiss: () => {
-      if (id !== undefined) settleClosing(id)
-      if (id !== undefined && dismissedByApp.delete(id)) return
-      retire()
-      onDismiss?.()
-    },
-    onAutoClose: () => {
-      if (id !== undefined) settleClosing(id)
-      retire()
-      onAutoClose?.()
-    },
+    action: action ? { label: noticeText(action.label), onClick: action.onClick } : undefined,
+    onDismiss: () => finishToast(key, id, onDismiss, true),
+    onAutoClose: () => finishToast(key, id, onAutoClose),
     className: passthrough ? 'gugu-notice-passthrough' : undefined,
     duration,
     ...(position || live ? { position } : {}),
-    // 不自己消失的(提醒)一定能当场关掉。
-    closeButton: duration === Infinity ? true : undefined as boolean | undefined,
     // A new toast shows in the window it was asked from (aux-layers; NoticeHost draws a strip in each pop-out). One
     // updated in place stays where it is: sonner keeps the field it is not given.
     ...(!live && { toasterId }),
@@ -139,17 +142,8 @@ function showToast({ key, title, description, tier, variant, waiting, action, ic
   logIfRead({ key, title, description, tier, variant })
 
   // 没显式给档位的调用行为一字不变。
-  if (!tier) {
-    if (variant === 'destructive') return sonner.error(title ?? '', options)
-    return sonner(title ?? '', options)
-  }
-
-  return SONNER_BY_TIER[tier](title ?? '', {
-    ...options,
-    duration: options.duration ?? TOAST_DWELL_MS[tier],
-    // 要读要复制的那两档必须能当场关掉 —— 停留翻倍之后,「不可关闭」比「短暂遮挡」更难受。
-    closeButton: duration === Infinity || isReadableTier(tier),
-  })
+  if (tier) return SONNER_BY_TIER[tier](title ?? '', { ...options, duration: duration ?? TOAST_DWELL_MS[tier] })
+  return variant === 'destructive' ? sonner.error(title ?? '', options) : sonner(title ?? '', options)
 }
 
 // ── Hover on a toast strip, and closing a toast all the way ───────────────────────────────────────────────────────
@@ -157,11 +151,6 @@ function showToast({ key, title, description, tier, variant, waiting, action, ic
 /** Notices that asked for `onHoverChange`, by sonner id, with the strip (toasterId; undefined = the main one) they are in. */
 const hoverListeners = new Map<string, { toasterId: string | undefined; listener: (hovering: boolean) => void }>()
 const hoveredStrips = new Set<string | undefined>()
-
-function watchStripHover(id: string, toasterId: string | undefined, listener: (hovering: boolean) => void): void {
-  hoverListeners.set(id, { toasterId, listener })
-  if (hoveredStrips.has(toasterId)) listener(true)
-}
 
 /**
  * The host (NoticeHost) reports the pointer on / off a toast strip — pressed counts as on, as sonner counts it when it
@@ -224,7 +213,8 @@ export function closeNotice(key: string): Promise<void> {
 /** 用户读到的失败 / 告警原样落盘(只是本机日志):日志里的错误行说不清用户当时看见了哪一句。 */
 function logIfRead({ key, title, description, tier, variant }: Pick<Notice, 'key' | 'title' | 'description' | 'tier' | 'variant'>): void {
   if (tier === 'error' || tier === 'warning' || (!tier && variant === 'destructive')) {
-    noticeLog.warn({ tier: tier ?? 'error', key, title, description: typeof description === 'string' ? description : undefined }, 'notice shown')
+    const words = noticeText(description)
+    noticeLog.warn({ tier: tier ?? 'error', key, title: noticeText(title), description: typeof words === 'string' ? words : undefined }, 'notice shown')
   }
 }
 
@@ -241,6 +231,10 @@ function dismissToast(key: string): void {
 
 /** 一条常驻通知:就是那条 Notice,外加进来的先后(翻页按先后)和它在哪 —— 卡片叠里,还是用户收进了铃铛。 */
 export type PersistentNotice = Notice & { key: string; seq: number; deferred: boolean }
+
+export function isInboxNotice(notice: PersistentNotice): boolean {
+  return notice.deferred || notice.shownInline === true
+}
 
 /**
  * 常驻通知的状态。主 app 与会话页各是各的 bundle,模块变量不跨入口,所以挂在 globalThis 上(同 sonner 共用一份的道理):
@@ -260,6 +254,7 @@ function persistent(): PersistentStore {
     remove(key) {
       const gone = this.list.find((notice) => notice.key === key)
       if (gone) publish(this.list.filter((notice) => notice !== gone))
+      if (gone?.deferred) rememberDeferred(key, null)
       return gone
     },
   }
@@ -272,14 +267,32 @@ function publish(list: readonly PersistentNotice[]): void {
 }
 let persistentSeq = 0
 
+/**
+ * 收进铃铛的 key 和当时的标题,记在 sessionStorage:窗口重载后，发通知的一方再发同一条（同标题），它还在铃铛里，
+ * 不回到卡片叠上。只活到这个窗口关掉;重启 app 再提一次。
+ */
+const DEFERRED_STORAGE = 'gugu.notice.deferred'
+function deferredTitles(): Record<string, string> {
+  return JSON.parse(sessionStorage.getItem(DEFERRED_STORAGE) ?? '{}') as Record<string, string>
+}
+function rememberDeferred(key: string, title: string | null): void {
+  const titles = deferredTitles()
+  if (title === null) delete titles[key]
+  else titles[key] = title
+  sessionStorage.setItem(DEFERRED_STORAGE, JSON.stringify(titles))
+}
+
 function showPersistent(notice: Notice): string {
   const key = notice.key ?? `notice#${++persistentSeq}`
   const { list } = persistent()
   const current = list.find((entry) => entry.key === key)
-  if (!current || current.title !== notice.title || current.tier !== notice.tier) logIfRead({ ...notice, key })
+  const title = noticeText(notice.title) ?? ''
+  const sameTitle = current !== undefined && (noticeText(current.title) ?? '') === title
+  if (!sameTitle || current.tier !== notice.tier) logIfRead({ ...notice, key })
   // 用户收进铃铛的,同一件事还在原样往前走(进度在动、说明在变)就还在铃铛里;换了标题 = 进到了新的状态
   // (可用 → 已就绪、安装中 → 失败),是一个新的决定,回到卡片叠上。
-  const deferred = current?.deferred === true && current.title === notice.title
+  const deferred = current ? current.deferred && sameTitle : deferredTitles()[key] === title
+  if (current?.deferred && !deferred) rememberDeferred(key, null)
   const next: PersistentNotice = { ...notice, key, seq: current?.seq ?? ++persistentSeq, deferred }
   publish(current ? list.map((entry) => (entry === current ? next : entry)) : [...list, next])
   return key
@@ -296,8 +309,10 @@ export const persistentNotices = {
   /** 用户在卡片上点了「以后再说」/ ✕:这条离开卡片叠,收进铃铛,还在、还能处理。不算关掉(不回调 onDismiss)。 */
   defer(key: string): void {
     const { list } = persistent()
-    if (!list.some((entry) => entry.key === key && entry.dismissible !== false)) return
+    const current = list.find(entry => entry.key === key)
+    if (!current) return
     publish(list.map((entry) => (entry.key === key ? { ...entry, deferred: true } : entry)))
+    rememberDeferred(key, noticeText(current.title) ?? '')
   },
   /** 用户在铃铛里把它清掉了:这才是「关掉」,回调 onDismiss(调用方据此记住不再提)。 */
   clear(key: string): void {
@@ -311,10 +326,7 @@ export function dismissNotice(key: string): void {
   dismissToast(key)
 }
 
-/**
- * 同一个出口的声明式写法:给一条 = 它在(每次渲染原地更新),给 null 或卸载 = 收掉。
- * 给内容会变的常驻(安装进度、SSH 提问):状态留在调用方的组件里,画在右上角那一叠卡上。
- */
+/** 声明式提示随渲染更新，给 null 或卸载时收掉。动态内容的状态由调用方持有。 */
 export function useNotice(key: string, notice: Omit<Notice, 'key'> | null): void {
   useEffect(() => {
     if (notice) notify({ ...notice, key })

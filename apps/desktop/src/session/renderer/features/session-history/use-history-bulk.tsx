@@ -89,7 +89,7 @@ export function useHistoryJobKind(jobs: HistoryJobs): HistoryJobKind | null {
 }
 
 /** 已经从列表里收起的行(等着删、正在删):它在哪一节、什么状态 —— 节头的数照它减。 */
-export type HiddenRow = { sectionKey: string; status: BulkStatus };
+type HiddenRow = { sectionKey: string; status: BulkStatus };
 
 /** 一台机器的会话在那台机器上做(rpcOn 本机写 null)。 */
 function machineArg(machine: string): string | null {
@@ -418,7 +418,7 @@ export function useHistoryBulk(deps: {
           });
         } else if (undoable) {
           toast({
-            title: done.length === 1 ? t('task.archivedToast') : t('sessionHistory.archivedMany', { count: done.length }),
+            title: done.length === 1 ? t('session.archivedToast') : t('sessionHistory.archivedMany', { count: done.length }),
             duration: UNDO_DWELL_MS,
             action: {
               label: t('sessionHistory.undo'),
@@ -546,5 +546,3 @@ export function useHistoryBulk(deps: {
     stopJob,
   };
 }
-
-export type HistoryBulk = ReturnType<typeof useHistoryBulk>;

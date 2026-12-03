@@ -21,7 +21,7 @@ import {
   newFolderNameProblem,
   pathSegments,
   splitCompletionDraft,
-} from './remoteFolderPath'
+} from '@/lib/remoteFolderPath'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { isImeComposing } from '@/lib/ime'
 
@@ -106,7 +106,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
   const fellBack = from === null && target.path === initialPath && target.path !== '~' && asked.state === 'error'
     && asked.error instanceof RemoteDirectoryError && UNREACHABLE_PATH_CODES.includes(asked.error.rpcError.code)
   const current: Place = useMemo(() => (fellBack ? { path: '~', hidden: target.hidden } : target), [fellBack, target])
-  const reading = useReplica(remoteDirectory, fellBack ? [deviceId, current.path, current.hidden] : [deviceId, target.path, target.hidden])
+  const reading = useReplica(remoteDirectory, [deviceId, current.path, current.hidden])
   const standing = useReplica(remoteDirectory, from ? [deviceId, from.path, from.hidden] : null, { read: false })
   // An older machine reports its home only when `~` is listed: what a listing of `~` said, if one was read.
   const tilde = useReplica(remoteDirectory, [deviceId, '~', false], { read: false })
@@ -322,15 +322,11 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                 event.preventDefault()
                 event.stopPropagation()
                 setPathDraft(null)
-              } else if (event.key === 'Tab' && suggestions.length > 0) {
+              } else if (suggestions.length > 0 && ['Tab', 'ArrowDown', 'ArrowUp'].includes(event.key)) {
                 event.preventDefault()
-                acceptSuggestion(suggestions[Math.max(0, highlight)])
-              } else if (event.key === 'ArrowDown' && suggestions.length > 0) {
-                event.preventDefault()
-                setHighlight((h) => (h + 1) % suggestions.length)
-              } else if (event.key === 'ArrowUp' && suggestions.length > 0) {
-                event.preventDefault()
-                setHighlight((h) => (h <= 0 ? suggestions.length - 1 : h - 1))
+                if (event.key === 'Tab') acceptSuggestion(suggestions[Math.max(0, highlight)])
+                else if (event.key === 'ArrowDown') setHighlight((h) => (h + 1) % suggestions.length)
+                else setHighlight((h) => (h <= 0 ? suggestions.length - 1 : h - 1))
               }
             }}
             onBlur={() => setPathDraft(null)}

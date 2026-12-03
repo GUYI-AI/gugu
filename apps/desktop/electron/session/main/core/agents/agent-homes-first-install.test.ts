@@ -2,9 +2,11 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AgentHomeImportIssue } from '@gugu/session-core/agents/plugins/helpers';
 
 const state = vi.hoisted(() => ({
-  root: '', oldTasks: false, kv: new Map<string, unknown>(), markers: new Map<string, unknown>(),
+  root: '', oldSessions: false, kv: new Map<string, unknown>(), markers: new Map<string, unknown>(),
+  missingProviders: new Set<string>(), planHistory: vi.fn(),
   importHome: vi.fn(), diff: vi.fn(), reimport: vi.fn(), probe: vi.fn(), report: vi.fn(), prepare: undefined as undefined | ((id: string) => Promise<void>),
 }));
 vi.mock('@gugu/session-plugins/agents', () => ({
@@ -19,6 +21,7 @@ vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
   resolveAgentHome: ({ providerId }: { providerId: string }) => ({
     providerId, userConfigRoot: join(state.root, '.' + providerId), configRoot: join(state.root, 'managed', providerId),
     importGroups: [{ id: 'settings', paths: ['config'] }],
+    historySession: (path: string) => ({ id: path.split('/')[0], primary: path.endsWith('record.jsonl') }),
   }),
   readAgentHomeMarker: async ({ providerId }: { providerId: string }) => state.markers.get(providerId) ?? null,
   readAgentHomePending: async () => null,
@@ -27,27 +30,35 @@ vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
     groups: [{ id: 'settings', count: 1 }], issues: [], mcpSecrets: [], projectMcpCount: 0,
   }),
   importAgentHome: state.importHome, diffAgentHome: state.diff, reimportAgentHome: state.reimport,
-  planAgentHomeHistory: async () => ({ paths: [], issues: [], skipped: [], sessions: 0, sessionBytes: 0 }),
+  planAgentHomeHistory: state.planHistory,
   checkAgentHomeImportSpace: async () => {},
 }));
 vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
-vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: () => ({ all: () => state.oldTasks ? [{ id: 'old' }] : [] }) }) }) }) } }));
+vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: () => ({ all: () => state.oldSessions ? [{ id: 'old' }] : [] }) }) }) }) } }));
 vi.mock('@main/db/schema', () => ({ sessions: {} }));
 vi.mock('@main/db/kv', () => ({ KV: class {
   async get(key: string) { return state.kv.get(key) ?? null; }
   async setOrThrow(key: string, value: unknown) { state.kv.set(key, value); }
 } }));
 vi.mock('@main/core/dependencies/dependency-managers', () => ({
-  ensureAgentDependenciesProbed: state.probe, localDependencyManager: { get: () => ({ status: 'available' }) },
+  ensureAgentDependenciesProbed: state.probe,
+  localDependencyManager: { get: (providerId: string) => ({ status: state.missingProviders.has(providerId) ? 'missing' : 'available' }) },
 }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({}) }));
 vi.mock('./harness-connections', () => ({ migrateOwnedHarnessAccounts: vi.fn() }));
 vi.mock('./agent-home', () => ({ setAgentHomeUpgradePreparation: (prepare: typeof state.prepare) => { state.prepare = prepare; } }));
-vi.mock('../../../../error-summary-reporting-host', () => ({ reportAgentHomeMigrationFailure: state.report }));
+vi.mock('../../../../foundation/error-summary-reporting-host', () => ({ reportAgentHomeMigrationFailure: state.report }));
+vi.mock('./codex-native-history', () => ({
+  startNativeCodexHistoryRelocation: vi.fn(),
+  nativeCodexHistoryCounts: async () => undefined,
+  nativeCodexHistoryPreparation: () => undefined,
+}));
 
 beforeEach(async () => {
-  vi.resetModules(); state.kv.clear(); state.markers.clear(); state.oldTasks = false; vi.clearAllMocks();
+  vi.resetModules(); state.kv.clear(); state.markers.clear(); state.oldSessions = false; vi.clearAllMocks();
+  state.missingProviders.clear();
+  state.planHistory.mockResolvedValue({ paths: [], issues: [], skipped: [], sessions: 0, sessionBytes: 0 });
   state.probe.mockResolvedValue(undefined);
   state.root = await mkdtemp(join(tmpdir(), 'gugu-first-install-'));
   state.importHome.mockImplementation(async ({ providerId }) => {
@@ -96,7 +107,7 @@ it('leaves upgrade automatic imports in place and never offers the first-install
 });
 
 it('treats an old task database as an upgrade even without the earlier profile record', async () => {
-  state.oldTasks = true;
+  state.oldSessions = true;
   const api = await import('./agent-homes');
   api.initializeAgentHomeUpgrade(false);
   await state.prepare!('codex'); await state.prepare!('claude');
@@ -114,12 +125,68 @@ it('does not offer missing directories or homes the person has already imported'
   expect(state.importHome).not.toHaveBeenCalled();
 });
 
+it('probes only an unfiltered scan and still shows an explicitly selected missing CLI', async () => {
+  state.missingProviders.add('claude');
+  const api = await import('./agent-homes');
+  expect((await api.scanAgentHomes()).map(({ providerId }) => providerId)).toEqual(['codex']);
+  expect(await api.scanAgentHomes(['claude'])).toMatchObject([
+    { providerId: 'claude', sourceReadable: true, needsImport: true, migration: false, groups: [{ id: 'settings', count: 1 }] },
+  ]);
+  expect(state.probe).toHaveBeenCalledTimes(1);
+  expect(state.importHome).not.toHaveBeenCalled();
+});
+
+it('shows previous shared imports and skips ordinary markers in an upgraded scan', async () => {
+  state.markers.set('codex', { migratedFrom: 'shared', importedAt: 'previous-import', oldSessionsSkipped: 2, terminalNeedsSignIn: true });
+  state.markers.set('claude', { importedAt: 'new-install' });
+  const api = await import('./agent-homes');
+  expect(await api.scanAgentHomes(undefined, true)).toMatchObject([
+    { providerId: 'codex', importedAt: 'previous-import', upgraded: true, oldSessionsSkipped: 2, terminalNeedsSignIn: true },
+  ]);
+  expect(state.probe).not.toHaveBeenCalled();
+  expect(state.importHome).not.toHaveBeenCalled();
+});
+
+it('counts failed primary sessions once in an upgrade and keeps skipped history separate', async () => {
+  const primary = 'selected/record.jsonl';
+  const related = 'selected/notes.json';
+  const skipped = 'skipped/record.jsonl';
+  state.kv.set('inventory', { codex: true, claude: false });
+  state.planHistory.mockResolvedValue({
+    paths: [primary, related, 'kept/record.jsonl'], issues: [], skipped: [{ path: skipped }], sessions: 2, sessionBytes: 500,
+  });
+  let summary: unknown;
+  state.importHome.mockImplementation(async (
+    { providerId }: { providerId: string },
+    options: { historyPaths: readonly string[]; historyIssues: readonly AgentHomeImportIssue[]; upgradeSummary: (issues: readonly AgentHomeImportIssue[]) => unknown },
+  ) => {
+    expect(providerId).toBe('codex');
+    expect(options.historyPaths).toEqual([primary, related, 'kept/record.jsonl']);
+    expect(options.historyIssues).toEqual([{ path: skipped, reason: 'historyLimit' }]);
+    const issues: AgentHomeImportIssue[] = [
+      ...options.historyIssues,
+      { path: primary, reason: 'unreadable' },
+      { path: related, reason: 'sourceChanged' },
+    ];
+    summary = options.upgradeSummary(issues);
+    return { marker: { importedAt: 'fixture', files: {}, groups: ['settings'] }, issues };
+  });
+  const api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(true);
+  await state.prepare!('codex');
+  expect(summary).toMatchObject({
+    oldSessionsSkipped: 1,
+    historyImport: { imported: 1, skipped: 2, sessionBytes: 500, limitBytes: 4 * 1024 ** 3 },
+  });
+  expect(state.importHome).toHaveBeenCalledTimes(1);
+  expect(state.report).not.toHaveBeenCalled();
+});
 
 it('routes an explicit repeated CLI import through revision-checked reimport instead of first-import no-op', async () => {
   state.markers.set('codex', { importedAt: 'fixture', files: {}, groups: ['settings'] });
   state.diff.mockResolvedValue({ entries: [{ id: 'config', path: 'config', group: 'settings', state: 'userChanged', revision: 'snapshot-revision' }], issues: [] });
   state.reimport.mockResolvedValue({ issues: [], imported: 1 });
-  const api = await import('./agent-homes');
+  const api = await import('./agent-home-call');
   expect(await api.answerAgentHomeCall({ action: 'import', providerId: 'codex', groups: ['settings'] })).toMatchObject({ result: { providerId: 'codex', imported: 1, hasMarker: true } });
   expect(state.reimport).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'codex' }), new Set(['config']), new Map([['config', 'snapshot-revision']]));
   expect(state.importHome).not.toHaveBeenCalled();

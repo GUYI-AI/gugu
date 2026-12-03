@@ -1,17 +1,7 @@
 /**
- * `gugu-server service install | uninstall | status`:让 server 常驻(product spec 第 4 条)——
- * SSH 断开不停、机器重启自己起来、全程不要 root。
- *
- * - Linux 有 systemd 用户会话:写用户服务 + `loginctl enable-linger`(否则最后一个 SSH 会话一断,用户级 systemd
- *   连同 server 一起被收掉)。`KillMode=process`:重启/升级只停 server 本身,tmux 里的终端会话留着。
- * - Linux 没有 systemd 用户会话(容器、部分精简系统):crontab `@reboot` 管开机自起 + 现在就后台起一个。
- * - macOS:launchd 用户代理(RunAtLoad + KeepAlive),`AbandonProcessGroup` 同样是为了留住 tmux。
- *
- * 服务里跑的是 `<数据目录>/current/bin/gugu-server`:升级只切 current 软链,服务定义不用改。
- *
- * `service install` 的交付是「此刻真在跑的就是这一版」,不是「服务写好了」:一行安装命令重新执行一遍
- * (behavior 第 5 条「急用可在那台机器上重新执行安装命令」)时,机器上往往已经有一个旧版本在跑,
- * 这里负责把它换下来,最后以单实例锁里那个进程的真实版本为准报出结果,没换成就说清怎么办。
+ * Keep the server running across SSH disconnects and reboots without root. Services use current,
+ * and their termination policy leaves tmux sessions intact. Installation reports success only
+ * after the target supervisor and account packages are running.
  */
 import { execFileSync } from '@gugu/core/local/childProcess'
 import fs from 'node:fs'
@@ -67,11 +57,7 @@ function tryRun(cmd: string, args: string[]): { ok: boolean; out: string; status
   }
 }
 
-/**
- * 当前进程能不能跟这个用户的 systemd 用户会话说上话。`su`、`docker exec -u` 进来的 shell 没有 XDG_RUNTIME_DIR,
- * `systemctl --user` 直接失败 —— 可这个用户的 systemd(开了 linger,或另有登录会话)可能正跑着、服务就在它下面。
- * 所以失败时再按 /run/user/<uid>/bus 找一次;找到就把 XDG_RUNTIME_DIR 留在本进程环境里,后面的 systemctl 都走它。
- */
+// Shells entered via su or docker may omit the existing systemd user bus. Keep a working fallback for later calls.
 function reachSystemdUserSession(): boolean {
   if (process.platform !== 'linux') return false
   if (tryRun('systemctl', ['--user', 'show-environment']).ok) return true
@@ -94,7 +80,7 @@ function hasCrontab(): boolean {
  * 规则见 systemd.service(5)「Command lines」与 systemd.unit(5)「Specifiers」:双引号包住、`\\` 与 `"` 转义,
  * `%` 写成 `%%`(否则当成说明符展开);ExecStart 里 `$` 写成 `$$`(否则当成变量展开)。
  */
-export function systemdQuote(value: string, options: { execLine?: boolean } = {}): string {
+function systemdQuote(value: string, options: { execLine?: boolean } = {}): string {
   let s = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')
   // 替换串里 `$$` 表示一个 `$`,所以两个 `$` 要写四个。
   if (options.execLine) s = s.replace(/\$/g, '$$$$')
@@ -102,7 +88,7 @@ export function systemdQuote(value: string, options: { execLine?: boolean } = {}
 }
 
 /** crontab 一行里的 shell 单引号值:`'` 照 sh 规矩拆开,`%` 在 crontab 里是换行,要写成 `\%`(crontab(5))。 */
-export function cronQuote(value: string): string {
+function cronQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`).replace(/%/g, '\\%')}'`
 }
 
@@ -239,17 +225,14 @@ export function stopRegisteredSystemdService(): (() => void) | undefined {
   }
 }
 
+// A systemd user service without linger stops when the last SSH session exits, even after installation succeeded.
 function lingerEnabled(user: string): boolean {
   const r = tryRun('loginctl', ['show-user', user, '-p', 'Linger', '--value'])
   return r.ok && r.out === 'yes'
 }
 
-/**
- * 在后台起一个脱离终端的 server(兜底模式用;有 systemd/launchd 时交给它们)。
- * #6264 起的是看门人(server-keeper.ts):守护进程崩了、被 OOM 杀了由它再拉起,❌ 以前那样起一次就没人管。
- * extraEnv.GUGU_SERVER_WAIT_PID:第一轮先等这个旧进程退干净。返回看门人的进程号。
- */
-export function startDetached(executable: string, extraEnv: NodeJS.ProcessEnv = {}): number | undefined {
+// #6264 The fallback keeper waits for an old PID if supplied, then supervises the server.
+function startDetached(executable: string, extraEnv: NodeJS.ProcessEnv = {}): number | undefined {
   const home = serverHome()
   const waitPid = Number(extraEnv.GUGU_SERVER_WAIT_PID)
   const hasCurrent = fs.existsSync(path.join(home, 'current', 'bin', 'gugu-server'))
@@ -279,14 +262,11 @@ function writeSystemdDefinition(content: string): void {
 
 function registerSystemd(out: Out, executable: string, home: string): void {
   writeSystemdDefinition(systemdUnit(executable, home))
-  const steps: Array<[string, string[]]> = [
-    ['systemctl', ['--user', 'daemon-reload']],
-    ['systemctl', ['--user', 'enable', names().systemdUnit]],
-    ['systemctl', ['--user', 'restart', names().systemdUnit]],
-  ]
-  for (const [cmd, args] of steps) {
-    const r = tryRun(cmd, args)
-    if (!r.ok) throw new Error(`${cmd} ${args.join(' ')} 失败:${r.out}`)
+  const unit = names().systemdUnit
+  for (const step of [['daemon-reload'], ['enable', unit], ['restart', unit]]) {
+    const args = ['--user', ...step]
+    const r = tryRun('systemctl', args)
+    if (!r.ok) throw new Error(`systemctl ${args.join(' ')} 失败:${r.out}`)
   }
   removeCronEntry()
   const user = os.userInfo().username
@@ -391,7 +371,7 @@ async function registerLaunchd(out: Out, executable: string, home: string): Prom
 // ── 此刻在跑的那一个 ─────────────────────────────────────────────────────────────
 
 /** 此刻在跑的守护进程:单实例锁里的进程号,加上从它自己的环境 / 命令行里读出的版本与托管方。 */
-export type RunningServer = {
+type RunningServer = {
   pid: number
   version: string | null
   /** 控制器启动的受控云电脑,从活进程环境读取。 */
@@ -405,7 +385,7 @@ export type RunningServer = {
  * GUGU_TASK_HOST_VERSION,并以 `pwd -P` 解开软链 —— 命令行里是 versions/<版本>/node/bin/node 这样的真实路径,
  * 所以读不到环境时(macOS)从命令行也能认出版本。
  */
-export function describeProcess(pid: number, environ: string | null, cmdline: string | null): RunningServer {
+function describeProcess(pid: number, environ: string | null, cmdline: string | null): RunningServer {
   const env = new Map<string, string>()
   for (const entry of (environ ?? '').split('\0')) {
     const eq = entry.indexOf('=')
@@ -452,9 +432,9 @@ export function readRunningServer(): RunningServer | null {
  *   —— ❌ 另起一个后台进程或写 crontab:那会跟 systemd 那一份抢单实例锁;
  * - fallback:没有 systemd 用户会话,后台进程 + crontab @reboot。
  */
-export type ServiceMode = 'launchd' | 'systemd' | 'systemdUnreachable' | 'fallback'
+type ServiceMode = 'launchd' | 'systemd' | 'systemdUnreachable' | 'fallback'
 
-export function chooseServiceMode(input: { platform: NodeJS.Platform; systemdReachable: boolean; unitExists: boolean }): ServiceMode {
+function chooseServiceMode(input: { platform: NodeJS.Platform; systemdReachable: boolean; unitExists: boolean }): ServiceMode {
   if (input.platform === 'darwin') return 'launchd'
   if (input.systemdReachable) return 'systemd'
   return input.unitExists ? 'systemdUnreachable' : 'fallback'
@@ -464,7 +444,7 @@ export function chooseServiceMode(input: { platform: NodeJS.Platform; systemdRea
 const CONFIRM_TIMEOUT_MS = 75_000
 const CONFIRM_POLL_MS = 500
 
-export type InstallServiceDeps = {
+type InstallServiceDeps = {
   mode: ServiceMode
   /** 这次要跑起来的版本(= 执行这条命令的这一份);开发构建为 null,不比版本。 */
   targetVersion: string | null
@@ -484,11 +464,8 @@ export type InstallServiceDeps = {
   beforeReplace?: (before: RunningServer) => void
   registerSystemd: (out: Out) => void
   registerLaunchd: (out: Out) => void | Promise<void>
-  /** 兜底开机自启(crontab @reboot);返回有没有写成。 */
   registerCron: () => boolean
-  /** 后台起一个新的;给了 waitPid 就让它等那个进程退干净(放掉单实例锁)再启动 —— 与自动升级换版同一招。 */
   startDetached: (waitPid?: number) => number | undefined
-  /** 没跑起来时告诉人去哪看。 */
   logHint: string
   user: string
   sleep: (ms: number) => Promise<void>
@@ -498,22 +475,17 @@ export type InstallServiceDeps = {
 const expectedSupervisor = (mode: ServiceMode): RunningServer['supervisedBy'] =>
   mode === 'launchd' ? 'launchd' : mode === 'fallback' ? 'none' : 'systemd'
 
-/**
- * 注册常驻服务,并保证结束时在跑的是这一版。返回 false = 没做到(已经把原因和下一步打出来了)。
- *
- * 已经有一个在跑时,重新执行安装命令就是「现在就升级」(behavior 第 5 条的「急用」):不等空闲,当场换。
- * 正在跑的 agent 那一轮会被中断 —— 先明说;会话记录在库里,终端会话在 tmux 里(三种托管方式都只停守护进程本身),都留着。
- */
+// Reinstall can interrupt active agents; report it before replacing the running version.
+// Reinstall is the urgent upgrade (spec 5): warn about interrupting the active turn, then replace the daemon now.
+// Database history and tmux sessions remain. Return false after reporting a failure to confirm the target version.
 export async function installServiceWith(out: Out, deps: InstallServiceDeps): Promise<boolean> {
   const { mode, targetVersion } = deps
   const deadline = deps.now() + CONFIRM_TIMEOUT_MS
   const before = deps.running()
-  const label = (version: string | null) => (version ? `咕咕 server ${version}` : '咕咕 server')
   const accountsReady = (running: RunningServer): boolean => !running.managedCloud || !targetVersion || deps.accountsMatchPackage?.(targetVersion) === true
-  const alreadyRunning = !!(before && targetVersion && before.version === targetVersion &&
-    (before.supervisedBy === 'unknown' || before.supervisedBy === expectedSupervisor(mode)))
+  const alreadyRunning = matchesServiceTarget(before, targetVersion, mode)
   if (before && alreadyRunning && accountsReady(before)) {
-    out(`${label(targetVersion)} 已在运行(进程 ${before.pid})。`)
+    out(`${serviceVersionLabel(targetVersion)} 已在运行(进程 ${before.pid})。`)
     return true
   }
   if (before && !alreadyRunning && deps.requireIdle && deps.isBusy()) {
@@ -522,79 +494,109 @@ export async function installServiceWith(out: Out, deps: InstallServiceDeps): Pr
   }
   if (!alreadyRunning) {
     if (before) {
-      out(`正在把 ${label(before.version)}(进程 ${before.pid})换成 ${targetVersion ?? '这一版'}。`)
-      if (deps.isBusy()) {
-        out('⚠ 有 agent 正在运行,正在进行的回复会被中断。')
+      prepareReplacement(before)
+      // A new manager cannot start until the old one releases its lock.
+      if ((mode === 'systemd' || mode === 'launchd') && before.supervisedBy !== expectedSupervisor(mode)) {
+        if (!await waitForSupervisorTakeover(out, deps, before, deadline)) return false
       }
     }
+    if (mode === 'launchd') await deps.registerLaunchd(out)
+    else if (!registerServiceForMode(out, deps, mode, before)) return false
+  }
+  return confirmInstalled()
 
-    if (before && targetVersion && before.version && before.version !== targetVersion && mode !== 'systemdUnreachable') {
+  function prepareReplacement(before: RunningServer): void {
+    out(`正在把 ${serviceVersionLabel(before.version)}(进程 ${before.pid})换成 ${targetVersion ?? '这一版'}。`)
+    if (deps.isBusy()) out('⚠ 有 agent 正在运行,正在进行的回复会被中断。')
+    if (targetVersion && before.version && before.version !== targetVersion && mode !== 'systemdUnreachable') {
       deps.beforeReplace?.(before)
     }
-    // A same-owner restart already waits for its old process. A takeover has no such
-    // ordering: release the old lock before the manager makes its first start attempt.
-    if (before && (mode === 'systemd' || mode === 'launchd') && before.supervisedBy !== expectedSupervisor(mode)) {
-      deps.stop(before.pid)
-      while (deps.isAlive(before.pid) || deps.running() !== null) {
-        if (deps.now() >= deadline) {
-          out(`⚠ 旧的 ${label(before.version)}(进程 ${before.pid})没有退出或释放锁。请执行 gugu-server stop,再执行 gugu-server service install。`)
-          return false
-        }
-        await deps.sleep(CONFIRM_POLL_MS)
+  }
+
+  async function confirmInstalled(): Promise<boolean> {
+    let now: RunningServer | null = null
+    for (;;) {
+      now = deps.running()
+      const replaced = alreadyRunning || !before || now?.pid !== before.pid
+      if (now && replaced && (!targetVersion || !now.version || now.version === targetVersion) && accountsReady(now)) {
+        out(`${serviceVersionLabel(now.version ?? targetVersion)} 已在运行(进程 ${now.pid})。`)
+        return true
       }
+      if (deps.now() >= deadline) break
+      await deps.sleep(CONFIRM_POLL_MS)
     }
-    switch (mode) {
-      case 'systemd':
-        deps.registerSystemd(out)
-        break
-      case 'launchd':
-        await deps.registerLaunchd(out)
-        break
-      case 'fallback': {
-        const cronOk = deps.registerCron()
-        deps.startDetached(before?.pid)
-        if (before) deps.stop(before.pid)
-        out('没有 systemd 用户会话,改用后台进程常驻。')
-        if (cronOk) out('已加入 crontab @reboot,重启后自动启动。')
-        else out('⚠ 没有可用的 crontab,重启后需再执行:gugu-server service install')
-        break
-      }
-      case 'systemdUnreachable': {
-        if (!before) {
-          out('⚠ 当前 shell 无法连接 systemd 用户会话(su、docker exec 时常见)。请任选其一:')
-          out(`  · 以 ${deps.user} 直接 SSH 登录后执行:gugu-server service install`)
-          out(`  · 请管理员执行 sudo loginctl enable-linger ${deps.user},再重新安装`)
-          return false
-        }
-        out('当前 shell 无法连接 systemd 用户会话,改由 systemd 以新版本重启。')
-        // 旧的那个不归 systemd 管(以前兜底起的):照兜底的办法自己接上。
-        if (before.supervisedBy === 'none') deps.startDetached(before.pid)
-        deps.restart(before.pid)
-        break
-      }
+    reportFailure(now)
+    return false
+  }
+
+  function reportFailure(now: RunningServer | null): void {
+    if (now && now.managedCloud && now.version === targetVersion && !accountsReady(now)) {
+      out(`⚠ 守护进程已运行 ${targetVersion},账号尚未运行目标包。日志:${deps.logHint}`)
+    } else if (now && before && now.pid === before.pid) {
+      out(`⚠ 旧的 ${serviceVersionLabel(before.version)}(进程 ${before.pid})没有退出。请执行 gugu-server stop,再执行 gugu-server service install。`)
+    } else if (now) {
+      out(`⚠ 在运行的是 ${serviceVersionLabel(now.version)}(进程 ${now.pid}),不是 ${targetVersion}。请执行 gugu-server stop,再执行 gugu-server service install。`)
+    } else {
+      out(`⚠ server 没有启动。日志:${deps.logHint}`)
     }
   }
-  let now: RunningServer | null = null
-  for (;;) {
-    now = deps.running()
-    const replaced = alreadyRunning || !before || now?.pid !== before.pid
-    if (now && replaced && (!targetVersion || !now.version || now.version === targetVersion) && accountsReady(now)) {
-      out(`${label(now.version ?? targetVersion)} 已在运行(进程 ${now.pid})。`)
-      return true
+}
+
+function serviceVersionLabel(version: string | null): string {
+  return version ? `咕咕 server ${version}` : '咕咕 server'
+}
+
+function matchesServiceTarget(before: RunningServer | null, targetVersion: string | null, mode: ServiceMode): boolean {
+  return !!(before && targetVersion && before.version === targetVersion &&
+    (before.supervisedBy === 'unknown' || before.supervisedBy === expectedSupervisor(mode)))
+}
+
+async function waitForSupervisorTakeover(out: Out, deps: InstallServiceDeps, before: RunningServer, deadline: number): Promise<boolean> {
+  deps.stop(before.pid)
+  while (deps.isAlive(before.pid) || deps.running() !== null) {
+    if (deps.now() >= deadline) {
+      out(`⚠ 旧的 ${serviceVersionLabel(before.version)}(进程 ${before.pid})没有退出或释放锁。请执行 gugu-server stop,再执行 gugu-server service install。`)
+      return false
     }
-    if (deps.now() >= deadline) break
     await deps.sleep(CONFIRM_POLL_MS)
   }
-  if (now && now.managedCloud && now.version === targetVersion && !accountsReady(now)) {
-    out(`⚠ 守护进程已运行 ${targetVersion},账号尚未运行目标包。日志:${deps.logHint}`)
-  } else if (now && before && now.pid === before.pid) {
-    out(`⚠ 旧的 ${label(before.version)}(进程 ${before.pid})没有退出。请执行 gugu-server stop,再执行 gugu-server service install。`)
-  } else if (now) {
-    out(`⚠ 在运行的是 ${label(now.version)}(进程 ${now.pid}),不是 ${targetVersion}。请执行 gugu-server stop,再执行 gugu-server service install。`)
-  } else {
-    out(`⚠ server 没有启动。日志:${deps.logHint}`)
+  return true
+}
+
+function registerServiceForMode(
+  out: Out,
+  deps: InstallServiceDeps,
+  mode: Exclude<ServiceMode, 'launchd'>,
+  before: RunningServer | null,
+): boolean {
+  switch (mode) {
+    case 'systemd':
+      deps.registerSystemd(out)
+      break
+    case 'fallback': {
+      const cronOk = deps.registerCron()
+      deps.startDetached(before?.pid)
+      if (before) deps.stop(before.pid)
+      out('没有 systemd 用户会话,改用后台进程常驻。')
+      out(cronOk ? '已加入 crontab @reboot,重启后自动启动。'
+        : '⚠ 没有可用的 crontab,重启后需再执行:gugu-server service install')
+      break
+    }
+    case 'systemdUnreachable': {
+      if (!before) {
+        out('⚠ 当前 shell 无法连接 systemd 用户会话(su、docker exec 时常见)。请任选其一:')
+        out(`  · 以 ${deps.user} 直接 SSH 登录后执行:gugu-server service install`)
+        out(`  · 请管理员执行 sudo loginctl enable-linger ${deps.user},再重新安装`)
+        return false
+      }
+      out('当前 shell 无法连接 systemd 用户会话,改由 systemd 以新版本重启。')
+      // 旧的那个不归 systemd 管(以前兜底起的):照兜底的办法自己接上。
+      if (before.supervisedBy === 'none') deps.startDetached(before.pid)
+      deps.restart(before.pid)
+      break
+    }
   }
-  return false
+  return true
 }
 
 export async function installService(out: Out): Promise<boolean> {

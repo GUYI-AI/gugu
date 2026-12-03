@@ -9,8 +9,10 @@
  *
  * Kept apart from the window store (aux-windows) so what only asks "where do popups go" does not load the screen's stores.
  * The main window has no layer: its popups go where they always did.
+ *
+ * App pages follow the same rule (`pages`): a page is drawn in the window of the slot that claims it (app-view-layer).
  */
-type AuxLayer = { doc: Document; layer: HTMLElement; toasterId: string };
+type AuxLayer = { doc: Document; layer: HTMLElement; pages: HTMLElement; toasterId: string };
 
 const layers = new Map<Document, AuxLayer>();
 const listeners = new Set<() => void>();
@@ -34,11 +36,11 @@ function changed(): void {
   for (const listener of listeners) listener();
 }
 
-/** A pop-out window opened (`layer` = where its popups go). Returns the undo for when it closes. */
-export function setAuxLayer(doc: Document, layer: HTMLElement): () => void {
+/** A pop-out window opened (`layer` = where its popups go, `pages` = where its App pages go). Returns the undo for when it closes. */
+export function setAuxLayer(doc: Document, layer: HTMLElement, pages: HTMLElement): () => void {
   trackInput(document);
   trackInput(doc);
-  layers.set(doc, { doc, layer, toasterId: `aux-${++seq}` });
+  layers.set(doc, { doc, layer, pages, toasterId: `aux-${++seq}` });
   changed();
   return () => {
     layers.delete(doc);
@@ -49,6 +51,11 @@ export function setAuxLayer(doc: Document, layer: HTMLElement): () => void {
 
 export function auxLayerOf(doc: Document): HTMLElement | null {
   return layers.get(doc)?.layer ?? null;
+}
+
+/** Where the App pages of a pop-out's slots are drawn; null for the main window (and a window already closed). */
+export function auxPagesLayerOf(doc: Document): HTMLElement | null {
+  return layers.get(doc)?.pages ?? null;
 }
 
 /** The open pop-out a request with no element of its own came from: the one last pressed or typed in, if any. */

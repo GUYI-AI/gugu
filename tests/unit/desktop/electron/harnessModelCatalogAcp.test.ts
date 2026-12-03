@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as engineTree from '@gugu/session-core/acp/node'
 import { pluginRegistry } from '@gugu/session-plugins/agents'
+import { SessionRuntimeCompatibilityError } from '@gugu/session-core/agents/plugins'
 import { awaitFact, awaitPending } from '../../../support/awaitFact'
 // 包一层,不替换:spawn 仍是真的(见下面 fakeAgent 的说明),只是让「慢但一直在推进」那条拿得到子进程的输出流。
 vi.mock('node:child_process', async (importOriginal) => {
@@ -82,11 +83,18 @@ async function useAgent(body: string): Promise<void> {
   const entry = await fakeAgent(body)
   setAcpSpawnResolver(async () => ({ command: process.execPath, args: [entry], env: {} }))
 }
+const readEngineTreeOps = engineTree.defaultEngineTreeOps
 beforeEach(() => {
   setAcpSpawnResolver(async () => null)
   setProbePlatformEnvResolver(async () => ({ env: {} }))
-
+  // The fake agents have no escaped descendants. Keep the real signal and
+  // process close, and give the cleanup code a fixture instead of a machine-wide ps.
+  vi.spyOn(engineTree, 'defaultEngineTreeOps').mockImplementation(() => ({
+    ...readEngineTreeOps(),
+    snapshotSync: () => [],
+  }))
 })
+afterEach(() => vi.mocked(engineTree.defaultEngineTreeOps).mockRestore())
 describe('ACP 模型目录探测', () => {
   it('keeps a provider\'s model and thinking pickers separate when legacy model ids encode both', async () => {
     const entry = await fakeAgent(`
@@ -175,8 +183,9 @@ function handle(msg) {
       expect(state).toMatchObject({ kind: 'ready', selected: target, efforts: target === 'target-low' ? [{ id: 'low', name: 'low' }] : [] })
     }
   })
-  it('清理失败进入 unavailable，不发布 ready 或误报 harness 未安装', async () => {
+  it('收树失败不改读数：仍发布读到的目录，不误报 harness 未安装', async () => {
     await useAgent(SESSION_WITH_MODELS)
+    vi.mocked(engineTree.defaultEngineTreeOps).mockImplementationOnce(readEngineTreeOps)
     const stop = engineTree.signalEngineTree
     const spy = vi.spyOn(engineTree, 'signalEngineTree').mockImplementationOnce((...args) => {
       stop(...args)
@@ -184,7 +193,7 @@ function handle(msg) {
     })
     try {
       const state = await probeHarnessModelCatalog('opencode', 'acp')
-      expect(state).toEqual({ kind: 'unavailable', reason: 'ACP model probe cleanup failed: cleanup command missing' })
+      expect(state).toMatchObject({ kind: 'ready' })
     } finally {
       spy.mockRestore()
     }
@@ -411,6 +420,15 @@ function handle(msg) {
       })
       // Asked once: the placeholder second pass runs on credentials that are not this account.
       expect(reader).toHaveBeenCalledTimes(1)
+    })
+
+    it('signed out with the levels already read ⇒ no second cold start (gugu-dev#1859)', async () => {
+      let spawns = 0
+      const entry = await fakeAgent(LISTS_SIGNED_OUT)
+      setAcpSpawnResolver(async () => { spawns += 1; return { command: process.execPath, args: [entry], env: {}, readSignIn: async () => ({ kind: 'unauthenticated' as const }) } })
+      const state = await probeHarnessModelCatalog('claude', 'acp')
+      expect(state).toMatchObject({ kind: 'auth-required', efforts: [{ id: 'high', name: 'High' }] })
+      expect(spawns).toBe(1)
     })
 
     it.each([
@@ -658,6 +676,21 @@ function handle(msg) {
     expect(state.kind).toBe('unavailable')
     if (state.kind !== 'unavailable') return
     expect(state.reason).toContain('internal boom')
+    expect(state.reasonCode).toBe('protocol')
+  })
+  it('exits before answering → unavailable with the exited category', async () => {
+    await useAgent(`function handle() {}\nprocess.exit(3);`)
+    expect(await probeHarnessModelCatalog('quitter', 'acp')).toMatchObject({ kind: 'unavailable', reasonCode: 'exited' })
+  })
+  it('a failed version check before spawning → unavailable with the runtime-version category', async () => {
+    setAcpSpawnResolver(async () => {
+      throw new SessionRuntimeCompatibilityError({
+        code: 'runtime-version-probe-failed', providerId: 'opencode', surface: 'acp', installedVersion: null, supportedFloor: '1.18.0',
+      })
+    })
+    const state = await probeHarnessModelCatalog('opencode', 'acp')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'runtime-version' })
+    if (state.kind === 'unavailable') expect(state.reason).toContain('1.18.0 or newer; found unknown')
   })
   it('Python SDK 的 -32603 把原因放在 data.details → unavailable 的原因是那句话,不是 Internal error', async () => {
     // hermes 0.21.5 没配 provider 时 session/new 的逐字形状(2026-09-28 mac1)。
@@ -1121,7 +1154,10 @@ describe('终止条件:停摆判据取代握手总预算', () => {
       }
       queueMicrotask(() => {
         child.stdout?.on('data', tick)
-        child.stderr?.on('data', tick)
+        child.stderr?.on('data', () => {
+          tick()
+          child.stdin!.write('{"method":"fixture/pulse-read"}\n')
+        })
       })
       return child
     }) as typeof spawn)
@@ -1129,18 +1165,20 @@ describe('终止条件:停摆判据取代握手总预算', () => {
     try {
       __setInactivityLimitForTest(500)
       await useAgent(`
-const beat = setInterval(() => process.stderr.write('.'), 25);
+const beat = () => process.stderr.write('.');
+let onPulseRead;
+const activeReply = (reply) => {
+  onPulseRead = [beat, reply];
+  beat();
+};
 function handle(msg) {
-  if (msg.method === 'initialize') return setTimeout(() => reply(msg.id, { protocolVersion: 1 }), 200);
-  if (msg.method === 'initialized') return;
-  if (msg.method === 'session/new') return setTimeout(() => {
-    clearInterval(beat);
-    reply(msg.id, { sessionId: 's', configOptions: [
+  if (msg.method === 'fixture/pulse-read') return onPulseRead.shift()();
+  if (msg.method === 'initialize') return activeReply(() => reply(msg.id, { protocolVersion: 1 }));
+  if (msg.method === 'session/new') return activeReply(() => reply(msg.id, { sessionId: 's', configOptions: [
       { id: 'model', category: 'model', type: 'select', currentValue: 'slow-but-alive', options: [
         { value: 'slow-but-alive', name: 'Slow but alive' },
       ] },
-    ] });
-  }, 200);
+  ] }));
 }
 `)
       const state = await probeHarnessModelCatalog('slowpoke', 'acp')
@@ -1180,13 +1218,26 @@ function handle(msg) {
   })
 
   it('起来了但彻底不出声 → 被停摆守卫收掉,报出原因', async () => {
-    __setInactivityLimitForTest(200)
+    const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process')
+    const spawned = Promise.withResolvers<void>()
+    vi.mocked(spawn).mockImplementationOnce(((...args: Parameters<typeof actual.spawn>) => {
+      const child = actual.spawn(...args)
+      child.once('spawn', spawned.resolve)
+      return child
+    }) as typeof spawn)
     await useAgent(`
 function handle(msg) {}
 setInterval(() => {}, 1000);
 `)
-    const state = await probeHarnessModelCatalog('mute', 'acp')
-    expect(state.kind).toBe('unavailable')
+    __setInactivityLimitForTest(200)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const pending = probeHarnessModelCatalog('mute', 'acp')
+    try {
+      await spawned.promise
+      await vi.advanceTimersByTimeAsync(200)
+    } finally { vi.useRealTimers() }
+    const state = await pending
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'stalled' })
     if (state.kind !== 'unavailable') return
     expect(state.reason).toContain('停摆')
   })

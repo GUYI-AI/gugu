@@ -30,7 +30,7 @@ import { publishProjectVisibility } from './project-visibility';
  */
 
 /** 新建会话 / 拿草稿工作区时,这个工作区算不算这个项目的文件夹。 */
-export type ProjectFolderTarget =
+type ProjectFolderTarget =
   | { kind: 'root' }
   | { kind: 'attached'; path: CanonicalPath; workspaceKind: WorkspaceKind | null };
 
@@ -44,6 +44,15 @@ export type ProjectFolderRef = {
 
 function projectNotFound(projectId: string): ProjectFolderNotFound {
   return { type: 'not-found', message: `没有这个项目:${projectId}` };
+}
+
+function projectRootConflict(project: { id: string; name: string }): AttachProjectFolderError {
+  return {
+    type: 'is-project-root',
+    projectId: project.id,
+    projectName: project.name,
+    message: `这个文件夹就是项目「${project.name}」的根目录`,
+  };
 }
 
 /**
@@ -175,14 +184,7 @@ export async function attachProjectFolder(
   }
 
   const rootOwner = await getLocalProjectByPath(path);
-  if (rootOwner && !rootOwner.rootFolderDetached) {
-    return err({
-      type: 'is-project-root',
-      projectId: rootOwner.id,
-      projectName: rootOwner.name,
-      message: `这个文件夹就是项目「${rootOwner.name}」的根目录`,
-    });
-  }
+  if (rootOwner && !rootOwner.rootFolderDetached) return err(projectRootConflict(rootOwner));
 
   const key = computeWorkspaceKey(path);
   const attachedAt = new Date().toISOString();
@@ -212,17 +214,7 @@ export async function attachProjectFolder(
         .where(and(eq(projects.repositoryWorkspaceId, existing.id), eq(projects.rootFolderDetached, false)))
         .limit(1)
         .all();
-      if (rootOf) {
-        return {
-          kind: 'conflict',
-          error: {
-            type: 'is-project-root',
-            projectId: rootOf.id,
-            projectName: rootOf.name,
-            message: `这个文件夹就是项目「${rootOf.name}」的根目录`,
-          },
-        };
-      }
+      if (rootOf) return { kind: 'conflict', error: projectRootConflict(rootOf) };
 
       const existingPath = existing.path ?? path;
       if (existing.projectId === projectId) {

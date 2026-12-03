@@ -82,7 +82,7 @@ const deepConsumers = [
   {
     name: 'new MCP bridge',
     run: async (context: AcpEngineRuntimeContext) => {
-      await buildSocialBridge(context, 'agent-b', null, {
+      await buildSocialBridge(context, 'agent-b', {
         host: recordingMcpHost, attachments: testAttachmentUploads(),
         grantKey: 'native:b',
       })
@@ -99,16 +99,19 @@ beforeEach(() => {
 
 describe('host-scoped task runtime credentials (#1755 slice 1)', () => {
   it('every ACP and PTY bridge receives the same device attachment host: one builder, used by all three', () => {
-    const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-    const builder = source.match(/function sessionSocialBridge\([\s\S]*?\n}\n/)?.[0]
+    const terminalHost = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-pty-start.ts', import.meta.url), 'utf8')
+    // The session page MCP injector (chat session and side-chat fork) lives beside main.ts.
+    const injector = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-mcp-injector.ts', import.meta.url), 'utf8')
+    const files = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-file-host.ts', import.meta.url), 'utf8')
+    const builder = files.match(/^ {2}(?:function |const )sessionSocialBridge\b[\s\S]*?^ {2}\}\)?$/m)?.[0]
     expect(builder).toMatch(/attachments:\s*attachmentUploads\b/)
     // The chat session, its side-chat fork and the terminal session: each bridge is the builder's, none a copy of its own.
-    expect([...source.matchAll(/socialBridgeDeps:\s*\{\s*\.\.\.sessionSocialBridge\(/g)]).toHaveLength(2)
-    expect(source).toMatch(/socialBridge\(info, host\)\s*\{[^}]*return sessionSocialBridge\(/)
+    expect([...injector.matchAll(/socialBridgeDeps:\s*\{\s*\.\.\.sessionSocialBridge\(/g)]).toHaveLength(2)
+    expect(terminalHost).toMatch(/socialBridge\(info, host\)\s*\{[^}]*return sessionSocialBridge\(/)
   })
 
   it('rejects a bridge without its attachment host before granting tools', async () => {
-    await expect(buildSocialBridge(fixedContext('A'), 'agent-a', null, {
+    await expect(buildSocialBridge(fixedContext('A'), 'agent-a', {
       host: recordingMcpHost, grantKey: 'missing-uploads',
       // @ts-expect-error Exercise a malformed runtime dependency as well as the required type.
       attachments: undefined,
@@ -122,8 +125,8 @@ describe('host-scoped task runtime credentials (#1755 slice 1)', () => {
 
     await buildAgentIdentityBootstrap(A, 'agent-a')
     await buildAgentIdentityBootstrap(B, 'agent-b')
-    await buildSocialBridge(A, 'agent-a', null, { host: recordingMcpHost, attachments: testAttachmentUploads(), grantKey: 'native:a' })
-    await buildSocialBridge(B, 'agent-b', null, { host: recordingMcpHost, attachments: testAttachmentUploads(), grantKey: 'native:b' })
+    await buildSocialBridge(A, 'agent-a', { host: recordingMcpHost, attachments: testAttachmentUploads(), grantKey: 'native:a' })
+    await buildSocialBridge(B, 'agent-b', { host: recordingMcpHost, attachments: testAttachmentUploads(), grantKey: 'native:b' })
 
     expect(mocks.identityTokens).toEqual(['A_TOKEN', 'B_TOKEN'])
     await expect(Promise.all(mocks.mcpContexts.map((context) => {

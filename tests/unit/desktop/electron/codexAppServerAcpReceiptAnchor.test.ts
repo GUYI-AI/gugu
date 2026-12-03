@@ -1,12 +1,14 @@
 // @@@vitest-environment node
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { chmodSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
+import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { awaitFact } from '../../../support/awaitFact'
+import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutable'
 
 // The record marks a turn's leading input with the turn's id (`task_started.turn_id`, codex-jsonl.ts). The live prompt
 // carries the same point from its receipt on, not only from the turn's end, so the running turn and the record's copy of
@@ -22,15 +24,28 @@ let turnSeq = 0
 rl.on('line', (line) => {
   const m = JSON.parse(line)
   if (m.id === undefined || !m.method) return
-  if (m.method === 'thread/start') {
+  if (['thread/start', 'thread/resume', 'thread/fork'].includes(m.method)) {
     const mode = process.env.HISTORY_MODE
-    return out({ id: m.id, result: { thread: { id: 'th-anchor', ...(mode ? { historyMode: mode } : {}) }, model: 'm' } })
+    return out({ id: m.id, result: { thread: { id: 'th-anchor', path: process.env.NATIVE_RECORD_PATH, ...(mode ? { historyMode: mode } : {}) }, model: 'm' } })
   }
   if (m.method === 'turn/start') {
     const turnId = 'turn-' + (++turnSeq)
     out({ method: 'item/started', params: { threadId: 'th-anchor', turnId, item: { type: 'userMessage', id: 'user-' + m.id, clientId: m.params.clientUserMessageId, content: m.params.input } } })
     out({ id: m.id, result: { turn: { id: turnId, status: 'inProgress' } } })
     out({ method: 'turn/started', params: { threadId: 'th-anchor', turn: { id: turnId, status: 'inProgress' } } })
+    const directive = m.params.input.find((part) => part.type === 'text' && part.text.startsWith('OUTCOME '))
+    if (directive) {
+      const { retry, items = [], notifications = [], ...completion } = JSON.parse(directive.text.slice('OUTCOME '.length))
+      for (const { method, params } of notifications) {
+        out({ method, params: { threadId: 'th-anchor', turnId, ...params } })
+      }
+      for (const item of items) {
+        out({ method: 'item/completed', params: { threadId: 'th-anchor', turnId, item } })
+      }
+      return retry
+        ? out({ method: 'error', params: { threadId: 'th-anchor', turnId, willRetry: true, error: retry } })
+        : out({ method: 'turn/completed', params: { threadId: 'th-anchor', turn: { id: turnId, ...completion } } })
+    }
     if (JSON.stringify(m.params.input ?? '').includes('FINISH')) {
       out({ method: 'turn/completed', params: { threadId: 'th-anchor', turn: { id: turnId, status: 'completed' } } })
     }
@@ -60,16 +75,21 @@ afterEach(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true })
 })
 
-function start(historyMode: string | undefined) {
+function start(historyMode: string | undefined, recordPath?: string) {
   const raw = join(tmpdir(), `codex-receipt-anchor-${process.pid}-${Date.now()}`)
   mkdirSync(raw, { recursive: true })
   dir = realpathSync(raw)
-  const fake = join(dir, 'fake-codex.cjs')
-  writeFileSync(fake, FAKE_CODEX)
-  chmodSync(fake, 0o755)
+  const fake = cachedFixtureExecutable('fake-codex.cjs', FAKE_CODEX)
   const child = spawn(process.execPath, [ADAPTER], {
     cwd: dir,
-    env: { ...process.env, GUGU_CODEX_BIN: fake, ...(historyMode ? { HISTORY_MODE: historyMode } : {}) },
+    env: {
+      ...process.env,
+      GUGU_HOME: join(dir, 'gugu-home'),
+      GUGU_USER_DATA_DIR: join(dir, 'user-data'),
+      GUGU_CODEX_BIN: fake,
+      ...(recordPath ? { NATIVE_RECORD_PATH: recordPath } : {}),
+      ...(historyMode ? { HISTORY_MODE: historyMode } : {}),
+    },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   adapter = child
@@ -101,6 +121,15 @@ async function openSession(rig: ReturnType<typeof start>) {
 const prompt = (text: string) => [{ type: 'text', text }]
 
 describe('Codex ACP prompt receipt carries the turn it opened', () => {
+  it.each(['new', 'resume', 'fork'])('reports the actual rollout returned by native session/%s', async operation => {
+    const path = join(tmpdir(), 'rollout-2026-12-03T00-00-00-th-anchor.jsonl');
+    const rig = start('paginated', path);
+    await rig.reply(rig.send('initialize', { protocolVersion: 2, capabilities: {} }), 'initialize');
+    const result = await rig.reply(rig.send(`session/${operation}`, {
+      cwd: dir, mcpServers: [], sessionId: 'th-anchor', _meta: { history: { replay: false } },
+    }), 'native location');
+    expect(result).toMatchObject({ _meta: { guguTranscript: { providerSessionId: 'th-anchor', path } } });
+  });
   it('puts the turn id on the receipt while the turn is still running', async () => {
     const rig = start('paginated')
     const sessionId = await openSession(rig)
@@ -125,5 +154,162 @@ describe('Codex ACP prompt receipt carries the turn it opened', () => {
     expect(receipt).toEqual({ messageId: expect.stringMatching(/^user-/) })
     const ended = await awaitFact('turn end', () => rig.idle()[0])
     expect(ended._meta).toBeUndefined()
+  })
+})
+
+describe('Codex ACP turn completion', () => {
+  async function completeWith(native: object, historyMode = 'paginated') {
+    const rig = start(historyMode)
+    const sessionId = await openSession(rig)
+    await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt(`OUTCOME ${JSON.stringify(native)}`) }), 'receipt')
+    return awaitFact('turn end', () => rig.idle()[0])
+  }
+
+  it('defaults a missing native status to completed', async () => {
+    expect(await completeWith({})).toEqual({
+      sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn',
+      _meta: { guguRevert: { before: 'turn-1' } },
+    })
+  })
+
+  it('reports a normal interruption as cancellation', async () => {
+    expect(await completeWith({ status: 'interrupted' }, 'legacy')).toEqual({
+      sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled',
+    })
+  })
+
+  it('retains the failure and its HTTP status with its revert point', async () => {
+    const error = { message: 'gateway busy', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 503 } } }
+    expect(await completeWith({ status: 'failed', error })).toEqual({
+      sessionUpdate: 'state_update', state: 'idle', stopReason: 'error',
+      _meta: { guguRevert: { before: 'turn-1' } },
+      error: { code: -32603, message: 'gateway busy', data: { ...error, httpStatusCode: 503 } },
+    })
+  })
+
+  it.each([
+    ['failed', 'local Codex turn failed'],
+    ['newStatus', 'unexpected local Codex turn status: newStatus'],
+  ])('reports %s with no native error details', async (status, message) => {
+    expect(await completeWith({ status }, 'legacy')).toEqual({
+      sessionUpdate: 'state_update', state: 'idle', stopReason: 'error',
+      error: { code: -32603, message, data: null },
+    })
+  })
+
+  it.each([
+    { details: 'Key denied', retryMessage: 'Reconnecting... 1/5', message: 'Key denied' },
+    { details: ' ', retryMessage: 'Reconnecting... 1/5', message: 'Reconnecting... 1/5' },
+    { details: undefined, retryMessage: undefined, message: 'local Codex turn failed' },
+  ])('reports an interrupted key refusal as "$message"', async ({ details, retryMessage, message }) => {
+    const codexErrorInfo = { httpConnectionFailed: { httpStatusCode: 401 } }
+    const retry = { additionalDetails: details, message: retryMessage, codexErrorInfo }
+    expect(await completeWith({ retry })).toEqual({
+      sessionUpdate: 'state_update', state: 'idle', stopReason: 'error',
+      _meta: { guguRevert: { before: 'turn-1' } },
+      error: { code: -32603, message, data: { message, codexErrorInfo, httpStatusCode: 401 } },
+    })
+  })
+})
+
+describe('Codex ACP tool rows', () => {
+  async function reportedTools(rig: ReturnType<typeof start>, items: object[]) {
+    const sessionId = await openSession(rig)
+    await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt(`OUTCOME ${JSON.stringify({ items })}`) }), 'receipt')
+    await awaitFact('turn end', () => rig.idle()[0])
+    return rig.updates.filter((update) => update.sessionUpdate === 'tool_call_update')
+  }
+
+  it('projects an image and a terminal without mixing execution output into the tool input', async () => {
+    const rig = start('legacy')
+    const path = join(dir, 'small.png')
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jM1sAAAAASUVORK5CYII='
+    writeFileSync(path, Buffer.from(png, 'base64'))
+    const missing = join(dir, 'missing.png')
+    const command = 'printf ok'
+    expect(await reportedTools(rig, [
+      { type: 'imageView', id: 'picture', path: pathToFileURL(path).href },
+      { type: 'imageView', id: 'gone', path: missing },
+      { type: 'commandExecution', id: 'cmd', command, status: 'completed', durationMs: 0, cwd: dir, aggregatedOutput: 'ok', exitCode: 0 },
+      { type: 'commandExecution', id: 'default-cmd' },
+    ])).toEqual([
+      { sessionUpdate: 'tool_call_update', toolCallId: 'picture', status: 'completed', title: 'View image', kind: 'read',
+        rawInput: { path }, locations: [{ path }], content: [{ type: 'content', content: { type: 'image', mimeType: 'image/png', data: png } }] },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'gone', status: 'completed', title: 'View image', kind: 'read',
+        rawInput: { path: missing }, locations: [{ path: missing }] },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'cmd', status: 'completed', title: command, kind: 'execute',
+        rawInput: { command, cwd: dir }, content: [{ type: 'terminal', terminalId: 'cmd' }], _meta: { durationMs: 0 } },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'default-cmd', status: 'completed', title: 'Command', kind: 'execute',
+        rawInput: {}, content: [{ type: 'terminal', terminalId: 'default-cmd' }] },
+    ])
+  })
+
+  it('reports MCP content once and keeps an unrendered failure payload', async () => {
+    const rig = start('legacy')
+    const block = { type: 'text', text: 'copied' }
+    const error = { message: 'fixture failure' }
+    expect(await reportedTools(rig, [
+      { type: 'mcpToolCall', id: 'copied', server: 'fixture', tool: 'copy', arguments: { path: 'a.txt' },
+        result: { content: [block] }, status: 'completed' },
+      { type: 'mcpToolCall', id: 'failed', server: 'fixture', tool: 'copy', error, status: 'failed' },
+      { type: 'unsupported', id: 'unshown' },
+    ])).toEqual([
+      { sessionUpdate: 'tool_call_update', toolCallId: 'copied', status: 'completed', title: 'mcp__fixture__copy',
+        name: 'mcp__fixture__copy', kind: 'other', rawInput: { path: 'a.txt' }, content: [{ type: 'content', content: block }] },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'failed', status: 'failed', title: 'mcp__fixture__copy',
+        name: 'mcp__fixture__copy', kind: 'other', rawOutput: error },
+    ])
+  })
+})
+
+describe('Codex ACP native notifications', () => {
+  async function updatesFrom(notifications: ReadonlyArray<{ method: string; params: object }>) {
+    const rig = start('legacy')
+    const sessionId = await openSession(rig)
+    await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt(`OUTCOME ${JSON.stringify({ notifications })}`) }), 'receipt')
+    await awaitFact('turn end', () => rig.idle()[0])
+    return rig.updates
+  }
+
+  it('clears retry on current-turn output and filters messages from other threads', async () => {
+    const updates = await updatesFrom([
+      { method: 'error', params: { willRetry: true, error: { message: 'Reconnecting', additionalDetails: 'Temporary link loss' } } },
+      { method: 'item/agentMessage/delta', params: { threadId: 'other', itemId: 'foreign', delta: 'foreign text' } },
+      { method: 'item/agentMessage/delta', params: { turnId: 'old', itemId: 'old-output', delta: 'older output' } },
+      { method: 'item/agentMessage/delta', params: { itemId: 'current-output', delta: 'live output' } },
+      { method: 'item/completed', params: { item: { type: 'agentMessage', id: 'current-output', text: 'replayed duplicate' } } },
+    ])
+    expect(updates.filter((update) => update.sessionUpdate === 'agent_message_chunk'
+      || update.sessionUpdate === 'notice' || Object.hasOwn(update._meta ?? {}, 'guguRetrying'))).toEqual([
+      { sessionUpdate: 'state_update', state: 'running', _meta: {
+        guguRetrying: { since: expect.any(Number), message: 'Reconnecting: Temporary link loss' },
+      } },
+      { sessionUpdate: 'notice', severity: 'warning', title: 'Reconnecting: Temporary link loss' },
+      { sessionUpdate: 'agent_message_chunk', messageId: 'old-output', content: { type: 'text', text: 'older output' } },
+      { sessionUpdate: 'state_update', state: 'running', _meta: { guguRetrying: null } },
+      { sessionUpdate: 'agent_message_chunk', messageId: 'current-output', content: { type: 'text', text: 'live output' } },
+    ])
+  })
+
+  it('separates reasoning sections and publishes plans and denied review notices', async () => {
+    const updates = await updatesFrom([
+      { method: 'item/reasoning/textDelta', params: { itemId: 'reasoning', contentIndex: 0, delta: 'first' } },
+      { method: 'item/reasoning/textDelta', params: { itemId: 'reasoning', contentIndex: 0, delta: ' continuation' } },
+      { method: 'item/reasoning/summaryTextDelta', params: { itemId: 'reasoning', summaryIndex: 1, delta: 'next' } },
+      { method: 'item/completed', params: { item: { type: 'reasoning', id: 'reasoning', summary: ['replayed duplicate'] } } },
+      { method: 'turn/plan/updated', params: { plan: [{ step: 'Check results', status: 'inProgress' }, { step: 'Record results', status: 'pending' }] } },
+      { method: 'item/autoApprovalReview/completed', params: { action: { toolName: 'fixture-tool' }, review: { status: 'denied', rationale: 'Fixture denial' } } },
+    ])
+    expect(updates.filter(({ sessionUpdate }) => ['agent_thought_chunk', 'plan', 'notice'].includes(sessionUpdate)))
+      .toEqual([
+        { sessionUpdate: 'agent_thought_chunk', messageId: 'reasoning', content: { type: 'text', text: 'first' } },
+        { sessionUpdate: 'agent_thought_chunk', messageId: 'reasoning', content: { type: 'text', text: ' continuation' } },
+        { sessionUpdate: 'agent_thought_chunk', messageId: 'reasoning', content: { type: 'text', text: '\n\nnext' } },
+        { sessionUpdate: 'plan', entries: [
+          { content: 'Check results', status: 'in_progress', priority: 'medium' },
+          { content: 'Record results', status: 'pending', priority: 'medium' },
+        ] },
+        { sessionUpdate: 'notice', severity: 'warning', title: 'fixture-tool: Fixture denial' },
+      ])
   })
 })

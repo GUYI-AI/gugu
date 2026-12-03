@@ -1,4 +1,4 @@
-export type AgentQuotaReason = 'weekly' | 'monthly' | 'exhausted' | 'rate-limited'
+type AgentQuotaReason = 'weekly' | 'monthly' | 'exhausted' | 'rate-limited'
 
 /**
  * Why an agent reply failed, as the host records it on the failure row (see `shared/ui/systemNotice.ts`) and on what an App
@@ -12,7 +12,7 @@ export const AGENT_FAILURE_REASONS = [
 ] as const
 export type AgentFailureReason = (typeof AGENT_FAILURE_REASONS)[number]
 
-export function agentModelUnavailable(raw: string | null | undefined): boolean {
+function agentModelUnavailable(raw: string | null | undefined): boolean {
   return /model access HTTP 503|model[^\n]*(?:service.unavailable|is not available|is at capacity|not found|does not exist)/i.test(raw ?? '')
 }
 

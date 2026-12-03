@@ -130,6 +130,51 @@ const warned = (warn: ReturnType<typeof vi.fn>, needle: string) =>
   warn.mock.calls.filter(([message]) => String(message).includes(needle)).length
 
 describe('#5906 device runtime is event-driven: no shared metronome', () => {
+  test('drains a pending unauthenticated read before stopping', async () => {
+    const env = await isolatedGuguEnv('gugu-runtime-stop-auth-')
+    const client = newClient()
+    const entered = Promise.withResolvers<void>()
+    const auth = Promise.withResolvers<null>()
+    const getAuth = vi.fn(() => { entered.resolve(); return auth.promise })
+    const { host } = startedHost(env, client, { authProvider: { getAuth } })
+
+    await host.notifyHostInfoChanged()
+    expect(getAuth).not.toHaveBeenCalled()
+    host.start()
+    await entered.promise
+    const stopping = host.stop()
+    auth.resolve(null)
+    await stopping
+
+    expect(host.getDebugSnapshot()).toMatchObject({ status: 'stopped', ticking: false })
+    expect(host.getRuntimeLease()).toBeNull()
+    expect(client.count(LEASE)).toBe(0)
+    expect(client.count(FETCH)).toBe(0)
+    await expect(host.tickOnce()).resolves.toEqual({ skipped: true })
+  })
+
+  test('quiesces only after owner admission is paused and keeps that owner from renewing', async () => {
+    const env = await isolatedGuguEnv('gugu-runtime-owner-quiesce-')
+    const client = newClient()
+    let permitted = true
+    const { host } = startedHost(env, client, { ownerWorkAllowed: async () => permitted })
+    try {
+      expect(await host.tickOnce()).toMatchObject({ skipped: false })
+      expect(host.getRuntimeLease()).toEqual({ ownerId: USER_ID, deviceId: DEVICE_ID, runtimeInstanceId: host.instanceId })
+      await expect(host.quiesceOwnerForClosure?.(USER_ID)).rejects.toThrow('Account closure work admission is not paused')
+
+      permitted = false
+      await host.quiesceOwnerForClosure?.(USER_ID)
+      expect(host.getRuntimeLease()).toBeNull()
+      expect(host.getDebugSnapshot()).toMatchObject({ hasAuth: false, commandWakeSubscribed: false })
+      const leases = client.count(LEASE)
+      await expect(host.tickOnce()).resolves.toMatchObject({ skipped: true })
+      expect(client.count(LEASE)).toBe(leases)
+    } finally {
+      await host.stop()
+    }
+  })
+
   test('队列取空之后,取命令只发生在对账节拍上 —— 不再按排空间隔扫', async () => {
     const env = await isolatedGuguEnv('gugu-5906-idle-')
     const client = newClient()
@@ -463,7 +508,7 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
 })
 
 describe('#5906 scheduled tasks fire on their due time, not on a tick', () => {
-  const task = (overrides: Partial<AgentScheduledTaskRow>): AgentScheduledTaskRow => ({
+  const session = (overrides: Partial<AgentScheduledTaskRow>): AgentScheduledTaskRow => ({
     id: 'task-1',
     agent_user_id: 'agent-1',
     owner_user_id: USER_ID,
@@ -508,9 +553,9 @@ describe('#5906 scheduled tasks fire on their due time, not on a tick', () => {
 
   test('nextDueAtMs 取推进后的排期;到期却没推进成的任务不参与(否则定时器原地空转)', async () => {
     const nowMs = Date.parse('2026-09-19T12:00:00.000Z')
-    const fired = task({ id: 'fired', next_run_at: '2026-09-19T11:59:00.000Z', interval_seconds: 300 })
-    const offline = task({ id: 'offline', agent_user_id: 'agent-offline', next_run_at: '2026-09-19T11:58:00.000Z' })
-    const later = task({ id: 'later', next_run_at: '2026-09-19T12:10:00.000Z' })
+    const fired = session({ id: 'fired', next_run_at: '2026-09-19T11:59:00.000Z', interval_seconds: 300 })
+    const offline = session({ id: 'offline', agent_user_id: 'agent-offline', next_run_at: '2026-09-19T11:58:00.000Z' })
+    const later = session({ id: 'later', next_run_at: '2026-09-19T12:10:00.000Z' })
     const result = await runDueScheduledTasks(
       {
         listEnabledTasks: async () => [fired, offline, later],
@@ -528,7 +573,7 @@ describe('#5906 scheduled tasks fire on their due time, not on a tick', () => {
 
   test('推进排期是 CAS:别的设备先推进了 ⇒ 这一轮不入队(多台设备在同一个到期时刻醒来)', async () => {
     const nowMs = Date.parse('2026-09-19T12:00:00.000Z')
-    const due = task({ id: 'due', next_run_at: '2026-09-19T11:59:00.000Z', interval_seconds: 300 })
+    const due = session({ id: 'due', next_run_at: '2026-09-19T11:59:00.000Z', interval_seconds: 300 })
     const enqueue = vi.fn(async () => 'cmd-1')
     const seenExpected: Array<string | null> = []
     const result = await runDueScheduledTasks(

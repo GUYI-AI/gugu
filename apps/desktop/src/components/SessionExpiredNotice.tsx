@@ -19,7 +19,7 @@ import { AlertTriangle } from '@/lib/icons'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { useSessionWriteBlocked } from '../hooks/useSessionWriteBlocked'
 
-export function SessionExpiredNotice() {
+export function SessionExpiredNotice({ mobile = false }: { mobile?: boolean }) {
   const { t } = useTranslation('main')
   const blocked = useSessionWriteBlocked()
 
@@ -40,6 +40,8 @@ export function SessionExpiredNotice() {
         boxShadow: 'var(--shadow-lift)',
         color: 'var(--text-primary)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)',
         WebkitAppRegion: 'no-drag',
+        // A phone's persistent page state owns a row; modal headers can cover it without losing their back controls.
+        ...(mobile ? { position: 'relative', top: 'auto', left: 'auto', right: 'auto', zIndex: 'auto', flexShrink: 0 } : {}),
       } as React.CSSProperties}
     >
       <AlertTriangle size={16} aria-hidden="true" style={{ color: 'var(--text-error)', flexShrink: 0 }} />

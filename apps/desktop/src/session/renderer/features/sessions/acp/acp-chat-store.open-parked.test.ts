@@ -20,7 +20,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { reaction, runInAction } from 'mobx';
-import type { TranscriptTurn } from '@gugu/session-core/acp';
+import type { AgentState, TranscriptTurn } from '@gugu/session-core/acp';
 import type { Session } from '@shared/core/sessions/sessions';
 import { state as inputState, changed as inputsChanged, EMPTY as NO_INPUTS } from '@/lib/outbox/kinds/sessionInput';
 import { host as timeline, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
@@ -50,6 +50,11 @@ vi.mock('../stores/session-registry', () => ({
       records.has(id) ? { sessions: new Map([[id, { data: records.get(id) }]]) } : undefined,
   },
 }));
+// session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
+vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
+  const { sessionRegistry } = await import('@renderer/features/sessions/stores/session-registry');
+  return { bindPageSessionsLookup: () => {}, lookupPageSessions: (sessionId: string) => sessionRegistry.get(sessionId) };
+});
 
 const runtime = vi.hoisted(() => ({
   getStoredQueue: vi.fn(async (..._args: unknown[]) => [] as unknown[]),
@@ -132,11 +137,11 @@ vi.mock('@renderer/lib/acp/running-sessions', () => ({
 
 const attachment = vi.hoisted(() => ({ wait: null as Promise<void> | null, calls: vi.fn() }));
 vi.mock('@renderer/lib/acp/acp-session-attachment', () => ({
-  attachAcpSessionWhenReady: async (id: string, signal: AbortSignal) => {
+  attachAcpSessionWhenReady: async (id: string, signal: AbortSignal, options: { transcript: boolean }) => {
     attachment.calls(id);
     await attachment.wait;
     signal.throwIfAborted();
-    return (await import('@renderer/lib/acp/acp-live-session')).AcpLiveSession.create(id);
+    return (await import('@renderer/lib/acp/acp-live-session')).AcpLiveSession.create(id, options);
   },
 }));
 
@@ -168,7 +173,12 @@ const host = {
   storedPending: null as Promise<StoredPage> | null,
 };
 
-installAcpChatStoreHost();
+let nativeRecordChanged: ((data: unknown) => void) | undefined;
+installAcpChatStoreHost(undefined, (channel, receive) => {
+  if (channel !== 'session:changed') return () => {};
+  nativeRecordChanged = receive;
+  return () => { if (nativeRecordChanged === receive) nativeRecordChanged = undefined; };
+});
 timeline.read = async () => {
   host.storedReads += 1;
   if (host.storedFailure) throw host.storedFailure;
@@ -177,9 +187,10 @@ timeline.read = async () => {
   return page?.turns ?? [];
 };
 const { AcpChatStore } = await import('./acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 const { MACHINE_LINK_GRACE_MS } = await import('./acp-chat-store');
 const { machineRegistry } = await import('@renderer/lib/machine-routing');
-const { isTerminalLoadError } = await import('./acp-load-error');
 type Store = InstanceType<typeof AcpChatStore>;
 
 const turn = (id: string, seq: number): TranscriptTurn =>
@@ -344,6 +355,31 @@ describe('sender custody uses the ordinary transcript row', () => {
     store.dispose();
   });
 
+  it('a refused sender input or a settled, discardable host row can be let go; nothing else can', async () => {
+    const { store } = storeFor();
+    store.bootstrap();
+    await parked(store);
+    const refused = { id: 'refused-c', sessionId: store.runtimeSessionId, accountId: 'test-owner', deviceId: null,
+      text: 'refused input', createdAt: 5000, queued: false, admission: 'rejected' as const,
+      failure: { code: 'send-failed' as const, message: 'No access' } };
+    const waiting = { ...refused, id: 'waiting-c', admission: undefined, failure: { code: 'send-failed' as const, message: 'connection refused' } };
+    Object.assign(inputState(), { accountId: 'test-owner', valid: () => true, rows: [refused, waiting] });
+    inputsChanged();
+    expect(store.isRejectedInput(refused.id)).toBe(true);
+    expect(store.canDiscardSend(refused.id)).toBe(true);
+    expect(store.canDiscardSend(waiting.id)).toBe(false);
+    expect(store.canDiscardSend('unknown')).toBe(false);
+    const hostRow = (messageId: string, state: PendingRow['state'], discardable: boolean): PendingRow =>
+      ({ seq: 1, messageId, preview: 'x', text: 'x', kind: 'ordinary', discardable, state, failure: state === 'failed' ? 'boom' : null });
+    life.pend(store.runtimeSessionId, 'ready', [hostRow('host-failed', 'failed', true), hostRow('host-unknown', 'unknown', true),
+      hostRow('host-kept', 'failed', false), hostRow('host-queued', 'queued', true)]);
+    expect(store.canDiscardSend('host-failed')).toBe(true);
+    expect(store.canDiscardSend('host-unknown')).toBe(true);
+    expect(store.canDiscardSend('host-kept')).toBe(false);
+    expect(store.canDiscardSend('host-queued')).toBe(false);
+    store.dispose();
+  });
+
   it.each([
     { senderRetained: true, machine: null }, { senderRetained: false, machine: null },
     { senderRetained: true, machine: 'startup-remote' }, { senderRetained: false, machine: 'startup-remote' },
@@ -468,6 +504,23 @@ describe('#980 打开一条没在跑的会话', () => {
     store.releaseTranscript();
     expect(committedIds(store)).toEqual([]);
     expect(parse.parseBlocks('s0-m', 'a **parsed** reply'), 'parsed again: the old blocks were let go').not.toBe(blocks);
+    store.dispose();
+  });
+
+  it('#2075 resumes drawing an old history and attaches the live runtime when its native location arrives', async () => {
+    const { store } = storeFor({ providerId: 'codex', providerSessionId: 'native-old' });
+    host.storedFailure = Object.assign(new Error('native record not found'), { code: 'record_not_found' });
+    store.bootstrap();
+    await vi.waitFor(() => expect(store.loadError?.kind).toBe('history_unavailable'));
+    expect(nativeRecordChanged).toBeTypeOf('function');
+    host.storedFailure = null;
+    create.mockResolvedValue(liveSession());
+    running.set(store.sessionId, 'running');
+    nativeRecordChanged!({ sessionId: store.sessionId, changes: { nativeRecordPath: true } });
+    await vi.waitFor(() => expect(committedIds(store)).toEqual(['s0', 's1']));
+    await vi.waitFor(() => expect(store.session).not.toBeNull());
+    expect(store.loadError).toBeNull();
+    expect(life.start).not.toHaveBeenCalled();
     store.dispose();
   });
 
@@ -1036,7 +1089,6 @@ describe('the parked page reads its failed state from session-life only', () => 
     await parked(store);
 
     expect(store.loadError?.message).toBe('No identity');
-    expect(isTerminalLoadError(store.loadError!), 'the failure row offers retry').toBe(false);
     expect(life.start).not.toHaveBeenCalled();
     runInAction(() => store.retry());
     await vi.waitFor(() => expect(life.start).toHaveBeenCalledWith(store.runtimeSessionId));
@@ -1224,4 +1276,155 @@ describe('#1449 every attachment entry uses the current-host ready gate', () => 
     expect(create).toHaveBeenCalledWith(opened.runtimeSessionId);
     opened.dispose(); if (opened !== store) store.dispose();
   });
+});
+
+describe('reattaching after a host restart', () => {
+  it('disposes a late attachment without replacing the newer live session', async () => {
+    const { store } = storeFor();
+    const older = Promise.withResolvers<ReturnType<typeof liveSession>>();
+    const disposeOlder = vi.fn<() => void>();
+    const olderSession = { ...liveSession(), dispose: disposeOlder };
+    const newerSession = liveSession();
+    create.mockImplementationOnce(() => older.promise).mockResolvedValueOnce(newerSession);
+
+    try {
+      store.bootstrap();
+      await parked(store);
+      store.reattachAfterHostReload();
+      await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+
+      store.reattachAfterHostReload();
+      await vi.waitFor(() => expect(store.session).toBe(newerSession));
+
+      older.resolve(olderSession);
+      await vi.waitFor(() => expect(disposeOlder).toHaveBeenCalledTimes(1));
+      expect(store.session).toBe(newerSession);
+      expect(store.loadError).toBeNull();
+      expect(life.start).not.toHaveBeenCalled();
+    } finally {
+      older.resolve(olderSession);
+      store.dispose();
+    }
+  });
+
+  it('surfaces an idle child session whose first utterance is absent from its transcript', async () => {
+    host.storedPages = [page()];
+    const { store } = storeFor({
+      providerId: 'claude',
+      providerSessionId: 'child-on-host',
+      spawnedBySessionId: 'parent-session',
+      firstUtterance: 'Continue the investigation',
+    });
+    create.mockResolvedValueOnce(liveSession());
+
+    try {
+      store.bootstrap();
+      await parked(store);
+      store.reattachAfterHostReload();
+
+      await vi.waitFor(() => expect(store.loadError).toMatchObject({
+        kind: 'generic',
+        message: expect.stringContaining('ACP transcript is empty'),
+      }));
+      expect(store.historyLoading).toBe(false);
+      expect(store.session).toBeNull();
+      expect(life.start).not.toHaveBeenCalled();
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('recovers an interrupted attachment when the remote link returns during the grace period', async () => {
+    const { store } = storeFor();
+    const machine = 'bootstrap-remote-link';
+    const recoveredSession = liveSession();
+    const failure = Object.assign(new Error('Wire transport disconnected'), {
+      name: 'WireError',
+      code: 'DISCONNECTED',
+    });
+    const failures: NonNullable<Store['loadError']>[] = [];
+    machineRegistry.register(machine, [store.runtimeSessionId]);
+    const stop = reaction(() => store.loadError, (error) => {
+      if (error) failures.push(error);
+    });
+    create.mockRejectedValueOnce(failure).mockResolvedValueOnce(recoveredSession);
+
+    try {
+      store.bootstrap();
+      await parked(store);
+      link.state = 'closed';
+      store.reattachAfterHostReload();
+      await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+      expect(store.session).toBeNull();
+
+      link.state = 'open';
+      for (const listener of [...link.reconnected]) listener();
+
+      await vi.waitFor(() => expect(store.session).toBe(recoveredSession));
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(failures).toEqual([]);
+      expect(life.start).not.toHaveBeenCalled();
+    } finally {
+      stop();
+      store.dispose();
+      machineRegistry.forgetMachine(machine);
+    }
+  });
+});
+
+it('coalesces side-chat history refreshes while a subagent card update is in flight', async () => {
+  const { store: parent } = storeFor();
+  const store = new AcpChatStore(parent.sessionId, parent.projectId, {
+    id: 'side-subagent-cards-' + parent.sessionId,
+    forkFromProviderSessionId: 'prov-1',
+  });
+  const attached = liveSession();
+  const emptyHistory = await attached.getHistory();
+  const firstRefresh = Promise.withResolvers<typeof emptyHistory>();
+  const agents = replica<AgentState[]>([]);
+  const getHistory = vi.fn(attached.getHistory);
+  const session = { ...attached, agents, getHistory };
+  const runningChild = {
+    agentId: 'child-agent',
+    toolCallId: 'child-session',
+    launchTurnId: 'committed-launch',
+    name: 'Child',
+    status: 'running',
+    startedAt: 1,
+    subagentSessionId: 'child-session',
+    canCancel: true,
+  } satisfies AgentState;
+  const completedChild = {
+    ...runningChild,
+    status: 'completed',
+    canCancel: false,
+    model: 'updated-model',
+  } satisfies AgentState;
+  create.mockResolvedValueOnce(session);
+
+  try {
+    store.bootstrap();
+    await vi.waitFor(() => expect(life.start).toHaveBeenCalledWith(store.runtimeSessionId));
+    life.settle(store.runtimeSessionId, 'ready');
+    await vi.waitFor(() => expect(store.session).toBe(session));
+
+    const before = getHistory.mock.calls.length;
+    getHistory.mockImplementationOnce(() => firstRefresh.promise);
+    agents.push([runningChild]);
+    await vi.waitFor(() => expect(getHistory).toHaveBeenCalledTimes(before + 1));
+
+    agents.push([{ ...runningChild, output: 'streaming text' }]);
+    agents.push([{ ...completedChild, model: 'initial-model' }]);
+    agents.push([completedChild]);
+    expect(getHistory).toHaveBeenCalledTimes(before + 1);
+
+    firstRefresh.resolve(emptyHistory);
+    await vi.waitFor(() => expect(getHistory).toHaveBeenCalledTimes(before + 2));
+    agents.push([{ ...completedChild, output: 'more text' }]);
+    expect(getHistory).toHaveBeenCalledTimes(before + 2);
+  } finally {
+    firstRefresh.resolve(emptyHistory);
+    store.dispose();
+    parent.dispose();
+  }
 });

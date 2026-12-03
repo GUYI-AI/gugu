@@ -43,7 +43,7 @@ export const promptFailedErrorSchema = failedErrorSchema('prompt_failed');
 export const cancelFailedErrorSchema = failedErrorSchema('cancel_failed');
 export const stopFailedErrorSchema = failedErrorSchema('stop_failed');
 export const stopPendingErrorSchema = plainTagErrorSchema('stop_pending');
-export const stopTaskFailedErrorSchema = failedErrorSchema('stop_task_failed');
+export const stopSessionFailedErrorSchema = failedErrorSchema('stop_task_failed');
 export const setConfigFailedErrorSchema = failedErrorSchema('set_config_failed');
 export const setModeFailedErrorSchema = failedErrorSchema('set_mode_failed');
 
@@ -80,7 +80,7 @@ export const acpCancelTurnErrorSchema = z.union([invalidStateErrorSchema, cancel
 export const acpStopBackgroundTaskErrorSchema = z.union([
   sessionNotFoundErrorSchema,
   invalidStateErrorSchema,
-  stopTaskFailedErrorSchema,
+  stopSessionFailedErrorSchema,
 ]);
 export const acpSetModelOptionErrorSchema = z.union([
   sessionNotFoundErrorSchema,

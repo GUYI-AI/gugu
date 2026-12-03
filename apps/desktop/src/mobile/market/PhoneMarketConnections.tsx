@@ -1,25 +1,20 @@
 import { useState } from 'react'
+import '@/lib/connection-copy'
 import { UNKNOWN } from '@/lib/replica'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { ConnectionRoute } from '@gugu/core/cloud/connectionRouting'
-import { assistantConnectedApps, type AssistantConnectedApp } from '@/components/assistant/assistant-app-connections'
+import { connectedApps, type ConnectedApp } from '@/components/connections/connected-apps'
 import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon'
 import { builtinConnectionCatalog } from '@/components/connections/builtin-connection-catalog'
 import { ConnectionRouteBoundary } from '@/components/connections/ConnectionRouteBoundary'
 import { SettingsNote } from '@/components/settings/SettingsPrimitives'
 import { useSettingsDetail } from '@/components/settings/SettingsDetailNavigation'
 import { SessionSettingsSection } from '@/components/sessionpage/SessionSettingsSection'
-import { ConnectorIcon, PhoneConnectorDetail, PhoneConnectorsPage, type PhoneConnectorScope } from '../assistant/PhoneConnectors'
-import { PhoneConnectorSetupPage } from '../assistant/PhoneConnectorSetup'
-import { usePhoneMachine } from '../assistant/phoneMachine'
-import { parseConnectorSub } from '../assistant/phoneConnectorFlow'
-import { usePhoneIntegrations } from '../assistant/usePhoneProfileData'
-import type { PhoneAssistantState } from '../assistant/usePhoneAssistant'
+import { PluginIcon } from '@/session/renderer/lib/components/plugin-icon'
 import { PhoneMarketConnectorCatalog, type PhoneConnectorCatalogMode } from './PhoneMarketConnectorCatalog'
 
 type Props = {
-  assistant: PhoneAssistantState | undefined
   mode: PhoneConnectorCatalogMode
   devices: readonly Device[]
   installedDeviceId: string | null
@@ -32,10 +27,10 @@ export function PhoneMarketConnections(props: Props) {
 
 function OwnerMarketConnections({ route, mode, devices, installedDeviceId }: Props & { route: ConnectionRoute }) {
   const { t } = useTranslation('main')
-  const [selected, setSelected] = useState<AssistantConnectedApp | null>(null)
+  const [selected, setSelected] = useState<ConnectedApp | null>(null)
   const [target, setTarget] = useState<string | null>(null)
   const close = () => setSelected(null)
-  const open = (app: AssistantConnectedApp) => {
+  const open = (app: ConnectedApp) => {
     setTarget(devices.find(device => device.is_online)?.device_id ?? null)
     setSelected(app)
   }
@@ -62,47 +57,23 @@ function OwnerMarketConnections({ route, mode, devices, installedDeviceId }: Pro
   </div>
 }
 
-function LegacyMarketConnections({ assistant, mode, installedDeviceId }: Props) {
+/** Without the owner's connection route the phone has no machine of its own to connect on: the catalog read-only. */
+function LegacyMarketConnections({ mode }: Props) {
   const { t } = useTranslation('main')
-  if (!assistant?.assistant || !assistant.chatId) return mode === 'market' ? <ReadOnlyConnectorCatalog />
+  return mode === 'market' ? <ReadOnlyConnectorCatalog />
     : <SettingsNote role="status">{t('phoneMarket.assistantRequired')}</SettingsNote>
-  if (mode === 'installed' && installedDeviceId && installedDeviceId !== assistant.homeDeviceId) {
-    return <SettingsNote role="status">{t('phoneMarket.connectionsOnAssistantHome')}</SettingsNote>
-  }
-  return <LegacyAssistantConnections
-    assistant={assistant.assistant} chatId={assistant.chatId}
-    homeDeviceId={assistant.homeDeviceId} home={assistant.home} mode={mode} />
 }
 
 function ReadOnlyConnectorCatalog() {
   const { t, i18n } = useTranslation('main')
-  const { t: assistant } = useTranslation('assistant')
+  const { t: assistant } = useTranslation('connections')
   const { t: settings } = useTranslation('settings')
-  const apps = assistantConnectedApps(builtinConnectionCatalog(i18n.language), UNKNOWN,
+  const apps = connectedApps(builtinConnectionCatalog(i18n.language), UNKNOWN,
     id => settings(`channels.${id}`), assistant('connectors.wechatDescription'))
   return <div className="phone-market">
     <SettingsNote role="status">{t('phoneMarket.assistantRequired')}</SettingsNote>
     <PhoneMarketConnectorCatalog mode="market" apps={apps} connectionKnown={false}
-      icon={(app, size) => app.integration ? <ConnectorIcon integration={app.integration} size={size} />
+      icon={(app, size) => app.integration ? (app.integration.icon ? <PluginIcon id={app.integration.id} icon={app.integration.icon} size={size} /> : null)
         : <ChannelBrandIcon kind="wechat" size={size} />} />
   </div>
-}
-
-function LegacyAssistantConnections({ assistant, chatId, homeDeviceId, home, mode }: Pick<PhoneConnectorScope,
-  'assistant' | 'homeDeviceId' | 'home'> & { chatId: string; mode: PhoneConnectorCatalogMode }) {
-  const { t } = useTranslation('main')
-  const [sub, setSub] = useState<string | null>(null)
-  const page = parseConnectorSub(sub)
-  const machine = usePhoneMachine(homeDeviceId, assistant.id, chatId)
-  const integrations = usePhoneIntegrations(machine, true)
-  const props = { assistant, home, homeDeviceId, machine, integrations, go: setSub }
-  const name = integrations.data?.items.find(app => app.id === page?.id)?.name
-  const back = () => setSub(page?.view === 'connect' ? `connector:${page.id}` : null)
-  useSettingsDetail(page ? `market-${sub}` : null, name ?? t('phoneMarket.connectors'), back)
-  if (machine.state === 'error' && !integrations.data && !integrations.error) {
-    return <SettingsNote role="status">{t('phoneMarket.connectionsOnAssistantHome')}</SettingsNote>
-  }
-  if (!page) return <PhoneConnectorsPage {...props} marketMode={mode} />
-  if (page.view === 'connect') return <PhoneConnectorSetupPage {...props} id={page.id} />
-  return <PhoneConnectorDetail {...props} id={page.id} connectOnly={mode === 'market'} />
 }

@@ -4,7 +4,7 @@ import type { McpToolCall } from '../acp/models/turns/tool-calls';
 const id = '6417511d-8f36-4cbc-8cbb-81ce9f97df73';
 const call: McpToolCall = { kind: 'mcp-tool-call', id: 'file', toolCallId: 'file', seq: 1, title: 'Send file', tool: 'message_send_file',
   server: 'plugin_gugu-product_gugu', status: 'done', rawInput: JSON.stringify({ chat_id: 'dm', file_path: '/private/actual.txt' }),
-  outputText: JSON.stringify({ status: 'sent', message_id: id, file_name: 'proof.txt', file: `gugu-file://${id}?v=3` }) };
+  outputText: JSON.stringify({ status: 'sent', message_id: id, file_name: 'proof.txt', file: `gugu-file://${id}` }) };
 describe('confirmed sent attachments', () => {
   it('reads message_send carrying a file the same way, its text the caption', () => {
     const send = { ...call, tool: 'message_send', rawInput: JSON.stringify({ chat_id: 'dm', file_path: '/private/actual.txt', text: 'the proof' }) };

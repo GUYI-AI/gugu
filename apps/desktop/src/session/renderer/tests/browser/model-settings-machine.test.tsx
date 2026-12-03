@@ -17,6 +17,9 @@ import '@/i18n/registerSettingsCatalog';
 import '@/components/settings/settings.css';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 
 // These settings sections never render in the model-page scenarios.
@@ -29,7 +32,6 @@ vi.mock('@/components/settings/FileStorageSection', () => ({ FileStorageSection:
 vi.mock('@/components/settings/GeneralSection', () => ({ GeneralSection: () => null }));
 vi.mock('@/components/usage/UsageSection', () => ({ UsageSection: () => null }));
 vi.mock('@/components/settings/PermissionsSection', () => ({ PermissionsSection: () => null }));
-vi.mock('@/features/team/TeamSettingsUsage', () => ({ TeamSettingsUsage: () => null }));
 vi.mock('@/features/team/TeamPage', () => ({ TeamPage: () => null }));
 vi.mock('@/mobile/phone-device/PhoneDeviceActionsPage', () => ({ PhoneDeviceActionsPage: () => null }));
 
@@ -110,6 +112,11 @@ async function capture(name: string) {
   await page.screenshot({ path: `../../../../../../../test-results/model-machine-3517/${name}.png` });
 }
 it('uses the existing settings selection for local → A → B → local and captures the actual settings page', async () => {
+  const providers = page.getByTestId('settings-custom-models').element();
+  const style = getComputedStyle(providers);
+  expect(style.boxShadow).toBe('none');
+  expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(style.borderRadius).toBe('0px');
   await expect.element(heading()).toHaveTextContent('本机'); await capture('local');
   await click(heading().getByTestId('machine-picker')); await expect.element(page.getByRole('menuitem', { name: /开发机 A/ })).toBeVisible(); await capture('menu');
   await click(page.getByRole('menuitem', { name: /开发机 A/ }));
@@ -127,7 +134,7 @@ it('routes testing, editing and deleting to the selected device and drops an ope
   await choose('开发机 A');
   await expect.element(page.getByTestId('settings-custom-models')).toHaveTextContent('远端 A 模型');
   await click(page.getByRole('button', { name: '管理模型', exact: true }).nth(1));
-  await click(page.getByRole('button', { name: '编辑 remote-a', exact: true }));
+  await expect.element(page.getByTestId('custom-model-picker')).toBeVisible();
   await click(page.getByTestId('custom-model-test'));
   expect(state.calls).toContainEqual({ machine: 'remote-a', action: 'detect', input: { connectionId: 'remote-a', baseUrl: 'https://provider.test/v1', modelId: 'remote-a' } });
   await expect.element(page.getByTestId('custom-model-dialog')).toBeVisible();

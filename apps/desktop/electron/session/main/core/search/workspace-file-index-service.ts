@@ -25,7 +25,7 @@ export type WorkspaceFileEnumerator = (
   options?: FileEnumerationOptions
 ) => Result<AsyncIterable<string>, FileError>;
 
-export type WorkspaceFileIndexSource = {
+type WorkspaceFileIndexSource = {
   rootPath: string;
   enumerate: WorkspaceFileEnumerator;
 };

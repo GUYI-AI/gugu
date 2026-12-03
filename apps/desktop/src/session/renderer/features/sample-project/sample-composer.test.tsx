@@ -41,10 +41,10 @@ const io = vi.hoisted(() => ({
   signedIn: 'u' as string | null,
 }));
 
-vi.mock('@renderer/features/sessions/new-session-page', () => ({
+vi.mock('@renderer/features/sessions/new-session-composer', () => ({
   NewSessionComposer: (props: ComposerProps) => {
     io.composer = props;
-    return <div data-testid="new-task-composer" />;
+    return <div data-testid="new-session-composer" />;
   },
 }));
 vi.mock('@renderer/features/sessions/composer-verb-tag', () => ({ composerVerbLook: (tone: string) => ({ tone, tag: () => null }) }));
@@ -70,16 +70,16 @@ vi.mock('@/lib/sampleProject', () => ({
   },
   dismissSampleProject: async () => { await io.dismiss(); },
 }));
-vi.mock('@/lib/assistantShellBridge', () => ({ readAssistantShellBridge: () => ({ getSnapshot: () => ({ ownerId: io.signedIn }) }) }));
+vi.mock('@/lib/shellIdentity', () => ({ readShellIdentityBridge: () => ({ getSnapshot: () => ({ ownerId: io.signedIn }) }) }));
 vi.mock('@/lib/composerVerbBridge', () => ({ setComposerVerb: io.setComposerVerb }));
 // The chat list has loaded (the shell published it); the account projects above are drawn as rows.
 vi.mock('@/lib/sidebarChatsBridge', () => ({ readSidebarChatSignals: () => ({ listedGroups: new Set<string>() }), subscribeSidebarChatSignals: () => () => {} }));
 vi.mock('@renderer/features/chats/open-chat', () => ({ openChatOnScreen: io.openChat }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: io.toast }));
 vi.mock('@renderer/app/screen-layout-actions', () => ({ forgetSampleProjectOnScreen: io.forget }));
-vi.mock('@renderer/features/projects/project-task-entry', async () => {
+vi.mock('@renderer/features/projects/project-session-entry', async () => {
   const { composerDrafts, projectDraftKey } = await import('@renderer/features/sessions/composer-drafts');
-  return { prepareProjectTask: (projectId: string, from: string) => composerDrafts.moveToEmpty(from, projectDraftKey(projectId)) };
+  return { prepareProjectSession: (projectId: string, from: string) => composerDrafts.moveToEmpty(from, projectDraftKey(projectId)) };
 });
 vi.mock('@renderer/features/projects/stores/account-projects-store', () => ({
   accountProjectsStore: {
@@ -114,6 +114,8 @@ vi.mock('@renderer/lib/ipc', () => ({
   },
 }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { navigation: { navigate: io.navigate } } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/utils/logger', () => ({ log: { error: io.logError, warn: vi.fn() } }));
 
 const { SampleComposer, SAMPLE_DRAFT_KEY } = await import('./sample-composer');
@@ -172,7 +174,7 @@ afterEach(() => {
 describe('the sample project\'s composer (#2569)', () => {
   it('is the new-task composer with no project yet, its draft kept under the sample, nothing in its way', async () => {
     await render();
-    expect(host.querySelector('[data-testid="new-task-composer"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="new-session-composer"]')).not.toBeNull();
     expect(io.composer).toMatchObject({ projectId: undefined, draftKey: SAMPLE_DRAFT_KEY, blocked: false, blockReason: null });
     expect(io.composer?.sendWithoutProject).toBeTypeOf('function');
     expect(text()).not.toContain('projects.sample.note');

@@ -2,6 +2,7 @@ import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { followRendererSession, queryClient, refreshTag } from '@/lib/replica'
 import { createRoot, type Root } from 'react-dom/client'
 import { useState } from 'react'
+import { ComposerModelMenu } from '@gugu/session-ui/react/components'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import type { AgentPayload } from '@shared/core/agents/agent-payload'
@@ -266,7 +267,7 @@ it.each([1440, 390])(
         name: id === 'codex' ? 'Codex' : 'Claude',
         exact: true
       })
-      const connection = detail.getByRole('combobox', { name: 'Current connection', exact: true })
+      const connection = detail.getByRole('combobox', { name: 'Current account', exact: true })
       await expect.element(connection).toBeEnabled()
       await until('the first readings settle', () => client.isFetching(readingsOf(id)) === 0)
       for (const advanced of [false, true]) {
@@ -306,26 +307,31 @@ it.each([1440, 390])(
   }
 )
 
-function TaskDraft({ id = 'codex', machine = null }: { id?: string; machine?: string | null }) {
+function SessionDraft({ id = 'codex', machine = null }: { id?: string; machine?: string | null }) {
   const [prompt, setPrompt] = useState('Original draft')
   const panel = useConnectionPanel()
   return (
     <>
       <input aria-label="Task draft" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-      <button type="button" onClick={event => panel.show(agent(id), machine, event.currentTarget)}>
-        Manage connection
-      </button>
+      <ComposerModelMenu
+        panel={{ kind: 'shown', modelRow: 'list' }}
+        modelItems={[]}
+        effortItems={[]}
+        modelUnlock={{ groupLabel: `Your ${NAMES[id]} models`, label: 'Go sign in' }}
+        onModelUnlock={(anchor) => panel.show(agent(id), machine, anchor)}
+      />
       {panel.panel}
     </>
   )
 }
 
 it('with nothing configured, Codex opens the account form directly and keeps the draft', async () => {
-  render(<TaskDraft id="codex" />)
+  render(<SessionDraft id="codex" />)
   const href = location.href
   await userEvent.fill(page.getByRole('textbox', { name: 'Task draft' }), 'Keep this draft')
-  await userEvent.click(page.getByRole('button', { name: 'Manage connection', exact: true }))
-  const dialog = page.getByRole('dialog', { name: 'Add a Codex connection', exact: true })
+  await userEvent.click(page.getByTestId('composer-model-trigger'))
+  await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
+  const dialog = page.getByRole('dialog', { name: 'Add a Codex account', exact: true })
   await expect.element(dialog).toBeVisible()
   expect(document.querySelector('[data-testid="connection-native"]')).toBeNull()
   expect(methodButtons()).toEqual([])
@@ -342,9 +348,10 @@ it('with nothing configured, Codex opens the account form directly and keeps the
 it('a task panel shows the busy refusal of its first vendor key with Close and switch', async () => {
   control.rejectSelect = true
   control.busy = true
-  render(<TaskDraft id="kilocode" />)
-  await userEvent.click(page.getByRole('button', { name: 'Manage connection', exact: true }))
-  await expect.element(page.getByRole('dialog', { name: 'Add a Kilo Code connection', exact: true })).toBeVisible()
+  render(<SessionDraft id="kilocode" />)
+  await userEvent.click(page.getByTestId('composer-model-trigger'))
+  await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
+  await expect.element(page.getByRole('dialog', { name: 'Add a Kilo Code account', exact: true })).toBeVisible()
   expect(document.querySelector('.subscription-connection-form input[type="url"], .subscription-connection-form input[name="models"]')).toBeNull()
   await userEvent.fill(page.getByLabelText('API Key', { exact: true }), 'fixture-key')
   await userEvent.click(page.getByRole('button', { name: 'Save connection', exact: true }))
@@ -361,8 +368,9 @@ it('a rejected task connection remains visible with its cause and keeps the orig
   control.nativeState = 'authenticated'
   control.rejectSelect = true
   control.connections.push({ id: 'api', kind: 'account', name: 'Saved API', current: false })
-  render(<TaskDraft />)
-  await userEvent.click(page.getByRole('button', { name: 'Manage connection', exact: true }))
+  render(<SessionDraft />)
+  await userEvent.click(page.getByTestId('composer-model-trigger'))
+  await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
   await userEvent.click(page.getByTestId('connection-use-api'))
   await until('the host refused the switch', () => control.selected === 'rejected')
   await until(
@@ -392,14 +400,14 @@ it.each([1440, 1024, 800, 390])(
     })
     render(<AgentDetailModal agentId="codex" onClose={vi.fn()} />)
     const detail = page.getByRole('dialog', { name: 'Codex', exact: true })
-    const configure = detail.getByRole('combobox', { name: 'Current connection', exact: true })
+    const configure = detail.getByRole('combobox', { name: 'Current account', exact: true })
     await expect.element(configure).toBeVisible()
     await untilStable('the complete detail content settles', () => box(detail.element()))
     const bounds = detail.element().getBoundingClientRect()
     const buttonBounds = configure.element().getBoundingClientRect()
     expect(buttonBounds.top).toBeGreaterThanOrEqual(bounds.top)
     expect(buttonBounds.bottom).toBeLessThanOrEqual(bounds.bottom)
-    await userEvent.click(page.getByRole('combobox', { name: 'Current connection', exact: true }))
+    await userEvent.click(page.getByRole('combobox', { name: 'Current account', exact: true }))
     await until(
       'the saved account is listed',
       () => !!document.querySelector('[data-testid="connection-saved-account"]')
@@ -427,7 +435,7 @@ it('an authenticated native Codex connection keeps its row login entry and menu 
   control.nativeState = 'authenticated'
   render(<AgentDetailModal agentId="codex" onClose={vi.fn()} />)
   await expect.element(page.getByTestId('subscription-sign-in-codex')).toHaveTextContent('Sign in again')
-  await userEvent.click(page.getByRole('combobox', { name: 'Current connection', exact: true }))
+  await userEvent.click(page.getByRole('combobox', { name: 'Current account', exact: true }))
   await userEvent.click(page.getByRole('button', { name: 'Options for Existing CLI configuration', exact: true }))
   const login = page.getByRole('menuitem', { name: 'Sign in again', exact: true })
   await expect.element(login).toBeVisible()
@@ -443,8 +451,9 @@ it('working sessions refuse a task connection switch with a calm status and keep
   control.rejectSelect = true
   control.busy = true
   control.connections.push({ id: 'api', kind: 'account', name: 'Saved API', current: false })
-  render(<TaskDraft />)
-  await userEvent.click(page.getByRole('button', { name: 'Manage connection', exact: true }))
+  render(<SessionDraft />)
+  await userEvent.click(page.getByTestId('composer-model-trigger'))
+  await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
   await userEvent.click(page.getByTestId('connection-use-api'))
   await until(
     'the busy refusal is rendered',
@@ -479,7 +488,7 @@ it.each([800, 1440])(
         <ModalRenderer />
       </>
     )
-    await userEvent.click(page.getByRole('combobox', { name: 'Current connection', exact: true }))
+    await userEvent.click(page.getByRole('combobox', { name: 'Current account', exact: true }))
     await userEvent.click(
       page.getByRole('button', { name: 'Options for Saved account', exact: true })
     )
@@ -502,28 +511,22 @@ it.each([800, 1440])(
   }
 )
 
-// #2507 owner 2026-11-12:「pi 还是没地方登录或者用 apikey」「你非得每个都不一样干嘛」——每一家的详情都是同一块
-// 「连接」:当前连接 + 添加连接,方式按这家支持的给。
+// #2507 owner 2026-11-12:「pi 还是没地方登录或者用 apikey」「你非得每个都不一样干嘛」——每一家的详情都由同一块渲染。
+// owner 2026-11-30 批的简化稿:只能登 CLI 自己那一个号的家,那一块是一行状态加「登录」,点了直接是它的登录窗口。
 const methodButtons = () =>
   [...document.querySelectorAll('.subscription-connection-form [role="tab"]')].map((b) => b.textContent)
-const addRowHint = (id: string) =>
-  document.querySelector(`[data-testid="subscription-add-${id}"]`)?.closest('.gg-settings-row')?.querySelector('.gg-settings-row-description')?.textContent
 
-it('OpenCode detail is that same section: no separate Account row, and Account sign-in runs its own CLI login', async () => {
+it('OpenCode detail is one account row whose Sign in runs its own CLI login', async () => {
   control.connections = [{ id: 'native', kind: 'native', name: '', current: true }]
   render(<AgentDetailModal agentId="opencode" onClose={vi.fn()} />)
   const detail = page.getByRole('dialog', { name: 'OpenCode', exact: true })
-  await until('OpenCode reads no connection', () => !!document.querySelector('[data-testid="subscription-no-connection-opencode"]'))
-  // 一种样子:没有从前那一行「账号 · 登录」。
-  expect(document.querySelector('[data-testid="agent-account-sign-in"]')).toBeNull()
-  expect(document.querySelector('[data-testid="agent-account-status"]')).toBeNull()
+  await until('OpenCode shows its account row', () => !!document.querySelector('[data-testid="subscription-sign-in-opencode"]'))
   expect(document.querySelectorAll('[data-testid="connection-block-opencode"]')).toHaveLength(1)
-  expect(addRowHint('opencode')).toBe('Account sign-in')
-  await userEvent.click(detail.getByRole('button', { name: 'Add', exact: true }))
-  expect(methodButtons()).toEqual([])
-  // 「账号」= 登它 CLI 自己那一份:不存连接、不起名，直接是那个登录窗口。
-  expect(document.querySelector('.subscription-connection-form input[name="name"]')).toBeNull()
-  await userEvent.click(page.getByRole('button', { name: 'Sign in', exact: true }))
+  expect(detail.element().textContent).toContain('OpenCode account')
+  // ❌「当前账号 / 添加账号」两行和那一步「添加 → 说明 → 登录」。
+  expect(document.querySelector('[data-testid="subscription-add-opencode"]')).toBeNull()
+  expect(document.querySelector('[data-testid="subscription-no-connection-opencode"]')).toBeNull()
+  await userEvent.click(detail.getByRole('button', { name: 'Sign in', exact: true }))
   await nestedSignIn({ providerId: 'opencode', methodId: 'opencode-login' })
   expect(control.created).toBeNull()
 })
@@ -546,9 +549,10 @@ it('a task on another machine signs in that machine\'s own CLI from Add connecti
     } as never)
   )
   try {
-    render(<TaskDraft id="opencode" machine="dev-walk" />)
-    await userEvent.click(page.getByRole('button', { name: 'Manage connection', exact: true }))
-    await expect.element(page.getByRole('dialog', { name: 'Add a OpenCode connection', exact: true })).toBeVisible()
+    render(<SessionDraft id="opencode" machine="dev-walk" />)
+    await userEvent.click(page.getByTestId('composer-model-trigger'))
+    await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
+    await expect.element(page.getByRole('dialog', { name: 'Add a OpenCode account', exact: true })).toBeVisible()
     await userEvent.click(page.getByRole('button', { name: 'Sign in', exact: true }))
     expect(modalStore.activeModalId).toBe('agentSignInModal')
     expect(modalStore.activeModalArgs).toMatchObject({

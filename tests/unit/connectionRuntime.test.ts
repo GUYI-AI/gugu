@@ -114,4 +114,26 @@ describe('owner connection runtime', () => {
     await expect(second.commitAuthorization(intent)).rejects.toMatchObject({ code: 'route-changed' })
     expect(integrations).toHaveBeenCalledTimes(1)
   })
+
+  it('reads on the owner change hint and its subscription, never on a timer', async () => {
+    vi.useFakeTimers()
+    try {
+      authority.mockResolvedValue(answer({ version: 1,mode: 'legacy',epoch: '0',phase: 'stable',acceptingNewOperations: true }))
+      const stops: ReturnType<typeof vi.fn>[] = [],hints: (() => void)[] = []
+      const subscribeChanges = vi.fn(async (_owner: string,changed: () => void) => { hints.push(changed); const stop = vi.fn(); stops.push(stop); return stop })
+      const worker = createConnectionRuntime({ guguHome: root,getAuth: async () => ({ userId: 'owner',accessToken: 'fixture' }),
+        deviceId: async () => 'device',instanceId: () => 'runtime',local: { applyConnection: vi.fn(async () => {}) },subscribeChanges })
+      worker.watch(); worker.watch()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(subscribeChanges).toHaveBeenCalledOnce()
+      expect(subscribeChanges).toHaveBeenCalledWith('owner',expect.any(Function))
+      expect(authority).not.toHaveBeenCalled()
+      hints[0]!()
+      await vi.advanceTimersByTimeAsync(200)
+      expect(authority).toHaveBeenCalledOnce()
+      worker.dispose()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(stops[0]).toHaveBeenCalledOnce()
+    } finally { vi.useRealTimers() }
+  })
 })

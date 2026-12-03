@@ -80,7 +80,7 @@ private final class LoopFixture {
          "content": "Read the synthetic calendar task and return its result", "content_type": "text", "sender_user_id": sender,
          "sender_type": "human", "sender_display_name": "Synthetic sender", "sender_gugu_number": NSNull(),
          "to_user_ids": [agentA, agentB], "is_whisper": false, "listen_mode": "passive", "created_at": "2026-11-15T00:00:00Z",
-         "file_item_id": NSNull(), "file_version": NSNull(), "file_blob_id": NSNull(), "group_rules": rules,
+         "file_item_id": NSNull(), "file_blob_id": NSNull(), "client_message_id": NSNull(),
          "named_identities": [agentA: ["display_name": "A", "type": "agent"], agentB: ["display_name": "B", "type": "agent"]]]
     }
     lazy var broker: GuguIOSCloudBroker = try! .init(configuration: .init(version: 1, supabaseUrl: "https://fixture.invalid", anonKey: "public"), credentials: { expected in

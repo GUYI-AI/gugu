@@ -117,15 +117,13 @@ it('keeps progress and cancellation on the installation row and removes source s
   expect(model.cancelInstall).toHaveBeenCalledOnce();
   expect(button('Cancel').disabled).toBe(true);
 });
-it('keeps an installation failure inline, with its existing diagnostic folded', async () => {
+it('keeps an installation failure inline as the tool said it, with its log folded', async () => {
+  const cause = 'Failed to install http:gugu-agent@1: connection reset';
   await render(
-    vm({ lastInstallError: { message: 'Download was interrupted', diagnostic: 'ECONNRESET' } })
+    vm({ lastInstallError: { message: cause, diagnostic: 'WARN attempt 1 failed\nERROR ' + cause } })
   );
-  expect(container.querySelector('[data-testid="agent-installation-row"]')?.textContent).toContain(
-    'The download connection was interrupted'
-  );
-  expect(container.querySelector('.text-foreground-destructive')?.textContent).not.toContain('ECONNRESET');
-  expect(container.querySelector('details')?.textContent).toContain('ECONNRESET');
+  expect(container.querySelector('.text-foreground-destructive')?.textContent).toBe(cause);
+  expect(container.querySelector('details pre')?.textContent).toBe('WARN attempt 1 failed\nERROR ' + cause);
   expect(container.querySelector('details')?.open).toBe(false);
   expect(button('Reinstall')).toBeDefined();
   expect(container.textContent).not.toContain('Retry');

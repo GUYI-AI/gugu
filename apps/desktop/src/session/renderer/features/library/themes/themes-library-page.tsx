@@ -1,7 +1,6 @@
 import { useMemo, useSyncExternalStore, type CSSProperties } from 'react';
 import { SectionLabel } from '@/components/ui/SectionLabel';
 import { Plus, Trash2 } from '@/lib/icons';
-import { PageHeader } from '@renderer/lib/components/page-header';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import {
@@ -129,13 +128,13 @@ function ThemeCard({
 }
 
 /**
- * 资源库「主题」(owner 2026-11-07)。点卡片 = 立即换,底下一条可撤销的提示。导入的主题卡片上有删除。
- * 这一格只作用于这台电脑(别的格分机器,这一格不分):页头不挂机器范围。
- * 三处用同一份:资源库整页(page)、设置 → 界面最上面(settings,owner 11-26 从「通用」挪来)、
+ * 主题选择(owner 2026-11-07)。点卡片 = 立即换,底下一条可撤销的提示。导入的主题卡片上有删除。
+ * 这一格只作用于这台电脑(别的格分机器,这一格不分)。
+ * 两处用同一份:设置 → 界面最上面(settings,owner 11-26 从「通用」挪来)、
  * 新用户第一次进主界面的选主题弹窗(firstRun:只要卡片,默认族排第一、咕咕默认排最后;
  * 背后整个窗口就是预览,❌ 再弹撤销提示,跳过由弹窗自己回到打开时的选择)。
  */
-type PickerVariant = 'page' | 'settings' | 'firstRun';
+type PickerVariant = 'settings' | 'firstRun';
 
 function ThemePackPicker({ variant }: { variant: PickerVariant }) {
   const { translate } = useSessionMessages();
@@ -186,7 +185,7 @@ function ThemePackPicker({ variant }: { variant: PickerVariant }) {
 
   return (
     <div className="flex flex-col text-foreground">
-      {variant === 'firstRun' ? null : variant === 'settings' ? (
+      {variant === 'firstRun' ? null : (
         <SectionLabel
           role="heading"
           aria-level={2}
@@ -199,22 +198,9 @@ function ThemePackPicker({ variant }: { variant: PickerVariant }) {
         >
           {translate('themes.title')}
         </SectionLabel>
-      ) : (
-        <PageHeader
-          sticky
-          scope={null}
-          title={translate('themes.title')}
-          aside={(
-            <Button onClick={() => showImport({})}>
-              <Plus className="size-4" />
-              <span>{translate('themes.import')}</span>
-            </Button>
-          )}
-        />
       )}
       <div className={cn(
-        'grid gap-4 py-4',
-        variant === 'page' ? 'grid-cols-[repeat(auto-fill,minmax(220px,1fr))]' : 'grid-cols-3',
+        'grid grid-cols-3 gap-4 py-4',
         variant === 'firstRun' && 'py-0'
       )}>
         {variant !== 'firstRun' && guguDefault}
@@ -237,10 +223,6 @@ function ThemePackPicker({ variant }: { variant: PickerVariant }) {
       </div>
     </div>
   );
-}
-
-export function ThemesLibraryPage() {
-  return <ThemePackPicker variant="page" />;
 }
 
 export function ThemePackSettings() {

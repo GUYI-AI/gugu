@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import { readUnfinishedAgentCreates, subscribeUnfinishedAgentCreates } from '@/lib/unfinishedAgentCreateBridge';
-import { unfinishedAgentCreateRows } from '@/lib/unfinishedAgentCreateRows';
+import { readUnfinishedAgentCreates, subscribeUnfinishedAgentCreates } from '../../../../lib/agents/unfinishedAgentCreateBridge';
+import { unfinishedAgentCreateRows } from '../../../../lib/agents/unfinishedAgentCreateRows';
 import { useReplica } from '@/lib/replica';
 import { useSelect } from '@/lib/selectStore';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';

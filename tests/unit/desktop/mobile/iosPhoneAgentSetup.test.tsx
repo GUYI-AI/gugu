@@ -95,7 +95,7 @@ describe('iOS reuses the phone setup and host controls', () => {
   it('uses existing iOS runtime stop/retry with English copy and no Android settings', async () => {
     setLocalePreference('en-US')
     await h.render(createNode(IOSPhoneAgentHostControl, { ownerId: native.owner, setup: true }))
-    expect(h.container.textContent).toContain('Ready for tasks')
+    expect(h.container.textContent).toContain('Ready for agents')
     expect(h.container.textContent).not.toMatch(/[\u3400-\u9fff]/)
     await clickElement(element('phone-setup-enable-host')); expect(native.stop).toHaveBeenCalledOnce()
     native.snapshot = { ...native.snapshot!, phase: 'stopped', host: null }; await publish()
@@ -109,7 +109,7 @@ describe('iOS reuses the phone setup and host controls', () => {
     ready('install-b'); await publish()
     await act(async () => pending.reject(new Error('old installation failure')))
     expect(h.container.querySelector('[role="alert"]')).toBeNull()
-    expect(h.container.textContent).toContain('Ready for tasks')
+    expect(h.container.textContent).toContain('Ready for agents')
   })
   it('reopens a completed installation when the explicit request arrives before verification', async () => {
     savePhoneAgentSetup(native.owner, 'install-a', { step: 'tools', dismissed: true, completed: true })

@@ -55,7 +55,7 @@ it('Cite drafts the words and the file\'s pill into the conversation; nothing is
 it('Cite of a chat folder\'s file drafts its pill alone: the link names the lines, the words are not quoted beside it', async () => {
   const drafts: Array<{ chatId: string; text: string; refs: { label: string; link: string }[] }> = []
   const take = (event: Event) => drafts.push((event as CustomEvent).detail)
-  const link = `gugu-file://${crypto.randomUUID()}?v=2#lines=57`
+  const link = `gugu-file://${crypto.randomUUID()}#lines=57`
   document.addEventListener(APP_COMPOSE_EVENT, take)
   await act(async () => runFileSelection(guest, null, { ...ask('cite'), file: { name: 'RETENTION.md', target: link.replace(/#.*/, '') },
     pick: { text: 'large files skip project groups', places: [{ at: { lines: '57' } }] } }))

@@ -77,6 +77,8 @@ vi.mock('@renderer/lib/stores/use-agent-installation-statuses', () => ({
 }))
 
 const { InstallSection } = await import('@renderer/features/settings/agents-page/InstallSection')
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state')
 const { SessionLocalizationProvider } = await import('@renderer/localization/localization-provider')
 await import('@renderer/index.css')
 

@@ -282,7 +282,7 @@ describe('设备 RPC 按机器挑通道', () => {
 
   // realtime-js 的 channel(topic) 在同名那条退完之前把它交回来(订在上面等不到 SUBSCRIBED):宿主重启那一声 ready 一来,
   // 自己那条当场退,紧接着的下一问要等它退完才开新的那条。
-  it('咕咕云:宿主重启(ready)后自己那条还在退,下一问等它退完再开新的、再报到', async () => {
+  it.each(['taskhost.ready', 'taskhost.detached'])('咕咕云:%s 后自己那条还在退,下一问等它退完再开新的、再报到', async (type) => {
     const main = fakeMainProcess({ sshMachines: [] })
     const { callDeviceRpc, _injectDeviceRpcReplyForTesting } = await load(main)
     const asks = () => sentTo('ready-box', 'taskpage.sessions.list')
@@ -300,7 +300,8 @@ describe('设备 RPC 按机器挑通道', () => {
 
     const leaves: (() => void)[] = []
     cloud.slowLeave = leaves
-    cloud.listeners.get('gugu:ready-box:rpc')!({ type: 'broadcast', event: 'broadcast', payload: { type: 'taskhost.ready' } })
+    const topic = type === 'taskhost.ready' ? 'gugu:ready-box:rpc' : mineTopics()[0]!
+    cloud.listeners.get(topic)!({ type: 'broadcast', event: 'broadcast', payload: { type } })
     const pending = callDeviceRpc<{ ok: number }>('ready-box', 'taskpage.sessions.list', {}, { timeoutMs: 2_000 })
     await new Promise((settled) => setTimeout(settled, 0))
     expect(leaves).toHaveLength(1)

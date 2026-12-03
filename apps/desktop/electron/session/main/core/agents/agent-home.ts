@@ -3,6 +3,7 @@ import {
   applyAgentFirstRunState,
   createLocalPluginFs,
   ensureAgentHome,
+  managedAgentHomeReady,
   resolveAgentHome,
 } from '@gugu/session-core/agents/plugins/helpers';
 import { getPlugin } from '@main/core/agents/plugin-registry';
@@ -27,7 +28,7 @@ import { getPlugin } from '@main/core/agents/plugin-registry';
 const cache = new Map<string, Promise<Resolved>>();
 let prepareUpgrade: ((providerId: string) => Promise<void>) | undefined;
 
-type Resolved = { env: Record<string, string>; root: string };
+type Resolved = { env: Record<string, string>; root: string; awaitingImport?: true };
 
 export function setAgentHomeUpgradePreparation(prepare: (providerId: string) => Promise<void>): void {
   prepareUpgrade = prepare;
@@ -68,6 +69,8 @@ export async function prepareAgentFirstRunState(
   });
   if (!home) return null;
   await prepareUpgrade?.(providerId);
+  // Import not settled: first-run state belongs to the user's root that the CLI still reads.
+  if (!(await managedAgentHomeReady(home))) return undefined;
   await ensureAgentHome(home);
   if (home.firstRunState && home.firstRunState.length > 0) {
     await applyAgentFirstRunState(home, createLocalPluginFs(home.configRoot), workspacePath);
@@ -78,7 +81,11 @@ export async function prepareAgentFirstRunState(
 function resolveOnce(providerId: string): Promise<Resolved> {
   const cached = cache.get(providerId);
   if (cached) return cached;
-  const task = compute(providerId).catch((error: unknown) => {
+  const task = compute(providerId).then((resolved) => {
+    // The user's root is only kept until the import settles; ask again next time.
+    if (resolved.awaitingImport && cache.get(providerId) === task) cache.delete(providerId);
+    return resolved;
+  }, (error: unknown) => {
     if (cache.get(providerId) === task) cache.delete(providerId);
     throw error;
   });
@@ -108,10 +115,10 @@ async function compute(providerId: string, purpose?: 'version-probe'): Promise<R
   if (!home) return { env: {}, root: osHomeDir };
   // Version probes discover CLIs for the upgrade inventory, so they must not wait
   // for the migration that consumes that inventory.
-  if (!purpose) {
-    await prepareUpgrade?.(providerId);
-    await ensureAgentHome(home);
-  }
+  if (!purpose) await prepareUpgrade?.(providerId);
+  // 导入没完成就不切过去:the CLI keeps reading the user's root (sessions, settings, sign-in) until then.
+  if (!(await managedAgentHomeReady(home))) return { env: {}, root: osHomeDir, awaitingImport: true };
+  if (!purpose) await ensureAgentHome(home);
   const spec = configRoot;
   return {
     env: spec?.injectEnv === false ? {} : { [home.envVar]: home.configRoot },

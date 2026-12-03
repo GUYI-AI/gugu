@@ -19,10 +19,7 @@ export type FoldClient = {
 };
 
 /** One fold thread, started on first use; opens running at once share it, their reads interleaving in slices. */
-export function createFoldClient(
-  warn: (message: string, detail: Record<string, unknown>) => void,
-  spawn = () => new Worker(desktopWorkerPath('session-timeline-fold'), { name: 'session-timeline-fold' }),
-): FoldClient {
+export function createFoldClient(warn: (message: string, detail: Record<string, unknown>) => void): FoldClient {
   let worker: Worker | null = null;
   let nextId = 0;
   const pending = new Map<number, Pending>();
@@ -36,7 +33,7 @@ export function createFoldClient(
     request.resolve({ ...head, parser: { ...head.parser, transcript: { ...head.parser.transcript, committed: request.turns } } });
   };
   function start(): Worker {
-    const own = spawn();
+    const own = new Worker(desktopWorkerPath('session-timeline-fold'), { name: 'session-timeline-fold' });
     own.on('message', (reply: FoldReply) => {
       if ('warning' in reply) { warn('sessionTimeline: fold thread', { warning: reply.warning }); return; }
       const request = pending.get(reply.id);

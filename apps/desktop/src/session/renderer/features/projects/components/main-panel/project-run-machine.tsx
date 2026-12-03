@@ -53,7 +53,7 @@ function subscribe(listener: () => void): () => void {
 }
 
 /** 选择器读的那一份(useSyncExternalStore 的两端;值是设备 id);单独导出给测试。 */
-export const runMachineMemory = { subscribe, current: (): Readonly<Record<string, string>> => snapshot };
+const runMachineMemory = { subscribe, current: (): Readonly<Record<string, string>> => snapshot };
 
 /**
  * 记下这个项目这次选在哪台(null = 这台电脑):这一端立刻生效,账号上那份随后写上。

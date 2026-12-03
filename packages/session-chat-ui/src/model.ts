@@ -82,6 +82,8 @@ export type ChatMessage = {
   text: string;
   /** True while the agent is still writing to this message. */
   streaming?: boolean;
+  /** Read-only personal conversation sync refusal; never an engine input receipt. */
+  publicationFailed?: boolean;
   /** View-only state of an ordinary input before its native echo is available. */
   sendStatus?: { state: 'sending' | 'receiving' | 'waiting' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean };
   /** View-only confirmed file send; normalized to the existing attachment card before painting. */
@@ -90,7 +92,8 @@ export type ChatMessage = {
   ownerNotification?: import('@gugu/session-core/acp/client').TranscriptMessage['ownerNotification'];
   /** Image attachments rendered as a thumbnail strip above the text (user messages). */
   attachments?: ChatAttachment[];
-  files?: import('@gugu/session-core/session-record/contract').TurnFileRef[];
+  /** The folder files sent with a user message, as its turn shows them (what its agent read of them is not drawn). */
+  files?: import('@gugu/session-core/acp/client').TranscriptFileRef[];
   /** The comments sent with a user message; drawn as rows on its attachment strip. */
   annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[];
   /**
@@ -210,7 +213,7 @@ export type SubagentPhase = 'spawning' | 'running' | 'completed' | 'failed';
  * ⚠️ 这里**没有内层折叠**:外面 `turn-process` 已经折过一层了(#4874/#4981),
  * 再套一层就要点两次才看得见人。上游同样没有折叠 —— 列表本身就是视觉主体。
  */
-export type ChatSubagentListItem = {
+type ChatSubagentListItem = {
   id: string;
   /** 派它去做什么 —— 卡上那行字。拿不到就退到通用词,❌ 不编。 */
   name: string;
@@ -249,7 +252,7 @@ export type ChatSubagentToolCall = {
    * 没有它的时候,并行派出去的 N 个子任务在界面上是 N 行一模一样的「Agent 已完成」——
    * 入口解码保留原生派活描述，领域条目通过 `inputSummary` 传到这里，按任务正文展示。
    */
-  task?: string;
+  session?: string;
   background?: boolean;
   awaitingPermission?: boolean;
   /** Optional failure message shown in the failed state tooltip. */
@@ -471,6 +474,9 @@ export type TurnOutcomeItem = {
   prompt?: string;
   /** The user message `prompt` was read from: the point 「退回重新编辑」 steps back to. */
   promptItemId?: string;
+  /** The turn's own clock (absent in a replay); a problem report reads the logs of that time. */
+  startedAt?: number;
+  endedAt?: number;
 };
 
 /**

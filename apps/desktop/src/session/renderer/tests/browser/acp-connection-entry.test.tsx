@@ -26,6 +26,11 @@ vi.mock('@renderer/features/tabs/pane-context', () => ({
   usePaneContext: () => ({ pane: { resolvedTabs: [{ isActive: true, kind: 'acp-chat', resource: { store: active.store } }] } }),
 }))
 vi.mock('@renderer/features/sessions/stores/session-registry', () => ({ sessionRegistry: { get: () => active.source, allSessions: () => new Map() } }))
+// session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
+vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
+  const { sessionRegistry } = await import('@renderer/features/sessions/stores/session-registry')
+  return { bindPageSessionsLookup: () => {}, lookupPageSessions: (sessionId: string) => sessionRegistry.get(sessionId) }
+})
 vi.mock('@renderer/lib/chat/use-session-chat-layout', () => ({ useSessionChatLayout: () => ({ preset: 'single', userGutter: 0 }) }))
 vi.mock('@renderer/features/integrations/use-connected-issue-providers', () => ({ useConnectedIssueProviders: () => ({ connectedProviders: [], isProviderUsable: () => false }) }))
 vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({ usePromptLibrary: () => ({ value: [] }) }))
@@ -40,6 +45,8 @@ Object.defineProperty(window, 'electronAPI', {
   },
 })
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store')
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state')
 const { AcpChatPanel } = await import('@renderer/features/sessions/acp/acp-chat-panel')
 let root: Root | null = null
 let host: HTMLDivElement | null = null
@@ -133,11 +140,16 @@ it.each([{ provider: 'claude', declared: false }, { provider: 'claude', declared
     await until('the saved account opens the existing login dialog directly', () => modalStore.activeModalId === 'agentSignInModal')
     expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'saved-expired' })
     expect(document.querySelector('.subscription-connection-menu[data-open], .subscription-connection-form')).toBeNull()
+  } else if (provider === 'opencode') {
+    // OpenCode's only account is its CLI's own sign-in (owner 2026-11-30): the action opens that sign-in, no panel first.
+    await until('the sign-in window opens directly', () => modalStore.activeModalId === 'agentSignInModal')
+    expect(modalStore.activeModalArgs).toMatchObject({ providerId: 'opencode' })
+    expect(document.querySelector('.subscription-connection-menu[data-open], .subscription-connection-form')).toBeNull()
   } else {
-    await expect.element(page.getByRole('dialog', { name: `Add a ${provider} connection`, exact: true })).toBeVisible()
+    await expect.element(page.getByRole('dialog', { name: `Add a ${provider} account`, exact: true })).toBeVisible()
     expect(document.querySelector('.subscription-connection-menu[data-open]')).toBeNull()
     expect(document.querySelector('.subscription-connection-form [role="tab"], .subscription-connection-form input[type="password"]')).toBeNull()
-    await expect.element(page.getByRole('button', { name: provider === 'opencode' ? 'Sign in' : 'Add and sign in', exact: true })).toBeVisible()
+    await expect.element(page.getByRole('button', { name: 'Add and sign in', exact: true })).toBeVisible()
     await userEvent.click(page.getByRole('button', { name: 'Close', exact: true }))
     await until('the connection form has closed', () => document.querySelector('.subscription-connection-form') === null)
   }

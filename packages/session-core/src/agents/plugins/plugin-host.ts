@@ -30,7 +30,7 @@ import {
 } from '../../host-dependencies/runtime';
 import type { PluginFs } from '../runtime/fs';
 import type { ResolvedAgentHome } from './capabilities/config-root';
-import type { AcpSpawnResult, IAcpBehavior } from './capabilities/acp';
+import type { AcpSpawnContext, AcpSpawnResult, IAcpBehavior } from './capabilities/acp';
 import type {
   AgentAuthContext,
   AgentAuthDescriptor,
@@ -68,7 +68,7 @@ export type ResolvedAuthProvider = {
  * 某一个**程序**的登录面(#6335):方法 + 行为。`program` 缺席 = 主程序(顶层 `methods` / `checkStatus`);
  * 给了就是那个伴随程序自己声明的那一份(`auth.programs[program]` / `behavior.auth.programs[program]`)。
  */
-export type ResolvedProgramAuth = {
+type ResolvedProgramAuth = {
   methods: AgentAuthMethod[];
   behavior: IAgentProgramAuthBehavior | undefined;
 };
@@ -173,6 +173,35 @@ export type AgentHostAcpSpawn = AcpSpawnResult & {
   cwd: string;
 };
 
+type AgentHostAcpSpawnOptions = {
+  cwd: string;
+  /** Host-selected CLI (#5681, #5702). Worker-side discovery cannot see the chosen copy,
+   * and falling back used to let the terminal and Chat UI run different binaries. */
+  runContext: AgentRunContext;
+  sessionProgram?: string | null;
+  authProgram?: string | null;
+  platform?: AcpPlatformInjection;
+  capabilitySpawnEnv?: Readonly<Record<string, string>>;
+  capabilitySpawnArgs?: readonly string[];
+  /** 这次会话启动的寿命:启动被放弃时收掉仍在跑的版本探针。 */
+  signal?: AbortSignal;
+};
+
+function acpSpawnContext(ctx: AgentHostAcpSpawnOptions, program: string | null, cli: string): AcpSpawnContext {
+  const { runContext, capabilitySpawnEnv, capabilitySpawnArgs } = ctx;
+  const { programs, connectionArgs, acpAdapterEntry } = runContext;
+  return {
+    cwd: ctx.cwd, sessionProgram: program, authProgram: ctx.authProgram, programs,
+    env: composeAgentSpawnEnv(runContext), cli, platform: ctx.platform,
+    // buildSpawn reads materialization inputs. The caller still applies their env last.
+    ...(capabilitySpawnEnv ? { capabilityEnv: capabilitySpawnEnv } : {}),
+    ...(capabilitySpawnArgs ? { capabilityArgs: capabilitySpawnArgs } : {}),
+    // #2507 Codex's built-in provider ignored a bare OPENAI_API_KEY and failed every turn with Missing bearer. Send the selected connection arguments on ACP too.
+    ...(connectionArgs?.length ? { connectionArgs } : {}),
+    ...(acpAdapterEntry ? { adapterEntry: acpAdapterEntry } : {}),
+  };
+}
+
 export class AgentPluginHost {
   readonly dependencies: HostDependencyManager;
 
@@ -202,15 +231,11 @@ export class AgentPluginHost {
       dependencies: this.descriptors,
       getDependencyDescriptor: (id) => this.descriptors.find((descriptor) => descriptor.id === id),
       logger: this.scope.log,
-      // 账 / 探测器 / 探测环境全部由属主递进来(#6101)。一个都不给时它仍然能探,
-      // 但那时它答的是「这台机器上 PATH 赢家是什么」,而不是「咕咕在用哪一份」。
-      ...(deps.hostDependencies?.ledger ? { ledger: deps.hostDependencies.ledger } : {}),
-      ...(deps.hostDependencies?.installMethodDetector
-        ? { installMethodDetector: deps.hostDependencies.installMethodDetector }
-        : {}),
-      ...(deps.hostDependencies?.resolveProbeEnv
-        ? { resolveProbeEnv: deps.hostDependencies.resolveProbeEnv }
-        : {}),
+      // #6101 A PATH-only probe identifies the machine default, which may differ from the harness Gugu actually selected.
+      // The owner supplies dependency facts. Absent a probe environment, dependencies use the default PATH.
+      ledger: deps.hostDependencies?.ledger,
+      installMethodDetector: deps.hostDependencies?.installMethodDetector,
+      resolveProbeEnv: deps.hostDependencies?.resolveProbeEnv,
     });
     this.scope.use(deps.exec);
     // 在途去重按「这一家 × 这一份运行上下文」(#5683 / #5702):换了拷贝、改了设置里的 env
@@ -246,12 +271,7 @@ export class AgentPluginHost {
     return this.deps.homeDir;
   }
 
-  /**
-   * 这一家配置该往哪儿读写。声明了 `configRoot` 的家给它**影子 home** 那把,其余给 `this.fs`。
-   *
-   * ⚠️ 异步是因为第一次会顺带把用户那份**复制过来**(见 `helpers/agent-home.ts` 的时机那一段);
-   *    之后 memo 命中,不再碰盘。
-   */
+  /** Open the provider's managed home after its first copy. Other providers use the shared home. */
   async fsFor(providerId: string): Promise<PluginFs> {
     const home = await this.provisionAgentHome(providerId);
     if (!home || !this.deps.agentHome) return this.fs;
@@ -273,13 +293,15 @@ export class AgentPluginHost {
     if (cached) return cached;
     const task = (async (): Promise<ResolvedAgentHome | null> => {
       const provisioner = this.deps.agentHome;
-      if (!provisioner) return null;
       const bundle = this.registry.get(providerId)?.capabilities.sessionBundle;
-      if (!bundle) return null;
-      // ❌ 别退回「有 configRoot 就算托管」的隐式推导(#4834):走哪一侧由这家自己声明。
-      if (bundle.injectionMode !== 'managed-config-root') return null;
+      // A provider explicitly opts into a managed config root (#4834).
+      if (!provisioner || bundle?.injectionMode !== 'managed-config-root') return null;
       return provisioner.provision(providerId, bundle.injectionMode, bundle.configRoot);
-    })().catch((error: unknown) => {
+    })().then((home) => {
+      // No managed home yet (its import has not settled): ask again next time instead of pinning the user's root.
+      if (!home && this.agentHomeOnce.get(providerId) === task) this.agentHomeOnce.delete(providerId);
+      return home;
+    }, (error: unknown) => {
       if (this.agentHomeOnce.get(providerId) === task) this.agentHomeOnce.delete(providerId);
       throw error;
     });
@@ -407,62 +429,70 @@ export class AgentPluginHost {
    * ctx 与登录读数同一套(宿主定的 CLI、按家的 fs、`fsFollowsConfigRoot` 成对给)—— 读的必须是这家会话
    * 真会用的那一份凭据。没声明 `subscription` 的家答 `unknown` / `unavailable`,❌ 报错:那是读数本身。
    * 用量读数把套餐读数一起交给插件，由它决定问不问(只有订阅才去问厂商)。
+   * `signIn` 是调用方(AgentAuthManager)这一刻的登录读数:登录态只在那一处问,这里 ❌ 再起一次检查(gugu-dev#1874)。
    */
   async readSubscription(
     providerId: string,
-    runContext: AgentRunContext
+    runContext: AgentRunContext,
+    signIn: AgentAuthStatus
   ): Promise<Result<SubscriptionPlanReading, AgentHostError>> {
     if (!this.registry.get(providerId)) return err({ type: 'unknown-provider', providerId });
     if (runContext.vendorKeyAccount) return ok({ payer: 'api-key' });
     const behavior = this.subscriptionBehavior(providerId);
-    if (!behavior) return ok(await this.planFromAuth(providerId, runContext, { payer: 'unknown' }, true));
+    if (!behavior) return ok(planFromAuth({ payer: 'unknown' }, signIn, true));
     const ctx = await this.credentialContext(providerId, runContext);
     if (!ctx.success) return ctx;
-    return ok(await this.planFromAuth(providerId, runContext, await behavior.readPlan(ctx.data), false));
+    return ok(planFromAuth(await behavior.readPlan(ctx.data, signIn), signIn, false));
   }
 
   async readSubscriptionUsage(
     providerId: string,
-    runContext: AgentRunContext
+    runContext: AgentRunContext,
+    signIn: AgentAuthStatus
   ): Promise<Result<SubscriptionUsageReading, AgentHostError>> {
     if (!this.registry.get(providerId)) return err({ type: 'unknown-provider', providerId });
-    if (runContext.vendorKeyAccount) return ok({ kind: 'unavailable', reason: 'not-reported', readAt: Date.now() });
-    const behavior = this.subscriptionBehavior(providerId);
+    const behavior = runContext.vendorKeyAccount ? undefined : this.subscriptionBehavior(providerId);
     if (!behavior) return ok({ kind: 'unavailable', reason: 'not-reported', readAt: Date.now() });
     const ctx = await this.credentialContext(providerId, runContext);
     if (!ctx.success) return ctx;
-    const plan = await this.planFromAuth(providerId, runContext, await behavior.readPlan(ctx.data), false);
+    const plan = planFromAuth(await behavior.readPlan(ctx.data, signIn), signIn, false);
     if (plan.payer === 'not-signed-in') return ok({ kind: 'unavailable', reason: 'not-signed-in', readAt: Date.now() });
     return ok(await behavior.readUsage(ctx.data, plan));
-  }
-
-  /**
-   * 读不出套餐(`unknown`)时由登录读数兜(#2507):没登录就答「未登录」—— 订阅页这一行才给「登录」,
-   * ❌ 把读套餐那一步撞出来的原始报错摆给用户(Copilot 没登 gh 时就是一句 `gh api … 失败`);
-   * 这家根本没有套餐读法(`noReader`)而登录了,就按凭据说谁付钱,❌ 说「读取失败」。
-   * 读出了套餐的照原样,登录读数判不出的也照原样。
-   */
-  private async planFromAuth(
-    providerId: string,
-    runContext: AgentRunContext,
-    plan: SubscriptionPlanReading,
-    noReader: boolean
-  ): Promise<SubscriptionPlanReading> {
-    if (plan.payer !== 'unknown') return plan;
-    const auth = await this.checkAuthStatus(providerId, runContext);
-    if (!auth.success) return plan;
-    if (auth.data.kind === 'unauthenticated') return { payer: 'not-signed-in' };
-    // 凭据种类没说的不猜(订阅还是 Key 判错了,付钱那行就是一句假话)。
-    if (noReader && auth.data.kind === 'authenticated' && auth.data.credentialKind) {
-      return { payer: auth.data.credentialKind };
-    }
-    return plan;
   }
 
   private subscriptionBehavior(providerId: string) {
     const provider = this.registry.get(providerId);
     if (provider?.capabilities.subscription.kind !== 'supported') return undefined;
-    return provider.behavior?.subscription;
+    return provider.behavior.subscription;
+  }
+
+  /** The version the session-start gate reads for this CLI on the chat leg (its cache is shared), or null. */
+  private async gateVersion(
+    providerId: string,
+    executable: string,
+    env: Record<string, string>,
+    runContext: AgentRunContext,
+  ): Promise<string | null> {
+    const plugin = this.registry.get(providerId);
+    if (!plugin?.capabilities.sessionBundle.runtimeCompatibility?.['acp']) return null;
+    try {
+      const runtime = await resolveSessionRuntimeCompatible({
+        providerId,
+        surface: 'acp',
+        descriptor: plugin.capabilities.sessionBundle,
+        executable,
+        versionLine: plugin.capabilities.hostDependency.versionLine,
+        executionContext: this.deps.exec,
+        env,
+        runtimeExecutable: runContext.runtimeExecutable,
+        windowsShimReader: this.deps.windowsShimReader,
+      });
+      return runtime.harnessVersion;
+    } catch (error) {
+      // A version the chat leg refuses is still a version; the refusal names it.
+      if (error instanceof SessionRuntimeCompatibilityError) return error.installedVersion ?? null;
+      throw error;
+    }
   }
 
   private async credentialContext(
@@ -480,6 +510,7 @@ export class AgentPluginHost {
     }
     return ok({
       cli: cli.data,
+      cliVersion: await this.gateVersion(providerId, cli.data, env, runContext),
       exec: (command, args, opts) => this.deps.exec.exec(command, args, { ...opts, env: { ...env, ...opts?.env } }),
       fs: runContext.credentialHome
         ? this.deps.agentHome!.createFs(runContext.credentialHome)
@@ -507,9 +538,7 @@ export class AgentPluginHost {
   /**
    * 登录命令跑的是宿主定的那份 CLI(#5683):登进哪个账号,由它指向的配置根决定。
    *
-   * `headless`(#6264):这次登录是从**别的电脑**发起的,浏览器不在这台机器上 —— 只能用这家声明的
-   * `headlessArgs`(设备码 / 把码贴回终端);没声明就拒,❌ 退回 `args`(那条回跳 localhost 的登录在
-   * 这里完成不了,人会在浏览器里停在一个连不上的页)。
+   * Remote login (#6264) requires headless arguments so the other device's browser can finish sign-in.
    */
   async buildLoginCommand(
     providerId: string,
@@ -519,8 +548,6 @@ export class AgentPluginHost {
     program?: string,
     options: { headless?: boolean } = {}
   ): Promise<Result<AgentHostLoginCommand, AgentHostError>> {
-    const provider = this.resolveAuthProvider(providerId);
-    if (!provider) return err({ type: 'unknown-provider', providerId });
     const programAuth = this.resolveProgramAuth(providerId, program);
     if (!programAuth.success) return programAuth;
 
@@ -532,17 +559,8 @@ export class AgentPluginHost {
     // Login changes the CLI's own authority; conversations keep the managed history root.
     Object.assign(env, runContext.loginConfigRootEnv);
 
-    if (programAuth.data === null) {
-      if (methodId !== 'cli-login') {
-        return err({
-          type: 'invalid-state',
-          message: `Auth method '${methodId}' was not found for provider '${providerId}'`,
-        });
-      }
-      return ok({ command: cli.data, args: [], env });
-    }
-
-    const method = programAuth.data.methods.find((candidate) => candidate.id === methodId);
+    if (!programAuth.data && methodId === 'cli-login') return ok({ command: cli.data, args: [], env });
+    const method = programAuth.data?.methods.find(candidate => candidate.id === methodId);
     if (!method) {
       return err({
         type: 'invalid-state',
@@ -557,22 +575,14 @@ export class AgentPluginHost {
     }
 
     Object.assign(env, method.env);
-    if (options.headless) {
-      if (!method.headlessArgs) {
-        return err({
-          type: 'invalid-state',
-          message: `Auth method '${methodId}' of provider '${providerId}' has no headless sign-in`,
-        });
-      }
-      const override = programAuth.data.behavior?.buildHeadlessLoginCommand?.({ cli: cli.data, env }, methodId);
-      return ok({ command: override?.command ?? cli.data, args: override?.args ?? method.headlessArgs, env });
+    const args = options.headless ? method.headlessArgs : method.args;
+    if (!args) {
+      return err({ type: 'invalid-state', message: `Auth method '${methodId}' of provider '${providerId}' has no headless sign-in` });
     }
-    const override = programAuth.data.behavior?.buildLoginCommand?.({ cli: cli.data, env }, methodId);
-    return ok({
-      command: override?.command ?? cli.data,
-      args: override?.args ?? method.args,
-      env,
-    });
+    const behavior = programAuth.data?.behavior;
+    const build = options.headless ? behavior?.buildHeadlessLoginCommand : behavior?.buildLoginCommand;
+    const override = build?.call(behavior, { cli: cli.data, env }, methodId);
+    return ok({ command: override?.command ?? cli.data, args: override?.args ?? args, env });
   }
 
   async readMcpServers(
@@ -692,21 +702,7 @@ export class AgentPluginHost {
 
   async buildAcpSpawn(
     providerId: string,
-    ctx: {
-      cwd: string;
-      /**
-       * 宿主替这次会话定好的 CLI(#5681)。必填:worker 侧已经没有自己探测的那一路(#5702),看不见用户在
-       * 设置里选的那份拷贝,❌ 缺席时退回它 —— 那正是「终端跑 A、Chat UI 跑 B」的由来。
-       */
-      runContext: AgentRunContext;
-      sessionProgram?: string | null;
-      authProgram?: string | null;
-      platform?: AcpPlatformInjection;
-      capabilitySpawnEnv?: Readonly<Record<string, string>>;
-      capabilitySpawnArgs?: readonly string[];
-      /** 这次会话启动的寿命:启动被放弃时收掉仍在跑的版本探针。 */
-      signal?: AbortSignal;
-    }
+    ctx: AgentHostAcpSpawnOptions
   ): Promise<Result<AgentHostAcpSpawn, AgentHostError>> {
     const provider = this.resolveAcp(providerId);
     if (!provider) return err({ type: 'capability-unsupported', providerId, capability: 'acp' });
@@ -739,24 +735,7 @@ export class AgentPluginHost {
       if (error instanceof SessionRuntimeCompatibilityError) return err(error);
       throw error;
     }
-    const spawn = provider.behavior.buildSpawn({
-      cwd: ctx.cwd,
-      sessionProgram: program,
-      authProgram: ctx.authProgram,
-      programs: ctx.runContext.programs,
-      env: composeAgentSpawnEnv(ctx.runContext),
-      cli,
-      platform: ctx.platform,
-      // 见 `AcpSpawnContext.capabilityEnv`:递进去是为了让 buildSpawn 能**读**物化器决定的事实,
-      // 而不是让物化器去复制一份 buildSpawn 的输出。下面那行 `...ctx.capabilitySpawnEnv`
-      // 仍然叠在最上面,顺序没变。
-      ...(ctx.capabilitySpawnEnv ? { capabilityEnv: ctx.capabilitySpawnEnv } : {}),
-      ...(ctx.capabilitySpawnArgs ? { capabilityArgs: ctx.capabilitySpawnArgs } : {}),
-      // #2507 选中连接的启动参数:终端腿并在 extraArgs 里,这条腿从前一个都没递 —— Codex 的 API Key 连接
-      // 于是只剩 OPENAI_API_KEY,codex 内置的 openai provider 不读它,每一轮都是「Missing bearer」。
-      ...(ctx.runContext.connectionArgs?.length ? { connectionArgs: ctx.runContext.connectionArgs } : {}),
-      ...(ctx.runContext.acpAdapterEntry ? { adapterEntry: ctx.runContext.acpAdapterEntry } : {}),
-    });
+    const spawn = provider.behavior.buildSpawn(acpSpawnContext(ctx, program, cli));
     return ok({
       ...spawn,
       ...(ctx.runContext.cliVersion ? { cliVersion: ctx.runContext.cliVersion } : {}),
@@ -866,4 +845,18 @@ export class AgentPluginHost {
     }
     return ok(provider.behavior.mcp);
   }
+}
+
+/**
+ * 读不出套餐(`unknown`)时由登录读数兜(#2507):没登录就答「未登录」—— 订阅页这一行才给「登录」,
+ * ❌ 把读套餐那一步撞出来的原始报错摆给用户(Copilot 没登 gh 时就是一句 `gh api … 失败`);
+ * 这家根本没有套餐读法(`noReader`)而登录了,就按凭据说谁付钱,❌ 说「读取失败」。
+ * 读出了套餐的照原样,登录读数判不出的也照原样。
+ */
+function planFromAuth(plan: SubscriptionPlanReading, signIn: AgentAuthStatus, noReader: boolean): SubscriptionPlanReading {
+  if (plan.payer !== 'unknown') return plan;
+  if (signIn.kind === 'unauthenticated') return { payer: 'not-signed-in' };
+  // 凭据种类没说的不猜(订阅还是 Key 判错了,付钱那行就是一句假话)。
+  if (noReader && signIn.kind === 'authenticated' && signIn.credentialKind) return { payer: signIn.credentialKind };
+  return plan;
 }

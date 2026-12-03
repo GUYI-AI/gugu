@@ -13,20 +13,21 @@ import { sessionRegistry } from '../stores/session-registry';
 import { acpChatResources } from './acp-chat-resources';
 import { confirmCloseSessionTab } from '../close-session-tab-flow';
 import { AcpChatTabResource } from './acp-chat-tab-resource';
+import { TAB_ICON_PX } from '@/lib/session/tabIcon';
 import { LazySessionConversationCard, LazySessionTabAvatar } from '../session-conversation-card-lazy';
 import { useSessionTabCommands } from '../view/session-actions';
 
-export interface AcpChatState {
+interface AcpChatState {
   sessionId: string;
   projectId?: string;
 }
 
-export interface AcpChatOpenArgs {
+interface AcpChatOpenArgs {
   sessionId: string;
   projectId?: string;
 }
 
-export const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
+const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
   tab,
   host,
   ctx,
@@ -47,7 +48,7 @@ export const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
       host={host}
       ctx={ctx}
       label={label}
-      preSlot={<SessionAgentIcon providerId={providerId} isAcp size={16} />}
+      preSlot={<SessionAgentIcon providerId={providerId} isAcp />}
       statusSlot={
         session ? (
           <AgentStatusIndicator status={session.indicatorStatus} detail={session.detail} disableTooltip />
@@ -59,7 +60,7 @@ export const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
           : [
               {
                 id: 'session:rename',
-                label: translateSessionMessage('task.rename'),
+                label: translateSessionMessage('session.rename'),
                 group: 'edit',
                 shortcut: 'session.tabRename',
                 run: () => host.requestRename(tab.tabId),
@@ -69,13 +70,13 @@ export const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
       renameOnDoubleClick={!!session && !store.isTransient}
       renameValue={rawTitle}
       renameMaxLength={MAX_SESSION_TITLE_LENGTH}
-      conversationMark={<LazySessionTabAvatar sessionId={store.sessionId} size={16} />}
+      conversationMark={<LazySessionTabAvatar sessionId={store.sessionId} size={TAB_ICON_PX} />}
       card={sessionCommands.length > 0 ? (close) => <LazySessionConversationCard page={ctx as SessionTabContext} surface="acp" live={{ model: store.model, effort: store.effort }} sessionId={store.sessionId} commands={sessionCommands} onClose={close} /> : undefined}
     />
   );
 });
 
-export const AcpChatTabBarItemDragPreview = observer(function AcpChatTabBarItemDragPreview({
+const AcpChatTabBarItemDragPreview = observer(function AcpChatTabBarItemDragPreview({
   tab,
 }: {
   tab: ResolvedTab<AcpChatTabResource>;
@@ -89,7 +90,7 @@ export const AcpChatTabBarItemDragPreview = observer(function AcpChatTabBarItemD
 
   return (
     <GenericTabDragPreview
-      preSlot={<SessionAgentIcon providerId={providerId} isAcp size={16} />}
+      preSlot={<SessionAgentIcon providerId={providerId} isAcp />}
       label={label}
     />
   );

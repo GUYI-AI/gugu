@@ -1,6 +1,6 @@
 # Optional official service providers
 
-Supabase identity, messages, device permissions and the local assistant runtime are separate from the optional official hosting and model providers.
+Supabase identity, messages, device permissions and the local agent runtime are separate from the optional official hosting and model providers.
 
 For a community backend that does not deploy either provider, set these values in its selected `.envs/<target>.env` before building:
 

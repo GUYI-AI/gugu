@@ -1,5 +1,5 @@
-// 任务页上「这个任务还会回来」:侧栏行上的时钟、输入框上方的托盘(会话给自己排的定时,#7221 schedule_*)。
-// 界面上写「任务」,❌ 写「会话」(owner 10-06)。
+// 「这个 Agent 还会回来」:侧栏行上的时钟、输入框上方的托盘(Agent 给自己排的定时,#7221 schedule_*)。
+// 界面上一个会话就叫「Agent」(2026-11-29 口径,取代 10-06 的「任务」);排出去的那几项照旧叫「任务」。
 
 export const enUSSessionScheduleMessages = {
   'sessionSchedule.today': 'today {time}',
@@ -10,7 +10,7 @@ export const enUSSessionScheduleMessages = {
   'sessionSchedule.badgeFailed': '“{title}” was not delivered',
   'sessionSchedule.badgeMissed': '“{title}” was missed',
   'sessionSchedule.more': '+{count}',
-  'sessionSchedule.listTitle': '{count} scheduled for this task',
+  'sessionSchedule.listTitle': '{count} scheduled for this agent',
   'sessionSchedule.lastDelivered': 'Last delivered {when}',
   'sessionSchedule.missed.deadline_exceeded': 'Missed {when}: this computer was off',
   'sessionSchedule.missed.previous_running': 'Missed {when}: the previous one was still running',
@@ -52,7 +52,7 @@ export const zhCNSessionScheduleMessages: Record<SessionScheduleMessageKey, stri
   'sessionSchedule.badgeFailed': '「{title}」未送达',
   'sessionSchedule.badgeMissed': '「{title}」已错过',
   'sessionSchedule.more': '+{count}',
-  'sessionSchedule.listTitle': '此任务有 {count} 个定时',
+  'sessionSchedule.listTitle': '此 Agent 有 {count} 个定时',
   'sessionSchedule.lastDelivered': '上次 {when} 已送达',
   'sessionSchedule.missed.deadline_exceeded': '{when} 已错过：本机当时未开机',
   'sessionSchedule.missed.previous_running': '{when} 已错过：上一次尚未运行完成',

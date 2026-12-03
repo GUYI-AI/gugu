@@ -52,7 +52,7 @@ function settingsRow(overrides: Partial<GroupChatSettings> = {}): GroupChatSetti
     id: 'chat-1', public_id: 7, creator_user_id: 'owner-1', name: '产品组', status: 'active',
     group_prompt: '先写 spec 再开工\n第二条', default_agent_type: null, join_token: '0123456789abcdef0123456789abcdef', description: null,
     max_members: 100, allow_member_invite: false, invite_link_enabled: false, agent_join_approval: false,
-    join_mode: 'approval', hide_history: false, avatar_url: null, is_discoverable: false,
+    join_mode: 'approval', avatar_url: null, is_discoverable: false,
     agent_flood_threshold: null, agent_flood_threshold_effective: 5,
     ...overrides,
   } as GroupChatSettings
@@ -63,7 +63,7 @@ function humanItem(id: string, role: GroupMemberItem['role'] = 'member'): GroupM
 const SNAPSHOT: GroupCollabSnapshot = {
   scheduler: { chat_id: 'chat-1', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-09-24T00:00:00.000Z' },
   humans: [humanItem('owner-1', 'owner'), humanItem('member-1')],
-  agents: [], tasks: [],
+  agents: [], sessions: [],
 }
 
 let harness: ReturnType<typeof createReactHarness>
@@ -83,7 +83,6 @@ async function renderDrawer(viewerId: string, callbacks: Record<string, unknown>
     onClose: vi.fn(),
     onSetNotificationLevel: vi.fn(async () => {}),
     onTogglePinned: vi.fn(async () => {}),
-    onClearMessages: vi.fn(async () => {}),
     onLeaveGroup: vi.fn(async () => {}),
     ...callbacks,
   }
@@ -205,7 +204,7 @@ describe('settings held above the panel (the chat area): opening the panel reads
   const baseProps = {
     chat: chat({ id: 'chat-1', kind: 'group', name: '产品组' }), snapshot: SNAPSHOT, currentUserId: 'owner-1',
     onReload: vi.fn(async () => {}), onClose: vi.fn(), onSetNotificationLevel: vi.fn(async () => {}),
-    onTogglePinned: vi.fn(async () => {}), onClearMessages: vi.fn(async () => {}), onLeaveGroup: vi.fn(async () => {}),
+    onTogglePinned: vi.fn(async () => {}), onLeaveGroup: vi.fn(async () => {}),
   }
   const renderHost = (open: boolean) => renderWithAppProviders(harness, createNode(Host, { ...baseProps, open } as never), {
     auth: { id: 'owner-1' },
@@ -391,10 +390,10 @@ describe('the first page after the header cleanup', () => {
   const text = () => q('[data-group-settings-page]')?.textContent ?? ''
   const picker = () => [...document.querySelectorAll('[role="dialog"]')].find((dialog) => dialog.textContent?.includes('添加群成员')) ?? null
 
-  it('lists members, the folder, then the settings; search is not here; clearing sits with leaving at the bottom (第 16 版: no danger heading)', async () => {
+  it('lists members, the folder, then the settings; search is not here; leaving sits at the bottom (第 16 版: no danger heading)', async () => {
     await renderDrawer('member-1')
     expect(text()).not.toContain('查找聊天记录')
-    const order = ['群成员', '文件', '群公告', '协作规则', '群描述', '消息通知', '置顶对话', '清空聊天记录', '退出群聊'].map((label) => [label, text().indexOf(label)] as const)
+    const order = ['群成员', '文件', '群公告', '协作规则', '群描述', '消息通知', '置顶对话', '退出群聊'].map((label) => [label, text().indexOf(label)] as const)
     expect(order.filter(([, at]) => at < 0), 'every row is on the page').toEqual([])
     expect(order.map(([, at]) => at)).toEqual([...order.map(([, at]) => at)].sort((a, b) => a - b))
   })
@@ -432,4 +431,40 @@ describe('the first page after the header cleanup', () => {
     expect(q('[data-testid="member-list-invite"]')).toBeNull()
     expect(picker()).toBeNull()
   })
+})
+
+it('keeps the mobile description draft after a failed save and retries only that field', async () => {
+  shell.mobile = true
+  getSettings.mockResolvedValue(settingsRow({ description: 'Before editing' }))
+  updateSettings.mockRejectedValueOnce(new Error('Write failed')).mockResolvedValueOnce(settingsRow({ description: 'After editing' }))
+  await renderDrawer('owner-1')
+  await click(q('[data-testid="group-settings-description"]'))
+  const textarea = q('textarea') as HTMLTextAreaElement
+  expect(textarea.value).toBe('Before editing')
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
+    setter?.call(textarea, '  After editing  ')
+    textarea.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await click(buttonByText('完成'))
+  await waitForCondition(() => q('[role="alert"]')?.textContent?.includes('Write failed') === true, 'description error')
+  expect(page()).toBe('description')
+  expect(textarea.value).toBe('  After editing  ')
+  await click(buttonByText('完成'))
+  await waitForCondition(() => page() === 'main', 'returned after retry')
+  expect(updateSettings.mock.calls).toEqual([
+    ['chat-1', { description: 'After editing' }],
+    ['chat-1', { description: 'After editing' }],
+  ])
+})
+
+it('shows a saved description to a mobile group member without a write action', async () => {
+  shell.mobile = true
+  await renderDrawer('member-1', {}, true, { description: 'Saved group description' })
+  await click(q('[data-testid="group-settings-description"]'))
+  expect(page()).toBe('description')
+  expect(q('[data-group-settings-page]')?.textContent).toContain('Saved group description')
+  expect(q('textarea')).toBeNull()
+  expect(buttonByText('完成')).toBeUndefined()
+  expect(updateSettings).not.toHaveBeenCalled()
 })

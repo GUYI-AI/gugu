@@ -14,16 +14,9 @@ export default {
     "naming": "正在生成名称…"
   },
   "needsYou": {
-    "title": "需要你处理",
-    "waitingTasks": "等待你处理的任务",
-    "count": "需要你处理 · {{count}}",
-    "loading": "正在读取请求…",
-    "sourceTask": "来自任务 · {{title}}"
+    "title": "需要你处理"
   },
   "actions": {
-    "copiedAgentId": "已复制 Agent ID",
-    "copiedGuguNumber": "已复制咕咕号",
-    "copiedLink": "已复制链接",
     "copy": "复制",
     "copyFailed": "复制失败"
   },
@@ -54,6 +47,8 @@ export default {
     }
   },
   "connection": {
+    "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原 agent 随后可继续。",
+    "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原 agent 随后可继续。",
     "online": "在线",
     "connecting": "连接中",
     "deviceOffline": "设备离线",
@@ -93,23 +88,15 @@ export default {
     "makePublicFailed": "开启公开失败",
     "title": "分享 Agent"
   },
-  "brand": {
-    "documentTitle": "咕咕"
-  },
   "dialog": {
     "close": "关闭对话框",
     "label": "对话框"
   },
   "errors": {
-    "offline": "网络连接失败，请检查网络后重试",
-    "operationFailed": "操作失败，请稍后重试",
-    "permissionDenied": "你没有执行此操作的权限"
+    "offline": "网络连接失败，请检查网络后重试"
   },
   "locale": {
-    "enUS": "English",
-    "label": "语言",
-    "system": "跟随系统",
-    "zhCN": "简体中文"
+    "label": "语言"
   },
   "relativeTime": {
     "daysAgo": "{{count}} 天前",

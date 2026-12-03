@@ -3,7 +3,7 @@
  * 话题开成分栏)。jsdom 证不了「浏览器真的发起了原生拖拽」—— 行里那枚按钮吞掉 mousedown 时连 dragstart 都不发。
  */
 import { act } from 'react';
-import { chat, createNode, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { chat, createNode, createReactHarness, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { i18n } from '@/i18n';
@@ -21,11 +21,13 @@ vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await origin
 vi.mock('@/components/AddFriendSearch', () => ({ AddFriendSearch: () => null }));
 
 const { ChatListSlotHost } = await import('@/components/ChatListSlotHost');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 
 const recent = new Date(Date.now() - 5 * 60_000).toISOString();
 const chats = [
   chat({ id: 'grp-1', kind: 'group', name: '产品讨论群', avatar: null, last_message_at: recent }),
-  chat({ id: 't-1', kind: 'topic', name: '定价页方案', source_chat_id: 'grp-1', last_message_at: recent, unread_count: 1 }),
+  chat({ id: 't-1', kind: 'topic', name: '定价页方案', source_chat_id: 'grp-1', last_message_at: recent, ...unread(1) }),
 ];
 
 let harness: ReturnType<typeof createReactHarness>;
@@ -33,7 +35,7 @@ beforeAll(async () => {
   await i18n.changeLanguage('zh-CN');
 });
 afterEach(() => {
-  act(() => readShellSlots()?.setSlot(innerSidebarTopicsSlotKey('grp-1'), null));
+  act(() => readShellSlots()?.setSlot(innerSidebarTopicsSlotKey('grp-1', 'b'), null));
   act(() => setInnerSidebarTopicsAll(null));
   harness?.cleanup();
   clearDraggedScreenContent();
@@ -45,7 +47,7 @@ it('drags an inner-column topic row into the chat area with the topic sub-row pa
   await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats } });
   const slot = document.body.appendChild(document.createElement('div'));
   slot.style.cssText = 'position:fixed;left:0;top:0;width:260px';
-  await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('grp-1'), slot));
+  await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('grp-1', 'b'), slot));
   await until('the inner topic row rendered', () => slot.querySelector('[data-topic-row="t-1"]') !== null);
 
   const target = document.createElement('div');
@@ -81,7 +83,7 @@ it('All adds search to the same full list of topics; Back restores the scrollabl
   const slot = document.body.appendChild(document.createElement('div'));
   const rows = () => slot.querySelectorAll('[data-topic-row]').length;
   try {
-    await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('grp-1'), slot));
+    await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('grp-1', 'b'), slot));
     await until('every topic is available in the compact list', () => rows() === 15);
     expect(slot.querySelector('[data-slot="search-field"]')).toBeNull();
 

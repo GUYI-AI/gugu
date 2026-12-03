@@ -53,11 +53,11 @@ const md = {
       return
     }
     const lines = text.split('\n')
-    const task = (n: number) => {
+    const session = (n: number) => {
       const done = /\[x\]/i.test(lines[n - 1]!)
       return `<li data-line="${n}-${n}"><input type="checkbox" disabled${done ? ' checked' : ''}> ${lines[n - 1]!.slice(6)}</li>`
     }
-    element.innerHTML = `<div class="gg-md"><h1 data-line="1-1">计划</h1><ul data-line="3-4">${task(3)}${task(4)}</ul><p data-line="6-6">${lines[5]}</p></div>`
+    element.innerHTML = `<div class="gg-md"><h1 data-line="1-1">计划</h1><ul data-line="3-4">${session(3)}${session(4)}</ul><p data-line="6-6">${lines[5]}</p></div>`
   }),
 }
 // The host's menu (showContextMenu): it takes the App's rows and answers with the picked one's id, or null.
@@ -201,20 +201,16 @@ describe('markdown redesign: the real document page', () => {
     close()
   })
 
-  test('M5 reading right-click offers only block links and citing, with the original line fingerprint', async () => {
+  test('M5 a reading right-click is the host file menu: no selection made for it, the block under it its place', async () => {
     const block = paragraph()
+    gugu.showContextMenu.mockClear()
     block.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 110 }))
-    await until('the block links are in the host menu', () => shown !== null)
-    expect(gugu.showContextMenu).toHaveBeenLastCalledWith(expect.objectContaining({ x: 80, y: 110 }))
-    expect(labels()).toEqual(['Copy link to block', 'Cite'])
-    await pick('Copy link to block')
-    await until('the block link is copied', () => gugu.clipboard.writeText.mock.calls.length > 0)
-    expect(gugu.linkTo).toHaveBeenLastCalledWith(expect.objectContaining({ file: entry, at: expect.objectContaining({ lines: '6' }) }))
-    block.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
-    await until('the block links are in the host menu again', () => shown !== null)
-    await pick('Cite')
-    await until('the block is cited', () => gugu.dispatch.mock.calls.length > 0)
-    expect(gugu.dispatch).toHaveBeenLastCalledWith('', { draft: true, refs: [expect.objectContaining({ file: entry, at: expect.objectContaining({ lines: '6', h: expect.any(String) }) })] })
+    // API 68: no menu of its own — the host's. Nothing is selected, so none is told; the block is where its gugu URL points.
+    expect(gugu.showContextMenu).toHaveBeenCalledOnce()
+    expect(gugu.showContextMenu).toHaveBeenLastCalledWith({ x: 80, y: 110, items: [], file: entry, place: { at: expect.objectContaining({ lines: '6', h: expect.any(String) }) } })
+    expect(document.getSelection()?.toString() ?? '').toBe('')
+    shown?.answer(null)
+    shown = null
   })
 
   test('M6 a read-only file has no side control in any mode', async () => {
@@ -246,7 +242,7 @@ describe('markdown redesign: the real document page', () => {
     $('more').click()
     // 对照 is one of a choice (side by side or not): the host draws its mark.
     expect(rowNamed('Side by side').checked).toBe(false)
-    // Four rows are not folded (the host's short-menu rule).
+    // Without Rename, Move and Delete no row says fold: no More.
     expect(labels()).toEqual(['Side by side', 'Open with another App', 'Forward', 'Download', 'Copy link'])
   })
 
@@ -329,7 +325,7 @@ describe('folder documents: reading', () => {
     $('mode-preview').click()
   })
 
-  test('leaving gets a short grace, returning to the preview or handle cancels it, and scrolling still hides immediately', () => {
+  test('leaving gets a short grace, returning to the preview or handle cancels it, and a scroll carries it with its block', () => {
     const block = $('preview').querySelector('p[data-line="6-6"]')!
     vi.useFakeTimers()
     try {
@@ -351,10 +347,12 @@ describe('folder documents: reading', () => {
       vi.advanceTimersByTime(150)
       expect($('block-controls').hidden).toBe(true)
 
+      // The handle lives in the scroller of its block, so the browser scrolls it with the text; a scroll does not hide it.
       hoverBlock(block)
       vi.advanceTimersToNextFrame()
+      expect($('block-controls').parentElement).toBe($('preview'))
       $('preview').dispatchEvent(new Event('scroll'))
-      expect($('block-controls').hidden).toBe(true)
+      expect($('block-controls').hidden).toBe(false)
     } finally {
       vi.useRealTimers()
     }

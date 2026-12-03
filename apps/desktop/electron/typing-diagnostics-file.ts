@@ -2,7 +2,7 @@ import { appendFile, lstat, mkdir, open, rename, unlink } from 'node:fs/promises
 import { join } from 'node:path'
 import { TYPING_DIAGNOSTICS_BYTES, TYPING_DIAGNOSTICS_FILES } from '../shared/beta-typing-diagnostics'
 
-export type TypingWriteResult = { accepted: true; records: number } | { accepted: false; reason: 'busy' | 'storage' | 'oversize' }
+type TypingWriteResult = { accepted: true; records: number } | { accepted: false; reason: 'busy' | 'storage' | 'oversize' }
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
 
 /** One serialized async writer. Only these fixed slots belong to the recorder. */
@@ -64,13 +64,13 @@ export function createTypingDiagnosticsFile(directory: string, options: { maxByt
       const lines = records.map(record => JSON.stringify(record) + '\n')
       if (lines.some(line => Buffer.byteLength(line) > Math.min(fileBytes, 64_000)) || lines.reduce((sum, line) => sum + Buffer.byteLength(line), 0) > 256_000) return Promise.resolve({ accepted: false, reason: 'oversize' })
       queued++
-      const task = pending.then(async (): Promise<TypingWriteResult> => {
+      const session = pending.then(async (): Promise<TypingWriteResult> => {
         if (failed) return { accepted: false, reason: 'storage' }
         try { await write(lines); return { accepted: true, records: lines.length } }
         catch { failed = true; return { accepted: false, reason: 'storage' } }
       }).finally(() => { queued-- })
-      pending = task
-      return task
+      pending = session
+      return session
     },
     drain: () => pending,
   }

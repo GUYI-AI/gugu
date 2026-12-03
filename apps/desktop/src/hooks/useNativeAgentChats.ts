@@ -4,12 +4,10 @@ import { shareRows } from '@/lib/chatProjectionAlgebra'
 import { memoizeByReference } from '@/lib/memoizeByReference'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
-import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { useActivityPreviewText } from './useActivityPreviewText'
 import { hasPreviewActivity } from '@gugu/session-core/session-record/preview-activity'
-
-const EMPTY_SESSIONS: readonly SessionpageSessionSummary[] = []
 
 /** Ordinary replies keep their native journal; explicit owner notifications also light the numeric badge. */
 export function useNativeAgentChats(chats: readonly ChatItem[]): ChatItem[] {
@@ -17,35 +15,35 @@ export function useNativeAgentChats(chats: readonly ChatItem[]): ChatItem[] {
   const devices = useDirectoryDevices()
   useOwnedAgentEntries()
   const activityText = useActivityPreviewText()
-  const previousBuckets = useRef<Record<string, SessionpageSessionSummary[]>>({})
+  const previousBuckets = useRef<Partial<Record<string, SessionpageSessionSummary[]>>>({})
   // Group the directory once; unchanged buckets remain the same projection dependency.
   const sessionsByAgent = useMemo(() => {
     const byAgent: Record<string, SessionpageSessionSummary[]> = {}
     for (const row of directoryRows(devices, directory)) {
       const agentUserId = row.session.agent?.userId
-      if (!agentUserId) continue
-      ;(byAgent[agentUserId] ??= []).push(row.session)
+      if (agentUserId) (byAgent[agentUserId] ??= []).push(row.session)
     }
-    for (const bucket of Object.values(byAgent)) {
-      bucket.sort((a, b) => (b.lastInteractedAt ?? '').localeCompare(a.lastInteractedAt ?? ''))
-    }
+    for (const bucket of Object.values(byAgent)) bucket.sort((a, b) => (b.lastInteractedAt ?? '').localeCompare(a.lastInteractedAt ?? ''))
     return previousBuckets.current = replaceEqualDeep(previousBuckets.current, byAgent)
   }, [devices, directory])
-  const project = useMemo(() => memoizeByReference((chat: ChatItem, sessions: readonly SessionpageSessionSummary[] | null): ChatItem => {
-    if (sessions === null) return chat
-    // Several conversations can belong to the same agent; the latest reply can be in an older task.
+  const project = useMemo(() => memoizeByReference((chat: ChatItem, sessions: SessionpageSessionSummary[] | undefined) => {
+    if (!sessions) return chat
+    // An older task can have the latest reply for this agent.
     const last = sessions.reduce<SessionpageSessionSummary['nativeLastMessage']>((latest, session) => {
-      const candidate = session.nativeLastMessage
-      return candidate && (!chat.conversation_cleared_at || Date.parse(candidate.at) >= Date.parse(chat.conversation_cleared_at)) && hasPreviewActivity(candidate) && (!latest || Date.parse(candidate.at) > Date.parse(latest.at)) ? candidate : latest
+      const reply = session.nativeLastMessage
+      if (!reply || !hasPreviewActivity(reply)) return latest
+      const at = Date.parse(reply.at)
+      return !latest || at > Date.parse(latest.at) ? reply : latest
     }, undefined)
     const notifications = sessions[0]?.nativeOwnerNotificationUnreadCount ?? 0
-    const withNotifications = notifications ? { ...chat, unread_count: chat.unread_count + notifications } : chat
-    const newer = last && Date.parse(last.at) >= (chat.last_message_at ? Date.parse(chat.last_message_at) : 0)
-    return newer ? { ...withNotifications, last_message_preview: activityText(last.activity) ?? last.text, last_message_at: last.at, last_message_notice: null } : withNotifications
+    const withNotifications = notifications ? { ...chat, calls: chat.calls + notifications } : chat
+    return last && Date.parse(last.at) >= (chat.last_message_at ? Date.parse(chat.last_message_at) : 0)
+      ? { ...withNotifications, last_message_preview: activityText(last.activity) ?? last.text, last_message_at: last.at, last_message_notice: null }
+      : withNotifications
   }), [activityText])
   const shared = useRef<ChatItem[]>([])
   shared.current = shareRows(shared.current, chats.map(chat => project(chat,
-    (chat.kind === 'dm' || chat.kind === 'ai') && isOwnedAgentPeer(chat.peer_user_id)
-      ? sessionsByAgent[chat.peer_user_id ?? ''] ?? EMPTY_SESSIONS : null)))
+    chat.kind === 'dm' && isOwnedAgentPeer(chat.peer_user_id)
+      ? sessionsByAgent[chat.peer_user_id ?? ''] : undefined)))
   return shared.current
 }

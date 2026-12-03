@@ -54,7 +54,7 @@ const API_KEY_ENV: Record<string, string> = {
 
 const nameOf = (id: string) => PROVIDER_NAMES[id] ?? id;
 
-export async function readPiPlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReading> {
+async function readPiPlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReading> {
   const relocated = relocatedAway(ctx, RELOCATION_VARS);
   if (relocated) return relocatedReading(relocated);
 
@@ -89,7 +89,7 @@ export async function readPiPlan(ctx: AgentAuthContext): Promise<SubscriptionPla
   return { payer: 'not-signed-in' };
 }
 
-export async function readPiUsage(_ctx: AgentAuthContext, plan: SubscriptionPlanReading): Promise<SubscriptionUsageReading> {
+async function readPiUsage(_ctx: AgentAuthContext, plan: SubscriptionPlanReading): Promise<SubscriptionUsageReading> {
   if (plan.payer === 'not-signed-in') return usageUnavailable('not-signed-in');
   if (plan.payer === 'unknown') return usageUnavailable('error', { message: plan.message });
   return usageUnavailable('not-reported');

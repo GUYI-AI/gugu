@@ -24,7 +24,7 @@ export default {
     "full": "群人数已满，请联系群主增加人数上限。"
 },
   "agentName": {
-    "editAction": "编辑智能体名字",
+    "editAction": "编辑 Agent 名字",
     "edit": "重命名",
     "label": "Agent 名称",
     "failed": "保存失败，请重试"
@@ -65,22 +65,22 @@ export default {
     "wakeHint": "进入群聊后，无艾特消息会唤醒 Agent"
   },
   "confirmations": {
-    "archiveAgent": "归档 Agent「{{name}}」的任务？保留对话历史、文件和配置。",
-    "archiveAgentNoTask": "该 Agent 已无任务，此操作仅将其移出群聊和联系人。",
-    "deleteAgent": "归档会话",
+    "archiveAgent": "归档 Agent「{{name}}」？保留对话历史、文件和配置。",
+    "archiveAgentNoTask": "该 Agent 已不在任何设备上运行，此操作仅将其移出群聊和联系人。",
+    "archiveRetiredAssistant": "该助理已退役。归档将保留身份、群席位和联系人关系。",
+    "deleteAgent": "归档 Agent",
     "deleteContact": "删除联系人「{{name}}」？删除后将解除好友关系。",
     "dissolveGroup": "解散后所有成员将退出，确认解散群聊？",
     "leaveGroup": "确认退出该群聊？"
   },
   "contextMenu": {
     "more": "更多",
-    "deleteAgent": "归档会话",
+    "deleteAgent": "归档 Agent",
     "deleteContact": "删除联系人",
     "disableNotifications": "关闭通知",
     "dissolveGroup": "解散群聊",
     "enableNotifications": "开启通知",
     "leaveGroup": "退出群聊",
-    "markUnread": "标记未读",
     "pin": "置顶",
     "setAlias": "设置备注",
     "startChat": "发消息",
@@ -107,7 +107,7 @@ export default {
     "namePlaceholder": "群名称（可选）",
     "noResults": "未找到成员",
     "removeMember": "移除 {{name}}",
-    "searchPlaceholder": "搜索名字、任务、项目或设备",
+    "searchPlaceholder": "搜索名字、Agent、项目或设备",
     "selectAtLeastOne": "请至少选择一个成员",
     "title": "新建群聊"
   },
@@ -321,7 +321,7 @@ export default {
     "contactCountSummary_other": "共 {{count}} 位联系人",
     "contactDetail": "联系人详情",
     "contactSectionTitle": "个人",
-    "createAgent": "创建智能体",
+    "createAgent": "创建 Agent",
     "createGroup": "创建群聊",
     "groupCount": "{{count}} 个群组",
     "groupCount_one": "{{count}} 个群组",
@@ -336,8 +336,8 @@ export default {
     "newRequests": "新的请求",
     "noAgents": "暂无 Agent",
     "noAgentsYet": "暂无 Agent",
-    "noAgentsPage": "这台设备上还没有智能体",
-    "noAgentsPageHint": "智能体在这台电脑上替你干活。用一句话说出你要做的事，就能建一个。",
+    "noAgentsPage": "这台设备上还没有 Agent",
+    "noAgentsPageHint": "Agent 在这台电脑上替你干活。用一句话说出你要做的事，就能建一个。",
     "noContacts": "暂无联系人",
     "noContactsYet": "暂无联系人",
     "noGroups": "暂无群组",
@@ -356,7 +356,7 @@ export default {
     "title": "联系人"
   },
   "profile": {
-    "myAgentLabel": "我的智能体",
+    "myAgentLabel": "我的 Agent",
     "agentOwnerUnavailable": "主人信息不可用",
     "agentOwnerLabel": "{{owner}} 的 agent",
     "alias": "备注",
@@ -364,7 +364,7 @@ export default {
     "bio": "简介",
     "createdAt": "创建时间",
     "currentStatus": "当前状态",
-    "currentTask": "当前会话",
+    "currentTask": "当前 Agent",
     "desiredStatus": "上线意图",
     "email": "邮箱",
     "groupRole": "群角色",
@@ -444,9 +444,9 @@ export default {
     "titleWithCount_other": "标签（{{count}} 个对象）"
   },
   "toast": {
-    "deleteAgentFailed": "归档会话失败",
+    "deleteAgentFailed": "归档 Agent 失败",
     "deleteContactFailed": "删除联系人失败",
-    "deletedAgent": "会话已归档",
+    "deletedAgent": "Agent 已归档",
     "deletedContact": "已删除联系人",
     "dissolvedGroup": "已解散群聊",
     "dissolveFailed": "解散群聊失败",

@@ -7,7 +7,7 @@ export const desktopWorkers = {
   'codex-task-scan': { entry: 'main/core/session-import/codex-task-worker.ts', file: 'codex-task-scan.js' },
   // Claude Code's managed model policy, read once per app run (#4019): the Agent SDK it loads is too big to keep in the app.
   'claude-managed-settings': { entry: 'main/core/agents/claude-managed-settings-worker.ts', file: 'claude-managed-settings.js' },
-  'cursor-import': { entry: 'main/core/session-import/cursor-worker.ts', file: 'cursor-import.js' },
+  'cursor-import': { entry: '../external-import/cursor-worker.ts', file: 'cursor-import.js' },
   'local-session-preview': { entry: '../sessionpage/local-session-preview-worker.ts', file: 'local-session-preview.js' },
   'session-timeline-fold': { entry: 'main/core/session-timeline/fold-worker.ts', file: 'session-timeline-fold.js' },
   'git-status': {
@@ -16,7 +16,7 @@ export const desktopWorkers = {
   },
   'session-index': { entry: 'main/core/session-index/worker.ts', file: 'session-index.js' },
   'task-turn-search': {
-    entry: 'main/core/search/task-turn-search-worker.ts',
+    entry: 'main/core/search/session-turn-search-worker.ts',
     file: 'task-turn-search.js',
   },
   acp: {

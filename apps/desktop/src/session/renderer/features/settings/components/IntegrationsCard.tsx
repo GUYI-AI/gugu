@@ -1,13 +1,13 @@
 import { UI_EVENTS } from '@/lib/uiEvents';
 import React, { useMemo } from 'react';
-import { MarketConnectorDetail } from '@renderer/features/extensions/panel/market-detail-connector';
+import { MarketConnectorDetail } from '@renderer/features/apps/panel/market-detail-connector';
 import { IntegrationIcon } from '@renderer/features/integrations/integration-icon';
 import { integrationErrorText } from '@renderer/features/integrations/integration-display';
 import { keptByPlatform } from '@renderer/features/integrations/integration-setup-model';
 import { integrationSections } from '@renderer/features/integrations/integration-sections';
-import { ConnectorMarketCatalog } from '@renderer/features/extensions/panel/connector-market-catalog';
-import { connectorState } from '@renderer/features/assistant/assistant-connector-status';
-import { useIntegrationsContext } from '@renderer/features/integrations/integrations-provider';
+import { ConnectorMarketCatalog } from '@renderer/features/apps/panel/connector-market-catalog';
+import { connectorState } from '@/components/connections/connector-status';
+import { useIntegrationsContext, type IntegrationMetadata } from '@renderer/features/integrations/integrations-provider';
 import { PageLoading } from '@renderer/lib/components/page-layout';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
@@ -15,7 +15,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import type { IntegrationAccountSummary } from '@renderer/features/integrations/use-integration-accounts';
 import { NEW_SESSION_DRAFT_KEY, composerDrafts } from '@renderer/features/sessions/composer-drafts';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
-import { useLibraryHost } from '@renderer/features/library/library-host';
+import { useLibraryHost, type LibraryHost } from '@renderer/features/library/library-host';
 import { DeviceScopeNoticeLine } from '@renderer/features/remote-hosts/device-scope-picker';
 import { deviceScopeNotice } from '@renderer/features/remote-hosts/device-scope-notice';
 import { sortGitHubAccountsByDefault } from '@renderer/features/projects/components/github-account-select-model';
@@ -23,12 +23,11 @@ import type { Reading } from '@/lib/replica';
 import type { GitHubAccountSummary } from '@shared/github';
 import { useGitHubAccounts } from '@renderer/lib/hooks/useGithubAccounts';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
-import { Sheet, SheetContent } from '@renderer/lib/ui/sheet';
+import { Drawer, DrawerContent } from '@renderer/lib/ui/drawer';
 import { TooltipProvider } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { configuredConnections as configuredOnHost } from '@/components/connections/connection-replicas';
 import type { AgentIconAsset } from '@shared/core/agents/agent-payload';
-import type { ConnectionStatus } from '@shared/issue-providers';
 import { IntegrationDetailSidebar } from './IntegrationDetailSidebar';
 import { IntegrationGridCard } from './IntegrationGridCard';
 import { useLibrarySheetSelection } from './use-library-sheet-selection';
@@ -67,42 +66,23 @@ export type IntegrationItem = {
   onTryPlaybook?: (prompt: string) => void;
 };
 
-const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean; initialConnectorId?: string; marketQuery?: string }> = ({ inSettings = false, inlineDetail = false, initialConnectorId, marketQuery }) => {
-  const {
-    connectionStatus,
-    configuredConnections,
-    isCheckingConfiguredConnections,
-    disconnectIntegration,
-    integrations: integrationMetadata,
-    isIntegrationMutating,
-    listError,
-    hasList,
-    reloadList,
-    reloadConnections,
-  } = useIntegrationsContext();
-  // #6264 资源库看的是别的机器:连 / 断的是那台机器上的集成;弹窗带上它(弹窗挂在应用根上,自己拿不到)。
-  const host = useLibraryHost();
+type IntegrationContext = ReturnType<typeof useIntegrationsContext>;
+type Translate = ReturnType<typeof useSessionMessages>['translate'];
+type GitHubAccounts = Reading<GitHubAccountSummary[]>;
+
+function integrationCardActions({
+  host, inSettings, translate, navigate, showIntegrationSetup, showConnectGitHub, showConfirm, disconnectIntegration,
+}: {
+  host: LibraryHost;
+  inSettings: boolean;
+  translate: Translate;
+  navigate: ReturnType<typeof useNavigate>['navigate'];
+  showIntegrationSetup: ReturnType<typeof useShowModal<'integrationSetupModal'>>;
+  showConnectGitHub: ReturnType<typeof useShowModal<'githubConnectModal'>>;
+  showConfirm: ReturnType<typeof useShowModal<'confirmActionModal'>>;
+  disconnectIntegration: IntegrationContext['disconnectIntegration'];
+}) {
   const modalHost = host.remote ? host : undefined;
-  const githubAccountsReading = useGitHubAccounts();
-  const sortedGithubAccounts = useMemo(
-    (): Reading<GitHubAccountSummary[]> =>
-      githubAccountsReading.state === 'value'
-        ? { ...githubAccountsReading, value: sortGitHubAccountsByDefault(githubAccountsReading.value) }
-        : githubAccountsReading,
-    [githubAccountsReading]
-  );
-  const [selectedProvider, setSelectedProvider] = useLibrarySheetSelection(inSettings, initialConnectorId);
-  const showIntegrationSetup = useShowModal('integrationSetupModal');
-  const showConnectGitHub = useShowModal('githubConnectModal');
-  const showConfirm = useShowModal('confirmActionModal');
-  const { translate } = useSessionMessages();
-  const notice = deviceScopeNotice(
-    { remote: host.remote, error: listError, hasData: hasList, now: Date.now(), cloud: remoteHostsStore.cloudScope(host.remote?.deviceId) },
-    translate
-  );
-
-  const { navigate } = useNavigate();
-
   // #7240 断开确认的话:「要断开与 %s 的连接吗?」「agent 将无法再访问你的 %s 数据。」;
   // 存着凭据的(填表连的)再补一句「只删咕咕存的,要让授权码失效去对方那边撤」。
   // #921 平台保管的那几家改说「所有设备都会断开;要作废凭据本身去对方控制台删」。
@@ -166,230 +146,227 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
     navigate('new-session');
   };
 
-  // 注册表里的每一家都列出来(#7210):飞书、腾讯文档这类只给 agent 用的服务不是 issue 系统,
-  // ❌ 再按「是不是 issue 系统」筛 —— 那样它们连卡片都没有。
-  const integrations: IntegrationItem[] = (integrationMetadata ?? []).map((integration) => {
-    const provider = integration.id;
-    // A saved connection not checked yet has no status: its error line waits for the check (❌ "not connected").
-    const status: ConnectionStatus | undefined = connectionStatus?.[provider];
-    const isConfigured = configuredConnections?.[provider] === true;
-    const hasForm = integration.auth.methods.some((method) => method.kind === 'form');
-    const isConfigurationKnown = configuredConnections !== null && (provider in configuredConnections || !isCheckingConfiguredConnections);
+  return {
+    credentialNotice,
+    confirmDisconnect,
+    confirmDisconnectAccount,
+    tryPlaybook,
+    connectGitHub: () => showConnectGitHub({ host: modalHost }),
+    connect: (integration: string) => showIntegrationSetup({ integration, host: modalHost }),
+    edit: (integration: string, account: IntegrationAccountSummary) =>
+      showIntegrationSetup({ integration, host: modalHost, editAccount: { accountId: account.accountId, fields: account.fields } }),
+  };
+}
 
-    if (provider === 'github') {
-      return {
-        id: provider,
-        name: integration.name,
-        description: integration.description,
-        icon: integration.icon,
-        features: integration.features,
-        isConfigured,
-        isConfigurationKnown,
-        isMutating: false,
-        readOnly: !!notice?.readOnly,
-        connectionError: isConfigured && status ? integrationErrorText(translate, integration.name, status) : undefined,
-        connectionErrorDetail: isConfigured ? status?.error : undefined,
-        // The default account's login once the accounts are read; until then the connection status's own name.
-        displayName: (sortedGithubAccounts.state === 'value' ? sortedGithubAccounts.value[0]?.login : undefined) ?? status?.displayName,
-        displayDetail: status?.displayDetail,
-        onConnect: () => showConnectGitHub({ host: modalHost }),
-        abilities: integration.abilities ?? [],
-        playbooks: integration.playbooks ?? [],
-        multiAccount: false,
-        agentUse: integration.agentUse,
-        onTryPlaybook: tryPlaybook,
-      };
-    }
+type IntegrationActions = ReturnType<typeof integrationCardActions>;
+type RowState = Pick<IntegrationContext,
+  'connectionStatus' | 'configuredConnections' | 'isCheckingConfiguredConnections' | 'isIntegrationMutating' | 'disconnectIntegration'
+>;
+type RowContent = Omit<IntegrationItem, 'isMutating' | 'multiAccount' | 'onConnect'>;
 
-    return {
-      id: provider,
-      name: integration.name,
-      description: integration.description,
-      icon: integration.icon,
-      features: integration.features,
-      isConfigured,
-      isConfigurationKnown,
-      isMutating: isIntegrationMutating(provider),
-      readOnly: !!notice?.readOnly,
-      connectionError: isConfigured && status ? integrationErrorText(translate, integration.name, status) : undefined,
-      connectionErrorDetail: isConfigured ? status?.error : undefined,
-      displayName: status?.displayName,
-      displayDetail: status?.displayDetail,
-      abilities: integration.abilities ?? [],
-      playbooks: integration.playbooks ?? [],
-      multiAccount: integration.multiAccount ?? false,
-      agentUse: integration.agentUse,
-      onTryPlaybook: tryPlaybook,
-      ...(hasForm && !notice?.readOnly
-        ? {
-            onEditAccount: (account: IntegrationAccountSummary) =>
-              showIntegrationSetup({
-                integration: provider,
-                host: modalHost,
-                editAccount: { accountId: account.accountId, fields: account.fields },
-              }),
-          }
-        : {}),
-      ...(notice?.readOnly
-        ? {}
-        : {
-            onDisconnectAccount: (accountId: string, label: string) =>
-              confirmDisconnectAccount(provider, accountId, label, hasForm, {
-                name: integration.name,
-                label: integration.disconnectCredentialLabel,
-                platform: keptByPlatform(integration),
-              }),
-          }),
-      onConnect: () => showIntegrationSetup({ integration: provider, host: modalHost }),
-      onDisconnect: notice?.readOnly
-        ? undefined
-        : () =>
-            confirmDisconnect({
-              name: integration.name,
-              credential: integration.disconnectCredentialLabel,
-              platform: keptByPlatform(integration),
-              onDisconnect: () => {
-                void disconnectIntegration(provider);
-              },
-            }),
-    };
-  });
+function integrationItem(
+  integration: IntegrationMetadata, state: RowState, readOnly: boolean,
+  accounts: GitHubAccounts, actions: IntegrationActions, translate: Translate,
+): IntegrationItem {
+  const { id, name, description, icon, features, agentUse } = integration;
+  // A saved connection awaiting its status check stays unknown. ❌ Show a disconnected error before the check.
+  const status = state.connectionStatus?.[id];
+  const isConfigured = state.configuredConnections?.[id] === true;
+  const known = state.configuredConnections !== null && (id in state.configuredConnections || !state.isCheckingConfiguredConnections);
+  const extras: { abilities?: IntegrationItem['abilities'] | null; playbooks?: IntegrationItem['playbooks'] | null } = integration;
+  const common: RowContent = {
+    id, name, description, icon, features, agentUse, readOnly, isConfigured, isConfigurationKnown: known,
+    connectionError: isConfigured && status ? integrationErrorText(translate, name, status) : undefined,
+    connectionErrorDetail: isConfigured ? status?.error : undefined,
+    displayName: status?.displayName, displayDetail: status?.displayDetail,
+    abilities: extras.abilities ?? [], playbooks: extras.playbooks ?? [], onTryPlaybook: actions.tryPlaybook,
+  };
+  return id === 'github'
+    ? githubIntegrationItem(common, accounts, actions)
+    : serviceIntegrationItem(integration, common, state, actions);
+}
 
-  const {
-    connected: connectedIntegrations,
-    available: availableIntegrations,
-    uiOnly: uiOnlyIntegrations,
-  } = integrationSections(integrations);
-  const selectedIntegration = selectedProvider
-    ? (integrations.find((integration) => integration.id === selectedProvider) ?? null)
-    : null;
+function githubIntegrationItem(common: RowContent, accounts: GitHubAccounts, actions: IntegrationActions): IntegrationItem {
+  // Once read, the default account’s login supersedes the connection status’s display name.
+  return {
+    ...common, isMutating: false, multiAccount: false, onConnect: actions.connectGitHub,
+    displayName: (accounts.state === 'value' ? accounts.value[0]?.login : undefined) ?? common.displayName,
+  };
+}
 
-  const market = marketQuery !== undefined;
-  const selectedMetadata = selectedIntegration && integrationMetadata?.find(({ id }) => id === selectedIntegration.id);
-  const marketDetail = market && selectedIntegration && (
-    <MarketConnectorDetail
-      key={selectedIntegration.id}
-      id={selectedIntegration.id}
-      name={selectedIntegration.name}
-      description={selectedIntegration.description}
-      icon={<IntegrationIcon provider={selectedIntegration.id} icon={selectedIntegration.icon} size={68} />}
-      connected={connectionStatus?.[selectedIntegration.id]?.connected === true}
-      readOnly={selectedIntegration.readOnly || selectedIntegration.isMutating}
-      status={selectedIntegration.connectionError}
-      abilities={selectedIntegration.abilities}
-      playbooks={selectedIntegration.playbooks}
-      local={{ host, deviceId: host.remote?.deviceId ?? null }}
-      readDevice={keptByPlatform(selectedMetadata || undefined) ? undefined : async ({ host: target }) =>
-        (await configuredOnHost.fetch(target.key))[selectedIntegration.id] === true}
-      onConnected={reloadConnections}
-      onDisconnect={selectedIntegration.id === 'github' ? async () => {
-        for (const { accountId } of sortedGithubAccounts.state === 'value' ? sortedGithubAccounts.value : []) {
-          const result = await host.github.removeAccount(accountId);
-          if (!result.success) throw new Error(result.error);
-        }
-        reloadConnections();
-      } : async () => { await disconnectIntegration(selectedIntegration.id); }}
-      disconnectDescription={
-        selectedMetadata?.disconnectCredentialLabel || keptByPlatform(selectedMetadata || undefined)
-          ? translate('integrations.disconnectLoseAccess', { name: selectedIntegration.name })
-            + credentialNotice(selectedIntegration.name, selectedMetadata?.disconnectCredentialLabel, keptByPlatform(selectedMetadata || undefined))
-          : undefined
+function serviceIntegrationItem(
+  integration: IntegrationMetadata, common: RowContent,
+  { isIntegrationMutating, disconnectIntegration }: RowState, actions: IntegrationActions,
+): IntegrationItem {
+  const { id, name, readOnly } = common;
+  const { disconnectCredentialLabel: credential } = integration;
+  const platform = keptByPlatform(integration);
+  const hasForm = integration.auth.methods.some(method => method.kind === 'form');
+  const extras: { multiAccount?: boolean | null } = integration;
+  return {
+    ...common, isMutating: isIntegrationMutating(id), multiAccount: extras.multiAccount ?? false,
+    onConnect: () => actions.connect(id),
+    onDisconnect: readOnly ? undefined : () => actions.confirmDisconnect({
+      name, credential, platform, onDisconnect: () => { void disconnectIntegration(id); },
+    }),
+    ...(!readOnly && { onDisconnectAccount: (accountId: string, label: string) =>
+      actions.confirmDisconnectAccount(id, accountId, label, hasForm, { name, label: credential, platform }) }),
+    ...(hasForm && !readOnly && { onEditAccount: (account: IntegrationAccountSummary) => actions.edit(id, account) }),
+  };
+}
+
+function renderIntegrationMarketDetail(
+  item: IntegrationItem, metadata: IntegrationMetadata | undefined, host: LibraryHost, accounts: GitHubAccounts,
+  state: Pick<IntegrationContext, 'connectionStatus' | 'reloadConnections' | 'disconnectIntegration'>,
+  translate: Translate, credentialNotice: IntegrationActions['credentialNotice'], closeDrawer: () => void,
+) {
+  const { id, name, icon, description, isMutating, connectionError, abilities, playbooks, onTryPlaybook } = item;
+  const platform = keptByPlatform(metadata);
+  const credential = metadata?.disconnectCredentialLabel;
+  return <MarketConnectorDetail
+    key={id} id={id} name={name} description={description}
+    icon={<IntegrationIcon provider={id} icon={icon} size={68} />}
+    connected={state.connectionStatus?.[id]?.connected === true} readOnly={item.readOnly || isMutating}
+    status={connectionError} abilities={abilities} playbooks={playbooks}
+    local={{ host, deviceId: host.remote?.deviceId ?? null }}
+    readDevice={platform ? undefined : async ({ host: target }) => (await configuredOnHost.fetch(target.key))[id] === true}
+    onConnected={state.reloadConnections}
+    onDisconnect={id === 'github' ? async () => {
+      for (const { accountId } of accounts.state === 'value' ? accounts.value : []) {
+        const result = await host.github.removeAccount(accountId);
+        if (!result.success) throw new Error(result.error);
       }
-      onTryPlaybook={selectedIntegration.onTryPlaybook}
-      onClose={closeSheet}
-    />
+      state.reloadConnections();
+    } : async () => { await state.disconnectIntegration(id); }}
+    disconnectDescription={credential || platform
+      ? translate('integrations.disconnectLoseAccess', { name }) + credentialNotice(name, credential, platform)
+      : undefined}
+    onTryPlaybook={onTryPlaybook} onClose={closeDrawer}
+  />;
+}
+
+function renderConnectorCatalog(
+  integrations: IntegrationItem[], metadata: IntegrationMetadata[], query: string,
+  { listError, hasList, configuredConnections, connectionStatus }: Pick<IntegrationContext, 'listError' | 'hasList' | 'configuredConnections' | 'connectionStatus'>,
+  open: (id: string | null) => void, translate: Translate,
+) {
+  if (listError && !hasList) return <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div>;
+  return <ConnectorMarketCatalog
+    apps={integrations.map(item => ({
+      ...item, catalog: metadata.find(({ id }) => id === item.id)?.catalog,
+      saved: item.isConfigured,
+      state: connectorState(configuredConnections !== null ? item.isConfigured : undefined, connectionStatus?.[item.id]),
+    }))}
+    query={query} isConnectionKnown={() => configuredConnections !== null}
+    icon={(app, size) => <IntegrationIcon provider={app.id} icon={app.icon} size={size} />}
+    open={open}
+  />;
+}
+
+function renderIntegrationGroups(
+  { connected, available, uiOnly }: ReturnType<typeof integrationSections<IntegrationItem>>,
+  selected: string | null, select: (id: string | null) => void, translate: Translate,
+) {
+  const cards = (items: IntegrationItem[]) => items.map(integration =>
+    <IntegrationGridCard key={integration.id} integration={integration} selected={integration.id === selected}
+      onSelect={() => select(integration.id)} />);
+  return <div className="space-y-8">
+    {connected.length > 0 && <IntegrationSection title={translate('integrations.sectionAdded')}>{cards(connected)}</IntegrationSection>}
+    <IntegrationSection title={translate('integrations.sectionAvailable')}>{cards(available)}</IntegrationSection>
+    {uiOnly.length > 0 && <IntegrationSection title={translate('integrations.sectionUiOnly')} hint={translate('integrations.sectionUiOnlyHint')}>
+      {cards(uiOnly)}
+    </IntegrationSection>}
+  </div>;
+}
+
+const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean; initialConnectorId?: string; marketQuery?: string }> = ({ inSettings = false, inlineDetail = false, initialConnectorId, marketQuery }) => {
+  const state = useIntegrationsContext();
+  const { integrations: metadata, listError, hasList, reloadList, disconnectIntegration } = state;
+  const host = useLibraryHost();
+  const githubAccountsReading = useGitHubAccounts();
+  const sortedGithubAccounts = useMemo(
+    (): Reading<GitHubAccountSummary[]> =>
+      githubAccountsReading.state === 'value'
+        ? { ...githubAccountsReading, value: sortGitHubAccountsByDefault(githubAccountsReading.value) }
+        : githubAccountsReading,
+    [githubAccountsReading]
+  );
+  const [selectedProvider, setSelectedProvider] = useLibrarySheetSelection(inSettings, initialConnectorId);
+  const showIntegrationSetup = useShowModal('integrationSetupModal');
+  const showConnectGitHub = useShowModal('githubConnectModal');
+  const showConfirm = useShowModal('confirmActionModal');
+  const { translate } = useSessionMessages();
+  const notice = deviceScopeNotice(
+    { remote: host.remote, error: listError, hasData: hasList, now: Date.now(), cloud: remoteHostsStore.cloudScope(host.remote?.deviceId) },
+    translate
   );
 
-  function closeSheet() {
-    setSelectedProvider(null);
-  }
+  const { navigate } = useNavigate();
 
-  // 别的机器此刻给不出清单(离线且没读过 / server 太旧 / 问不通):只说那一句,❌ 画一排「可连接」冒充它上面什么都没连。
+  const actions = integrationCardActions({
+    host, inSettings, translate, navigate, showIntegrationSetup, showConnectGitHub, showConfirm, disconnectIntegration,
+  });
+
+  // The settings sheets live at the root, so commands carry the remote host explicitly (#6264).
+  // #7210: List agent-only providers too, including Feishu and Tencent Docs. ❌ Filter by whether they track issues.
+  const integrations = (metadata ?? []).map(integration => integrationItem(integration, state, !!notice?.readOnly, sortedGithubAccounts, actions, translate));
+  const selectedIntegration = selectedProvider ? (integrations.find(item => item.id === selectedProvider) ?? null) : null;
+  const selectedMetadata = selectedIntegration && metadata?.find(({ id }) => id === selectedIntegration.id);
+  const closeDrawer = () => setSelectedProvider(null);
+  const market = marketQuery !== undefined;
+  const marketDetail = market && selectedIntegration && renderIntegrationMarketDetail(
+    selectedIntegration, selectedMetadata || undefined, host, sortedGithubAccounts, state, translate, actions.credentialNotice, closeDrawer,
+  );
+  // An offline, old or unreachable host with no confirmed list shows status. ❌ Paint a false list of available connectors.
   if (notice && !hasList) return <DeviceScopeNoticeLine notice={notice} onRetry={reloadList} />;
-  // 清单还在读:画加载态(读到了才知道哪些连着);读不到:说出来、给重试(❌ 一个空的「可用」冒充什么都没有)。
-  if (!integrationMetadata) {
-    return listError ? <ReadFailedLine message={messageForUser(listError)} onRetry={reloadList} /> : <PageLoading />;
-  }
+  // A first read shows loading or an explicit failure with retry. ❌ Treat unread as an empty catalog.
+  if (!metadata) return listError ? <ReadFailedLine message={messageForUser(listError)} onRetry={reloadList} /> : <PageLoading />;
 
   const detail = selectedIntegration && <IntegrationDetailSidebar
-    integration={selectedIntegration} githubAccounts={sortedGithubAccounts} onClose={closeSheet}
+    integration={selectedIntegration} githubAccounts={sortedGithubAccounts} onClose={closeDrawer}
   />;
+  return renderIntegrationView({
+    notice,
+    listError,
+    reloadList,
+    detail,
+    marketDetail,
+    market,
+    inlineDetail,
+    closeDrawer,
+    renderList: () => marketQuery !== undefined
+      ? renderConnectorCatalog(integrations, metadata, marketQuery, state, setSelectedProvider, translate)
+      : renderIntegrationGroups(integrationSections(integrations), selectedProvider, setSelectedProvider, translate),
+  });
+};
+
+function renderIntegrationView({
+  notice, listError, reloadList, detail, marketDetail, market, inlineDetail, closeDrawer, renderList,
+}: {
+  notice: ReturnType<typeof deviceScopeNotice>;
+  listError: unknown;
+  reloadList: IntegrationContext['reloadList'];
+  detail: React.ReactElement | null;
+  marketDetail: React.ReactNode;
+  market: boolean;
+  inlineDetail: boolean;
+  closeDrawer: () => void;
+  renderList: () => React.ReactNode;
+}) {
   if (!market && inlineDetail && detail) return <TooltipProvider delay={150}>{detail}</TooltipProvider>;
 
   return (
     <TooltipProvider delay={150}>
       {notice ? <DeviceScopeNoticeLine notice={notice} onRetry={reloadList} />
         : <RefreshFailed error={listError instanceof Error ? listError : null} onRetry={reloadList} />}
-      {marketQuery !== undefined ? (
-        listError && !hasList ? (
-          <div className="mk-status" role="alert">
-            {translate('extensions.connectorDirectoryUnavailable')}
-          </div>
-        ) : (
-          <ConnectorMarketCatalog
-            apps={integrations.map((item) => ({
-              ...item,
-              catalog: integrationMetadata.find(({ id }) => id === item.id)?.catalog,
-              saved: item.isConfigured,
-              state: connectorState(configuredConnections !== null ? item.isConfigured : undefined, connectionStatus?.[item.id]),
-            }))}
-            query={marketQuery}
-            isConnectionKnown={() => configuredConnections !== null}
-            icon={(app, size) => <IntegrationIcon provider={app.id} icon={app.icon} size={size} />}
-            open={setSelectedProvider}
-          />
-        )
-      ) : (
-        <div className="space-y-8">
-          {connectedIntegrations.length > 0 && (
-            <IntegrationSection title={translate('integrations.sectionAdded')}>
-              {connectedIntegrations.map((integration) => (
-                <IntegrationGridCard
-                  key={integration.id}
-                  integration={integration}
-                  selected={integration.id === selectedProvider}
-                  onSelect={() => setSelectedProvider(integration.id)}
-                />
-              ))}
-            </IntegrationSection>
-          )}
-
-          <IntegrationSection title={translate('integrations.sectionAvailable')}>
-            {availableIntegrations.map((integration) => (
-              <IntegrationGridCard
-                key={integration.id}
-                integration={integration}
-                selected={integration.id === selectedProvider}
-                onSelect={() => setSelectedProvider(integration.id)}
-              />
-            ))}
-          </IntegrationSection>
-
-          {uiOnlyIntegrations.length > 0 && (
-            <IntegrationSection
-              title={translate('integrations.sectionUiOnly')}
-              hint={translate('integrations.sectionUiOnlyHint')}
-            >
-              {uiOnlyIntegrations.map((integration) => (
-                <IntegrationGridCard
-                  key={integration.id}
-                  integration={integration}
-                  selected={integration.id === selectedProvider}
-                  onSelect={() => setSelectedProvider(integration.id)}
-                />
-              ))}
-            </IntegrationSection>
-          )}
-        </div>
-      )}
-
+      {renderList()}
       {marketDetail}
-      {!market && !inlineDetail && <Sheet open={!!detail} onOpenChange={(open) => !open && closeSheet()}>
-        <SheetContent showCloseButton={false}>{detail}</SheetContent>
-      </Sheet>}
+      {!market && !inlineDetail && <Drawer open={!!detail} onOpenChange={(open) => !open && closeDrawer()}>
+        <DrawerContent>{detail}</DrawerContent>
+      </Drawer>}
     </TooltipProvider>
   );
-};
+}
 
 function IntegrationSection({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (

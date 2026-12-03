@@ -6,7 +6,7 @@ import { Columns2, GitPullRequest, PanelBottom, PanelRight } from '@/lib/icons'
  * IconComponent components. The shared layer stays free of renderer imports — it
  * stores only the string key, and the renderer resolves it here.
  */
-export const COMMAND_ICONS = {
+const COMMAND_ICONS = {
   settings: Settings,
   'folder-plus': FolderPlus,
   history: Archive,
@@ -41,8 +41,6 @@ export const COMMAND_ICONS = {
   'user-plus': UserPlus,
   clock: Clock,
 } satisfies Record<string, IconComponent>;
-
-export type CommandIconKey = keyof typeof COMMAND_ICONS;
 
 export function getCommandIcon(iconKey: string | undefined): IconComponent | undefined {
   if (!iconKey) return undefined;

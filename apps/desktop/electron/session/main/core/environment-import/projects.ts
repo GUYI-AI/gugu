@@ -6,14 +6,14 @@ import { promisify } from 'node:util';
 import { execFile } from '@gugu/core/local/childProcess';
 import { KeyedMutex } from '@gugu/session-core/lib';
 
-export type CodexProjectSource = {
+type CodexProjectSource = {
   projectId: string;
   name: string;
   position: number;
   rootPosition: number;
   revision: string;
 };
-export type CodexProjectItem = {
+type CodexProjectItem = {
   localSourceId: string;
   type: 'project';
   name: string;
@@ -23,16 +23,16 @@ export type CodexProjectItem = {
   sources: CodexProjectSource[];
   status: 'ready' | 'missing-directory' | 'unreadable-directory';
 };
-export type CodexProjectScan = {
+type CodexProjectScan = {
   sourceRoot: string;
   sourceStatus: 'ready' | 'missing';
   sourceProjectCount: number;
   count: number;
   items: CodexProjectItem[];
 };
-export type CodexProjectOptions = { sourceRoot?: string; signal?: AbortSignal };
-export type CodexProjectSelection = { localSourceId: string; sourceFingerprint: string };
-export type CodexProjectImportResult = CodexProjectSelection & {
+type CodexProjectOptions = { sourceRoot?: string; signal?: AbortSignal };
+type CodexProjectSelection = { localSourceId: string; sourceFingerprint: string };
+type CodexProjectImportResult = CodexProjectSelection & {
   type: 'project';
   scope: 'project';
   status: 'imported' | 'exists' | 'skipped' | 'conflict' | 'failed';
@@ -74,14 +74,22 @@ try {
 } finally { db?.close(); }
 `;
 
-function code(error: unknown): string | undefined {
-  return (error as NodeJS.ErrnoException)?.code;
-}
+const code = (error: unknown) => (error as NodeJS.ErrnoException | null)?.code;
 
 async function sourceRoot(options: CodexProjectOptions): Promise<string> {
   const root = resolve(options.sourceRoot ?? join(homedir(), '.codex'));
   try { return await realpath(root); }
   catch (error) { if (code(error) === 'ENOENT') return root; throw error; }
+}
+
+function readSourceRow(value: unknown): SourceRow {
+  const row = value as SourceRow | null;
+  if (!row || typeof row.path !== 'string' || !isAbsolute(row.path) || row.path.includes('\0')
+    || typeof row.projectId !== 'string' || typeof row.name !== 'string'
+    || typeof row.revision !== 'string' || !Number.isInteger(row.position) || !Number.isInteger(row.rootPosition)) {
+    throw new Error('Invalid Codex project source');
+  }
+  return row;
 }
 
 async function readRows(root: string, signal?: AbortSignal): Promise<{ count: number; rows: SourceRow[] } | null> {
@@ -108,16 +116,7 @@ async function readRows(root: string, signal?: AbortSignal): Promise<{ count: nu
     || !Array.isArray(parsed.rows) || typeof parsed.count !== 'number') {
     throw new Error('Invalid Codex project source');
   }
-  const rows: SourceRow[] = [];
-  for (const row of parsed.rows as SourceRow[]) {
-    if (!row || typeof row.path !== 'string' || !isAbsolute(row.path) || row.path.includes('\0')
-      || typeof row.projectId !== 'string' || typeof row.name !== 'string'
-      || typeof row.revision !== 'string' || !Number.isInteger(row.position) || !Number.isInteger(row.rootPosition)) {
-      throw new Error('Invalid Codex project source');
-    }
-    rows.push(row);
-  }
-  return { count: parsed.count, rows };
+  return { count: parsed.count, rows: parsed.rows.map(readSourceRow) };
 }
 
 async function directoryState(directory: string): Promise<CodexProjectItem['status']> {
@@ -211,6 +210,7 @@ export async function registerImportedProject(directory: string, name: string, s
     if (project.archivedAt) return { status: 'skipped', reason: 'archived-target', target };
     // Once registered, finish the mount and report it even if cancellation
     // arrives. Cancellation is checked before the next item, not after commit.
+    if (existing) signal?.throwIfAborted();
     const opened = await openProject(project.id);
     if (opened.success) await ensureRegisteredProjectGroup(project);
     return opened.success ? { status: existing ? 'exists' : 'imported', target } : { status: 'failed', reason: 'open-failed', target };
@@ -224,12 +224,13 @@ export async function importCodexProjects(
   selection: readonly CodexProjectSelection[],
   options: CodexProjectOptions = {},
 ): Promise<CodexProjectImportResult[]> {
-  options.signal?.throwIfAborted();
+  const checkCanceled = () => options.signal?.throwIfAborted();
+  checkCanceled();
   const scan = await scanCodexProjects(options);
   const byId = new Map(scan.items.map(item => [item.localSourceId, item]));
   const results: CodexProjectImportResult[] = [];
   for (const selected of selection) {
-    options.signal?.throwIfAborted();
+    checkCanceled();
     const base = { localSourceId: selected.localSourceId, sourceFingerprint: selected.sourceFingerprint,
       type: 'project' as const, scope: 'project' as const };
     const item = byId.get(selected.localSourceId);

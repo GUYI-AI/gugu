@@ -57,17 +57,14 @@ export type SessionpageTimelineClient = {
 
 /** 设备接口报的错带 code(跨 bundle 时 instanceof 不可靠,按形状认)。 */
 function rpcErrorCode(err: unknown): string | null {
-  if (err && typeof err === 'object' && typeof (err as { code?: unknown }).code === 'string') {
-    return (err as { code: string }).code
-  }
-  return null
+  const code = err && typeof err === 'object' && 'code' in err ? err.code : null
+  return typeof code === 'string' ? code : null
 }
 
 /** A new session's first prompt and the client message id its create request gave it. */
 export type FirstPrompt = { id: string; text: string; sentAt: number }
 
 export type { AgentWatchPhase } from './timeline-cache'
-
 
 export type AgentWatchSession = {
   timeline: AgentWatchTimeline
@@ -111,11 +108,10 @@ const NO_SENDS: readonly PendingSend[] = []
 const timelineLog = rendererLogger('agent-watch/timeline')
 
 function newLocalId(): string {
-  const randomUUID = globalThis.crypto?.randomUUID
-  if (typeof randomUUID !== 'function') {
-    throw new Error('crypto.randomUUID is required to mint a sessionpage subscription / pending-send id')
-  }
-  return randomUUID.call(globalThis.crypto)
+  const browser: { crypto?: { randomUUID?: Crypto['randomUUID'] } } = globalThis
+  const randomUUID = browser.crypto?.randomUUID
+  if (typeof randomUUID !== 'function') throw new Error('crypto.randomUUID is required to mint a sessionpage subscription / pending-send id')
+  return randomUUID.call(browser.crypto)
 }
 
 function describe(err: unknown): string {
@@ -164,8 +160,9 @@ export function useTimelineSession(
   const [actionError, setActionError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   // 乐观发送按会话存(`key`):换了会话,上一条会话的那几句在渲染时就不认,❌ 靠 effect 事后清 —— 那样会在新会话里闪一帧。
+  const pendingKey = `${deviceId ?? ''}/${sessionId ?? ''}`
   const [pendingState, setPendingState] = useState<{ key: string; sends: readonly PendingSend[] }>(() => (firstPrompt
-    ? { key: `${deviceId ?? ''}/${sessionId ?? ''}`, sends: [{ id: firstPrompt.id, text: firstPrompt.text, sentAt: firstPrompt.sentAt, baseline: new Set(), accepted: true }] }
+    ? { key: pendingKey, sends: [{ id: firstPrompt.id, text: firstPrompt.text, sentAt: firstPrompt.sentAt, baseline: new Set(), accepted: true }] }
     : { key: '', sends: NO_SENDS }))
   const [respondingItemId, setRespondingItemId] = useState<string | null>(null)
 
@@ -215,35 +212,35 @@ export function useTimelineSession(
   const loadOlder = useCallback(async () => {
     if (!deviceId || !sessionId || !enabled) return
     const pinned = timelineRef.current
-    const oldest = pinned.turns[0]
+    const oldest = pinned.turns.at(0)
     if (!pinned.hasOlder || !oldest) return
     const generation = olderGeneration.current
     const identity = olderIdentityRef.current
-    if (olderRequest.current?.identity === identity && olderRequest.current.generation === generation) return olderRequest.current.promise
+    const inFlight = () => olderRequest.current
+    const request = inFlight()
+    if (request?.identity === identity && request.generation === generation) return request.promise
+    const stillCurrent = () => generation === olderGeneration.current && identity === olderIdentityRef.current
     const reading = (async () => {
       try {
         const older = await client.fetchOlder(deviceId, sessionId, oldest.id, undefined, lean)
-        if (generation !== olderGeneration.current || identity !== olderIdentityRef.current) return
+        if (!stillCurrent()) return
         setTimeline(current => {
-          if (generation !== olderGeneration.current || identity !== olderIdentityRef.current) return current
-          // A reset, or an After that dropped the oldest turn, owns the page. An After that only moved the tail does not:
-          // every delta of a streaming reply is one, and held to the same `seq` no older page could land while an agent was working.
-          if (current.cursor?.epoch !== pinned.cursor?.epoch || current.turns[0]?.id !== oldest.id) return current
+          // A reset or a push that removed the oldest turn invalidates the page; a tail-only update does not.
+          if (!stillCurrent() || current.cursor?.epoch !== pinned.cursor?.epoch || current.turns.at(0)?.id !== oldest.id) return current
           return prependOlder(current, older)
         })
       } catch (err) {
-        if (generation === olderGeneration.current && identity === olderIdentityRef.current) setActionError(describe(err))
+        if (stillCurrent()) setActionError(describe(err))
       }
     })()
     olderRequest.current = { identity, generation, promise: reading }
-    try { await reading } finally { if (olderRequest.current?.promise === reading) olderRequest.current = null }
+    try { await reading } finally { if (inFlight()?.promise === reading) olderRequest.current = null }
   }, [client, deviceId, sessionId, enabled, lean, setTimeline])
 
   /*
    * 回显到了的那几句在**渲染时**就让位(派生,❌ 等下面那个 effect:那样记录里那一行与乐观那一行
    * 会同屏一帧);effect 只负责把 state 收成同一份,免得已认领的留在 state 里被后来的记录再认一次。
    */
-  const pendingKey = `${deviceId ?? ''}/${sessionId ?? ''}`
   const ownSends = pendingState.key === pendingKey ? pendingState.sends : NO_SENDS
   const pendingSends = useMemo(
     () => settlePendingSends(ownSends, timeline.turns, timeline.queuedPrompts),
@@ -263,7 +260,7 @@ export function useTimelineSession(
     // 按下发送就画出来(pending-sends.ts 说了为什么):那台机器上的 agent 没在跑时,这次往返要先等它起来。
     // 还没和机器对过账就不画(SessionFollow.synced):认不准回显的乐观行宁可不要,退回等记录回来。
     const key = `${deviceId}/${sessionId}`
-    const pendingId = deviceId && sessionId && follows.get(sessionStreamKey({ deviceId, sessionId }))?.synced ? `pending:${newLocalId()}` : null
+    const pendingId = follows.get(sessionStreamKey({ deviceId, sessionId }))?.synced ? `pending:${newLocalId()}` : null
     // 受理/失败回来时人可能已经换到别的会话、在那边又发了一句:只动还是这条会话的那一份,❌ 把别人的清掉。
     const update = (next: (sends: readonly PendingSend[]) => readonly PendingSend[]) =>
       setPendingState((current) => (current.key === key ? { key, sends: next(current.sends) } : current))
@@ -342,7 +339,7 @@ export function useTimelineSession(
 /** What following a session's stream asks of its machine: pages, the subscription and its pushes, the link. */
 export type TimelineStreamClient = Pick<SessionpageTimelineClient, 'fetchSnapshot' | 'fetchAfter' | 'subscribeSession' | 'unsubscribeSession'
   | 'subscribeSessionEvents' | 'subscribeSessionErrors' | 'onLinkChange' | 'reconcileOnSubscribe'>
-export type FollowParams = { client: TimelineStreamClient; deviceId: string; sessionId: string; enabled: boolean; lean?: LeanPage }
+type FollowParams = { client: TimelineStreamClient; deviceId: string; sessionId: string; enabled: boolean; lean?: LeanPage }
 /** One follow of a session's host stream, shared by every page showing it (ref-counted); writes `sessionStreams`. */
 type SessionFollow = {
   params: FollowParams
@@ -425,8 +422,9 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
   const cacheKey = { deviceId, sessionId }
   const key = sessionStreamKey(cacheKey)
   const { write, setTimeline } = streamWriters(cacheKey)
-  const heldTimeline = () => sessionStreams.get()[key]?.timeline
+  const stream = (): SessionStreamState | undefined => sessionStreams.get()[key]
   let cancelled = false
+  const isCancelled = () => cancelled
   let needsFreshSnapshot = forceSnapshot
   let restarting = false
   const retiredEpochs = new Set<string>()
@@ -439,7 +437,7 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
     })
   }
   const applyResult = (result: TimelineAfterResult): boolean => {
-    const current = heldTimeline() ?? emptyAgentWatchTimeline()
+    const current = stream()?.timeline ?? emptyAgentWatchTimeline()
     const received = result.ok ? result.batch.cursor : result.snapshot.cursor
     const next = retiredEpochs.has(received.epoch) ? current : applyTimelineResult(current, result)
     if (next === current) {
@@ -461,8 +459,8 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
     setTimeline(() => next)
     return true
   }
+  const cached = stream()?.timeline ?? readCachedTimeline(cacheKey)
   if (!enabled) {
-    const cached = heldTimeline() ?? readCachedTimeline(cacheKey)
     write({ error: null, errorCode: null, link: 'lost', timeline: cached ?? emptyAgentWatchTimeline() })
     if (!cached) void hydrateCachedTimeline(cacheKey).then((stored) => { if (!cancelled && stored) write({ timeline: stored }) })
     return () => { cancelled = true }
@@ -477,7 +475,6 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
    * owner 2026-09-08 拍板要这一层:以前每次进页都得等机器把整份快照送过来才有东西看,
    * 于是首屏永远是「正在读取时间线…」。底稿不是事实源 —— 它只活到下面第一次对账为止。
    */
-  const cached = heldTimeline() ?? readCachedTimeline(cacheKey)
   if (!forceSnapshot && cached?.cursor) {
     follow.cursor = cached.cursor
     follow.ready = true
@@ -507,7 +504,7 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
         catchUpReported = false
         follow.synced = true
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         if (cancelled) return
         catchUpReported = true
         write({ link: 'lost', error: messageForUser(err), errorCode: rpcErrorCode(err) })
@@ -516,20 +513,12 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
   }
   follow.catchUp = catchUp
 
-  /*
-   * 内存里没有 ⇒ 这是**冷启动后第一次**进这条会话，去本地库里捞上次那份。
-   *
-   * 下面的 `loadSnapshot` 会先等这一步：装上了就只订阅 + 补差量，一次整份快照都不用拉。
-   * ❌ 不能不等就先拉快照 —— 那样"存了一份在本地"就只省下第一帧的空白，
-   * 该请求的照样请求了一遍，而 owner 要的正是**不要每次都重新去请求**。
-   * ⚠️ 但也不能无限等：本地库卡住（配额、被禁、另一个标签页占着升级）不该把打开会话拖死，
-   * 所以给它一个上限，超时就当没有存档，照旧整份拉。
-   */
+  // 冷启动先短暂等本地库；有游标直接订阅补差量，超时或没有缓存时拉快照。
   const hydrated: Promise<void> = forceSnapshot || cached
     ? Promise.resolve()
     : Promise.race([
         hydrateCachedTimeline(cacheKey),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), HYDRATE_BUDGET_MS)),
+        new Promise<null>(resolve => setTimeout(resolve, HYDRATE_BUDGET_MS, null)),
       ]).then((stored) => {
         if (cancelled || follow.ready || !stored) return
         follow.cursor = stored.cursor
@@ -568,23 +557,42 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
   let attempt = 0
   write({ waitingForRecord: false })
 
+  const reportLoadFailure = (err: unknown) => {
+    if (cancelled) return
+    const code = rpcErrorCode(err)
+    attempt += 1
+    // Retry recoverable failures before showing a page-level error.
+    const delay = follow.ready ? LOAD_RETRY_DELAYS_MS.at(attempt - 1) ?? null
+      : loadRetryDelay({ code, attempt, elapsedMs: Date.now() - startedAt })
+    if (delay !== null) {
+      // That machine did not answer: still tried again, but the page can say so meanwhile (link), ❌ a silent spinner.
+      if (code === 'timeout') write({ link: 'lost' })
+      // 记录还没写出来:留在 loading,过一会儿再读;❌ 不报红。
+      write({ waitingForRecord: code === 'record_not_found' })
+      if (code === 'record_not_found') follow.synced = true
+      retryTimer = setTimeout(() => { void loadSnapshot() }, delay)
+      return
+    }
+    write({ waitingForRecord: false, error: messageForUser(err), errorCode: code, link: 'lost', phase: follow.ready ? 'ready' : 'error' })
+  }
+
   const loadSnapshot = async (): Promise<void> => {
     try {
       await hydrated
-      if (cancelled) return
+      if (isCancelled()) return
       if (follow.ready && follow.cursor) {
         const cursor = follow.cursor
         // A cached phone open reconciles once even if the subscription push or its ACK is delayed.
         if (attempt === 0 && client.reconcileOnSubscribe) void catchUp()
         await client.subscribeSession(deviceId, sessionId, subscriptionId, cursor, lean)
-        if (cancelled || restarting) return
+        if (isCancelled() || restarting) return
         if (!catchUpReported) write({ waitingForRecord: false, error: null, errorCode: null, link: 'ok' })
         attempt = 0
         if (!client.reconcileOnSubscribe) follow.synced = true
         return
       }
       const snapshot = await client.fetchSnapshot(deviceId, sessionId, undefined, lean)
-      if (cancelled) return
+      if (isCancelled()) return
       follow.resetOlder()
       needsFreshSnapshot = false
       follow.cursor = snapshot.cursor
@@ -593,30 +601,11 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
       setTimeline((current) => applySnapshot(current, snapshot))
       write({ waitingForRecord: false, error: null, phase: 'ready' })
       await client.subscribeSession(deviceId, sessionId, subscriptionId, snapshot.cursor, lean)
-      if (cancelled) return
+      if (isCancelled()) return
       attempt = 0
       write({ errorCode: null, link: 'ok' })
     } catch (err) {
-      if (cancelled) return
-      const code = rpcErrorCode(err)
-      attempt += 1
-      /*
-       * ⚠️ 会自己好的失败**自己再试一次**,期间界面停在普通加载态 ——
-       * owner 2026-09-08:「不应该是先报一个红色的报错、等我刷新之后才显示出来」。
-       * 判据在 record-wait.ts(纯函数),三类各有一条会红的用例。
-       */
-      const delay = follow.ready ? LOAD_RETRY_DELAYS_MS[attempt - 1] ?? null
-        : loadRetryDelay({ code, attempt, elapsedMs: Date.now() - startedAt })
-      if (delay !== null) {
-        // That machine did not answer: still tried again, but the page can say so meanwhile (link), ❌ a silent spinner.
-        if (code === 'timeout') write({ link: 'lost' })
-        // 记录还没写出来:留在 loading,过一会儿再读;❌ 不报红。
-        write({ waitingForRecord: code === 'record_not_found' })
-        if (code === 'record_not_found') follow.synced = true
-        retryTimer = setTimeout(() => { void loadSnapshot() }, delay)
-        return
-      }
-      write({ waitingForRecord: false, error: messageForUser(err), errorCode: code, link: 'lost', phase: follow.ready ? 'ready' : 'error' })
+      reportLoadFailure(err)
     }
   }
   void loadSnapshot()
@@ -631,7 +620,7 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
     stopEvents()
     stopErrors?.()
     // 走之前把手里这份存下来:下次进来第一帧就有东西。
-    const current = heldTimeline()
+    const current = stream()?.timeline
     if (current) writeCachedTimeline(cacheKey, current)
     // 退订是尽力而为:页面已经走了,退订失败只会让宿主多推一会儿给没人听的 subscriptionId。
     void client.unsubscribeSession(deviceId, subscriptionId).catch(() => undefined)

@@ -21,16 +21,16 @@ export function FirstRunInstallProvider({ children, showNotification = true }: {
   const { t } = useTranslation('main')
   const { translate } = useSessionMessages()
   const installation = useAgentInstallationStatuses()
-  const [tasks, setTasks] = useState<InstallTask[]>([])
+  const [sessions, setTasks] = useState<InstallTask[]>([])
   const [hidden, setHidden] = useState(false)
-  const update = (task: InstallTask) => setTasks((current) => current.some((item) => item.id === task.id)
-    ? current.map((item) => item.id === task.id ? task : item)
-    : [...current, task])
+  const update = (session: InstallTask) => setTasks((current) => current.some((item) => item.id === session.id)
+    ? current.map((item) => item.id === session.id ? session : item)
+    : [...current, session])
 
   // 选 Agent 那页能退回再「继续」(规范:每页有上一步):已在装 / 装好的 ❌ 再排一次 —— 再排会撞上
   // 「已有安装在进行」报错。失败的照常能重试。
-  const current = useRef(tasks)
-  current.current = tasks
+  const current = useRef(sessions)
+  current.current = sessions
   const install = (id: FirstRunHarness, local: LocalCopy) => {
     update({ id, state: 'installing', local })
     void installation.installAsync({ id, method: 'mise' }).then((result) => {
@@ -52,7 +52,7 @@ export function FirstRunInstallProvider({ children, showNotification = true }: {
   const start = (ids: FirstRunHarness[]) => {
     setHidden(false)
     for (const id of ids) {
-      const known = current.current.find((task) => task.id === id)
+      const known = current.current.find((session) => session.id === id)
       if (known && known.state !== 'failed') continue
       update({ id, state: 'checking' })
       void readLocalCopy(id).then((local) => local.kind === 'usable' ? update({ id, state: 'done', local }) : install(id, local))
@@ -60,29 +60,29 @@ export function FirstRunInstallProvider({ children, showNotification = true }: {
     }
   }
 
-  useNotice('first-run-install', showNotification && tasks.length > 0 && !hidden ? {
+  useNotice('first-run-install', showNotification && sessions.length > 0 && !hidden ? {
     title: t('firstRun.backgroundInstall'), ongoing: true, onDismiss: () => setHidden(true),
     description: <div data-testid="first-run-install-notification">
-      {tasks.map((task) => <InstallTaskRow key={task.id} task={task} onRetry={() => start([task.id])}
-        onCancel={() => { void rpc.agents.cancelInstall(task.id).catch((error: unknown) => update({ ...task, error: messageForUser(error) })) }} />)}
+      {sessions.map((session) => <InstallTaskRow key={session.id} session={session} onRetry={() => start([session.id])}
+        onCancel={() => { void rpc.agents.cancelInstall(session.id).catch((error: unknown) => update({ ...session, error: messageForUser(error) })) }} />)}
     </div>,
   } : null)
 
   return <FirstRunInstallContext.Provider value={start}>{children}</FirstRunInstallContext.Provider>
 }
 
-function InstallTaskRow({ task, onRetry, onCancel }: { task: InstallTask; onRetry: () => void; onCancel: () => void }) {
+function InstallTaskRow({ session, onRetry, onCancel }: { session: InstallTask; onRetry: () => void; onCancel: () => void }) {
   const { t } = useTranslation('main')
-  const progress = useAgentInstallProgress(task.id, task.state === 'installing')
+  const progress = useAgentInstallProgress(session.id, session.state === 'installing')
   return (
     <div className="first-run-install-task">
       <div className="first-run-install-task-heading">
-        <span>{task.id === 'codex' ? 'Codex' : 'Claude'}</span>
-        {task.state === 'done' ? <span>{t('firstRun.harnessInstalled')}</span> : null}
-        {task.state === 'failed' ? <Button size="sm" variant="ghost" onClick={onRetry}>{t('firstRun.retry')}</Button> : null}
+        <span>{session.id === 'codex' ? 'Codex' : 'Claude'}</span>
+        {session.state === 'done' ? <span>{t('firstRun.harnessInstalled')}</span> : null}
+        {session.state === 'failed' ? <Button size="sm" variant="ghost" onClick={onRetry}>{t('firstRun.retry')}</Button> : null}
       </div>
-      {task.state === 'installing' ? <InstallProgressRow progress={progress} onCancel={onCancel} label={task.local && installReason(t, task.id, task.local)} /> : null}
-      {task.error ? <p className="ta-onb-error" role="alert">{task.error}</p> : null}
+      {session.state === 'installing' ? <InstallProgressRow progress={progress} onCancel={onCancel} label={session.local && installReason(t, session.id, session.local)} /> : null}
+      {session.error ? <p className="ta-onb-error" role="alert">{session.error}</p> : null}
     </div>
   )
 }

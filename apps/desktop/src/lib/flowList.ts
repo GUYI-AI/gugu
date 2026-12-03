@@ -31,7 +31,7 @@ export interface FlowListHandle {
 const rowAt = (content: HTMLElement, index: number) => content.querySelector<HTMLElement>(`:scope > [aria-posinset="${index + 1}"]`)
 
 /** 把列表放到落点:最新一条贴底;锚点行的上沿离视口顶 -offset 像素(与滚动记忆离开时量的同一个矩形)。 */
-export function placeAtLanding(scroller: HTMLElement, content: HTMLElement, landing: ListLanding): void {
+function placeAtLanding(scroller: HTMLElement, content: HTMLElement, landing: ListLanding): void {
   if (landing.index === 'LAST') { scroller.scrollTop = scroller.scrollHeight; return }
   const row = rowAt(content, landing.index)
   if (!row) { scroller.scrollTop = scroller.scrollHeight; return }
@@ -76,7 +76,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     const content = contentRef.current
     const view = scroller.getBoundingClientRect()
     const visible = content ? Array.from(content.children).filter((child) => { const r = child.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom }) : []
-    const row = visible.find((child) => child.getAttribute('aria-posinset') !== '1' && child.getBoundingClientRect().top >= view.top) ?? visible[0]
+    const row = visible.find((child) => child.getAttribute('aria-posinset') !== '1' && child.getBoundingClientRect().top >= view.top) ?? visible.at(0)
     anchorRef.current = row ? { row, top: row.getBoundingClientRect().top - view.top } : null
   }, [contentRef])
 
@@ -88,6 +88,9 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
   const lastFrameRef = useRef<{ key: Slice['key']; gap: number; top: number; at?: { row: Element; top: number } }>({ key: resetKey, gap: 0, top: 0 })
   if (lastFrameRef.current.key !== resetKey) lastFrameRef.current = { key: resetKey, gap: 0, top: 0 }
   const report = useCallback((scroller: HTMLElement) => {
+    // 藏着不排版(保留页 content-visibility:hidden)时读到的几何是冻住的 / 全 0,❌ 记成基准:
+    // 重新显示、补排这段时间进来的行时,按藏起来之前那份读数判「在底部就贴住」
+    if (typeof scroller.checkVisibility === 'function' && !scroller.checkVisibility()) return
     const range = rangeRef.current
     const gap = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop
     const atBottom = range.end === range.rowIds.length && gap <= atBottomThreshold
@@ -95,7 +98,8 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     const view = scroller.getBoundingClientRect().top
     let row = atBottom ? contentRef.current?.lastElementChild : null
     while (row?.previousElementSibling && row.getBoundingClientRect().top > view) row = row.previousElementSibling
-    lastFrameRef.current = { key: range.key, gap: Math.max(0, gap), top: scroller.scrollTop + Math.min(0, gap), at: row ? { row, top: row.getBoundingClientRect().top - view - Math.min(0, gap) } : undefined }
+    const overscroll = Math.min(0, gap)
+    lastFrameRef.current = { key: range.key, gap: Math.max(0, gap), top: scroller.scrollTop + overscroll, at: row ? { row, top: row.getBoundingClientRect().top - view - overscroll } : undefined }
     if (reportedRef.current !== atBottom) {
       reportedRef.current = atBottom
       callbacksRef.current.onAtBottomChange?.(atBottom)
@@ -104,20 +108,19 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
   // 底部离读者变远了(新消息、最后一条长高、视口变矮)且不是读者自己走的,才贴底。离底没比上一帧变大 = 什么都没变的重渲染,或上方变高、补挂被锚定
   // 吸收了(代码块空闲时才高亮,被 content-visibility 跳过的行滚到附近才排出来:「底部有一个范围会被不断吸」)。变大了,谁动的由视口顶上那一行回答:
   // 它往下挪了是读者往上走;scrollTop 只用来排除没有锚定时(WebKit)上方变高把它推下去 —— 那时 scrollTop 没变,照旧贴。那一行被裁掉了也贴。
-  const endMovedAway = useCallback((scroller: HTMLElement) => {
+  const followsTail = useCallback((scroller: HTMLElement) => {
+    if (!followRef.current || !atBottomRef.current) return false
     const last = lastFrameRef.current, at = last.at?.row.isConnected ? last.at : null
     return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > last.gap + 1 && !(at && at.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top > at.top + 1 && Math.abs(scroller.scrollTop - last.top) > 1)
   }, [])
-  const followsTail = useCallback((scroller: HTMLElement) => followRef.current && atBottomRef.current && endMovedAway(scroller), [endMovedAway])
 
   // 落点按挂载读一次 —— 调用方的落点在恢复落定后会变。
   const landingRef = useRef({ key: resetKey, landing })
   if (landingRef.current.key !== resetKey) { landingRef.current = { key: resetKey, landing }; reportedRef.current = null }
   const [slice, setSlice] = useState<Slice>(() => firstSlice(resetKey, landing ?? { index: 'LAST', align: 'end' }, rowIds))
   if (slice.key !== resetKey || (rowIds.length > 0 && slice.fromId === undefined)) setSlice(firstSlice(resetKey, landingRef.current.landing ?? { index: 'LAST', align: 'end' }, rowIds))
-  const from = rowIds.indexOf(slice.fromId ?? '')
+  const start = Math.max(0, rowIds.indexOf(slice.fromId ?? ''))
   const to = slice.toId === undefined ? -1 : rowIds.indexOf(slice.toId)
-  const start = Math.max(0, from)
   const end = to < 0 ? rowIds.length : to + 1
 
   rangeRef.current = { key: resetKey, rowIds, start, end }
@@ -143,15 +146,14 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
   // rows are still on screen, so measure it here — once per head change — instead of on every scroll event.
   const dataHead = rowIds[0]
   const measuredHeadRef = useRef({ headKey, dataHead, key: resetKey })
-  if (measuredHeadRef.current.headKey !== headKey || measuredHeadRef.current.dataHead !== dataHead) {
-    const sameList = measuredHeadRef.current.key === resetKey
-    const prepended = sameList && measuredHeadRef.current.dataHead !== dataHead
+  const previousHead = measuredHeadRef.current
+  if (previousHead.headKey !== headKey || previousHead.dataHead !== dataHead) {
     measuredHeadRef.current = { headKey, dataHead, key: resetKey }
     const scroller = scrollerRef.current
-    if (scroller && sameList) {
+    if (scroller && previousHead.key === resetKey) {
       capture(scroller)
       // 旧首行接上历史后会丢掉日期头;近顶时让新头和它在同次提交出现,避免负向补偿先被0夹住。
-      if (prepended && start > 0 && scroller.scrollTop < scroller.clientHeight) {
+      if (previousHead.dataHead !== dataHead && start > 0 && scroller.scrollTop < scroller.clientHeight) {
         setSlice(s => ({ ...s, fromId: rowIds[Math.max(0, start - GROW_ROWS)] }))
       }
     }
@@ -211,7 +213,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
   useLayoutEffect(() => {
     const scroller = scrollerRef.current, content = contentRef.current
     if (!scroller || !content || typeof ResizeObserver === 'undefined') return
-    // 每次读数都先问「离底变远是谁动的」(endMovedAway)再判电平。滚动的绘制后读数也一样:它可能先于 ResizeObserver 看到
+    // 每次读数都先问「离底变远是谁动的」再判电平。滚动的绘制后读数也一样:它可能先于 ResizeObserver 看到
     // 刚长出来的高度(长高落在绘制之后的任务里),直接判电平就把内容长高当成了读者往上走。
     const settle = () => {
       if (followsTail(scroller)) scroller.scrollTop = scroller.scrollHeight
@@ -240,7 +242,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
         const key = event as KeyboardEvent
         if (!(key.metaKey || key.ctrlKey) || key.altKey || key.shiftKey || key.key.toLowerCase() !== 'a') return
       }
-      if ((event.target as Element | null)?.closest?.('input,textarea,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')) return
+      if (event.target instanceof Element && event.target.closest('input,textarea,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')) return
       const range = rangeRef.current
       if (range.start === 0 && range.end === range.rowIds.length) return
       flushSync(() => setSlice(s => ({ ...s, fromId: range.rowIds[0], toId: undefined })))

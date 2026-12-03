@@ -3,7 +3,7 @@ import { WidgetBubble } from '@/components/chat/WidgetBubble';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { followRendererSession } from '@/lib/replica';
-import { sharedAppPackages } from '@/components/extensionBundle/packageReplicas';
+import { sharedAppPackages } from '@/components/appBundle/packageReplicas';
 
 const state = vi.hoisted(() => ({
   manifests: [] as { id: string; version: string; contributes: { tabs: { name: string; widget?: { height: number } }[] } }[],
@@ -20,15 +20,15 @@ vi.mock('@/lib/widgetRegistry', async original => {
     id: message.id, widget: parseWidgetMessage(message.content), senderId: 'agent',
   }) };
 });
-vi.mock('@/components/extensionBundle/sharedPackages', async original => ({
+vi.mock('@/components/appBundle/sharedPackages', async original => ({
   ...(await original<object>()),
   // The chat's attachments: one card per package shared, read for its manifest (sharedAppPackages' read).
   chatPackageCards: async () => [...state.shared.values()].map((shared: ReturnType<typeof pkg>) => shared.card),
   readPackageSummary: async () => ({ ok: true, manifest: [...state.shared.values()][0].manifest }),
 }));
-vi.mock('@renderer/features/extensions/extension-view-layer', () => ({ ExtensionPage: () => <div>Widget view</div> }));
+vi.mock('@renderer/features/apps/app-view-layer', () => ({ AppPage: () => <div>Widget view</div> }));
 vi.mock('@/components/appSlot/PhoneAppFrame', () => ({ PhoneAppFrame: () => <div>Widget view</div> }));
-vi.mock('@renderer/features/extensions/installed-extensions', async original => {
+vi.mock('@renderer/features/apps/installed-apps', async original => {
   const installed = {
   isLoaded: true, get manifests() { return state.manifests; }, origins: {},
   manifestFor: (id: string) => state.manifests.find(m => m.id === id), isEnabled: () => true,
@@ -81,7 +81,7 @@ it('offers a later chat package without reloading the widget', async () => {
   await until('the chat\'s packages were read: none yet', () => sharedAppPackages.peek('chat').state === 'value');
   expect(button()).toBeUndefined();
   state.shared = new Map([['vote', pkg()]]);
-  // A package sent in the chat (the account revision's log push, ExtensionForwardHost): the chat is read again.
+  // A package sent in the chat (its arrival on the list's channels, ExtensionForwardHost): the chat is read again.
   void sharedAppPackages.refresh('chat');
   await until('the newly shared App is offered', () => !!button());
 });

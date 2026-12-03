@@ -5,7 +5,7 @@ import { getProjectStore, projectViewKind } from '@renderer/features/projects/st
 import { machineLibraryHost } from '@renderer/features/library/library-host';
 import { ComposerProjectPicker } from '@renderer/features/sessions/composer-context-tray';
 import { ComposerTray } from '@renderer/features/sessions/composer-tray';
-import { NewSessionComposer } from '@renderer/features/sessions/new-session-page';
+import { NewSessionComposer } from '@renderer/features/sessions/new-session-composer';
 import { NEW_SESSION_DRAFT_KEY, composerDrafts, projectDraftKey } from '@renderer/features/sessions/composer-drafts';
 import { machineComposerProps } from '@renderer/features/sessions/use-machine-create-target';
 import {
@@ -16,7 +16,7 @@ import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { ComposerFolderPicker } from './composer-folder-picker';
 import { useProjectFolderStage, type ProjectFolderStage } from './project-folder-stage';
-import { prepareProjectTask } from '@renderer/features/projects/project-task-entry';
+import { prepareProjectSession } from '@renderer/features/projects/project-session-entry';
 import { composerVerbLook } from '@renderer/features/sessions/composer-verb-tag';
 import type { ComposerVerbLook } from '@renderer/features/sessions/session-config/initial-session-section';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -40,10 +40,10 @@ export const ProjectHome = observer(function ProjectHome({ projectId }: { projec
           {stage.card}
         </div>
 
-        <ProjectTaskComposer
+        <ProjectSessionComposer
           projectId={projectId}
           stage={stage}
-          verb={composerVerbLook('task', { label: translate('taskDispatch.task') })}
+          verb={composerVerbLook('task', { label: translate('sessionDispatch.task') })}
           placeholder={translate('projects.home.hero', { projectName: stage.displayName })}
         />
       </div>
@@ -53,9 +53,9 @@ export const ProjectHome = observer(function ProjectHome({ projectId }: { projec
 /**
  * 在项目里开新任务的那个框:托盘(项目 · 设备 · 文件夹)+ 新建框。项目首页摆着它;群里已有消息时,项目块里点「新任务」
  * 换上来的也是它(gugu-dev#181 ⑦ ⑧ 同一个样子),❌ 另画一份。
- * 输入框是新建任务页那一个(托盘 + NewSessionComposer):首句落成项目群里的一张任务卡,发完人留在项目块里。
+ * 输入框是新建任务页那一个(托盘 + NewSessionComposer):首句落成项目群里的一张 Agent 卡,发完人留在项目块里。
  */
-export const ProjectTaskComposer = observer(function ProjectTaskComposer({
+export const ProjectSessionComposer = observer(function ProjectSessionComposer({
   projectId,
   stage,
   verb,
@@ -90,7 +90,7 @@ export const ProjectTaskComposer = observer(function ProjectTaskComposer({
       navigate('new-session');
       return;
     }
-    prepareProjectTask(nextId, projectDraftKey(projectId));
+    prepareProjectSession(nextId, projectDraftKey(projectId));
     navigate('project', { projectId: nextId });
   };
   return (
@@ -115,8 +115,9 @@ export const ProjectTaskComposer = observer(function ProjectTaskComposer({
               // 选了别的机器上的文件夹 = 换了创建目标(那台机器上的本地项目):同样整棵重挂;草稿按这一页暂存,跟着走。
               key={targetProjectId}
               draftKey={projectDraftKey(projectId)}
-              // gugu-dev#181 在项目里派任务:首句落成项目群里的一张任务卡,发完人留在项目块里(点卡把会话拼到右边)。
-              taskChatId={accountProjectsStore.projectOfLocal(rowId)?.chatId}
+              // gugu-dev#181 在项目里派任务:首句落成项目群里的一张 Agent 卡,发完人留在项目块里(点卡把会话拼到右边)。
+              agentCardChatId={accountProjectsStore.projectOfLocal(rowId)?.chatId}
+              joinsProjectGroup
               placeholder={placeholder}
               verb={verb}
               workspaceId={scopedFolders.chosen?.workspaceId ?? null}

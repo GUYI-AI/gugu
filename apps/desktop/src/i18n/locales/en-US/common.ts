@@ -14,16 +14,9 @@ export default {
     "naming": "Generating name…"
   },
   "needsYou": {
-    "title": "Needs you",
-    "waitingTasks": "Tasks waiting for you",
-    "count": "Needs you · {{count}}",
-    "loading": "Reading the request…",
-    "sourceTask": "From task · {{title}}"
+    "title": "Needs you"
   },
   "actions": {
-    "copiedAgentId": "Agent ID copied",
-    "copiedGuguNumber": "Gugu ID copied",
-    "copiedLink": "Link copied",
     "copy": "Copy",
     "copyFailed": "Could not copy"
   },
@@ -54,6 +47,8 @@ export default {
     }
   },
   "connection": {
+    "checkDeviceAfterMigration": "Open Gugu and check the network on “{{device}}”. If you just moved your account, sign in there with the same email to continue the original agents.",
+    "signInOnDevice": "Sign in to Gugu with the same email on “{{device}}” to continue the original agents.",
     "online": "Online",
     "connecting": "Connecting",
     "deviceOffline": "Device offline",
@@ -93,23 +88,15 @@ export default {
     "makePublicFailed": "Could not make the agent public",
     "title": "Share Agent"
   },
-  "brand": {
-    "documentTitle": "Gugu"
-  },
   "dialog": {
     "close": "Close dialog",
     "label": "Dialog"
   },
   "errors": {
-    "offline": "Could not connect. Check your network and try again.",
-    "operationFailed": "The operation failed. Try again later.",
-    "permissionDenied": "You do not have permission to do this."
+    "offline": "Could not connect. Check your network and try again."
   },
   "locale": {
-    "enUS": "English",
-    "label": "Language",
-    "system": "System default",
-    "zhCN": "简体中文"
+    "label": "Language"
   },
   "relativeTime": {
     "daysAgo": "{{count}} days ago",

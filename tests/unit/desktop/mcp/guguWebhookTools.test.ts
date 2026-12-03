@@ -1,15 +1,21 @@
 // #3934 The webhook tool an owner or admin Agent uses (owner 11-26 21:39): the same six database functions as the app,
 // acting as the session's own Agent. The list carries no address; create, address and rotate return it.
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { registerGuguCatalogTools } from '../../../../apps/desktop/electron/mcp/gugu-catalog-tools'
 // @ts-expect-error — the injected MCP server is an untyped .mjs; the runtime import works.
 import { callTool as callToolImpl, createGuguImServer } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 
+const guguHome = mkdtempSync(join(tmpdir(), 'gugu-webhook-test-'))
+afterAll(() => rmSync(guguHome, { recursive: true, force: true }))
+
 const CONTEXT = {
-  supabaseUrl: 'https://db.example.test', anonKey: '', agentId: 'agent-1', threadRootId: null,
-  guguHome: '/tmp/gugu-im-test', getAccessToken: async () => '',
+  supabaseUrl: 'https://db.example.test', anonKey: '', agentId: 'agent-1',
+  guguHome, getAccessToken: async () => '',
 }
 const GROUP = 'c0000000-0000-4000-8000-000000000001'
 const HOOK = 'b0000000-0000-4000-8000-000000000002'

@@ -20,6 +20,8 @@ Object.defineProperty(window, 'electronAPI', {
   value: { invoke: async () => [], eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '' },
 });
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 let store: InstanceType<typeof AcpChatStore> | null = null;
@@ -34,7 +36,7 @@ afterEach(() => {
 });
 
 describe('recoverable startup failure through the real composer', () => {
-  it('click and Enter both reach the custody send, while an uninstalled engine remains disabled', async () => {
+  it('click and Enter both reach the custody send, and so does a send after an engine was missing', async () => {
     registerSessionLocaleResources();
     sendThroughCustody.mockClear();
     store = new AcpChatStore('queue-5939', 'project');
@@ -74,9 +76,11 @@ describe('recoverable startup failure through the real composer', () => {
     await until('Enter send reaches the custody send', () => sendThroughCustody.mock.calls.length >= 2);
     expect(sendThroughCustody.mock.calls.length).toBe(2);
     expect((sendThroughCustody.mock.calls as unknown as [unknown, string][]).map(([, text]) => text)).toEqual(['queued by button', 'queued by Enter']);
+    // A start that failed for a missing engine is not the end: once it is installed, sending starts the session again.
     runInAction(() => { current.loadError = { kind: 'harness_not_installed', message: 'Install first' }; });
-    const sendButton = page.getByRole('button', { name: translateSessionMessage('composer.sendMessage') });
-    await until('send button disables for an uninstalled engine', () => (sendButton.query() as HTMLButtonElement | null)?.disabled === true);
-    await expect.element(sendButton).toBeDisabled();
+    await editor.click();
+    await userEvent.keyboard('after the install{Enter}');
+    await until('a send after a missing engine reaches the custody send', () => sendThroughCustody.mock.calls.length >= 3);
+    expect((sendThroughCustody.mock.calls as unknown as [unknown, string][]).map(([, text]) => text).at(-1)).toBe('after the install');
   });
 });

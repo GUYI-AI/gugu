@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { browserControlsRegistry } from '@renderer/features/browser/browser-controls-registry';
 import { COMMANDS } from '@shared/commands';
 import { createSessionCommandProvider } from './commands';
 
@@ -161,6 +162,8 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     },
   },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 
 function activeBrowserTab() {
   const session = {
@@ -236,6 +239,59 @@ describe('createSessionCommandProvider', () => {
       isPinned: false,
     });
 
+  });
+
+  it('does not read task context or expose commands before provisioning', () => {
+    mocks.getSessionPageStore.mockReturnValue({ state: 'pending' });
+
+    expect(createSessionCommandProvider('project-1', 'conversation-1').getCommands()).toEqual([]);
+    expect(mocks.getSessionView).not.toHaveBeenCalled();
+    expect(mocks.getSessionGitWorktreeStore).not.toHaveBeenCalled();
+  });
+
+  it('uses the focused active browser across split panes', () => {
+    const tab = activeBrowserTab();
+    const browser = (browserId: string, isFocused: boolean, isActive: boolean) => ({
+      ...tab,
+      isFocused,
+      isActive,
+      resource: {
+        browserId,
+        session: { ...tab.resource.session, browserId, canGoBack: true, currentUrl: `https://${browserId}.example.test/` },
+      },
+    });
+    mocks.getSessionView.mockReturnValue({
+      paneLayout: { focusedPane: null },
+      activePane: { resolvedTabs: [
+        browser('left', false, true),
+        browser('inactive', true, false),
+        browser('right', true, true),
+      ] },
+    });
+    const commands = createSessionCommandProvider('project-1', 'conversation-1').getCommands();
+    const back = commands.find(command => command.id === 'session.browserGoBack');
+    const external = commands.find(command => command.id === 'session.browserOpenExternal');
+
+    expect(back?.enabled).toBe(true);
+    back?.execute();
+    external?.execute();
+
+    expect(browserControlsRegistry.get).toHaveBeenCalledExactlyOnceWith('right');
+    expect(mocks.goBack).toHaveBeenCalledTimes(1);
+    expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith('https://right.example.test/');
+  });
+
+  it('keeps local browser URLs inside the app', () => {
+    const tab = activeBrowserTab();
+    tab.resource.session.currentUrl = 'file:///tmp/preview.txt';
+    mocks.getSessionView.mockReturnValue({ paneLayout: { focusedPane: null }, activePane: { resolvedTabs: [tab] } });
+
+    const external = createSessionCommandProvider('project-1', 'conversation-1').getCommands()
+      .find(command => command.id === 'session.browserOpenExternal');
+    expect(external?.enabled).toBe(true);
+    external?.execute();
+
+    expect(mocks.openExternal).not.toHaveBeenCalled();
   });
 
   it('only exposes catalogued command ids', () => {
@@ -404,7 +460,7 @@ describe('createSessionCommandProvider', () => {
     expect(archiveSession).toHaveBeenCalled();
     expect(mocks.navigate).not.toHaveBeenCalled();
     expect(mocks.toast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'task.archiveTaskFailed', variant: 'destructive' })
+      expect.objectContaining({ title: 'session.archiveTaskFailed', variant: 'destructive' })
     );
   });
 
@@ -426,7 +482,7 @@ describe('createSessionCommandProvider', () => {
 
     it.each([
       [false, 'task.pin'],
-      [true, 'task.unpin'],
+      [true, 'session.unpin'],
     ])('reports and toggles the current task pin state', (isPinned, label) => {
       const setPinned = vi.fn();
       mocks.getSessionPageStore.mockReturnValue({

@@ -19,6 +19,8 @@ vi.mock('@renderer/lib/ipc', () => ({
 
 // formatReport's module reads agent names from appState; the unit test needs none of it.
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: {} }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({}));
 
 function snapshot(timestamp: number): ResourceSnapshot {

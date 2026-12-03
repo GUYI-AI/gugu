@@ -13,11 +13,9 @@ const io = vi.hoisted(() => ({
   readFirstRunProgress: vi.fn(),
   writeOccupation: vi.fn(async () => undefined),
   finishFirstRun: vi.fn(async () => '2026-10-16T00:00:00Z'),
-  startFirstRunHints: vi.fn(async () => undefined),
   enrollSampleProject: vi.fn(async (_userId: string) => undefined),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/firstRunHints', () => ({ startFirstRunHints: io.startFirstRunHints, readFirstRunHints: vi.fn(async () => null), parseFirstRunHints: () => null, allFirstRunHintsDismissed: () => true, dismissFirstRunHints: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject }))
 const auth = vi.hoisted(() => ({ updateNickname: vi.fn(async () => ({ success: true })), updateAvatar: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: auth }))
@@ -204,6 +202,37 @@ describe('first run gate (#7348)', () => {
     }
   })
 
+  it('keeps a failed avatar upload on the profile and accepts a retry of the same file', async () => {
+    io.readFirstRunProgress.mockResolvedValue({ stage: 'profile', occupation: { key: 'research' } })
+    const upload = Promise.withResolvers<{ success: false; error: string }>()
+    auth.updateAvatar.mockReturnValueOnce(upload.promise)
+      .mockResolvedValueOnce({ success: true, avatarUrl: 'https://example.test/fixture-avatar.png' })
+    const harness = await renderGate()
+    try {
+      await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile'), 'profile screen')
+      const file = new File(['fixture image bytes'], 'avatar.png', { type: 'image/png' })
+      const input = harness.container.querySelector<HTMLInputElement>('input[type="file"]')!
+      const avatarButton = harness.container.querySelector<HTMLButtonElement>('[data-testid="first-run-avatar"]')!
+      const continueButton = harness.container.querySelector<HTMLButtonElement>('[data-testid="first-run-profile-continue"]')!
+      Object.defineProperty(input, 'files', { value: [file] })
+
+      await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+      expect(avatarButton.disabled).toBe(true)
+      expect(continueButton.disabled).toBe(true)
+      await act(async () => { upload.resolve({ success: false, error: 'Fixture upload failed' }) })
+      expect(harness.container.querySelector('.ta-onb-error[role="alert"]')?.textContent).toBe('Fixture upload failed')
+      expect(continueButton.disabled).toBe(false)
+      expect(io.finishFirstRun).not.toHaveBeenCalled()
+
+      await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+      expect(auth.updateAvatar.mock.calls).toEqual([['u1', file], ['u1', file]])
+      expect(harness.container.querySelector('.ta-onb-error[role="alert"]')).toBeNull()
+      expect(avatarButton.disabled).toBe(false)
+    } finally {
+      harness.cleanup()
+    }
+  })
+
   it('profile: name prefilled, occupation required ("other" needs its sentence); its 「continue」 finishes the first run', async () => {
     io.readFirstRunProgress.mockResolvedValue({ stage: 'profile', occupation: null })
     const harness = await renderGate()
@@ -225,7 +254,6 @@ describe('first run gate (#7348)', () => {
       expect(auth.updateNickname).toHaveBeenCalledWith('u1', 'Neo')
       expect(io.writeOccupation).toHaveBeenCalledWith('u1', { key: 'other', text: '律师' })
       // #709 the sample project is enrolled before the first run is recorded as finished.
-      expect(io.startFirstRunHints).toHaveBeenCalledWith('u1')
       expect(io.enrollSampleProject).toHaveBeenCalledWith('u1')
       expect(io.enrollSampleProject.mock.invocationCallOrder[0]).toBeLessThan(io.finishFirstRun.mock.invocationCallOrder[0]!)
       expect(io.rememberFirstRunDone).toHaveBeenCalledWith('u1')
@@ -248,9 +276,9 @@ describe('first run gate (#7348)', () => {
     } finally { harness.cleanup() }
   })
 
-  it('does not finish the first run if enrolling account hint progress fails; 「continue」 again does', async () => {
+  it('does not finish the first run if enrolling the sample project fails; 「continue」 again does', async () => {
     io.readFirstRunProgress.mockResolvedValue({ stage: 'intro', occupation: { key: 'design' } })
-    io.startFirstRunHints.mockRejectedValueOnce(new Error('hint progress unavailable'))
+    io.enrollSampleProject.mockRejectedValueOnce(new Error('sample project unavailable'))
     const harness = await renderGate()
     try {
       await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile-continue'), 'profile')

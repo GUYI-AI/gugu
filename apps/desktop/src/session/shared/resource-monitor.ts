@@ -1,9 +1,10 @@
+import type { TurnHandover } from '@gugu/session-core/session-record/contract';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import type { RendererMetrics } from './renderer-metrics';
 export const RESOURCE_MONITOR_WINDOW_NAME = 'gugu-aux:resource-monitor';
 export type ResourceContext = {
   unavailable?: string;
-  localTasks?: { total: number; running: number; waiting: number; scheduled: number; unknown: number };
+  localSessions?: { total: number; running: number; waiting: number; scheduled: number; unknown: number };
   windows: { id: number; title: string; focused: boolean; visible: boolean; minimized: boolean }[];
 };
 export const RESOURCE_HISTORY_LIMITS = { points: 10_000, bytes: 64 * 1024 * 1024, ageMs: 24 * 60 * 60 * 1000 };
@@ -113,7 +114,7 @@ export interface ResourceCapture {
   longTasks: number;
   longTaskMs: number;
   /** The ten longest. */
-  tasks: ResourceCaptureTask[];
+  sessions: ResourceCaptureTask[];
 }
 
 export const RESOURCE_RECENT_WINDOW_MS = 60_000;
@@ -151,7 +152,12 @@ export interface ResourceSnapshot {
   recordingError?: string;
   /** Only while an open monitor page has advanced diagnostics expanded. */
   internals?: { renderers: RendererMetrics[] };
+  /** Turn handovers since the app started (`turn-handovers.ts`). */
+  turnHandovers?: TurnHandoverCounts;
 }
+
+/** By harness: how many running turns gave way to the record's copy under the runtime's name (`kept`), or why not. */
+export type TurnHandoverCounts = Record<string, Partial<Record<TurnHandover, number>>>;
 
 export interface ResourceProcessGroup {
   id: string;

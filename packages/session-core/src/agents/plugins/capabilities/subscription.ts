@@ -1,6 +1,6 @@
 import { definePluginCapability } from '@gugu/session-shared/plugins';
 import z from 'zod';
-import type { AgentAuthContext } from './auth';
+import type { AgentAuthContext, AgentAuthStatus } from './auth';
 
 /**
  * 「这家 harness 在这台电脑上，用户自己登的是谁的钱、什么套餐、这一期还剩多少」(product spec)。
@@ -104,8 +104,12 @@ export const subscriptionUsageReadingSchema = z.discriminatedUnion('kind', [
 export type SubscriptionUsageReading = z.infer<typeof subscriptionUsageReadingSchema>;
 
 export type ISubscriptionBehavior = {
-  /** 谁付钱 + 套餐。优先本机读数；可握手查询厂商的正式套餐字段，但绝不触发登录或模型推理。 */
-  readPlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReading>;
+  /**
+   * 谁付钱 + 套餐。优先本机读数；可握手查询厂商的正式套餐字段，但绝不触发登录或模型推理。
+   * `signIn` 是宿主这一刻的登录读数(AgentAuthManager 那一份):登录检查本身就说了套餐的家从这里拿,
+   * ❌ 再起一次同一个检查(gugu-dev#1874)。
+   */
+  readPlan(ctx: AgentAuthContext, signIn: AgentAuthStatus): Promise<SubscriptionPlanReading>;
   /** 这一期还剩多少。可以联网、可以起这家自己的程序去问;拿到 `readPlan` 的结果，据此决定问不问。 */
   readUsage(ctx: AgentAuthContext, plan: SubscriptionPlanReading): Promise<SubscriptionUsageReading>;
 };

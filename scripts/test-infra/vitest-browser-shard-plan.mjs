@@ -1,3 +1,5 @@
+import { createServer } from 'node:net'
+
 const MAX_SHARDS = 16
 
 /** Compose disjoint CI groups with the existing per-runner browser processes. */
@@ -27,5 +29,33 @@ export function browserShardPlan(argv, cores) {
   return {
     args, total,
     shards: Array.from({ length: total }, (_, i) => ({ index: (group - 1) * total + i + 1, total: globalTotal })),
+  }
+}
+
+/**
+ * Below every system ephemeral range (Linux 32768–60999, macOS 49152–65535): a port the kernel hands out for an outgoing
+ * connection or a listen(0) can be one just released here, and the shard that was given it then fails to bind.
+ */
+export const BROWSER_PORT_RANGE = [20000, 32767]
+
+/**
+ * `count` free loopback ports from `range`, probed from a random start (concurrent runs on one host rarely meet), all
+ * held until every one is known so no two coincide. Fails loudly when the range has too few.
+ */
+export async function reserveBrowserPorts(count, [low, high] = BROWSER_PORT_RANGE, start = low + Math.floor(Math.random() * (high - low + 1))) {
+  const servers = [], ports = []
+  try {
+    for (let i = 0; ports.length < count && i <= high - low; i += 1) {
+      const port = low + (start - low + i) % (high - low + 1)
+      const server = createServer()
+      if (await new Promise(resolve => { server.once('error', () => resolve(false)); server.listen(port, '127.0.0.1', () => resolve(true)) })) {
+        servers.push(server)
+        ports.push(port)
+      }
+    }
+    if (ports.length < count) throw new Error(`Only ${ports.length} of ${count} free browser ports in ${low}-${high}`)
+    return ports
+  } finally {
+    await Promise.all(servers.map(server => new Promise(resolve => server.close(resolve))))
   }
 }

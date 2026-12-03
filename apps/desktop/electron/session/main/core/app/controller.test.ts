@@ -4,10 +4,8 @@ import { registerRPCRouter } from '@shared/lib/ipc/rpc';
 const clipboardWriteText = vi.hoisted(() => vi.fn());
 vi.mock('./service', () => ({ appService: { clipboardWriteText } }));
 vi.mock('@main/core/app/session-home-dir', () => ({ legacySessionHomeDir: vi.fn(), migrateLegacySessionHome: vi.fn(), sessionHomeDir: vi.fn() }));
-vi.mock('@main/lib/file-logger', () => ({ getDiagnosticLogAttachment: vi.fn() }));
 vi.mock('@main/lib/logger', () => ({ log: {} }));
 vi.mock('../projects/utils', () => ({ resolveWorkspace: vi.fn() }));
-vi.mock('./assistant-app', () => ({ callAssistantApp: vi.fn() }));
 
 import { appController } from './controller';
 

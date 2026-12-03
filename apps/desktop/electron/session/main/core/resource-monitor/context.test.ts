@@ -20,7 +20,7 @@ it('collects main-process facts only on demand, without sending IPC or installin
     expect(mocks.statuses).not.toHaveBeenCalled();
     expect(mocks.windows).not.toHaveBeenCalled();
     const context = await collectResourceContext();
-    expect(context.localTasks).toEqual({ total: 4, running: 1, waiting: 1, scheduled: 1, unknown: 1 });
+    expect(context.localSessions).toEqual({ total: 4, running: 1, waiting: 1, scheduled: 1, unknown: 1 });
     expect(context.windows).toEqual([{ id: 9, title: 'Editor', focused: true, visible: true, minimized: false }]);
     expect(mocks.send).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
@@ -29,7 +29,7 @@ it('collects main-process facts only on demand, without sending IPC or installin
 it('keeps window facts and marks task readings unknown on failure', async () => {
   mocks.statuses.mockRejectedValueOnce(new Error('read failed'));
   const context = await collectResourceContext();
-  expect(context.localTasks).toBeUndefined();
+  expect(context.localSessions).toBeUndefined();
   expect(context.unavailable).toContain('unavailable');
   expect(context.windows).toHaveLength(1);
 });

@@ -34,7 +34,7 @@ import type { SessionAutonomyCapability } from '@gugu/session-core/agents/plugin
  *
  * ❌ 别绕过这个函数直接拼 `permission` 块。
  */
-export type OpenCodeFamilyPermissionAction = 'ask' | 'allow' | 'deny';
+type OpenCodeFamilyPermissionAction = 'ask' | 'allow' | 'deny';
 
 export interface OpenCodeFamilyPermissionSpec {
   /** 报错串里的人类可读名，例如 `OpenCode` / `MiMo-Code`。 */

@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PasswordItem, PasswordSaveDraft, PasswordSnapshot, PasswordUiCommand, PasswordUiReply } from '../../../../packages/core/src/shared/passwordBetaProtocol'
 import { requestPasswordFill } from '../../../../packages/core/src/shared/passwordBetaProtocol'
-import { createNode, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
+import { clickElement, createNode, createReactHarness, renderWithAppProviders, typeInto, waitForCondition } from '../../../support/testHarness'
 
 
 const item = (id: string, name: string): PasswordItem => ({
@@ -134,5 +134,97 @@ describe('「去填写」 opens the form an Agent\'s save request asks for', () 
     await act(async () => { requestPasswordFill('req-gone') })
     await waitForCondition(() => text().includes('此保存请求已处理或已过期'), 'not said')
     expect(harness.container.querySelector('[data-testid="password-form"]')).toBeNull()
+  })
+})
+
+describe('credential editing and detail', () => {
+  function findElement<T extends HTMLElement>(selector: string): T {
+    const element = harness.container.querySelector<T>(selector)
+    if (!element) throw new Error(`Password settings element not drawn: ${selector}`)
+    return element
+  }
+
+  it('merges an Agent proposal with stored fields and submits the existing reference', async () => {
+    const credential: PasswordItem = {
+      ...item('example', 'Existing'),
+      account: 'stored@example.test',
+      fields: [
+        { id: 'public', name: 'Workspace', value: 'old', secret: false },
+        { id: 'private', name: 'Token', secret: true },
+      ],
+    }
+    const proposal: PasswordSaveDraft = {
+      origin: credential.origin,
+      name: ' Updated ',
+      account: '',
+      password: '',
+      credentialId: credential.reference.id,
+      agentName: 'Agent',
+      fields: [
+        { id: 'public', name: 'Agent name', value: 'new', secret: false },
+        { id: 'new', name: 'Note', value: '' },
+      ],
+    }
+    const state = snapshotOf(credential)
+    const vault = fakeVault(async (command) => command.type === 'save-draft'
+      ? { ok: true, snapshot: state, draft: proposal }
+      : { ok: true, snapshot: state })
+    await render()
+    await act(async () => { requestPasswordFill('req-update') })
+    await waitForCondition(() => harness.container.querySelector('[data-testid="password-form"]') !== null, 'edit form not opened')
+
+    expect(findElement<HTMLInputElement>('input[aria-label="账号"]').value).toBe('stored@example.test')
+    expect(findElement<HTMLInputElement>('input[aria-label="Workspace的值"]').value).toBe('new')
+    const token = findElement<HTMLInputElement>('input[aria-label="Token的值"]')
+    expect(token.value).toBe('')
+    expect(token.required).toBe(false)
+    const note = findElement<HTMLInputElement>('input[aria-label="Note的值"]')
+    expect(note.required).toBe(true)
+    await typeInto(note, 'example note')
+    await clickElement(findElement('[data-testid="password-form"] button[type="submit"]'))
+
+    expect(vault.invoke).toHaveBeenCalledWith({
+      type: 'save',
+      origin: credential.origin,
+      name: 'Updated',
+      account: 'stored@example.test',
+      accountSecret: false,
+      password: '',
+      fields: [
+        { id: 'public', name: 'Workspace', value: 'new', secret: false },
+        { id: 'private', name: 'Token', value: '', secret: true },
+        { id: 'new', name: 'Note', value: 'example note', secret: true },
+      ],
+      sites: [],
+      reference: credential.reference,
+      requestId: 'req-update',
+    })
+    await waitForCondition(() => harness.container.querySelector('[data-testid="password-detail"]') !== null, 'detail not reopened')
+  })
+
+  it('drops a revealed value when the record version changes and returns to the list on removal', async () => {
+    const credential = item('example', 'Example credential')
+    let state = snapshotOf(credential)
+    const vault = fakeVault(async (command) => command.type === 'reveal'
+      ? { ok: true, snapshot: state, secrets: { account: '', password: 'example-only', fields: [] } }
+      : { ok: true, snapshot: state })
+    await render()
+    await waitForCondition(() => text().includes(credential.name), 'list not drawn')
+    await clickElement(findElement('[data-testid="password-settings"] [role="button"]'))
+    await waitForCondition(() => harness.container.querySelector('[data-testid="password-detail"]') !== null, 'detail not opened')
+    expect(text()).not.toContain('example-only')
+
+    await clickElement(findElement('button[aria-label="显示（需要验证本人）"]'))
+    expect(vault.invoke).toHaveBeenCalledWith({ type: 'reveal', reference: credential.reference })
+    await waitForCondition(() => text().includes('example-only'), 'verified value not drawn')
+
+    state = snapshotOf({ ...credential, reference: { ...credential.reference, version: 2 } })
+    await vault.push()
+    await waitForCondition(() => !text().includes('example-only'), 'old value was not cleared')
+    expect(harness.container.querySelector('[data-testid="password-detail"]')).toBeTruthy()
+
+    state = snapshotOf()
+    await vault.push()
+    await waitForCondition(() => harness.container.querySelector('[data-testid="password-settings"]') !== null, 'list not reopened')
   })
 })

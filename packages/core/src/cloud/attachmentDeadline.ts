@@ -1,21 +1,23 @@
 import { serverNow } from '../shared/serverClock'
 
-/** Upload writes use the same inactivity window on every device host. */
-// Chromium and fetch do not expose a socket idle event. Allow a minute between observed writes,
-// on the scale of HTTP socket idle timeouts, without imposing a throughput or response deadline.
-export const ATTACHMENT_UPLOAD_IDLE_MS = 60_000
+// The minute is a socket-idle scale between observed writes, independent of transfer rate.
+// Chromium exposes no socket idle event. Bound the time between writes, independently of throughput.
+const ATTACHMENT_UPLOAD_IDLE_MS = 60_000
 export class AttachmentDeadlineError extends Error {
   constructor(readonly stage: string, message = 'Attachment send timed out') { super(message) }
 }
-export function waitForAttachmentRetry(ms: number, signal?: AbortSignal): Promise<void> {
+
+type SignalWithReason = Omit<AbortSignal, 'reason'> & { readonly reason: unknown }
+
+export function waitForAttachmentRetry(ms: number, signal?: SignalWithReason): Promise<void> {
   signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
-    const aborted = () => { clearTimeout(timer); signal?.removeEventListener('abort', aborted); reject(signal?.reason) }
+    const aborted = () => { clearTimeout(timer); reject(signal?.reason) }
     const timer = setTimeout(() => { signal?.removeEventListener('abort', aborted); resolve() }, ms)
     signal?.addEventListener('abort', aborted, { once: true })
   })
 }
-export function linkedAttachmentSignal(signals: readonly AbortSignal[]): AbortSignal {
+export function linkedAttachmentSignal(signals: readonly SignalWithReason[]): AbortSignal {
   const controller = new AbortController()
   const listeners = signals.map(signal => {
     const abort = () => controller.abort(signal.reason)
@@ -30,7 +32,7 @@ export function linkedAttachmentSignal(signals: readonly AbortSignal[]): AbortSi
 export type AttachmentStageOperation<T> = (signal: AbortSignal, capDeadline: (expiresAt: string | undefined) => void, progress: (sent: number, total?: number) => void) => Promise<T>
 export async function runAttachmentStage<T>(stage: string, operation: AttachmentStageOperation<T>, parent?: AbortSignal,
   options: { timeoutMs: number | null; timeoutError?: () => Error; watchUpload?: boolean } = { timeoutMs: null }): Promise<T> {
-  const controller = new AbortController(), signal = parent ? linkedAttachmentSignal([parent, controller.signal]) : controller.signal
+  const controller = new AbortController(), signal: SignalWithReason = parent ? linkedAttachmentSignal([parent, controller.signal]) : controller.signal
   let deadline = options.timeoutMs === null ? Infinity : Date.now() + options.timeoutMs
   let idleDeadline = options.watchUpload ? Date.now() + ATTACHMENT_UPLOAD_IDLE_MS : Infinity
   let lastSent = 0
@@ -56,7 +58,7 @@ export async function runAttachmentStage<T>(stage: string, operation: Attachment
     if (Number.isFinite(expiry)) { deadline = Math.min(deadline, expiry); arm() }
   }
   arm()
-  let onAbort: () => void = () => {}
+  let onAbort!: () => void
   const aborted = new Promise<never>((_resolve, reject) => {
     onAbort = () => reject(signal.reason)
     if (signal.aborted) onAbort()

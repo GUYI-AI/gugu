@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { projects: { projects: mocks.projects, pendingCreationIds: mocks.pending } },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
   remoteHostsStore: {
     awaitsMachineLists: () => mocks.awaiting,

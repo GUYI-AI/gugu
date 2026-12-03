@@ -6,7 +6,7 @@ import { readableLabel } from '../readable-label';
 import { ACTIVITY_LABEL_INSET, ACTIVITY_METRICS as metrics } from './activity-metrics';
 
 export type ActivityLabelPart = string | { actor: ActivityActor; label: string };
-export type ActivityLabelLine = { parts: ActivityLabelPart[]; hanging: string };
+type ActivityLabelLine = { parts: ActivityLabelPart[]; hanging: string };
 const textOf = (part: ActivityLabelPart) => typeof part === 'string' ? part : part.label;
 
 function projectLine(parts: ActivityLabelPart[], offset: number, end: number): ActivityLabelLine {

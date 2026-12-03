@@ -66,6 +66,42 @@ describe('session_pending store', () => {
     expect(() => enqueuePending({ sessionId: 's', messageId: 'm', text: 'changed', kind: 'ordinary' })).toThrow(/conflicts with its persisted content/);
   });
 
+  it('reuses a matching stored user message and refuses a stored message by another sender', () => {
+    fixture.sqlite.exec(`
+      INSERT INTO messages (id, session_id, content, sender) VALUES
+      ('existing-user', 's', 'existing text', 'user'),
+      ('existing-assistant', 's', 'existing text', 'assistant');
+    `);
+    const input = { sessionId: 's', messageId: 'existing-user', text: 'existing text', kind: 'ordinary' as const };
+    const row = enqueuePending(input);
+    expect(lifeStore.row('s', row.seq).message).toMatchObject({ id: input.messageId, text: input.text });
+    expect(() => enqueuePending({ ...input, messageId: 'existing-assistant' })).toThrow(/conflicts with its persisted content/);
+    expect(lifeStore.pending('s').queued).toEqual([row.seq]);
+    expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM messages').get()).toEqual({ n: 2 });
+  });
+
+  it('rejects a repeated source ID before creating any local inbox records', () => {
+    expect(() => enqueuePending(batch('input', ['same-source', 'same-source']))).toThrow(/repeats a source message/);
+    expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM messages').get()).toEqual({ n: 0 });
+    expect(lifeStore.pending('s').queued).toEqual([]);
+  });
+
+  it('rolls back the local body, pending row and source claims when a later source insert fails', () => {
+    fixture.sqlite.exec(`
+      CREATE TRIGGER fail_source BEFORE INSERT ON session_pending_source
+      WHEN NEW.source_message_id = 'second' BEGIN SELECT RAISE(ABORT, 'injected source write failure'); END;
+    `);
+    const input = batch('inbox text', ['first', 'second']);
+    expect(() => enqueuePending(input)).toThrow(/injected source write failure/);
+    expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM messages').get()).toEqual({ n: 0 });
+    expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM session_pending').get()).toEqual({ n: 0 });
+    expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM session_pending_source').get()).toEqual({ n: 0 });
+    fixture.sqlite.exec('DROP TRIGGER fail_source');
+    const retried = enqueuePending(input);
+    expect(retried).toMatchObject({ inserted: true, state: 'queued' });
+    expect(lifeStore.row('s', retried.seq).sources).toEqual(input.sources);
+  });
+
   it('upgrades a 1131.1 database and retries its blocked delivery without deleting the old owner', async () => {
     fixture.close();
     // Read-only schema inspection of 1131.1 confirmed migration timestamp 1793440000001 (0044).

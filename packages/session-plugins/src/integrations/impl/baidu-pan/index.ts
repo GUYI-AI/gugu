@@ -2,7 +2,7 @@ import { defineIntegrationPlugin, registerIntegrationPluginBehavior } from '../.
 import { summary } from './summary';
 import { icon } from './icon';
 
-export const BAIDU_PAN_MCP_URL = 'https://mcp-pan.baidu.com/sse';
+const BAIDU_PAN_MCP_URL = 'https://mcp-pan.baidu.com/sse';
 export const BAIDU_PAN_APP_FOLDER = '/apps/咕咕';
 
 const plugin = defineIntegrationPlugin({

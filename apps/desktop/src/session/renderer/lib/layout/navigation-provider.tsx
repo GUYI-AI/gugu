@@ -5,16 +5,7 @@ import { registeredViews } from './registered-views';
 import { appState } from '@renderer/lib/stores/app-state';
 export { useNavigate, type NavigateFnTyped, type NavArgs } from './navigation-actions';
 
-/**
- * NavArgs makes the params argument optional when all fields are optional,
- * and omits it entirely for views with no params (home, skills).
- */
-export type UpdateViewParamsFn = <TId extends ViewId>(
-  viewId: TId,
-  update: Partial<WrapParams<TId>> | ((prev: WrapParams<TId>) => WrapParams<TId>)
-) => void;
-
-export type SlotsContextValue = {
+type SlotsContextValue = {
   WrapView: ComponentType<{ children: ReactNode } & Record<string, unknown>>;
   TitlebarSlot: ComponentType;
   MainPanel: ComponentType;
@@ -22,14 +13,6 @@ export type SlotsContextValue = {
   modal: boolean;
   /** The page laid out under a modal view, or the current view (NavigationStore.pageViewId, @@@page-modal). */
   pageView: ViewId | null;
-};
-
-export type WrapParamsContextValue = {
-  wrapParams: Record<string, unknown>;
-};
-
-export type ViewParamsStoreContextValue = {
-  viewParamsStore: Partial<{ [K in ViewId]: WrapParams<K> }>;
 };
 
 export function useWorkspaceSlots(): SlotsContextValue {
@@ -50,13 +33,6 @@ export function useWorkspaceSlots(): SlotsContextValue {
       pageView: appState.navigation.pageViewId,
     };
   });
-}
-
-export function useWorkspaceWrapParams(): WrapParamsContextValue {
-  return useObserver(() => ({
-    wrapParams: (appState.navigation.viewParamsStore[appState.navigation.currentViewId] ??
-      {}) as Record<string, unknown>,
-  }));
 }
 
 export function useParams<TId extends ViewId>(

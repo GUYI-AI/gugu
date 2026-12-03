@@ -64,6 +64,8 @@ final class GuguIOSOwnerSession {
     private let installationId: () throws -> String
     private let verifyUser: Verify
     private let stopNative: Stop
+    private let stopLocal: Stop
+    private let localSignOutCommitted: ((GuguIOSOwnerCredentials, String) -> Void)?
     private let retireExternal: RetireExternal?
     private let retireNative: RetireExternal?
     private let retirementStore: GuguIOSOwnerRetirementStore?
@@ -79,11 +81,14 @@ final class GuguIOSOwnerSession {
          verifyUser: @escaping Verify, stopNative: @escaping Stop,
          retireExternal: RetireExternal? = nil, retireNative: RetireExternal? = nil,
          retirementStore: GuguIOSOwnerRetirementStore? = nil,
+         stopLocal: Stop? = nil,
+         localSignOutCommitted: ((GuguIOSOwnerCredentials, String) -> Void)? = nil,
          now: @escaping () -> Date = Date.init) {
         self.readStored = readStored; self.installationId = installationId
         self.verifyUser = verifyUser; self.stopNative = stopNative
         self.retireExternal = retireExternal; self.retireNative = retireNative
         self.retirementStore = retirementStore; self.now = now
+        self.stopLocal = stopLocal ?? stopNative; self.localSignOutCommitted = localSignOutCommitted
     }
 
     func publish(ownerId: String, accessToken: String,
@@ -235,8 +240,65 @@ final class GuguIOSOwnerSession {
         }
     }
 
-    /// AuthStorage must call this barrier before committing retirement or another
-    /// owner. A failed stop rejects the write and does not restore native access.
+    /// Ordinary Auth storage stops locally; only closure preparation needs the
+    /// original token's online cleanup proof. Old incomplete ordinary writes can
+    /// recover on upgrade without deleting their original cleanup custody.
+    func prepareLocalMainWrite(nextOwnerId: String?, nextAccessToken: String? = nil,
+                               completion: @escaping (Result<GuguIOSMainWritePermit, Error>) -> Void) {
+        lock.lock()
+        do {
+            try restoreRetirementBarrier()
+            let stored = try readStored()
+            let record = try retirementStore?.snapshot()
+            let refresh = Self.sameAuthSession(stored, nextOwnerId: nextOwnerId, nextAccessToken: nextAccessToken)
+            // Completed verified preparation may belong to a pending closure.
+            // Ordinary Auth storage cannot consume or retarget that proof.
+            if record?.cleanupComplete == true { throw Self.stale() }
+            if record == nil && refresh && !retiring && (active == nil || active?.binding.ownerId == nextOwnerId) {
+                let permit = GuguIOSMainWritePermit(generation: generation, nextOwnerId: nextOwnerId,
+                    nextAccessToken: nextAccessToken, holdsRetirement: false, retirementId: nil)
+                lock.unlock()
+                completion(.success(permit))
+                return
+            }
+            // Legacy incomplete custody is recoverable only for the exact saved
+            // login's refresh or local exit, never a different authenticated scope.
+            if let record, record.localStopComplete == nil, nextOwnerId != nil, !refresh { throw Self.stale() }
+            guard let retirementStore else { throw Self.stale() }
+            generation &+= 1; active = nil; retiring = true; storageRetirementPending = true
+            retirementAccess = nil; retirementVerifiedUntil = nil
+            let issued = generation
+            let pending = try retirementStore.beginLocal(target: .init(ownerId: nextOwnerId, accessToken: nextAccessToken),
+                                                        original: originalRetirement(stored))
+            lock.unlock()
+            stopLocal { result in
+                self.lock.lock()
+                let outcome: Result<GuguIOSMainWritePermit, Error>
+                do {
+                    guard self.generation == issued else { throw Self.stale() }
+                    try result.get()
+                    try retirementStore.finishLocalStop(id: pending.id, target: pending.target,
+                                                       original: self.originalRetirement(self.readStored()))
+                    outcome = .success(.init(generation: issued, nextOwnerId: nextOwnerId,
+                        nextAccessToken: nextAccessToken, holdsRetirement: true, retirementId: pending.id))
+                } catch { outcome = .failure(error) }
+                self.lock.unlock(); completion(outcome)
+            }
+        } catch {
+            generation &+= 1; active = nil; retiring = true; storageRetirementPending = true
+            retirementAccess = nil; retirementVerifiedUntil = nil
+            var failure = error
+            do {
+                if let retirementStore, try retirementStore.snapshot() == nil {
+                    _ = try retirementStore.begin(target: .init(ownerId: nextOwnerId, accessToken: nextAccessToken))
+                }
+            } catch { failure = error }
+            lock.unlock(); stopLocal { _ in completion(.failure(failure)) }
+        }
+    }
+
+    /// Closure preparation keeps the verified original-session cleanup barrier.
+    /// A failed stop rejects the write and does not restore native access.
     func prepareMainWrite(nextOwnerId: String?, nextAccessToken: String? = nil, expectedOriginalOwnerId: String? = nil, completion: @escaping (Result<GuguIOSMainWritePermit, Error>) -> Void) {
         lock.lock()
         let stored: GuguIOSStoredSession?
@@ -248,10 +310,15 @@ final class GuguIOSOwnerSession {
             }
             if let record = try retirementStore?.snapshot(), record.isPublicationOnly {
                 guard let owner = record.original?.binding.ownerId ?? stored?.ownerId else { throw Self.stale() }
-                lock.unlock()
                 // Settle the original ordinary stop before considering a token
                 // refresh or a different Auth session. No push close is added.
-                retire(expectedOwnerId: owner) { result in
+                // Its cleanup verifies and authorizes with the stored token. Once that token
+                // has expired it can never succeed, so a refresh of the same login (which keeps
+                // this owner on this device) stops locally instead of refusing every refresh.
+                let expiredRefresh = Self.sameAuthSession(stored, nextOwnerId: nextOwnerId, nextAccessToken: nextAccessToken)
+                    && stored?.ownerId == owner && stored.map { $0.expiresAt <= now() } == true
+                lock.unlock()
+                retire(expectedOwnerId: owner, sameLoginContinues: expiredRefresh) { result in
                     do {
                         try result.get()
                         self.prepareMainWrite(nextOwnerId: nextOwnerId, nextAccessToken: nextAccessToken, expectedOriginalOwnerId: expectedOriginalOwnerId, completion: completion)
@@ -277,13 +344,7 @@ final class GuguIOSOwnerSession {
             stopNative { _ in completion(.failure(failure)) }
             return
         }
-        let sameAuthSession: Bool
-        if let stored, let nextOwnerId, let nextAccessToken,
-           stored.ownerId == nextOwnerId,
-           let oldSession = try? GuguIOSOwnerCredentials.sessionId(ownerId: stored.ownerId, accessToken: stored.accessToken),
-           let newSession = try? GuguIOSOwnerCredentials.sessionId(ownerId: nextOwnerId, accessToken: nextAccessToken) {
-            sameAuthSession = oldSession == newSession
-        } else { sameAuthSession = false }
+        let sameAuthSession = Self.sameAuthSession(stored, nextOwnerId: nextOwnerId, nextAccessToken: nextAccessToken)
         if !retiring && sameAuthSession && (active == nil || active?.binding.ownerId == nextOwnerId) {
             let permit = GuguIOSMainWritePermit(generation: generation, nextOwnerId: nextOwnerId,
                 nextAccessToken: nextAccessToken, holdsRetirement: false, retirementId: nil)
@@ -337,10 +398,18 @@ final class GuguIOSOwnerSession {
         lock.lock(); defer { lock.unlock() }
         guard generation == permit.generation,
               !retiring || permit.holdsRetirement else { throw Self.stale() }
+        let localRecord = permit.nextOwnerId == nil ? try retirementStore?.snapshot() : nil
+        let original = localRecord?.localStopComplete == true ? try readStored() : nil
+        let cleanup = try original.map { stored -> GuguIOSOwnerCredentials in
+            guard let captured = localRecord?.original,
+                  captured == (try originalRetirement(stored)) else { throw Self.stale() }
+            return .init(binding: captured.binding, accessToken: stored.accessToken, expiresAt: stored.expiresAt)
+        }
         if let retirementStore {
             if permit.holdsRetirement && permit.retirementId == nil { throw Self.stale() }
             try retirementStore.commit(id: permit.retirementId,
-                target: .init(ownerId: permit.nextOwnerId, accessToken: permit.nextAccessToken)) {
+                target: .init(ownerId: permit.nextOwnerId, accessToken: permit.nextAccessToken),
+                currentOriginal: { try self.originalRetirement(self.readStored()) }) {
                 try persist()
                 return try readBackMainWrite(permit)
             }
@@ -349,6 +418,9 @@ final class GuguIOSOwnerSession {
         retirementAccess = nil
         retirementVerifiedUntil = nil
         if permit.holdsRetirement { retiring = false; storageRetirementPending = false }
+        if let cleanup, let id = localRecord?.id, cleanup.expiresAt > now() {
+            localSignOutCommitted?(cleanup, id)
+        }
     }
 
     /// Local closure storage uses the same lock as the synchronous auth commit.
@@ -368,7 +440,9 @@ final class GuguIOSOwnerSession {
         return current
     }
 
-    func retire(expectedOwnerId: String, completion: @escaping (Result<Void, Error>) -> Void) {
+    /// `sameLoginContinues`: the stop precedes a write of the same owner's same Auth session
+    /// whose stored token has expired. Only a publication-only stop can then skip remote cleanup.
+    func retire(expectedOwnerId: String, sameLoginContinues: Bool = false, completion: @escaping (Result<Void, Error>) -> Void) {
         lock.lock()
         let capability: GuguIOSRetirementAccess?
         let requiresCleanup: Bool
@@ -389,7 +463,7 @@ final class GuguIOSOwnerSession {
                     _ = try retirementStore.capture(id: record!.id, original: originalRetirement(stored))
                 }
                 publicationOnly = record?.isPublicationOnly == true
-                requiresCleanup = storageRetirementPending || publicationOnly
+                requiresCleanup = storageRetirementPending || (publicationOnly && !sameLoginContinues)
                 // Permanent push close belongs only to a credential-write intent.
                 capability = requiresCleanup ? try captureRetirement(stored) : nil
                 if !requiresCleanup { retirementAccess = nil }
@@ -416,7 +490,8 @@ final class GuguIOSOwnerSession {
                 try result.get()
                 if publicationOnly {
                     guard let record = try self.retirementStore?.snapshot(), record.isPublicationOnly else { throw Self.stale() }
-                    try self.retirementStore?.finishPublicationStop(id: record.id, stored: self.readStored())
+                    if requiresCleanup { try self.retirementStore?.finishPublicationStop(id: record.id, stored: self.readStored()) }
+                    else { try self.retirementStore?.releasePublicationStop(id: record.id, stored: self.readStored()) }
                 }
                 if !self.storageRetirementPending { self.retiring = false }
                 outcome = .success(())
@@ -568,6 +643,13 @@ final class GuguIOSOwnerSession {
               stored.accessToken == accessToken, !accessToken.isEmpty else { throw Self.stale() }
         guard stored.expiresAt > now() else { throw Self.failure("auth_expired", "Committed access token has expired") }
         return stored
+    }
+
+    private static func sameAuthSession(_ stored: GuguIOSStoredSession?, nextOwnerId: String?, nextAccessToken: String?) -> Bool {
+        guard let stored, let nextOwnerId, let nextAccessToken, stored.ownerId == nextOwnerId,
+              let oldSession = try? GuguIOSOwnerCredentials.sessionId(ownerId: stored.ownerId, accessToken: stored.accessToken),
+              let newSession = try? GuguIOSOwnerCredentials.sessionId(ownerId: nextOwnerId, accessToken: nextAccessToken) else { return false }
+        return oldSession == newSession
     }
 
     private func checkInstallation(_ binding: GuguIOSHostBinding) throws {

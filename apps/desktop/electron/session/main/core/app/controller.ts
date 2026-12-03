@@ -1,16 +1,13 @@
 import { mkdir } from 'node:fs/promises';
 import { legacySessionHomeDir, migrateLegacySessionHome, sessionHomeDir } from '@main/core/app/session-home-dir';
 import { homedir } from 'node:os';
-import { getDiagnosticLogAttachment } from '@main/lib/file-logger';
 import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import type { OpenInAppId } from '@shared/openInApps';
 import { resolveWorkspace } from '../projects/utils';
 import { appService } from './service';
-import { callAssistantApp } from './assistant-app';
 
 export const appController = createRPCController({
-  assistantAppCall: callAssistantApp,
   openExternal: async (url: string) => {
     try {
       await appService.openExternal(url);
@@ -165,5 +162,4 @@ export const appController = createRPCController({
     await mkdir(path, { recursive: true });
     return path;
   },
-  getDiagnosticLogAttachment,
 });

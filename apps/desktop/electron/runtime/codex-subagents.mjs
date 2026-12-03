@@ -55,8 +55,7 @@ export function createCodexSubagents({ rootId, emit, request, itemTool, reasonin
       const id = item.agentThreadId
       const child = children.get(id) ?? register(id, parent, { name: item.agentPath, launchToolCallId: item.id })
       if (!child) return false
-      if (reportState && item.kind === 'completed') state(id, 'completed')
-      if (reportState && item.kind === 'interrupted') state(id, 'cancelled')
+      if (reportState && ['completed', 'interrupted'].includes(item.kind)) state(id, item.kind === 'completed' ? 'completed' : 'cancelled')
       // Handing more work to a child the parent already has is one of the parent's own steps, not a lifecycle report.
       // A child first seen through this very item (its launch predates this process) gets its card instead, as before;
       // the item arrives twice (started, completed), so it is matched by id, not by whether the child is known yet.

@@ -120,4 +120,4 @@ function BoundShortcut({ commandId, className, variant }: BoundShortcutProps) {
   return <Shortcut hotkey={hotkey} className={className} variant={variant} />;
 }
 
-export { BoundShortcut, Shortcut, type ShortcutVariant };
+export { BoundShortcut, Shortcut };

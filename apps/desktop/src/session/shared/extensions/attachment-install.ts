@@ -6,7 +6,7 @@ import { appIdentityOf, type Publisher } from './app-identity';
 import { declaredPermissions } from './catalog';
 import { compareExtensionVersions, type ExtensionCapability, type ExtensionManifest } from './manifest';
 import type { AttachmentSheetSource, InstalledOver } from './host-actions';
-import { replacesWithoutAsking, type ExtensionOrigin } from './upgrade';
+import { replacesWithoutAsking, type AppOrigin } from './upgrade';
 
 /**
  * An App package sent in a chat, installed on this device: whether it may, and what the person is asked first. One
@@ -26,14 +26,13 @@ export interface AttachmentPackage {
 }
 
 /** The columns of the card's message an install reads (the phone reads them from `chat.messages_view`, as the person). */
-export const PACKAGE_MESSAGE_SELECT = 'id,sender_user_id,content,file_item_id,file_version,file_blob_id';
+export const PACKAGE_MESSAGE_SELECT = 'id,sender_user_id,content,file_item_id,file_blob_id';
 export interface PackageMessageRow {
   id: string;
   /** null once the sender deleted their account (gugu-supabase 20260721100000). */
   sender_user_id: string | null;
   content: string;
   file_item_id: string | null;
-  file_version: number | null;
   file_blob_id: string | null;
 }
 
@@ -84,7 +83,7 @@ export async function resolveAttachmentPackage(pkg: AttachmentPackage, reads: Pa
 /** The App of the package's id installed here, as far as the decision needs it. */
 export interface InstalledApp {
   manifest: ExtensionManifest;
-  origin: ExtensionOrigin | undefined;
+  origin: AppOrigin | undefined;
   /** Who published it, as recorded when it was installed (摩擦单 F66); null for one installed before publishers were kept. */
   publisher: Publisher | null;
   revokedPermissions: readonly string[];
@@ -96,7 +95,7 @@ export type AttachmentInstallPlan =
    * install's own word (agents and logs read it); `from` and `installedVersion` are what the card and the panel tell the
    * person, both platforms the same.
    */
-  | { kind: 'refuse'; reason: string; from: ExtensionOrigin | undefined; installedVersion: string }
+  | { kind: 'refuse'; reason: string; from: AppOrigin | undefined; installedVersion: string }
   /** Nothing to ask: the person's click on the card is the consent. */
   | { kind: 'install' }
   /**
@@ -116,7 +115,7 @@ export interface AttachmentInstallRefused {
   name: string;
   version: string;
   reason: string;
-  from: ExtensionOrigin | undefined;
+  from: AppOrigin | undefined;
   installedVersion: string;
 }
 
@@ -155,7 +154,7 @@ export function couldUpdateUnasked(publisher: string, installed: readonly Instal
  * install's own gate (`clickedPlan`), and what a card or a group's panel offers (`cardOffer`, `groupUpdateFor`), so
  * neither promises an update the install would refuse — nor stays silent about one it would make.
  */
-export function replaceableFromChat(origin: ExtensionOrigin | undefined): boolean {
+export function replaceableFromChat(origin: AppOrigin | undefined): boolean {
   return origin !== 'preinstalled';
 }
 
@@ -197,6 +196,10 @@ function clickedPlan({ candidate, publisher, installed }: AttachmentInstallReque
   // A first install: the click is the consent for what asks nothing (it can come from anyone in a chat, so what does
   // ask waits for the person).
   if (!installed && declaredPermissions(candidate).length === 0) return { kind: 'install' };
+  return consentPlanFor(installed, publisher, installedPublisher);
+}
+
+function consentPlanFor(installed: InstalledApp | undefined, publisher: string, installedPublisher: string | null): AttachmentInstallPlan {
   // From someone else than the one installed (摩擦单 F66, 统筹 06:16): not an update of what the person trusted but
   // another publisher's App under the same id — asked in full, saying who, however little it asks for (anyone could
   // otherwise replace a trusted App by sending a higher version). Its own publisher's asking for more: only that.
@@ -216,9 +219,10 @@ function clickedPlan({ candidate, publisher, installed }: AttachmentInstallReque
 
 /** What the consent sheet says of a chat package (both hosts): who sent it, and what installed here it would replace. */
 export function attachmentSheetSource(publisherName: string | null | undefined, plan: AttachmentInstallPlan): AttachmentSheetSource {
+  const { replaces, over } = plan.kind === 'ask' ? plan : {};
   return {
     from: publisherName ?? '',
-    ...(plan.kind === 'ask' && plan.replaces !== undefined ? { replaces: plan.replaces } : {}),
-    ...(plan.kind === 'ask' && plan.over ? { over: plan.over } : {}),
+    ...(replaces !== undefined ? { replaces } : {}),
+    ...(over ? { over } : {}),
   };
 }

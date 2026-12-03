@@ -10,7 +10,7 @@ import {
 } from '../../src/session/shared/core/session-import/external-conversation-import'
 import type { CursorSelection } from './cursor'
 import { runCursorProcess } from './cursor-process'
-import { desktopWorkerPath } from '../session/main/worker-manifest'
+import { desktopWorkerPath } from '../sessionpage/host-api/external-import'
 import { ExternalHistoryStore } from './store'
 import { readGrokChats } from '../session/main/core/environment-import/grok-bot'
 

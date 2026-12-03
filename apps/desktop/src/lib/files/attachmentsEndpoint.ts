@@ -1,0 +1,107 @@
+// 渲染层调 attachments 函数(core 的那一份客户端,packages/core/src/cloud/attachmentsApi.ts):这个构建的服务器,登录的人现在的令牌。
+import { commitAttachment, declareAttachment, drawImagePreviews, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
+import { attachmentsEndpoint } from '../attachmentServer'
+import { beginAttachmentUpload } from '../attachmentUploads'
+import { imagePreview, imageSize } from '../imagePreview'
+import { resolveFileMimeType, sniffFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
+import { attachmentPromptText } from '@gugu/core/shared/attachmentFolderLine'
+import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '@gugu/core/shared/workspaceUpload.mjs'
+import type { TurnFile } from '@gugu/session-core/session-record/contract'
+import { rendererLogger } from '../log'
+import { i18n } from '../../i18n'
+import { pathOfFile } from '../fileOnDisk'
+
+// Every image this renderer uploads or declares (the phone's and the web's composer, a session turn's file) offers this preview.
+drawImagePreviews({ draw: imagePreview, warn: error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Image preview offer failed') })
+
+export { attachmentsEndpoint }
+
+/**
+ * Preparing does not publish a file. A cloud file is declared, not uploaded: its sha256 and size go into the message's
+ * commit and its bytes go up behind it (attachmentUploads). On a desktop that keeps what it sends (its own file storage
+ * setting) the file is `local`: published by the ordered commit with the same publisher as Apps and agents; its bytes
+ * stay on this device. A whisper always carries its bytes.
+ */
+export type PreparedChatAttachment = { staging_key: string; sha256: string; size_bytes: number } | { local: File }
+async function publishNative(args: Record<string, unknown>) {
+  try { return await window.electronAPI!.invoke('files:publish', args) }
+  catch { throw new Error(i18n.t('attachmentView.fileUnavailable', { ns: 'messaging' })) }
+}
+async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
+  const name = file.name || 'file', contentType = resolveFileMimeType(file)
+  const native = globalThis.window?.electronAPI
+  const path = native ? pathOfFile(file) : ''
+  signal?.throwIfAborted()
+  const drop = () => { void native?.invoke('attachments:drop', { messageId: scope.message_id }).catch(error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Attachment upload cancellation failed')) }
+  signal?.addEventListener('abort', drop, { once: true })
+  let declared: DeclaredAttachment
+  try {
+    declared = native
+      ? await native.invoke('attachments:declare', { file: { name, path, size: file.size, contentType, ...(!path ? { data: await file.arrayBuffer() } : {}) },
+        chatId: scope.chat_id, as: scope.as, messageId: scope.message_id }) as DeclaredAttachment
+      : await declareAttachment(endpoint, { bytes: file, contentType }, { chat_id: scope.chat_id, as: scope.as, request_id: scope.message_id }, signal)
+    signal?.throwIfAborted()
+  } finally { signal?.removeEventListener('abort', drop) }
+  // On desktop the native host knows where these bytes are (localAttachmentCopy asks it); elsewhere the renderer keeps them.
+  if (!native) {
+    try { await (await import('../attachmentLocalCopies')).keepSentAttachment(file, declared.sha256) }
+    catch (error) { drop(); throw error }
+  }
+  if (signal?.aborted) { drop(); signal.throwIfAborted() }
+  if (!native) void beginAttachmentUpload({ sha256: declared.sha256, messageId: scope.message_id, chatId: scope.chat_id, as: scope.as, pendingKey: declared.staging_key, name, contentType, size: file.size }, file, declared.plan ?? null)
+  return { staging_key: declared.staging_key, sha256: declared.sha256, size_bytes: declared.size_bytes }
+}
+export async function prepareChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; is_whisper?: boolean; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
+  const native = globalThis.window?.electronAPI
+  if (native && !scope.is_whisper && await publishNative({ chatId: scope.chat_id }) === true) return { local: file }
+  return cloudChatAttachment(endpoint, file, scope, signal)
+}
+export async function commitPreparedChatAttachment(endpoint: AttachmentsEndpoint, prepared: PreparedChatAttachment, args: Omit<CommitArgs, 'staging_key'>): Promise<Record<string, unknown>> {
+  if ('staging_key' in prepared) return commitAttachment(endpoint, { ...args, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes })
+  if (args.is_whisper || !window.electronAPI) throw new Error('Project file audience changed')
+  const file = prepared.local
+  // A pasted file is memory-backed and has no disk path: hand main its bytes instead.
+  const path = pathOfFile(file), data = path ? undefined : await file.arrayBuffer()
+  const row = await publishNative({ chatId: args.chat_id, file: { name: file.name, path, size: file.size, contentType: resolveFileMimeType(file), ...(data && { data }) }, message: args }) as { id: string; message?: Record<string, unknown> } | null
+  // This device's file storage setting changed to upload after planning: the same cloud provider must authorize any upload afresh.
+  if (!row) return commitPreparedChatAttachment(endpoint, await cloudChatAttachment(endpoint, file, { chat_id: args.chat_id, as: args.sender_user_id, message_id: args.message_id }), args)
+  const message = row.message
+  if (!message || message.id !== args.message_id || message.sender_user_id !== args.sender_user_id || message.chat_id !== args.chat_id || message.file_item_id !== row.id) throw new Error('Project attachment was not committed')
+  return message
+}
+
+/** The chat whose folder a session turn's files go in (the agent's DM), and who puts them there. */
+export type TurnFileTarget = { chatId: string; owner: string }
+
+/**
+ * Puts a file a person sends with a session turn into a chat's folder, with no message, as a Files upload does
+ * (app-files-core `uploadAppFiles`): a stored file from a device that keeps what it sends stays on that device (the one
+ * publisher, its own file storage setting); anything else, a text file included (a live document), goes up and the
+ * server places it. Answers the file as the turn carries it: what it shows, and the lines its agent reads.
+ */
+export async function placeTurnFile(file: File, to: TurnFileTarget, options: { signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {}): Promise<TurnFile> {
+  const { signal, onProgress } = options
+  const name = file.name || 'file', mimeType = await sniffFileMimeType(file)
+  signal?.throwIfAborted()
+  const native = globalThis.window?.electronAPI
+  const document = file.size <= WORKSPACE_TEXT_MAX_BYTES && workspaceUploadKind(name, mimeType, new Uint8Array(await file.arrayBuffer())).kind === 'document'
+  signal?.throwIfAborted()
+  let item: { id: string; filename?: unknown } | null = null
+  if (native && !document) {
+    // A pasted file is memory-backed and has no disk path: hand main its bytes instead.
+    const path = pathOfFile(file), data = path ? undefined : await file.arrayBuffer()
+    item = await publishNative({ chatId: to.chatId, file: { name, path, size: file.size, contentType: mimeType, ...(data && { data }) } }) as typeof item
+    signal?.throwIfAborted()
+    if (item) onProgress?.(file.size, file.size)
+  }
+  if (!item) {
+    const endpoint = await attachmentsEndpoint()
+    item = await withUploadedAttachment(endpoint, { bytes: file, name, contentType: mimeType }, { chat_id: to.chatId, as: to.owner }, staging_key => {
+      signal?.throwIfAborted()
+      return placeAttachment(endpoint, { staging_key, chat_id: to.chatId, file_name: name, as_user_id: to.owner, content_type: mimeType })
+    }, { signal, onProgress: onProgress && (progress => onProgress(progress.loaded, progress.total ?? file.size)) }) as { id: string; filename?: unknown }
+  }
+  const size = mimeType.startsWith('image/') ? await imageSize(file) : undefined
+  const placed = { itemId: item.id, name: typeof item.filename === 'string' ? item.filename : name, mimeType, sizeBytes: file.size, ...(size ? { imageDimensions: size } : {}) }
+  return { ...placed, promptText: attachmentPromptText(placed) }
+}

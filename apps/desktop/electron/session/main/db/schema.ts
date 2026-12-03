@@ -17,10 +17,10 @@ import {
 } from '@shared/core/automations/config';
 import { sessionConfig } from '@shared/core/sessions/session-config';
 import { linkedIssue } from '@shared/core/linked-issue';
-import { providerAccountMeta } from '@shared/core/provider-accounts/provider-account-meta';
+import { providerAccountMeta } from '@main/core/provider-accounts/provider-account-meta';
 import type { TerminalShellId } from '@shared/core/terminals/terminal-settings';
 import { workspaceConfig } from '@shared/core/workspaces/workspace-config';
-import { workspaceProviderData } from '@shared/core/workspaces/workspace-provider-data';
+import { workspaceProviderData } from '@main/core/workspaces/workspace-provider-data';
 import type { Hold } from '@gugu/core/local/session-life/types';
 
 /** Durable local IM rows. Their original body is never part of the disposable search schema. */
@@ -66,7 +66,7 @@ export const imMessageChats = sqliteTable('im_message_chats', {
   membershipRevision: text('membership_revision'),
   chatRevision: text('chat_revision'),
   archived: integer('archived').notNull().default(0),
-  historyClearedAt: text('history_cleared_at'),
+  viewV: integer('view_v'),
 }, table => ({
   key: primaryKey({ columns: [table.accountId, table.chatId] }),
   source: index('im_message_chats_source').on(table.accountId, table.sourceChatId, table.ownMember),
@@ -79,14 +79,26 @@ export const imMessageTombstones = sqliteTable('im_message_tombstones', {
   messageId: text('message_id').notNull(),
 }, table => ({ key: primaryKey({ columns: [table.accountId, table.chatId, table.messageId] }) }));
 
-/** Complete visible sequence intervals; missing ranges always require a network read. */
+/** Complete visible sequence intervals, each as of the conversation's event number `ev` it was read at; missing ranges always require a network read. */
 export const imMessageRanges = sqliteTable('im_message_ranges', {
   accountId: text('account_id').notNull(),
   chatId: text('chat_id').notNull(),
   threadRootId: text('thread_root_id').notNull().default(''),
   fromSeq: integer('from_seq').notNull(),
   toSeq: integer('to_seq').notNull(),
+  ev: integer('ev').notNull(),
 }, table => ({ key: primaryKey({ columns: [table.accountId, table.chatId, table.threadRootId, table.fromSeq] }) }));
+
+/** What only this account sees about a message (which of my agents sent it), by message id; folded onto the row when read. */
+export const imMessageOverlays = sqliteTable('im_message_overlays', {
+  accountId: text('account_id').notNull(),
+  chatId: text('chat_id').notNull(),
+  messageId: text('message_id').notNull(),
+  agentSender: text('agent_sender').notNull(),
+}, table => ({
+  key: primaryKey({ columns: [table.accountId, table.messageId] }),
+  chat: index('im_message_overlays_chat').on(table.accountId, table.chatId),
+}));
 
 export const activityEvents = sqliteTable('activity_events', {
   seq: integer('seq').primaryKey({ autoIncrement: true }),

@@ -261,7 +261,7 @@ describe('approved A2A activity', () => {
   it('keeps the owner question and a direct send to the owner visible', async () => {
     const target = { kind: 'chat' as const, conversationId: 'direct', whisper: false, threadRootId: null, recipientUserId: me };
     const sent: ChatMessage = { ...ordinary('owner-send:sent:receipt'), text: 'The owner still sees this answer.', sentTo: target,
-      sentAddresses: { target, recipients: [`user:${me}`], confirmed: true, chatKind: 'ai', replyTo: null } };
+      sentAddresses: { target, recipients: [`user:${me}`], confirmed: true, chatKind: 'dm', replyTo: null } };
     const question = ordinary('The owner still sees this question.', 'user');
     const t = await mount(800, [turn('activity', [delivery('incoming')]), turn('owner', [question, sent])]);
     expect(t.host.querySelector(`[data-user-card="${question.id}"]`)?.textContent).toContain(question.text);

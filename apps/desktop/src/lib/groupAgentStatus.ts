@@ -1,6 +1,6 @@
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 
-export type GroupAgentStatusMember = string | {
+type GroupAgentStatusMember = string | {
   id: string
   account_status?: string | null
 }

@@ -81,7 +81,7 @@ class TabEntryImpl<S = unknown> implements TabEntry<S> {
  * What a pane inside a layout can ask of it. 并排(spec session-page「并排」)is the layout's: one strip for the session,
  * the side of a pair in a pane of its own (PaneLayoutStore `@@@pair`).
  */
-export interface PaneSplitter {
+interface PaneSplitter {
   /**
    * Closing this tab would close its pane: the layout may take the pane off the screen first (its page live until it is
    * off) and run `close` then. True = it will; the tab stays until then.
@@ -104,8 +104,11 @@ export interface PaneSplitter {
   /** 为什么分不出来;null = 分得出来。 */
   splitBlocked(tabId: string): 'only-tab' | 'too-small' | null;
   revealTab?(tabId: string): boolean;
-  /** Whether a tab is showing now, beside this one or in front. */
-  isOnScreen?(tabId: string): boolean;
+  /**
+   * Whether a tab is a press away without going back to it: showing now (beside this one or in front), or its own tab
+   * leading the strip (the conversation in the tools' full view).
+   */
+  inReach?(tabId: string): boolean;
   entryForTab?(tabId: string): TabEntry | undefined;
   hasSibling?(): boolean;
   isFocusedPane?(): boolean;
@@ -516,7 +519,7 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     }
     if (!this.registry.has(kind)) return;
     const def = this.registry.get(kind);
-    const state = def.onBeforeOpen ? def.onBeforeOpen(args as never, this._ctx) : args;
+    const state: unknown = def.onBeforeOpen ? def.onBeforeOpen(args as never, this._ctx) : args;
     if (state === null) return;
     if (from && (config?.intent ?? 'navigate') === 'navigate') this.navigate(from, kind, state);
     else this.openWithState(kind, state, { activate: config?.activate, after: from ?? undefined, openerTabId: from ?? undefined });
@@ -633,9 +636,10 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
   canGo(tabId: string, delta: -1 | 1): boolean {
     const history = this.navigationOf(tabId);
     if (history?.pages[history.index + delta]) return true;
-    // The tab it was opened from, unless that is on screen already (beside it): going there would change nothing.
+    // The tab it was opened from, unless that is in reach already (beside it, or its own tab in the strip): going back there
+    // would only repeat that tab, and the page would carry a second way to it (a 「返回对话」 under the conversation's tab).
     const opener = delta === -1 ? this.openerOf(tabId) : undefined;
-    return !!opener && !this._layoutSplitter?.isOnScreen?.(opener.tabId);
+    return !!opener && !this._layoutSplitter?.inReach?.(opener.tabId);
   }
 
   private _beforeNavigate(entry: TabEntryImpl, apply: () => void): Promise<boolean> {
@@ -957,7 +961,7 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     entry.history = history;
     entry.openerTabId = openerTabId;
     const def = this.registry.get(kind);
-    const resource = def.initialize(entry as never, this._buildHandle(entry), this._ctx);
+    const resource: TabResource = def.initialize(entry as never, this._buildHandle(entry), this._ctx);
     this.entries.set(entry.tabId, entry);
     entryHolders.set(entry, this);
     this._resources.set(entry.tabId, resource);
@@ -972,7 +976,7 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
       return;
     }
     const def = this.registry.get(entry.kind);
-    const resource = def.initialize(entry as never, this._buildHandle(entry), this._ctx);
+    const resource: TabResource = def.initialize(entry as never, this._buildHandle(entry), this._ctx);
     this.entries.set(entry.tabId, entry);
     entryHolders.set(entry, this);
     this._resources.set(entry.tabId, resource);

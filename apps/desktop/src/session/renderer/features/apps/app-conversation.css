@@ -1,0 +1,248 @@
+/*
+ * The conversation beside an App's page (app-conversation-frame.tsx, #1925): the chat column on the left (its top row of
+ * round buttons, app-chat-top.tsx) and the App's panel on the right, with its collapse corner. The `ta-` classes and
+ * variables date from the retired personal assistant's App, whose look this surface kept; colour values are in
+ * tokens.css (theme batch A), only sizes and shapes here. Also the connector pages' head (PageHead).
+ */
+
+.ta-app,
+.ta-phone,
+[data-ta-menu],
+[data-ta-scope] {
+  /* 渐变底与玻璃卡片;品牌色仍由助理的主题色提供。 */
+  --ta-tint-h: 268;
+  --ta-tint-wash: color-mix(in oklab, var(--ta-tint) 13%, transparent);
+  --ta-tint-soft: color-mix(in oklab, var(--ta-tint) 20%, transparent);
+  --ta-tint-ink: color-mix(in oklab, var(--ta-tint) 78%, var(--fg));
+  /* 玻璃(bg 白 60% / 暗 10% + 背景模糊 20px + 顶沿一道高光 + 1px 白描边):
+     卡片、列表、分段、对话框、浮层一律吃这一组(--ta-glass-fx 是描边 + 高光两层 inset 阴影),❌ 逐页自己写一份。 */
+  --ta-glass-blur: 20px;
+  --ta-glass-fx: inset 0 0 0 1px var(--ta-glass-edge), inset 0 1px 1px var(--ta-glass-top);
+  /* 尺寸(owner 10-16「整体偏大了,和咕咕现有的不统一」):
+     字阶与触控尺寸沿用咕咕,卡片、面板和胶囊形状是助理 App 自己的。
+     页里一律读下面这组变量。 */
+  --ta-fs-page: var(--font-title);          /* 页标题 = 咕咕 pane 标题 15/22 600 */
+  --ta-lh-page: var(--lh-title);
+  --ta-fs-title: var(--font-title);         /* 卡片标题 / 弹窗标题 15/22 */
+  --ta-lh-title: var(--lh-title);
+  --ta-fs-section: var(--font-caption);     /* 分区标题 = 咕咕 SectionLabel 11/16 600 */
+  --ta-lh-section: var(--lh-caption);
+  --ta-fs-row: var(--font-body);            /* 行标题 13/20 500(手机壳 --font-body 是 14) */
+  --ta-lh-row: var(--lh-body);
+  --ta-fs-sub: var(--font-body);            /* 行说明 / 说明段 / 按钮同一档 */
+  --ta-lh-sub: var(--lh-body);
+  --ta-fs-note: var(--font-body);
+  --ta-lh-note: var(--lh-body);
+  --ta-fs-btn: var(--font-body);
+  --ta-lh-btn: var(--lh-body);
+  --ta-h-control: var(--control-h-sm);      /* 按钮 / 胶囊 / 分段按钮高度 28 */
+  --ta-h-circle: var(--control-h-md);       /* 圆形图标钮 32 */
+  --ta-h-top: 52px;                         /* 面板顶栏 = 咕咕 PaneHeader 高 */
+  --ta-pad-card: var(--spacing-lg);         /* 卡片内边距 16 */
+  --ta-pad-row-y: var(--spacing-md);        /* 行内边距 12 / 16 */
+  --ta-pad-row-x: var(--spacing-lg);
+  --ta-chip-bg: var(--ta-tint-soft);
+  --ta-chip-fg: var(--ta-tint-ink);
+  --ta-fg: var(--fg);
+  /* --ta-muted / --ta-faint 分主题取值,在 tokens.css 的 theme batch A 段(深色按玻璃校准)。 */
+  --ta-radius-panel: 20px;
+  --ta-radius-card: 24px;
+  --ta-radius-control: 999px;
+  --ta-radius-thread: 999px;
+}
+
+/* 手机壳:与咕咕手机壳同档 —— 页标题 20/28 600、行标题 15/22、触控 44(AGENTS.md「触控 ≥44px」)。 */
+.ta-phone {
+  --ta-fs-page: var(--font-size-xl);
+  --ta-lh-page: var(--lh-page);
+  --ta-fs-row: var(--font-title);
+  --ta-lh-row: var(--lh-title);
+  --ta-h-control: var(--control-h-touch);
+  --ta-h-circle: var(--control-h-touch);
+}
+
+.ta-app {
+  position: relative;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  min-width: 0;
+  gap: 8px;
+  padding: 8px;
+  background: var(--ta-app-bg);
+  color: var(--ta-fg);
+}
+
+/* ── 左边:聊天这一列 ─────────────────────────────────────────────── */
+
+.ta-chat-col {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* 顶上那一排:中间头像 + 名字胶囊,右边圆钮。聊天面在它下面(.ta-chat 顶上留出这一排的高度)。 */
+.ta-chat-top {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  padding-top: 6px;
+  pointer-events: none;
+}
+.ta-chat-top > * { pointer-events: auto; }
+.ta-chat-actions {
+  position: absolute;
+  top: 10px;
+  right: 16px; /* 和消息、输入框同一条右边线 */
+  display: flex;
+  gap: 8px;
+}
+
+.ta-circle {
+  display: inline-flex;
+  height: var(--ta-h-circle);
+  width: var(--ta-h-circle);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--ta-radius-control);
+  background: var(--ta-circle-bg);
+  box-shadow: var(--ta-circle-shadow);
+  color: var(--ta-fg);
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.ta-circle:hover { background: var(--ta-glass-hover); }
+.ta-circle:active { transform: scale(0.96); }
+.ta-circle svg { width: 16px; height: 16px; }
+
+/* 收起面板之后:聊天居中,输入条限宽。 */
+.ta-app[data-panel='closed'] .ta-chat [data-chat-composer-row] { width: 100%; max-width: 800px; margin-inline: auto; }
+
+/* ── 壳画进来的聊天面:去掉自己的底色与头栏外的装饰,换助理 App 的气泡与输入条 ─────────── */
+
+.ta-chat {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  padding-top: 68px;
+  --bubble-mine: var(--ta-bubble-mine);
+  --conversation-bubble-mine: var(--ta-bubble-mine);
+  --conversation-bubble-mine-fg: var(--foreground);
+  --conversation-bubble-mine-color-scheme: var(--chat-color-scheme);
+  --bubble-other: var(--ta-bubble-other);
+  --bubble-own: var(--ta-bubble-mine);
+  --bubble-agent: var(--ta-bubble-other);
+}
+.ta-chat > * { background: transparent !important; }
+.ta-chat [data-chat-area-header] { background: transparent !important; }
+/* 输入区那一块不要底色:输入条浮在渐变上;消息从头像那一排底下淡出来。 */
+/* 输入框和消息同一条边线:左右都离这一列 16px(dock 自己的 16,输入区不再另加一层)。 */
+.ta-chat [data-chat-composer] { background: transparent !important; padding: 0 !important; }
+.ta-chat [data-chat-bottom-dock] > div { padding-bottom: 0 !important; }
+/* 电脑上底边落在右边面板的内容线上(面板 1px 边 + 16 内距):面板里开着任务聊天时,两个输入框上下齐平。 */
+.ta-chat-col [data-chat-bottom-dock] > div { padding-bottom: 17px !important; }
+.ta-chat [data-msg-id] > div { padding-inline: 16px !important; }
+/* 消息到输入区留 16px；工具行由 dock 的实测高度统一让位，不再额外预留一行。 */
+.ta-chat-col [data-testid='chat-message-list'] { padding-bottom: 16px; }
+/* 主聊天和面板里的任务聊天是同一个输入框:同高同宽,四边按 8/16 走。
+   文字离框 16,+ 号和发送键离框 8;空着时一行字(上 12、下 8)加一排 32 的按钮(下 8),共 86 高,打字多了照常长高。
+   聊天页那档加厚是给宽窗口的,助理这一列窄,沿用它就成了一块大方墩。 */
+.ta-chat-col [data-slot='composer-input'] { min-height: 44px !important; padding: 12px 16px 8px !important; }
+.ta-chat-col [data-slot='composer-toolbar'] { padding: 0 8px 8px !important; }
+/* 助理这里没有快捷动词,它那个空位却有 42 高,把底排撑高 10px。 */
+.ta-chat-col [data-slot='composer-actions-start'] > span:empty { display: none; }
+/* 输入条上方那句说明(云电脑休眠中…):做成一行居中的小字胶囊,不抢输入条。 */
+.ta-chat [data-composer-notice] {
+  justify-content: center;
+  margin: 0 auto 8px !important;
+  width: fit-content;
+  border: 0 !important;
+  border-radius: var(--ta-radius-control) !important;
+  background: var(--ta-glass) !important;
+  padding: 4px 12px !important;
+  font-size: var(--font-caption) !important;
+}
+/* 顶上从头像那一排底下淡出来;底下在输入框(或它上面那颗胶囊)的上沿之前 24px 淡完:输入框底下、两侧那条空地不露出滚过去的消息,
+   也不在上沿硬切一刀(硬切会把气泡和字截成一道锯齿)。--chat-dock-avatar-h 是 ChatBottomDock 实测的「输入框上沿到列底」的高度。 */
+.ta-chat [data-testid='chat-message-list'] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 28px, black calc(100% - var(--chat-dock-avatar-h, 0px) - 24px), transparent calc(100% - var(--chat-dock-avatar-h, 0px)));
+  mask-image: linear-gradient(to bottom, transparent 0, black 28px, black calc(100% - var(--chat-dock-avatar-h, 0px) - 24px), transparent calc(100% - var(--chat-dock-avatar-h, 0px)));
+}
+
+/* 输入区复用聊天页的三段式组件与尺寸，多行输入不另套圆角容器。 */
+
+/* ── 右边:面板 ─────────────────────────────────────────────────── */
+
+.ta-panel {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--ta-panel-border);
+  border-radius: var(--ta-radius-panel);
+  background: var(--ta-panel-bg);
+}
+/* An App's page as this panel (AppConversationFrame): it is drawn in the root layer, outside this card's clip, and takes its
+   slot's corners (page-corners.ts) — the card's inside corners, its radius less its 1px border, as the built-in panel's
+   content was clipped. */
+.ta-panel [data-app-page-anchor] [data-extension-slot] { border-radius: calc(var(--ta-radius-panel) - 1px); }
+.ta-panel-top {
+  position: relative;
+  display: flex;
+  height: var(--ta-h-top);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 16px;
+}
+.ta-panel-top > .ta-panel-collapse { position: absolute; right: 16px; }
+.ta-page-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 4px; }
+.ta-page-title { margin: 0; font-size: var(--ta-fs-page); line-height: var(--ta-lh-page); font-weight: 600; color: var(--ta-fg); }
+.ta-page-sub { margin: 2px 0 0; font-size: var(--ta-fs-note); line-height: var(--ta-lh-note); color: var(--ta-muted); }
+
+.ta-card {
+  min-width: 0;
+  border-radius: var(--ta-radius-card);
+  background: var(--ta-glass);
+  padding: var(--ta-pad-card);
+}
+/* 玻璃:卡片、列表、方块、壳画进来的设置卡同一份。 */
+.ta-card {
+  -webkit-backdrop-filter: blur(var(--ta-glass-blur));
+  backdrop-filter: blur(var(--ta-glass-blur));
+  box-shadow: var(--ta-glass-fx);
+}
+/* 浮出来的菜单(portal 到 body,不在 .ta-app 里):带 data-ta-menu 的那一份也是玻璃。 */
+[data-ta-menu] {
+  background: var(--ta-menu-bg) !important;
+  -webkit-backdrop-filter: blur(var(--ta-glass-blur));
+  backdrop-filter: blur(var(--ta-glass-blur));
+  box-shadow: var(--ta-glass-fx), var(--shadow-lift) !important;
+  border: 0 !important;
+}
+.ta-field-label { font-size: var(--ta-fs-note); line-height: var(--ta-lh-note); color: var(--ta-muted); padding-inline: 4px; }
+.ta-input {
+  width: 100%;
+  border: 0;
+  border-radius: var(--ta-radius-control);
+  background: var(--ta-glass-strong);
+  padding: 8px 12px;
+  font-size: var(--ta-fs-row);
+  line-height: var(--ta-lh-row);
+  color: var(--ta-fg);
+  outline: none;
+}
+.ta-input:focus { box-shadow: 0 0 0 2px var(--ta-divider); }
+textarea.ta-input { min-height: 80px; resize: vertical; line-height: 1.5; }

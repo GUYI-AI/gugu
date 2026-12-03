@@ -18,12 +18,12 @@ import { projectGroupHost } from '../project-group-host';
 import { isAppKeptDirectory } from '../app-kept-directory';
 
 const PREFIX = 'assistant-project-cleanup:';
-export type AssistantProjectCandidate = {
+type AssistantProjectCandidate = {
   projectId: string; path: string; sessionId: string; assistantId: string; deviceId: string; ownerId: string;
   /** Only an explicit, exact-record owner action may set this. */
   ownerConfirmed?: { projectId: string; path: string; createdAt?: string; originFingerprint?: string };
 };
-export type AssistantProjectCleanupEntry = AssistantProjectCandidate & {
+type AssistantProjectCleanupEntry = AssistantProjectCandidate & {
   status: 'retained' | 'removed'; reason: string; backup?: string; taskProjectId?: string;
 };
 const keyOf = (projectId: string) => PREFIX + projectId;
@@ -148,12 +148,11 @@ export async function migrateAssistantProject(input: AssistantProjectCandidate):
       return retained('confirmation-stale');
     }
     candidate = { ...candidate, ownerConfirmed: { ...approval, createdAt: before.project.createdAt, originFingerprint: fingerprint(origin) } };
-  }
-  if (!confirmed && (!origin || origin.source !== 'automatic' || origin.path !== before.project.path || origin.createdAt !== before.project.createdAt)) {
-    return retained(origin?.source === 'person' ? 'person-created-or-claimed' : 'legacy-origin-unknown');
-  }
-  if (!confirmed && before.directories.some(row => row.attachedAt !== null)) return retained('person-added-folders');
-  if (!confirmed) {
+  } else {
+    if (!origin || origin.source !== 'automatic' || origin.path !== before.project.path || origin.createdAt !== before.project.createdAt) {
+      return retained(origin?.source === 'person' ? 'person-created-or-claimed' : 'legacy-origin-unknown');
+    }
+    if (before.directories.some(row => row.attachedAt !== null)) return retained('person-added-folders');
     const family = new Set([candidate.sessionId]);
     for (let size = -1; size !== family.size;) {
       size = family.size;
@@ -161,9 +160,7 @@ export async function migrateAssistantProject(input: AssistantProjectCandidate):
         || (row.spawnedBySessionId && family.has(row.spawnedBySessionId))) family.add(row.id);
     }
     if (before.tasks.some(row => !family.has(row.id))) return retained('other-task-uses-project');
-  }
-  if (!confirmed && (before.project.baseRef !== null || (before.settings && before.settings.baseProjectSettingsJson !== '{}'))) {
-    return retained('project-customized');
+    if (before.project.baseRef !== null || (before.settings && before.settings.baseProjectSettingsJson !== '{}')) return retained('project-customized');
   }
   // Query this exact ID, including legacy rows whose old kind was "workspace".
   const groups = await projectGroupHost().listBindings([candidate.projectId]);

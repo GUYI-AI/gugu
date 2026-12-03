@@ -90,8 +90,10 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
     const claims = jwtClaims(session.access_token)
     if (claims.sub !== ownerId) throw new Error('owner token does not belong to this phone host')
     // A delayed WebView configure must never put a rotated token back.
-    if (!verified && current && Number(claims.iat ?? 0) < Number(jwtClaims(current.access_token).iat ?? 0)) return false
-    if (!verified && current && claims.iat === jwtClaims(current.access_token).iat && session.access_token !== current.access_token) return false
+    if (!verified && current) {
+      const previous = jwtClaims(current.access_token)
+      if (Number(claims.iat ?? 0) < Number(previous.iat ?? 0) || (claims.iat === previous.iat && session.access_token !== current.access_token)) return false
+    }
     let user = session.user
     if (!verified || !user) {
       const response = await timedFetch(`${root}/auth/v1/user`, { headers: headers(session.access_token) })
@@ -160,17 +162,13 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
     async start() {
       const claims = jwtClaims(config.accessToken)
       if (claims.sub !== ownerId) throw new Error('owner token does not belong to this phone host')
-      if (Number(claims.exp) * 1_000 <= serverNow()) {
-        current = { access_token: config.accessToken, refresh_token: config.refreshToken, expires_at: localExpiry(claims) }
-        await refresh()
-      } else {
-        try { await adopt({ access_token: config.accessToken, refresh_token: config.refreshToken, expires_at: config.expiresAt }) }
-        catch (error) {
-          if (error.code !== 'bad_jwt') throw error
-          current = { access_token: config.accessToken, refresh_token: config.refreshToken, expires_at: localExpiry(claims) }
-          await refresh()
-        }
+      const expired = Number(claims.exp) * 1_000 <= serverNow()
+      if (!expired) {
+        try { await adopt({ access_token: config.accessToken, refresh_token: config.refreshToken, expires_at: config.expiresAt }); return current }
+        catch (error) { if (error.code !== 'bad_jwt') throw error }
       }
+      current = { access_token: config.accessToken, refresh_token: config.refreshToken, expires_at: localExpiry(claims) }
+      await refresh()
       return current
     },
     async configure(next) {

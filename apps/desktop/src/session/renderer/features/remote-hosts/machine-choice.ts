@@ -2,7 +2,7 @@
 // 纯数据,不带 React —— 各入口(资源库、已安排、设置、导入会话、新建框)同一份换算,组件在 machine-picker.tsx。
 import { detectPlatform } from '@tanstack/react-hotkeys';
 import { formatRelativeTime } from '@/i18n/format';
-import type { HostConnectionState, Translate } from '@renderer/features/remote-hosts/connection-status';
+import { isSshAttention, type SshAttentionState, type HostConnectionState, type Translate } from '@renderer/features/remote-hosts/connection-status';
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
 
 export interface MachineChoice {
@@ -17,6 +17,7 @@ export interface MachineChoice {
   notResponding?: boolean;
   /** #6264 远程 SSH 的机器要先登录(侧栏那颗点是「要先登录」)。 */
   needsSignIn?: boolean;
+  sshAttention?: SshAttentionState;
   /** #6264 那台机器的咕咕 server 太旧:正在替它更新 / 没更新成 / 空闲时自己更新(与侧栏同一个判据)。 */
   outdated?: 'updating' | 'failed' | 'idle';
   /** 那台机器报的系统(`linux` / `darwin` / `win32`…);缺席 = 不标。 */
@@ -63,26 +64,26 @@ function localPlatform(): string | null {
   }
 }
 
+const updateLabels = new Map<HostConnectionState | null, MachineChoice['outdated']>([
+  ['updating', 'updating'], ['update-failed', 'failed'], ['outdated', 'idle'],
+]);
 /** 名下别的一台机器 → 选择器里的一行。各处(资源库、已安排、设置、导入、新建框)同一份换算。 */
 export function machineChoiceFromHost(
   device: RemoteHostDevice,
   connection: HostConnectionState | null,
   hint?: string | null
 ): MachineChoice {
+  const outdated = updateLabels.get(connection);
+  const attention = isSshAttention(connection) ? connection : null;
   return {
     id: device.id,
     label: device.label,
     isLocal: false,
-    isOnline: device.isOnline,
+    isOnline: device.isOnline && attention === null,
+    ...(attention ? { sshAttention: attention } : {}),
     notResponding: connection === 'reconnecting',
     ...(connection === 'sign-in' ? { needsSignIn: true } : {}),
-    ...(connection === 'updating'
-      ? { outdated: 'updating' as const }
-      : connection === 'update-failed'
-        ? { outdated: 'failed' as const }
-        : connection === 'outdated'
-          ? { outdated: 'idle' as const }
-          : {}),
+    ...(outdated ? { outdated } : {}),
     // 云电脑没醒着:连接状态说得最全(含这一端叫醒没成);调用方没给连接状态时,照设备行上管家说的。
     ...(connection === 'asleep' || connection === 'waking' || connection === 'wake-failed'
       ? { cloudComputer: connection }
@@ -118,7 +119,7 @@ export function orderMachines(machines: readonly MachineChoice[]): MachineChoice
 }
 
 /** 系统名是产品名(macOS / Linux / Windows),不随语言翻译;认不出的不标。 */
-export function platformHint(platform: string | null | undefined): string | null {
+function platformHint(platform: string | null | undefined): string | null {
   const p = (platform ?? '').toLowerCase();
   if (!p) return null;
   if (p.includes('darwin') || p.includes('mac')) return 'macOS';
@@ -136,8 +137,10 @@ export function machineMeta(
   translate: Translate,
   { withLink = false, nowMs }: { withLink?: boolean; nowMs?: number } = {}
 ): string | null {
+  if (machine.sshAttention) return translate(`remoteHost.ssh.${machine.sshAttention}`);
   if (machine.needsSignIn) return translate('machinePicker.needsSignIn');
   if (machine.outdated === 'updating') return translate('machinePicker.updating');
+  if (machine.outdated === 'failed') return translate('machinePicker.updateFailed');
   if (machine.outdated) return translate('machinePicker.tooOld');
   if (machine.cloudComputer === 'asleep') return translate('machinePicker.asleep');
   if (machine.cloudComputer === 'waking') return translate('machinePicker.waking');

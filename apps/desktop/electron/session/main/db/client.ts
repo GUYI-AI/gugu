@@ -29,10 +29,10 @@ function getSqlite(): Database.Database {
 export const sqlite = new Proxy({} as Database.Database, {
   get(_target, property) {
     const connection = getSqlite();
-    const value = Reflect.get(connection, property, connection);
+    const value: unknown = Reflect.get(connection, property, connection);
     return typeof value === 'function' ? value.bind(connection) : value;
   },
-  set(_target, property, value) {
+  set(_target, property, value: unknown) {
     const connection = getSqlite();
     return Reflect.set(connection, property, value, connection);
   },

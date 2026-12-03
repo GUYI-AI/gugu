@@ -6,16 +6,15 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { FRAME_TYPE, splitRoutingKey, type AppFileOpened } from '@shared/extensions/app-runtime-protocol';
 
+type Frame = Uint8Array;
+const AUTH_PERMISSION_DENIED = 1;
+const AUTHENTICATED = 2;
+
 /**
  * For the runtime's tests: one page (the runtime loaded afresh, its module state its own) whose sync port reaches a
  * small in-test file service speaking the Hocuspocus 4.7 frames the real one does (Auth → Authenticated; SyncStep1 →
  * SyncStep2 + its own SyncStep1; an update → SyncStatus, and to everyone else on the file).
  */
-
-type Frame = Uint8Array;
-const AUTH_PERMISSION_DENIED = 1;
-const AUTHENTICATED = 2;
-
 export class FakeService {
   readonly docs = new Map<string, Y.Doc>();
   /** routing key → the page it belongs to (one page here). */
@@ -58,8 +57,8 @@ export class FakeService {
     if (!doc) {
       doc = new Y.Doc();
       doc.on('update', (update: Uint8Array, origin: unknown) => {
-        for (const key of this.keys) {
-          if (key === origin || splitRoutingKey(key).docName !== docName) continue;
+        for (const key of this.keysOf(docName)) {
+          if (key === origin) continue;
           this.send(key, (e) => {
             encoding.writeVarUint(e, FRAME_TYPE.Sync);
             syncProtocol.writeUpdate(e, update);
@@ -173,38 +172,7 @@ export class FakeService {
     const type = decoding.readVarUint(decoder);
     const { docName } = splitRoutingKey(key);
     if (type === FRAME_TYPE.Auth) {
-      if (this.refuseAuth) {
-        this.post({ t: 'denied', key, reason: 'key-in-use' });
-        return;
-      }
-      const epoch = this.superseded.get(docName);
-      if (epoch !== undefined) {
-        this.queued.delete(key);
-        this.closedKeys.add(key);
-        this.refusing.add(key);
-        const refusal = encoding.createEncoder();
-        encoding.writeVarString(refusal, key);
-        encoding.writeVarUint(refusal, FRAME_TYPE.Auth);
-        encoding.writeVarUint(refusal, AUTH_PERMISSION_DENIED);
-        encoding.writeVarString(refusal, `stale-epoch:${epoch}`);
-        const data = encoding.toUint8Array(refusal).slice().buffer;
-        // Heard from the moment it is delivered: what the page sends from then on — its reaction too — comes after it.
-        setTimeout(() => {
-          this.refusing.delete(key);
-          this.toPage?.({ data });
-        }, 0);
-        return;
-      }
-      this.keys.add(key);
-      this.closedKeys.delete(key);
-      this.send(key, (e) => {
-        encoding.writeVarUint(e, FRAME_TYPE.Auth);
-        encoding.writeVarUint(e, AUTHENTICATED);
-        encoding.writeVarString(e, 'read-write');
-      });
-      const held = this.queued.get(key) ?? [];
-      this.queued.delete(key);
-      for (const frame of held) this.fromPage(frame);
+      this.answerAuth(key, docName);
       return;
     }
     if (this.refusing.has(key)) return;
@@ -255,6 +223,42 @@ export class FakeService {
     this.ack(key);
   }
 
+  /** `fromPage`'s answer to an Auth frame on `key` (of `docName`). */
+  private answerAuth(key: string, docName: string): void {
+    if (this.refuseAuth) {
+      this.post({ t: 'denied', key, reason: 'key-in-use' });
+      return;
+    }
+    const epoch = this.superseded.get(docName);
+    if (epoch !== undefined) {
+      this.queued.delete(key);
+      this.closedKeys.add(key);
+      this.refusing.add(key);
+      const refusal = encoding.createEncoder();
+      encoding.writeVarString(refusal, key);
+      encoding.writeVarUint(refusal, FRAME_TYPE.Auth);
+      encoding.writeVarUint(refusal, AUTH_PERMISSION_DENIED);
+      encoding.writeVarString(refusal, `stale-epoch:${epoch}`);
+      const data = encoding.toUint8Array(refusal).slice().buffer;
+      // Heard from the moment it is delivered: what the page sends from then on — its reaction too — comes after it.
+      setTimeout(() => {
+        this.refusing.delete(key);
+        this.toPage?.({ data });
+      }, 0);
+      return;
+    }
+    this.keys.add(key);
+    this.closedKeys.delete(key);
+    this.send(key, (e) => {
+      encoding.writeVarUint(e, FRAME_TYPE.Auth);
+      encoding.writeVarUint(e, AUTHENTICATED);
+      encoding.writeVarString(e, 'read-write');
+    });
+    const held = this.queued.get(key) ?? [];
+    this.queued.delete(key);
+    for (const frame of held) this.fromPage(frame);
+  }
+
   /** The sync frames held back (`holdSync`), handled now in the order they came. */
   releaseSync(): void {
     this.holdSync = false;
@@ -276,23 +280,23 @@ export class FakeService {
 }
 
 export function fileOpened(type: 'text' | 'json'): AppFileOpened {
+  const name = type === 'json' ? 'board.json' : 'notes.md';
   return {
     entry: {
       id: 'item-1',
       chat: 'chat-1',
-      name: type === 'json' ? 'board.json' : 'notes.md',
-      savedName: type === 'json' ? 'board.json' : 'notes.md',
+      name, savedName: name,
       contentType: type === 'json' ? 'application/json' : 'text/markdown',
       type,
       parentId: null,
-      path: type === 'json' ? 'board.json' : 'notes.md',
+      path: name,
       systemRole: null,
       suffix: type === 'json' ? '.json' : '.md',
       displayName: type === 'json' ? 'board' : 'notes',
       claimedBy: null,
       appState: false,
       size: 0,
-      version: 1,
+      readOnly: false,
       createdAt: null,
       updatedAt: null,
       createdBy: null,

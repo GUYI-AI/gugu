@@ -7,7 +7,7 @@ let activationModifierListenersAttached = false;
 type LinkDecorations = NonNullable<ILink['decorations']>;
 type ActivationModifierEvent = Pick<MouseEvent, 'ctrlKey' | 'metaKey'>;
 type LinkActivationEvent = Pick<MouseEvent, 'button'>;
-export class ActivationModifierTracker {
+class ActivationModifierTracker {
   private hoveredDecorations: LinkDecorations | null = null;
   private pressed = false;
 
@@ -131,7 +131,7 @@ function updateActivationModifierState(event: ActivationModifierEvent): void {
   activationModifierTracker.update(event);
 }
 
-export function isActivationModifierPressed(
+function isActivationModifierPressed(
   event: ActivationModifierEvent,
   isMac = isMacHost()
 ): boolean {

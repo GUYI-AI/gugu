@@ -20,7 +20,7 @@ export function isIssueIntegration(
   return integration.features.includes('issues');
 }
 
-export function formatIntegrationId(id: string): string {
+function formatIntegrationId(id: string): string {
   return id
     .split(/[-_]/)
     .filter(Boolean)

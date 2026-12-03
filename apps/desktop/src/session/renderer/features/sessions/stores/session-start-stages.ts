@@ -7,7 +7,7 @@ import { observable, runInAction } from 'mobx';
 import { sessionStartStageChannel } from '@shared/core/sessions/sessionEvents';
 import { events } from '@renderer/lib/ipc';
 
-export type SessionStartStage = {
+type SessionStartStage = {
   stage: 'checking-executable' | 'preparing-adapter';
   executable: string;
   since: number;

@@ -14,9 +14,8 @@ import { NODE_CRYPTO_IMPORT, RELEASE_CONTRACT_FILE, RELEASE_CONTRACT_WEB_FILE, W
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const RELEASE_DIR = 'apps/desktop/src/session/shared/extensions/release'
 const PAGE_ENTRIES = [
-  `${RELEASE_DIR}/release-trust-web.ts`,
+  'apps/desktop/src/session/renderer/lib/apps/release/release-trust-web.ts',
   'apps/desktop/src/components/appSlot/phoneMarket.ts',
-  'apps/desktop/src/components/appSlot/phoneAssistantRules.ts',
   'apps/desktop/src/components/appSlot/phoneApps.ts',
 ]
 const BUILTINS = new Set(builtinModules)
@@ -78,7 +77,7 @@ describe('the page\'s copy of the release contract', () => {
     })
     expect(importers).toEqual([])
     // The check sees a value import of the mirror where there is one (main's binding).
-    const main = 'apps/desktop/electron/session/main/core/extensions/release/market-release.ts'
+    const main = 'apps/desktop/electron/session/main/core/apps/release/market-release.ts'
     expect(readFileSync(join(root, main), 'utf8')).toMatch(/^import \{ verifyReleaseSignature \} from '@shared\/extensions\/release\/release-contract\.mjs'/m)
   })
 })

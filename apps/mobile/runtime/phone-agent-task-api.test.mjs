@@ -25,25 +25,25 @@ test('local history remains readable without live identity ownership while mutat
   assert.equal(admitted, 0)
 })
 
-test('admission retains raw caption and files without resolving bytes, permits replay and following text', async () => {
+test('admission keeps the caption and the files as sent, each with the lines its agent reads; replays and following text', async () => {
   const store = { state: { jobs: {} }, save: async () => {} }
   const agent = { sessionId: randomUUID(), agentUserId: randomUUID() }
   const inputs = []
-  let resolutions = 0
   const api = createPhoneTaskApi({ ownerId: randomUUID(), store, findSession: () => agent, verifyAgent: async () => {},
-    turnFiles: async () => { resolutions++; return { text: '[File not saved: File is no longer available]' } },
     admit: async input => { if (!store.state.jobs[input.id]) { store.state.jobs[input.id] = input; inputs.push(input) } },
   })
-  const input = { conversationId: agent.sessionId, text: 'original caption', clientRequestId: randomUUID(), files: [{ itemId: randomUUID(), version: 1 }] }
+  const file = { itemId: randomUUID(), name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt (text/plain)' }
+  const input = { conversationId: agent.sessionId, text: 'original caption', clientRequestId: randomUUID(), files: [file] }
   const first = await api('sessionTimeline.sessionSend', [input], randomUUID())
   assert.deepEqual(Object.keys(first.value).sort(), ['accepted', 'admission', 'messageId'])
   assert.equal(inputs[0].prompt, 'original caption')
   assert.deepEqual(inputs[0].files, input.files)
   assert.equal(inputs[0].clientMessageId, input.clientRequestId)
   assert.deepEqual(await api('sessionTimeline.sessionSend', [input], randomUUID()), first)
-  assert.equal(resolutions, 0)
   await api('sessionTimeline.sessionSend', [{ conversationId: agent.sessionId, text: 'following text', clientRequestId: randomUUID() }], randomUUID())
   assert.equal(inputs[1].prompt, 'following text')
+  await assert.rejects(api('sessionTimeline.sessionSend', [{ ...input, clientRequestId: randomUUID(), files: [{ itemId: file.itemId }] }], randomUUID()), { code: 'invalid_args' })
+  assert.equal(await api('sessionTimeline.prefetchFiles', [{ conversationId: agent.sessionId, files: [file] }], randomUUID()), null)
 })
 
 test('admission keeps comments beside the words, refuses a malformed one, and a replay with other comments is not the same input', async () => {
@@ -143,4 +143,34 @@ test('unsupported steering is rejected before admission instead of becoming an o
   await assert.rejects(api('sessionTimeline.sessionSend', [{ conversationId: agent.sessionId, text: 'steer now', steerIfBusy: true, clientRequestId: randomUUID() }], randomUUID()), error => error.code === 'unsupported')
   assert.equal(admissions, 0)
   assert.deepEqual(store.state.jobs, {})
+})
+
+test('changes a model only after the session queue is clear and returns the persisted selection', async () => {
+  const agent = { sessionId: randomUUID(), agentUserId: randomUUID(), modelId: 'old', status: 'idle' }
+  const calls = []
+  const store = {
+    state: { jobs: { queued: { agentUserId: agent.agentUserId, status: 'queued' } } },
+    save: async () => { calls.push(['save', agent.modelId]) },
+  }
+  const api = createPhoneTaskApi({
+    ownerId: randomUUID(),
+    store,
+    findSession: id => { assert.equal(id, agent.sessionId); return agent },
+    verifyAgent: async id => { assert.equal(id, agent.agentUserId) },
+    models: {
+      resolve: async id => { calls.push(['resolve', id]); return 'next' },
+      catalog: async () => [{ id: 'next', display_name: 'Next model' }],
+    },
+    publish: () => { calls.push(['publish', agent.modelId]) },
+  })
+  const setModel = model => api('sessionTimeline.sessionSetOption', [{ conversationId: agent.sessionId, dimension: 'model', value: model }])
+  await assert.rejects(setModel('next'), { code: 'session_busy' })
+  assert.equal(agent.modelId, 'old')
+  assert.deepEqual(calls, [])
+
+  delete store.state.jobs.queued
+  const result = await setModel('next')
+  assert.equal(result.value.model.selected, 'platform:next')
+  assert.deepEqual(result.value.model.available, [{ id: 'platform:next', name: 'Next model' }])
+  assert.deepEqual(calls, [['resolve', 'platform:next'], ['save', 'next'], ['publish', 'next']])
 })

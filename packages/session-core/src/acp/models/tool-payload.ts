@@ -23,7 +23,7 @@ export function toolOutputText(text: string | undefined): string | undefined {
 export function hasRecordedAnswers(output: string | null | undefined): boolean {
   if (output == null) return false;
   try {
-    const answers = JSON.parse(output)?.answers;
+    const answers: unknown = JSON.parse(output)?.answers;
     return answers !== null && typeof answers === 'object' && !Array.isArray(answers) && Object.keys(answers).length > 0;
   } catch {
     return false;
@@ -80,7 +80,7 @@ export function withoutToolImages(content: readonly EntityContent[]): EntityCont
 }
 
 /** The note that stands in a payload for a picture kept in `images`. Plain ASCII without quotes, so the JSON stays valid. */
-export function toolImageNote(index: number, image: ToolImage): string {
+function toolImageNote(index: number, image: ToolImage): string {
   return `[image ${index + 1}: ${image.data.length} base64 chars]`;
 }
 

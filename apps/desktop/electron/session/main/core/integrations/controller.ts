@@ -1,40 +1,12 @@
 import { integrationPluginRegistry, type IntegrationCredentials } from '@gugu/session-plugins/integrations';
-import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
-import { cliMethodOf } from './cli/cli-integrations';
 import { checkAllIntegrationConnections, checkConfiguredIntegrations } from './connection-statuses';
 import { integrationConnectionService } from './integration-connection-service';
-import { integrationCredentialStore } from './integration-credential-store-instance';
-import {
-  exportAccountsForMove,
-  importAccountsFromMove,
-  plainFormFields,
-  previewAccountsForMove,
-  type IntegrationMoveDeps,
-  type MovableIntegrationAccount,
-} from './integration-move';
 import { buildIntegrationListPayload } from './integration-payload-builder';
 import { platformCredentials } from './platform-credentials-instance';
 import { ownerConnectionControl } from './owner-connection-control';
 import type { NativeConnectionAuthorization,NativeConnectionAuthorizationBatch } from '@gugu/core/cloud/connections';
 import { integrationReachesAgent } from './session-integrations';
-
-const moveDeps: IntegrationMoveDeps = {
-  // #921 平台保管的那几家不随助理搬:平台是按人存的,新家本来就连着。存在这台电脑上的(没有平台服务的安装)照旧搬。
-  integrationIds: () =>
-    integrationPluginRegistry
-      .getAll()
-      .map((plugin) => plugin.metadata.id)
-      .filter((integrationId) => platformCredentials.custody(integrationId) !== 'platform'),
-  isCli: (integrationId) => cliMethodOf(integrationId) !== null,
-  hasIntegration: (integrationId) => integrationPluginRegistry.get(integrationId) !== undefined,
-  plainFields: (integrationId) => plainFormFields(integrationPluginRegistry.get(integrationId)?.capabilities.auth.methods ?? []),
-  listAccounts: (integrationId) => integrationCredentialStore.listAccountsDetailed(integrationId),
-  upsertAccount: (integrationId, account) => integrationCredentialStore.upsertAccount(integrationId, account),
-  setDefault: (integrationId, accountId) => integrationCredentialStore.setDefault(integrationId, accountId),
-  deleteAccount: (integrationId, accountId) => integrationCredentialStore.delete(integrationId, accountId),
-  warn: (message, context) => log.warn(message, context),
-};
 
 export const integrationsController = createRPCController({
   /** Public metadata only, from the existing registry beside its secret store. */
@@ -106,16 +78,4 @@ export const integrationsController = createRPCController({
 
   cliLoginWait: async (integrationId: string) => integrationConnectionService.cliLoginWait(integrationId),
   cliLoginProgress: async (integrationId: string) => integrationConnectionService.cliLoginProgress(integrationId),
-
-  /**
-   * #7199 助理搬家:这台机器上连着的账号类集成,连凭据一起交出去(只在「同一个主人的两台机器」之间走,
-   * 与别的 integrations 方法同一道门)。命令行那几家和本机没存密钥的账号不在里面,逐条写在 `skipped`。
-   */
-  exportForMove: async () => exportAccountsForMove(moveDeps),
-
-  /** 确认框用:这次会带走哪些账号(只有名字,没有密钥)与哪些要在新家重新连。 */
-  moveSummary: async () => previewAccountsForMove(moveDeps),
-
-  /** 搬家的另一头:照原样写进这台机器的账号表(不联网校验),返回写了几个、哪些没写。 */
-  importFromMove: async (accounts: MovableIntegrationAccount[]) => importAccountsFromMove(moveDeps, accounts),
 });

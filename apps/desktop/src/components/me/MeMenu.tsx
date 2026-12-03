@@ -5,19 +5,15 @@ import { observer } from 'mobx-react-lite'
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
-import { LOCAL_HOST, marketUpdates, updateCountOf, useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/extensions/installed-extensions'
-import { useReplica } from '../../lib/replica'
-import { AppConversationUnread } from '../extensionBundle/AppConversationUnread'
-import { extensionSurfaceStore } from '../../session/renderer/features/extensions/extension-surface-store'
-import { appIsRunning, openApp, openAppInWindow, quitApp, unpinFromDock } from '../../session/renderer/features/extensions/app-dock'
+import { LOCAL_HOST, useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/apps/installed-apps'
+import { AppConversationUnread } from '../appBundle/AppConversationUnread'
+import { appSurfaceStore } from '../../session/renderer/features/apps/app-surface-store'
+import { appIsRunning, openApp, openAppInWindow, quitApp, unpinFromDock } from '../../session/renderer/features/apps/app-dock'
 import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../../lib/automationDom'
-import { ChevronDown, ChevronRight, Settings, UserRound } from '@/lib/icons'
-import { ASSISTANT_APP_ID, assistantEntryUnread, openAssistantEntry, useAssistantEntryTarget } from '../../lib/assistantEntry'
-import { ASSISTANT_PROMOTED } from '@shared/extensions/assistant-entry'
-import { useChatStore } from '../../store/chatContext'
+import { ChevronDown, ChevronRight, MessageSquare, Settings, UserRound } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuSeparator } from '../ui/Menu'
 import { Popover } from '../ui/Popover'
@@ -32,14 +28,14 @@ import { getEffectiveHotkey, useShortcutOverrides, type CommandId } from '@rende
 import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format'
 import { useToast } from '../toastContext'
 import { useAuth } from '../../store/auth'
-import { formatCredits, useSpendingPower } from '../../lib/billing'
+import { useSpendingPower } from '../../lib/billing'
+import { menuCredits } from './menuCredits'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { readShellSlots } from '../../lib/shellSlots'
 import { ME_SLOT_PREFIX } from './MeSlot'
+import { useTeamMenuCredits } from '@/features/team/menuCredits'
 import '../Sidebar.css'
 import './MeMenu.css'
-import '../../i18n/registerVoiceNotesCatalog'
-import { useVoiceNoteHandler } from '../assistant/useVoiceNoteHandler'
 
 // ─── Icons ────────────────────────────────────────────────────────────────────
 
@@ -65,17 +61,12 @@ interface RailItemProps extends Omit<React.ComponentPropsWithRef<'button'>, 'tit
   active?: boolean
   onClick?: () => void
   title: string
-  testId?: AutomationTestId
   badge?: number | null
-  /** Which entry this is (`tasks` / `chats` / …): its own small move on hover hangs off this (Sidebar.css). */
-  rail?: string
   /** An App that is running: a dot below its icon, as the macOS dock marks one (#7050). */
   running?: boolean
   onContextMenu?: (event: React.MouseEvent) => void
   /** Its right-click menu is open: it stays lit like under the pointer, so the menu reads as this one's. */
   menuOpen?: boolean
-  /** A different box than the 40px icon tile. */
-  className?: string
 }
 
 function RailItem({
@@ -83,13 +74,10 @@ function RailItem({
   active = false,
   onClick,
   title,
-  testId,
   badge = 0,
-  rail,
   running = false,
   onContextMenu,
   menuOpen = false,
-  className,
   ...button
 }: RailItemProps) {
   return (
@@ -97,12 +85,10 @@ function RailItem({
       <ButtonPrimitive
         {...button}
         type="button"
-        className={cn('gg-sidebar-item', className)}
+        className="gg-sidebar-item"
         aria-label={title}
         aria-current={active ? 'page' : undefined}
-        data-testid={testId}
         data-on={active || undefined}
-        data-rail={rail}
         data-menu-open={menuOpen || undefined}
         onClick={onClick}
         onContextMenu={onContextMenu}
@@ -139,11 +125,11 @@ const DockItem = observer(function DockItem({ apps, app, active, onOpen, onOpenI
         {apps.manifestFor(app.extensionId)?.contributes.unreadSource
           ? <AppConversationUnread extensionId={app.extensionId}>{unread => <RailItem
               icon={<RailAppIcon app={app} />} active={active} onClick={onOpen} title={app.name}
-              badge={unread === true || extensionSurfaceStore.badgedAnywhere(app.kind) ? 1 : 0}
+              badge={unread === true || appSurfaceStore.badgedAnywhere(app.kind) ? 1 : 0}
               running={running} onContextMenu={onContextMenu} menuOpen={menuPos !== null}
             />}</AppConversationUnread>
           : <RailItem icon={<RailAppIcon app={app} />} active={active} onClick={onOpen} title={app.name}
-              badge={extensionSurfaceStore.badgedAnywhere(app.kind) ? 1 : 0}
+              badge={appSurfaceStore.badgedAnywhere(app.kind) ? 1 : 0}
               running={running} onContextMenu={onContextMenu} menuOpen={menuPos !== null} />}
       </div>
       {menuPos && (
@@ -165,26 +151,6 @@ const DockItem = observer(function DockItem({ apps, app, active, onOpen, onOpenI
   )
 })
 
-/**
- * The assistant App among the Apps (owner 11-06: the assistant is an App, its entry is with the Apps; 11-12: 「放在 App 那块，
- * 哪怕是内置的也要放到下面」): the first App of the group, its own icon, the siblings' look. A click goes where the entry
- * decision says (lib/assistantEntry.ts); its dot is the assistant chat's unread (#1930, read from the chat itself) or a
- * voice note being recorded in it. There only while the App is where the assistant lives — installed, on, trusted
- * (`target.kind === 'app'`); otherwise nothing of it is in the row and its chat is a chat in the message list.
- */
-const AssistantAppItem = observer(function AssistantAppItem({ apps, app, chatId, active, onOpen }: { apps: InstalledApps; app: RailApp; chatId: string | null; active: boolean; onOpen: () => void }) {
-  const { chats } = useChatStore('chats')
-  const unread = !!chatId && assistantEntryUnread(chats, chatId) === true
-  const { t: tVoice } = useTranslation('voiceNotes')
-  const { recording } = useVoiceNoteHandler()
-  return (
-    <RailItem icon={<RailAppIcon app={app} />} active={active} onClick={onOpen} title={recording ? tVoice('bar.recording') : app.name}
-      testId={AUTOMATION_TEST_IDS.sidebarAssistantNav} rail="assistant" running={appIsRunning(apps, app.extensionId)}
-      badge={recording || unread || extensionSurfaceStore.badgedAnywhere(app.kind) ? 1 : 0} />
-  )
-})
-
-
 // ─── My menu ──────────────────────────────────────────────────────────────────
 
 interface MeMenuProps {
@@ -192,18 +158,16 @@ interface MeMenuProps {
   pendingContactsCount: number
 }
 
-/** The dock's Apps as a row of icons (the assistant first), under a line that folds them away. */
+/** The dock's Apps as a row of icons, under a line that folds them away. */
 const MeApps = observer(function MeApps({ showSessions, close }: { showSessions: () => void; close: () => void }) {
   const { t } = useTranslation('main')
   const { toast } = useToast()
   const [folded, setFolded] = useState(false)
   const place = sessionPagePlace()
-  const target = useAssistantEntryTarget()
   const installed = useInstalledApps(LOCAL_HOST)
   const apps = installed.state === 'value' ? installed.value : null
-  const assistantApp = ASSISTANT_PROMOTED && apps && target.kind === 'app' ? apps.appsIn('page').find((app) => app.extensionId === ASSISTANT_APP_ID) ?? null : null
-  const docked = apps ? apps.dockedApps.filter((app) => !(assistantApp && app.extensionId === ASSISTANT_APP_ID)) : []
-  if (!apps || (!assistantApp && docked.length === 0)) return null
+  const docked = apps ? apps.dockedApps : []
+  if (!apps || docked.length === 0) return null
   const open = (appId: string) => { showSessions(); openApp(appId); close() }
   const dockFailed = (error: unknown) => { rendererLogger('actions/MeMenu').error({ error }, 'action failed'); toast(t('shell.appDockFailed'), 'error', messageForUser(error)) }
   return (
@@ -214,10 +178,6 @@ const MeApps = observer(function MeApps({ showSessions, close }: { showSessions:
       </ButtonPrimitive>
       {!folded && (
         <div className="gg-me-apps">
-          {assistantApp && target.kind === 'app' && (
-            <AssistantAppItem apps={apps} app={assistantApp} chatId={target.chatId} active={typeof place === 'object' && place.app === ASSISTANT_APP_ID}
-              onOpen={() => { showSessions(); openAssistantEntry(); close() }} />
-          )}
           {docked.map((app) => (
             <DockItem key={app.extensionId} apps={apps} app={app}
               active={typeof place === 'object' && place.app === app.extensionId}
@@ -247,20 +207,18 @@ function MeRow({ icon, label, keyHint, badge, onClick, testId }: { icon: ReactNo
 /**
  * 界面减法 #51: my own avatar at the foot of the sidebar (with my name when it is open) opens my menu — who I am, my
  * credits and the full usage, 联系人, 市场, the dock's Apps, 设置 and, when there is one, the update. It takes every place
- * the far-left rail had; a dot on my avatar says one of them wants me (a contact request, an App update).
+ * the far-left rail had; a dot on my avatar says a contact request waits.
  */
 const MeButton = observer(function MeButton({ rail, onTabChange, pendingContactsCount }: MeMenuProps & { rail: boolean }) {
   const { t } = useTranslation('main')
   const { user } = useAuth()
-  const spending = useSpendingPower(user)
   const [open, setOpen] = useState(false)
+  const team = useTeamMenuCredits(open)
+  const spending = useSpendingPower(team ? null : user)
+  const balance = team ? team.balance : menuCredits(spending)
   // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
   const keyboard = useShortcutOverrides()
   const hotkeyText = (id: CommandId) => { const hotkey = getEffectiveHotkey(id, keyboard); return hotkey ? formatHotkeyText(hotkey) : undefined }
-  const updates = useReplica(marketUpdates, [LOCAL_HOST])
-  const installed = useInstalledApps(LOCAL_HOST)
-  const apps = installed.state === 'value' ? installed.value : null
-  const updateCount = apps && updates.state === 'value' && updates.value.summary ? updateCountOf(updates.value.summary, apps) : null
   const name = user?.nickname ?? ''
   const close = () => setOpen(false)
   const showSessions = () => onTabChange('tasks')
@@ -271,7 +229,7 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
         <Popover.Trigger type="button" className={cn('gg-me-trigger', rail && 'gg-me-trigger-rail')} aria-label={t('shell.accountMenu')} data-on={open || undefined} data-testid="me-menu-trigger">
           <span className="relative flex">
             {face(rail ? 36 : 34)}
-            {((pendingContactsCount > 0) || (updateCount ?? 0) > 0) && <span className="gg-sidebar-badge gg-me-trigger-badge" aria-hidden="true" />}
+            {pendingContactsCount > 0 && <span className="gg-sidebar-badge gg-me-trigger-badge" aria-hidden="true" />}
           </span>
           {!rail && <span className="gg-me-trigger-name">{name}</span>}
         </Popover.Trigger>
@@ -280,25 +238,27 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
         <Popover.Popup className="gg-me-pop" data-testid="me-menu">
           <div className="gg-me-blk gg-me-who">{face(52)}<b>{name}</b></div>
           <div className="gg-me-blk">
-            <div className="gg-me-credits-label">{t('usagePopover.credits')}</div>
+            <div className="gg-me-credits-label">{team?.label ?? t('usagePopover.credits')}</div>
             <div className="gg-me-credits">
               {!user ? t('usagePopover.signedOut')
-                : spending.state === 'unknown' ? <Unknown className="h-6 w-24" />
-                  : spending.balance === null ? <span role="status">{t('usagePopover.readFailed')}</span>
-                    : formatCredits(spending.balance)}
+                : balance === undefined ? <Unknown className="h-6 w-24" />
+                  : balance === null ? <span role="status">{t('usagePopover.readFailed')}</span> : balance}
             </div>
+            {team?.note && <div className="gg-me-credits-label">{team.note}</div>}
             <Button variant="secondary" className="mt-2 w-full" data-testid="sidebar-usage"
-              onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }}>
-              {t('usagePopover.fullUsage')}
+              onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: team?.section ?? 'usage' } })) }}>
+              {team?.action ?? t('usagePopover.fullUsage')}
             </Button>
           </div>
           <div className="gg-me-blk">
             <MeRow icon={<UserRound size={19} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
               testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
-            <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />} badge={updateCount}
+            <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
               testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
             <MeApps showSessions={showSessions} close={close} />
             <div className="gg-me-sep" />
+            <MeRow icon={<MessageSquare size={19} />} label={t('shell.feedback')}
+              onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />
             <MeRow icon={<Settings size={19} />} label={t('shell.settings')} keyHint={hotkeyText('app.settings')}
               testId={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
           </div>

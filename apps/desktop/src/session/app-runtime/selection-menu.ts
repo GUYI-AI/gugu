@@ -11,22 +11,24 @@ import { guguError, type GuguHost } from './host';
  */
 export function selectionMenuApi(host: GuguHost) {
   const menus = new Map<string, SelectionMenuItem[]>();
-  type Shown = { file: AppFileRef; version?: number; places: unknown; text?: string; code?: boolean; rect: { x: number; y: number; width: number; height: number } };
+  type Shown = { file: AppFileRef; places: unknown; text?: string; code?: boolean; rect: { x: number; y: number; width: number; height: number } };
   let shown: Shown | null = null;
   let menu: HTMLElement | null = null;
   let pressing = false;
+  // While the file menu (showContextMenu) is open: two menus never on screen at once.
+  let held = false;
 
   const draw = () => {
     menu?.remove();
     menu = null;
-    if (!shown || pressing) return;
+    if (!shown || pressing || held) return;
     const items = menus.get(selectionFileKey(shown.file));
     if (!items?.length) return;
     const current = shown;
     menu = drawSelectionMenu(document, items, Boolean(current.text), (action) => {
       const viewport = { width: window.innerWidth, height: window.innerHeight };
       if (action === 'copy') void host.clipboard?.writeText(current.text ?? '');
-      else void host.appFiles.selectionAction?.({ action, file: { ...current.file, ...(current.version ? { version: current.version } : {}) }, places: current.places, ...(current.text ? { text: current.text } : {}), ...(current.code ? { code: true } : {}), rect: current.rect, viewport });
+      else void host.appFiles.selectionAction?.({ action, file: current.file, places: current.places, ...(current.text ? { text: current.text } : {}), ...(current.code ? { code: true } : {}), rect: current.rect, viewport });
       shown = null;
       draw();
     });
@@ -54,6 +56,12 @@ export function selectionMenuApi(host: GuguHost) {
   };
 
   return {
+    /** The file menu opened: the selection menu goes until the page tells a selection again, as a host preview's goes on a press. */
+    hold() {
+      held = true;
+      draw();
+      return () => { held = false; shown = null; };
+    },
     /** The table an opened file came with, kept for its selections on this page. */
     remember(entry: unknown, items: SelectionMenuItem[] | undefined) {
       if (items) menus.set(selectionFileKey(fileRefOf(entry)), items);
@@ -63,9 +71,7 @@ export function selectionMenuApi(host: GuguHost) {
       if (selection === null || selection === undefined) { shown = null; draw(); return; }
       const { file, places, text, code, rect } = selection as Partial<Shown>;
       if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) throw guguError('invalid', 'files.showSelection takes null or { file, places, text?, code?, rect } (CSS px)');
-      // The version the page draws (an entry's `version`): what is picked is picked on it, and its pills point there.
-      const version = (file as { version?: unknown } | null)?.version;
-      const next = { file: fileRefOf(file), ...(typeof version === 'number' ? { version } : {}), places, ...(typeof text === 'string' && text ? { text } : {}), ...(code === true ? { code } : {}), rect };
+      const next = { file: fileRefOf(file), places, ...(typeof text === 'string' && text ? { text } : {}), ...(code === true ? { code } : {}), rect };
       // Moved, not drawn again: the same pick in the same file only takes its new place.
       const moved = menu && shown && JSON.stringify([shown.file, shown.places, shown.text]) === JSON.stringify([next.file, next.places, next.text]);
       shown = next;

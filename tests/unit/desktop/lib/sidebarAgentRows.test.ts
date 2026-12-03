@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest'
+import { agentTaskHomes, pinsWithoutChat, sidebarPinnedRows } from '@/lib/sidebarOneList'
+
+const session = (conversationId: string, agentId: string, parentConversationId?: string) =>
+  ({ conversationId, projectId: 'p', agent: { userId: agentId }, parentConversationId }) as never
+const rows = (sessions: never[]) =>
+  agentTaskHomes([{ deviceId: 'd', projects: [], sessions }], { firstRead: false, accountProject: () => false })
+
+describe('agent rows', () => {
+  it('places a fork under its listed parent or on its own row if the parent is missing', () => {
+    const fork = session('fork', 'agent-f', 'parent')
+    const parent = session('parent', 'agent-p')
+    expect(rows([parent, fork]).onlyForks.has('agent-f')).toBe(true)
+    expect(rows([fork]).withTopLevelSession.has('agent-f')).toBe(true)
+  })
+
+  it('uses the DM for a pin even when hidden, and the session row only when there is no DM', () => {
+    const pins = [{ agentUserId: 'with-dm' }, { agentUserId: 'no-dm' }]
+    const chats = [{ kind: 'dm' as const, peer_user_id: 'with-dm' }]
+    expect(sidebarPinnedRows(chats, pins, null).map(({ pin }) => pin.agentUserId)).toEqual(['with-dm'])
+    expect(pinsWithoutChat(pins, chats.map(({ kind, peer_user_id }) => ({ kind, peerUserId: peer_user_id })))).toEqual([pins[1]])
+    expect(sidebarPinnedRows(chats, pins, () => false)).toEqual([])
+  })
+})

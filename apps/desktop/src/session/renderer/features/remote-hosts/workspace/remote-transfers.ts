@@ -12,7 +12,6 @@ import { makeAutoObservable, runInAction } from 'mobx';
 import {
   REMOTE_WORKSPACE_CHUNK_BYTES,
   REMOTE_WORKSPACE_MAX_FILE_BYTES,
-  WORKSPACE_EXISTS_CODE,
   WORKSPACE_WRITE_FORCE,
   type SessionpageWorkspaceEntry,
   type SessionpageWorkspaceWriteRequest,
@@ -27,10 +26,10 @@ export type UploadItem = {
   slice(start: number, end: number): Promise<Uint8Array>;
 };
 
-export type TransferKind = 'upload';
-export type TransferStatus = 'running' | 'done' | 'failed' | 'cancelled';
+type TransferKind = 'upload';
+type TransferStatus = 'running' | 'done' | 'failed' | 'cancelled';
 
-export class RemoteTransfer {
+class RemoteTransfer {
   status: TransferStatus = 'running';
   done = 0;
   total = 0;
@@ -72,14 +71,14 @@ class Cancelled extends Error {
 /** 传输要问那台机器的三件事(生产装配在 remote-transfer-wiring.ts,经 rpc 路由到那台机器)。 */
 export type TransferRpc = {
   listWorkspace(deviceId: string, request: { sessionId: string; path?: string }): Promise<{ entries: SessionpageWorkspaceEntry[] }>;
-  writeWorkspaceFile(deviceId: string, request: SessionpageWorkspaceWriteRequest): Promise<unknown>;
+  writeWorkspaceFile(deviceId: string, request: SessionpageWorkspaceWriteRequest & { abort?: boolean }): Promise<unknown>;
   createWorkspaceEntry(
     deviceId: string,
-    request: { sessionId: string; dir: string; name: string; kind: 'file' | 'folder'; overwrite?: boolean }
+    request: { sessionId: string; dir: string; name: string; kind: 'folder'; overwrite?: boolean }
   ): Promise<{ path: string }>;
 };
 
-export type RemoteTransfersDeps = {
+type RemoteTransfersDeps = {
   rpc: () => TransferRpc;
   sessionId: string;
   deviceId: string;
@@ -88,11 +87,6 @@ export type RemoteTransfersDeps = {
   now?: () => number;
   newId?: () => string;
 };
-
-function errorCode(error: unknown): string | null {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === 'string' ? code : null;
-}
 
 export class RemoteTransfers {
   items: RemoteTransfer[] = [];
@@ -175,28 +169,42 @@ export class RemoteTransfers {
       for (const item of fits) {
         this.check(transfer);
         const parent = await folderOf(item.segments.slice(0, -1));
+        this.check(transfer);
         const name = item.segments[item.segments.length - 1]!;
-        const { path } = await rpc.createWorkspaceEntry(this.deps.deviceId, { sessionId, dir: parent, name, kind: 'file', overwrite: true });
-        if (item.size === 0) continue;
+        // 收齐后由写入端发布，不先清空已有目标。
+        const path = `${parent.replace(/[\\/]$/, '')}/${name}`;
         const uploadId = (this.deps.newId ?? (() => crypto.randomUUID()))();
         let offset = 0;
-        while (offset < item.size) {
-          this.check(transfer);
-          const end = Math.min(item.size, offset + REMOTE_WORKSPACE_CHUNK_BYTES);
-          const bytes = await item.slice(offset, end);
-          await rpc.writeWorkspaceFile(this.deps.deviceId, {
-            sessionId,
-            path,
-            uploadId,
-            offset,
-            data: bytesToBase64(bytes),
-            total: item.size,
-            final: end >= item.size,
-            // 人已经点过「替换」(或本来没有同名的,刚建的空文件就是它):整份覆盖。
-            expectedEtag: WORKSPACE_WRITE_FORCE,
-          });
-          offset = end;
-          transfer.progress(bytes.length);
+        let started = false;
+        try {
+          do {
+            this.check(transfer);
+            const end = Math.min(item.size, offset + REMOTE_WORKSPACE_CHUNK_BYTES);
+            const bytes = item.size === 0 ? new Uint8Array(0) : await item.slice(offset, end);
+            this.check(transfer);
+            if (bytes.length !== end - offset) throw new Error('The upload source changed');
+            started = true;
+            await rpc.writeWorkspaceFile(this.deps.deviceId, {
+              sessionId,
+              path,
+              uploadId,
+              offset,
+              data: bytesToBase64(bytes),
+              total: item.size,
+              final: end >= item.size,
+              // 人已经点过「替换」或本来没有同名文件。
+              expectedEtag: WORKSPACE_WRITE_FORCE,
+            });
+            // 已发布的最后一块不能撤回，取消仅阻止后续分块或文件。
+            if (end < item.size) this.check(transfer);
+            offset = end;
+            transfer.progress(bytes.length);
+          } while (offset < item.size);
+        } catch (error) {
+          if (started) await rpc.writeWorkspaceFile(this.deps.deviceId, {
+            sessionId, path, uploadId, offset, data: '', total: item.size, final: false, expectedEtag: WORKSPACE_WRITE_FORCE, abort: true,
+          }).catch(() => undefined);
+          throw error;
         }
       }
       this.end(transfer, null);
@@ -206,9 +214,4 @@ export class RemoteTransfers {
     return transfer;
   }
 
-}
-
-/** 上传没成的原因里,「同名已有」单独说;其余交给通用那一句。 */
-export function isExistsError(error: unknown): boolean {
-  return errorCode(error) === WORKSPACE_EXISTS_CODE;
 }

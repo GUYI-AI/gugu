@@ -43,6 +43,12 @@
 .gg-team-dialog-body { display: flex; flex-direction: column; gap: 16px; padding-block: 24px; }
 .gg-team-dialog-body p { margin: 0; }
 .gg-team-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.gg-team-migration-blockers { display: flex; flex-direction: column; gap: 16px; padding-block: 16px; border-block: 1px solid var(--border-color); }
+.gg-team-migration-agents { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.gg-team-migration-agents li { display: flex; flex-direction: column; gap: 4px; }
+.gg-team-migration-agents strong { font-weight: var(--font-weight-medium); }
+.gg-team-migration-agents span { color: var(--text-secondary); }
+.gg-team-migration-blocker-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
 .gg-team-command-list { display: flex; flex-direction: column; gap: 8px; }
 .gg-team-error { color: var(--danger-fg); }
 .gg-team-pause { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; max-width: 560px; padding-top: 24px; }
@@ -51,61 +57,88 @@
 .gg-team-access-blocker { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--bg-primary); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
 .gg-team-access-blocker > div { display: flex; gap: 8px; }
 .gg-team-account-role { display: inline-flex; padding: 4px 8px; border-radius: var(--radius-control); background: var(--muted); color: var(--muted-fg); }
-.gg-team-login-link { display: flex; justify-content: flex-end; margin-top: 16px; }
 .gg-team-auth .gugu-auth-form { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
-.gg-team-choice { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 @media (max-width: 959px) {
   .gg-team-nav { flex-basis: 160px; }
   .gg-team-overview-grid { grid-template-columns: 1fr; }
   .gg-team-cap-heading, .gg-team-cap-row { grid-template-columns: 32px minmax(100px, 1fr) 80px 80px 140px; gap: 8px; }
 }
 
-/* Settings owns the sole navigation column; only the member list scrolls. */
+/* Settings owns the sole navigation column; the credits card stays put and only the member card scrolls. */
 div.gg-settings-body[data-team-settings] { overflow: hidden; }
-div.gg-settings-body > .gg-team-settings { display: flex; flex: 1; flex-shrink: 1; min-height: 0; gap: var(--spacing-lg); }
-.gg-team-settings { display: flex; flex-direction: column; min-width: 0; min-height: 0; font-size: var(--font-body); }
-.gg-team-settings h2 { margin: 0; font-size: var(--font-body); line-height: var(--lh-body); font-weight: var(--font-weight-semibold); }
-section.gg-team-settings-summary { display: flex; align-items: center; gap: var(--spacing-lg); padding: var(--spacing-lg); background: var(--hover); border-radius: var(--radius-surface); }
-.gg-team-settings-name { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: var(--spacing-xs); }
-.gg-team-settings-name > span, .gg-team-settings-balance > small, .gg-team-settings-person > small, .gg-team-settings-role, .gg-team-settings-usage > span { color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
-.gg-team-settings-balance { display: flex; flex-direction: column; align-items: flex-end; gap: var(--spacing-xs); font-variant-numeric: tabular-nums; }
-.gg-team-settings-balance > strong { font-size: var(--font-title); line-height: var(--lh-title); font-weight: var(--font-weight-semibold); }
-.gg-team-settings-toolbar { display: flex; align-items: center; gap: var(--spacing-sm); }
-.gg-team-settings-toolbar > h2 { flex: 1; white-space: nowrap; }
-.gg-team-settings-toolbar > h2 > span { color: var(--muted-fg); font-weight: var(--font-weight-regular); }
-.gg-team-settings-toolbar > [data-slot=search-field] { width: 190px; min-width: 0; }
-.gg-team-settings-management { display: flex; align-items: center; gap: var(--spacing-sm); font-size: var(--font-caption); color: var(--muted-fg); }
-.gg-team-settings-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-div.gg-team-settings-member { display: grid; grid-template-columns: 32px minmax(80px,1fr) minmax(100px,160px) 64px 28px; align-items: center; gap: var(--spacing-sm); min-height: 60px; padding-block: var(--spacing-sm); border-bottom: 1px solid var(--border-color); }
-div.gg-team-settings-member[data-selecting] { grid-template-columns: 32px 32px minmax(80px,1fr) minmax(100px,160px) 64px 28px; }
-.gg-team-settings-person { display: flex; flex-direction: column; min-width: 0; gap: var(--spacing-xs); }
-.gg-team-settings-person > span, .gg-team-settings-person > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gg-team-settings-usage { display: flex; flex-direction: column; gap: var(--spacing-xs); font-variant-numeric: tabular-nums; }
-.gg-team-settings-usage > span { text-align: right; }
-.gg-team-settings-usage > progress { display: block; width: 100%; height: 3px; border: 0; background: var(--border-color); appearance: none; }
-.gg-team-settings-usage > progress::-webkit-progress-bar { background: var(--border-color); }
-.gg-team-settings-usage > progress::-webkit-progress-value { background: var(--fg); }
-.gg-team-settings-role { text-align: right; }
-@container gg-settings (max-width: 440px) {
-  .gg-team-settings-summary { flex-wrap: wrap; }
-  .gg-team-settings-toolbar { flex-wrap: wrap; }
-  .gg-team-settings-toolbar > [data-slot=search-field] { order: 2; width: 100%; }
-  div.gg-team-settings-member { grid-template-columns: 32px minmax(0,1fr) 84px 44px; grid-template-areas: "avatar person usage actions" "avatar role usage actions"; row-gap: 0; }
-  div.gg-team-settings-member[data-selecting] { grid-template-columns: 32px 32px minmax(0,1fr) 84px 44px; grid-template-areas: "selection avatar person usage actions" "selection avatar role usage actions"; }
-  .gg-team-settings-member > .gg-team-checkbox { grid-area: selection; }
-  .gg-team-settings-avatar { grid-area: avatar; }
-  .gg-team-settings-person { grid-area: person; }
-  .gg-team-settings-usage { grid-area: usage; }
-  .gg-team-settings-role { grid-area: role; text-align: left; }
-  button.gg-team-settings-actions { grid-area: actions; min-width: 44px; min-height: 44px; }
-  .gg-team-settings-management { flex-wrap: wrap; }
-}
+div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
+.gg-team-members { display: flex; flex-direction: column; min-height: 0; }
+.gg-team-members > .gg-settings-card { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.gg-team-members > .gg-section-label { gap: var(--spacing-sm); }
+.gg-team-count { color: var(--muted-fg); font-weight: var(--font-weight-regular); }
+.gg-team-balance { display: flex; align-items: center; gap: var(--spacing-lg); }
+.gg-team-balance > div { flex: 1; min-width: 0; }
+.gg-team-balance strong { display: block; min-height: 30px; font-size: var(--font-size-xl); line-height: 30px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
+.gg-team-lines { display: flex; flex-direction: column; align-items: flex-start; }
+.gg-settings-card .gg-team-lines { margin-top: var(--spacing-lg); padding-top: var(--spacing-md); border-top: 1px solid var(--border-color); }
+.gg-team-line { display: flex; gap: var(--spacing-lg); align-self: stretch; padding-block: var(--spacing-xs);
+  color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); font-variant-numeric: tabular-nums; }
+.gg-team-line > span:first-child { flex: 1; min-width: 0; }
+.gg-team-line > span:not(:first-child) { min-width: 64px; text-align: right; }
+.gg-team-usage-stop { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); margin-bottom: var(--spacing-md); }
+.gg-team-search { padding: var(--spacing-sm) var(--spacing-lg); }
+.gg-team-members > .gg-settings-card > div.gg-team-member.gg-settings-row { column-gap: var(--spacing-md); }
+.gg-team-member .gg-settings-row-leading { display: flex; align-items: center; gap: var(--spacing-sm); }
+.gg-team-member .gg-settings-row-control { display: flex; align-items: center; gap: var(--spacing-md); }
+.gg-team-role { padding: 0 6px; border-radius: 6px; background: var(--muted); color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); white-space: nowrap; }
+.gg-team-member-usage { display: flex; flex-direction: column; align-items: flex-end; gap: var(--spacing-xs); width: 120px;
+  color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gg-team-member-usage > progress, .gg-team-member-usage > progress::-webkit-progress-bar { background: var(--muted); border-radius: 2px; }
+.gg-team-member-usage > progress::-webkit-progress-value { background: var(--fg); border-radius: 2px; }
 
-.gg-team-topup-presets { display: flex; gap: var(--spacing-sm); }
-.gg-team-topup-presets > button { flex: 1; display: flex; flex-direction: column; height: auto; min-height: 64px; padding: var(--spacing-sm); gap: var(--spacing-xs); }
-.gg-team-topup-rate { font-size: var(--font-caption); line-height: var(--lh-caption); font-weight: var(--font-weight-semibold); border: 1px solid currentColor; padding: var(--spacing-xs) var(--spacing-sm); }
-.gg-team-topup-coupon, .gg-team-topup-methods { display: flex; align-items: center; gap: var(--spacing-sm); }
+.gg-team-topup-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-sm); }
+.gg-team-topup-presets > button { flex-direction: column; justify-content: center; align-items: center; gap: 2px; min-height: 56px; text-align: center;
+  border: 0; border-radius: var(--radius-control); background: var(--muted); }
+.gg-team-topup-presets > button[aria-checked=true] { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--fg); }
+.gg-team-topup-presets small { color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
+.gg-team-topup-methods { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm); }
+.gg-team-topup-methods > [role=radiogroup] { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-control); background: var(--muted); }
+.gg-team-topup-methods [role=radio] { color: var(--muted-fg); }
+.gg-team-topup-methods [role=radio][aria-checked=true] { background: var(--card); color: var(--fg); box-shadow: var(--shadow-lift); }
+.gg-team-topup-link { color: var(--muted-fg); text-decoration: underline; text-underline-offset: 3px; }
+.gg-team-topup-coupon { display: flex; align-items: center; gap: var(--spacing-sm); }
 .gg-team-topup-coupon > input { flex: 1; min-width: 0; }
-.gg-team-topup-total { display: flex; flex-direction: column; gap: var(--spacing-xs); font-variant-numeric: tabular-nums; }
-.gg-team-topup-total > strong { font-size: var(--font-title); line-height: var(--lh-title); font-weight: var(--font-weight-semibold); }
-.gg-team-topup-total > small { color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
+.gg-team-topup-pay { flex: 1; }
+
+.gg-team-auth-mode { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 16px; color: var(--text-secondary); font-size: var(--font-caption); }
+.gg-team-auth-mode > button { min-height: 36px; height: auto; padding: 4px; color: var(--text-primary); font-size: inherit; }
+
+.gg-team-auth-choosing { width: 340px; }
+.gg-team-auth-choosing .gugu-auth-heading { margin-bottom: 0; }
+.gg-team-auth-choosing .gugu-auth-heading strong { color: var(--text-primary); font-weight: 500; }
+.gg-team-auth-choosing .gugu-auth-form { margin-top: 22px; }
+.gg-team-chooser > [data-slot="search-field"] { height: 38px; margin-bottom: 14px; }
+.gg-team-choice-list { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--border); border-radius: 12px; }
+.gg-team-choice-list .gg-team-choice-row { display: flex; width: 100%; height: 52px; min-height: 52px; justify-content: flex-start; gap: 12px; padding: 0 10px; border: 0; border-radius: 8px; text-align: left; }
+.gg-team-choice-avatar { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px; background: var(--team-choice-avatar); color: var(--card); font-size: var(--font-title); font-weight: 600; }
+.gg-team-choice-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-size: var(--font-body); font-weight: 500; }
+.gg-team-choice-name mark { background: transparent; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.gg-team-choice-role { flex-shrink: 0; color: var(--text-tertiary); font-size: var(--font-caption); font-weight: 400; }
+.gg-team-choice-arrow { display: none; flex-shrink: 0; color: var(--text-secondary); }
+.gg-team-choice-row:focus-visible:not([data-pointer-focus]) .gg-team-choice-arrow { display: block; }
+.gg-team-choice-row:focus-visible:not([data-pointer-focus]) .gg-team-choice-role { display: none; }
+.gg-team-choice-empty { margin: 0; padding: 18px 12px; color: var(--text-secondary); text-align: center; font-size: var(--font-caption); }
+.gg-team-choice-alternative { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 16px; color: var(--text-secondary); font-size: var(--font-caption); }
+.gg-team-choice-alternative > button { padding: 2px 4px; color: var(--text-primary); font-size: inherit; font-weight: 400; }
+@media (hover: hover) { .gg-team-choice-row:hover:not([data-disabled]) .gg-team-choice-arrow { display: block; } .gg-team-choice-row:hover:not([data-disabled]) .gg-team-choice-role { display: none; } }
+
+.gg-team-choice-row[aria-busy="true"] { opacity: 1; }
+.gg-team-choice-row[aria-busy="true"] .gg-team-choice-role, .gg-team-choice-row[aria-busy="true"] .gg-team-choice-arrow { display: none; }
+
+.gg-team-choice-avatar[data-tone="1"] { --team-choice-avatar: var(--avatar-group-text-1); }
+.gg-team-choice-avatar[data-tone="2"] { --team-choice-avatar: var(--avatar-group-text-2); }
+.gg-team-choice-avatar[data-tone="3"] { --team-choice-avatar: var(--avatar-group-text-3); }
+.gg-team-choice-avatar[data-tone="4"] { --team-choice-avatar: var(--avatar-group-text-4); }
+.gg-team-choice-avatar[data-tone="5"] { --team-choice-avatar: var(--avatar-group-text-5); }
+.gg-team-choice-avatar[data-tone="6"] { --team-choice-avatar: var(--avatar-group-text-6); }
+.gg-team-choice-avatar[data-tone="7"] { --team-choice-avatar: var(--avatar-group-text-7); }
+.gg-team-choice-avatar[data-tone="8"] { --team-choice-avatar: var(--avatar-group-text-8); }
+.gg-team-choice-avatar[data-tone="9"] { --team-choice-avatar: var(--avatar-group-text-9); }
+.gg-team-choice-avatar[data-tone="10"] { --team-choice-avatar: var(--avatar-group-text-10); }
+.gg-team-choice-avatar[data-tone="11"] { --team-choice-avatar: var(--avatar-group-text-11); }
+.gg-team-choice-avatar[data-tone="12"] { --team-choice-avatar: var(--avatar-group-text-12); }

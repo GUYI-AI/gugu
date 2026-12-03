@@ -1,7 +1,7 @@
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
 import { isNativeAccountSender } from './ipc'
-import { isAccountClosureV2ErrorCode, type AccountClosureV2Handle, type AccountClosureV2Native } from '../../src/platform/accountClosureV2'
-export const DESKTOP_CLOSURE_V2_CHANNEL = 'account-closure:v2'
+import { isAccountClosureV2ErrorCode, type AccountClosureV2Handle, type AccountClosureV2Native } from '../../shared/account-closure-v2'
+const DESKTOP_CLOSURE_V2_CHANNEL = 'account-closure:v2'
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 export function registerDesktopClosureV2Ipc(ipc: Pick<IpcMain, 'handle'>, window: () => BrowserWindow | null, service: () => Promise<AccountClosureV2Native>) {
   ipc.handle(DESKTOP_CLOSURE_V2_CHANNEL, async (event: IpcMainInvokeEvent, input: unknown) => {

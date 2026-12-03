@@ -39,7 +39,7 @@ const SESSION_TITLE_PROTOCOL = 'openai-chat-completions'
  */
 const PENDING_WINDOW_MS = 2 * 60_000
 
-export type SessionTitleOutcome =
+type SessionTitleOutcome =
   | 'named'
   | 'superseded'
   | 'not-pending'
@@ -52,7 +52,7 @@ export type SessionTitleOutcome =
   | 'failed'
   | 'unusable'
 
-export interface SessionTitleNamerDeps {
+interface SessionTitleNamerDeps {
   authProvider: () => RuntimeAuthProvider | null
   /** 等这个 agent 的云端身份落地(签平台票要它);供给失败即抛。 */
   awaitAgentIdentity: (agentUserId: string) => Promise<void>

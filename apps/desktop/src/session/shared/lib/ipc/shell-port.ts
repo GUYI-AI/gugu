@@ -9,6 +9,7 @@
 // 规则:通道名只在本文件出现一次;会话页与壳的源码里 ❌ 裸 `invoke('…')` 字面量
 // (scripts/checks/check-session-shell-port.mjs 守着,判语法形状不判清单)。桌面版 main 的 handler 与网页版壳
 // 的应答表都引这份常量,漏一条是编译期 / lint 期的事,不是上线后的 `No handler registered`。
+import type { FeedbackContext } from '../../../../../shared/feedback-attachments'
 
 export const SESSION_SHELL_CHANNELS = {
   /** 这条会话绑定的是哪个咕咕 agent(null = 还没有身份 → 分享入口置灰)。 */
@@ -30,13 +31,13 @@ export const SESSION_SHELL_CHANNELS = {
   retryBirthGroupJoin: 'sessionpage:retry-birth-group-join',
 } as const
 
-export type SessionShellChannel = (typeof SESSION_SHELL_CHANNELS)[keyof typeof SESSION_SHELL_CHANNELS]
+type SessionShellChannel = (typeof SESSION_SHELL_CHANNELS)[keyof typeof SESSION_SHELL_CHANNELS]
 
 export const SESSION_PRIVATE_AGENT_ERROR = 'SESSION_PRIVATE_EXTERNAL_AGENT'
 
 const SHELL_CHANNEL_SET: ReadonlySet<string> = new Set(Object.values(SESSION_SHELL_CHANNELS))
 
-export function isSessionShellChannel(channel: string): channel is SessionShellChannel {
+function isSessionShellChannel(channel: string): channel is SessionShellChannel {
   return SHELL_CHANNEL_SET.has(channel)
 }
 
@@ -114,8 +115,8 @@ export interface SessionShellPort {
    * `card`:#6264 会话在别的机器上时,名片由那台机器答,壳只负责画(缺席 = 壳自己按会话查)。
    */
   shareAgent(sessionId: string, card?: SessionShellAgentCard | null): Promise<boolean>
-  /** true = 壳已打开问题反馈。 */
-  openFeedback(): Promise<boolean>
+  /** true = 壳已打开问题反馈。`context`:报的是哪个会话的哪一轮(从出错那一轮打开时才有)。 */
+  openFeedback(context?: FeedbackContext): Promise<boolean>
   ensureAgentAddress(input: SessionShellAgentAddressInput): Promise<SessionShellAgentAddress>
   fatalBoot(message: string): Promise<void>
   /** 这台机器上有咕咕身份的会话(名册那一份);别的机器上的从会话目录读,❌ 经这一口逐台去问。 */
@@ -186,7 +187,7 @@ export function createSessionShellPort(invoke: SessionShellInvoke): SessionShell
     agentNames: async () => agentNames(await invoke(SESSION_SHELL_CHANNELS.agentNames)),
     shareAgent: async (sessionId, card) =>
       (await invoke(SESSION_SHELL_CHANNELS.shareAgent, sessionId, ...(card === undefined ? [] : [card]))) === true,
-    openFeedback: async () => (await invoke(SESSION_SHELL_CHANNELS.openFeedback)) === true,
+    openFeedback: async (context) => (await invoke(SESSION_SHELL_CHANNELS.openFeedback, ...(context ? [context] : []))) === true,
     ensureAgentAddress: async (input) =>
       requireAddress(await invoke(SESSION_SHELL_CHANNELS.ensureAgentAddress, input)),
   fatalBoot: async (message) => {

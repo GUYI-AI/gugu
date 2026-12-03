@@ -71,9 +71,11 @@ export interface LiveSettingCapability {
    */
   allowStartupDowngrade?: boolean;
   /**
-   * 这一维写进 provider 时用的 config option id —— **只给「收这个 id、却不在 `configOptions` 里报它」的家**。
+   * 这一维写进 provider 时用的 config option id,用在 provider **还没报 / 不报**这一维的时候:
+   *  · 收这个 id、却不在 `configOptions` 里报它的家(见下);
+   *  · 会话还不存在时:setup 请求随请求带初始值(`session-manager.initialConfigMeta`),那时没有活会话可读 id。
    *
-   * 平常 id 取自活会话自报的那一组(`transcript.config.modelOptions.configId`),这里不写。
+   * 活会话报了的时候,id 一律取自它自报的那一组(`transcript.config.modelOptions.configId`)。
    * 实例:copilot 1.0.82 走自定义 provider(BYOK)时,`session/new` 只报 `mode` / `allow_all`,
    * 一条 `model` 都不报;而 `session/set_config_option {configId:'model'}` 照收,
    * 下一轮送出去的 `model` 就是新值(2026-09-22 mac1 本地记录端点实测,#6182)。
@@ -362,6 +364,11 @@ export interface IAcpBehavior {
    * filed under the new one. Failure must not prevent the conversation opening.
    */
   observeSessionMetadata?(ctx: Pick<AcpSpawnContext, 'env' | 'cli' | 'sessionProgram'>): Promise<(response: unknown) => Promise<void>>;
+  /**
+   * What a failure means for the person, appended to its message; undefined = nothing to add. Asked when a model
+   * cannot be applied at start, and when the agent exits before answering `initialize` (then `cause.data` carries
+   * its exit and `stderrTail`, its last lines).
+   */
   explainError?(cause: SerializedError): string | undefined;
   /** Provider-owned record/replay contract; the runtime does not infer it from the provider id. */
   historyRecovery?: {
@@ -427,6 +434,13 @@ export interface IAcpBehavior {
     fromStderrLine?(line: string): string | { message: string; signInRequired: true } | null;
     /** 这一家自己写进回复的一整块文字 ⇒ 失败说明;不是 ⇒ null。 */
     fromAgentMessage?(text: string): string | null;
+    /**
+     * 这一家把**自己放弃的回合报成取消**:宿主没发过取消、它回 `stopReason: cancelled`,这一轮按失败结算。
+     * CodeBuddy 2.187.0 对空模型流就这样回(`_meta` 也只有 `codebuddy.ai/outcome: CANCELLED`,没有一句话、
+     * stderr 也没有;记录里才写了 `empty_model_response`,2026-11-30 mock 网关实测)。原因由它的记录补上
+     * (`withJournalTurns`)。
+     */
+    cancelledWithoutCancel?: boolean;
   };
   /**
    * 分叉由**宿主在这一家自己的会话存档上**做:复制出一份新 id 的存档,返回那个 id,运行时随后照常
@@ -512,10 +526,13 @@ export interface IAcpBehavior {
 
   /**
    * Extra argv (and the files it names) for the model catalog probe, given that probe's scratch directory,
-   * which the probe deletes afterwards. For a harness that persists every `session/new`: without it each
-   * probe leaves an empty, untitled session in the user's own history (DeepSeek Harness lists them in its app).
+   * which the probe deletes afterwards. Two uses today: a harness that persists every `session/new` (without it each
+   * probe leaves an empty, untitled session in the user's own history; DeepSeek Harness lists them in its app), and
+   * the opencode family, whose probe skips external plugins so a cold plugin install cannot hold up the model list
+   * (`opencodeFamilyCatalogProbeOverlay`). `harnessVersion` is what the session-start version gate read from the CLI
+   * this probe spawns (null when the harness declares no version requirement), for flags that only some versions have.
    */
-  catalogProbeOverlay?(scratchDir: string): { args: string[]; files: Array<{ path: string; content: string }> };
+  catalogProbeOverlay?(scratchDir: string, harnessVersion: string | null): { args: string[]; files: Array<{ path: string; content: string }> };
 
   /**
    * This harness answers `session/new` without a model option and publishes it right after in a
@@ -578,6 +595,12 @@ export type AcpRevert = {
    * that needs a request (a Promise) holds the turn's settlement until it answers.
    */
   point(agent: Pick<AcpAgentApi, 'extMethod'>, sessionId: string, response: Readonly<Record<string, unknown>>): AcpRevertPoint | null | Promise<AcpRevertPoint | null>;
+  /**
+   * The point is the agent's own id for the person's message that opened the turn, the id its record keeps on that
+   * message: the runtime's message takes it as its native id (`guguNativeMessageId`), so the record's copy of the turn
+   * takes the runtime's name by it (`HostPrompts.nameOf`). Unset = the point names something else (a turn).
+   */
+  pointIsPrompt?: true;
   /** Step back to before `before`, in place. `restoreFiles: false` must leave files untouched. Throws when it cannot. */
   revert(agent: Pick<AcpAgentApi, 'extMethod'>, sessionId: string, before: string, restoreFiles: boolean): Promise<void>;
 };

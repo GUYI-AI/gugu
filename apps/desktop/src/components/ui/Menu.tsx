@@ -19,7 +19,6 @@ import { popupMotion } from './variants'
 import { useBackLayer } from './sheetStack'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { useUiPortalContainer, useUiPopupZIndex, OpenLayer } from '@gugu/session-ui/react/primitives'
-import { Switch } from './Switch'
 import { useProbedRef } from '@/lib/overlayOcclusion'
 
 // @@@menu-variants - 菜单样式的唯一真相。`gg-menu*` 类名保留但不再承载样式:
@@ -85,11 +84,11 @@ export function MenuRow({ children }: { children: ReactNode }) {
 }
 
 /** A pointer coordinate (context menu) or the element the menu was opened from. */
-export type MenuAnchorProps =
+type MenuAnchorProps =
   | { /** Pointer x of a context-menu gesture. */ x: number; /** Pointer y. */ y: number; anchor?: never }
   | { /** The long-pressed / right-clicked row (or its ref); Base UI keeps the menu attached to it. Never a button: that is a `DropdownMenu.Trigger`. */ anchor: Element | RefObject<Element | null>; x?: never; y?: never }
 
-export type MenuProps = MenuAnchorProps & {
+type MenuProps = MenuAnchorProps & {
   minWidth?: number
   /** Stacking order. An explicit layer is used as given; the default is var(--z-menu), above the sheet it is opened in. */
   zIndex?: number | string
@@ -186,7 +185,7 @@ export function Menu({
   )
 }
 
-export interface MenuItemProps {
+interface MenuItemProps {
   /** 20px icon slot (e.g. a Solar icon from `@/lib/icons`). */
   icon?: ReactNode
   danger?: boolean
@@ -248,24 +247,6 @@ export function MenuItem({ icon, danger, disabled, title, className, style, 'dat
   )
 }
 
-/** Checkbox menu semantics own input; the inert Switch reuses the existing visual only. */
-export function MenuSwitchItem({ icon, label, checked, onCheckedChange, disabled, 'data-testid': testId }: {
-  /** The 20px icon slot, so the label starts where the icon rows' labels do. */
-  icon?: ReactNode
-  label: string
-  checked: boolean
-  onCheckedChange: (checked: boolean) => void
-  disabled?: boolean
-  'data-testid'?: string
-}) {
-  return <MenuPrimitive.CheckboxItem checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} closeOnClick={false}
-    className={cn('group/menu-item', menuItem)} style={{ padding: menuRowPadding }} data-testid={testId}>
-    {icon != null && <span className={menuItemIcon}>{icon}</span>}
-    <span className={menuItemLabel}>{label}</span>
-    <Switch checked={checked} onCheckedChange={() => undefined} disabled={disabled} aria-hidden inert tabIndex={-1} className="pointer-events-none" />
-  </MenuPrimitive.CheckboxItem>
-}
-
 const submenuRowStyle: CSSProperties = { padding: menuRowPadding }
 // 子菜单与父菜单同一个高度上限(@@@menu-height):群页头 ⋯ →「话题」话题一多就一直往下撑出窗口(owner 10-28)。
 const submenuPopupStyle: CSSProperties = { minWidth: 160, maxWidth: 320, padding: menuSurfacePadding }
@@ -301,7 +282,7 @@ export function MenuSearch({ value, onChange, placeholder, noResults, empty, cla
 }
 
 /** A list of more choices than this gets a MenuSearch over it. */
-export const MENU_SEARCH_FROM = 10
+const MENU_SEARCH_FROM = 10
 
 /**
  * The rows a MenuSearch leaves, and the search to hand to MenuSubmenu (none while the list is short). Only rows with a label
@@ -315,7 +296,7 @@ export function useMenuSearch<T>(rows: readonly T[], labelOf: (row: T) => string
   return { search: searchable ? { value, onChange, ...words, empty: !shown.length } : undefined, shown }
 }
 
-export type MenuSearchState = NonNullable<ReturnType<typeof useMenuSearch>['search']>
+type MenuSearchState = NonNullable<ReturnType<typeof useMenuSearch>['search']>
 
 /** A row that opens a nested menu beside it (header ⋯ →「话题」); the nested popup uses the same surface and rows.
  * `search` puts a MenuSearch over the rows (a long list); the caller filters the children by its value. */

@@ -44,6 +44,8 @@ body:not(.show-doc):not(.no-list) .doc { display: none; }
 .file-keep[data-soon] { color: var(--em-foreground-muted); }
 .file-host { display: inline-flex; align-items: center; gap: 3px; flex: none; }
 .file-host gugu-icon { width: 12px; height: 12px; }
+.file-lock { display: inline-flex; flex: none; color: var(--em-foreground-passive, var(--em-foreground-muted)); }
+.file-lock gugu-icon { width: 12px; height: 12px; }
 
 /* Which kind, and the order: a row of segments and the order's button, under the search. */
 .files-tools { display: flex; align-items: center; gap: var(--em-spacing-sm); padding: 0 var(--em-spacing-lg) var(--em-spacing-sm); flex: none; min-width: 0; }
@@ -124,9 +126,6 @@ img.details-picture { object-fit: contain; }
 .details-keep { display: inline-flex; overflow: visible; }
 .details-keep button:disabled { cursor: default; }
 .details-note { margin-top: 2px; color: var(--em-foreground-muted); }
-.details-sub { margin: var(--em-spacing-xs) 0 0; font-size: var(--em-font-caption); color: var(--em-foreground-muted); }
-.details-versions { margin: 0; padding-inline-start: 0; list-style: none; font-size: var(--em-font-caption); }
-.details-versions li[data-expired] { opacity: .6; }
 
 /* Wide (an expanded tab): the rows line up as a table, and the details sit beside the list. */
 .files { container-type: inline-size; }
@@ -288,9 +287,9 @@ body[data-mode='split'] .editor { border-right: 1px solid var(--em-border); }
 .editor .cm-editor { height: 100%; }
 /* Reading (owner 10-30, folder-docs): a column of about 70 characters, centred, with room around it; the document's
    opening h1 is its title, 30/38, on this page only (the host's #7333 scale stays 24 for every other surface). */
-.preview { min-width: 0; overflow: auto; padding: 40px 56px 96px; }
-.preview > .gg-md { max-width: 720px; margin-inline: auto; }
-.preview > .gg-md > h1:first-child, .preview > .gg-md > .gg-md-props:first-child + h1 { font-size: 30px; line-height: 38px; letter-spacing: -0.01em; }
+.preview { position: relative; min-width: 0; overflow: auto; padding: 40px 56px 96px; }
+.preview-doc > .gg-md { max-width: 720px; margin-inline: auto; }
+.preview-doc > .gg-md > h1:first-child, .preview-doc > .gg-md > .gg-md-props:first-child + h1 { font-size: 30px; line-height: 38px; letter-spacing: -0.01em; }
 body[data-mode='split'] .preview { padding: 32px 40px 96px; }
 /* Who made and last changed it, over the reading column's left edge. */
 body[data-mode='preview'] .doc-info { width: 100%; max-width: calc(720px + 112px); margin-inline: auto; padding: 16px 56px 0; box-sizing: border-box; }
@@ -309,8 +308,14 @@ body[data-mode='edit'] .editor .cm-content { max-width: 720px; margin-inline: au
 .doc-empty { min-height: 0; overflow: auto; }
 .doc-empty .row { justify-content: center; margin-top: var(--em-spacing-sm); }
 body.empty-doc .preview, body[data-mode='edit'] .doc-empty, body[data-kind='json'] .doc-empty { display: none; }
-/* The editing block: one control in its left margin. No read-mode paragraph listeners. */
-.block-controls { position: fixed; z-index: 9; display: flex; transform: translateX(calc(-100% - 8px)); }
+/* The editing block: one control in its left margin, centred on the block's first line (app.js placeBlockHandle). No
+   read-mode paragraph listeners. It is a child of the block's scroller (the editor's .cm-scroller or .preview), so it
+   scrolls with the text; above CodeMirror's gutters (z-index 200). Where line numbers show, it takes the first line's
+   number's place: the column wide (so no digit shows past it), its dots at the digits' right edge. */
+.block-controls { position: absolute; z-index: 201; display: flex; transform: translate(calc(-100% - 8px), -50%); }
+.block-controls[data-at='number'] { transform: translateY(-50%); }
+.block-controls[data-at='number'] .block-handle { display: flex; width: 100%; justify-content: flex-end; }
+.block-controls[data-at='number'] .block-handle:not(:hover, [aria-expanded='true']) { background: var(--em-background); }
 .block-handle { width: 22px; min-width: 0; height: 22px; min-height: 0; padding: 0; justify-content: center; border: 0; border-radius: var(--em-radius-document); background: transparent; color: var(--em-foreground-passive); }
 .block-handle:hover, .block-handle[aria-expanded='true'] { background: var(--em-hover); color: var(--em-foreground); }
 .block-handle gugu-icon { width: var(--em-icon-sm); height: var(--em-icon-sm); transform: rotate(90deg); }
@@ -330,7 +335,7 @@ body[data-mode='edit'] .preview-cut, .preview-cut[hidden] { display: none; }
 .outline-item[data-depth='2'] { padding-left: 32px; }
 .outline-item:hover { background: var(--em-hover); color: var(--em-foreground); }
 .outline-item[aria-current] { color: var(--em-foreground); font-weight: 600; }
-.preview > .gg-md > :is(h1, h2, h3) { scroll-margin-top: 16px; }
+.preview-doc > .gg-md > :is(h1, h2, h3) { scroll-margin-top: 16px; }
 @container panes (max-width: 1167px) {
   .outline { left: 12px; }
   .outline:not(:hover, :focus-within) { width: 28px; gap: 8px; padding: 6px; }
@@ -472,7 +477,7 @@ body[data-state='doc'] .doc-message, body.gone .modes { display: none; }
 .doc-info > .sources { flex: none; flex-wrap: nowrap; }
 @container doc-head (max-width: 760px) { .doc-actions .doc-info { display: none; } }
 .preview, body[data-mode='split'] .preview { padding-top: 4px; }
-.preview > .gg-md > :first-child { margin-block-start: 0; }
+.preview-doc > .gg-md > :first-child { margin-block-start: 0; }
 body[data-mode='edit'] .editor .cm-content { padding-top: 4px; }
 
 /* Pane widths, including a desktop half-pane: optional metadata yields before navigation, modes or More. */

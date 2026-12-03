@@ -59,6 +59,8 @@ export type InstallProgressReport = {
   bytesPerSecond?: number;
   etaSeconds?: number;
   elapsedMs: number;
+  /** The installer gave up on the first download source and is now on the next one. */
+  sourceSwitched?: boolean;
 };
 
 /**
@@ -91,6 +93,10 @@ const vendorManifestPlatformsSchema = z.record(
   z.string().regex(/^[A-Za-z0-9_.-]+$/),
 );
 
+const githubRepoSchema = z.templateLiteral([z.string(), '/', z.string()]);
+/** An exact published version (`2.4.3`) a dependency is pinned to; see the mise target's `version`. */
+const pinnedVersionSchema = z.string().regex(/^\d+\.\d+\.\d+$/);
+
 /**
  * 一个 harness 的**哪条腿**要跑这个程序(与渲染层 `SessionpageLeg` 同一对值,插件契约)。
  * 伴随程序(`companions`)按腿认领;没被认领的腿跑主程序。
@@ -112,6 +118,13 @@ export const installOptionSchema = z.object({
         kind: z.literal('mise'),
         package: z.string().regex(/^(?:@[A-Za-z0-9._~-]+\/)?[A-Za-z0-9._~-]+$/),
         binary: z.string().regex(/^[A-Za-z0-9_-]+$/),
+        /**
+         * The exact version this target installs: the one Gugu has verified. Absent = the package's `latest`.
+         * A pin is for a CLI whose new releases can damage state the person shares with their own copy
+         * (OpenCode 2.x rewrites the session database its own CLI also opens), so a release goes out only
+         * after it is verified. npm-registry backends only (`platform-archive`, `npm`).
+         */
+        version: pinnedVersionSchema.optional(),
         /**
          * 内置 mise 用哪种后端取这一家 —— 两种,按**厂商的分发形态**选,不是偏好:
          *
@@ -170,6 +183,20 @@ export const installOptionSchema = z.object({
             /** 归档载荷里可执行文件的相对路径(POSIX)。裸文件载荷不读它。 */
             archiveExecutable: z.string().regex(/^[A-Za-z0-9_.][A-Za-z0-9_./-]*$/),
           }),
+          /**
+           * · `github-release`: the vendor publishes per-platform archives as assets of its latest GitHub release.
+           *   Version = the release tag, URL and SHA-256 = that asset's `browser_download_url` and `digest`; mise's
+           *   http backend downloads and verifies it, the same path as `vendor-manifest`. The update check reads the
+           *   same release (releaseSource `github`).
+           */
+          z.object({
+            kind: z.literal('github-release'),
+            repo: githubRepoSchema,
+            /** `<platform>-<arch>[-musl]` → asset file name in the release. Only the cells the vendor publishes. */
+            assets: vendorManifestPlatformsSchema,
+            /** Executable inside the archive (POSIX); on Windows an extensionless name gets `.exe`. */
+            archiveExecutable: z.string().regex(/^[A-Za-z0-9_.][A-Za-z0-9_./-]*$/),
+          }),
         ]),
       }),
     ])
@@ -196,13 +223,16 @@ export const installOptionSchema = z.object({
   registry: z.string().optional(),
   /** npm package queried for per-registry version display. Present with registry. */
   registryPackage: z.string().optional(),
+  /** The pinned version of `registryPackage` (the target's `version`); absent = `latest`. */
+  registryVersion: pinnedVersionSchema.optional(),
 });
 export type InstallOption = z.output<typeof installOptionSchema>;
 export type InstallTarget = NonNullable<InstallOption['target']>;
 
 /** Where to look up the latest published version. */
 export const releaseSourceSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('npm'), package: z.string() }),
+  /** `version`: the pinned version (the install target's `version`), read instead of `latest`. */
+  z.object({ kind: z.literal('npm'), package: z.string(), version: pinnedVersionSchema.optional() }),
   /** 官方 ACP 注册表里这一条的 `version`(registry.json 一次取回,所有家共用那一份)。#6335 */
   z.object({ kind: z.literal('acp-registry'), agentId: z.string().regex(ACP_REGISTRY_AGENT_ID) }),
   /** 厂商的按平台版本清单里的 `version`(取本机那一格 —— 装的也是那一格)。#6335 */
@@ -211,7 +241,7 @@ export const releaseSourceSchema = z.discriminatedUnion('kind', [
     manifest: vendorManifestUrlSchema,
     platforms: vendorManifestPlatformsSchema,
   }),
-  z.object({ kind: z.literal('github'), repo: z.templateLiteral([z.string(), '/', z.string()]) }),
+  z.object({ kind: z.literal('github'), repo: githubRepoSchema }),
   z.object({ kind: z.literal('none') }),
 ]);
 export type ReleaseSource = z.output<typeof releaseSourceSchema>;
@@ -270,6 +300,12 @@ const hostDependencyBaseSchema = z.object({
   /** Skip executing the CLI after resolving its path.
    *  Use for CLIs whose version command has project-local side effects. */
   skipVersionProbe: z.boolean().optional(),
+  /**
+   * `node-script`: the program is a Node script the plugin runs with its own Node (zcode's `zcode.cjs`).
+   * Discovery accepts only `.js`/`.cjs`/`.mjs` files or files with a `node` shebang; a native executable of
+   * the same name (the ZCode desktop app the .deb links as `/usr/bin/zcode`) is skipped. Absent = any file.
+   */
+  programKind: z.literal('node-script').optional(),
   /** Vendor locations tried after PATH. Windows installers can declare an InstallLocation key under Software. */
   knownPaths: z.object({
     macos: knownPathList.optional(),

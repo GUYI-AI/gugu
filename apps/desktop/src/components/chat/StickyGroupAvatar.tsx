@@ -46,10 +46,21 @@ function groupRows(entry: Track): Element[] {
 
 const awake = (entry: Track) => groupRows(entry).some(row => !skippedRows.has(row))
 
-function bubbleOf(row: Element, rowTop: number): Bubble | undefined {
+/**
+ * Viewport px per layout px along each axis. Rects are read in the viewport, so an ancestor's transform (a popup scaling in
+ * as it opens) scales them; the margins written are layout px. Read through this, a placement made mid-transform is right.
+ */
+function scaleOf(row: Element, box: DOMRect): { x: number; y: number } {
+  const { offsetWidth, offsetHeight } = row as HTMLElement
+  return { x: offsetWidth ? box.width / offsetWidth : 1, y: offsetHeight ? box.height / offsetHeight : 1 }
+}
+
+/** A row's bubble, in layout px from the row's top. */
+function bubbleOf(row: Element, rowBox: DOMRect): Bubble | undefined {
   if (!skippedRows.has(row)) {
     const box = row.querySelector('[data-message-bubble-row]')?.getBoundingClientRect()
-    if (box) bubbleInRow.set(row, { top: box.top - rowTop, bottom: box.bottom - rowTop })
+    const scale = scaleOf(row, rowBox).y
+    if (box) bubbleInRow.set(row, { top: (box.top - rowBox.top) / scale, bottom: (box.bottom - rowBox.top) / scale })
   }
   return bubbleInRow.get(row)
 }
@@ -64,11 +75,13 @@ function placeTracks(entries: Iterable<Track>) {
     const rows = groupRows(entry)
     const rowBox = entry.row.getBoundingClientRect()
     const first = rows.at(-1)!
-    const firstTop = first === entry.row ? rowBox.top : first.getBoundingClientRect().top
-    const own = bubbleOf(entry.row, rowBox.top), top = bubbleOf(first, firstTop), gutter = entry.gutter.getBoundingClientRect()
+    const firstBox = first === entry.row ? rowBox : first.getBoundingClientRect()
+    const own = bubbleOf(entry.row, rowBox), top = bubbleOf(first, firstBox), gutter = entry.gutter.getBoundingClientRect()
     if (!own || !top) return null
+    const scale = scaleOf(entry.row, rowBox)
     // The track sits at its static place (the row's top-left); margins move it onto the gutter and up to the first bubble.
-    return { track: entry.track, x: gutter.left - rowBox.left, width: gutter.width, up: rowBox.top - (firstTop + top.top), height: own.bottom + rowBox.top - (firstTop + top.top) }
+    const firstAbove = (rowBox.top - firstBox.top) / scale.y
+    return { track: entry.track, x: (gutter.left - rowBox.left) / scale.x, width: gutter.width / scale.x, up: firstAbove - top.top, height: own.bottom + firstAbove - top.top }
   })
   for (const box of boxes) {
     if (!box) continue

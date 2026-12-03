@@ -126,10 +126,3 @@ export const provider = registerPluginBehavior(plugin, {
   mcp: cursorMcpAdapter(),
   trust: buildCursorTrustBehavior(),
 });
-
-export {
-  CURSOR_ACP_SOURCE,
-  CURSOR_ACP_VERSION,
-  cursorSessionBundleBehavior,
-  cursorSessionBundleDescriptor,
-} from './session-bundle';

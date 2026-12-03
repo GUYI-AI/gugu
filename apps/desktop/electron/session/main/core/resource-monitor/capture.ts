@@ -11,7 +11,7 @@ import { recordTrace } from './record-trace';
  * Runs on a click or an authorised device action, never on a timer. Raw events stay in memory; only the summary leaves
  * this module (function names and app bundle file names, no paths or content).
  */
-export const CAPTURE_MAX_SECONDS = 15;
+const CAPTURE_MAX_SECONDS = 15;
 const LONG_TASK_MS = 50;
 const CATEGORIES = ['toplevel', 'devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-v8.cpu_profiler', 'v8.execute'];
 
@@ -21,6 +21,7 @@ export type TraceEvent = {
   ph?: string; pid?: number; tid?: number; ts?: number; dur?: number; name?: string;
   args?: { name?: string; elementCount?: number; data?: { startTime?: number; cpuProfile?: { nodes?: ProfileNode[]; samples?: number[] }; timeDeltas?: number[] } };
 };
+const totalDuration = (events: TraceEvent[]) => events.reduce((total, event) => total + (event.dur ?? 0), 0);
 
 /**
  * Remove traces left by older versions, which recorded to this private folder before deleting the raw files.
@@ -54,8 +55,7 @@ export function summarizeTrace(events: readonly TraceEvent[], pids: ReadonlySet<
     if (e.name === 'Profile') { clock.set(e.pid!, data?.startTime ?? 0); continue; }
     for (const node of data?.cpuProfile?.nodes ?? []) nodes.set(`${e.pid}:${node.id}`, node);
     let t = clock.get(e.pid!) ?? 0;
-    const ids = data?.cpuProfile?.samples ?? [];
-    ids.forEach((id, i) => {
+    data?.cpuProfile?.samples?.forEach((id, i) => {
       t += data?.timeDeltas?.[i] ?? 0;
       const stack: CallFrame[] = [];
       for (let n = nodes.get(`${e.pid}:${id}`); n; n = n.parent === undefined ? undefined : nodes.get(`${e.pid}:${n.parent}`)) stack.push(n.callFrame);
@@ -64,13 +64,13 @@ export function summarizeTrace(events: readonly TraceEvent[], pids: ReadonlySet<
     clock.set(e.pid!, t);
   }
   const ms = (us: number) => Math.round(us / 100) / 10;
-  const tasks: ResourceCaptureTask[] = tops.filter((t) => (t.dur ?? 0) >= LONG_TASK_MS * 1000).map((task) => {
-    const end = task.ts! + task.dur!;
-    const inside = onMain.filter((e) => e.ts! >= task.ts! && e.ts! < end);
-    const sum = (name: string) => inside.filter((e) => e.name === name).reduce((a, e) => a + (e.dur ?? 0), 0);
+  const sessions: ResourceCaptureTask[] = tops.filter((t) => (t.dur ?? 0) >= LONG_TASK_MS * 1000).map((session) => {
+    const end = session.ts! + session.dur!;
+    const inside = onMain.filter((e) => e.ts! >= session.ts! && e.ts! < end);
+    const style = inside.filter((e) => e.name === 'UpdateLayoutTree');
     const anchors = new Map<string, number>();
     let script = 0;
-    const own = samples.filter((s) => s.ts >= task.ts! && s.ts < end);
+    const own = samples.filter((s) => s.ts >= session.ts! && s.ts < end);
     own.forEach((s, i) => {
       const leaf = s.stack[0]?.functionName ?? '';
       if (!s.stack.length || /^\((idle|program|garbage collector|root)\)$/.test(leaf)) return;
@@ -80,21 +80,20 @@ export function summarizeTrace(events: readonly TraceEvent[], pids: ReadonlySet<
       anchors.set(label, (anchors.get(label) ?? 0) + dt);
     });
     return {
-      ms: ms(task.dur!),
-      styleMs: ms(sum('UpdateLayoutTree')),
-      styleElements: Math.max(0, ...inside.filter((e) => e.name === 'UpdateLayoutTree').map((e) => e.args?.elementCount ?? 0)),
-      layoutMs: ms(sum('Layout')),
+      ms: ms(session.dur!),
+      styleMs: ms(totalDuration(style)),
+      styleElements: Math.max(0, ...style.map((e) => e.args?.elementCount ?? 0)),
+      layoutMs: ms(totalDuration(inside.filter((e) => e.name === 'Layout'))),
       scriptMs: ms(script),
       top: [...anchors].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([frame, us]) => ({ frame, ms: ms(us) })),
     };
   });
-  const busy = tops.reduce((a, t) => a + (t.dur ?? 0), 0);
   return {
     seconds,
-    mainThreadBusyMs: ms(busy),
-    longTasks: tasks.length,
-    longTaskMs: Math.round(tasks.reduce((a, t) => a + t.ms, 0) * 10) / 10,
-    tasks: tasks.sort((a, b) => b.ms - a.ms).slice(0, 10),
+    mainThreadBusyMs: ms(totalDuration(tops)),
+    longTasks: sessions.length,
+    longTaskMs: Math.round(sessions.reduce((a, t) => a + t.ms, 0) * 10) / 10,
+    sessions: sessions.sort((a, b) => b.ms - a.ms).slice(0, 10),
   };
 }
 

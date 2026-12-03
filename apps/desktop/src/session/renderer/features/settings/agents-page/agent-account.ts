@@ -15,7 +15,7 @@ type AuthMethod = Extract<AgentCapabilities['auth'], { kind: 'supported' }>['met
  *  · `acp-authenticate` —— 起它的 ACP 进程发 `authenticate`,浏览器由厂商自己拉起(#6335)。
  * `api-key` 不在其列:咕咕没有填 key 的界面。
  */
-export type SignInMethod = Extract<AuthMethod, { kind: 'cli-login' | 'acp-authenticate' }>;
+type SignInMethod = Extract<AuthMethod, { kind: 'cli-login' | 'acp-authenticate' }>;
 
 /**
  * 「这一家能不能在咕咕里登录」——**唯一**一份判据。
@@ -63,7 +63,7 @@ export function resolveSignInMethods(
  *    `auth.programs` 里声明自己的登录 ⇒ `null`(那条腿没有能在咕咕里发起的登录)。
  *  · 否则是主程序 ⇒ `program: undefined` + 顶层方法(没有伴随程序的家全走这条,与从前逐字节一致)。
  */
-export type SignInTarget = { program: string | undefined; method: SignInMethod };
+type SignInTarget = { program: string | undefined; method: SignInMethod };
 
 export function resolveSignInTarget(
   agent: Pick<AgentPayload, 'capabilities' | 'programs'> | null | undefined,
@@ -82,7 +82,7 @@ export function resolveSignInTarget(
  * 后者是「读了,但判不出」(harness 自己答 unknown / CLI 解析不出 / 配置根被挪走)。
  * 把在途渲染成「未知」= 拿一个没有的读数冒充读数。
  */
-export type AccountStatus = 'signed-in' | 'signed-out' | 'expired' | 'unknown' | 'checking';
+type AccountStatus = 'signed-in' | 'signed-out' | 'expired' | 'unknown' | 'checking';
 
 /**
  * 资源库那一行的状态 —— 比单个程序多一态 `partial`(#6335):一家几个程序、有的登了有的没登。
@@ -109,28 +109,12 @@ export type AccountRow = {
 };
 
 /**
- * 抽屉里那一行 Account 该长什么样,或者压根不该出现。
- *
- * `null` = 这一家在产品内没有登录动作 ⇒ **整行不渲染**(❌ 不渲染一个灰掉的行:那只会让用户
- * 以为是自己没装好)。
- */
-export function resolveAccountRow(
-  capabilities: AgentCapabilities | null | undefined,
-  auth: AuthStatusModelState | null | undefined,
-  installStatus: DependencyStatus | undefined
-): AccountRow | null {
-  const method = resolveSignInMethod(capabilities);
-  if (!method) return null;
-  return accountRowOf({ program: undefined, method, legs: null, installStatus }, auth);
-}
-
-/**
  * 这一家有哪几个**能在咕咕里登录**的程序(#6335)—— 资源库那一行把它们合成一份(`mergeAccountRows`)。
  *
  * 单程序的家:至多一个,与从前一致。几个程序的家(`programs` 在场):按程序逐个,主程序在前,
  * 各带它服务的腿;哪个程序没声明登录就不算在内。每个程序的「装没装」看它自己那一份。
  */
-export type AccountTarget = {
+type AccountTarget = {
   program: string | undefined;
   method: SignInMethod;
   legs: SessionpageLeg[] | null;
@@ -163,6 +147,17 @@ export function agentOffersConnections(
   agent: Pick<AgentPayload, 'id' | 'capabilities' | 'programs' | 'status'> | null | undefined
 ): boolean {
   return agentAccessMethods(agent).length > 0;
+}
+
+/**
+ * The engine's only account is its CLI's own sign-in: no accounts kept side by side (Claude / Codex / Antigravity) and
+ * no API key. Then there is nothing to choose between, so the panel is one row with one button, and "go sign in"
+ * opens the sign-in itself.
+ */
+export function agentSignsInOnly(
+  agent: Pick<AgentPayload, 'id' | 'capabilities' | 'programs' | 'status'> | null | undefined
+): boolean {
+  return !!agent && agentAccountForm(agent) === null && resolveAccountTargets(agent).length > 0;
 }
 
 /** The ways the connection panel offers, in its order; empty = no panel. */
@@ -215,7 +210,7 @@ export function accountRowOf(
  *
  * `steps` = 点一下依次要跑的登录:还没登上的那几个(没登的 + 判不出的,按声明顺序);全都登了就
  * 全部重登(「重新登录」)。按钮能不能点看**要跑的那几个**是不是都装好了。
- * 单程序的家:结果与 `resolveAccountRow` 逐字段一致,只多一个 `steps`(就是它自己)。
+ * 单程序的家:结果与那一个程序的 `accountRowOf` 逐字段一致,只多一个 `steps`(就是它自己)。
  *
  * 几个程序时各程序自己的原话(`message`)不往上带:那些话按程序说(「钥匙串里没有 agy 的…」),
  * 放在合并后的一行里是用户看不懂的内部词;说明文字由界面按合并状态自己给。
@@ -262,4 +257,26 @@ export function mergeAccountRows(rows: AccountRow[]): MergedAccountRow | null {
     pendingLegs: status === 'partial' ? [...new Set(pending.flatMap((row) => row.legs ?? []))] : [],
     steps,
   };
+}
+
+/**
+ * 这条登录方法在这份 CLI 上跑不通(`unsupportedFrom`)时，让人自己在终端里敲的那条命令;跑得通(或版本读不出)为 null。
+ * 版本是这一家的安装读数，与资源库里显示的是同一个。
+ */
+export function signInManualCommand(
+  method: SignInMethod | undefined,
+  agent: Pick<AgentPayload, 'version' | 'command' | 'id'> | null | undefined
+): { command: string; version: string } | null {
+  if (method?.kind !== 'cli-login' || !method.unsupportedFrom || !agent?.version) return null;
+  if (compareVersions(agent.version, method.unsupportedFrom) < 0) return null;
+  const cli = agent.command?.split(/[\\/]/).filter(Boolean).pop() || agent.id;
+  return { command: [cli, ...(method.manualArgs ?? [])].join(' '), version: agent.version };
+}
+
+/** `x.y.z` 逐段比数值;读不出的段当 0。 */
+function compareVersions(a: string, b: string): number {
+  const parts = (v: string) => v.replace(/^v/, '').split(/[.-]/).slice(0, 3).map((n) => Number.parseInt(n, 10) || 0);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i += 1) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  return 0;
 }

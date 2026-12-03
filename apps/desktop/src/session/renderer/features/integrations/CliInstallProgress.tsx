@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
+import '@/lib/connection-copy'
 import { useTranslation } from 'react-i18next'
 import type { rpc } from '@renderer/lib/ipc'
 import { replica, useReplica } from '@/lib/replica'
 import { Progress } from '@/components/ui/Progress'
 
-export type CliDownloadProgress = Awaited<ReturnType<typeof rpc.integrations.cliLoginProgress>>
+type CliDownloadProgress = Awaited<ReturnType<typeof rpc.integrations.cliLoginProgress>>
 
 /** Each source's reader, as its surface last gave it (a function is no key). */
 const readers = new Map<string, () => Promise<CliDownloadProgress>>()
@@ -26,7 +27,7 @@ const cliInstallProgress = replica({
  * 只有真在下载/安装（进度不为 null）才出现进度条和下载字样；已装好、云电脑预装、读不到进度、或还没读到时只给 `idle`，
  * ❌ 把「正在准备连接」说成「正在准备下载」。`source` 是这份进度从哪里读的稳定键（宿主 + 集成）。 */
 export function CliInstallProgress({ source, read, idle = null }: { source: string; read: () => Promise<CliDownloadProgress>; idle?: ReactNode }) {
-  const { t } = useTranslation('assistant')
+  const { t } = useTranslation('connections')
   readers.set(source, read)
   const reading = useReplica(cliInstallProgress, [source])
   const progress = reading.state === 'value' && !reading.error ? reading.value : null

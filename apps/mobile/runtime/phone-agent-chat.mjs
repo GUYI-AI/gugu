@@ -1,7 +1,7 @@
-import { windowResult, matchesAgentStatus } from '../../desktop/electron/mcp/list-window.mjs'
-import { effectiveGroupRules, groupRulesLedgerFor, groupRulesVersion } from '../../../packages/core/src/local/agent/groupRulesDelivery.ts'
+import { windowResult, matchesAgentStatus } from '../../../packages/core/src/shared/listWindow.mjs'
+import { effectiveGroupRules } from '../../../packages/core/src/local/agent/groupRules.ts'
 import { uuid } from './phone-agent-store.mjs'
-import { matchIdPrefix, uuidPrefixRange } from '../../../packages/core/src/shared/idPrefix.ts'
+import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../packages/core/src/shared/idPrefix.ts'
 
 const row = (value) => Array.isArray(value) ? value[0] : value
 const result = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }], details: value })
@@ -9,7 +9,7 @@ const bare = (value, kind) => typeof value === 'string' ? value.replace(new RegE
 const limited = (value, fallback = 20) => { if (value === undefined) return fallback; if (!Number.isInteger(value) || value < 1 || value > 100) throw new Error('limit must be between 1 and 100'); return value }
 const listProperties = { name: { type: 'string' }, rows: { type: 'string' } }
 
-export function encodePhoneChatRows(value, messageRows = false) {
+function encodePhoneChatRows(value, messageRows = false) {
   if (Array.isArray(value)) return value.map((item) => encodePhoneChatRows(item, messageRows))
   if (!value || typeof value !== 'object') return value
   const out = {}
@@ -22,7 +22,7 @@ export function encodePhoneChatRows(value, messageRows = false) {
   return out
 }
 
-export function createPhoneChatAccess({ agent, cloud, store, env }) {
+export function createPhoneChatAccess({ agent, cloud, store }) {
   const chats = async () => {
     const data = await cloud.rpc('chat', 'list_my_chats_as', { p_as_user_id: agent.agentUserId })
     if (!Array.isArray(data)) throw new Error('The Agent chat list did not return a list')
@@ -30,16 +30,16 @@ export function createPhoneChatAccess({ agent, cloud, store, env }) {
   }
   const chatId = async (address) => {
     if (typeof address !== 'string' || !address.trim()) throw new Error("chat_id is required; take it from message_conversations or this turn's envelope")
-    if (/^\d+$/.test(address)) {
-      const { data, error } = await cloud.chat.from('chats').select('id').eq('public_id', Number(address)).single()
-      if (error) throw new Error(error.message)
-      return uuid(data.id, 'chat_id')
-    }
-    return uuid(address, 'chat_id')
+    // A public_id resolves with the agent's own visibility (chat_facts, the desktop resolver's read): a bare `chats`
+    // read is judged by the owner's token, so a group the agent is in without its owner named no chat by number.
+    if (!/^\d+$/.test(address)) return uuid(address, 'chat_id')
+    const row = await facts(address)
+    if (typeof row?.id !== 'string') throw new Error(`chat_id ${address}: no conversation you can see has this public_id. Either no chat has this number, or neither you nor your owner is in it (for a topic: in its group). Use an id from message_conversations`)
+    return uuid(row.id, 'chat_id')
   }
   const userId = async (address) => {
     if (typeof address !== 'string') throw new Error('Recipients must use a typed address')
-    if (address.startsWith('user:') || address.startsWith('aid:')) return uuid(address.slice(address.indexOf(':') + 1), 'recipient')
+    if (/^(?:user|aid):/.test(address)) return uuid(address.slice(address.indexOf(':') + 1), 'recipient')
     if (address.startsWith('session:')) {
       const target = Object.values(store.state.agents).find((item) => item.sessionId === bare(address, 'session'))
       if (!target) throw new Error('That session is not on this phone; contact it with session_message')
@@ -58,34 +58,53 @@ export function createPhoneChatAccess({ agent, cloud, store, env }) {
     return data
   }
   // A msg id written as its first 8+ characters (idPrefix.ts, the desktop's matcher): matched in this chat, among what this
-  // agent may read; only the full id goes on.
+  // agent may read; only the full id goes on. `#N` is the message at seq N of this chat, on any of its timelines: the same read.
   const messageId = async (value, id, label) => {
+    const written = messageSeqOf(value) === null ? bare(value, 'msg') : null
+    if (written !== null && (typeof written !== 'string' || !uuidPrefixRange(written))) return uuid(written, label)
+    return (await message(value, id, label)).id
+  }
+  // The message a reference names, as messages_by_id_as gives it (id, thread_root_id, ...): always read.
+  const message = async (value, id, label) => {
+    const seq = messageSeqOf(value)
+    if (seq !== null) {
+      const [found] = await cloud.rpc('chat', 'messages_by_id_as', { p_as: agent.agentUserId, p_id: `#${seq}`, p_chat_id: id }) ?? []
+      if (typeof found?.id !== 'string') throw new Error(`No message #${seq} you can read in this chat; message_history lists messages with their seq`)
+      return found
+    }
     const written = bare(value, 'msg')
-    if (typeof written !== 'string' || !uuidPrefixRange(written)) return uuid(written, label)
-    const rows = await cloud.rpc('chat', 'messages_by_id_as', { p_as: agent.agentUserId, p_id: written, p_chat_id: id }) ?? []
-    return matchIdPrefix({
-      kind: 'msg', id: written, rows, keyOf: (message) => message.id, noun: 'messages',
-      describe: (message) => `${JSON.stringify(String(message.content ?? '').slice(0, 40))}, ${message.created_at}`,
+    const full = typeof written === 'string' && !uuidPrefixRange(written) ? uuid(written, label) : written
+    const rows = await cloud.rpc('chat', 'messages_by_id_as', { p_as: agent.agentUserId, p_id: full, p_chat_id: id }) ?? []
+    const found = matchIdPrefix({
+      kind: 'msg', id: full, rows, keyOf: (row) => row.id, noun: 'messages',
+      describe: (row) => `${JSON.stringify(String(row.content ?? '').slice(0, 40))}, ${row.created_at}`,
       notFound: (address) => `No message matches ${address} in this chat; message_history lists message ids`,
     })
+    return rows.find((row) => row.id === found)
+  }
+  // @@@reply-thread — a message lands in the thread of the message it replies to, else on the main timeline; the turn
+  // that woke the agent does not choose it (the desktop's gugu-im-server.mjs rule). A whisper never goes into a thread.
+  const replyTarget = async (value, id, whisper = false) => {
+    if (!value) return { replyToMessageId: null, threadRootId: null }
+    const source = await message(value, id, 'reply source')
+    const threadRootId = source.thread_root_id ?? null
+    if (whisper && threadRootId) throw new Error(`A whisper can only go to the main timeline, and msg:${source.id} is in thread=msg:${threadRootId}; to say it in that thread, set whisper:false`)
+    return { replyToMessageId: source.id, threadRootId }
   }
   const facts = async (id) => row(await cloud.rpc('chat', 'chat_facts', { p_chat_id: id, p_as_user_id: agent.agentUserId }))
   const rules = (id) => effectiveGroupRules(id, facts)
-  const ledger = groupRulesLedgerFor(env)
   const beforeWrite = async (id, recipients = null) => {
     const membersHere = await members(id)
     if (!membersHere.some((member) => member.user_id === agent.agentUserId)) throw new Error('You are not a member of this chat; check available chats with message_conversations')
     const missing = (recipients ?? []).filter((uid) => !membersHere.some((member) => member.user_id === uid))
     if (missing.length) throw new Error(`Recipients not in this chat: ${missing.map((uid) => `user:${uid}`).join(', ')}. Call message_members for valid members.`)
-    const current = await rules(id)
-    if (current.trim() && (await ledger.read(agent.agentUserId, id))?.version !== groupRulesVersion(current)) throw new Error('Call message_rules to read the current group rules before sending')
   }
-  return { chats, chatId, userId, messageId, members, facts, rules, ledger, beforeWrite }
+  return { chats, chatId, userId, messageId, replyTarget, members, facts, rules, beforeWrite }
 }
 
 /** Reads always use the agent-as RPCs; the owner JWT never broadens the agent's history. */
-export function phoneChatReadTools({ agent, cloud, store, env }) {
-  const access = createPhoneChatAccess({ agent, cloud, store, env })
+export function phoneChatReadTools({ agent, cloud, store }) {
+  const access = createPhoneChatAccess({ agent, cloud, store })
   const identityRows = async (ids) => {
     const all = []
     for (let offset = 0; offset < ids.length; offset += 50) {
@@ -136,7 +155,7 @@ export function phoneChatReadTools({ agent, cloud, store, env }) {
       if (unavailable.length) directory.status_unavailable = unavailable.join('; ')
       return result(encodePhoneChatRows(directory))
     } },
-    { name: 'message_history', label: 'Read message history', description: "Reads a chat's main timeline or a given thread as your own Agent identity. Page with the returned seq and before_seq; hidden history and whispers are checked by the server against your identity.", parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' }, thread_root_id: { type: 'string' } } }, execute: (_callId, args) => history(args) },
+    { name: 'message_history', label: 'Read message history', description: "Reads a chat's main timeline or a given thread as your own Agent identity. Page with the returned seq and before_seq; hidden history and whispers are checked by the server against your identity.", parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' }, thread_root_id: { type: 'string', description: 'The thread\'s root: its msg: id, its first 8+ characters, or #<seq>.' } } }, execute: (_callId, args) => history(args) },
     { name: 'message_search', label: 'Search messages', description: 'Searches the messages in this chat you can actually read, returning their sources and seq; page with before_seq.', parameters: { type: 'object', required: ['chat_id', 'query'], properties: { chat_id: { type: 'string' }, query: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' } } }, execute: (_callId, args) => history(args, true) },
   ]
 }

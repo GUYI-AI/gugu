@@ -818,9 +818,9 @@ if (args[0] === 'pr') {
     // #5354: 分片 2 -> 4(池是 16 个并行槽,两片各 ~195s 时 unit 排在关键路径第二)。这份清单是
     // check-verdict 判绿的依据,分片数改了不同步,PR 会一直等两个永远不会出现的检查。
     // #6270: 4 -> 2(worker 按余量分)。清单是判绿依据,分片数不同步会让 PR 一直等不存在的检查。
-    // Community CI: six Ubuntu shards; canonical must require every member of the new matrix.
+    // Community CI: three Ubuntu shards balanced by duration; canonical must require every member of the new matrix.
     expect(names.filter(name => name.startsWith('Unit tests (')).sort())
-      .toEqual(Array.from({ length: 6 }, (_, i) => `Unit tests (${i + 1}/6)`))
+      .toEqual(Array.from({ length: 3 }, (_, i) => `Unit tests (${i + 1}/3)`))
     expect(names).not.toContain('Unit tests (1/2)')
     expect(names).toContain('Web E2E (local)')
     // #5354: electron 目标从 renderer-build 拆出来后自带的新必过检查名。
@@ -881,15 +881,26 @@ if (args[0] === 'pr') {
       const [profile] = realCiProfiles()
 
       expect(profile.pathFiltered).toEqual({
+        ...Object.fromEntries([1, 2, 3].map(shard => [
+          `Unit tests (${shard}/3)`, { decider: DECIDER, output: 'unit-hosted' },
+        ])),
+        'Source checks': { decider: DECIDER, output: 'policy-hosted' },
+        'macOS unit tests / Route': { decider: DECIDER, output: 'policy-mac' },
+        'macOS unit tests / Source checks': { decider: DECIDER, output: 'policy-mac' },
+        'macOS unit tests / Unit tests': { decider: DECIDER, output: 'unit-mac' },
         'Renderer build (web target)': { decider: DECIDER, output: 'build' },
         'Desktop app build (ubuntu-24.04)': { decider: DECIDER, output: 'desktop-linux' },
         [MAC]: { decider: DECIDER, output: 'desktop-mac' },
+        'Desktop app build (macos-15) / Route': { decider: DECIDER, output: 'desktop-mac' },
         [ANDROID]: { decider: DECIDER, output: 'android' },
         ...Object.fromEntries([
+          'Session database, chat UI browser and tooling / Route',
           'Session database, chat UI browser and tooling / Session database, chat UI browser and tooling',
-          'Session browser project (1/3)', 'Session browser project (2/3)', 'Session browser project (3/3)', 'Projection native media',
-          'Client and community database contracts',
-        ].map(name => [name, { decider: DECIDER, output: 'tests' }]))
+        ].map(name => [name, { decider: DECIDER, output: 'db' }])),
+        'Client and community database contracts': { decider: DECIDER, output: 'contract' },
+        ...Object.fromEntries([
+          ...[1, 2, 3, 4].map(group => `Session browser project (${group}/4)`), 'Projection native media', 'Web E2E (local)',
+        ].map(name => [name, { decider: DECIDER, output: 'browser' }]))
       })
     })
 
@@ -906,6 +917,27 @@ if (args[0] === 'pr') {
         failed: [],
         skippedNotDue: [`pull_request/${ANDROID}`, `pull_request/${MAC}`]
       })
+    })
+
+    it.each([
+      ['unit-hosted', 'Unit tests (${{ matrix.shard }}/3)', 'Unit tests (1/3)'],
+      ['browser', 'Session browser project (${{ matrix.shard }}/4)', 'Session browser project (1/4)'],
+    ])('requires a verified %s decision to accept a skipped matrix template', (output, template, first) => {
+      const profiles = realCiProfiles()
+      const matrixNames = profiles[0].skippedMatrixNames ?? {}
+      const verdict = (due: string, conclusion = 'skipped', expandedFailure = false) => {
+        const runs = snapshot(profiles, { [DECIDER]: { outputs: { ...typicalSourcePr, [output]: due } } })
+          .filter(run => matrixNames[run.name] !== template)
+        runs.push({ ...completed(1001, 'pull_request', template), conclusion })
+        if (expandedFailure) runs.push({ ...completed(1002, 'pull_request', first), conclusion: 'failure' })
+        return evaluateCheckSnapshots(profiles, [runs, runs])
+      }
+      expect(verdict('false')).toMatchObject({
+        verdict: 'GREEN', skippedNotDue: expect.arrayContaining([`pull_request/${first}`])
+      })
+      expect(verdict('true').verdict).toBe('RED')
+      expect(verdict('false', 'success').verdict).toBe('INCOMPLETE')
+      expect(verdict('false', 'skipped', true).verdict).toBe('RED')
     })
 
     it('stays RED on a skip the changes job did not decide', () => {
@@ -934,10 +966,13 @@ if (args[0] === 'pr') {
         verdict: 'RED',
         failed: [`pull_request/${ANDROID} (skipped; ${DECIDER} failure)`, `pull_request/${DECIDER} (failure)`]
       })
-      // Test skips are rejected without the original docs-only decision.
+      // Unit skips require the original routing decision.
       expect(
-        verdict({ [DECIDER]: { outputs: typicalSourcePr }, 'Unit tests (1/6)': skipped })
-      ).toMatchObject({ verdict: 'RED', failed: ['pull_request/Unit tests (1/6) (skipped)'] })
+        verdict({ [DECIDER]: { outputs: typicalSourcePr }, 'Unit tests (1/3)': skipped })
+      ).toMatchObject({
+        verdict: 'RED',
+        failed: [`pull_request/Unit tests (1/3) (skipped; ${DECIDER} published no ci-job-outputs unit-hosted)`]
+      })
       // Decider still running: not decided yet.
       expect(
         verdict({ [DECIDER]: { status: 'in_progress', conclusion: null }, [MAC]: skipped })

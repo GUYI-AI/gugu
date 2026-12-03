@@ -1,10 +1,10 @@
 import type { ManagedFileKind } from './types';
 
 /** Raster image extensions — rendered with <img>, not the code editor. */
-export const RASTER_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'ico', 'bmp']);
+const RASTER_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'ico', 'bmp']);
 
 /** HTML extensions — rendered with the HTML preview iframe. */
-export const HTML_EXTS = new Set(['html', 'htm']);
+const HTML_EXTS = new Set(['html', 'htm']);
 
 /**
  * Known binary / non-text extensions — shown as "unsupported" instead of
@@ -90,11 +90,6 @@ export function getFileKind(filePath: string): Exclude<ManagedFileKind, 'too-lar
   return 'text';
 }
 
-/** True for file kinds that default to rendered/preview mode. */
-export function isPreviewableKind(kind: ManagedFileKind): boolean {
-  return kind === 'svg' || kind === 'markdown' || kind === 'html' || kind === 'csv';
-}
-
 /**
  * True for kinds whose renderer goes and fetches its own bytes(#5269)。
  *
@@ -106,7 +101,7 @@ export function isPreviewableKind(kind: ManagedFileKind): boolean {
  * 图片不在这里:它的渲染器不取字节,外部图片由那条通用读取改走 `readImage`
  * (`external-file-load.ts`,#6455)。把 image 加进来,外部图片就再没人去读了。
  */
-export function isSelfLoadingKind(kind: ManagedFileKind): boolean {
+function isSelfLoadingKind(kind: ManagedFileKind): boolean {
   return kind === 'pdf' || isOfficeKind(kind);
 }
 
@@ -115,19 +110,8 @@ export function isOfficeKind(kind: ManagedFileKind): kind is 'docx' | 'pptx' | '
   return kind === 'docx' || kind === 'pptx' || kind === 'xlsx';
 }
 
-/** True for files backed by text models for source editing and saving. */
-export function isTextModelKind(kind: ManagedFileKind): boolean {
-  return kind === 'text' || isPreviewableKind(kind);
-}
-
 /** True for files the diff viewer must not load as text. */
 export function isBinaryForDiff(filePath: string): boolean {
   const kind = getFileKind(filePath);
   return kind === 'binary' || kind === 'image' || kind === 'svg' || isSelfLoadingKind(kind);
-}
-
-/** True for files the diff viewer renders as an `<img>` preview instead of text. */
-export function isImageForDiff(filePath: string): boolean {
-  const kind = getFileKind(filePath);
-  return kind === 'image' || kind === 'svg';
 }

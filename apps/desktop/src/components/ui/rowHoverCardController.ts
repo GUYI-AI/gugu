@@ -16,11 +16,16 @@ import { useCallback, useEffect, useSyncExternalStore, type PointerEvent as Reac
  *    row into the card never crosses a pixel that is neither. Where the pointer goes on leaving (`relatedTarget`) is
  *    therefore all it takes: into the card, back to the row, or onto another row of the list keeps it.
  *  · Outside press and Escape are Base UI's.
+ *  · **A list can ask for the modifier** (`{ modifier: true }`, the topic rows): its card opens only while Ctrl/Cmd is
+ *    held — pressed on entering, or pressed while the pointer rests on a row — after the same wait, so a Ctrl/Cmd-click
+ *    (open beside) does not flash a card first. Lifting the key before the card opens cancels it; once open it stays
+ *    until the pointer leaves. Without the key nothing opens, and another row's open card closes.
  *
  * One card per list at a time: a row does not remember "I am open", it asks its list's controller whether it is the
  * active key, so the old card closing and the new one opening are one assignment, never two cards at once.
  */
 export const ROW_HOVER_CARD_OPEN_DELAY_MS = 400
+const KEY_EVENTS = ['keydown', 'keyup', 'blur'] as const
 
 export class RowHoverCardController {
   activeKey: string | null = null
@@ -32,12 +37,14 @@ export class RowHoverCardController {
   suppressedKey: string | null = null
   private pending: { key: string; timer: ReturnType<typeof setTimeout> } | null = null
   private readonly listeners = new Set<() => void>()
+  /** The row under the pointer, while this list needs the modifier: a key pressed there opens it. */
+  private pointed: string | null = null
 
   /**
    * `list` names the list in the DOM: its card carries `data-row-hover-card=<list>`, its rows `data-row-hover-trigger=<list>`
    * (what `useRowHoverCardTrigger` spreads), or match `rows` when the list's rows are drawn by others and cannot carry it.
    */
-  constructor(readonly list: string, private readonly rows = `[data-row-hover-trigger="${list}"]`) {}
+  constructor(readonly list: string, private readonly rows = `[data-row-hover-trigger="${list}"]`, private readonly options: { modifier?: boolean } = {}) {}
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -58,12 +65,20 @@ export class RowHoverCardController {
     this.pending = null
   }
 
-  /** The pointer came onto a row. */
-  enter(key: string, pointerType: string): void {
+  /** The pointer came onto a row; `modifier`: Ctrl/Cmd is held (only a list that asks for it reads this). */
+  enter(key: string, pointerType: string, modifier = false): void {
     if (pointerType === 'touch') return
     this.cancel()
     if (this.suppressedKey === key) return
     this.suppressedKey = null
+    if (this.options.modifier) {
+      if (this.pointed === null) for (const type of KEY_EVENTS) window.addEventListener(type, this.onKey)
+      this.pointed = key
+      if (!modifier) {
+        if (this.activeKey !== key) this.set(null)
+        return
+      }
+    }
     if (this.activeKey !== null) {
       this.set(key)
       return
@@ -71,8 +86,30 @@ export class RowHoverCardController {
     this.pending = { key, timer: setTimeout(() => { this.pending = null; this.set(key) }, ROW_HOVER_CARD_OPEN_DELAY_MS) }
   }
 
+  /**
+   * Ctrl/Cmd pressed or lifted while a row of a modifier list is pointed at. The window losing focus (Cmd-Tab away with
+   * the key held) is a lift: its keyup goes to another app, and a pending open must not land while the reader is there.
+   */
+  private onKey = (event: Event) => {
+    const key = this.pointed
+    if (key === null) return
+    if (event.type === 'blur') { this.cancel(key); return }
+    const { key: name, repeat } = event as KeyboardEvent
+    if (name !== 'Control' && name !== 'Meta') return
+    if (event.type === 'keyup') this.cancel(key)
+    else if (!repeat && this.activeKey !== key && this.suppressedKey !== key) this.enter(key, 'mouse', true)
+  }
+
+  /** The pointed row is gone (left, or its card closed with it unmounting): stop listening for the modifier. */
+  private forget(key: string): void {
+    if (this.pointed !== key) return
+    this.pointed = null
+    for (const type of KEY_EVENTS) window.removeEventListener(type, this.onKey)
+  }
+
   /** The pointer left a row or its card for `to`. Leaving also ends "just pressed": the next entry is a fresh hover. */
   leave(key: string, to: EventTarget | null): void {
+    this.forget(key)
     this.cancel(key)
     if (this.suppressedKey === key) this.suppressedKey = null
     if (!this.keeps(to)) this.close(key)
@@ -94,6 +131,7 @@ export class RowHoverCardController {
 
   /** Closes only this key's card: by the time row A unmounts or is dismissed, the open card may be row B's. */
   close(key: string): void {
+    this.forget(key)
     this.cancel(key)
     if (this.activeKey === key) this.set(null)
   }
@@ -120,7 +158,7 @@ export function useRowHoverCardTrigger(card: RowHoverCardController, key: string
   // A row that unmounts (scrolled out of a virtual list, folded away) closes its card: otherwise the key hangs in the
   // shared controller and the card pops up by itself when the row mounts again.
   useEffect(() => () => card.close(key), [card, key])
-  const onPointerEnter = useCallback((event: ReactPointerEvent) => { if (enabled) card.enter(key, event.pointerType) }, [card, enabled, key])
+  const onPointerEnter = useCallback((event: ReactPointerEvent) => { if (enabled) card.enter(key, event.pointerType, event.metaKey || event.ctrlKey) }, [card, enabled, key])
   const onPointerLeave = useCallback((event: ReactPointerEvent) => card.leave(key, event.relatedTarget), [card, key])
   const onPointerDown = useCallback((event: ReactPointerEvent) => card.press(key, event.pointerType), [card, key])
   const dismiss = useCallback(() => card.close(key), [card, key])

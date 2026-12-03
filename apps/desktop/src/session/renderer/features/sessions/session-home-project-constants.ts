@@ -1,4 +1,4 @@
-import { isAssistantHostProject } from '@renderer/features/projects/assistant-project-presentation';
+import { isCloudHostProject } from '@renderer/features/projects/cloud-host-project-presentation';
 
 /**
  * Internal project used only as the execution context for a task created before
@@ -18,5 +18,5 @@ export function isImplicitSessionHomeProject(project: { id: string }): boolean {
  * 不进项目列表、选择器与计数,会话列在「任务」里。旧云助理宿主按账号确认的身份投影,不依赖宿主已执行迁移。
  */
 export function isWorkspaceProject(project: { id: string; data?: { kind?: string } | null }): boolean {
-  return isImplicitSessionHomeProject(project) || project.data?.kind === 'workspace' || isAssistantHostProject(project);
+  return isImplicitSessionHomeProject(project) || project.data?.kind === 'workspace' || isCloudHostProject(project);
 }

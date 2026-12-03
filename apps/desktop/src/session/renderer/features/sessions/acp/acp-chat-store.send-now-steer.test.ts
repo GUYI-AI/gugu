@@ -23,12 +23,14 @@ vi.mock('sonner', () => {
 vi.mock('@/lib/loading/LoadingIndicator', () => ({ LoadingIndicator: () => null }));
 vi.mock('@/lib/notices', async original => {
   const notices = await original<typeof import('@/lib/notices')>();
-  return { ...notices, notify: (notice: import('@/lib/notices').Notice) => { toasts.push(notice); return notices.notify(notice); } };
+  return { ...notices, notify: (notice: import('@/lib/notices').Notice) => { toasts.push({ ...notice, title: notices.noticeText(notice.title) }); return notices.notify(notice); } };
 });
 vi.mock('@renderer/lib/hooks/use-toast', async () => ({ toast: (await import('@/lib/notices')).notify }));
 
 installAcpChatStoreHost();
 const { AcpChatStore } = await import('./acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 
 const ok = { success: true as const, data: undefined };
 

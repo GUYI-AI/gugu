@@ -1,6 +1,6 @@
-import { createContext, useContext } from 'react';
+import { createContext } from 'react';
 
-export type SessionConfigOptions = {
+type SessionConfigOptions = {
   /** Whether PR-related presets are visible. Set to false in automation contexts. Defaults to true. */
   showPrPresets?: boolean;
   /** When true, BranchNameField shows a read-only "auto-generated" placeholder instead of an input. Defaults to false. */
@@ -27,8 +27,4 @@ export function SessionConfigProvider({
   };
 
   return <SessionConfigContext.Provider value={value}>{children}</SessionConfigContext.Provider>;
-}
-
-export function useSessionConfig(): ResolvedSessionConfig {
-  return useContext(SessionConfigContext);
 }

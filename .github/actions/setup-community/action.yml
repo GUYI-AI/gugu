@@ -3,10 +3,18 @@ description: Install the pinned public toolchain without internal runners or cre
 inputs:
   save-cache:
     description: >-
-      Save installed dependencies after an exact miss, only on a dev push. Exactly one job per
-      runner OS sets this; PR/manual callers always restore without writing PR-scoped archives.
+      Save installed dependencies after an exact miss, only on a dev push: only the Linux cache seeder
+      writes (PR Mac jobs run self-hosted on local caches); PR/manual callers always restore without
+      writing PR-scoped archives.
     required: false
     default: 'false'
+  electron:
+    description: >-
+      Restore the Electron download cache and fetch the Electron binary at install. Only a job that never
+      loads the electron package (Source checks) may pass 'false' and skip the ~350 MB archive. Unit tests
+      load it, and electron's index.js downloads the binary in every process whose require finds it missing.
+    required: false
+    default: 'true'
 outputs:
   node-version:
     description: Exact Node version selected for the job.
@@ -56,7 +64,7 @@ runs:
         path: ${{ steps.cache-paths.outputs.pnpm-store }}
         key: community-pnpm-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml') }}
         restore-keys: community-pnpm-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-
-    - if: steps.cache-paths.outputs.local-cache != 'true'
+    - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.electron != 'false'
       id: electron-cache
       uses: actions/cache/restore@v4
       with:
@@ -68,19 +76,29 @@ runs:
       env:
         PNPM_CACHE_HIT: ${{ steps.pnpm-cache.outputs.cache-hit }}
         ELECTRON_CACHE_HIT: ${{ steps.electron-cache.outputs.cache-hit }}
+        ELECTRON_CACHE_WANTED: ${{ inputs.electron }}
       run: node scripts/ci/seed-community-caches.mjs
     - if: steps.cache-paths.outputs.local-cache == 'true'
       shell: bash
+      env:
+        GUGU_SKIP_ELECTRON_BINARY: ${{ inputs.electron == 'false' && '1' || '' }}
       run: pnpm install --frozen-lockfile --prefer-offline
     - if: steps.cache-paths.outputs.local-cache != 'true'
       shell: bash
+      env:
+        GUGU_SKIP_ELECTRON_BINARY: ${{ inputs.electron == 'false' && '1' || '' }}
       run: pnpm install --frozen-lockfile --prefer-offline --store-dir "$GITHUB_WORKSPACE/.ci-cache/pnpm"
+    # A new key starts from the previous lockfile's store (restore-keys) and would carry every package that lockfile
+    # dropped into the next snapshot: keep only what this install references, so every job downloads less.
+    - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.pnpm-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: pnpm store prune --store-dir "$GITHUB_WORKSPACE/.ci-cache/pnpm"
     - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.pnpm-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
         path: ${{ steps.cache-paths.outputs.pnpm-store }}
         key: ${{ steps.pnpm-cache.outputs.cache-primary-key }}
-    - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.electron-cache.outputs.cache-hit != 'true'
+    - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && inputs.electron != 'false' && steps.electron-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
         path: ${{ steps.cache-paths.outputs.electron }}

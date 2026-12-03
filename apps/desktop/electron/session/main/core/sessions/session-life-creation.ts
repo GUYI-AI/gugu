@@ -9,8 +9,8 @@ import type { NativePublicationContext } from './native-publication-journal';
 
 /**
  * A new ACP session's creation turns are admitted at its launch, once per creation entry: the launch of a session made
- * elsewhere (another machine, the phone, a task card, an automation: launchCreatedSession), a spawn (startSpawnedSession),
- * agent.create, and for the desktop task page its own provision request (admitFirstMessages). Mounting a workspace never
+ * elsewhere (another machine, the phone, an Agent card, an automation: launchCreatedSession), a spawn (startSpawnedSession),
+ * agent.create, and for the desktop task page its own create-and-provision request (admitFirstMessages). Mounting a workspace never
  * admits them. Their message ids are stable, so a turn reached again (a replayed launch, a page opening a child its
  * launch already admitted) is the same single row.
  *
@@ -28,8 +28,7 @@ type CreationTurns = Pick<Session, 'id' | 'initialQueue' | 'initialMessageId' | 
 /**
  * The desktop task page's launch: it creates its own session, then asks for its workspace; once that exists (a fresh
  * profile's first workspace is only registered then), the session's creation turns are admitted (their enqueue starts
- * it) in that same host call, before anything else can start it — files still being placed included: their dispatch
- * waits (first-turn-placement), the turn does not (#2558). Opening the page never starts it. `initialQueue` is only read
+ * it) in that same host call, before anything else can start it. Opening the page never starts it. `initialQueue` is only read
  * while it never ran: that is what keeps a reprovision of an old task from sending its first message again.
  */
 export async function admitFirstMessages(sessionId: string): Promise<void> {

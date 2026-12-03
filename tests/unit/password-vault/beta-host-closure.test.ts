@@ -8,7 +8,8 @@ import { seal, unseal } from '../../../apps/desktop/electron/password-vault/cryp
 import { createDesktopClosureService } from '../../../apps/desktop/electron/account-closure/service'
 import { eraseClosedAccountPasswordData } from '../../../apps/desktop/electron/account-closure/password-data'
 import { privatePasswordVaultDirectory } from '@gugu/core/local/state/protectedPrivateStorage'
-import { syncDirectory } from '../../../apps/desktop/electron/password-vault/sync'
+import { SyncError, VaultSync, syncDirectory } from '../../../apps/desktop/electron/password-vault/sync'
+import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { LocalPasswordVault } from '../../../apps/desktop/electron/password-vault/service'
 
 const h = vi.hoisted(() => ({ root: '', handlers: new Map<string, (event: unknown, command: unknown) => Promise<unknown>>(), keys: undefined as unknown as VaultKeyProtector }))
@@ -24,7 +25,7 @@ vi.mock('../../../apps/desktop/electron/session/main/core/sessions/password-beta
 import { closePasswordVaultForAccountClosure, installPasswordBetaHost, PASSWORD_UI_CHANNEL } from '../../../apps/desktop/electron/password-vault/beta-host'
 
 const owners: string[] = [], releases: Array<() => void> = []
-const mainFrame = {}, webContents = { mainFrame, send() {} }
+const mainFrame = {}, webContents = { mainFrame, send: vi.fn() }
 let currentHost: { owner(): string; rpc(): Promise<unknown> }
 beforeEach(async () => {
   h.root = await mkdtemp(join(await realpath(tmpdir()), 'beta-host-closure-'))
@@ -49,16 +50,16 @@ function host() {
   installPasswordBetaHost({ window: () => ({ webContents, isDestroyed: () => false }) as never,
     account: async () => currentHost.owner(), device: () => 'controlled-device', deliver: async () => {}, deliverSave: async () => {},
     readPolicy: async () => ({}) as never, verifyOwner: async () => {}, presence: () => 'active', notify() {},
-    rpc: () => currentHost.rpc() })
+    changes: async () => () => {}, atMachine: () => () => {}, rpc: () => currentHost.rpc() })
   const block = (id: string) => {
     const start = Promise.withResolvers<void>(), pending = Promise.withResolvers<unknown>(); entered.set(id, start); held.set(id, pending)
     releases.push(() => pending.resolve({ initialized: false }))
     return { entered: start.promise, release: () => pending.resolve({ initialized: false }) }
   }
-  const snapshot = () => h.handlers.get(PASSWORD_UI_CHANNEL)!({ sender: webContents, senderFrame: mainFrame }, { type: 'snapshot' })
-  const save = () => h.handlers.get(PASSWORD_UI_CHANNEL)!({ sender: webContents, senderFrame: mainFrame },
-    { type: 'save', origin: 'https://controlled.invalid', account: 'controlled', password: 'controlled', fields: [], sites: [] })
-  return { owner: () => owner, block, snapshot, save, switchToB: () => { owner = randomUUID(); owners.push(owner); return owner } }
+  const invoke = (command: PasswordUiCommand) => h.handlers.get(PASSWORD_UI_CHANNEL)!({ sender: webContents, senderFrame: mainFrame }, command)
+  const snapshot = () => invoke({ type: 'snapshot' })
+  const save = () => invoke({ type: 'save', origin: 'https://controlled.invalid', account: 'controlled', password: 'controlled', fields: [], sites: [] })
+  return { owner: () => owner, block, invoke, snapshot, save, switchToB: () => { owner = randomUUID(); owners.push(owner); return owner } }
 }
 describe('real beta-host disposal hook in native owner cleanup', () => {
   it('keeps native erase pending for the original host sync IO and then erases both real A roots', async () => {
@@ -91,5 +92,29 @@ describe('real beta-host disposal hook in native owner cleanup', () => {
     expect(await f.snapshot()).toMatchObject({ ok: true })
     expect(await readFile(join(syncDirectory(privatePasswordVaultDirectory(), B), 'sync-device.json'), 'utf8')).toContain('controlled-device')
     b.release(); await closePasswordVaultForAccountClosure(B)
+  })
+})
+
+
+describe('native password commands', () => {
+  it('returns the current snapshot without broadcasting another read and publishes after a successful save', async () => {
+    const f = host(), blocked = f.block(f.owner())
+    expect(await f.snapshot()).toMatchObject({ ok: true })
+    await blocked.entered
+    webContents.send.mockClear()
+
+    expect(await f.snapshot()).toMatchObject({ ok: true, snapshot: { items: [] } })
+    expect(webContents.send).not.toHaveBeenCalled()
+    expect(await f.save()).toMatchObject({
+      ok: true, snapshot: { items: [expect.objectContaining({ origin: 'https://controlled.invalid' })] },
+    })
+    expect(webContents.send).toHaveBeenCalledWith('gugu:password-beta-changed')
+  })
+
+  it('returns the vault error code for invalid recovery', async () => {
+    const f = host()
+    const recover = vi.spyOn(VaultSync.prototype, 'recover').mockRejectedValueOnce(new SyncError('INVALID'))
+    expect(await f.invoke({ type: 'sync-recover', code: 'test-recovery' })).toEqual({ ok: false, code: 'RECOVERY_INVALID' })
+    expect(recover).toHaveBeenCalledExactlyOnceWith('test-recovery')
   })
 })

@@ -28,9 +28,8 @@ import { InstallationOverrideCard } from './InstallationOverrideCard';
 import { canUninstallManagedSource, managedInstallOption, resolveManagedSourceUpdate } from './agent-source-actions';
 import { ManagedVersionsRow } from './ManagedVersionsRow';
 import { useLibraryHost } from '@renderer/features/library/library-host';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AgentInstallErrorPresentation } from './agent-install';
-import { lastFailureSummary } from './install-failure-summary';
+import { InstallProgressRow } from './InstallProgressRow';
 
 export type AgentInstallationHeader = {
   version: string | null;
@@ -48,13 +47,17 @@ export type AgentInstallationHeader = {
   managedVersions?: ReactNode;
   /** The 高级设置 rows (source, extra arguments, env, registry), shown by the compact details dialog as its own view. */
   advanced: ReactNode;
+  /** The settings page's live install row (phase, source switch, measured bytes, cancel) while installing or updating. */
+  progress: ReactNode;
+  /** The connections block (sign in / API key) once the engine can run; the settings view shows the same one. */
+  connections: ReactNode;
   /** Why the last install or update failed; null once a new attempt starts or one succeeds. */
   failure: AgentInstallErrorPresentation | null;
   /** Runs a detection again (it re-reads the current PATH first). */
   check: () => Promise<void>;
 };
 
-export type InstallSectionProps = {
+type InstallSectionProps = {
   agentId: string;
   /** Full agent payload used to hydrate the hook before the first probe. */
   agentPayload: AgentPayload | undefined;
@@ -77,7 +80,6 @@ export const InstallSection = observer(function InstallSection({
 }: InstallSectionProps) {
   const vm = useAgentInstallationStatus(agentId, agentPayload);
   const host = useLibraryHost();
-  const { translate } = useSessionMessages();
   const hasRegistryOptions = installOptions.some((option) => option.registry !== undefined);
   /**
    * 只展示各源版本和平台可用性。选源属于实际安装，不依赖设置页是否打开过。
@@ -311,6 +313,7 @@ export const InstallSection = observer(function InstallSection({
   const runnable = vm.status === 'available' && state !== 'broken';
   const busy = vm.isInstalling || vm.isUpdating || vm.isUninstalling;
   const ready = runnable && state !== 'installing' && !vm.isUninstalling && !vm.lastInstallError && !vm.lastUpdateError;
+  const connections = ready && agentPayload ? <AgentAccountSection agent={agentPayload} /> : null;
   const advanced = (panel: boolean) => (
     <AgentAdvancedSection key={`${host.key}:${agentId}`} compact panel={panel} agentId={agentId} registries={registries} registry={selectedSource.registry} onRegistryChange={onRegistryChange}>
       {panel && sources}
@@ -323,7 +326,7 @@ export const InstallSection = observer(function InstallSection({
       {sources}
       {/* The installation read before (or the library row standing in), its re-read failed: said with a retry. */}
       <RefreshFailed error={vm.statusFailure} onRetry={vm.refresh} />
-      {ready && agentPayload && <AgentAccountSection agent={agentPayload} />}
+      {connections}
       {advanced(false)}
     </>
   );
@@ -342,7 +345,11 @@ export const InstallSection = observer(function InstallSection({
     install: managedInstall ? onInstall : undefined,
     managedVersions,
     advanced: advanced(true),
-    failure: lastFailureSummary(vm, translate),
+    progress: vm.isInstalling || vm.isUpdating
+      ? <InstallProgressRow progress={vm.installProgress} onCancel={() => void vm.cancelInstall()} compact />
+      : null,
+    connections,
+    failure: vm.lastInstallError ?? vm.lastUpdateError,
     check: vm.refresh,
   });
 });

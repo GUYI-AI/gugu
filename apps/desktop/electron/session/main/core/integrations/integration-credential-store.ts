@@ -1,5 +1,5 @@
 import type { IntegrationCredentials } from '@gugu/session-plugins/integrations';
-import { PLATFORM_CREDENTIAL_SOURCE, REJECTED_KEY_SOURCE } from '@shared/core/provider-accounts/provider-account-meta';
+import { PLATFORM_CREDENTIAL_SOURCE, REJECTED_KEY_SOURCE } from '@main/core/provider-accounts/provider-account-meta';
 import type {
   ProviderAccount,
   ProviderAccountRegistry,
@@ -31,7 +31,7 @@ export type IntegrationAccountRecord = {
 };
 
 /** 一个已存账号连同它什么时候连上的(资源库详情「连接时间」)。 */
-export type StoredIntegrationAccount = IntegrationAccountRecord & { connectedAt: number; isDefault: boolean };
+type StoredIntegrationAccount = IntegrationAccountRecord & { connectedAt: number; isDefault: boolean };
 
 type IntegrationAccountStore = Pick<
   ProviderAccountRegistry,

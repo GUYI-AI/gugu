@@ -32,52 +32,11 @@
  * （斜杠命令输出之类）不被认出、照旧当正文渲染 —— 那正是保守的那一边。
  */
 
-import { hookSpeakerOfLine, hookSpeakerOfNotice } from '@gugu/session-core/acp';
+import { hookSpeakerOfLine, hookSpeakerOfNotice, parseHookNotice, type HookNotice } from '@gugu/session-core/acp';
 import type { ChatItem } from '@session-chat/model';
 
-/** 桥会折进正文的三档。`info` 不折（本就该素面），所以这里读不到、也不该读到。 */
-export type HookNoticeLevel = 'notice' | 'suggestion' | 'warning';
-
-const LEVEL_BY_LABEL: Readonly<Record<string, HookNoticeLevel>> = {
-  Notice: 'notice',
-  Suggestion: 'suggestion',
-  Warning: 'warning',
-};
-
-export interface HookNotice {
-  level: HookNoticeLevel;
-  /** 说话的那个 hook：`Stop` / `UserPromptSubmit` / …。 */
-  hookName: string;
-  /** 剥掉等级与 `X says:` 之后的正文。 */
-  body: string;
-}
-
-/** `**Notice:** ` —— 桥拼的是 `level[0].toUpperCase() + level.slice(1)`，所以首字母大写、其余小写。 */
-const LEVEL_PREFIX = /^\*\*([A-Z][a-z]+):\*\* /;
-
-/**
- * `Stop says: ` / `SessionStart:compact says: ` —— 说话人那一层的形状只有一份，在 session-core
- * （`hookSpeakerOfLine`）：同一句钩子输出走另一条来路（`provider-notice`）时也是它来认（#55）。
- */
-const speakerOf = hookSpeakerOfLine;
-
-export function parseHookNotice(text: string): HookNotice | null {
-  const levelMatch = LEVEL_PREFIX.exec(text);
-  if (!levelMatch) return null;
-  const level = LEVEL_BY_LABEL[levelMatch[1] as string];
-  if (!level) return null;
-
-  const lines = text.slice(levelMatch[0].length).split('\n');
-  // 多行 hook 输出里只有第一行拿得到 `**Notice:** `（桥是先逐行加 `X says:`，再给整段加一次
-  // 等级前缀），所以说话人要在**每一行**上都对得上、且是同一个 —— 不一致就说明这不是 hook 的
-  // 那种消息，整条原样放回去。
-  const speaker = speakerOf(lines[0] ?? '');
-  if (speaker === null) return null;
-  if (!lines.every((line) => speakerOf(line) === speaker)) return null;
-
-  const strip = `${speaker} says: `.length;
-  return { level, hookName: speaker, body: lines.map((line) => line.slice(strip)).join('\n') };
-}
+// The text form is read in session-core, where the turn's reply is decided (`turn-reply.ts`); this file reads ChatItems.
+export { parseHookNotice, type HookNotice, type HookNoticeLevel } from '@gugu/session-core/acp';
 
 /** Decode only the provider's known hook envelopes; ordinary notices remain ordinary notices. */
 export function processHookNotice(item: ChatItem): HookNotice | null {

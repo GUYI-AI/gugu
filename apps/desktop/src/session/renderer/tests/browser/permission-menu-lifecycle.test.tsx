@@ -30,6 +30,11 @@ vi.mock('@renderer/features/tabs/pane-context', () => ({
 vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
   sessionRegistry: { get: () => active.source, allSessions: () => new Map() },
 }));
+// session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
+vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
+  const { sessionRegistry } = await import('@renderer/features/sessions/stores/session-registry');
+  return { bindPageSessionsLookup: () => {}, lookupPageSessions: (sessionId: string) => sessionRegistry.get(sessionId) };
+});
 vi.mock('@renderer/lib/chat/use-session-chat-layout', () => ({ useSessionChatLayout: () => ({ preset: 'single', userGutter: 0 }) }));
 vi.mock('@renderer/features/integrations/use-connected-issue-providers', () => ({ useConnectedIssueProviders: () => ({ connectedProviders: [], isProviderUsable: () => false }) }));
 vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({ usePromptLibrary: () => ({ value: [] }) }));
@@ -55,6 +60,8 @@ Object.defineProperty(window, 'electronAPI', {
   },
 });
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 const { AcpChatPanel } = await import('@renderer/features/sessions/acp/acp-chat-panel');
 const modeMap = {
   plan: { id: 'plan' }, 'read-only': { id: 'default' }, edit: { id: 'acceptEdits' },
@@ -140,7 +147,7 @@ it.each(['running', 'stopped', 'disconnected'].flatMap(lifecycle =>
   // A read that failed is said as one, never as an eligibility question (#4043).
   if (qualification === 'unreadable' || qualification === 'failed') {
     await page.getByRole('option', { name: '自动模式', exact: true }).hover();
-    await until('failed read explained', () => document.querySelector('[data-slot="permission-mode-detail"]')?.textContent === '读不到会话选项');
+    await until('failed read explained', () => document.querySelector('[data-slot="permission-mode-detail"]')?.textContent === '读不到 Agent 的选项');
   }
   if (active.knownConnection) expect(active.read.mock.calls[0][0]).toEqual({ harness: 'claude', sessionView: 'general', model: 'opus' });
   else expect(active.read).not.toHaveBeenCalled();

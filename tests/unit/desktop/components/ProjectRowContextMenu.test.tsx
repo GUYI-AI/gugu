@@ -4,16 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ProjectRowContextMenu } from '../../../../apps/desktop/src/components/chat/ProjectRowContextMenu'
 import { publishChatSummaries } from '../../../../apps/desktop/src/lib/chatSummariesBridge'
 import { takeShellChatAction } from '../../../../apps/desktop/src/lib/sidebarChatsBridge'
-import { clickElement, createReactHarness } from '../../../support/testHarness'
+import { clickElement, createReactHarness, unread } from '../../../support/testHarness'
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
   takeShellChatAction((value): value is typeof value => true)
   publishChatSummaries([
-    { id: 'project-group', kind: 'group', unread_count: 0 },
-    { id: 'child-topic', kind: 'topic', source_chat_id: 'project-group', unread_count: 3 },
-    { id: 'outside', kind: 'group', unread_count: 8 },
+    { id: 'project-group', kind: 'group', ...unread(0) },
+    { id: 'child-topic', kind: 'topic', source_chat_id: 'project-group', ...unread(3) },
+    { id: 'outside', kind: 'group', ...unread(8) },
   ])
 })
 afterEach(() => harness.cleanup())
@@ -43,8 +43,8 @@ describe('project row menu across the two React roots', () => {
 
   it('offers no read row when only unrelated conversations have unread messages (a project row has no mark unread)', async () => {
     publishChatSummaries([
-      { id: 'project-group', kind: 'group', unread_count: 0 },
-      { id: 'outside', kind: 'group', unread_count: 8 },
+      { id: 'project-group', kind: 'group', ...unread(0) },
+      { id: 'outside', kind: 'group', ...unread(8) },
     ])
     await render()
     expect(document.querySelector('[data-testid=conversation-row-mark-read]')).toBeNull()

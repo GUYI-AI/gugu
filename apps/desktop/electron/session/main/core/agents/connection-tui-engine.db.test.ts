@@ -46,6 +46,7 @@ vi.mock('@main/core/agents/agent-home', () => ({
   resolveAgentHomeEnv: async () => ({ CODEX_HOME: join(process.env.GUGU_HOME!, 'agent-homes', 'codex', '.codex') }),
 }));
 vi.mock('@main/core/acp/transport/local-acp-process-host', () => ({ resolveLocalAgentCli: async () => state.codexCli }));
+vi.mock('@main/core/acp/transport/local-agent-cli', () => ({ resolveLocalAgentCli: async () => state.codexCli }));
 vi.mock('@main/core/agents/acp-bridge', () => ({ resolveHostAcpAdapterEntry: async () => undefined }));
 vi.mock('@main/core/settings/provider-settings-service', () => ({ providerOverrideSettings: { getItem: () => state.settings } }));
 vi.mock('@gugu/core/cloud/agentIdentityReconcile', () => ({}));
@@ -63,7 +64,7 @@ vi.mock('../../../../sessionpage/emdash-agent-registry', () => ({
   unregisterEmdashAgent: vi.fn(),
   emdashAgentRegistry: {
     deliveryTargetName: 'gugu-acp',
-    liveSessionIdByAgent: () => null,
+    boundSessionIdByAgent: () => null,
     releaseAgentClaim: () => {},
     unregisterAgent: (_id: string, onReleased?: () => void) => onReleased?.(),
   },
@@ -71,7 +72,7 @@ vi.mock('../../../../sessionpage/emdash-agent-registry', () => ({
 vi.mock('../../../../sessionpage/local-session-delivery', () => ({
   registerOfflineLocalSessionDelivery: vi.fn(),
   unregisterLocalSessionDeliveryForAgent: vi.fn(),
-  localSessionDeliveryTarget: { deliveryTargetName: 'local-session-pty', liveSessionIdByAgent: () => null },
+  localSessionDeliveryTarget: { deliveryTargetName: 'local-session-pty', boundSessionIdByAgent: () => null },
 }));
 // 起 app-server 那一下:记下它拿到的 argv 与环境。
 vi.mock('../../../../sessionpage/codex-app-server-delivery', () => {
@@ -162,9 +163,9 @@ async function terminalEngine(model: string, platform?: typeof PLATFORM) {
             autonomy: autonomy as never,
             promptBlocks: {},
             packages: PRODUCT_CAPABILITY_PACKAGES,
-            extensionSkills: [],
-            extensionApps: [],
-            extensionServerOrigins: [],
+            appSkills: [],
+            apps: [],
+            appServerOrigins: [],
           },
           { cwd: state.home, lifecycle: 'fresh' },
         ),

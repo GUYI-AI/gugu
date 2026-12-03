@@ -4,14 +4,9 @@ import type { PageSessionsStore } from '@renderer/features/sessions/page-session
 import {
   getPageSessions,
   getSessionPageStore,
-  getTerminalsForSession,
   getWorkspaceForSession,
-  sessionViewKind,
-  type SessionViewKind,
 } from '@renderer/features/sessions/stores/session-selectors';
-import type { WorkspaceStore } from '@renderer/features/sessions/stores/workspace';
 import type { WorkspaceViewModel } from '@renderer/features/sessions/stores/workspace-view-model';
-import type { TerminalManagerStore } from '@renderer/features/sessions/terminals/terminal-manager';
 import type { WorkspaceSurface, WorkspaceSurfaceWorkspace } from './workspace-backend/workspace-surface';
 
 interface SessionViewContext {
@@ -51,7 +46,7 @@ export const SessionViewWrapper = observer(function SessionViewWrapper({
 });
 
 /** 这条会话的工作区状态(本机与别的机器上的会话是同一种)。 */
-export function getWorkspaceSurface(projectId: string, sessionId: string): WorkspaceSurface | undefined {
+function getWorkspaceSurface(projectId: string, sessionId: string): WorkspaceSurface | undefined {
   return getSessionPageStore(projectId, sessionId)?.viewModel ?? undefined;
 }
 
@@ -74,11 +69,6 @@ export function useSessionViewContext(): SessionViewContext {
   return context;
 }
 
-export function useSessionViewKind(): SessionViewKind {
-  const { projectId, sessionId } = useSessionViewContext();
-  return sessionViewKind(getSessionPageStore(projectId, sessionId), projectId);
-}
-
 /** Returns the active workspace (path + git). Throws if the task is not provisioned. */
 export function useWorkspace(): WorkspaceSurfaceWorkspace {
   const { projectId, sessionId } = useSessionViewContext();
@@ -86,14 +76,6 @@ export function useWorkspace(): WorkspaceSurfaceWorkspace {
   if (!workspace) {
     throw new Error('useWorkspace: session is not provisioned (no workspace)');
   }
-  return workspace;
-}
-
-/** 本机任务的工作区(含本机才有的生命周期脚本);只给本机才有的界面(终端抽屉)用。 */
-export function useLocalWorkspace(): WorkspaceStore {
-  const { projectId, sessionId } = useSessionViewContext();
-  const workspace = getWorkspaceForSession(projectId, sessionId);
-  if (!workspace) throw new Error('useLocalWorkspace: session is not provisioned (no workspace)');
   return workspace;
 }
 
@@ -124,12 +106,3 @@ export function useSessions(): PageSessionsStore {
   return mgr;
 }
 
-/** Returns the TerminalManagerStore for the task. Throws if not registered. */
-export function useTerminals(): TerminalManagerStore {
-  const { sessionId } = useSessionViewContext();
-  const mgr = getTerminalsForSession(sessionId);
-  if (!mgr) {
-    throw new Error('useTerminals: session is not registered (no terminal manager)');
-  }
-  return mgr;
-}

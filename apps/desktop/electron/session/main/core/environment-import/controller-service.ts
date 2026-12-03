@@ -13,6 +13,8 @@ import {
 } from '@shared/core/session-import/environment-import';
 import { scanCodexProjects, importCodexProjects } from './projects';
 import { scanCodexSkills, importCodexSkills } from './skills';
+import { importedSkillsRoot } from '../skill-library/plan';
+import { skillLibraryService } from '../skill-library/service';
 import { scanCodexConnectors, importCodexConnectors } from './connectors';
 import { scanCodexMemories, importCodexMemories } from './memories';
 import { importAgentFolders, scanAgentFolders, type AgentSource } from './agent-folders';
@@ -26,6 +28,14 @@ const AGENT_SOURCES: Record<Exclude<EnvironmentImportSource, 'codex'>, AgentSour
 const closing = new AbortController();
 appScope.add(() => closing.abort());
 let active: { id: string; controller: AbortController } | undefined;
+
+/** #1800 ChatGPT skills are an outside source: copies go into the skill library, which records where each came from. */
+async function importCodexSkillsIntoLibrary(options: Omit<Parameters<typeof importCodexSkills>[0], 'targetRoot'>) {
+  const result = await importCodexSkills({ ...options, targetRoot: importedSkillsRoot() });
+  await skillLibraryService.recordImported(result.items.filter((item) => item.status === 'imported')
+    .map((item) => ({ dir: item.target, from: 'chatgpt', path: item.aliases[0] ?? item.target })));
+  return result;
+}
 
 function homeForImport() {
   const bundle = pluginRegistry.get('codex')?.capabilities.sessionBundle;
@@ -55,7 +65,7 @@ export async function scanEnvironmentImport(value: Exclude<EnvironmentImportCate
   const home = homeForImport();
   // A scan must not wait for automatic migration or initialize an engine.
   const scan = value === 'projects' ? await scanCodexProjects({ sourceRoot: home.userConfigRoot, signal })
-    : value === 'skills' ? await scanCodexSkills({ home, signal })
+    : value === 'skills' ? await scanCodexSkills({ home, targetRoot: importedSkillsRoot(), signal })
     : value === 'connectors' ? await scanCodexConnectors({ home, signal })
     : await scanCodexMemories({ home, signal });
   if (!Number.isSafeInteger(scan.count) || scan.count < 0 || ('status' in scan && ['unreadable', 'invalid', 'source-changed', 'sensitive', 'unavailable'].includes(String(scan.status)))) {
@@ -96,7 +106,7 @@ export async function importEnvironmentCategory(request: EnvironmentImportReques
     const result = request.category === 'projects' ? { items: await importCodexProjects(
       request.selection.map(item => ({ localSourceId: item.localSourceId, sourceFingerprint: item.fingerprint })),
       { sourceRoot: home.userConfigRoot, signal }) }
-      : request.category === 'skills' ? await importCodexSkills(options)
+      : request.category === 'skills' ? await importCodexSkillsIntoLibrary(options)
       : request.category === 'connectors' ? await importCodexConnectors(options)
       : await importCodexMemories(options);
     return { items: result.items.map(item => importItemMetadata(item, names)) };

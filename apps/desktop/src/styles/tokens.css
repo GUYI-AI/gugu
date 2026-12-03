@@ -485,7 +485,6 @@
   --z-menu: 2100;          /* 右键/下拉菜单——可开在 modal 之上 */
   --z-banner: 2300;        /* 登录失效那一条通栏(SessionExpiredNotice):页面状态,不是通知;owner 11-22 定保持原样 */
   --z-popover: 2400;       /* 锚定信息浮层：资料卡、已读回执、近期动作、token 悬浮卡 */
-  --z-modal-top: 2500;     /* 从 popover 内开出的次级模态（#1862 海报对话框） */
   --z-settings: 5000;      /* 设置面板：高于全部工作区弹窗、低于 overlay/toast（#1182） */
   --z-settings-modal: 5100; /* 设置内次级模态：确认弹窗等必须盖过设置面板 */
   --z-overlay: 10000;      /* 全屏遮罩：图片预览、扫码 */
@@ -643,6 +642,8 @@
   --live-soft: color-mix(in oklab, var(--live) 14%, transparent);
   /* 写成字(链接、「在跑」的状态字)用 --live-fg,同 --danger-fg / --warn-fg / --ok-fg:暗色下 live 本身对所有面 ≥5.6,直接用。 */
   --live-fg: var(--live);
+  --group-details-entry-tint: color-mix(in srgb, var(--live) 14%, transparent);
+  --group-details-entry-sheen: rgb(255 255 255 / 12%);
   /* 选中文字的底:半透明蓝,只叠底、不改字色 —— 页面、反色的用户气泡、代码高亮上原来的字色都还读得出。 */
   --text-selection: color-mix(in oklab, var(--live) 32%, transparent);
 
@@ -759,6 +760,8 @@
    live / shadow-lift 同理:引用上面按主题命名的那一份。 */
 .emdark {
   --live: var(--live-dark);
+  --group-details-entry-tint: color-mix(in srgb, var(--live) 14%, transparent);
+  --group-details-entry-sheen: rgb(255 255 255 / 12%);
   /* 代码编辑器(lib/codemirror/theme.ts)的四种语法色:关键字 / 字符串 / 数字与注释 / 类型。从 session/renderer/index.css 原样搬来(Radix 11 档)。 */
   --syntax-keyword: color(display-p3 0.49 0.72 1);
   --syntax-string: color(display-p3 1 0.57 0.55);
@@ -796,6 +799,8 @@
   --syntax-type: color(display-p3 0.08 0.48 0.63);
   --live-soft: color-mix(in oklab, var(--live) 14%, transparent);
   --live-fg: color-mix(in oklab, var(--live) 80%, black);
+  --group-details-entry-tint: color-mix(in srgb, var(--live) 10%, transparent);
+  --group-details-entry-sheen: rgb(255 255 255 / 45%);
   --shadow-lift: var(--shadow-lift-light);
   /* 16 个基础色(ANSI 0–15)= VS Code Light+ 的默认终端色(microsoft/vscode
      terminalColorRegistry.ts),是跟浅底成套挑过的一组。❌ 不给就回落到 xterm 为黑底
@@ -901,6 +906,8 @@
 
   /* @@@canonical-tokens 浅色覆盖 —— #7333 亮色:#fff 内容 / #f9f9f9 底层;前景、填充取 assistant-ui 亮色 --foreground .145、--muted .97(@@@aui-ladder)。 */
   --live: var(--live-light);
+  --group-details-entry-tint: color-mix(in srgb, var(--live) 10%, transparent);
+  --group-details-entry-sheen: rgb(255 255 255 / 45%);
   /* 浅色 live(blue-500)对白底只有 3.67、对 --muted 3.14,写字不够 4.5。掺 20% 黑:#295fb7,对所有面 ≥5.2;式子跟着 live 走,主题包也照样适用。掺黑而不掺 --fg,是因为 .emlight 作用域没有自己的 --fg。 */
   --live-fg: color-mix(in oklab, var(--live) 80%, black);
   --bg:       #ffffff; /* 内容表面 */
@@ -1205,25 +1212,22 @@ button, [role="button"] {
   --image-fg: #ffffff;
   /* 文档预览画的是白纸:文档内容本身按白页面排版,不随主题变。 */
   --paper: #ffffff;
-  /* 形象工坊浅色舞台上的星屑(白星星在浅底上看不见),原写在 AssistantLookPane.css,搬来不改值。 */
-  --gg-look-star-light: oklch(0.82 0.13 80);
-  --gg-look-star-glow-light: rgb(255 255 255 / 0.9);
-  /* 形象工坊色球左上角的高光:球是身体颜色画的立体球,高光是光源,不随主题变。搬来不改值。 */
-  --gg-look-orb-shine: rgb(255 255 255 / 0.95);
 }
 
 /* ChatBottomDock 的两个高度只落在 [data-chat-dock-reads] 上(@@@dock-height-rule):不继承,改一次只重算读它的那几个元素。 */
 @property --chat-dock-h { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --chat-dock-avatar-h { syntax: '<length>'; inherits: false; initial-value: 0px; }
-/* The composer layer's height, written on the transcript's scroller and read there only (ChatRoot, assistant-task-chat.css):
+/* The composer layer's height, written on the transcript's scroller and read there only (ChatRoot):
    not inherited, so a change of the composer's height restyles the scroller, ❌ every row in it. */
 @property --chat-composer-slot-h { syntax: '<length>'; inherits: false; initial-value: 0px; }
-/* 形象工坊舞台跟着选中的身体颜色走,注册成 <color> 才能平滑过渡;initial-value 只能写字面值,所以注册放在这里。 */
-@property --gg-look-color {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: #f3e2c3;
-}
+/* A message stream's top edge: what scrolls up under the head fades out instead of being cut (group, topic: MessageList;
+   session page: ChatTranscript). A mask, so it follows whatever page is behind it in either theme. It grows over the first
+   16px of scroll and stays: at the very top the first message is not washed out, and below the head only a thin edge
+   softens, ❌ the first line of text (owner 12-02: 48px read as a band that takes up room). Scroll-driven like .gg-topic-list:
+   no listener, so a pane switched away and back reads its fade off the scroll position it kept. */
+@property --gg-scroll-top-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes gg-scroll-top-fade-in { from { --gg-scroll-top-fade: 0px; } to { --gg-scroll-top-fade: 16px; } }
+.gg-scroll-top-fade { mask-image: linear-gradient(to bottom, transparent, var(--color-white) var(--gg-scroll-top-fade)); animation: gg-scroll-top-fade-in linear both; animation-timeline: scroll(self); animation-range: 0 16px; }
 
 textarea::placeholder,
 input::placeholder {
@@ -1539,9 +1543,9 @@ body.barcode-scanner-active #root {
 .gg-msg-row[data-laid-out] > [data-row-body] { content-visibility: auto; overflow-clip-margin: var(--msg-avatar-gutter-touch); }
 
 /* ── theme batch A:助理 App(.ta-*)的颜色取值 ───────────────────────────────────────────────
-   从 assistant-today.css 原样搬来(owner 10-28 批的 token 方案:颜色只在 tokens.css 里写),
+   从 app-conversation.css(原 assistant-today.css)原样搬来(owner 10-28 批的 token 方案:颜色只在 tokens.css 里写),
    深色 → 浅色 → 手机纯色覆盖,最后是健康页调色。电脑的两套渐变保留。
-   尺寸、形状、圆角仍在 assistant-today.css。助理自己的渐变 / 玻璃是它独有的视觉,保留原名、不并进通用角色。 */
+   尺寸、形状、圆角仍在 app-conversation.css。助理自己的渐变 / 玻璃是它独有的视觉,保留原名、不并进通用角色。 */
 .ta-app,
 .ta-dialog,
 .ta-phone,
@@ -2317,7 +2321,9 @@ body.barcode-scanner-active #root {
 /* 小灰点:同一 chip 的无数字变体 —— 有新消息、没有叫到你(#2548)。装饰色 --faint-fg:非文字的指示 ≥3:1(WCAG 1.4.11)。
    四周各让 5px:占一枚一位数计数(18×18)的位置、落在它正中 —— 与上下行的数同一列,收起成头像列时也落在数落的那个角上。
    它不装字:❌ 吃 .gg-chip 那条按字号长高的 min-height(吃了就被撑成 8×18 的竖长条)。 */
-.gg-chip[data-shape='dot'] { flex: none; width: 8px; height: 8px; min-height: 0; margin: 5px; padding: 0; background: var(--faint-fg); }
+/* Textless, so it has no baseline of its own: in a text line (a menu row's meta) it would sit on the baseline and grow the
+   line by the descent; top-aligned it takes the count's 18px box exactly. Flex parents ignore vertical-align. */
+.gg-chip[data-shape='dot'] { flex: none; width: 8px; height: 8px; min-height: 0; margin: 5px; padding: 0; vertical-align: top; background: var(--faint-fg); }
 /* A row's unread mark on its avatar's top-right corner (AvatarUnread): the count's left edge 12px in from the avatar's
    right edge, its top 2px above the avatar. */
 .gg-avatar-unread { position: relative; display: inline-flex; flex: none; }

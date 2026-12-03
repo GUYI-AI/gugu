@@ -54,10 +54,6 @@
     "how": "keyed-map",
     "why": "#3938:没有自己的 state:结果按 agentUserId 存 map,每次都按当前 ids 在渲染期读 presence 快照;换一组 ids 就换订阅,行按自己的 id 取用,不会拿到别的 agent 的模型。"
   },
-  "apps/desktop/src/hooks/useSessionpageAgentProjection.ts::useSessionpageAgentProjection": {
-    "how": "keyed-map",
-    "why": "#3911:读数是按 agentUserId 做键的 replica 条目(agentSessionContext),渲染期按当前参数取;换 agent 的那一帧读到的是新 agent 的条目(没答过 = 还不知道),不会是上一个 agent 的答案。"
-  },
   "apps/desktop/src/hooks/useTopics.ts::useTopicsOfChat": {
     "how": "subject-scoped",
     "why": "#5856:state 里带着 forChatId(这份读数是关于哪条线的),返回处在渲染期比对当前 sourceChatId —— 不符就交出空清单 + loading。切线那一帧不会把上一条线的话题端出去,锚点卡也就不会挂到别人的消息底下。晚到的响应另有 loadSeqRef 丢弃。"
@@ -125,5 +121,17 @@
   "apps/desktop/src/hooks/useRoomAuthorityRevision.ts::useRoomAuthorityRevision": {
     "how": "no-own-state",
     "why": "State is only a monotonic invalidation counter, not a permission or roster reading. Consumers reload settings for their current chat; subscriptions and pending timers are replaced when the chat, source group, or viewer changes."
+  },
+  "apps/desktop/src/hooks/useMessageMemberProfiles.ts::useMessageMemberProfiles": {
+    "how": "derived",
+    "why": "No state of its own: the profile map is computed during render (useMemo) from the chat, roster, statuses, identities and messages it is given; useStructurallyShared only keeps the previous object when its contents are equal, so a different chat yields its own map in the same render."
+  },
+  "apps/desktop/src/hooks/useRowFit.ts::useRowFit": {
+    "how": "subject-scoped",
+    "why": "The fitted count is stored with the key of the items it was measured for; for any other key the hook returns Infinity (everything shown, not yet measured) until that key's own ResizeObserver fit lands."
+  },
+  "apps/desktop/src/hooks/usePanelScroll.ts::usePanelScroll": {
+    "how": "keyed-map",
+    "why": "Scroll positions are kept in a map by the current `key` argument and restored for that key; the only state is the attached element, which describes no subject."
   }
 }

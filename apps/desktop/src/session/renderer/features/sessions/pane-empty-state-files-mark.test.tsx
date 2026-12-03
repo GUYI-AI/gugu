@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
   ],
 }));
 
-vi.mock('@renderer/features/extensions/installed-extensions', () => ({
+vi.mock('@renderer/features/apps/installed-apps', () => ({
   WORKSPACE_APP_ID: 'workspace', LOCAL_HOST: 'local',
   useInstalledApps: () => ({ state: 'value', value: { enabledTabContributions: h.tabs, tabTitle: (kind: string) => h.tabs.find((tab) => tab.kind === kind)?.title }, stale: false, error: null }),
   peekInstalledAppsTracked: () => ({ allTabContributions: h.tabs }),

@@ -38,8 +38,7 @@ import {
   subagentPanelName,
 } from './background-tasks.css';
 
-/** 单子里一行的高(4 + 20 + 4)、行距、单子的内距、单子与上面那一行之间的空。 */
-export const BACKGROUND_TASK_ROW_H = 28;
+/** 单子的行距、内距和与上面那一行的空隙。 */
 const ROW_GAP = 4;
 const LIST_PAD = 4;
 const LIST_TOP = 4;
@@ -47,17 +46,12 @@ const AGENT_META_W = 104;
 const AGENT_META_FONT_SIZE = 12;
 const AGENT_META_LINE_H = 20;
 
-export function backgroundTasksListHeight(count: number): number {
-  if (count === 0) return 0;
-  return LIST_TOP + LIST_PAD * 2 + count * BACKGROUND_TASK_ROW_H + (count - 1) * ROW_GAP;
-}
-
 /** 名字那一格的宽:list padding 8、row padding 16、icon 20,其余每一项前面一个 8px 的空。 */
 function nameWidth(ctx: MeasureCtx, controls: number): number {
   return Math.min(600, ctx.width) - 52 - controls;
 }
 
-export function backgroundTaskNameLayout(name: string, ctx: MeasureCtx, controls = 0) {
+function backgroundTaskNameLayout(name: string, ctx: MeasureCtx, controls = 0) {
   return readableLabel(name, ctx, nameWidth(ctx, controls), 14, 20);
 }
 
@@ -82,7 +76,7 @@ function wrapByLine(text: string, wrapLine: (line: string) => { text: string; li
  *
  * 量和画读同一份:Render 直接把这里排好换行的字贴上去,❌ 让浏览器自己再排一遍。
  */
-export function backgroundCommandLayout(entry: BackgroundCommandEntry, ctx: MeasureCtx, controls = 0) {
+function backgroundCommandLayout(entry: BackgroundCommandEntry, ctx: MeasureCtx, controls = 0) {
   const width = nameWidth(ctx, controls);
   // CRLF 的 \r 量的时候不算一个字、画的时候 pre-wrap 下另算 ⇒ 一进来就收成 \n。
   const name = entry.name.replace(/\r\n?/g, '\n');
@@ -211,10 +205,12 @@ export function BackgroundTasksList(props: {
   const commands = useCommands();
 
   // 单子挂着才数秒:收着时屏上没有跟着时间走的数(与原来那张卡「开着才跳」同一条)。
-  const [now, setNow] = createSignal(Date.now());
+  // Tasks are stamped on the session's machine: count on that clock (`conversationClock`).
+  const clock = () => commands().conversationClock?.() ?? Date.now();
+  const [now, setNow] = createSignal(clock());
   createEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    setNow(clock());
+    const timer = setInterval(() => setNow(clock()), 1000);
     onCleanup(() => clearInterval(timer));
   });
   // 后台命令不画时长:它的起点没记在调用上,❌ 为了对称编一个(原来那张卡同一条)。

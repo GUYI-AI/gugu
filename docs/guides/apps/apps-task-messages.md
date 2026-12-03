@@ -7,3 +7,4 @@ Needs `agents:tools`
   Programs, background pages, unbound pages and agent-operated check pages cannot send it. No agents:control grant is added.
   Completion means message admission, not that the Agent has paused or continued. Unknown delivery remains an error; do not retry it automatically.
   The desktop exposes this page member; feature-detect it on other hosts. It uses the normal conversation path, never Stop or a target picker.
+- `sessionMessage({intent})` is the same call under the session word; `taskMessage` stays for existing Apps.

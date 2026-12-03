@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync, rmSync } from 'node:fs'
+import { globSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
 
-// @@@fs-module-cache-per-lockfile (#6517) — vitest 的 fsModuleCache 按锁文件分格。
+// @@@fs-module-cache-per-lockfile (#6517) — Vitest 按锁文件和工作区包清单分格。
 // 缓存里存的是转换后的模块,依赖的 import 已经解析成绝对路径写死在里面
 // (`/node_modules/.pnpm/node-pty@1.1.0_patch_hash=…/node_modules/node-pty/lib/index.js`)。锁文件一变,
 // 这些路径就可能过时;pnpm 不删旧的 `.pnpm/<包>@<版本>` 目录,旧路径照样加载得到、不报错,只是跑的是旧版本。
@@ -11,16 +11,18 @@ import path from 'node:path'
 // vitest 自己的失效判断(_metadata.json 里记的锁文件哈希)在 4.1.x 里每隔一次锁文件变更就漏判一次:
 // 清缓存时把 metadata 一起删了却不写回,下一次运行看到「没有 metadata」就直接信任缓存
 // (上游 vitest-dev/vitest#11193,5.x 才修)。
-// ⇒ 不靠它:每份锁文件一格,某一格只有同一份锁文件的运行会读写,不可能读到按别的锁文件转换出来的模块。
-//    同目录下的其余条目在起跑时删掉:别的锁文件的格子(每格 ~100MB,不删会在槽里越堆越多)、
+// ⇒ 锁文件和包清单决定缓存格。workspace 的 exports 能在锁文件不变时改指入口，旧转换仍会加载旧路径。
+//    同目录下的其余条目在起跑时删掉:旧配置的格子(每格 ~100MB,不删会在槽里越堆越多)、
 //    分格之前平铺的旧缓存、vitest 的 _metadata.json(删了它,vitest 起跑时读不到旧的锁文件哈希,
 //    也就不会去清当前这一格)。删不掉不影响正确性(读写只进当前这一格),所以不抛。
 export function lockfileScopedModuleCacheDir(root: string): string {
   const parent = path.join(root, 'node_modules', '.experimental-vitest-cache')
-  const key = createHash('sha256')
-    .update(readFileSync(path.join(root, 'pnpm-lock.yaml')))
-    .digest('hex')
-    .slice(0, 16)
+  const manifests = globSync(['package.json', 'apps/*/package.json', 'packages/*/package.json'], { cwd: root }).sort()
+  const hash = createHash('sha256')
+  for (const file of ['pnpm-lock.yaml', ...manifests]) {
+    hash.update(file).update('\0').update(readFileSync(path.join(root, file))).update('\0')
+  }
+  const key = hash.digest('hex').slice(0, 16)
   let names: string[] = []
   try {
     names = readdirSync(parent)

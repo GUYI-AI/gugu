@@ -7,9 +7,9 @@ import { LocalPasswordVault } from '../../../apps/desktop/electron/password-vaul
 import { createVaultStorage } from '../../../apps/desktop/electron/password-vault/host'
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
 import type { VaultDependencies, VaultSinkControl, VaultUseBinding } from '../../../apps/desktop/electron/password-vault/contracts'
-import { CredentialApprovalState } from '../../../apps/desktop/electron/session/main/core/browser/credential-approval-state'
-import { CredentialUseAuthorityBridge } from '../../../apps/desktop/electron/session/main/core/browser/credential-use-authority'
-import type { CredentialUseSettlement } from '../../../apps/desktop/electron/session/main/core/browser/credential-settlement-contract'
+import { CredentialApprovalState } from '../../../apps/desktop/electron/password-vault/credential/credential-approval-state'
+import { CredentialUseAuthorityBridge } from '../../../apps/desktop/electron/password-vault/credential/credential-use-authority'
+import type { CredentialUseSettlement } from '../../../apps/desktop/electron/password-vault/credential/credential-settlement-contract'
 const LOGIN = { values: [{ kind: 'account' }, { kind: 'password' }], elsewhere: false } as const
 
 

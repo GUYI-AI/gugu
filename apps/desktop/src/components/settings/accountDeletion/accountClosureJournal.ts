@@ -1,7 +1,7 @@
-import type { AccountClosureErrorCode, AccountClosureScope } from '@/platform/accountClosure'
+import type { AccountClosureErrorCode, AccountClosureScope } from '../../../../shared/account-closure'
 import type { AccountClosureJournal } from './accountClosureLocalCleanup'
 
-export type AccountClosureMetadataStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+type AccountClosureMetadataStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 const prefix = 'gugu.account-closure.scope.v1:'
 const ownerPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const fail = (code: AccountClosureErrorCode): never => { throw Object.assign(new Error(code), { code }) }

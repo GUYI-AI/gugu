@@ -10,8 +10,8 @@ import { err, ok, type Result } from '@gugu/session-shared';
 import type {
   FileTreeProjectionOpenData,
   FileTreeProjectionVersionData,
-} from '@shared/core/fs/file-tree';
-import type { FileTreeOperationError } from '@shared/core/fs/file-tree-errors';
+} from './file-tree';
+import type { FileTreeOperationError } from './file-tree-errors';
 import type { FileTreeProjectionScope } from '@shared/core/fs/fsEvents';
 
 /** Scopes are coalesced for at most this long before a flush, so storms collapse into a few sends. */
@@ -26,7 +26,7 @@ type ProjectionSubscription = {
   version: number;
 };
 
-export type FileTreeProjectionPush = {
+type FileTreeProjectionPush = {
   subscriptionId: string;
   version: number;
   scopes: FileTreeProjectionScope[];

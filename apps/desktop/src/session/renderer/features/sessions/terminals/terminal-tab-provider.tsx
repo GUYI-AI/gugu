@@ -15,13 +15,13 @@ import { log } from '@renderer/utils/logger';
 // 终端页签只有这一种:这台电脑上的是本机 pty,别的机器上的是经 SSH 在会话目录里开的 shell
 // (照 VS Code 远程终端 —— 终端跑在那台机器上,视图是同一个)。按机器不同的那一半在 workspace-terminal-backend。
 
-export interface TerminalTabState {
+interface TerminalTabState {
   terminalId: string;
   /** 那条连接活不过应用重启(别的机器上的终端):❌ 从快照里复活一格连着空气的终端。 */
   ephemeral?: true;
 }
 
-export interface TerminalTabOpenArgs {
+interface TerminalTabOpenArgs {
   terminalId: string;
 }
 

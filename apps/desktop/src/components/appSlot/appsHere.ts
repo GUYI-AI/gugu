@@ -6,14 +6,15 @@ import { onMachineEvent, rpc } from '../../session/renderer/lib/ipc'
 import { marketRefreshedChannel } from '../../session/shared/extensions/marketEvents'
 import { appState } from '../../session/renderer/lib/stores/app-state'
 import type { AppInChat, AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
-import type { ExtensionInstallConsentOutcome } from '../../session/shared/extensions/host-actions'
-import type { InstallConsentAsk } from '../../session/renderer/features/extensions/install-consent'
+import type { AppInstallConsentOutcome } from '../../session/shared/extensions/host-actions'
+import type { InstallConsentAsk } from '../../session/renderer/features/apps/install-consent'
 import type { ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { appInChat, groupFileOpener, phoneRuns } from './phoneAppHost'
 import { grantableBy, type AttachmentInstallRefused, type AttachmentPackage } from '../../session/shared/extensions/attachment-install'
 import { PHONE_CAPABILITIES, phoneApps } from './phoneApps'
 import { phoneMarketCatalog } from '../settings/phoneMarketPage'
-import { setExtensionEnabled } from '../../session/renderer/features/extensions/set-extension-enabled'
+import { setAppEnabled } from '../../session/renderer/features/apps/set-app-enabled'
+import { PHONE_HOST } from '../../session/renderer/features/apps/installed-apps'
 import type { HandedConsent } from '../../session/shared/extensions/install-consent-flow'
 
 const log = rendererLogger('app-slot/apps-here')
@@ -22,7 +23,7 @@ const log = rendererLogger('app-slot/apps-here')
 type Answer<T> = { success: boolean; data?: T; error?: string }
 
 /** An install from a card, as either side answers it (`installAttachment`). */
-export type AppInstallAnswer =
+type AppInstallAnswer =
   /** E-05: what is here did not come from a chat — said to the person (`refusedLine`). */
   | AttachmentInstallRefused
   | { installed: boolean; outcome: string; id: string; name: string; version: string; updatedFrom?: string }
@@ -30,14 +31,14 @@ export type AppInstallAnswer =
   | { installed: false; outcome: 'held' }
 
 /** An install from the market, as either side answers it (main's installExtensionFromMarket, the phone's own). */
-export type AppMarketAnswer =
+type AppMarketAnswer =
   | { installed: true; outcome: 'confirmed'; id: string; name: string; version: string; updatedFrom?: string }
   /** `consent: return`: what it would ask, handed back (`asks` false: nothing to agree to — installed at once with `given`). */
   | { installed: false; outcome: 'ask'; id: string; name: string; version: string; ask: InstallConsentAsk; asks: boolean }
-  | { installed: false; outcome: Exclude<ExtensionInstallConsentOutcome, 'confirmed'>; id: string; name: string; version: string }
+  | { installed: false; outcome: Exclude<AppInstallConsentOutcome, 'confirmed'>; id: string; name: string; version: string }
 
 /** Which market App to install, and who asks the person (installExtensionFromMarket's `consent`). */
-export interface AppMarketInstall {
+interface AppMarketInstall {
   ref: { extensionId: string; version?: string }
   chatId?: string
   consent?: HandedConsent
@@ -49,7 +50,7 @@ export interface AppMarketInstall {
  * group's panel ask here, never which platform they are on; what is installed they read from the `installedExtensions`
  * replica under `HERE_HOST`, which both fill. None on the web, where Apps do not run.
  */
-export interface AppsHere {
+interface AppsHere {
   /** Whether this device can use the App at all — by what it can do (app-redesign §5): the desktop every App, the phone `phoneRuns`. */
   runs(manifest: ExtensionManifest): boolean
   /**
@@ -87,7 +88,7 @@ const desktop: AppsHere = {
   setOpenWithDefault: (args) => rpc.extensions.setOpenWithDefault(args),
   setEnabled: async ({ manifest, enabled }) => {
     try {
-      await setExtensionEnabled(manifest, enabled)
+      await setAppEnabled(manifest, enabled)
       return { success: true }
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) }
@@ -133,5 +134,8 @@ export const appsHere: AppsHere | null = platform.kind === 'electron' ? desktop 
 
 // The phone reads what it has installed once the page is up, so the cards and the panel know it from the start.
 if (appsHere === phone) {
+  // What the phone's App auto-update did is told in the bell, as main's is on the desktop (wire-market-refresh.ts).
+  phoneApps.onAutoUpdated((pass) => void import('../../session/renderer/features/apps/app-update-notices')
+    .then(({ noticeAppsAutoUpdated }) => noticeAppsAutoUpdated(PHONE_HOST, pass)))
   void phoneApps.ready().catch((error: unknown) => log.error({ error: error instanceof Error ? error.message : String(error) }, 'the phone App store could not be read'))
 }

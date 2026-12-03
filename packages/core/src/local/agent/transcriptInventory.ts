@@ -1,5 +1,6 @@
 import { JsonlFramer, readAllLines } from '../jsonl.mjs'
-import { open, readdir, realpath, stat } from 'node:fs/promises'
+import type { Dirent, Stats } from 'node:fs'
+import { open, readdir, realpath, stat, type FileHandle } from 'node:fs/promises'
 import { basename, join, sep } from 'node:path'
 import type { JsonlSearchResult } from './runtimeInfo'
 import { readDeliveryEnvelope } from './deliveryEnvelope'
@@ -39,7 +40,7 @@ async function listFilesByExtension(
   signal?: AbortSignal
 ): Promise<string[] | null> {
   signal?.throwIfAborted()
-  let entries
+  let entries: Dirent[]
   try {
     entries = await readdir(root, { withFileTypes: true })
   } catch (error) {
@@ -84,7 +85,7 @@ export async function readFirstLines(
   const frames = new JsonlFramer()
   const lines: string[] = []
   let position = 0
-  let handle
+  let handle: FileHandle | undefined
   try {
     signal?.throwIfAborted()
     handle = await open(path, 'r')
@@ -108,7 +109,7 @@ export async function readFirstLines(
 
 // ── 帧 → 会话摘要（通用规则，35 家同一套）───────────────────────────────────────
 
-export interface TranscriptDigest {
+interface TranscriptDigest {
   providerSessionId: string | null
   cwd: string | null
   title: string | null
@@ -205,7 +206,7 @@ export async function describeTranscript(
   const spec = requireTranscriptSourceSpec(source)
   // 单个文件被删/EACCES/EIO → 跳过该文件，不让一个坏文件毁掉整份清单（840 个文件里
   // 一个权限坏的备份不该让导入功能全机不可用）。
-  let info
+  let info: Stats
   let lines: string[]
   try {
     options.signal?.throwIfAborted()
@@ -223,8 +224,7 @@ export async function describeTranscript(
   const digest = newDigest()
   for (const line of lines) {
     const entry = parseJsonLine(line)
-    if (!entry) continue
-    const frame = readFrame(spec, entry)
+    const frame = entry && readFrame(spec, entry)
     if (!frame) continue
     if (frame.sidechain) return null // 子 agent 旁支 transcript，整份都不是用户会话
     absorbFrame(digest, frame)
@@ -267,8 +267,7 @@ export async function readLocalTranscript(
   for await (const line of lines) {
     options.signal?.throwIfAborted()
     const entry = parseJsonLine(line)
-    if (!entry) continue
-    const frame = readFrame(spec, entry, options.view)
+    const frame = entry && readFrame(spec, entry, options.view)
     if (!frame) continue
     // 摘录这一路对旁支是**逐条**跳过：混编文件里用户自己那几轮照样导得进来。
     if (frame.sidechain) continue

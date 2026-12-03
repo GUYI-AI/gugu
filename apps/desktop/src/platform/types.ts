@@ -1,11 +1,12 @@
-import type { AccountClosureV2Native } from './accountClosureV2'
-import type { AccountClosureNative } from './accountClosure'
+import type { AccountClosureV2Native } from '../../shared/account-closure-v2'
+import type { AccountClosureNative } from '../../shared/account-closure'
 import type { LocalUsageRequest, LocalUsageSnapshot } from '@gugu/core/shared/usage/dailyUsage'
-import type { RendererCommandDomain } from '../lib/rendererCommandProtocol'
+import type { RendererCommandDomain } from '../../shared/renderer-command-protocol'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { HumanAuthSession } from '@gugu/core'
 import type { NativeTextSelection } from './nativeTextSelection'
 import type { FileHandle } from '@gugu/core/shared/fileResolver'
+import type { FeedbackAttachments, FeedbackContext } from '../../shared/feedback-attachments'
 
 interface PlatformCapabilities {
   directoryPicker: boolean
@@ -25,8 +26,6 @@ interface PlatformCapabilities {
   modelSettings?: boolean
   externalFileOpen: boolean
   appRelaunch: boolean
-  /** 有本地日志文件可读 —— 只有 Electron 有。web / 移动壳上「附带日志」不该出现在界面上。 */
-  logTail: boolean
   /**
    * 能让实时连接在 App 切到后台之后继续活着(安卓的前台服务)。
    * 桌面不需要这个概念(窗口关了进程还在),浏览器给不了 —— 所以这是手机壳独有的一位。
@@ -83,14 +82,6 @@ export type SystemPermission = 'notifications' | 'camera' | 'fileAccess' | 'batt
  *                 如实说「查不到」,点进去直达系统设置 —— ❌ 既不编一个「已开启」,也不因此把整页藏掉。
  */
 export type SystemPermissionState = 'granted' | 'prompt' | 'blocked' | 'unreadable'
-
-/** 反馈里自愿附带的日志尾巴。文本已在主进程再脱敏过一遍(#4899)。 */
-export interface FeedbackLogTail {
-  text: string
-  lines: number
-  bytes: number
-  truncated: boolean
-}
 
 export type DeviceFreeCreditsStatus = 'granted' | 'already_claimed' | 'device_full' | 'not_confirmed' | null
 
@@ -169,11 +160,8 @@ export interface AppPlatform {
    */
   fetchChangelog?: () => Promise<unknown>
   getAppVersion: () => Promise<string>
-  /**
-   * 取本地日志尾巴,供用户在反馈里自愿附带。
-   * ❌ 读不到就抛 —— 调用方必须当场告诉用户「这次带不上」,不许静默附一个空的。
-   */
-  readLogTail: () => Promise<FeedbackLogTail>
+  /** 问题反馈打开前在本机收好的附件(截图、会话记录、日志);只有桌面有,别的宿主表单里没有附件这一块。 */
+  collectFeedback?: (context: FeedbackContext) => Promise<FeedbackAttachments>
   /** 本机设备的免费额度认领结果；没有桌面缓存的宿主不提供。 */
   readDeviceFreeCreditsStatus?: () => Promise<DeviceFreeCreditsStatus>
   /**
@@ -186,6 +174,8 @@ export interface AppPlatform {
    * 安卓的 WebView 不接下载,交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
    */
   saveFile: (blob: Blob, filename: string) => Promise<{ saved: boolean }>
+  /** A picture a message names by a web address, fetched for the reader without their cookies or Referer (a public host only). */
+  fetchWebImage: (url: string) => Promise<Blob>
   writeClipboardText: (value: string) => Promise<void>
   setBadge: (count: number) => void
   // @@@scan (#537-A) - native camera QR/barcode scan; resolves the decoded raw string a user would
@@ -228,6 +218,8 @@ export interface AppPlatform {
   subscribeOpenedLinks?: (listener: (url: string) => void, onError: (error: unknown) => void) => () => void
   /** 用户点了咕咕发的系统通知;拉起 App 的那一次在首次订阅时补发。只有安卓壳有此口,桌面走 notificationClicked。 */
   subscribeNotificationClicks?: (listener: (click: { chatId: string | null }) => void) => () => void
+  prepareAccountIdentityMigration?: (ownerId: string) => Promise<void>
+  finishAccountIdentityMigration?: (ownerId: string) => Promise<void>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

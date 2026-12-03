@@ -133,7 +133,7 @@ public class GuguAgentPlugin extends Plugin {
             if (call.getString("apiKey", "").isEmpty() || call.getString("model", "").isEmpty()) throw new IllegalArgumentException("缺少模型凭据");
             synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
                 AccountClosurePreparation.requireOpen(getContext(), owner(call));
-                if (!GuguAgentService.claim(owner(call))) throw new IllegalStateException("手机上还有一条正在运行的任务");
+                if (!GuguAgentService.claim(owner(call))) throw new IllegalStateException("手机上还有一个正在运行的 Agent");
             }
             try {
                 ContextCompat.startForegroundService(getContext(), new Intent(getContext(), GuguAgentService.class).putExtra("command", call.getData().toString()));

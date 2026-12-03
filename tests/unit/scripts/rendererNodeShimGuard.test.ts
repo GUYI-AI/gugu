@@ -21,7 +21,12 @@ async function rendererBuild(name: string, source: string): Promise<string[]> {
   writeFileSync(entry, source)
   const output = await build({
     configFile: false, logLevel: 'silent', root: work, cacheDir: join(work, 'node_modules', '.vite'),
-    resolve: { alias: { '@gugu/core': join(repo, 'packages/core/src') } },
+    // The page's release check sits in the session renderer and reaches the shared contract by these two aliases.
+    resolve: { alias: {
+      '@gugu/core': join(repo, 'packages/core/src'),
+      '@shared': join(repo, 'apps/desktop/src/session/shared'),
+      '@renderer': join(repo, 'apps/desktop/src/session/renderer'),
+    } },
     build: { outDir: join(work, 'out', name), write: false, minify: true, rollupOptions: { input: entry, preserveEntrySignatures: 'strict' } },
     plugins: [renderer(), rendererNodeShimGuard(repo)],
   }) as Rollup.RollupOutput
@@ -45,7 +50,7 @@ describe('the renderer build refuses Node built-ins', () => {
   }, 60_000)
 
   it('builds the page\'s release check: the contract\'s web copy, not the mirror and no shim', async () => {
-    const web = join(repo, 'apps/desktop/src/session/shared/extensions/release/release-trust-web.ts')
+    const web = join(repo, 'apps/desktop/src/session/renderer/lib/apps/release/release-trust-web.ts')
     const modules = await rendererBuild('release', `export { verifyMarketRelease, verifyReleaseProof } from '${web}'\n`)
     expect(modules.some((id) => id.endsWith('/release-contract-web.mjs'))).toBe(true)
     expect(modules.some((id) => id.endsWith('/release-crypto-web.ts'))).toBe(true)

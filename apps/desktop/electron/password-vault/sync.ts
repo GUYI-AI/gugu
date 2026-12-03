@@ -13,7 +13,7 @@ import { RECOVERY_SIGNER, parseSnapshot, snapshotText, verifyLog, writeEntry, ty
  * Local writes publish here first (inside the vault's queue), so publish never waits for refresh; refresh applies pulled
  * items through the vault's own queue.
  */
-export type SyncCode = 'STALE' | 'NOT_MEMBER' | 'STATE' | 'OFFLINE' | 'INVALID'
+type SyncCode = 'STALE' | 'NOT_MEMBER' | 'STATE' | 'OFFLINE' | 'INVALID'
 export class SyncError extends Error { constructor(readonly code: SyncCode) { super(code); this.name = 'SyncError' } }
 export type SyncRpc = (name: string, args: Record<string, unknown>) => Promise<unknown>
 /** The local vault as the engine sees it; both calls run in the vault's queue under the trusted person context. */
@@ -21,10 +21,10 @@ export interface SyncVault {
   syncExport(): Promise<(SyncValue & { id: string })[]>
   syncApply(changes: { id: string; value?: SyncValue }[]): Promise<void>
 }
-export interface SyncDevice { deviceId: string; label: string; platform: string; current: boolean }
+interface SyncDevice { deviceId: string; label: string; platform: string; current: boolean }
 /** new: nobody opened it yet · elsewhere: opened on another device (or before this app restarted) · waiting: our nonce is
  * posted, the device has not revealed yet · compare: both screens show `code` · mismatch: the device broke its commitment. */
-export interface SyncRequest extends SyncDevice { stage: 'new' | 'elsewhere' | 'waiting' | 'compare' | 'mismatch'; code?: string }
+interface SyncRequest extends SyncDevice { stage: 'new' | 'elsewhere' | 'waiting' | 'compare' | 'mismatch'; code?: string }
 export type SyncView =
   | { state: 'off' }
   /** recovery: a recovery code exists, so this device can join with it instead of another device's approval. */
@@ -86,21 +86,12 @@ export class VaultSync {
   /** Per requesting device: the nonce this device posted as approver, and the key and commitment it saw before posting.
    * Lost on restart: the request then shows as elsewhere, and opening it again starts a new round. */
   readonly #challenges = new Map<string, { nonce: string; publicKey: string; commitment: string }>()
-  /** The head revision of the last pull: polling compares against it and pulls only when something was written. */
-  #seen?: string
   constructor(options: VaultSyncOptions) { this.#o = options }
   view(): SyncView { return this.#view }
-  /** Cheap check: has anything been written for this account since the last pull? */
-  poll(): Promise<boolean> {
-    return this.track(async () => {
-      const file = await this.load()
-      return String(await this.call('password_vault_revision', { p_device_id: file.deviceId })) !== this.#seen
-    })
-  }
   sealAdmission(): void { this.#closed = true }
   dispose() { this.sealAdmission(); this.#secret?.fill(0); this.#secret = undefined; this.#vaultKey?.key.fill(0); this.#vaultKey = undefined; this.#file = undefined; this.#challenges.clear(); this.#view = { state: 'off' } }
 
-  /** Seal admission before waiting for independent poll/publish operations,
+  /** Seal admission before waiting for independent publish operations,
    * serialized UI work and atomic device-file writes. Erasure waits for this. */
   close(): Promise<void> {
     if (this.#closing) return this.#closing
@@ -225,7 +216,6 @@ export class VaultSync {
   private async fetch(file: DeviceFile, since: string, logSince = this.trusted(file)?.seq ?? 0) {
     const parsed = remoteState.safeParse(await this.call('password_vault_state', { p_device_id: file.deviceId, p_since: Number(since), p_log_since: logSince }))
     if (!parsed.success) throw new SyncError('INVALID')
-    this.#seen = parsed.data.initialized ? parsed.data.revision : '0'
     if (parsed.data.initialized) await this.verify(file, parsed.data)
     return parsed.data
   }
@@ -248,28 +238,30 @@ export class VaultSync {
     delete file.pending; delete file.nonce; delete file.pinned; delete file.pinnedKey
     await this.save()
   }
+  private async initializeVault(file: DeviceFile) {
+    // No passwords anywhere yet: nothing to sync and nobody to ask. The device with the first entry creates the vault;
+    // the second of two racing first devices then asks to join.
+    if (!(await this.#o.vault.syncExport()).length) return null
+    const vaultKey = c.randomKey()
+    try {
+      const { entry } = await writeEntry(this.#o.ownerId, undefined, { epoch: 1, keyHash: c.keyHash(this.#o.ownerId, 1, vaultKey), recovery: null,
+        members: [{ id: file.deviceId, key: file.publicKey, scope: 'full' }] }, this.signer(file))
+      file.pending = entry.body; await this.save()
+      await this.call('password_vault_initialize', { p_device_id: file.deviceId, p_public_key: file.publicKey,
+        p_sealed_key: await c.sealVaultKey(file.publicKey, 1, vaultKey), p_entry: entry })
+      Object.assign(file, { revision: '0', versions: {}, merged: false }); await this.save()
+    } catch (error) {
+      if (!(error instanceof SyncError) || error.code !== 'STATE') throw error
+      delete file.pending; await this.save()
+    } finally { vaultKey.fill(0) }
+    return this.fetch(file, '0')
+  }
   private async step(): Promise<SyncView> {
     const file = await this.load()
-    let state = await this.fetch(file, file.revision)
-    if (!state.initialized) {
-      // No passwords anywhere yet: nothing to sync and nobody to ask. The device with the first entry creates the vault;
-      // the second of two racing first devices then asks to join.
-      if (!(await this.#o.vault.syncExport()).length) return { state: 'off' }
-      const vaultKey = c.randomKey()
-      try {
-        const { entry } = await writeEntry(this.#o.ownerId, undefined, { epoch: 1, keyHash: c.keyHash(this.#o.ownerId, 1, vaultKey), recovery: null,
-          members: [{ id: file.deviceId, key: file.publicKey, scope: 'full' }] }, this.signer(file))
-        file.pending = entry.body; await this.save()
-        await this.call('password_vault_initialize', { p_device_id: file.deviceId, p_public_key: file.publicKey,
-          p_sealed_key: await c.sealVaultKey(file.publicKey, 1, vaultKey), p_entry: entry })
-        Object.assign(file, { revision: '0', versions: {}, merged: false }); await this.save()
-      } catch (error) {
-        if (!(error instanceof SyncError) || error.code !== 'STATE') throw error
-        delete file.pending; await this.save()
-      } finally { vaultKey.fill(0) }
-      state = await this.fetch(file, '0')
-      if (!state.initialized) throw new SyncError('STATE')
-    }
+    const current = await this.fetch(file, file.revision)
+    let state = current.initialized ? current : await this.initializeVault(file)
+    if (!state) return { state: 'off' }
+    if (!state.initialized) throw new SyncError('STATE')
     const me = state.devices.find(device => device.deviceId === file.deviceId)
     if (me?.status !== 'approved' || me.publicKey !== file.publicKey) {
       // Removed elsewhere, never joined, or approved under a key this device no longer has (reinstalled): edits stay
@@ -288,30 +280,28 @@ export class VaultSync {
     if (state.rotationRequired && me.scope === 'full') { await this.rotate([]); this.#state = state = await this.fetch(file, file.revision) as RemoteState }
     return this.ready(file, state)
   }
+  private async requestJoin(file: DeviceFile): Promise<Extract<SyncView, { state: 'joining' | 'blocked' }>> {
+    file.nonce = c.randomNonce(); delete file.pinned; delete file.pinnedKey; await this.save()
+    try { await this.call('password_vault_request', { p_device_id: file.deviceId, p_public_key: file.publicKey, p_commitment: c.commitment(file.publicKey, file.nonce) }) }
+    catch (error) { if (error instanceof SyncError && error.code === 'STATE') return { state: 'blocked' }; throw error }
+    return { state: 'joining' }
+  }
   private async join(file: DeviceFile, state: RemoteState, me: z.infer<typeof remoteDevice> | undefined): Promise<Extract<SyncView, { state: 'joining' | 'blocked' }>> {
-    if (!me || me.publicKey !== file.publicKey) {
-      file.nonce = c.randomNonce(); delete file.pinned; delete file.pinnedKey; await this.save()
-      try { await this.call('password_vault_request', { p_device_id: file.deviceId, p_public_key: file.publicKey, p_commitment: c.commitment(file.publicKey, file.nonce) }) }
-      catch (error) { if (error instanceof SyncError && error.code === 'STATE') return { state: 'blocked' }; throw error }
-      return { state: 'joining' }
-    }
+    if (!me || me.publicKey !== file.publicKey) return this.requestJoin(file)
     if (!file.nonce) {
       // The nonce behind this request is gone (reinstalled store): ask again with a new one.
       await this.call('password_vault_dismiss', { p_caller_device_id: file.deviceId, p_device_id: file.deviceId })
-      return this.join(file, state, undefined)
+      return this.requestJoin(file)
     }
     if (!me.approverNonce && !me.deviceNonce && !file.pinned) return { state: 'joining' }
-    // Our nonce goes out once, for one approver nonce, and the code is computed from that one only. Were the code taken
-    // from whatever approver nonce the cloud shows later, a cloud that has seen our nonce could pick one that makes the
-    // two screens agree on its own key. Anything else than the pinned round starts a new round with a fresh nonce.
-    // The approver's key is pinned with its nonce: the code covers it, and once approved this device trusts the
-    // membership entry that key signed.
+    // Pin the approver's nonce and key before revealing ours. The code and signed membership must use that pair;
+    // a changed round starts with a fresh nonce so the cloud cannot choose a new approver after the reveal.
     if (!file.pinned && !me.deviceNonce && me.approverNonce) {
       const approver = state.devices.find(device => device.deviceId === me.approverDeviceId && device.status === 'approved')
       if (!approver) return { state: 'joining' }
       file.pinned = me.approverNonce; file.pinnedKey = approver.publicKey; await this.save()
     }
-    if (!file.pinned || !file.pinnedKey || me.approverNonce !== file.pinned || me.deviceNonce && me.deviceNonce !== file.nonce) return this.join(file, state, undefined)
+    if (!file.pinned || !file.pinnedKey || me.approverNonce !== file.pinned || me.deviceNonce && me.deviceNonce !== file.nonce) return this.requestJoin(file)
     if (!me.deviceNonce) await this.call('password_vault_reveal', { p_device_id: file.deviceId, p_device_nonce: file.nonce })
     return { state: 'joining', code: c.shortCode(file.publicKey, file.nonce, file.pinned, file.pinnedKey) }
   }
@@ -561,7 +551,6 @@ export class VaultSync {
   /** Our own write may skip the revision only when nothing else was written in between. */
   private advance(file: DeviceFile, revision: string) {
     if (BigInt(revision) === BigInt(file.revision) + 1n) file.revision = revision
-    if (this.#seen !== undefined && BigInt(revision) === BigInt(this.#seen) + 1n) this.#seen = revision
   }
 }
 const maxRevision = (a: string, b: string) => BigInt(a) > BigInt(b) ? a : b

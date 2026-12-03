@@ -65,22 +65,22 @@ export default {
     "wakeHint": "Messages without a mention will wake the Agent after you join"
   },
   "confirmations": {
-    "archiveAgent": "Archive task for Agent “{{name}}”? Its conversation history, files and configuration are kept.",
-    "archiveAgentNoTask": "This Agent no longer has a task. It will only be removed from groups and contacts.",
-    "deleteAgent": "Archive session",
+    "archiveAgent": "Archive agent “{{name}}”? Its conversation history, files and configuration are kept.",
+    "archiveAgentNoTask": "This agent no longer runs on any device. It will only be removed from groups and contacts.",
+    "archiveRetiredAssistant": "This assistant is retired. Archiving keeps its identity, group memberships and contact relationships.",
+    "deleteAgent": "Archive agent",
     "deleteContact": "Delete contact “{{name}}”? This also removes them from your friends.",
     "dissolveGroup": "Dissolving this group removes every member. Continue?",
     "leaveGroup": "Leave this group chat?"
   },
   "contextMenu": {
     "more": "More",
-    "deleteAgent": "Archive session",
+    "deleteAgent": "Archive agent",
     "deleteContact": "Delete contact",
     "disableNotifications": "Mute notifications",
     "dissolveGroup": "Dissolve group chat",
     "enableNotifications": "Enable notifications",
     "leaveGroup": "Leave group chat",
-    "markUnread": "Mark unread",
     "pin": "Pin",
     "setAlias": "Set alias",
     "startChat": "Message",
@@ -107,7 +107,7 @@ export default {
     "namePlaceholder": "Group name (optional)",
     "noResults": "No members found",
     "removeMember": "Remove {{name}}",
-    "searchPlaceholder": "Search names, tasks, projects or devices",
+    "searchPlaceholder": "Search names, agents, projects or devices",
     "selectAtLeastOne": "Select at least one member",
     "title": "New group chat"
   },
@@ -364,7 +364,7 @@ export default {
     "bio": "Bio",
     "createdAt": "Created",
     "currentStatus": "Current status",
-    "currentTask": "Current task",
+    "currentTask": "Current agent",
     "desiredStatus": "Availability",
     "email": "Email",
     "groupRole": "Group role",
@@ -444,9 +444,9 @@ export default {
     "titleWithCount_other": "Tag ({{count}} entries)"
   },
   "toast": {
-    "deleteAgentFailed": "Could not archive session",
+    "deleteAgentFailed": "Could not archive agent",
     "deleteContactFailed": "Could not delete contact",
-    "deletedAgent": "Session archived",
+    "deletedAgent": "Agent archived",
     "deletedContact": "Contact deleted",
     "dissolvedGroup": "Group chat dissolved",
     "dissolveFailed": "Could not dissolve group chat",

@@ -23,28 +23,7 @@ export type OpenArgsOf<R extends TabRegistry, K extends KindOf<R>> =
     : unknown;
 
 /**
- * Extract the resource type (T) for a given kind from a typed registry.
- */
-export type ResourceOf<R extends TabRegistry, K extends KindOf<R>> =
-  R extends TypedTabRegistry<infer P>
-    ? Extract<P[number], { kind: K }> extends TabProvider<K, infer _S, infer T, infer _A>
-      ? T
-      : TabResource
-    : TabResource;
-
-/**
- * Strongly-typed discriminated union of all open-arg shapes in a registry.
- * Used by the public layout-level open() entry point.
- *
- * Each member is { kind: K } & OpenArgsOf<R, K>, so callers get
- * exhaustive completions and type errors for unknown kinds.
- */
-export type TabOpenArgs<R extends TabRegistry> = {
-  [K in KindOf<R>]: { kind: K } & OpenArgsOf<R, K>;
-}[KindOf<R>];
-
-/**
- * Control flags that may accompany any TabOpenArgs call.
+ * Control flags that may accompany any open call.
  * Stripped before the args reach onBeforeOpen.
  */
 export interface TabOpenOptions {
@@ -158,7 +137,7 @@ export function createTabRegistry<const P extends readonly AnyTabProvider[]>(
     }
   };
 
-  const register = (provider: AnyTabProvider): void => {
+  const register = (provider: TabProvider): void => {
     if (map.has(provider.kind)) {
       throw new Error(`Tab provider already registered for kind: ${provider.kind}`);
     }

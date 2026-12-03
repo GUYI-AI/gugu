@@ -80,7 +80,7 @@ export type InstallSourceVersions = Record<string, InstallSourceVersion>;
 
 export type AgentUpdateStrategy = { kind: 'package-manager' } | { kind: 'none' };
 
-export type AgentUninstallStrategy = { kind: 'package-manager' } | { kind: 'none' };
+type AgentUninstallStrategy = { kind: 'package-manager' } | { kind: 'none' };
 
 export type AgentHostDependencyInfo = {
   updates: { kind: 'supported'; update: AgentUpdateStrategy } | { kind: 'none' };
@@ -100,7 +100,7 @@ export type AgentModelOption = {
   defaultEffortId?: string;
 };
 
-export type AgentEffortOption = {
+type AgentEffortOption = {
   name: string;
   description?: string;
 };
@@ -137,6 +137,8 @@ export type AgentCapabilities = {
   customModel?: { modelOptional?: true; convertFrom?: readonly import('@gugu/session-core/models/custom-model').ModelProtocol[] };
   hostDependency: AgentHostDependencyInfo;
   subscription?: boolean;
+  /** The program that holds this harness's account sign-in, when it is not the primary one (Antigravity: `agy`). */
+  subscriptionProgram?: string;
   models: AgentModelsCapability;
   effort: AgentEffortCapability;
   prompt: { kind: string; startupDelivery?: 'startup-prompt' | 'delivery-bridge' };
@@ -173,7 +175,7 @@ export function agentSupportsAcp(capabilities: AgentCapabilities | undefined | n
 }
 
 /** Subscription forms manage accounts; custom addresses and models live in Settings > Models. */
-export type AgentAccountForm = { accounts: boolean; vendorKey: boolean };
+type AgentAccountForm = { accounts: boolean; vendorKey: boolean };
 
 export function agentAccountForm(agent: Pick<AgentPayload, 'id' | 'capabilities'> | undefined | null): AgentAccountForm | null {
   const auth = agent?.capabilities.auth;
@@ -181,7 +183,7 @@ export function agentAccountForm(agent: Pick<AgentPayload, 'id' | 'capabilities'
   return agentSupportsConnectionManagement(agent) ? { accounts: true, vendorKey: false } : null;
 }
 
-export function agentSupportsConnectionManagement(agent: Pick<AgentPayload, 'id' | 'capabilities'> | undefined | null): boolean {
+function agentSupportsConnectionManagement(agent: Pick<AgentPayload, 'id' | 'capabilities'> | undefined | null): boolean {
   const auth = normalizeAgentAuthCapabilities(agent?.id, agent?.capabilities.auth);
   return auth?.kind === 'supported' && auth.connections?.kind === 'managed';
 }
@@ -253,44 +255,11 @@ export function agentSupportsPermissionMode(
   return !!entry && (!leg || !entry.legs || entry.legs.includes(leg));
 }
 
-/**
- * Edit 档摆不摆(#6221):只有档位表**完整**的家才按表决定 —— qwen、cursor 的表里没有 edit,
- * 摆出来就是一句引擎兑现不了的承诺(qwen 落进 auto、cursor 落进全权 agent 模式,都比 Edit 更松)。
- * 其余家保持现状(恒摆,#6231 逐家实测后再收)。
- */
-export function agentOffersEditMode(
-  capabilities: AgentCapabilities | undefined | null,
-  leg?: 'acp' | 'tui',
-): boolean {
-  return !capabilities?.autoApprove.modesExhaustive || agentSupportsPermissionMode(capabilities, 'edit', leg);
-}
-
 export function agentSupportsReadOnlyMode(
   capabilities: AgentCapabilities | undefined | null,
   leg?: 'acp' | 'tui',
 ): boolean {
   return agentSupportsPermissionMode(capabilities, 'read-only', leg);
-}
-
-export function agentSupportsPlanMode(
-  capabilities: AgentCapabilities | undefined | null,
-  leg?: 'acp' | 'tui',
-): boolean {
-  return agentSupportsPermissionMode(capabilities, 'plan', leg);
-}
-
-/**
- * Can this provider start an empty fresh PTY session? Codex says no: its PTY is diverted onto an
- * app-server thread whose rollout only exists once a real turn has run. This capability only gates
- * empty creation; ordinary user text always uses the message transport.
- *
- * ACP is not covered; an ACP conversation created empty is a legitimately idle chat and bootstrap
- * payloads remain system-owned (spec session-initial-status).
- */
-export function agentRequiresFreshPtyPrompt(
-  capabilities: AgentCapabilities | undefined | null,
-): boolean {
-  return capabilities?.sessions.freshPtyPrompt === 'required';
 }
 
 // ---------------------------------------------------------------------------
@@ -419,6 +388,12 @@ export type AgentInstallationStatus = {
    * null when its version is unknown or unreadable.
    */
   versionSupported?: boolean | null;
+  /**
+   * The legs that do not support the copy in use yet (`harnessVersionRefusedSurfaces`), each with the version their
+   * support stops at: OpenCode 2.x on `tui`. Session start refuses them; the composer locks to the other view and
+   * says why. Absent or empty = every leg takes this version (or it is unknown).
+   */
+  versionRefusedLegs?: Partial<Record<SessionpageLeg, string>>;
   /**
    * 带伴随程序的家(#6335)才有:主程序在前,逐个程序的读数。此时顶层的 `reading` / `status` /
    * `updateAvailable` 是**合并**过的(任一条腿的程序没装 ⇒ 不算装好),`installations` / `used` /

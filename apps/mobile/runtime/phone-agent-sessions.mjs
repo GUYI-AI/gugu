@@ -1,21 +1,17 @@
-import { uploadSessionFile } from '../../../packages/core/src/local/agent/sessionFileHandoff.ts'
-import { revokeSessionAttachment } from '../../../packages/core/src/cloud/sessionAttachments.ts'
-import { authorizedPhoneArtifact } from './phone-agent-files.mjs'
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js'
-import { SESSION_TOOL_DEFS } from '../../desktop/electron/mcp/gugu-session-tool.ts'
-import { registerSessionpageTools } from '../../desktop/electron/mcp/sessionpage-tool-registrar.ts'
-import { windowResult, matchesAgentStatus } from '../../desktop/electron/mcp/list-window.mjs'
-import { createCrossMachineSessions } from '../../desktop/electron/cross-machine-sessions.ts'
-import { handleUnifiedSessionMessage } from '../../desktop/electron/unified-session-message.ts'
+import { SESSION_TOOL_DEFS } from '../../desktop/shared/mcp/gugu-session-tool.ts'
+import { registerSessionpageTools, withResolvedChatId } from '../../desktop/shared/mcp/sessionpage-tool-registrar.ts'
+import { windowResult, matchesAgentStatus } from '../../../packages/core/src/shared/listWindow.mjs'
+import { createCrossMachineSessions } from '../../desktop/shared/cross-machine-sessions.ts'
+import { handleUnifiedSessionMessage } from '../../desktop/shared/unified-session-message.ts'
 import { listDevices } from '../../../packages/core/src/cloud/devices.ts'
 import { stableId } from './phone-agent-store.mjs'
-import { withAssistantWorkReply } from '../../../packages/core/src/shared/assistantWorkReply.ts'
 
 const permitted = new Set(['session_devices', 'session_list_harnesses', 'session_list_models', 'session_spawn', 'session_children', 'session_message', 'session_get', 'session_stop'])
 const result = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }], details: value })
 
 /** The phone uses the same owner-device routing, identity aliases and typed tool boundary as desktop. */
-export function createPhoneSessionTools({ agent, job, cloud, store, deviceId, work, requester, invoke, authorize, emit }) {
+export function createPhoneSessionTools({ agent, job, cloud, store, deviceId, requester, invoke, authorize, emit }) {
   const local = () => Object.values(store.state.agents)
   const caller = () => ({ deviceId, deviceLabel: 'Android', sessionId: agent.sessionId, agentUserId: agent.agentUserId, name: agent.displayName, harness: 'pi', transport: 'acp', model: null, platformModel: `platform:${agent.modelId}` })
   const lookupAgents = async ({ userIds, numbers }) => {
@@ -35,63 +31,10 @@ export function createPhoneSessionTools({ agent, job, cloud, store, deviceId, wo
   const resolvePrefixes = (input, signal) => cross.resolveIdPrefixes(input, async () => local().map((row) => ({ sessionId: row.sessionId, agentUserId: row.agentUserId, title: row.displayName })), signal)
   // This source is supplied by the host-owned tool closure, never by model arguments or RPC.
   const here = (action, callId) => invoke(`agentSession.${action.action}`, [caller(), action], stableId('phone-session-tool', job.id, callId, action), { kind: 'phone-agent', agentUserId: agent.agentUserId, jobId: job.id })
-  const prepareFiles = async (files, targets, callId, signal) => {
-        await cross.assertFileHandoffSupported(targets.flatMap(target => target.deviceId && !target.agentId ? [target.deviceId] : []))
-        const recipientIds = []
-        const peers = new Map()
-        for (const target of targets) {
-          let recipient = target.agentId ?? local().find(row => row.sessionId === target.sessionId)?.agentUserId
-          if (target.deviceId && !target.agentId) {
-            if (!peers.has(target.deviceId)) peers.set(target.deviceId, await cross.runOnDevice(target.deviceId, caller(), { action: 'peers' }, signal))
-            const row = peers.get(target.deviceId).find(row => row.sessionId === target.sessionId || row.session_id === target.sessionId)
-            recipient = row?.agentUserId ?? row?.agent_user_id?.replace(/^user:/, '') ?? row?.identity?.users?.id
-          }
-          if (!recipient) throw new Error('The attachment recipient session has no Agent identity')
-          recipientIds.push(recipient)
-        }
-        const artifacts = await Promise.all(files.map(descriptor => authorizedPhoneArtifact({ agent, job, store, authorize }, descriptor.file_path)))
-        const refs = []; const created = []
-        try {
-        for (const [index, descriptor] of files.entries()) {
-          const { file } = artifacts[index]
-          const id = stableId('session-file', job.id, callId, index)
-          store.state.sessionFileOutbox ??= {}
-          const fingerprint = JSON.stringify({ file: descriptor, recipients: recipientIds, sha256: file.sha256 })
-          const entry = store.state.sessionFileOutbox[id] ??= { fingerprint }
-          if (entry.fingerprint !== fingerprint) throw new Error('This attachment request id is already bound to another file or recipient')
-          if (entry.reference) { refs.push(entry.reference); continue }
-          const reference = await uploadSessionFile(await cloud.attachmentEndpoint(), descriptor, {
-            agentId: agent.agentUserId, sessionId: agent.sessionId, recipients: recipientIds, expectedSha256: file.sha256,
-            attachmentId: id, stagingKey: entry.stagingKey,
-            onStaged: async key => { entry.stagingKey = key; await store.save() },
-            beforeCommit: async () => { await authorizedPhoneArtifact({ agent, job, store, authorize }, descriptor.file_path) },
-          })
-          entry.reference = reference; created.push({ id, reference }); await store.save(); refs.push(reference)
-        }
-        return refs
-        } catch (error) {
-          // Preparation has not delivered anything. Never revoke cached references from an earlier delivery attempt.
-          const endpoint = await cloud.attachmentEndpoint()
-          const failures = []
-          for (const { id, reference } of created) {
-            try { await revokeSessionAttachment(endpoint, reference.attachment_id, agent.agentUserId); delete store.state.sessionFileOutbox[id] } catch (failure) { failures.push(failure) }
-          }
-          await store.save()
-          if (failures.length) throw new AggregateError([error, ...failures], 'File preparation failed and revocation could not be confirmed')
-          throw error
-        }
-      }
   const send = async (action, callId, signal) => {
     await authorize(job.usedGroups ?? [])
-    action=await withAssistantWorkReply(action,job.prompt,async (number)=>{
-      const own=local().find((row)=>row.guguNumber===number)
-      return own ? own.agentUserId : (await lookupAgents({userIds:[],numbers:[number]})).find((row)=>row.guguNumber===number)?.userId
-    })
-    const sent = action.work_result
-      ? await work.enqueueReport({agent,job,callId,record:action,prepare:(files,target)=>prepareFiles(files,[target],callId,signal)})
-      : await handleUnifiedSessionMessage(action, {
+    const sent = await handleUnifiedSessionMessage(action, {
       caller: { sessionId: agent.sessionId, runtimeFork: false },
-      prepareFiles: (files,targets) => prepareFiles(files,targets,callId,signal),
       graphMessage: (ids, text, said) => here({ action: 'message', session_ids: ids, text, ...said }, callId),
       localSessionsOfAgents: async (ids) => ({ sessions: new Map(local().filter((row) => ids.includes(row.agentUserId)).map((row) => [row.agentUserId, row.sessionId])), deletedRecipients: [] }),
       resolveLocalGuguNumbers: async (numbers) => new Map(local().filter((row) => numbers.includes(row.guguNumber)).map((row) => [row.guguNumber, row.agentUserId])),
@@ -133,7 +76,8 @@ export function createPhoneSessionTools({ agent, job, cloud, store, deviceId, wo
         const args = definition.schema.parse(rawArgs)
         let run
         // Reuse the real registrar's typed ID, list-window and per-item preview logic without an MCP transport.
-        registerSessionpageTools({ registerTool: (_name, _options, handler) => { run = handler } }, [definition], (action, innerSignal) => dispatch(action, callId, innerSignal), () => 'The phone session host is not ready yet', async (work) => work)
+        // The same chat_id boundary as desktop (a spawn's NOT_IN_ANY_CHAT becomes no chat); the phone's provisioner resolves a named chat itself.
+        registerSessionpageTools({ registerTool: (_name, _options, handler) => { run = handler } }, [definition], withResolvedChatId((action, innerSignal) => dispatch(action, callId, innerSignal), { chat: async (chatId) => chatId, ownerGroup: async (chatId) => chatId }), () => 'The phone session host is not ready yet', async (work) => work)
         const answer = await run(args, { signal })
         if (answer.isError) throw new Error(answer.content?.[0]?.text ?? 'The session tool failed')
         return { ...answer, details: answer.content?.[0]?.text ? JSON.parse(answer.content[0].text) : null }

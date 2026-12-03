@@ -30,8 +30,8 @@ export function MessageHoverRegion({ enabled, forceOpen, style, children, action
   const [hovered, setHovered] = useState<'closed' | 'resting' | 'waiting' | 'open'>('closed')
   const elements = useRef<HoverElements>({ trigger: null, popup: null }).current
   const point = useRef<{ x: number; y: number } | undefined>(undefined)
-  // 只订「浮窗是不是我的」:订整个 owner 时,鼠标每换一行,列表里每一行都跟着重渲(连同整只气泡)。菜单开着要接手的那一行
-  // (forceOpen)和正穿过走廊的行例外,它们得看见上一位什么时候放开。
+  // 只订本行的浮窗归属；菜单已开或正等待接手的行也观察前一位放开。
+  // Subscribe to whether this row owns the hover panel. Subscribing to the owner id would render the whole message list on every pointer move.
   const owner = useSyncExternalStore(subscribeHoverOwner, () => {
     const current = readHoverOwner()
     return forceOpen || hovered === 'waiting' || current?.id === id ? current : null
@@ -47,7 +47,8 @@ export function MessageHoverRegion({ enabled, forceOpen, style, children, action
   useEffect(() => {
     if (hovered !== 'waiting' && hovered !== 'resting') return
     const trigger = elements.trigger
-    const document = trigger?.ownerDocument
+    if (!trigger) return
+    const { ownerDocument } = trigger
     const leave = () => setHovered('closed')
     const move = (event: PointerEvent) => {
       if (!elements.trigger?.contains(event.target as Node)) { setHovered('closed'); return }
@@ -55,13 +56,12 @@ export function MessageHoverRegion({ enabled, forceOpen, style, children, action
       point.current = { x: event.clientX, y: event.clientY }
       setHovered(claimHoverOwner(id, false, elements, point.current) ? 'open' : 'waiting')
     }
-    document?.addEventListener('pointermove', move)
-    document?.addEventListener('pointerup', move)
-    trigger?.addEventListener('pointerleave', leave)
+    const events = ['pointermove', 'pointerup'] as const
+    for (const event of events) ownerDocument.addEventListener(event, move)
+    trigger.addEventListener('pointerleave', leave)
     return () => {
-      document?.removeEventListener('pointermove', move)
-      document?.removeEventListener('pointerup', move)
-      trigger?.removeEventListener('pointerleave', leave)
+      for (const event of events) ownerDocument.removeEventListener(event, move)
+      trigger.removeEventListener('pointerleave', leave)
     }
   }, [hovered, id, elements])
   useEffect(() => () => releaseHoverOwner(id), [id])
@@ -100,7 +100,7 @@ export function MessageHoverTrigger(props: ComponentProps<typeof PreviewCard.Tri
 }
 
 /** 工具条上一颗钮弹出的浮层:钮就是它的 Trigger,开着时再点这颗钮就关(Base UI 管开关)。 */
-export interface HoverBarPopup {
+interface HoverBarPopup {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** 浮层本体(Portal 那一层),画在这颗钮的 Root 里。 */

@@ -1,0 +1,184 @@
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
+import { describe, expect, it, vi } from 'vitest'
+
+function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boolean } = {}) {
+  const calls: string[] = []
+  const record = (name: string) => { calls.push(name) }
+  const sessionOwner = Promise.withResolvers<void>()
+  const boot = Promise.withResolvers<void>()
+  const bridge = {
+    setSessionMessageRouter: () => record('message-router'),
+    setSessionNameOwner: (owner: string) => { record('task-owner:' + owner); return sessionOwner.promise },
+    connectionLocal: { setOwnerConnectionControl: () => record('owner-connections') },
+    bootEmdashModule: () => { record('boot-session'); return boot.promise },
+    startSessionpageSearchBackfill: () => record('backfill'),
+  }
+  const noop = () => undefined
+  const recorded = [
+    'installHostEgress', 'startPersistedMcpHosts', 'installNativeSleepActivity', 'installNativeResumeSource',
+    'registerHostResumeTestSignal', 'cleanupStaleRemoteFileDirectories', 'reapDesktopStartupEngines',
+    'installHostLocaleStore', 'enableMacTouchIdPasskeys', 'removeRetiredDesktopCodexRuns',
+    'installBuiltRendererProtocol', 'registerDefaultDesktopProtocol', 'setupRendererCommandIpcHandlers',
+    'refreshApplicationMenu', 'hydrateLoginShellPath', 'ensureWindowsNpmGlobalBinInPath',
+    'installLocalSessionLiveHooks', 'installDesktopPasswordVaultHost', 'installDesktopProjectHost',
+    'setSessionpageAgentCardRevoker', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady',
+    'resumeDeclaredUploads', 'purgeUpdaterCacheOnce', 'reportInstallerFailuresOnce', 'sweepDesktopStartupSettings',
+    'startDesktopServerRuntime', 'fatalSessionpageBoot', 'focusMainWindow',
+  ]
+  const effects = Object.fromEntries(recorded.map(name => [name, () => { record(name); return Promise.resolve() }]))
+  const window = {}
+  const windows: object[] = []
+  const handlers = new Map<string, () => void>()
+  const importedBridge = {
+    devicePreferencesNow: noop,
+    onDevicePreferencesChanged: () => record('device-preferences-listener'),
+    onKeyboardSettingsChanged: () => record('keyboard-listener'),
+  }
+  const context = {
+    ...effects,
+    app: {
+      getPreferredSystemLanguages: () => ['en-US'], getAppPath: () => '/app', getPath: () => '/data',
+      once: noop, on: (name: string, handler: () => void) => { record('register:' + name); handlers.set(name, handler) },
+    },
+    BrowserWindow: { getAllWindows: () => windows },
+    createWindow: (load = true) => { record('create-window:' + load); windows.push(window) },
+    powerMonitor: {}, protocol: {}, __filename: '/app/main.js', process: { env: {} },
+    createLogger: () => ({ error: noop, info: noop }), console: { log: noop, error: noop, warn: noop },
+    HostLocaleStore: class {},
+    isDevtoolsLocked: () => false, devtoolsLockLogger: {},
+    hasSingleInstanceLock: options.ownsLock ?? true,
+    SERVER_MODE: options.serverMode ?? false, IS_TEST_MODE: true,
+    getAppGatewayHost: noop, GUGU_LINK_SCHEME: 'gugu', stableMcpPersistence: noop,
+    remoteFileTempRoot: '/scratch', recordDeviceSleep: noop, notifyRendererForeground: noop, resumeAccountMessaging: noop,
+    emdashBridgeModule: undefined as typeof importedBridge | undefined,
+    loadFixtureBridge: async () => { record('import-bridge'); return importedBridge },
+    loadEmdashBridge: () => options.bridge ? new Proxy(bridge, {
+      get: (target, name) => Reflect.has(target, name) ? Reflect.get(target, name) : noop,
+    }) : null,
+    applyDevicePreferences: () => record('device-preferences'), keyboardChanged: noop,
+    loginShellEnvSnapshot: noop,
+    ensureUtf8Locale: () => { record('server-locale'); return { lang: null } },
+    sweepStaleRendezvousSocksNow: async () => 0,
+    getSessionpageLocalDelivery: noop, onSessionpageSessionLive: noop, createBootOwnerReader: () => noop,
+    authProvider: null, readAuth: noop, invokeRendererAuth: noop, createSessionMessageRouter: noop,
+    createSenderBinding: noop, createLocalSessionsOfAgents: noop, createRemoteCaller: noop, createResolvePrefixes: noop,
+    createUnifiedSessionMessage: noop, setLocalSessionActionDispatcher: noop, createLocalSessionActionDispatcher: noop,
+    crossMachine: noop, deviceActionCaller: noop, deviceActionsRuntime: noop, localSessionPeers: [],
+    installCrossMachineSessionHost: noop, ensureSessionpageSessionReady: noop, subscribeToLocalSessionStatus: noop,
+    kickInboxForAgent: noop, installSessionLifeSourceHost: noop, settleSessionLifeSources: noop,
+    getSessionpageAuth: noop, localDeviceId: noop, appPresence: {}, notifyPasswordVault: noop,
+    startSessionpageAgentArchivalSync: () => ({ stop: noop }), installDesktopSessionIdentity: () => ({ provisionDeps: {} }),
+    tellRenamedAgentsSession: noop, accountId: () => 'owner',
+    startSessionIdentityPublication: () => { record('publish-identity'); return { adoptSessionNames: noop, nativeInbox: { dispose: noop, identityChanged: () => record('publication-identity-changed') } } },
+    createDesktopOwnerConnectionRuntime: () => ({ watch: noop, dispose: noop }),
+    createDesktopSessionAdmission: () => noop, desktopClosureHost: noop, revokeAgentCards: noop,
+    installSessionpagePlatformRecovery: () => ({ sessionpagePlatformHooks: {}, reconcile: noop }),
+    createLandChatPageFirstTurn: noop, getLocalDeviceSelfSnapshot: noop, envelopeSenderIdentities: noop,
+    SESSION_SHELL_CHANNELS: { ensureAgentAddress: 'ensure' }, ipcMain: { removeHandler: noop }, handleShellChannel: noop,
+    createRunSessionpageReap: noop, isQuitting: false, createHostLocalSessionSource: noop,
+    createSessionMcpStartupHooks: () => ({}), createSessionpageMcpInjector: noop, appActionsFor: noop, currentAppGatewayHost: noop,
+    runLocalSessionAction: noop, sessionSocialBridge: {}, createDesktopSessionTuiHostContext: () => ({ provisionDeps: {} }),
+    createSessionpagePtyHook: noop, createEmdashPtySessionpageHook: noop, autonomyDebugLogger: {},
+    createEmdashPtyChatStartupEnvelope: noop, createEmdashPtySessionpageTeardown: noop,
+    desktopClosureReady: { resolve: noop, reject: noop }, createDeviceSessionpageBridge: noop, startSessionpageAgentRehydration: noop, deviceRuntimeHost: null, resumeAccountClosureV2: noop,
+    watchPlatformCredentialsBoot: noop, refreshPlatformCredentials: noop, syncResourceMonitorPermission: noop,
+    watchSessionLifeBoot: noop, restorePlatformRelaySessions: noop, desktopAuthProvider: noop, liveTmuxSessionIds: noop,
+    startSessionBootRoster: () => record('register-roster'), createSessionpageBootContinuation: () => () => record('session-continuation'),
+    remoteShellHandlers: {}, desktopFiles: {}, createPrimaryDeviceRpcHandlers: noop, ensureServerTunnelEndpoint: noop,
+    sshMachineStore: null, flushPendingGuguLinks: noop, appCallerSessionContext: noop, sessionpageActivityLogger: {},
+    updateChecks: { startAutomatic: () => record('auto-update') }, signalExit: { stopping: noop }, killEnginesOnCrash: noop,
+    trayHost: { startTray: () => record('start-tray') },
+    mainWindow: null, crossMachineRequester: null, primaryGuguMcpHost: null, integrationMcp: { ensureHost: noop },
+    emdashBridge: null, desktopClosureBootReady: false, notifyNativePublicationIdentityChanged: null as (() => void) | null, adoptCloudSessionNames: null, reconcileSessionpagePlatformOnResume: null,
+    sessionpageArchival: undefined, watchOwnerConnections: null, sessionpageLocalSessionSource: null, serverAuth: null,
+  }
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const marker = 'app.whenReady().then(async () => {'
+  const start = source.indexOf(marker)
+  const end = source.indexOf('}).catch(createStartupFailureHandler(', start)
+  if (start < 0 || end < 0) throw new Error('Missing desktop ready callback')
+  const wiringStart = source.indexOf('const desktopReady = createDesktopReadyStages(')
+  if (wiringStart < 0) throw new Error('Missing desktop ready stage wiring')
+  const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
+  const ready = readFileSync(new URL('../../../../apps/desktop/electron/desktop-ready-stages.ts', import.meta.url), 'utf8')
+  const readyJs = ts.transpileModule(ready.replace("return import('./sessionpage/emdash-main-bridge')", 'return loadFixtureBridge()'), config).outputText
+  const createDesktopReadyStages = runInNewContext(`${readyJs}\nexports.createDesktopReadyStages`, {
+    ...context, exports: {}, require: () => context, loadFixtureBridge: () => context.loadFixtureBridge(),
+  })
+  const session = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
+  const sessionJs = ts.transpileModule(session, config).outputText
+  const createSessionpageReadyStages = runInNewContext(`${sessionJs}\nexports.createSessionpageReadyStages`, {
+    ...context, exports: {}, require: () => context,
+  })
+  const body = source.slice(start + marker.length, end)
+  const { outputText } = ts.transpileModule(`${source.slice(wiringStart, start)}\n;(async () => {${body}})\n`, config)
+  const run = runInNewContext(outputText, Object.assign(context, { createDesktopReadyStages, createSessionpageReadyStages })) as () => Promise<void>
+  return { run, calls, context, handlers, windows, sessionOwner, boot }
+}
+
+function expectOrder(calls: string[], expected: string[]) {
+  let after = -1
+  for (const step of expected) {
+    const position = calls.indexOf(step, after + 1)
+    expect(position, `missing or out of order: ${step} in ${calls.join(', ')}`).toBeGreaterThan(after)
+    after = position
+  }
+}
+
+describe('desktop main ready lifecycle', () => {
+  it('installs egress even when it does not own the instance lock', async () => {
+    const f = setup({ ownsLock: false })
+    await f.run()
+    expect(f.calls).toEqual(['installHostEgress'])
+  })
+
+  it('keeps the first window hidden through backend boot and runs continuation before navigating it', async () => {
+    const f = setup({ bridge: true })
+    const finished = f.run()
+    await vi.waitFor(() => expect(f.calls).toContain('task-owner:owner'))
+    expect(f.calls).not.toContain('boot-session')
+    f.sessionOwner.resolve()
+    await vi.waitFor(() => expect(f.calls).toContain('register-roster'))
+    expect(f.calls).not.toContain('loadMainWindowContents')
+    f.boot.resolve()
+    await finished
+    expectOrder(f.calls, [
+      'installHostEgress', 'startPersistedMcpHosts', 'reapDesktopStartupEngines', 'installHostLocaleStore',
+      'removeRetiredDesktopCodexRuns', 'installBuiltRendererProtocol', 'setupRendererCommandIpcHandlers',
+      'refreshApplicationMenu', 'create-window:false', 'import-bridge', 'device-preferences', 'hydrateLoginShellPath',
+      'message-router', 'task-owner:owner', 'publish-identity', 'owner-connections', 'boot-session', 'register-roster',
+      'session-continuation', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads',
+      'auto-update', 'sweepDesktopStartupSettings', 'start-tray', 'register:activate',
+    ])
+    f.context.notifyNativePublicationIdentityChanged?.()
+    expect(f.calls.filter(call => call === 'publication-identity-changed')).toHaveLength(1)
+    const activate = f.handlers.get('activate')
+    activate?.()
+    expect(f.calls.at(-1)).toBe('focusMainWindow')
+    f.windows.length = 0
+    activate?.()
+    expect(f.calls.at(-1)).toBe('create-window:true')
+  })
+
+  it('runs server locale and runtime without starting desktop windows, updates or tray', async () => {
+    const f = setup({ serverMode: true })
+    await f.run()
+    expectOrder(f.calls, ['import-bridge', 'hydrateLoginShellPath', 'server-locale', 'startDeviceRuntimeWhenRendererReady',
+      'resumeDeclaredUploads', 'sweepDesktopStartupSettings', 'startDesktopServerRuntime'])
+    expect(f.calls).not.toContain('create-window:false')
+    expect(f.calls).not.toContain('loadMainWindowContents')
+    expect(f.calls).not.toContain('auto-update')
+    expect(f.calls).not.toContain('start-tray')
+  })
+
+  it('reports a bridge load failure before starting either runtime', async () => {
+    const f = setup()
+    f.context.loadFixtureBridge = async () => { throw new Error('missing bridge') }
+    await f.run()
+    expect(f.calls).toContain('fatalSessionpageBoot')
+    expect(f.calls).not.toContain('startDeviceRuntimeWhenRendererReady')
+    expect(f.calls).not.toContain('start-tray')
+  })
+})

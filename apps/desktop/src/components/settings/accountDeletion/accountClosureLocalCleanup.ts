@@ -1,5 +1,5 @@
-import type { AccountClosureNative, AccountClosureScope } from '@/platform/accountClosure'
-export type { AccountClosureNative, AccountClosureScope } from '@/platform/accountClosure'
+import type { AccountClosureNative, AccountClosureScope } from '../../../../shared/account-closure'
+export type { AccountClosureScope } from '../../../../shared/account-closure'
 /** Only non-secret scope metadata belongs here. The opaque receipt stays in native encrypted storage. */
 export interface AccountClosureJournal {
   write(scope: AccountClosureScope): Promise<void>
@@ -8,13 +8,6 @@ export interface AccountClosureJournal {
 }
 export type ClosureCleanupState = { status: 'idle' | 'running' | 'pending' | 'complete' | 'failed' | 'unconfirmed'; retainedUnattributed: readonly string[] }
 export type AccountClosureLocalCleanup = ReturnType<typeof createAccountClosureLocalCleanup>
-
-export async function captureAccountClosureReceipt(ownerId: string, receipt: string, native: AccountClosureNative, journal: AccountClosureJournal): Promise<AccountClosureScope> {
-  const scope = Object.freeze({ ownerId, localOperationId: crypto.randomUUID() })
-  await native.receipt.put(scope, receipt)
-  await journal.write(scope)
-  return scope
-}
 export async function restoreAccountClosureScope(ownerId: string, journal: AccountClosureJournal): Promise<AccountClosureScope | null> {
   const scope = await journal.read(ownerId)
   if (!scope) return null

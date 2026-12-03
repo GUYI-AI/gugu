@@ -6,7 +6,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { openFixture } from '@tooling/utils/db';
 import type { AppDb } from '@main/db/client';
 import { pullAgentInbox, resetAgentInboxReaderStateForTests, type AgentInboxReaderDeps, type AgentInboxUnreadRow } from '@gugu/core/local/agent/agentInboxReader';
-import { memoryGroupRulesLedger } from '@gugu/core/local/agent/groupRulesDelivery';
 
 const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
@@ -28,7 +27,7 @@ afterEach(async () => {
 const AGENT = '00000000-0000-4000-8000-000000000001';
 const row: AgentInboxUnreadRow = {
   id: '00000000-0000-4000-8000-000000000004', seq: 1, chatId: '00000000-0000-4000-8000-000000000002', chatKind: 'group',
-  chatPublicId: 1, chatName: 'Group', chatCreatorUserId: AGENT, groupRules: '', listenMode: 'active', notificationLevel: 'all',
+  chatPublicId: 1, chatName: 'Group', chatCreatorUserId: AGENT, clientMessageId: null, listenMode: 'active', notificationLevel: 'all',
   lastReadSeq: 0, senderUserId: '00000000-0000-4000-8000-000000000003', senderType: 'human', senderDisplayName: 'Sender',
   senderGuguNumber: null, content: 'Please read during backfill', contentType: 'text', toUserIds: [AGENT], isWhisper: false,
   replyToMessageId: null, replyToSenderUserId: null, replyToContent: null, threadRootId: null, isThreadRoot: false, createdAt: '2026-11-02T00:00:00Z',
@@ -55,7 +54,7 @@ it('admits inbox exactly once while a separate search-index writer holds the WAL
   const postDisclosure = vi.fn(async () => {});
   const recordFailure = vi.fn(async () => {});
   const deps: AgentInboxReaderDeps = {
-    accessToken: 'fixture', groupRulesLedger: memoryGroupRulesLedger(), queuesInbox: () => true,
+    accessToken: 'fixture', queuesInbox: () => true,
     fetchUnread: async () => [row], claimedSources: (_agent, ids) => claimedSessionSources('s', ids),
     inject: async input => {
       enqueuePending({ sessionId: 's', text: input.text, kind: 'inbox-batch', sources: input.sources!.map(source => ({ ...source, agentUserId: AGENT })) });

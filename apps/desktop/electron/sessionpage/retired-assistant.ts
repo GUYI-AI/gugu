@@ -1,0 +1,48 @@
+import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, pickAssistant } from '@gugu/core/shared/retiredAssistant';
+
+/**
+ * gugu-dev#1708 The retired personal assistant, as the main process meets it: its runtime is never started, deliveries to
+ * it are dropped, and its old local sessions are cleaned up. It is the agent the owner's assistant App is bound to — never
+ * a display name or a directory-name guess.
+ */
+async function boundAssistantId(auth: { accessToken: string }): Promise<string | null> {
+  const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${auth.accessToken}` } });
+  const { data, error } = await client.rpc(ASSISTANT_BINDING_RPC, ASSISTANT_BINDING_ARGS).abortSignal(AbortSignal.timeout(2000));
+  if (error) throw new Error('ASSISTANT_ROLE_UNAVAILABLE');
+  try { return pickAssistant(data)?.agentId ?? null; } catch { throw new Error('ASSISTANT_ROLE_UNAVAILABLE'); }
+}
+
+/** Whether this agent is the retired assistant, for every delivery: one binding read per account a minute (a failed read is not kept). */
+let retired: { userId: string; until: number; id: Promise<string | null> } | null = null
+export async function isRetiredAssistant(auth: { userId: string; accessToken: string }, agentId: string): Promise<boolean> {
+  if (!retired || retired.userId !== auth.userId || retired.until <= Date.now()) {
+    const id = boundAssistantId(auth)
+    const entry = { userId: auth.userId, until: Date.now() + 60_000, id }
+    retired = entry
+    id.catch(() => { if (retired === entry) retired = null })
+  }
+  return (await retired.id) === agentId
+}
+
+/** The same question read fresh, before starting a session: a failed read fails the start. */
+export async function isRetiredAssistantAgent(auth: { accessToken: string }, agentId: string): Promise<boolean> {
+  return (await boundAssistantId(auth)) === agentId;
+}
+
+/** Resolve restored local bindings by the same binding, including directories outside app-owned paths. */
+export async function retiredAssistantSessionBindings(
+  auth: { userId: string; accessToken: string },
+  roster: readonly { gugu_user_id?: string | null; cache?: Record<string, unknown> | null }[],
+): Promise<{ assistantId: string; sessionId: string }[]> {
+  const bound = await boundAssistantId(auth);
+  const ids = new Set(bound ? [bound] : []);
+  const found = new Set<string>();
+  return roster.flatMap(record => {
+    const id = record.gugu_user_id, sessionId = record.cache?.emdash_session_id;
+    if (!id || !ids.has(id) || typeof sessionId !== 'string' || !sessionId) return [];
+    if (found.has(id)) throw new Error('ASSISTANT_BINDING_AMBIGUOUS');
+    found.add(id);
+    return [{ assistantId: id, sessionId }];
+  });
+}

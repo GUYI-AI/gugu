@@ -6,15 +6,15 @@ import {
 } from '@renderer/features/sessions/session-tree';
 import { type ProjectStore } from '@renderer/features/projects/stores/project';
 import type { ProjectManagerStore } from '@renderer/features/projects/stores/project-manager';
-import { pageSessions } from '@renderer/features/sessions/stores/session-selectors';
+import { pageSessions } from '@renderer/features/sessions/page-sessions-order';
 import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
 import type { Snapshottable } from '@renderer/lib/stores/snapshottable';
 import { sidebarFolds, type SidebarFold } from './sidebar-folds';
 import type { SidebarSnapshot } from '@shared/view-state';
 import type { JoinedGroup } from '@/lib/sidebarJoinedGroups';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
-import { isAssistantAgent, isAssistantSession, launchedByAssistant } from '@renderer/features/assistant/assistant-lineage';
-import { taskPresentation } from '@/lib/taskAgentStatus';
+import { isRetiredAssistantAgent, isRetiredAssistantSession, launchedByRetiredAssistant } from '@gugu/core/shared/retiredAssistant';
+import { sessionStatusLook } from '@/lib/agents/sessionAgentStatus';
 import type { AgentStatusView } from '@gugu/core/shared/agentStatus';
 import type { AgentStatusPresentation } from '@gugu/core/shared/agentStatusPresentation';
 import { sessionPresentation } from '@/lib/agent-wait/watch-status';
@@ -60,12 +60,12 @@ type SidebarSessionEntry = {
  * 行 id = 代表那一个(groupRowOrder),navigate('project')、项目块照旧认它;一个都没有(哪台上都没有文件夹,
  * 或文件夹只在还没载入的机器上):行 id = 项目群,点开是项目群。
  */
-export type SidebarProjectRef =
+type SidebarProjectRef =
   | { kind: 'local'; id: string; chatId: string; name: string; activeAt: string | null; project: ProjectStore }
   | { kind: 'group'; id: string; chatId: string; name: string; activeAt: string | null };
 
 /** #6264 侧栏要知道的机器读数(由 remoteHostsStore 注入;不注入 = 全是本机,单测默认如此)。 */
-export type SidebarMachines = {
+type SidebarMachines = {
   machineOf(projectId: string): string | null;
   label(deviceId: string): string | null;
   homeDir(deviceId: string): string | null;
@@ -77,7 +77,7 @@ export type SidebarMachines = {
   /** 同一份目录里的一条(按会话 id)。 */
   session?(deviceId: string, conversationId: string): SessionpageSessionSummary | null;
   /** #7199 这台是不是个人助理住的那台(它上面的项目并成一组,组名是它的名字)。 */
-  isAssistantHome?(deviceId: string): boolean;
+  isCloudComputer?(deviceId: string): boolean;
   /** 那台机器此刻连着(一个项目由谁画,行落在连着的那台上,见 groupRowOrder)。 */
   connected?(deviceId: string): boolean;
 };
@@ -90,7 +90,7 @@ export function mountedSessionPresentation(
   session: { data: { id: string }; status: AgentStatusView['status'] | null; detail: AgentStatusView['detail']; seen: boolean },
   agentUserId = sessionAgentBindings.bindingFor(session.data.id)?.agentUserId,
 ): AgentStatusPresentation | null {
-  return taskPresentation({ agentUserId, reading: session.status ? { status: session.status, detail: session.detail } : null, unseen: !session.seen, hostOnline: true });
+  return sessionStatusLook({ agentUserId, reading: session.status ? { status: session.status, detail: session.detail } : null, unseen: !session.seen, hostOnline: true });
 }
 
 export class SidebarStore implements Snapshottable<SidebarSnapshot> {
@@ -118,7 +118,7 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
    * #7199 个人助理是谁(它的 agent id,壳按库里的标记认出来、由 left-sidebar 同步进来;没有 = null)。
    * owner:「它不应该生活在任务区」—— 它自己的会话不进这里的任何列表;它派出来的照常在,行上标「助理发起」。
    */
-  assistantAgentId: string | null = null;
+  retiredAssistantId: string | null = null;
   constructor(
     private readonly projectManager: ProjectManagerStore,
     /** 账号上的项目:「项目」分区只列它们(❌ 再按项目群拼本地项目)。 */
@@ -263,7 +263,7 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
     const placed = this.placement.rowOfSession.get(sessionId);
     if (placed !== undefined) return placed === SESSIONS_SECTION ? null : placed;
     const row = this.rowProjectIdOf(projectId);
-    return this.isTasksProject(this.projectManager.projects.get(projectId) ?? { id: projectId }) ? null : row;
+    return this.isSessionsProject(this.projectManager.projects.get(projectId) ?? { id: projectId }) ? null : row;
   }
 
   /**
@@ -271,7 +271,7 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
    * addressed), newest first. The one list draws a standalone task as its agent's conversation; these have none, so each
    * is a row of its own (oneListTail). This machine's identities not read yet = none, rather than rows about to move.
    */
-  get tasksWithoutAgent(): { projectId: string; sessionId: string }[] {
+  get sessionsWithoutAgent(): { projectId: string; sessionId: string }[] {
     if (!sessionAgentBindings.isLoaded) return [];
     return (this.placement.entries.get(SESSIONS_SECTION) ?? [])
       .filter(
@@ -305,7 +305,7 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
     for (const page of sessions) {
       const sessionId = page.data.id;
       for (const session of pageSessions(page)) {
-        if (isAssistantAgent(sessionAgentBindings.bindingFor(session.data.id)?.agentUserId, this.assistantAgentId)) continue;
+        if (isRetiredAssistantAgent(sessionAgentBindings.bindingFor(session.data.id)?.agentUserId, this.retiredAssistantId)) continue;
         entries.push({
           id: session.data.id,
           projectId: project.id,
@@ -328,8 +328,8 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
     return entries;
   }
 
-  setAssistantAgentId(id: string | null): void {
-    this.assistantAgentId = id;
+  setRetiredAssistantId(id: string | null): void {
+    this.retiredAssistantId = id;
   }
 
   /** Remote task entries exclude the assistant's own identity; delegated children remain tasks. */
@@ -389,12 +389,12 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
 
   /** #7199 这条会话是不是个人助理派出来的(父会话 / 由谁派的,一路往上有它自己的那条)。 */
   launchedByAssistant(projectId: string, sessionId: string): boolean {
-    const assistantId = this.assistantAgentId;
+    const assistantId = this.retiredAssistantId;
     const machine = this.machines?.machineOf(projectId) ?? null;
     if (!assistantId || !machine) return false;
     const sessions = this.machines?.sessionsOf?.(machine)?.sessions ?? [];
     const byId = new Map(sessions.map((session) => [session.conversationId, session]));
-    return launchedByAssistant(
+    return launchedByRetiredAssistant(
       sessionId,
       (id) => {
         const session = byId.get(id);
@@ -402,7 +402,7 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
       },
       (id) => {
         const session = byId.get(id);
-        return !!session && isAssistantSession(session, assistantId);
+        return !!session && isRetiredAssistantSession(session, assistantId);
       }
     );
   }
@@ -414,7 +414,7 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
     const summary = this.machines?.session?.(machine, sessionId) ?? null;
     if (!summary || summary.projectId !== projectId) return null;
     const agentId = summary.agent?.userId ?? sessionAgentBindings.bindingFor(sessionId)?.agentUserId;
-    return isAssistantAgent(agentId, this.assistantAgentId) ? null : { summary, live: this.machines?.sessionsOf?.(machine).live ?? false };
+    return isRetiredAssistantAgent(agentId, this.retiredAssistantId) ? null : { summary, live: this.machines?.sessionsOf?.(machine).live ?? false };
   }
 
   toggleIdleExpanded(foldKey: string): void {
@@ -441,7 +441,7 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
   /** 独立会话及助理家里的执行者。隐藏家目录项目行时,不能连同其中的任务一起摘掉。 */
   private standaloneOwnEntries(): SidebarSessionEntry[] {
     return [...this.projectManager.projects.values()]
-      .filter((project) => this.isTasksProject(project))
+      .filter((project) => this.isSessionsProject(project))
       .flatMap((project) => this.projectSessionEntries(project))
       .sort(compareAgentEntries);
   }
@@ -452,7 +452,7 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
    * 一份都没有时只列 workspace(那时谁都对不上,不能把项目的会话全倒进「任务」再搬走)。
    * 「任务」是一张平铺的表,❌ 按机器分组。
    */
-  private isTasksProject(project: { id: string; data?: { kind?: string } | null }): boolean {
+  private isSessionsProject(project: { id: string; data?: { kind?: string } | null }): boolean {
     if (this.accountProjects.projectOfLocal(project.id)) return false;
     const { status, list } = this.accountProjects;
     return isWorkspaceProject(project) || status !== 'loading' || list.length > 0;

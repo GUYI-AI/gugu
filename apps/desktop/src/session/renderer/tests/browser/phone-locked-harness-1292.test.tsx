@@ -210,7 +210,7 @@ it('keeps the phone group attachment tray for photos, camera and files', async (
   await until('attachment entries appear', () => !!document.querySelector('[data-testid="chat-composer-attach-file"]'))
   expect(document.querySelector('[data-testid="chat-composer-attach-photos"]')).not.toBeNull()
   expect(document.querySelector('[data-testid="chat-composer-attach-camera"]')).not.toBeNull()
-  expect(document.querySelector('[data-testid="chat-composer-attach-phone-new-task"]')).toBeNull()
+  expect(document.querySelector('[data-testid="chat-composer-attach-phone-new-session"]')).toBeNull()
   await page.screenshot({ path: `${out}/phone-attachment-tray.png` })
 })
 

@@ -12,7 +12,7 @@ import { commandRegistry } from './registry';
 
 type Overrides = ReturnType<typeof useShortcutOverrides>;
 /** Where the key came from. 'aux' = a popped-out window's document; 'terminal' = handed over by xterm's own key handler. */
-export type KeySource = 'capture' | 'bubble' | 'aux' | 'terminal';
+type KeySource = 'capture' | 'bubble' | 'aux' | 'terminal';
 
 const PLATFORM = detectPlatform();
 const TEXT_FIELD = 'input, textarea, select, [contenteditable="true"], [contenteditable=""]';
@@ -122,7 +122,7 @@ function dispatchIn(event: KeyboardEvent, source: KeySource): boolean {
  * layer a key belongs to decides what it does). Layers see every key that reaches the document after the commands, in
  * the same listener, so the two never race; a layer does its own preventDefault when it acts.
  */
-export type KeyLayer = (event: KeyboardEvent) => void;
+type KeyLayer = (event: KeyboardEvent) => void;
 const layers = new Set<KeyLayer>();
 export function registerKeyLayer(layer: KeyLayer): () => void {
   layers.add(layer);

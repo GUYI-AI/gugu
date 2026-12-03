@@ -7,6 +7,13 @@ export function compact(value: number): string {
   return formatNumber(value, { notation: 'compact', maximumFractionDigits: 1 })
 }
 
+function pad(n: number) { return String(n).padStart(2, '0') }
+/** 时间列:YYYY-MM-DD HH:mm:ss,本地时区。 */
+export function stamp(iso: string): string {
+  const d = new Date(iso)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
 export function plain(value: number, fractionDigits = 0): string {
   return formatNumber(value, { maximumFractionDigits: fractionDigits })
 }

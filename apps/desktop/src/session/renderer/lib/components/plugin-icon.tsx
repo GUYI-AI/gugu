@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { readHostTheme, subscribeToHostTheme } from '@renderer/lib/theme/host-theme';
 import { cn } from '@renderer/utils/utils';
-import { htmlProp } from '@/lib/innerHtml';
+import { htmlProp } from '../../../../lib/platform/innerHtml';
 import type { AgentIconAsset } from '@shared/core/agents/agent-payload';
 import { pickIconVariant } from './agent-icon-variant';
 

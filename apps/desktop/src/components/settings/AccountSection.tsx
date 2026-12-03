@@ -27,6 +27,7 @@ import { AccountDeletionSettings } from './accountDeletion/AccountDeletionSettin
 import { ReferralAccountPreview } from '../referralPreview/ReferralPreview'
 import { TeamAccountMembership, TeamAccountMethods } from '@/features/team/TeamAccount'
 import { hasTeamAccountMarker } from '@/features/team/accountKind'
+import { AccountIdentityMigration } from '@/features/team/AccountIdentityMigration'
 import { isImeComposing } from '@/lib/ime'
 
 const log = rendererLogger('settings/account')
@@ -51,10 +52,10 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   // Edits not saved yet live in the view-state table (memory only): closing Settings and opening it again keeps them;
   // a restart does not (by design). A field equal to the saved value again is no edit (another device may have saved it).
   const [edit, setEdit] = useViewState<AccountEdit>(ACCOUNT_EDIT, {})
-  const nickname = edit.nickname ?? user?.nickname ?? ''
-  const bio = edit.bio ?? user?.bio ?? ''
-  const setNickname = (value: string) => setEdit({ nickname: value })
-  const setBio = (value: string) => setEdit({ bio: value })
+  const savedName = user?.nickname ?? ''
+  const savedBio = user?.bio ?? ''
+  const nickname = edit.nickname ?? savedName
+  const bio = edit.bio ?? savedBio
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [saved, setSaved] = useState(false)
@@ -65,35 +66,31 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
 
-  // 身份(product spec:新账号在「认识你」里填,这里能改)。存在账号设置里、只有本人读得到,不进名片。
-  // 读不到 = 这一行如实说读不到、不给改,❌ 当成没填让人覆盖掉原值。
-  // 身份是自己那一行设置里的一个键:和首次引导、文件存储等读同一份(lib/ownSettings)。
+  // Occupation uses the same private settings row as onboarding. A failed read cannot open the editor.
   const settingsRow = useReplica(ownSettings, user?.id && !teamAccount ? ['user'] : null)
   const occupationReading = settingsRow.state === 'value' ? { ...settingsRow, value: parseOccupation(settingsRow.value) } : settingsRow
-  // 改了但还没存的那一份;没有 = 没动过,显示存着的。
-  const occupationEdit = edit.occupation ?? null
-  const setOccupationEdit = (next: { draft: Occupation | null } | null) => setEdit({ occupation: next ?? undefined })
+  const updateDraft = (patch: AccountEdit) => { setEdit(patch); setSaved(false) }
   const savedOccupation = occupationReading.state === 'value' ? JSON.stringify(occupationReading.value) : null
   const editedOccupation = edit.occupation ? JSON.stringify(edit.occupation.draft) : null
   useEffect(() => {
     const same = {
-      nickname: edit.nickname !== undefined && edit.nickname === (user?.nickname ?? ''),
-      bio: edit.bio !== undefined && edit.bio === (user?.bio ?? ''),
+      nickname: edit.nickname === savedName,
+      bio: edit.bio === savedBio,
       occupation: editedOccupation !== null && editedOccupation === savedOccupation,
     }
     if (same.nickname || same.bio || same.occupation) setEdit({ ...(same.nickname ? { nickname: undefined } : {}), ...(same.bio ? { bio: undefined } : {}), ...(same.occupation ? { occupation: undefined } : {}) })
-  }, [edit.nickname, edit.bio, editedOccupation, savedOccupation, user?.nickname, user?.bio, setEdit])
-  const occupation = occupationReading.state === 'value'
-    ? { kind: 'ready' as const, saved: occupationReading.value, draft: occupationEdit ? occupationEdit.draft : occupationReading.value }
-    : occupationReading.state === 'error'
-      // Said in words with a retry (the reason goes to the log): ❌ a raw「TypeError: Failed to fetch」.
-      ? { kind: 'error' as const, message: t('account.occupationReadFailed') }
-      : { kind: 'unknown' as const }
+  }, [edit.nickname, edit.bio, editedOccupation, savedOccupation, savedName, savedBio, setEdit])
+  const occupation = (() => {
+    if (occupationReading.state === 'value') return { kind: 'ready' as const, saved: occupationReading.value, draft: edit.occupation ? edit.occupation.draft : occupationReading.value }
+    if (occupationReading.state === 'error') return { kind: 'error' as const, message: t('account.occupationReadFailed') }
+    return { kind: 'unknown' as const }
+  })()
   const occupationDirty = !teamAccount && occupation.kind === 'ready' && JSON.stringify(occupation.draft) !== JSON.stringify(occupation.saved)
   const occupationInvalid = occupation.kind === 'ready' && occupationDirty && !occupationComplete(occupation.draft)
 
-  const dirty = nickname.trim() !== (user?.nickname ?? '') || (bio ?? '') !== (user?.bio ?? '') || occupationDirty
+  const dirty = nickname.trim() !== savedName || bio !== savedBio || occupationDirty
 
+  const saveFailed = (message: string) => { setSaving(false); setSaveError(message) }
   async function handleSave() {
     if (!user || !dirty) return
     const trimmedName = nickname.trim()
@@ -101,26 +98,23 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     if (!trimmedName) { setSaveError(t('account.nameRequired')); return }
     setSaving(true); setSaveError(''); setSaved(false)
     const next = { ...user }
-    // 名称
     if (trimmedName !== user.nickname) {
       const res = await authService.updateNickname(user.id, trimmedName)
-      if (!res.success) { setSaving(false); setSaveError(res.error ?? t('account.saveFailed')); return }
+      if (!res.success) { saveFailed(res.error ?? t('account.saveFailed')); return }
       next.nickname = trimmedName
     }
-    // 简介
-    if ((bio ?? '') !== (user.bio ?? '')) {
+    if (bio !== savedBio) {
       const res = await authService.updateBio(user.id, bio)
-      if (!res.success) { setSaving(false); setSaveError(res.error ?? t('account.saveFailed')); return }
+      if (!res.success) { saveFailed(res.error ?? t('account.saveFailed')); return }
       next.bio = bio.trim() || null
     }
-    // 身份
     if (occupation.kind === 'ready' && occupationDirty) {
-      if (!occupationComplete(occupation.draft)) { setSaving(false); setSaveError(t('account.occupationRequired')); return }
+      if (!occupationComplete(occupation.draft)) { saveFailed(t('account.occupationRequired')); return }
       try {
         await writeOccupation(user.id, occupation.draft)
       } catch (e) {
         log.error({ error: e }, 'write occupation failed')
-        setSaving(false); setSaveError(messageForUser(e)); return
+        saveFailed(messageForUser(e)); return
       }
     }
     updateUser(next)
@@ -153,158 +147,162 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     }
   }
 
-  return (
-    <SettingsPage data-testid="settings-account">
-      {teamAccount && <TeamAccountMembership />}
-      <SettingsNote>{t('account.intro')}</SettingsNote>
-
-      {/* Identity summary and labelled editors retain the original save/upload paths. */}
-      <SettingsGroup presentation="summary">
-        <SettingsRow
-          title={user?.nickname ?? t('account.avatar')}
-          description={avatarError ? <span style={{ color: 'var(--danger-fg)' }}>{avatarError}</span> : t('account.avatar')}
-          leading={(
-            // 头像即按钮:ui/Button 的 ghost(键盘可达、读屏读得出),盒子与侧栏头像按钮同一组数。
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-[var(--control-h-touch)] shrink-0 rounded-[var(--radius-xl)] p-0"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={avatarUploading}
-              aria-label={t('account.uploadAvatar')}
-              title={t('account.uploadAvatar')}
-            >
-              <span className="gg-avatar-upload-frame">
-                <Avatar name={resolveOrLoud(user?.nickname, `account nickname ${user?.id}`)} avatarUrl={user?.avatarUrl} seed={user?.id} isAgent={false} size="md" />
-                {avatarUploading && (
-                  <span className="gg-avatar-upload-busy">
-                    <span className="gg-avatar-upload-spinner" />
-                  </span>
-                )}
+  const saveOnEnter = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter' && !isImeComposing(event)) void handleSave()
+  }
+  const requestLogout = () => { void handleLogout() }
+  const occupationField = () => <SettingsRow
+    stack
+    layout="field"
+    title={<label htmlFor="settings-account-occupation">{t('account.occupation')}</label>}
+    description={occupation.kind === 'ready' && refreshFailure(settingsRow) ? <RefreshFailed reading={settingsRow} /> : undefined}
+    control={occupation.kind !== 'ready' ? (
+      occupation.kind === 'unknown' ? <Unknown className="h-8 w-full max-w-xs" /> : (
+        <span className="gg-settings-row-value flex items-center gap-2" role="alert">{occupation.message}
+          <Button variant="secondary" size="sm" onClick={retryOf(settingsRow)}>{t('staleRead.retry', { ns: 'common' })}</Button></span>
+      )
+    ) : (
+      <span className="flex w-full flex-col gap-2">
+        <SettingsChoice
+          id="settings-account-occupation"
+          testId="settings-account-occupation"
+          label={t('account.occupation')}
+          mobile={mobile}
+          value={occupation.draft?.key ?? ''}
+          options={[
+            ...(occupation.saved ? [] : [{ value: '' as const, label: t('account.occupationUnset') }]),
+            ...[...OCCUPATION_KEYS, 'other' as const].map(value => ({ value, label: tMain(`firstRun.occupation.${value}`) })),
+          ]}
+          onChange={key => {
+            const draft: Occupation | null = !key ? null : key === 'other'
+              ? { key: 'other', text: occupation.draft?.key === 'other' ? occupation.draft.text : '' }
+              : { key }
+            updateDraft({ occupation: { draft } })
+          }}
+        />
+        {occupation.draft?.key === 'other' ? (
+          <input
+            className="gg-settings-input window-no-drag-region"
+            data-field="wide"
+            data-testid="settings-account-occupation-other"
+            maxLength={OCCUPATION_OTHER_MAX}
+            aria-invalid={occupationInvalid || undefined}
+            value={occupation.draft.text}
+            placeholder={tMain('firstRun.otherPlaceholder')}
+            onChange={e => updateDraft({ occupation: { draft: { key: 'other', text: e.target.value } } })}
+            onKeyDown={saveOnEnter}
+          />
+        ) : null}
+      </span>
+    )}
+  />
+  const avatarField = () => <SettingsGroup presentation="summary">
+    <SettingsRow
+      title={user?.nickname ?? t('account.avatar')}
+      description={avatarError ? <span style={{ color: 'var(--danger-fg)' }}>{avatarError}</span> : t('account.avatar')}
+      leading={(
+        // 头像即按钮:ui/Button 的 ghost(键盘可达、读屏读得出),盒子与侧栏头像按钮同一组数。
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-[var(--control-h-touch)] shrink-0 rounded-[var(--radius-xl)] p-0"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={avatarUploading}
+          aria-label={t('account.uploadAvatar')}
+          title={t('account.uploadAvatar')}
+        >
+          <span className="gg-avatar-upload-frame">
+            <Avatar name={resolveOrLoud(user?.nickname, `account nickname ${user?.id}`)} avatarUrl={user?.avatarUrl} seed={user?.id} isAgent={false} size="md" />
+            {avatarUploading && (
+              <span className="gg-avatar-upload-busy">
+                <span className="gg-avatar-upload-spinner" />
               </span>
-            </Button>
-          )}
-        />
-        <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleAvatarChange} />
-      </SettingsGroup>
-      <SettingsGroup presentation="editor">
-        <SettingsRow
-          stack
-          layout="field"
-          title={<label htmlFor="settings-account-name">{t('account.name')}</label>}
-          control={(
-            <input
-              id="settings-account-name"
-              className="gg-settings-input window-no-drag-region"
-              data-field="wide"
-              value={nickname}
-              onChange={e => { setNickname(e.target.value); setSaved(false) }}
-              onKeyDown={e => { if (e.key === 'Enter' && !isImeComposing(e)) void handleSave() }}
-            />
-          )}
-        />
-        {!teamAccount && <SettingsRow
-          stack
-          layout="field"
-          title={<label htmlFor="settings-account-occupation">{t('account.occupation')}</label>}
-          description={occupation.kind === 'ready' && refreshFailure(settingsRow) ? <RefreshFailed reading={settingsRow} /> : undefined}
-          control={occupation.kind !== 'ready' ? (
-            occupation.kind === 'unknown' ? <Unknown className="h-8 w-full max-w-xs" /> : (
-              <span className="gg-settings-row-value flex items-center gap-2" role="alert">{occupation.message}
-                <Button variant="secondary" size="sm" onClick={retryOf(settingsRow)}>{t('staleRead.retry', { ns: 'common' })}</Button></span>
-            )
-          ) : (
-            <span className="flex w-full flex-col gap-2">
-              <SettingsChoice
-                id="settings-account-occupation"
-                testId="settings-account-occupation"
-                label={t('account.occupation')}
-                mobile={mobile}
-                value={occupation.draft?.key ?? ''}
-                options={[
-                  ...(occupation.saved ? [] : [{ value: '' as const, label: t('account.occupationUnset') }]),
-                  ...[...OCCUPATION_KEYS, 'other' as const].map(value => ({ value, label: tMain(`firstRun.occupation.${value}`) })),
-                ]}
-                onChange={key => {
-                  const draft: Occupation | null = !key ? null : key === 'other'
-                    ? { key: 'other', text: occupation.draft?.key === 'other' ? occupation.draft.text : '' }
-                    : { key }
-                  setOccupationEdit({ draft }); setSaved(false)
-                }}
-              />
-              {occupation.draft?.key === 'other' ? (
-                <input
-                  className="gg-settings-input window-no-drag-region"
-                  data-field="wide"
-                  data-testid="settings-account-occupation-other"
-                  maxLength={OCCUPATION_OTHER_MAX}
-                  aria-invalid={occupationInvalid || undefined}
-                  value={occupation.draft.text}
-                  placeholder={tMain('firstRun.otherPlaceholder')}
-                  onChange={(e) => { setOccupationEdit({ draft: { key: 'other', text: e.target.value } }); setSaved(false) }}
-                  onKeyDown={e => { if (e.key === 'Enter' && !isImeComposing(e)) void handleSave() }}
-                />
-              ) : null}
-            </span>
-          )}
-        />
-        }
-        <SettingsRow
-          stack
-          layout="field"
-          data-settings-span="full"
-          title={<label htmlFor="settings-account-bio">{t('account.bio')}</label>}
-          control={(
-            <input
-              id="settings-account-bio"
-              className="gg-settings-input window-no-drag-region"
-              data-field="wide"
-              value={bio ?? ''}
-              onChange={e => { setBio(e.target.value); setSaved(false) }}
-              onKeyDown={e => { if (e.key === 'Enter' && !isImeComposing(e)) void handleSave() }}
-              placeholder={t('account.bioPlaceholder')}
-            />
-          )}
-        />
-        {/* 保存:表单的最后一行,靠右;状态(失败 / 已保存)在按钮左边。 */}
-        <div className="gg-settings-actions">
-          {saveError && <span role="alert" className="gg-settings-actions-note" data-tone="danger">{saveError}</span>}
-          {saved && !dirty && <span className="gg-settings-actions-note">{t('account.saved')}</span>}
-          <Button variant="primary" size="md" onClick={() => { void handleSave() }} disabled={saving || !dirty}>
-            {saving ? t('account.saving') : t('account.save')}
-          </Button>
-        </div>
-      </SettingsGroup>
-
-      {teamAccount ? <TeamAccountMethods /> : <>
-        {user && <AccountLoginMethods key={user.id} userId={user.id} onEmailChanged={email => updateUser({ ...user, email })} />}
-        {user && <PasswordRecoveryGroup />}
-        <ReferralAccountPreview />
-      </>}
-
-      {mobile && !teamAccount && officialServicesEnabled() && (
-        <GuguSubscriptionRow />
+            )}
+          </span>
+        </Button>
       )}
+    />
+    <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleAvatarChange} />
+  </SettingsGroup>
+  const page = () => <SettingsPage data-testid="settings-account">
+    {teamAccount && <TeamAccountMembership />}
+    <SettingsNote>{t('account.intro')}</SettingsNote>
 
-      {/* Account-wide action stays below the editor and its save feedback. */}
-      <SettingsGroup
-        presentation="danger"
-        footer={logoutError ? <SettingsNote tone="danger" role="alert">{logoutError}</SettingsNote> : undefined}
-      >
-        <SettingsRow
-          title={t('account.logout')}
-          description={t('account.logoutNote')}
-          control={(
-            <Button variant="ghost" size="sm" onClick={() => { void handleLogout() }} disabled={loggingOut} style={{ color: 'var(--danger-fg)' }}>
-              <LogOut size={15} />
-              {loggingOut ? t('account.loggingOut') : t('account.logout')}
-            </Button>
-          )}
-        />
-        <SettingsRow title={tTeam('accountSwitch')} description={tTeam('accountSwitchNote')}
-          control={<Button variant="ghost" size="sm" onClick={() => { void handleLogout() }} disabled={loggingOut}>{tTeam('accountSwitch')}</Button>} />
-        {user && <AccountDeletionSettings key={user.id} ownerId={user.id} />}
-      </SettingsGroup>
-    </SettingsPage>
-  )
+    {/* Identity summary and labelled editors retain the original save/upload paths. */}
+    {avatarField()}
+    <SettingsGroup presentation="editor">
+      <SettingsRow
+        stack
+        layout="field"
+        title={<label htmlFor="settings-account-name">{t('account.name')}</label>}
+        control={(
+          <input
+            id="settings-account-name"
+            className="gg-settings-input window-no-drag-region"
+            data-field="wide"
+            value={nickname}
+            onChange={e => updateDraft({ nickname: e.target.value })}
+            onKeyDown={saveOnEnter}
+          />
+        )}
+      />
+      {!teamAccount && occupationField()}
+      <SettingsRow
+        stack
+        layout="field"
+        data-settings-span="full"
+        title={<label htmlFor="settings-account-bio">{t('account.bio')}</label>}
+        control={(
+          <input
+            id="settings-account-bio"
+            className="gg-settings-input window-no-drag-region"
+            data-field="wide"
+            value={bio}
+            onChange={e => updateDraft({ bio: e.target.value })}
+            onKeyDown={saveOnEnter}
+            placeholder={t('account.bioPlaceholder')}
+          />
+        )}
+      />
+      {/* 保存:表单的最后一行,靠右;状态(失败 / 已保存)在按钮左边。 */}
+      <div className="gg-settings-actions">
+        {saveError && <span role="alert" className="gg-settings-actions-note" data-tone="danger">{saveError}</span>}
+        {saved && !dirty && <span className="gg-settings-actions-note">{t('account.saved')}</span>}
+        <Button variant="primary" size="md" onClick={() => { void handleSave() }} disabled={saving || !dirty}>
+          {saving ? t('account.saving') : t('account.save')}
+        </Button>
+      </div>
+    </SettingsGroup>
+
+    {teamAccount ? <TeamAccountMethods /> : <>
+      {user && <AccountLoginMethods key={user.id} userId={user.id} onEmailChanged={email => updateUser({ ...user, email })} />}
+      {user && <PasswordRecoveryGroup />}
+      <ReferralAccountPreview />
+    </>}
+
+    {mobile && !teamAccount && officialServicesEnabled() && <GuguSubscriptionRow />}
+
+    {user && officialServicesEnabled() && <AccountIdentityMigration key={`${user.id}:${user.accountKind}`} user={user} />}
+
+    {/* Account-wide action stays below the editor and its save feedback. */}
+    <SettingsGroup
+      presentation="danger"
+      footer={logoutError ? <SettingsNote tone="danger" role="alert">{logoutError}</SettingsNote> : undefined}
+    >
+      <SettingsRow
+        title={t('account.logout')}
+        description={t('account.logoutNote')}
+        control={(
+          <Button variant="ghost" size="sm" onClick={requestLogout} disabled={loggingOut} style={{ color: 'var(--danger-fg)' }}>
+            <LogOut size={15} />
+            {loggingOut ? t('account.loggingOut') : t('account.logout')}
+          </Button>
+        )}
+      />
+      <SettingsRow title={tTeam('accountSwitch')} description={tTeam('accountSwitchNote')}
+        control={<Button variant="ghost" size="sm" onClick={requestLogout} disabled={loggingOut}>{tTeam('accountSwitch')}</Button>} />
+      {user && <AccountDeletionSettings key={user.id} ownerId={user.id} />}
+    </SettingsGroup>
+  </SettingsPage>
+  return page()
 }

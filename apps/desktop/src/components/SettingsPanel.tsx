@@ -6,7 +6,6 @@ import { membershipSettingsSection } from '../lib/billing/settingsDestination'
 import { AboutSection } from './settings/AboutSection'
 import { HelpSection } from './settings/HelpSection'
 import { AccountSection } from './settings/AccountSection'
-import type { PhoneAssistantState } from '../mobile/assistant/usePhoneAssistant'
 import { Button } from './ui/Button'
 import { DevicesSection } from './settings/DevicesSection'
 import { FileStorageSection } from './settings/FileStorageSection'
@@ -14,11 +13,11 @@ import { GeneralSection } from './settings/GeneralSection'
 import { ModelSection } from './settings/ModelSection'
 import { UsageSection } from './usage/UsageSection'
 import { hasTeamAccountMarker } from '@/features/team/accountKind'
-import { TeamSettingsUsage } from '@/features/team/TeamSettingsUsage'
+import { useTeamSession } from '@/features/team/context'
 import { TeamPage } from '@/features/team/TeamPage'
 import { PermissionsSection } from './settings/PermissionsSection'
 import { SettingsDetailNavigation, type SettingsDetailState } from './settings/SettingsDetailNavigation'
-import { usePanelScroll } from '../session/renderer/features/assistant/use-panel-scroll'
+import { usePanelScroll } from '@/hooks/usePanelScroll'
 import { PhoneDeviceActionsPage } from '../mobile/phone-device/PhoneDeviceActionsPage'
 import { SettingsNav } from './settings/SettingsNav'
 import { SessionSettingsSection } from './sessionpage/SessionSettingsSection'
@@ -45,17 +44,16 @@ import { useTranslation } from 'react-i18next'
  * - 会话页那几格只在有会话页宿主的桌面形态上(它们是会话页的组件);手机「我的」不画。
  * - 手机的连接应用入口在市场的连接器页。
  */
-const sectionsFor = (mobile: boolean): ActiveSection[] =>
-  SETTINGS_SECTIONS.filter(
-    (section) =>
-      (section !== 'passwords' || (platform.kind === 'electron' && !mobile)) &&
-      (section !== 'permissions' || platform.kind === 'electron' || platform.systemPermissions.length > 0 || platform.capabilities.calendarSettings) &&
-      (section !== 'apps' || (mobile && platform.capabilities.mobileApps)) &&
-      (section !== 'data-import' || (!mobile && platform.capabilities.sessionHost)) &&
-      (section !== 'phone' || platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost) &&
-      section !== 'connectors' &&
-      (!SESSION_HOST_SETTINGS_SECTIONS.includes(section) || (!mobile && platform.capabilities.sessionHost)),
-  )
+const sectionsFor = (mobile: boolean): ActiveSection[] => SETTINGS_SECTIONS.filter(section => {
+  switch (section) {
+    case 'passwords': return platform.kind === 'electron' && !mobile
+    case 'permissions': return platform.kind === 'electron' || platform.systemPermissions.length > 0 || platform.capabilities.calendarSettings
+    case 'apps': return mobile && platform.capabilities.mobileApps
+    case 'phone': return platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost
+    case 'connectors': return false
+    default: return section !== 'data-import' && !SESSION_HOST_SETTINGS_SECTIONS.includes(section) || (!mobile && platform.capabilities.sessionHost)
+  }
+})
 const MOBILE_SECTIONS_FOR_PLATFORM = sectionsFor(true)
 const DESKTOP_SECTIONS_FOR_PLATFORM = sectionsFor(false)
 /** 内页自己没有一句话说明的几页:由这里补在最上面(其余各页自己有,❌ 重复)。 */
@@ -73,12 +71,11 @@ const sessionOverlayOpen = (): boolean =>
 
 export function SettingsPanel({
   mobile = false, inline = false, onClose, initialSection = 'account', section, onSectionChange, pane, onPaneChange,
-  appDetail, onHandledAppDetail, marketAssistant, addCustomModel, onCustomModelDialogClose,
+  appDetail, onHandledAppDetail, addCustomModel, onCustomModelDialogClose,
 }: {
   addCustomModel?: boolean
   onCustomModelDialogClose?: () => void
   appDetail?: import('@gugu/core/shared/ui/guguLink').ExtensionAppDetailLink
-  marketAssistant?: PhoneAssistantState
   onHandledAppDetail?: () => void
   mobile?: boolean
   // @@@1787 owner:「我的」是底部 tab 之一 → 移动端作 tab 页内联渲染(无 Sheet 壳),nav 层保留底部 tab 栏
@@ -94,7 +91,7 @@ export function SettingsPanel({
   onPaneChange?: (pane: 'nav' | 'detail') => void
 }) {
   const { user, updateUser, logout } = useAuth()
-  const teamAccount = hasTeamAccountMarker(user)
+  const teamAccount = hasTeamAccountMarker(user), teamName = useTeamSession().context?.team_name
   const { t } = useTranslation('main')
   const platformSections = mobile ? MOBILE_SECTIONS_FOR_PLATFORM : DESKTOP_SECTIONS_FOR_PLATFORM
   const sections = settingsSectionsForAccount(platformSections, user)
@@ -141,14 +138,14 @@ export function SettingsPanel({
       // This is a primary page now; keep its content while opting out of nested-page navigation.
       case 'files':    return <SettingsDetailNavigation.Provider value={null}><FileStorageSection onBack={back} /></SettingsDetailNavigation.Provider>
       case 'model':    return <ModelSection addRequested={addCustomModel} onAddClose={onCustomModelDialogClose} />
-      case 'usage':    return teamAccount ? <TeamSettingsUsage /> : <UsageSection />
+      case 'usage':    return <UsageSection />
       case 'about':    return <AboutSection />
       case 'help':     return <HelpSection />
       case 'permissions': return <PermissionsSection />
       case 'passwords': return <PasswordSection actionsHost={() => passwordActions.current} />
       case 'apps':     return <Suspense fallback={null}><PhoneMarketplace key={requestedSection}
         initialArea={marketConnections ? 'connectors' : 'agents'} appDetail={appDetail} onHandledAppDetail={onHandledAppDetail}
-        assistant={marketAssistant} showMarketTabs={!detailPage} installedOpen={marketInstalled} onCloseInstalled={() => setMarketInstalled(false)} /></Suspense>
+        showMarketTabs={!detailPage} installedOpen={marketInstalled} onCloseInstalled={() => setMarketInstalled(false)} /></Suspense>
       case 'phone':    return <PhoneDeviceActionsPage />
       case 'sessions':
       case 'interface':
@@ -165,8 +162,9 @@ export function SettingsPanel({
     if (mobile) setMobilePane('detail')
   }
 
-  // 内容区顶部条的标题:与 SettingsNav 里同一个 key 的导航项同一份翻译("账户"/"通用"/…)。
-  const sectionTitle = t(activeSection === 'help' ? 'productTour:help.label' : `settings.nav.${activeSection}`)
+  // 内容区顶部条的标题:与 SettingsNav 里同一个 key 的导航项同一份翻译("账户"/"通用"/…);团队页写团队自己的名字。
+  const sectionTitle = activeSection === 'team' && teamName ? teamName
+    : t(activeSection === 'help' ? 'productTour:help.label' : `settings.nav.${activeSection}`)
 
   const card = (
       <div

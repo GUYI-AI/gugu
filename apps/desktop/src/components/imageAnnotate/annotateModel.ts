@@ -13,7 +13,7 @@ export type Shape = Style & (
 )
 export type Marker = Extract<Shape, { kind: 'marker' }>
 export type AnnotateDocument = { width: number; height: number; crop: Box; shapes: readonly Shape[] }
-export type AnnotateHistory = { past: readonly AnnotateDocument[]; present: AnnotateDocument; future: readonly AnnotateDocument[] }
+type AnnotateHistory = { past: readonly AnnotateDocument[]; present: AnnotateDocument; future: readonly AnnotateDocument[] }
 
 export function newDocument(width: number, height: number): AnnotateDocument {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) throw new Error('Invalid image dimensions')

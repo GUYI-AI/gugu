@@ -139,14 +139,14 @@ vi.mock('@main/core/acp/controller', () => ({
   }),
 }));
 
-vi.mock('@main/core/sessions/session-orchestration', () => ({
+vi.mock('@main/core/sessions/spawn-model-selection', () => ({
   resolveCreateModelChoice: async (_provider: string, _runtime: string, model: string) =>
     model.startsWith('platform:')
       ? { model: null, platformModel: { modelId: model.slice('platform:'.length) } }
       : { model, platformModel: null },
 }));
 
-vi.mock('@main/embedded-boot', () => ({ acpStartInputFor: () => ({}) }));
+vi.mock('@main/core/acp/acp-start-input', () => ({ acpStartInputFor: () => ({}) }));
 
 // The row maps back to a session carrying the creation facts createSession wrote (initialSession config).
 vi.mock('@main/core/sessions/getSessions', () => ({
@@ -216,7 +216,7 @@ const readAuth = async () => {
   return result.success ? result.data ?? null : null;
 };
 
-const { createSession, createModels, startSession, createAttachmentDraft, autoReviewOffReason } = await import('./create-session');
+const { createSession, createModels, startSession, autoReviewOffReason } = await import('./create-session');
 const { AgentInstallFailedError } = await import('@main/core/agents/ensure-agent-installed');
 
 describe('createSession reasoning effort validation', () => {
@@ -335,7 +335,7 @@ describe('createSession:所选 harness 在这台机器上还没装', () => {
     expect(state.createParams[1]).not.toHaveProperty('birthGroup');
   });
 
-  // OpenDCAI/gugu#446 手机在项目里派任务:首句落成那个群里的任务卡(稳定 id 回给手机),agent 坐任务座位。
+  // OpenDCAI/gugu#446 手机在项目里派任务:首句落成那个群里的 Agent 卡(稳定 id 回给手机),agent 坐任务座位。
   it('派任务:首句带上卡的稳定 id 与派出的群,进群坐任务座位,卡的 id 回给发起方', async () => {
     const result = await createSession(
       { projectId: 'proj-1', harness: 'codex', prompt: '修好登录页', sessionView: 'general', chatId: 'chat-project-1', taskChatId: 'chat-project-1' },
@@ -611,47 +611,33 @@ describe('mobile creation Fast reaches the shared initial document', () => {
 });
 
 
-describe('attachment draft creation preflight and deferred launch', () => {
-  const sessionId = '4f405045-a722-4eef-a2e3-bf9cf8772294';
+describe('a first turn with files', () => {
   const messageId = 'cd19884e-fbc1-48b4-a9e8-50ef2774fe35';
+  const photo = { itemId: 'item-photo', name: 'photo.png', mimeType: 'image/png', sizeBytes: 3, promptText: '[附件] photo.png (image/png)' };
   beforeEach(() => {
     state.agentStatus = 'available'; state.calls = []; state.createParams = []; state.commitCount = 0; state.finalizeCount = 0;
     state.lifeEnqueued = []; state.lifeEnqueueError = null; state.acpStart = { success: true };
-    probe.fast = true; probe.efforts = []; probe.modelEfforts = {};
+    probe.fast = false; probe.efforts = []; probe.modelEfforts = {};
   });
-  afterEach(() => { probe.fast = false; probe.efforts = []; probe.modelEfforts = {}; });
-  it.each(['general', 'code'] as const)('%s: preserves native Fast and stable IDs without queuing a caption or starting', async sessionView => {
-    const beforeCommit = vi.fn(async () => { expect(state.commitCount).toBe(0); });
-    const result = await createAttachmentDraft({ projectId: 'proj-1', harness: 'codex', model: 'gpt-6-astra',
-      prompt: 'caption', sessionView, fastMode: true, initialMessageId: messageId, taskChatId: 'source-group' },
-    { sessionId, attachmentNames: ['photo.png'], beforeCommit });
-    expect(result).toMatchObject({ ok: true, value: { conversationId: sessionId, taskMessageId: messageId } });
-    expect(beforeCommit).toHaveBeenCalledOnce(); expect(state.commitCount).toBe(1); expect(state.finalizeCount).toBe(1);
-    const initial = (state.createParams[0] as unknown as { sessionConfig: { initialSession: Record<string, unknown> } }).sessionConfig.initialSession;
-    expect(initial).toMatchObject({ id: sessionId, initialMessageId: messageId, fastMode: true, platformModel: null, origin: { kind: 'create', firstUtterance: 'caption' } });
-    expect(initial).not.toHaveProperty('initialQueue'); expect(initial).not.toHaveProperty('initialPrompt');
-    expect(state.lifeEnqueued).toEqual([]); expect(state.calls).toEqual(['prepareCreateSession']);
-  });
-  it('uses the real file names for an attachment-only first utterance while keeping it unadmitted', async () => {
-    expect((await createAttachmentDraft({ projectId: 'proj-1', harness: 'codex', prompt: '', initialMessageId: messageId },
-      { sessionId, attachmentNames: ['photo.png', 'notes.txt'], beforeCommit: async () => {} })).ok).toBe(true);
-    expect(state.createParams[0]).toMatchObject({ sessionConfig: { initialSession: { origin: { kind: 'create', firstUtterance: 'photo.png notes.txt' } } } });
+  const initial = () => (state.createParams[0] as unknown as { sessionConfig: { initialSession: Record<string, unknown> } }).sessionConfig.initialSession;
+  it('files for the DM: created with no first turn, the file names its first utterance; the caller sends the turn', async () => {
+    expect((await createSession({ projectId: 'proj-1', harness: 'codex', prompt: '', initialMessageId: messageId, fileNames: ['photo.png', 'notes.txt'] })).ok).toBe(true);
+    expect(initial()).toMatchObject({ initialMessageId: messageId, origin: { kind: 'create', firstUtterance: 'photo.png notes.txt' } });
+    expect(initial()).not.toHaveProperty('initialQueue'); expect(initial()).not.toHaveProperty('initialPrompt');
     expect(state.lifeEnqueued).toEqual([]);
   });
-  it('does not commit or launch if durable registration beforeCommit fails', async () => {
-    const denied = Object.assign(new Error('durable registration denied'), { code: 'EACCES' });
-    await expect(createAttachmentDraft({ projectId: 'proj-1', harness: 'codex', prompt: 'caption' },
-      { sessionId, attachmentNames: ['photo.png'], beforeCommit: async () => { throw denied; } })).rejects.toBe(denied);
-    expect(state.commitCount).toBe(0); expect(state.finalizeCount).toBe(0); expect(state.lifeEnqueued).toEqual([]);
+  it('files already in the card\'s chat: queued with the first turn', async () => {
+    const result = await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'look', taskChatId: 'source-group', files: [photo] });
+    expect(result).toMatchObject({ ok: true, value: { taskMessageId: expect.any(String) } });
+    expect(initial()).toMatchObject({ taskChatId: 'source-group', initialQueue: [{ text: 'look', origin: 'manual', files: [photo] }] });
   });
   it.each([
-    { model: 'platform:deep', fastMode: true, code: 'fast_rejected' },
-    { model: 'gpt-6-astra', effort: 'not-offered', code: 'effort_rejected' },
-  ])('retains ordinary preflight rejection $code before registration', async ({ code, ...choice }) => {
-    const beforeCommit = vi.fn(async () => {});
-    expect(await createAttachmentDraft({ projectId: 'proj-1', harness: 'codex', prompt: 'caption', ...choice },
-      { sessionId, attachmentNames: ['photo.png'], beforeCommit })).toMatchObject({ ok: false, error: { code } });
-    expect(beforeCommit).not.toHaveBeenCalled(); expect(state.commitCount).toBe(0); expect(state.createParams).toEqual([]);
+    { files: [photo] },
+    { taskChatId: 'source-group', files: [{ ...photo, promptText: '' }] },
+    { fileNames: [''] },
+  ])('refuses first-turn files it cannot carry: %o', async (fields) => {
+    expect(await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'look', ...fields })).toMatchObject({ ok: false, error: { code: 'invalid_request' } });
+    expect(state.createParams).toEqual([]);
   });
   it('keeps ordinary creation on the existing first-message admission path', async () => {
     expect((await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'ordinary' })).ok).toBe(true);
@@ -661,7 +647,7 @@ describe('attachment draft creation preflight and deferred launch', () => {
 });
 
 describe('autoReviewOffReason: why Auto mode is off on the create menu (#3940)', () => {
-  const signedOut = { cliVersion: '2.1.318', versionTooOld: false, nativeReady: false, nativeReviewer: false };
+  const signedOut = { cliVersion: '2.1.318', versionFloor: true, versionTooOld: false, nativeReady: false, nativeReviewer: false };
 
   it('a Gugu-model session on a machine with no Claude login shows the host reason, not "cannot confirm"', () => {
     expect(autoReviewOffReason({ ...signedOut, hostVerdict: true, hostReason: 'taskConfig.reviewNoReviewer' }))
@@ -675,6 +661,15 @@ describe('autoReviewOffReason: why Auto mode is off on the create menu (#3940)',
       .toBe('taskConfig.reviewEligibilityUnknown');
     expect(autoReviewOffReason({ ...signedOut, versionTooOld: true, hostVerdict: true, hostReason: 'taskConfig.reviewNoReviewer' }))
       .toBe('taskConfig.reviewVersionUnsupported');
+  });
+
+  it('an unknown version is no reason for a harness without a version floor: a CLI that does not offer Auto says so', () => {
+    // Codex declares no minimum version, so the host never reads it. A signed-in Codex whose own modes lack auto-review
+    // (0.153.0) must not read as "eligibility could not be confirmed".
+    const codex = { cliVersion: undefined, versionFloor: false, versionTooOld: false, hostVerdict: false, hostReason: undefined };
+    expect(autoReviewOffReason({ ...codex, nativeReady: true, nativeReviewer: false })).toBe('taskConfig.reviewNativeUnavailable');
+    expect(autoReviewOffReason({ ...codex, nativeReady: false, nativeReviewer: false })).toBe('taskConfig.reviewEligibilityUnknown');
+    expect(autoReviewOffReason({ ...codex, nativeReady: true, nativeReviewer: true })).toBe('taskConfig.reviewUnavailable');
   });
 
   it('a native login keeps the native reasons', () => {

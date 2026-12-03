@@ -3,6 +3,7 @@
 // row offers 「更新到 vX」 — installed the one way (phoneApps.installFromMarket), asked only when it asks for more. Without
 // it an App's fixes never reach the phone. The phone's App store is played here; its install is measured in phoneApps76.
 import { act, createElement, Fragment, useState } from 'react'
+import type { Device } from '@gugu/core/shared/types/chat'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../../support/testHarness'
 
@@ -37,8 +38,9 @@ const { useOfferedVersions } = await import('../../../../apps/desktop/src/compon
 const { queryClient } = await import('../../../../apps/desktop/src/lib/replica')
 const { notifyManager } = await import('@tanstack/react-query')
 const { PhoneAppManage } = await import('../../../../apps/desktop/src/components/settings/PhoneAppManage')
-const { marketUpdates, installedExtensions, useInstalledApps } = await import('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions')
-const { definePhoneStore } = await import('../../../../apps/desktop/src/session/renderer/features/extensions/extensions-api')
+const { marketUpdates, installedApps, useInstalledApps } = await import('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps')
+const { definePhoneStore } = await import('../../../../apps/desktop/src/session/renderer/features/apps/apps-api')
+const { createRemoteAppsHost } = await import('../../../../apps/desktop/src/session/renderer/features/apps/apps-host')
 
 // What is installed on this phone, as the phone's App store keeps it (phoneApps.ts `listed`), told to the replica on a change.
 const app = (id: string, name: string) => ({ id, name, version: '1.0.0', apiVersion: 4, defaultLocale: 'en', entry: 'index.html', contributes: { tabs: [{ name: 'main', title: name }] } })
@@ -64,7 +66,7 @@ definePhoneStore({
 /** phoneApps' `tell` as played here: the list told to the replica, and the market asked again when a version changed (that
  * the store itself asks on a version change is measured on the real store, phoneApps76). */
 const tell = (versionChanged = false) => {
-  installedExtensions.set(['phone'], listed())
+  installedApps.set(['phone'], listed())
   if (versionChanged) void marketUpdates.refresh('phone')
 }
 
@@ -254,11 +256,47 @@ describe('「App」 on the phone: an App’s settings page', () => {
     await until('uninstalled', () => phone.uninstall.mock.calls.length === 1)
     await until('back on the list', () => page('[data-testid="app-manage-page"]') === null)
   })
+
+  it('a rejected phone uninstall reports the failure and returns to the App settings', async () => {
+    phone.uninstall.mockRejectedValueOnce(new Error('Cannot remove Notes'))
+    await harness.render(createElement(Apps))
+    await marketAnswered(1)
+    await open('notes')
+    await act(async () => { page('[data-testid="app-manage-uninstall-action"]')!.click() })
+    await act(async () => { page('[data-testid="settings-apps-uninstall-confirm"]')!.click() })
+    expect(page('[data-testid="settings-apps-uninstall-sheet"]')).toBeNull()
+    expect(page('[data-testid="app-manage-page"]')).not.toBeNull()
+    expect(page('[data-testid="settings-apps-failed"]')?.textContent).toContain('Cannot remove Notes')
+  })
+
+  it('an uninstall on another device keeps the grants when this phone still has the App', async () => {
+    const device: Device = {
+      device_id: 'other-desktop', label: 'Other desktop', hostname: 'desktop',
+      platform: 'macos', status: 'online', is_online: true, last_seen_at: '',
+      capabilities: { terminals: [], runtimes: [] },
+    }
+    const host = createRemoteAppsHost(device.device_id, async () => null, () => () => undefined)
+    const uninstall = vi.fn<typeof host.api.uninstall>().mockRejectedValue(new Error('Remote uninstall refused'))
+    const onClose = vi.fn()
+    installedApps.set(['phone'], listed())
+    installedApps.set([host.key], listed())
+    await harness.render(createElement(PhoneAppManage, {
+      extensionId: 'notes', gone: false, onClose, remote: {
+        host: { ...host, api: { ...host.api, uninstall } }, device, devices: [device],
+      },
+    }))
+    await until('remote app management', () => page('[data-testid="app-manage-page"]') !== null)
+    await act(async () => { page('[data-testid="app-manage-uninstall-action"]')!.click() })
+    await act(async () => { page('[data-testid="settings-apps-uninstall-confirm"]')!.click() })
+    expect(uninstall).toHaveBeenCalledExactlyOnceWith({ extensionId: 'notes', lastAnywhere: false })
+    expect(page('[data-testid="settings-apps-failed"]')?.textContent).toContain('Remote uninstall refused')
+    expect(onClose).not.toHaveBeenCalled()
+  })
 })
 
 // owner 10-19: a market App's versions — its 「自动更新」 switch and every version, any of which installs.
 describe('「App」 on the phone: a market App’s versions and its 「自动更新」', () => {
-  const versionRow = (version: string) => page(`[data-testid="extension-history-notes-${version}"]`)
+  const versionRow = (version: string) => page(`[data-testid="app-history-notes-${version}"]`)
   const history = [
     { version: '1.2.0', publishedAt: '2026-10-18T00:00:00Z', releaseNotes: 'Needs more', apiVersion: 4, minAppVersion: '9.0.0', yanked: null, compat: { reason: 'needs-newer-app', gate: 'semver', minAppVersion: '9.0.0' } },
     { version: '1.1.0', publishedAt: '2026-10-17T00:00:00Z', releaseNotes: '- Faster', apiVersion: 4, minAppVersion: '0.1.0', yanked: null, compat: null },

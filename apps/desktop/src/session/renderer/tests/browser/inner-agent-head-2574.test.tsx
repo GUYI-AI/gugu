@@ -37,11 +37,11 @@ it('the agent head row ends in the fold button and keeps the name\'s room on hov
       <SessionLocalizationProvider>
         <div style={{ width: 260 }}>
           <InnerHeadRowLayout headKey="agent" name={LONG_NAME} avatar={avatar} active onOpen={() => {}} trailingButtons={1}>
-            <InnerSidebarFoldButton />
+            <InnerSidebarFoldButton onClick={() => {}} />
           </InnerHeadRowLayout>
           <InnerHeadRowLayout headKey="room" name={LONG_NAME} avatar={avatar} active={false} onOpen={() => {}} trailingButtons={2}>
             <span data-first-button="" className="block size-7" />
-            <InnerSidebarFoldButton />
+            <InnerSidebarFoldButton onClick={() => {}} />
           </InnerHeadRowLayout>
         </div>
       </SessionLocalizationProvider>

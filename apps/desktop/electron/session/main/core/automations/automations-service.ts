@@ -43,7 +43,7 @@ import { mapAutomationRunRowToAutomationRun } from './utils';
 
 const headRun = alias(automationRuns, 'head_run');
 
-export type AutomationsServiceHooks = {
+type AutomationsServiceHooks = {
   'automation:created': (automation: Automation) => void | Promise<void>;
   'automation:updated': (automation: Automation) => void | Promise<void>;
   'automation:enabled': (automation: Automation) => void | Promise<void>;

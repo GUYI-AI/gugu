@@ -23,7 +23,7 @@ export type ProductTourState = { step: TourStepId; status: 'active' | 'skipped' 
 const KEY = 'productTour'
 
 /** 没有 = 没看过。格式坏了 throw:❌ 悄悄当成没看过、把人家的进度清零。 */
-export function parseProductTourState(config: Record<string, unknown>): ProductTourState | null {
+function parseProductTourState(config: Record<string, unknown>): ProductTourState | null {
   const value = config[KEY]
   if (value === undefined) return null
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid product tour progress')

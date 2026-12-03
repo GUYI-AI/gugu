@@ -36,11 +36,10 @@ function resolveBindings(custom: Overrides) {
 
   for (const id of ids) {
     const chord = custom[id];
-    if (chord && !COMMANDS[id].systemShortcut) addOwner(assigned, chord, id);
+    if (chord) addOwner(assigned, chord, id);
   }
   for (const id of ids) {
     const def = COMMANDS[id];
-    if (def.systemShortcut) continue;
     const fallback = resolveDefaultHotkey(def);
     const owner = fallback && otherOwner(assigned, id, fallback);
     if (owner) displaced.set(id, owner);

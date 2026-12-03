@@ -16,15 +16,14 @@ import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatMo
 import type { AgentStatusView } from '@gugu/core/shared/agentStatus'
 import { DisclosedFailure, type AgentInboxSource } from '@gugu/core/local/agent/agentInboxReader'
 
-export interface SessionpageDeliveryReceipt {
+interface SessionpageDeliveryReceipt {
   turnId: string
   completion: Promise<void>
   queued?: boolean
 }
 
-
 /** The session-backend module-boundary surface this registry needs (injected by main.ts from the loaded .cjs). */
-export interface EmdashDeliveryBridge {
+interface EmdashDeliveryBridge {
   /** The host's session lifecycle owner: its one queue entry. */
   sessionLife(): {
     enqueue(input: { sessionId: string; text: string; kind: 'inbox-batch'; sources: readonly (AgentInboxSource & { agentUserId: string })[] }): { seq: number; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown' }
@@ -68,6 +67,7 @@ export interface LocalSessionFacts {
   status: AgentStatusView | null
   isPinned: boolean
   lastInteractedAt: string | null
+  model?: import('../session/main/core/sessions/session-model-fact').SessionModel
 }
 
 export interface LocalSessionPeer {
@@ -87,6 +87,7 @@ export interface LocalSessionPeer {
   last_active_at: string | null
   /** The harness engine recorded in the local agent roster. */
   engine?: string
+  model?: import('../session/main/core/sessions/session-model-fact').SessionModel
 }
 
 /**
@@ -100,32 +101,10 @@ export function resolveLocalSessionPeers(
   identities: readonly LocalSessionPeerIdentity[],
   sessions: readonly LocalSessionFacts[],
 ): LocalSessionPeer[] {
-  const byId = new Map<string, LocalSessionPeerIdentity>()
-  for (const row of identities) {
-    if (!SESSION_IDENTITY_UUID_RE.test(row.id)) {
-      throw new Error(`local peers identity lookup: invalid identity.users.id ${JSON.stringify(row.id)}`)
-    }
-    if (byId.has(row.id)) throw new Error(`local peers identity lookup: ambiguous identity.users.id ${row.id}`)
-    byId.set(row.id, row)
-  }
+  const byId = indexLocalPeerIdentities(identities)
   const missing = bindings.map((binding) => binding.guguAgentUserId).filter((id) => !byId.has(id))
   if (missing.length) throw new Error(`local peers identity lookup: no identity for mapped session(s): ${missing.join(', ')}`)
-  const identityBySession = new Map<string, string>()
-  const sessionByIdentity = new Map<string, string>()
-  for (const binding of bindings) {
-    const prior = identityBySession.get(binding.sessionId)
-    if (prior && prior !== binding.guguAgentUserId) {
-      throw new Error(`local peers identity lookup: ambiguous sessionId ${binding.sessionId} maps to ${prior} and ${binding.guguAgentUserId}`)
-    }
-    identityBySession.set(binding.sessionId, binding.guguAgentUserId)
-    const priorSession = sessionByIdentity.get(binding.guguAgentUserId)
-    if (priorSession && priorSession !== binding.sessionId) {
-      throw new Error(
-        `local peers identity lookup: identity ${binding.guguAgentUserId} maps to ${priorSession} and ${binding.sessionId}`,
-      )
-    }
-    sessionByIdentity.set(binding.guguAgentUserId, binding.sessionId)
-  }
+  validateLocalPeerBindings(bindings)
   const sessionBySession = new Map<string, LocalSessionFacts>()
   for (const entry of sessions) {
     if (!entry.title.trim()) {
@@ -161,11 +140,43 @@ export function resolveLocalSessionPeers(
       detail: session.status?.detail ?? null,
       pinned: session.isPinned,
       last_active_at: session.lastInteractedAt,
+      ...(session.model ? { model: session.model } : {}),
     }
   })
   // 侧栏那一种次序(compareByRecentActivity):最后交互新的在前,从没交互过的排最后,同一刻按会话 id ⇒ 次序稳定。
   const stamp = (peer: (typeof peers)[number]) => ({ id: peer.sessionId, activityMs: activityMs(peer.last_active_at, null) })
   return peers.sort((a, b) => compareByRecentActivity(stamp(a), stamp(b)))
+}
+
+function indexLocalPeerIdentities(identities: readonly LocalSessionPeerIdentity[]): Map<string, LocalSessionPeerIdentity> {
+  const byId = new Map<string, LocalSessionPeerIdentity>()
+  for (const row of identities) {
+    if (!SESSION_IDENTITY_UUID_RE.test(row.id)) {
+      throw new Error(`local peers identity lookup: invalid identity.users.id ${JSON.stringify(row.id)}`)
+    }
+    if (byId.has(row.id)) throw new Error(`local peers identity lookup: ambiguous identity.users.id ${row.id}`)
+    byId.set(row.id, row)
+  }
+  return byId
+}
+
+function validateLocalPeerBindings(bindings: readonly EmdashAgentRegistration[]): void {
+  const identityBySession = new Map<string, string>()
+  const sessionByIdentity = new Map<string, string>()
+  for (const binding of bindings) {
+    const prior = identityBySession.get(binding.sessionId)
+    if (prior && prior !== binding.guguAgentUserId) {
+      throw new Error(`local peers identity lookup: ambiguous sessionId ${binding.sessionId} maps to ${prior} and ${binding.guguAgentUserId}`)
+    }
+    identityBySession.set(binding.sessionId, binding.guguAgentUserId)
+    const priorSession = sessionByIdentity.get(binding.guguAgentUserId)
+    if (priorSession && priorSession !== binding.sessionId) {
+      throw new Error(
+        `local peers identity lookup: identity ${binding.guguAgentUserId} maps to ${priorSession} and ${binding.sessionId}`,
+      )
+    }
+    sessionByIdentity.set(binding.guguAgentUserId, binding.sessionId)
+  }
 }
 
 /**
@@ -177,20 +188,18 @@ export function resolveLocalSessionPeers(
 class EmdashAgentRegistry {
   readonly deliveryTargetName = 'gugu-acp'
   private bridge: EmdashDeliveryBridge | null = null
-  private readonly byAgent = new Map<string, { sessionId: string }>()
+  private readonly sessionByAgent = new Map<string, string>()
   /** Inject the session-backend module-boundary bridge (main.ts, after loadEmdashBridge). */
   setBridge(bridge: EmdashDeliveryBridge | null): void {
     this.bridge = bridge
   }
 
   registerEmdashAgent(reg: EmdashAgentRegistration): void {
-    this.byAgent.set(reg.guguAgentUserId, {
-      sessionId: reg.sessionId,
-    })
+    this.sessionByAgent.set(reg.guguAgentUserId, reg.sessionId)
   }
 
   unregister(guguAgentUserId: string): void {
-    this.byAgent.delete(guguAgentUserId)
+    this.sessionByAgent.delete(guguAgentUserId)
   }
 
   /** Owner 交接编排的同步释放点(只摘映射;ACP 会话生命周期不归这里)。 */
@@ -203,16 +212,12 @@ class EmdashAgentRegistry {
     onReleased?.()
   }
 
-
   /** Test-only owner snapshot. Production readers must use the roster identity index. */
   listBindingsForTest(): EmdashAgentRegistration[] {
     if (process.env.GUGU_SESSION_TEST_HOOKS !== '1' && process.env.VITEST !== 'true') {
       throw new Error('session-page owner snapshot is test-only')
     }
-    return Array.from(this.byAgent, ([guguAgentUserId, binding]) => ({
-      guguAgentUserId,
-      sessionId: binding.sessionId,
-    }))
+    return Array.from(this.sessionByAgent, ([guguAgentUserId, sessionId]) => ({ guguAgentUserId, sessionId }))
   }
 
   /**
@@ -221,8 +226,8 @@ class EmdashAgentRegistry {
    * commits the delivery to the control channel: if that session is dead, tryInjectSessionMessage fails loud — we
    * never silently fall back to pty for a mapped session-page agent.
    */
-  liveSessionIdByAgent(guguAgentUserId: string): string | null {
-    return this.byAgent.get(guguAgentUserId)?.sessionId ?? null
+  boundSessionIdByAgent(guguAgentUserId: string): string | null {
+    return this.sessionByAgent.get(guguAgentUserId) ?? null
   }
 
   /**
@@ -234,7 +239,7 @@ class EmdashAgentRegistry {
    * 于是本机足迹压根来不及释放 —— 一个「取消没接通」的缺陷把「孤儿」那个缺陷整个带了回来。
    */
   async cancelTurn(guguAgentUserId: string): Promise<boolean> {
-    const sessionId = this.byAgent.get(guguAgentUserId)?.sessionId
+    const sessionId = this.sessionByAgent.get(guguAgentUserId)
     if (!sessionId) return false
     return this.cancelSessionTurn(sessionId)
   }
@@ -242,10 +247,10 @@ class EmdashAgentRegistry {
   async recentActionsForAgent(
     guguAgentUserId: string,
   ): Promise<{ actions: string[]; lastActionAt: string | null } | null> {
-    const binding = this.byAgent.get(guguAgentUserId)
-    if (!binding) return null
+    const sessionId = this.sessionByAgent.get(guguAgentUserId)
+    if (sessionId === undefined) return null
     const summary = (await this.bridge?.emdashSessionSummaries())
-      ?.find((candidate) => candidate.sessionId === binding.sessionId)
+      ?.find((candidate) => candidate.sessionId === sessionId)
     if (!summary) return null
     return {
       actions: summary.recentActions ?? [],
@@ -255,11 +260,8 @@ class EmdashAgentRegistry {
   }
 
   async deliveryKeyForSession(sessionId: string): Promise<string | null> {
-    if ([...this.byAgent.values()].some((binding) => binding.sessionId === sessionId)) {
-      return sessionId
-    }
-    const summaries = await this.bridge?.emdashSessionSummaries()
-    return summaries?.some((summary) => summary.sessionId === sessionId) ? sessionId : null
+    if ([...this.sessionByAgent.values()].some(boundId => boundId === sessionId)) return sessionId
+    return (await this.bridge?.emdashSessionSummaries())?.some((summary) => summary.sessionId === sessionId) ? sessionId : null
   }
 
   async isSessionTurnInFlight(sessionId: string): Promise<boolean> {
@@ -268,15 +270,8 @@ class EmdashAgentRegistry {
     return summary?.isGenerating === true
   }
 
-  /**
-   * Host credential-recovery admission (`SessionpageDeliveryTarget.waitUntilReady`): after the host reopens this
-   * platform ACP session, the recovery coordinator waits here before it publishes `live`. The reopen entry
-   * (`reloadEmdashSession`) already awaited `session/load`, so the gugu-acp control channel's admission signal is
-   * that the reloaded session is registered and not closing in the host's summaries. ❌ never resolve ready for a
-   * session that is gone or closing — fail loud, the same shape as the other native owners' admission waiters
-   * (`codex-app-server` / `claude` / `opencode-serve`). Without this the recovery gate threw
-   * `sessionpage owner gugu-acp has no admission waiter`, stranding group @-inbox messages behind a failed gate.
-   */
+  /** Credential recovery waits for this after `session/load` before publishing `live`.
+   * A missing or closing summary keeps the inbox admission gate closed. */
   async waitUntilReady(sessionId: string): Promise<void> {
     const summary = (await this.bridge?.emdashSessionSummaries())
       ?.find((candidate) => candidate.sessionId === sessionId)

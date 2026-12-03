@@ -114,6 +114,65 @@ it('keeps the running task Send action until its local outbox commit resolves', 
   expect(onStop).not.toHaveBeenCalled()
 })
 
+it('keeps later edits in the composer when the earlier submission commits', async () => {
+  Object.assign(state(), { accountId: 'owner', valid: () => true })
+  const commit = Promise.withResolvers<void>()
+  const onSend = vi.fn(() => commit.promise)
+  await renderWithAppProviders(harness, createNode(SessionConversation, {
+    timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId: 'late-composer-edit', agentName: 'Test agent', sessionRuntime: 'acp',
+    respondingItemId: null, onRespond: vi.fn(), onSend, pendingSends: [], sending: false, agentWorking: false,
+    onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
+  }))
+  const field = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
+  await waitForCondition(() => !!field(), 'task composer ready')
+  await act(async () => writeComposer(field(), 'first input'))
+  await act(async () => harness.container.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!.click())
+  expect(onSend).toHaveBeenCalledExactlyOnceWith('first input', [], undefined)
+  await act(async () => writeComposer(field(), 'next input'))
+  await act(async () => { commit.resolve() })
+  expect(readComposer(field())).toBe('next input')
+})
+
+it('rechecks the current send guard for the same task after its attachment finishes', async () => {
+  Object.assign(state(), { accountId: 'owner', valid: () => true })
+  vi.spyOn(sessionPublication, 'getRendererSession').mockReturnValue({ user: { id: 'owner' } } as NonNullable<ReturnType<typeof sessionPublication.getRendererSession>>)
+  vi.spyOn(chatService, 'getOrCreateDM').mockResolvedValue('agent-dm')
+  const upload = Promise.withResolvers<void>()
+  const place = vi.spyOn(attachmentEndpoint, 'placeTurnFile').mockImplementation(async file => {
+    await upload.promise
+    return { itemId: 'uploaded', name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` }
+  })
+  const onSend = vi.fn(async () => {}), before = vi.fn()
+  const props = {
+    timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId: 'later-send-guard', agentName: 'Test agent', agentUserId: 'agent', sessionRuntime: 'acp' as const,
+    respondingItemId: null, onRespond: vi.fn(), onSend, onBeforeSend: before, pendingSends: [], sending: false, agentWorking: false,
+    onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
+  }
+  await renderWithAppProviders(harness, createNode(SessionConversation, props))
+  const field = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
+  await waitForCondition(() => !!field(), 'task composer ready')
+  try {
+    await act(async () => writeComposer(field(), 'keep this draft'))
+    const picker = harness.container.querySelector<HTMLInputElement>('input[type="file"]')!
+    Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['attachment'], 'waiting.txt', { type: 'text/plain' })] })
+    await act(async () => picker.dispatchEvent(new Event('change', { bubbles: true })))
+    await waitForCondition(() => place.mock.calls.length === 1, 'fixture upload started')
+    await act(async () => harness.container.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!.click())
+    expect(before).toHaveBeenCalledOnce()
+    expect(onSend).not.toHaveBeenCalled()
+
+    const replacement = vi.fn(() => { throw new Error('submission unavailable') })
+    await renderWithAppProviders(harness, createNode(SessionConversation, { ...props, onBeforeSend: replacement }))
+    await act(async () => { upload.resolve() })
+    expect(replacement).toHaveBeenCalledOnce()
+    expect(before).toHaveBeenCalledOnce()
+    expect(onSend).not.toHaveBeenCalled()
+    expect(readComposer(field())).toBe('keep this draft')
+  } finally {
+    upload.resolve()
+  }
+})
+
 
 it('does not republish transcript commands while typing or clearing a phone draft', async () => {
   const onSend = vi.fn(async () => {})
@@ -212,9 +271,8 @@ it('adding a file creates a new submission without settling the earlier text-onl
   Object.assign(state(), { accountId: 'owner', valid: () => true })
   vi.spyOn(sessionPublication, 'getRendererSession').mockReturnValue({ user: { id: 'owner' } } as NonNullable<ReturnType<typeof sessionPublication.getRendererSession>>)
   vi.spyOn(chatService, 'getOrCreateDM').mockResolvedValue('agent-dm')
-  vi.spyOn(attachmentEndpoint, 'prepareTaskAttachment').mockResolvedValue(null)
-  vi.spyOn(attachmentEndpoint, 'placeTaskAttachment').mockImplementation(async file => ({ itemId: 'uploaded', version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size }))
-  const onSend = vi.fn<(text: string, files?: import('@gugu/session-core/session-record/contract').TurnFileRef[]) => Promise<void>>()
+  vi.spyOn(attachmentEndpoint, 'placeTurnFile').mockImplementation(async file => ({ itemId: 'uploaded', name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` }))
+  const onSend = vi.fn<(text: string, files?: import('@gugu/session-core/session-record/contract').TurnFile[]) => Promise<void>>()
     .mockRejectedValueOnce(new Error('first refused')).mockResolvedValue(undefined)
   await renderWithAppProviders(harness, createNode(SessionConversation, {
     timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId: 'attachment-intent', agentUserId: 'agent', agentName: 'Test agent', sessionRuntime: 'acp',

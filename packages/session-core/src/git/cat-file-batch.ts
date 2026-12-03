@@ -11,7 +11,7 @@ type Pending = {
   reject: (error: Error) => void;
 };
 
-export type CatFileBatchOptions = {
+type CatFileBatchOptions = {
   exec: BoundExec;
 };
 

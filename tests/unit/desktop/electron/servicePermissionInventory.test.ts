@@ -4,45 +4,50 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createDesktopGuguMcpHost } from '../../../../apps/desktop/electron/acp-engine-utils'
-import { setExtensionCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
+import { isProjectMountAlias } from '../../../../apps/desktop/electron/mcp/gugu-project-tool'
+import { setAppCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { createAllFamilies } from '../../../../apps/desktop/electron/device-actions/families'
 import { CORE_TOOL_RISKS, DEVICE_ACTION_RISKS } from '../../../../apps/desktop/electron/permissions/inventory'
 
 describe('service permission risk inventory', () => {
-  it('classifies the entire actual MCP composition, including catalog-only tools and both provision roles', async () => {
+  it('classifies the entire actual MCP composition, including catalog-only tools', async () => {
     const names = new Set<string>()
-    setExtensionCheckAvailable(true)
+    setAppCheckAvailable(true)
     try {
-      for (const assistant of [false, true]) {
-        const host = createDesktopGuguMcpHost()
-        const client = new Client({ name: 'permission-inventory', version: '1' })
-        try {
-          await host.start()
-          const grant = await host.grant('permission-inventory', {
-            kind: 'social', ...(assistant ? { personalAssistant: true as const } : {}),
-            expectedOwnerUserId: 'inventory-owner', subjectId: 'inventory-agent', agentId: 'inventory-agent',
-            supabaseUrl: 'https://supabase.invalid', anonKey: 'test', threadRootId: null,
-            guguHome: join(tmpdir(), 'permission-inventory'), getAccessToken: async () => 'test',
-            runSessionAction: async () => ({}), runExtensionAction: async () => ({}),
-            webSearch: { available: () => true, run: async () => '' },
-          })
-          await client.connect(new StreamableHTTPClientTransport(new URL(grant.url), {
-            requestInit: { headers: { Authorization: `Bearer ${grant.capability}` } },
-          }))
-          for (const tool of (await client.listTools()).tools) names.add(tool.name)
-          let rows: string | null = '20'
-          while (rows) {
-            const result = await client.callTool({ name: 'catalog_list', arguments: { rows } })
-            expect(result.isError).not.toBe(true)
-            const text = (result.content as { type: string; text: string }[])[0]!.text
-            const page = JSON.parse(text) as { next: string | null; items: { call?: string }[] }
-            for (const item of page.items) if (item.call) names.add(item.call.split('(')[0]!)
-            rows = page.next
-          }
-        } finally { await client.close(); await host.dispose() }
-      }
-    } finally { setExtensionCheckAvailable(false) }
-    expect(Object.keys(CORE_TOOL_RISKS).sort()).toEqual([...names].sort())
+      const host = createDesktopGuguMcpHost()
+      const client = new Client({ name: 'permission-inventory', version: '1' })
+      try {
+        await host.start()
+        const grant = await host.grant('permission-inventory', {
+          kind: 'social',
+          expectedOwnerUserId: 'inventory-owner', subjectId: 'inventory-agent', agentId: 'inventory-agent',
+          supabaseUrl: 'https://supabase.invalid', anonKey: 'test',
+          guguHome: join(tmpdir(), 'permission-inventory'), getAccessToken: async () => 'test',
+          runSessionAction: async () => ({}), runAppAction: async () => ({}),
+          webSearch: { available: () => true, run: async () => '' },
+        })
+        await client.connect(new StreamableHTTPClientTransport(new URL(grant.url), {
+          requestInit: { headers: { Authorization: `Bearer ${grant.capability}` } },
+        }))
+        for (const tool of (await client.listTools()).tools) names.add(tool.name)
+        let rows: string | null = '20'
+        while (rows) {
+          const result = await client.callTool({ name: 'catalog_list', arguments: { rows } })
+          expect(result.isError).not.toBe(true)
+          const text = (result.content as { type: string; text: string }[])[0]!.text
+          const page = JSON.parse(text) as { next: string | null; items: { call?: string }[] }
+          for (const item of page.items) if (item.call) names.add(item.call.split('(')[0]!)
+          rows = page.next
+        }
+      } finally { await client.close(); await host.dispose() }
+    } finally { setAppCheckAvailable(false) }
+    // The project aliases remain callable through catalog_call during the compatibility window.
+    // They are deliberately absent from both discovery surfaces.
+    expect(Object.keys(CORE_TOOL_RISKS).filter((name) => !isProjectMountAlias(name)).sort()).toEqual([...names].sort())
+    for (const name of ['project_list', 'project_get', 'project_add_folder', 'project_remove_folder',
+      'project_add_device', 'project_remove_device', 'project_restore_device']) {
+      expect(CORE_TOOL_RISKS[name]).toBeDefined()
+    }
     // app_check drives a real page; project operations also change group access, despite their names.
     expect(CORE_TOOL_RISKS.app_check).toEqual({ risk: 'high', effect: 'execute' })
     expect(CORE_TOOL_RISKS.project_get).toEqual({ risk: 'high', effect: 'social' })

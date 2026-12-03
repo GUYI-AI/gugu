@@ -22,10 +22,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveGuguHome } from '@gugu/core';
-import { quoteShellArg } from '@main/utils/shellEscape';
+import { quoteShellArg } from '../../../../foundation/shell-escape';
 import { type HelperFs, pathWithFirst, writeHelperScripts } from './server-browser-env';
 
-export const GUGU_NODE = 'gugu-node';
+const GUGU_NODE = 'gugu-node';
 
 /** 脚本里那行说明。批处理按控制台的 OEM 代码页读,所以只用 ASCII。 */
 const NOTE = "gugu's own Node. gugu rewrites this file at every start: a change here does not last.";
@@ -36,7 +36,7 @@ const isAscii = (text: string) => /^[\x20-\x7e]*$/.test(text);
  * 脚本的正文,按文件名。`node` = 按 node 跑的那个可执行文件;`electron` = 它是 Electron(桌面上的咕咕自己):设
  * ELECTRON_RUN_AS_NODE 让它按 node 跑。真 node(server)不设。
  */
-export function guguNodeScripts(node: string, platform: NodeJS.Platform, electron: boolean): Record<string, string> {
+function guguNodeScripts(node: string, platform: NodeJS.Platform, electron: boolean): Record<string, string> {
   const sh = (target: string) =>
     [
       '#!/bin/sh',
@@ -120,7 +120,7 @@ export function installGuguNode(options: {
 }
 
 /** 记下(或清掉)`gugu-node` 所在的目录;同 setServerBrowserHelpers。 */
-export function setGuguNodeDir(dir: string | null): void {
+function setGuguNodeDir(dir: string | null): void {
   installedDir = dir;
 }
 

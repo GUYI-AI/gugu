@@ -5,14 +5,14 @@ import { completesPhoneBack, GestureVelocity } from './gestureVelocity'
 import { skipMobileTransition } from './navigateMobile'
 
 export type PhoneChatMotionState = { shown: boolean; enabled: boolean; place: string | null; onBack: () => void }
-export const NATIVE_BACK_PROGRESS_EVENT = 'gugu:native-back-progress'
+const NATIVE_BACK_PROGRESS_EVENT = 'gugu:native-back-progress'
 
 /** One interaction drives the existing page and its actual root underneath; no copied chat tree. */
 export function installPhoneChatMotion(page: HTMLElement, underlay: HTMLElement, dim: HTMLElement,
   state: () => PhoneChatMotionState, ios: boolean) {
   let controls: { stop(): void } | undefined
   let generation = 0
-  let mode: 'idle' | 'slide' | 'native' | 'ios' = 'idle'
+  let nativeGesture = false
   let distance = 0, finishing = false
   let touch: { id: number; x: number; y: number; moved: boolean; velocity: GestureVelocity } | null = null
   const canBack = () => state().shown && state().enabled && !isSheetOpen() && document.visibilityState !== 'hidden'
@@ -20,7 +20,7 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: HTMLElement,
   const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const stop = () => { generation++; controls?.stop(); controls = undefined }
   const reset = () => {
-    stop(); mode = 'idle'; finishing = false; touch = null; distance = 0
+    stop(); nativeGesture = false; finishing = false; touch = null; distance = 0
     for (const property of ['border-radius', 'opacity']) page.style.removeProperty(property)
     if (state().shown) page.style.removeProperty('transform')
     else page.style.transform = 'scale(0)'
@@ -59,7 +59,6 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: HTMLElement,
     if (!canBack()) return false
     if (finishing) return true
     skipMobileTransition()
-    if (mode !== 'native') mode = 'slide'
     slideBack()
     return true
   }
@@ -67,12 +66,12 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: HTMLElement,
     const data = (event as CustomEvent<{ phase?: string; progress?: number }>).detail
     if (!data) return
     if (data.phase === 'cancelled') {
-      if (mode === 'native' && !finishing) spring(distance, 0, paintSlide, reset)
+      if (nativeGesture && !finishing) spring(distance, 0, paintSlide, reset)
       return
     }
     if (!canBack() || finishing || typeof data.progress !== 'number' || !Number.isFinite(data.progress)) return
-    if (data.phase === 'started') { reset(); skipMobileTransition(); mode = 'native' }
-    if (mode !== 'native' || (data.phase !== 'started' && data.phase !== 'progressed')) return
+    if (data.phase === 'started') { reset(); skipMobileTransition(); nativeGesture = true }
+    if (!nativeGesture || (data.phase !== 'started' && data.phase !== 'progressed')) return
     // Either system edge pulls the page the way it came in: back always leaves to the right, as the button does.
     const x = width() * Math.max(0, Math.min(1, data.progress))
     if (!reduced()) paintSlide(x)
@@ -96,7 +95,7 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: HTMLElement,
     if (!touch.moved && (dx <= 8 || dx <= Math.abs(dy))) return
     if (!event.cancelable) { reset(); return }
     event.preventDefault()
-    if (!touch.moved) { stop(); skipMobileTransition(); touch.moved = true; mode = 'ios' }
+    if (!touch.moved) { stop(); skipMobileTransition(); touch.moved = true; nativeGesture = false }
     touch.velocity.add(point.clientX, point.clientY, event.timeStamp)
     if (!reduced()) paintSlide(Math.max(0, Math.min(width(), dx)))
     else distance = Math.max(0, Math.min(width(), dx))
@@ -128,7 +127,7 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: HTMLElement,
     back, reset,
     open() {
       if (!canBack()) return
-      reset(); skipMobileTransition(); mode = 'slide'
+      reset(); skipMobileTransition()
       if (!reduced()) paintSlide(width())
       spring(width(), 0, paintSlide, reset)
     },

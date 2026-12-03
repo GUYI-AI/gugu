@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalePreference } from '@/i18n';
 import type { ProjectFolder } from '@shared/core/projects/project-folders';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
-import { ProjectFolderCard, shortHome, FAN_MAX_ROWS, FAN_ROW_MAX, fanPlace } from './project-folder-card';
+import { ProjectFolderCard, shortHome, FAN_MAX_ROWS, FAN_ROW_MAX, fanPlace, groupCardFanLayout } from './project-folder-card';
 import { UNANSWERED_AFTER_MS, useProjectFolders, type ProjectFoldersState } from './project-folders';
 import { foldersInScope } from './project-run-machine';
 import { machineRegistry } from '@renderer/lib/machine-routing';
@@ -42,6 +42,8 @@ vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
 vi.mock('@renderer/lib/stores/app-state', () => ({
   sidebarStore: { placement: { entries: mocks.entries } },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ sidebarStore: (await import('@renderer/lib/stores/app-state')).sidebarStore, bindAppState: () => {} }));
 vi.mock('@renderer/lib/chat/sender-avatar', () => ({
   senderAvatarUrl: (fromId: string) => `avatar:${fromId}`,
   senderAvatarChanges: { get: () => 0, subscribe: () => () => {} },
@@ -114,6 +116,8 @@ describe('ProjectFolderCard', () => {
     vi.stubGlobal('CustomEvent', dom.window.CustomEvent);
     vi.stubGlobal('KeyboardEvent', dom.window.KeyboardEvent);
     vi.stubGlobal('localStorage', dom.window.localStorage);
+    // The machine row fits itself in a ResizeObserver callback; jsdom has no layout, so it never fires here.
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     container = dom.window.document.querySelector('#root') as HTMLDivElement;
     root = createRoot(container);
     setLocalePreference('zh-CN');
@@ -132,6 +136,7 @@ describe('ProjectFolderCard', () => {
   async function renderCard(
     state: ProjectFoldersState,
     extra: {
+      header?: React.ComponentProps<typeof ProjectFolderCard>['header'];
       onAttach?: (machine: string | null) => void;
       onAddMachine?: () => void;
       onDropFolder?: (file: File) => void;
@@ -148,6 +153,7 @@ describe('ProjectFolderCard', () => {
           React.createElement(ProjectFolderCard, {
             projectId: 'p1',
             projectName: 'gugu',
+            header: extra.header,
             folders: state,
             memberIds: extra.memberIds,
             machines: extra.machines ?? [null],
@@ -188,36 +194,36 @@ describe('ProjectFolderCard', () => {
       { projectId: 'p2', sessionId: 's9', group: 'working', time: 3, title: 'c' },
     ]);
     await renderCard(stateOf({}));
-    expect(container.textContent).toContain('2 个会话');
+    expect(container.textContent).toContain('2 个 Agent');
     expect(container.textContent).toContain('1 个运行中');
     expect(container.textContent).not.toContain('2 个运行中');
     // 在跑的那个会话从根目录开工 ⇒ 根目录那页写「1 个会话在此运行」。
-    expect(papers().find((p) => p.getAttribute('title') === '/www/gugu')?.textContent).toContain('1 个会话在此运行');
+    expect(papers().find((p) => p.getAttribute('title') === '/www/gugu')?.textContent).toContain('1 个 Agent 在此运行');
     // 头像只来自这个项目自己的会话。
     expect([...container.querySelectorAll('img')].map((img) => img.getAttribute('src')).sort()).toEqual(['avatar:session:s1', 'avatar:session:s2']);
   });
 
-  it('counts each session once and explains six visible agents plus two more', async () => {
+  it('counts each session once and explains three visible agents plus five more', async () => {
     const entries = Array.from({ length: 8 }, (_, i) => ({
       projectId: 'p1', sessionId: `s${i}`, group: null, time: 8 - i, title: `agent ${i}`,
     }));
     mocks.entries.set('p1', [...entries, entries[0]!]);
     await renderCard(stateOf({}));
-    expect(container.textContent).toContain('8 个会话');
-    expect(container.querySelectorAll('.gg-folder-card__agents img')).toHaveLength(6);
+    expect(container.textContent).toContain('8 个 Agent');
+    expect(container.querySelectorAll('.gg-folder-card__agents img')).toHaveLength(3);
     expect(container.querySelector('.gg-folder-card__agents')?.getAttribute('title')).toBe('共 8 个 Agent');
     const more = container.querySelector('.gg-folder-card__more');
-    expect(more?.textContent).toBe('共 8 个');
-    expect(more?.getAttribute('aria-label')).toBe('另有 2 个 Agent');
-    expect(more?.getAttribute('title')).toBe('agent 6\nagent 7');
+    expect(more?.textContent).toBe('8');
+    expect(more?.getAttribute('aria-label')).toBe('另有 5 个 Agent');
+    expect(more?.getAttribute('title')).toBe('agent 3\nagent 4\nagent 5\nagent 6\nagent 7');
   });
 
   it('says how many sessions started in a folder even when none is running, and drops the stale fresh mark', async () => {
     const stale = { ...OTHER, attachedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString() };
     await renderCard(stateOf({ folders: [...shown(ROOT, WT), { ...stale, offline: false, deviceId: null }], fresh: stale.workspaceId }));
     // WT 里开过一个会话、此刻歇着:写「1 个会话」,❌「还没有会话」。
-    expect(papers().find((p) => p.getAttribute('title') === '/www/gugu-wt')?.textContent).toContain('1 个会话');
-    expect(papers().find((p) => p.getAttribute('title') === '/www/gugu-supabase')?.textContent).toContain('暂无会话');
+    expect(papers().find((p) => p.getAttribute('title') === '/www/gugu-wt')?.textContent).toContain('1 个 Agent');
+    expect(papers().find((p) => p.getAttribute('title') === '/www/gugu-supabase')?.textContent).toContain('暂无 Agent');
     // 十分钟前挂上的不再标「刚挂上」。
     expect(container.textContent).not.toContain('刚添加');
   });
@@ -237,7 +243,16 @@ describe('ProjectFolderCard', () => {
     const foot = container.querySelector('.gg-folder-card__machines')?.textContent ?? '';
     expect(foot).toContain('这台电脑');
     expect(foot).toContain('d15');
+    expect(container.querySelector('[data-testid="project-folder-machines-more"]'), 'both fit: no +N').toBeNull();
     expect(container.querySelector('[data-testid="project-folder-stale"]'), 'read this time: no stale mark').toBeNull();
+  });
+
+  it('lists online machines before offline ones on the card', async () => {
+    await renderCard(stateOf({}), {
+      machines: ['off-1', 'on-1', 'off-2', 'on-2'],
+      machineOf: (deviceId) => ({ label: deviceId ?? '这台电脑', online: deviceId?.startsWith('on') === true, kind: 'server' }),
+    });
+    expect([...container.querySelectorAll('.gg-folder-card__machines > .gg-folder-chip')].map((chip) => chip.textContent)).toEqual(['on-1', 'on-2', 'off-1', 'off-2']);
   });
 
   it('labels a folder whose machine’s project list could not be read this time', async () => {
@@ -265,7 +280,7 @@ describe('ProjectFolderCard', () => {
     // 摊开不换节点、不挪顺序:同一批 DOM 节点原地变位置,浏览器才有过渡可走(挪动 / 新挂的节点会瞬移)。
     expect(papers().length).toBe(nodesBefore.length);
     expect(papers().every((paper, i) => paper === nodesBefore[i])).toBe(true);
-    expect(container.textContent).toContain('选择新任务的工作目录，再次点击卡片可收起。');
+    expect(container.textContent).toContain('选择新 Agent 的工作目录，再次点击卡片可收起。');
 
     const extra = papers().find((p) => p.getAttribute('title') === '/www/gugu-web');
     await act(async () => extra?.click());
@@ -326,6 +341,33 @@ describe('ProjectFolderCard', () => {
     expect(container.textContent).not.toContain('正在读取文件夹');
     await act(async () => toggle()?.click());
     expect(toggle()?.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('collapses the group fan before closing its details pane on the next Escape', async () => {
+    const onClose = vi.fn();
+    await renderCard(stateOf({}), { header: { avatar: null, title: '测试群', agentCount: 0, runningCount: 0, onClose } });
+    document.addEventListener('keydown', (event) => event.stopPropagation(), { capture: true });
+    await act(async () => toggle()?.click());
+    expect(document.activeElement).toBe(toggle());
+    await act(async () => toggle()?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(container.querySelector('.gg-folder-card.is-open')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => toggle()?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('a group folder only starts creation when its computer is online: %s', async (online) => {
+    const state = stateOf({ folders: [{ ...ROOT, offline: !online, deviceId: 'remote' }], chosen: null });
+    await renderCard(state, { header: { avatar: null, title: '测试群', agentCount: 0, runningCount: 0 }, machines: ['remote'], machineOf: () => ({ label: '验收电脑', online, kind: 'computer' }) });
+    await act(async () => toggle()?.click());
+    await act(async () => papers()[0]!.click());
+    if (online) {
+      expect(state.choose).toHaveBeenCalledExactlyOnceWith(ROOT.workspaceId);
+      expect(container.querySelector('.gg-folder-card.is-open')).toBeNull();
+    } else {
+      expect(state.choose).not.toHaveBeenCalled();
+      expect(container.querySelector('.gg-folder-card.is-open')).not.toBeNull();
+    }
   });
 
   it('says it could not read the folders instead of passing the root off as all of them', async () => {
@@ -966,5 +1008,24 @@ describe('fanPlace', () => {
     expect(fanPlace(3, 12, { column: 900, paperW: 200, paperH: 64, key: 'ws-a' })).toEqual(
       fanPlace(3, 12, { column: 900, paperW: 200, paperH: 64, key: 'ws-a' })
     );
+  });
+});
+
+// Group details reserve space inside their own scroller instead of clipping the existing fan.
+describe('group card expanded layout', () => {
+  it.each([220, 300, 390, 440])('keeps every paper above the avatar at width %s', (column) => {
+    const paperW = Math.min(150, column - 32);
+    for (let count = 1; count <= 20; count++) {
+      const slots = Array.from({ length: count }, (_, i) => fanPlace(i, count, { column, paperW, paperH: 64, key: String(i) }));
+      const { height, base } = groupCardFanLayout(slots, paperW);
+      const avatarTop = height - 136 - 24;
+      for (const { y, rot } of slots) {
+        const rad = rot * Math.PI / 180;
+        const half = (Math.abs(Math.sin(rad)) * paperW + Math.abs(Math.cos(rad)) * 96) / 2;
+        const center = base - 2 + y + 32;
+        expect(center - half).toBeGreaterThanOrEqual(15.99);
+        expect(center + half).toBeLessThanOrEqual(avatarTop - 23.99);
+      }
+    }
   });
 });

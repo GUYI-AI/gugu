@@ -1,7 +1,7 @@
 import { nullableText, nullableTextArray, numberOrSentinel, text } from './payload'
 import type { MessageContentType, MessageItem } from '../shared/types/chat'
 import { parseFileMetadata, type FileMetadata } from '../shared/fileResolver'
-import { turnAnnotationSchema } from '@gugu/session-core/acp/client'
+import { turnAnnotationSchema } from '../shared/turnAnnotations'
 
 // @@@ message-item-builder — see git history for full context.
 // @@@threads (#957) thread_root_id：thread 回复指向其 root；主时间线据此过滤、thread 视图据此聚合。
@@ -9,13 +9,13 @@ import { turnAnnotationSchema } from '@gugu/session-core/acp/client'
 // @@@whisper (#820) is_whisper：定向私密消息（仅 sender + to_user_ids 可见，列在 base 表 + messages_view + RLS）。
 // @@@threads (#1196 Q2) is_thread_root：该主线消息是否话题根（开 thread 即标，让 root 立刻显 tanchor，不等首条回复）。
 // #6835 via_app：App 以人的名义发的那一行是哪个 App（gugu-supabase messages_view 末列）。
-// #7290 file_item_id / file_version：附件消息指向群文件夹的哪个条目、哪一版（gugu-supabase #123;字节经 attachments/urls 现签）;
+// #7290 file_item_id：附件消息指向群文件夹的哪个条目（gugu-supabase #123;字节经 attachments/urls 现签）;
 //       file_blob_id：悄悄话的附件不进文件夹,消息直接指字节（能读这条消息的人才签得到）。
 // #2581 send_group_id / send_group_size：一次发出的几个文件各占一行,同一个组号 + 这次一共几个(gugu-supabase 20261112170000)。
 // annotations：话旁边的评论(gugu-supabase 20261124090000)。
 // #3934 via_webhook / via_webhook_name：群 Webhook 送来的行(发送者为空)是哪个 Webhook、它现在叫什么(gugu-supabase #420)。
 export const MESSAGES_VIEW_SELECT =
-  'id, chat_id, sender_user_id, to_user_ids, seq, content, content_type, reply_to_message_id, reply_to_sender_user_id, reply_to_content, retracted_at, created_at, forwarded_from_message_id, thread_root_id, edited_at, is_whisper, is_thread_root, client_message_id, via_app, sent_by_agent, agent_sender, file_item_id, file_version, file_blob_id, file_metadata, send_group_id, send_group_size, annotations, via_webhook, via_webhook_name'
+  'id, chat_id, sender_user_id, to_user_ids, seq, content, content_type, reply_to_message_id, reply_to_sender_user_id, reply_to_content, retracted_at, created_at, forwarded_from_message_id, thread_root_id, edited_at, is_whisper, is_thread_root, client_message_id, via_app, sent_by_agent, agent_sender, file_item_id, file_blob_id, file_metadata, send_group_id, send_group_size, annotations, via_webhook, via_webhook_name, ev'
 
 export type RawMessageRow = {
   id?: unknown
@@ -39,8 +39,8 @@ export type RawMessageRow = {
   via_app?: unknown
   sent_by_agent?: unknown
   agent_sender?: unknown
+  ev?: unknown
   file_item_id?: unknown
-  file_version?: unknown
   file_blob_id?: unknown
   file_metadata?: unknown
   send_group_id?: unknown
@@ -98,7 +98,6 @@ export function messageItemFromRow(raw: RawMessageRow, currentUserId: string): M
     agent_sender: senderUserId === currentUserId && raw.sent_by_agent === true
       ? agentSenderFromRow(raw.agent_sender) : null,
     file_item_id: nullableText(raw.file_item_id),
-    file_version: typeof raw.file_version === 'number' && Number.isInteger(raw.file_version) ? raw.file_version : null,
     file_blob_id: nullableText(raw.file_blob_id),
     file_metadata: fileMetadata,
     send_group_id: nullableText(raw.send_group_id),
@@ -107,6 +106,7 @@ export function messageItemFromRow(raw: RawMessageRow, currentUserId: string): M
     is_thread_root: raw.is_thread_root === true,
     client_message_id: nullableText(raw.client_message_id),
     seq: numberOrSentinel(raw.seq, -1),
+    ...(typeof raw.ev === 'number' && Number.isSafeInteger(raw.ev) ? { ev: raw.ev } : {}),
     content: nullableText(raw.content),
     content_type: messageContentType(raw.content_type),
     reply_to_message_id: nullableText(raw.reply_to_message_id),

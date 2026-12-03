@@ -11,6 +11,7 @@ import { AgentStatusIndicator } from '@renderer/lib/components/agent-status-indi
 import { MAX_SESSION_TITLE_LENGTH } from '@shared/core/sessions/sessions';
 import type { SessionTabResource } from './session-tab-resource';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { TAB_ICON_PX } from '@/lib/session/tabIcon';
 import { LazySessionConversationCard, LazySessionTabAvatar } from './session-conversation-card-lazy';
 import type { SessionTabContext } from '@renderer/features/tabs/core/session-tab-context';
 import { useSessionTabCommands } from './view/session-actions';
@@ -43,7 +44,7 @@ export const SessionTabBarItem = observer(function SessionTabBarItem({
           : [
               {
                 id: 'session:rename',
-                label: translateSessionMessage('task.rename'),
+                label: translateSessionMessage('session.rename'),
                 group: 'edit',
                 shortcut: 'session.tabRename',
                 run: () => host.requestRename(tab.tabId),
@@ -53,7 +54,7 @@ export const SessionTabBarItem = observer(function SessionTabBarItem({
       renameOnDoubleClick={!!store}
       renameValue={rawTitle}
       renameMaxLength={MAX_SESSION_TITLE_LENGTH}
-      conversationMark={<LazySessionTabAvatar sessionId={tab.resource.sessionId} size={16} />}
+      conversationMark={<LazySessionTabAvatar sessionId={tab.resource.sessionId} size={TAB_ICON_PX} />}
       card={sessionCommands.length > 0 ? (close) => <LazySessionConversationCard page={ctx as SessionTabContext} surface="tui" sessionId={tab.resource.sessionId} commands={sessionCommands} onClose={close} /> : undefined}
     />
   );

@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../../../../../../../../../../tests/support/testHarness'
 import { SectionHeader } from '../section-header'
 import { CommentsList } from './comments-list'
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }))
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: {} }, events: { on: () => () => {} }, onMachineEvent: () => () => {} }))

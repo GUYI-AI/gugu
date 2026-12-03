@@ -38,7 +38,7 @@ export function retryInboxFailure(agentUserId: string, error: unknown, pull: () 
  * receipt lands: a pull succeeding says nothing about the receipt, which the host writes without waiting. Bounded;
  * after the last round the next ordinary trigger settles it.
  */
-export const RECEIPT_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 16_000]
+const RECEIPT_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 16_000]
 const receiptRetries = new Map<string, Retry>()
 
 export function retryInboxReceipt(agentUserId: string, error: unknown, pull: () => void): void {

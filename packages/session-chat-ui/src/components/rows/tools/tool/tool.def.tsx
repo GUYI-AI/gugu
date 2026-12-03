@@ -22,67 +22,45 @@ import {
   type ToolPayloadItem,
 } from './tool.layout';
 
+function toolRowName(item: ToolNode, translate: SegmentCtx['translate']): string {
+  switch (item.kind) {
+    case 'search-tool-call': return translate('transcript.search');
+    case 'mcp-tool-call': return translate('transcript.mcp');
+    case 'web-fetch-tool-call': return translate('transcript.fetch');
+    case 'spawn-subagent-tool-call': return translate('transcript.subagent');
+    // Outcome belongs in the label. The status describes delivery of the completion notice.
+    case 'subagent-done-tool-call':
+      return translate(item.outcome === 'failed' ? 'transcript.subagentFailed'
+        : item.outcome === 'stopped' ? 'transcript.subagentStopped' : 'transcript.subagentDone');
+    case 'background-command-done-tool-call':
+      return translate(item.outcome === 'failed' ? 'transcript.commandFailed'
+        : item.outcome === 'stopped' ? 'transcript.commandStopped' : 'transcript.commandDone');
+    // ACP updates can arrive before a title. Use the localized tool label until a name arrives.
+    case 'unknown-tool-call': return item.name || translate('transcript.tool');
+    case 'tool-group': return item.label;
+    default: return translate('transcript.tool');
+  }
+}
+
+function toolRowInputSummary(item: ToolNode, translate: SegmentCtx['translate']): string | undefined {
+  switch (item.kind) {
+    case 'search-tool-call': return `${item.query}${item.matchCount !== undefined ? ` (${item.matchCount} matches)` : ''}`;
+    case 'mcp-tool-call': return toolCallLabel(item);
+    case 'web-fetch-tool-call': return item.pageTitle ?? item.url;
+    case 'spawn-subagent-tool-call': return item.background ? translate('transcript.background', { name: item.name }) : item.name;
+    // A completion without a display name has no summary. Internal IDs aren't user-facing names.
+    case 'subagent-done-tool-call':
+    case 'background-command-done-tool-call':
+      return item.name || undefined;
+    // ACP tool kinds such as `other` describe the protocol and are not argument summaries.
+    default: return 'toolCallId' in item ? item.inputSummary : undefined;
+  }
+}
+
 export function toolFromItem(item: ToolNode, ctx: SegmentCtx): ChatToolCall {
   const base = 'toolCallId' in item ? item : null;
-  const name =
-    item.kind === 'search-tool-call'
-      ? ctx.translate('transcript.search')
-      : item.kind === 'mcp-tool-call'
-        ? ctx.translate('transcript.mcp')
-        : item.kind === 'web-fetch-tool-call'
-          ? ctx.translate('transcript.fetch')
-          : item.kind === 'spawn-subagent-tool-call'
-            ? ctx.translate('transcript.subagent')
-            : item.kind === 'subagent-done-tool-call'
-              ? // 跑成/跑砸写在**行名**里,不写在 status 里 —— status 说的是这次通知本身
-                // (到了就是 done),写成 error 会让通用行再打一个 ❌(owner 2026-09-06 否掉)。
-                ctx.translate(
-                  item.outcome === 'failed'
-                    ? 'transcript.subagentFailed'
-                    : item.outcome === 'stopped'
-                      ? 'transcript.subagentStopped'
-                      : 'transcript.subagentDone'
-                )
-            : item.kind === 'background-command-done-tool-call'
-              ? // 后台命令跑完那一行,与上面同一约定(#5117)。
-                ctx.translate(
-                  item.outcome === 'failed'
-                    ? 'transcript.commandFailed'
-                    : item.outcome === 'stopped'
-                      ? 'transcript.commandStopped'
-                      : 'transcript.commandDone'
-                )
-              : item.kind === 'unknown-tool-call'
-              ? // 名字可能是空的:ACP 允许 tool_call_update 不带 title,那一刻这条调用
-                // 还没有名字。退回通用「工具」,❌ 不显示内部占位串(真机上曾以
-                // 「unknown」四个字母出现在行标题里)。
-                item.name || ctx.translate('transcript.tool')
-              : item.kind === 'tool-group'
-                ? item.label
-                : ctx.translate('transcript.tool');
-  const inputSummary =
-    item.kind === 'search-tool-call'
-      ? `${item.query}${item.matchCount !== undefined ? ` (${item.matchCount} matches)` : ''}`
-      : item.kind === 'mcp-tool-call'
-        ? toolCallLabel(item)
-        : item.kind === 'web-fetch-tool-call'
-          ? (item.pageTitle ?? item.url)
-          : item.kind === 'spawn-subagent-tool-call'
-            ? item.background
-              ? ctx.translate('transcript.background', { name: item.name })
-              : item.name
-            : item.kind === 'subagent-done-tool-call'
-              ? // 是**谁**跑完了。名字空着就不写这一格 —— 行上只剩「子智能体已完成」,
-                // ❌ 不拿 agentId 顶上(claude 自己在工具结果里就写着那是内部 id、别给用户看)。
-                item.name || undefined
-            : item.kind === 'background-command-done-tool-call'
-              ? // 是**哪条命令**跑完了(命令卡的标题)。
-                item.name || undefined
-              : // ❌ 不拿 `item.toolKind` 当摘要(#4981)。它是 ACP 协议的枚举
-              // (read/edit/search/execute/fetch/switch_mode/**other**),不是给人读的词。
-              // 实机上最常见的取值恰好是 `other` —— 于是行里出现「EnterPlanMode other」:
-              // 一个协议内部说「我不认识这个」的标记,被当成参数摆给了用户看。
-              base?.inputSummary;
+  const name = toolRowName(item, ctx.translate);
+  const inputSummary = toolRowInputSummary(item, ctx.translate);
 
   // 供应商没给摘要时,从它交给工具的参数现推一行(#4981)。
   //
@@ -118,7 +96,7 @@ export function toolFromItem(item: ToolNode, ctx: SegmentCtx): ChatToolCall {
   };
 }
 
-export type ToolVars = {
+type ToolVars = {
   /** Fixed height (px) of the header row. */
   rowH: number;
   /** Max visual lines a disclosed payload section shows before it scrolls. */

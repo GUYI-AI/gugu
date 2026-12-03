@@ -103,7 +103,7 @@ export function keepOnly(selection: HistorySelection, status: BulkStatus): Histo
   return { rows, anchor: selection.anchor && rows.has(selection.anchor) ? selection.anchor : null, across: false };
 }
 
-export type SelectionCounts = { active: number; archived: number; total: number };
+type SelectionCounts = { active: number; archived: number; total: number };
 
 export function countSelection(selection: HistorySelection): SelectionCounts {
   let active = 0;
@@ -137,7 +137,7 @@ export const BULK_ACTIONS: Readonly<Record<BulkStatus, readonly BulkActionId[]>>
   archived: ['restore', 'delete'],
 };
 
-export type BulkMode =
+type BulkMode =
   | { kind: 'none' }
   | { kind: 'single'; status: BulkStatus; actions: readonly BulkActionId[] }
   | { kind: 'mixed'; active: number; archived: number };
@@ -179,7 +179,7 @@ export function selectionLabel(selection: HistorySelection, total: number | null
  * 归档确认框的标题说的是哪一种范围(第 2 稿范围 × 行为表):整个项目(筛到「活跃」时写项目名,叠了时间就带上时间)、
  * 按时间选中的全部(写时间)、其余只写条数。永久删除的框只写条数(owner 01:03),不用它。
  */
-export type ArchiveScope =
+type ArchiveScope =
   | { kind: 'one' }
   | { kind: 'section'; section: string; time: string | null; count: number }
   | { kind: 'time'; time: string; count: number }
@@ -207,8 +207,6 @@ export function archiveScopeOf(args: {
 
 /** 筛选栏「时间」:最后更新在那之前(一周前 / 一个月前 / 三个月前 / 自定义日期)。 */
 export type HistoryTimeFilter = { kind: 'any' } | { kind: 'days'; days: 7 | 30 | 90 } | { kind: 'date'; date: string };
-
-export const TIME_PRESETS = [7, 30, 90] as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

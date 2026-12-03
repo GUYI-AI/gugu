@@ -34,7 +34,7 @@ const CODEBUDDY_CREDENTIAL_ENVS = ['CODEBUDDY_AUTH_TOKEN', 'CODEBUDDY_API_KEY'] 
  */
 const CODEBUDDY_AUTH_ID = 'Tencent-Cloud.coding-copilot';
 
-export function codebuddyAuthDir(platform: NodeJS.Platform): string {
+function codebuddyAuthDir(platform: NodeJS.Platform): string {
   const base =
     platform === 'darwin'
       ? 'Library/Application Support/CodeBuddyExtension'

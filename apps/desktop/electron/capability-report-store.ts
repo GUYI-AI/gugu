@@ -6,7 +6,7 @@ import type { HarnessSessionSurface } from '@gugu/session-core/agents/plugins'
 import type { CapabilityLoadReport, CapabilityUnit } from './capability-bundle'
 
 /** An agent in an IM chat: `conversationId` is the chat. */
-export type CapabilityChatIdentity = {
+type CapabilityChatIdentity = {
   kind: 'acp'
   agentUserId: string
   conversationId: string
@@ -14,14 +14,14 @@ export type CapabilityChatIdentity = {
 }
 
 /** A session on the session page. */
-export type CapabilitySessionpageIdentity = {
+type CapabilitySessionpageIdentity = {
   kind: 'sessionpage'
   sessionId: string
 }
 
-export type CapabilitySessionIdentity = CapabilityChatIdentity | CapabilitySessionpageIdentity
+type CapabilitySessionIdentity = CapabilityChatIdentity | CapabilitySessionpageIdentity
 
-export interface PersistedCapabilityLoadReport {
+interface PersistedCapabilityLoadReport {
   version: 2
   session: CapabilitySessionIdentity
   report: CapabilityLoadReport
@@ -243,7 +243,7 @@ export async function writeCapabilityLoadReport(
   return record
 }
 
-export async function readCapabilityLoadReport(
+async function readCapabilityLoadReport(
   sessionInput: CapabilitySessionIdentity,
   env: NodeJS.ProcessEnv
 ): Promise<PersistedCapabilityLoadReport | null> {

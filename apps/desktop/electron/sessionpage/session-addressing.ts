@@ -15,15 +15,15 @@ function cachedString(agent: Pick<LocalAgentRecord, 'cache'>, key: string): stri
   return typeof value === 'string' ? value : ''
 }
 
-export type SessionpageRosterReader = () => Promise<readonly LocalAgentRecord[]>
+type SessionpageRosterReader = () => Promise<readonly LocalAgentRecord[]>
 
-export interface SessionpageSenderBinding {
+interface SessionpageSenderBinding {
   guguAgentUserId: string
   sessionId: string
   chatId: string | null
 }
 
-export interface SessionpageSenderBindingDeps {
+interface SessionpageSenderBindingDeps {
   listRoster: SessionpageRosterReader
   ownerUserId: string | null
 }
@@ -52,7 +52,7 @@ export async function resolveSessionpageSenderBinding(
   }
 }
 
-export interface SessionpageSessionPeersDeps {
+interface SessionpageSessionPeersDeps {
   sessionId?: string
   listRoster: SessionpageRosterReader
   ownerUserId: string | null

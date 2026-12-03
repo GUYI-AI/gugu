@@ -48,6 +48,11 @@ export type InstallCommandError =
   | {
       type: 'command-failed';
       message: string;
+      /**
+       * What failed, in the failing tool's own words: for mise, its error chain without the fixed Version / Run-with
+       * tail. The renderer shows it as the failure's first line; `output` holds the rest for the details box.
+       */
+      cause: string;
       output: string;
       exitCode?: number;
       stage?: string;
@@ -405,23 +410,28 @@ export function normalizeSelection(raw: unknown): InstallOverride | null {
       return { kind: 'auto', registry: obj['registry'] };
     }
 
-    // Legacy format: { usedId?, path?, cli? }
-    const usedId = typeof obj['usedId'] === 'string' ? obj['usedId'] : undefined;
-    const legacyPath = typeof obj['path'] === 'string' ? obj['path'] : undefined;
-    const legacyCli = typeof obj['cli'] === 'string' ? obj['cli'] : undefined;
-
-    if (usedId === 'path' && legacyPath) return { kind: 'path', path: legacyPath };
-    if (usedId === 'cli' && legacyCli) return { kind: 'cli', command: legacyCli };
-    if (usedId?.startsWith('method:')) {
-      const [method, registry] = usedId.slice('method:'.length).split('@', 2);
-      return {
-        kind: 'method',
-        method: method as InstallMethod,
-        ...(registry ? { registry } : {}),
-      };
-    }
+    return normalizeLegacySelection(obj);
   }
 
+  return null;
+}
+
+function normalizeLegacySelection(obj: Record<string, unknown>): InstallOverride | null {
+  // Legacy format: { usedId?, path?, cli? }
+  const usedId = typeof obj['usedId'] === 'string' ? obj['usedId'] : undefined;
+  const legacyPath = typeof obj['path'] === 'string' ? obj['path'] : undefined;
+  const legacyCli = typeof obj['cli'] === 'string' ? obj['cli'] : undefined;
+
+  if (usedId === 'path' && legacyPath) return { kind: 'path', path: legacyPath };
+  if (usedId === 'cli' && legacyCli) return { kind: 'cli', command: legacyCli };
+  if (usedId?.startsWith('method:')) {
+    const [method, registry] = usedId.slice('method:'.length).split('@', 2);
+    return {
+      kind: 'method',
+      method: method as InstallMethod,
+      ...(registry ? { registry } : {}),
+    };
+  }
   return null;
 }
 
@@ -635,6 +645,8 @@ export interface DependencyDescriptor {
   commands: string[];
   /** Vendor install locations tried when no `commands` entry is on PATH (`HostDependencyDescriptor.knownPaths`). */
   knownPaths?: HostDependencyDescriptor['knownPaths'];
+  /** What the program file must be (`HostDependencyDescriptor.programKind`); discovery skips other files of the same name. */
+  programKind?: HostDependencyDescriptor['programKind'];
   /** Args passed when probing for a version string. Defaults to ['--version']. */
   versionArgs?: string[];
   /** The line of its `--version` output that is its own (`HostDependencyDescriptor.versionLine`). */

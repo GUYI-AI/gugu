@@ -27,16 +27,19 @@ export async function agentSessionArchivalRevision(agentUserId: string, token: s
   return revision
 }
 
-export function agentSessionArchivalRpcArgs(agentUserId: string, deviceId: string, operation: AgentSessionArchivalOperation) {
+type LiveArchiveEndpoint = { id: string; edge: 'archived_at' | 'restored_at' }
+
+export function agentSessionArchivalRpcArgs(agentUserId: string, deviceId: string, operation: AgentSessionArchivalOperation, live?: LiveArchiveEndpoint) {
   return {
     p_agent_user_id: agentUserId, p_device_id: deviceId, p_operation_id: operation.operationId,
     p_revision: operation.revision, p_archived_at: operation.archivedAt,
-    p_intervals: operation.intervals.map((interval) => ({ id: interval.id, archived_at: interval.archivedAt, restored_at: interval.restoredAt })),
+    p_intervals: operation.intervals.map((interval) => ({ id: interval.id, archived_at: interval.archivedAt, restored_at: interval.restoredAt,
+      ...(live?.id === interval.id ? { db_time: live.edge } : {}) })),
   }
 }
 
-export async function syncAgentSessionArchival(agentUserId: string, deviceId: string, token: string, operation: AgentSessionArchivalOperation): Promise<void> {
-  const receipt = await request('rpc/set_agent_session_archival', token, { method: 'POST', body: JSON.stringify(agentSessionArchivalRpcArgs(agentUserId, deviceId, operation)) }) as { agent_user_id?: string; operation_id?: string; revision?: number }
+export async function syncAgentSessionArchival(agentUserId: string, deviceId: string, token: string, operation: AgentSessionArchivalOperation, live?: LiveArchiveEndpoint): Promise<void> {
+  const receipt = await request('rpc/set_agent_session_archival', token, { method: 'POST', body: JSON.stringify(agentSessionArchivalRpcArgs(agentUserId, deviceId, operation, live)) }) as { agent_user_id?: string; operation_id?: string; revision?: number }
   if (receipt.agent_user_id !== agentUserId || receipt.operation_id !== operation.operationId || receipt.revision !== operation.revision) {
     throw new Error('Agent session archival receipt does not match the persisted operation')
   }

@@ -97,10 +97,3 @@ export function resolveModelProvider(modelId: string, displayName?: string): Mod
   }
   return null;
 }
-
-/** 供测试与守卫用的全集(❌ 别在产品代码里遍历它 —— 清单是模型决定的,不是厂商表决定的)。 */
-export const MODEL_PROVIDERS: readonly ModelProvider[] = PROVIDER_RULES.map(
-  ({ match: _match, ...provider }) => provider,
-);
-
-export const MODEL_PROVIDER_IDS: readonly string[] = MODEL_PROVIDERS.map((p) => p.id);

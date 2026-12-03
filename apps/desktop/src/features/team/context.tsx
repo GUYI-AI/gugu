@@ -20,7 +20,7 @@ export function TeamApiProvider({ api, children }: { api: TeamApi; children: Rea
 }
 export const useTeamApi = () => useContext(ApiContext)
 
-export interface TeamSessionState {
+interface TeamSessionState {
   status: 'personal' | 'loading' | 'ready' | 'error'
   context?: CurrentTeamContext
   profile?: TeamProfile

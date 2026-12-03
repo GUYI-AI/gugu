@@ -2,7 +2,7 @@ import path from 'node:path';
 import { canonicalPath, inWorkingCopy, placeUnder, type CanonicalPath, type FileError } from '@gugu/session-core/files';
 import { err, ok, type Result } from '@gugu/session-shared';
 
-export type WorkspacePathResolution = {
+type WorkspacePathResolution = {
   path: CanonicalPath;
 };
 
@@ -53,13 +53,6 @@ export async function assertWorkspaceRemoveAllowed(
   // By name: removing a link that leads out takes only the link.
   if (entry === workspacePath || placeUnder(folder.data.path, entry) === null) return pathEscapeError(filePath);
   return ok({ path: entry });
-}
-
-export async function assertWorkspaceDirectoryTargetAllowed(
-  workspacePath: CanonicalPath,
-  dirPath: string
-): Promise<Result<WorkspacePathResolution, FileError>> {
-  return resolveWorkspacePath(workspacePath, dirPath, { allowEmpty: true });
 }
 
 function normalizeRelativePath(
