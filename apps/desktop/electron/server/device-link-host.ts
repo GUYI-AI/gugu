@@ -85,7 +85,7 @@ export function createDeviceLinkHost(options: {
   warn?: (message: string) => void
   /** 这条连接上有人在用(终端的输入与输出,见 isTunnelUse;应答不算,它跟着请求来):心跳据此报「隧道最近一次有流量」。 */
   onActivity?: () => void
-  streams?: Record<string, DeviceLinkStream>
+  streams?: Partial<Record<string, DeviceLinkStream>>
 }): (send: (message: unknown) => void, sendData: (frame: Buffer) => Promise<void>) => DeviceLinkSession {
   return (send, sendData) => {
     const userId = options.userId()
