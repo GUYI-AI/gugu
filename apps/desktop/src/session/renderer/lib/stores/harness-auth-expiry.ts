@@ -22,15 +22,17 @@ export function isAuthExpired(auth: AuthStatusModelState | null | undefined): bo
  */
 export function withAuthExpiry(state: HarnessCatalogState, expired: boolean): HarnessCatalogState {
   if (!expired) return state;
+  const subscriptionGroups = state.subscriptionGroups?.filter(group => !group.current);
   switch (state.kind) {
     case 'auth-required':
-      return { ...state, expired: true };
+      return { ...state, ...(subscriptionGroups ? { subscriptionGroups } : {}), expired: true };
     case 'ready':
       return {
         kind: 'auth-required',
         authMethods: [],
         efforts: state.efforts,
         selectedEffort: state.selectedEffort,
+        ...(subscriptionGroups ? { subscriptionGroups } : {}),
         expired: true,
       };
     default:

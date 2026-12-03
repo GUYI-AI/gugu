@@ -2,6 +2,7 @@ import { projectRejectedSessionInputs } from '@/lib/pendingSessionInput';
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice';
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice';
 import type { Settlement, TurnFile } from '@gugu/session-core/session-record/contract';
+import { subscriptionModelOptionId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import type {
   ChatContext,
   ChatState,
@@ -455,7 +456,13 @@ export class AcpChatStore {
   }
 
   get model(): string | null {
-    if (this.session) return this.session.config.current().modelOptions?.selected ?? null;
+    if (this.session) {
+      const selected = this.session.config.current().modelOptions?.selected;
+      const recorded = this._sessionRecord()?.model;
+      const subscription = subscriptionModelRefFromOption(recorded);
+      if (subscription) return selected ? subscriptionModelOptionId(subscription.connectionId, selected) : recorded ?? null;
+      return selected ?? null;
+    }
     // #6552 还在起 / #7342 停下了:下一次起就用的那个 —— 用户起动这段里选的,否则会话记录里的(宿主照它起)。
     // ❌ 停下时答 null:触发器会退回占位的「模型」,把一个记着的事实画成了不知道。
     return this.startupChoice.model ?? this._sessionRecord()?.model ?? null;

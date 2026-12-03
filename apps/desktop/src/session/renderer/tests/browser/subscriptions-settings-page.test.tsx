@@ -154,6 +154,10 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
     refreshAuthStatus: async ({ providerId }: { providerId: string }) => ({ success: true, data: control.signedOut ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } }),
     createConnection: async (input: Record<string, unknown>) => {
       control.created = input;
+      if (input.reauthenticateConnectionId) {
+        const draft: HarnessConnection = { id: 'codex-reauth-attempt', kind: 'account', name: 'Saved plan', current: false };
+        return { success: true, data: draft };
+      }
       const connection: HarnessConnection = input.kind === 'account'
         ? { id: 'account-1', kind: 'account', name: 'Claude 1', current: false }
         : { id: 'api-1', kind: 'account', name: 'Saved API',
@@ -353,15 +357,43 @@ it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { 
   expect(row.querySelector('[data-testid="model-sign-in-expired-model-account"]')?.textContent).toContain(capture ? '重新登录' : 'Sign in again');
   if (capture) await page.screenshot({ element: host, path: '__screenshots__/design5-models/expired-subscription-fixture.png' });
   await userEvent.click(page.getByTestId('model-sign-in-expired-model-account'));
+  await until('the sign-in prompt opens', () => modalStore.activeModalId === 'agentSignInModal');
   expect(modalStore.activeModalId).toBe('agentSignInModal');
-  expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'expired-model-account' });
-  expect(control.created).toBeNull();
+  if (provider === 'codex') {
+    expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'codex-reauth-attempt' });
+    expect(control.created).toMatchObject({ providerId: provider, reauthenticateConnectionId: 'expired-model-account' });
+    expect(control.connectionsByProvider[provider]?.map(connection => connection.id)).toEqual(['expired-model-account']);
+  } else {
+    expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'expired-model-account' });
+    expect(control.created).toBeNull();
+  }
   expect(thrown).toEqual([]);
 });
 
 function ModelsFixture() {
   return <QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}><CustomModelsGroup /></UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>;
 }
+
+it('shows both saved Codex subscriptions while the native CLI plan is still loading', async () => {
+  control.codex = true;
+  control.connectionsByProvider.codex = [
+    { id: 'native', kind: 'native', name: '', current: true },
+    { id: 'codex-a', kind: 'account', name: 'Account A', current: false },
+    { id: 'codex-b', kind: 'account', name: 'Account B', current: false },
+  ];
+  let release!: () => void;
+  control.hold = new Promise<void>(resolve => { release = resolve; });
+  try {
+    root.render(<ModelsFixture />);
+    await until('both saved Codex accounts appear', () =>
+      host.querySelectorAll('[data-subscription-model^="codex:"]').length === 2);
+    expect(host.querySelector('[data-subscription-model="codex:native"]')).toBeNull();
+    expect(host.querySelector('[data-subscription-model="codex:codex-a"]')?.textContent).toContain('Account A');
+    expect(host.querySelector('[data-subscription-model="codex:codex-b"]')?.textContent).toContain('Account B');
+  } finally {
+    release();
+  }
+});
 
 it('manages Antigravity accounts with their own sign-in program, switching and removal', async () => {
   control.antigravity = true;

@@ -1,4 +1,4 @@
-import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { customModelRefFromOption, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { eq } from 'drizzle-orm';
 import type { SessionSummary } from '@gugu/session-core/acp';
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge';
@@ -36,7 +36,7 @@ export function liveSessions(providerId: SubscriptionProvider): LiveSession[] {
     const recordId = parentId ?? sessionId;
     const row = db.select({ projectId: sessions.projectId, provider: sessions.provider, config: sessions.config }).from(sessions).where(eq(sessions.id, recordId)).get();
     if (!row) throw new Error(`subscription switch: running session ${recordId} has no row`);
-    if (row.provider !== providerId || customModelRefFromOption(row.config?.model)) continue;
+    if (row.provider !== providerId || (customModelRefFromOption(row.config?.model) || subscriptionModelRefFromOption(row.config?.model))) continue;
     live.set(sessionId, { projectId: row.projectId, sessionId, busy: acpBusy(summaries.get(sessionId)), acp: true });
   }
   for (const { metadata, ptySessionId } of ptySessionRegistry.listActiveSessions()) {
@@ -45,7 +45,7 @@ export function liveSessions(providerId: SubscriptionProvider): LiveSession[] {
     if (!parsed) continue;
     const { projectId, leafId: sessionId } = parsed;
     const row = db.select({ status: sessions.agentStatus, config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get();
-    if (customModelRefFromOption(row?.config?.model)) continue;
+    if (customModelRefFromOption(row?.config?.model) || subscriptionModelRefFromOption(row?.config?.model)) continue;
     live.set(sessionId, { projectId, sessionId, busy: row?.status === 'working' || row?.status === 'needs_user', acp: false });
   }
   return [...live.values()];
