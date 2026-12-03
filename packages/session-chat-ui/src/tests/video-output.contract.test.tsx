@@ -1,3 +1,4 @@
+import { AcpTranscriptParser, decodeV2SessionUpdate } from '@gugu/session-core/acp';
 import { describe, expect, it, vi } from 'vitest';
 import { createChatContext } from '@session-chat/chat-context';
 import { createChatView } from '@session-chat/chat-view';
@@ -67,6 +68,29 @@ describe('video in the output grid', () => {
       context.dispose();
       host.remove();
     }
+  });
+
+  it('hydrates the original tile from the MCP text receipt if the provider drops structuredContent', () => {
+    const parser = new AcpTranscriptParser({ sessionId: 'video-text-block' });
+    parser.pushEvent(decodeV2SessionUpdate({
+      sessionUpdate: 'tool_call', toolCallId: 'clip', title: 'mcp__gugu__generate_video',
+      kind: 'other', status: 'in_progress',
+    }), 1000);
+    const started = parser.activeTurn?.items[0];
+    if (started?.kind !== 'mcp-tool-call') throw new Error('MCP call did not enter the transcript');
+    const tile = videoOutput(started, true, false);
+    expect(tile?.status).toBe('running');
+
+    parser.pushEvent(decodeV2SessionUpdate({
+      sessionUpdate: 'tool_call_update', toolCallId: 'clip', status: 'completed',
+      content: [{ type: 'content', content: { type: 'text', text: JSON.stringify(receipt) } }],
+    }), 2000);
+    const completed = parser.activeTurn?.items[0];
+    if (completed?.kind !== 'mcp-tool-call') throw new Error('MCP result did not enter the transcript');
+    expect(completed.rawOutput).toBeUndefined();
+    expect(videoOutput(completed, false, false)).toMatchObject({
+      id: tile?.id, status: 'ready', file: { href: `gugu-file://${itemId}` },
+    });
   });
 
   it('requires the declared video tool and a ready video artifact with a valid file ID', () => {
