@@ -76,7 +76,7 @@ export function pickerModel({ contacts, currentUserId, devices, live, recentChat
   live: Readonly<Record<string, DeviceSessions>>
   recentChats: ReadonlyMap<string, number>
   now: number
-  /** false = 这里不能拉人进来(项目群 / 没有邀请权限):人不进任何来源与搜索,「人」那一项由调用方说原因。 */
+  /** false = 这里不能拉人进来(没有邀请权限):人不进任何来源与搜索,「人」那一项由调用方说原因。 */
   withPeople?: boolean
 }): PickerModel {
   const sessions = agentSessions(devices, live)

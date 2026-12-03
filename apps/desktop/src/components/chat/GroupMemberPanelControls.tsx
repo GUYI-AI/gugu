@@ -102,7 +102,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   const setListenMode = useCallback((profile: MemberProfileCardModel, mode: ListenMode) => (
     runMutation(() => chatService.setAgentListenMode(chatId, profile.id, mode))
   ), [chatId, runMutation])
-  // Only the owner sees it, only for another human (the database also requires both). Project groups say why it is closed.
+  // Only the owner sees it, only for another human (the database also requires both).
   const canTransferOwner = useCallback((profile: MemberProfileCardModel) => (
     isGroup && settings?.my_role === 'owner' && profile.type === 'human' && profile.id !== currentUserId
   ), [currentUserId, isGroup, settings?.my_role])
@@ -154,7 +154,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   }, [profileCard, profileOf])
 
 
-  // 项目群不拉人类进来:「添加成员」还在(加自己的 agent),人类那一页换成原因(GroupAddMembersSheet)。
+  // 没有邀请权限时「添加成员」还在(加自己的 agent),人类那一页换成原因(GroupAddMembersSheet)。
   const { showInvite } = groupInviteAccess(chatKind, settings)
   const mobile = useMobileShell()
 

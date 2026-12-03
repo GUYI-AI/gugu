@@ -2,15 +2,15 @@
 //
 // 存储层照旧裸 UUID（identity.users.id 是 Supabase Auth 发的，人和 agent 同表同列，存储层加不了前缀）。
 // 越过 MCP 工具边界、进入 agent 提示词或界面的 id 一律带类型：`session:<uuid>` /
-// `msg:<uuid>` / `agent:<uuid>` / `user:<uuid>` / `chat:<uuid>` / `project:<uuid>`。三串裸 UUID 印在一起谁也
-// 认不出哪个是哪个；带了类型，传错 id 当场报错（"expected a session: id but got a project: id"），
+// `msg:<uuid>` / `agent:<uuid>` / `user:<uuid>` / `chat:<uuid>`。三串裸 UUID 印在一起谁也
+// 认不出哪个是哪个；带了类型，传错 id 当场报错（"expected a session: id but got a chat: id"），
 // 而不是静默 not found。编解码只在这里做一次，双向强制。历史会话文本里仍是旧格式（裸 UUID）：
 // 解码器对旧格式报错并指明正确形态，agent 拿工具最新返回的值即可。
 
-/** @typedef {'session' | 'project' | 'msg' | 'agent' | 'user' | 'chat' | 'gugu' | 'extension' | 'device' | 'schedule' | 'post' | 'reply'} TypedIdKind */
+/** @typedef {'session' | 'msg' | 'agent' | 'user' | 'chat' | 'gugu' | 'extension' | 'device' | 'schedule' | 'post' | 'reply'} TypedIdKind */
 
 /** @type {readonly TypedIdKind[]} */
-export const TYPED_ID_KINDS = Object.freeze(['session', 'project', 'msg', 'agent', 'user', 'chat', 'gugu', 'extension', 'device', 'schedule', 'post', 'reply'])
+export const TYPED_ID_KINDS = Object.freeze(['session', 'msg', 'agent', 'user', 'chat', 'gugu', 'extension', 'device', 'schedule', 'post', 'reply'])
 
 /**
  * A storage id is opaque text: a message the host writes itself can carry a structured key

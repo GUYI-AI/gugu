@@ -43,7 +43,7 @@ export type SessionHistoryParams = {
   source?: SessionHistorySource;
   status?: SessionHistoryStatus;
   /**
-   * 只看目录视图里的这一节(与目录行的 `directory` 逐字相等:`project:<群>`、任务那一节的 key、或目录)。
+   * 只看目录视图里的这一节(与目录行的 `directory` 逐字相等:任务那一节的 key、或目录)。
    * `null` = 只看**没有**目录的会话(读不出 cwd 的原件)—— 它们在目录视图里拢成一节。
    */
   directory?: string | null;

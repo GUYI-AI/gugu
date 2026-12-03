@@ -15,7 +15,7 @@ export const GROUP_FOLDER_TOOLS: readonly SessionpageToolDef[] = [
   { name: 'group_folder_remove', action: 'group_folder_remove', description: 'Unmount one of your folders from a group. Its files and sessions stay.', schema: z.object({ group_id, path, device }).strict() },
 ]
 
-export function registerGuguProjectTools(server: McpServer, run: SessionDispatcher | undefined, track: GuguMcpRequestTracker, resolveGroup: (group: string) => Promise<string>): void {
+export function registerGuguGroupFolderTools(server: McpServer, run: SessionDispatcher | undefined, track: GuguMcpRequestTracker, resolveGroup: (group: string) => Promise<string>): void {
   const dispatch: SessionDispatcher | undefined = run ? async (action, signal) => {
     const { group_id, ...fields } = action as { group_id: string; action: string }
     return run({ ...fields, group_id: await resolveGroup(group_id) }, signal)

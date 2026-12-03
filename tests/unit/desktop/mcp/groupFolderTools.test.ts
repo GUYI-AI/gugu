@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { registerGuguProjectTools } from '../../../../apps/desktop/electron/mcp/gugu-project-tool'
+import { registerGuguGroupFolderTools } from '../../../../apps/desktop/electron/mcp/gugu-group-folder-tool'
 
 async function connect(run: (action: unknown) => Promise<unknown>) {
   const server = new McpServer({ name: 'group-folders', version: '1' })
-  registerGuguProjectTools(server, async (action) => run(action), (work) => work, async (group) => (group === '42' ? 'chat-42' : group))
+  registerGuguGroupFolderTools(server, async (action) => run(action), (work) => work, async (group) => (group === '42' ? 'chat-42' : group))
   const client = new Client({ name: 'group-folders-test', version: '1' })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
