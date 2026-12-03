@@ -78,23 +78,23 @@ it('moves a turn from running to finished in one draw when the runtime lets it g
   } finally { stop(); }
 });
 
-it('never draws one turn in both tiers, whatever the timeline pushes in between', async () => {
+it('draws each push exactly, in order, without dropping or doubling a turn across a handoff', async () => {
   const first = turn('runtime-1', 1, 'go');
   const next = turn('runtime-2', 2, 'more');
   const { store } = await opened([done(turn('a', 0, 'one')), first], runtime('runtime-1'));
-  const pushes: Array<[TranscriptTurn[], TimelineRuntime | undefined]> = [
-    [[done(turn('a', 0, 'one')), first], runtime('runtime-1')],
-    [[done(turn('a', 0, 'one')), done(first)], runtime(null)],
-    [[done(turn('a', 0, 'one')), done(first), next], runtime('runtime-2')],
-    [[done(turn('a', 0, 'one')), done(turn('s:node-7', 1, 'go')), next], runtime('runtime-2')],
-    [[done(turn('a', 0, 'one')), done(turn('s:node-7', 1, 'go')), done(next)], runtime(null)],
+  // Each push and what the page must draw right after it: the finished turns in order, and the running one.
+  const pushes: Array<[TranscriptTurn[], TimelineRuntime | undefined, string[], string | null]> = [
+    [[done(turn('a', 0, 'one')), first], runtime('runtime-1'), ['a'], 'runtime-1'],
+    [[done(turn('a', 0, 'one')), done(first)], runtime(null), ['a', 'runtime-1'], null],
+    [[done(turn('a', 0, 'one')), done(first), next], runtime('runtime-2'), ['a', 'runtime-1'], 'runtime-2'],
+    // The record's copy of the first turn replaces the runtime's held copy in place.
+    [[done(turn('a', 0, 'one')), done(turn('s:node-7', 1, 'go')), next], runtime('runtime-2'), ['a', 's:node-7'], 'runtime-2'],
+    [[done(turn('a', 0, 'one')), done(turn('s:node-7', 1, 'go')), done(next)], runtime(null), ['a', 's:node-7', 'runtime-2'], null],
   ];
-  for (const [turns, told] of pushes) {
+  for (const [turns, told, finished, running] of pushes) {
     host.show(turns, told);
-    const running = runningId(store);
-    expect(running === null || !committedIds(store).includes(running)).toBe(true);
+    expect({ finished: committedIds(store), running: runningId(store) }).toEqual({ finished, running });
   }
-  expect(committedIds(store)).toEqual(['a', 's:node-7', 'runtime-2']);
 });
 
 it('draws an open record turn as finished when its runtime is not running it', async () => {
