@@ -571,6 +571,14 @@ export async function readOpenedFile(
   }
 }
 
+/** Look up the requested image in this session before touching its record. */
+export async function readToolImage({ conversationId, itemId, index }: { conversationId: string; itemId: string; index: number }) {
+  return withTimeline(conversationId, async timeline => {
+    await timeline.catchUp();
+    return await timeline.readToolImage?.(itemId, index) ?? null;
+  });
+}
+
 /** 这条会话给人打开过的文件与网页,最近的在前(桌面「输出」、手机读的都是这一份)。 */
 export async function outputs(input: { conversationId: string }): Promise<SessionTimelineResult<OpenedOutput[]>> {
   return { ok: true, value: await sessionOutputs(input.conversationId) };

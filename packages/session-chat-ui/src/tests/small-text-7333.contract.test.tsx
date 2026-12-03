@@ -14,11 +14,11 @@ import { contextResetUnitDef } from '@session-chat/components/rows/boundary/cont
 import { sessionConditionUnitDef } from '@session-chat/components/rows/boundary/session-condition.def'
 import { sessionNoticeUnitDef } from '@session-chat/components/rows/boundary/session-notice.def'
 import { daySeparatorUnitDef } from '@session-chat/components/rows/day-separator/day-separator.def'
-import { OPENED_OUTPUT_ROW_H, openedOutputUnitDef } from '@session-chat/components/rows/opened-output/opened-output.def'
+import { turnOutputsUnitDef } from '@session-chat/components/rows/turn-outputs/turn-outputs.def'
 import { createChatContext } from '@session-chat/chat-context'
 import { createChatView } from '@session-chat/chat-view'
 import type { ChatCommands } from '@session-chat/commands'
-import type { ChatMessage, OpenedOutputItem, TranscriptTurn } from '@session-chat/model'
+import type { ChatMessage, TurnOutputsItem, TranscriptTurn } from '@session-chat/model'
 import { createChatState } from '@session-chat/state/chat-state'
 import { until, untilStable } from '../../../../tests/support/awaitCondition'
 import { makeContractCtx, renderAndMeasureUnit, type ContractInspector } from './contract'
@@ -168,71 +168,30 @@ describe('the transcript\'s small text in the master\'s tiers (#7333 母版补�
   })
 })
 
-const documentCard: OpenedOutputItem = {
-  kind: 'opened-output',
-  id: 't1:output:file:/r/汇报-10-15.html',
-  turnId: 't1',
-  output: { kind: 'file', path: '/Users/me/reports/汇报-10-15.html' },
-  index: 0,
-  count: 1,
+const documentCard: TurnOutputsItem = {
+  kind: 'turn-outputs', active: false, id: 't1:outputs', turnId: 't1',
+  outputs: [{ id: 'report', kind: 'opened', output: { kind: 'file', path: '/reports/汇报-10-15.html' } }],
 }
-const longCard: OpenedOutputItem = { ...documentCard, output: { kind: 'file', path: `/r/${'很长的汇报名字'.repeat(8)}结尾.html` } }
 const withMenu: ChatCommands = { onOpenOutput: () => undefined, outputOpenMode: () => '侧边栏', onOutputMenu: () => undefined }
 
-/** The card's cells: name / detail / mode button type and box; the mode button's icon inside it; its focus ring inside the row slot. */
-const cardCells: ContractInspector = (host) => {
-  const card = host.querySelector<HTMLElement>('[data-slot="opened-output"]')
-  const read: Record<string, number> = { cardCount: card ? 1 : 0 }
-  if (!card) return read
-  const box = card.getBoundingClientRect()
-  read.cardHeight = box.height
-  readSlot(read, 'name', card.querySelector('[data-slot="opened-output-name"]'), box)
-  readSlot(read, 'detail', card.querySelector('[data-slot="opened-output-detail"]'), box)
-  const mode = card.querySelector<HTMLElement>('[data-slot="opened-output-mode"]')
-  readSlot(read, 'mode', mode, box)
-  if (mode) {
-    const button = mode.getBoundingClientRect()
-    const icon = mode.querySelector('svg')
-    if (icon) {
-      const r = icon.getBoundingClientRect()
-      read.iconOut = Math.max(button.top - r.top, r.bottom - button.bottom, button.left - r.left, r.right - button.right)
+describe('the delivery tile typography', () => {
+  it('keeps the title, format and open method within the square', async () => {
+    for (const width of [240, 420]) {
+      const reading = await renderAndMeasureUnit(turnOutputsUnitDef, documentCard, makeContractCtx({ width }), host => {
+        const tile = host.querySelector<HTMLElement>('[data-output-id="report"]')!
+        const box = tile.getBoundingClientRect()
+        const read: Record<string, number> = {}
+        for (const [name, selector] of [['title', 'strong'], ['format', 'small'], ['menu', '[data-slot="file-change-mode"]']]) {
+          readSlot(read, name, tile.querySelector(selector), box)
+        }
+        return read
+      }, withMenu)
+      expect(reading.dom).toBe(reading.computed)
+      expect(reading.inspected['title:size']).toBe(13)
+      expect(reading.inspected['format:size']).toBe(11)
+      expect(reading.inspected['menu:height']).toBe(28)
+      expect(reading.spill).toBeLessThanOrEqual(0.5)
     }
-    const label = [...mode.children].find((child) => child.tagName === 'SPAN') as HTMLElement | undefined
-    read.labelShown = label && label.offsetWidth > 0 ? 1 : 0
-    // Its keyboard ring: 2px outline 1px out. The whole ring must stay inside what draws the row (the slot).
-    const slot = card.parentElement!.getBoundingClientRect()
-    const ring = 3
-    read.ringOut = Math.max(slot.top - (button.top - ring), button.bottom + ring - slot.bottom, button.right + ring - slot.right)
-  }
-  return read
-}
-
-describe('the opened-output card\'s text in the master\'s tiers (#7333 母版补页 05)', () => {
-  it('name 14/20 and detail 12/18 stand inside the allocated row; the mode button is 14/20 inside its 28px', async () => {
-    const reading = await renderAndMeasureUnit(openedOutputUnitDef, documentCard, makeContractCtx({ width: 420 }), cardCells, withMenu)
-    const read = reading.inspected
-    expect(read.cardCount).toBe(1)
-    expect(read.cardHeight).toBe(OPENED_OUTPUT_ROW_H)
-    expectTier(read, 'name', COMPACT)
-    expectTier(read, 'detail', CAPTION)
-    expectTier(read, 'mode', COMPACT)
-    expect(read['mode:height'], 'the mode button is no longer 28 high').toBe(28)
-    expect(read['name:height'] + read['detail:height'], 'the two lines no longer fit the row').toBeLessThanOrEqual(OPENED_OUTPUT_ROW_H)
-    expect(read.labelShown, 'the mode label is hidden at a wide card').toBe(1)
-    expect(read.iconOut, 'the mode button\'s icon pokes out of it').toBeLessThanOrEqual(0.5)
-    expect(read.ringOut, 'the mode button\'s focus ring would be cut by the row').toBeLessThanOrEqual(0.5)
-  })
-
-  it('narrower than 260: the mode label folds away, the icon and the ring stay whole, the name keeps its extension', async () => {
-    const reading = await renderAndMeasureUnit(openedOutputUnitDef, longCard, makeContractCtx({ width: 240 }), cardCells, withMenu)
-    const read = reading.inspected
-    expect(read.labelShown, 'the mode label still shows under 260').toBe(0)
-    expectTier(read, 'name', COMPACT)
-    expectTier(read, 'detail', CAPTION)
-    expectTier(read, 'mode', COMPACT)
-    expect(read.iconOut).toBeLessThanOrEqual(0.5)
-    expect(read.ringOut).toBeLessThanOrEqual(0.5)
-    expect(reading.spill).toBeLessThanOrEqual(0.5)
   })
 })
 

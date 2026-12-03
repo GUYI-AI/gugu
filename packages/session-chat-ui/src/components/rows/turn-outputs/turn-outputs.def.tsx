@@ -1,0 +1,100 @@
+/** @jsxImportSource solid-js */
+import { createMemo, createResource, For, Show } from 'solid-js';
+import { useCommands } from '@session-chat/components/contexts/CommandsContext';
+import { FileTile, IconGlobe } from '@session-chat/components/primitives/icons';
+import { defineUnit } from '@session-chat/core/units';
+import type { MeasureCtx } from '@session-chat/core/define';
+import { useChatTranslator } from '@session-chat/localization';
+import type { TurnOutput, TurnOutputsItem } from '@session-chat/model';
+import { openedOutputLook } from '@session-chat/state/opened-outputs';
+import { OutputRowEnd } from '../file-change-summary/file-change-controls';
+import { conversationColumnWidth } from '../message/metrics';
+import * as css from './turn-outputs.css';
+
+const widthOf = (ctx: MeasureCtx) => ctx.theme.layout.agentConversation ? conversationColumnWidth(ctx.width) : ctx.width;
+const columnsOf = (width: number) => Math.max(1, Math.min(css.MAX_COLUMNS, Math.floor((width + css.GAP) / (css.SIZE + css.GAP))));
+
+export const turnOutputsUnitDef = defineUnit<TurnOutputsItem, Record<string, never>>({
+  kind: 'turn-outputs',
+  margin: { top: 10, bottom: 8 },
+  vars: {},
+  measure(data, ctx) {
+    const width = widthOf(ctx);
+    const rows = Math.ceil(data.outputs.length / columnsOf(width));
+    return rows * Math.min(css.SIZE, width) + (rows - 1) * css.GAP;
+  },
+  Render(props) {
+    const t = useChatTranslator();
+    const outputs = createMemo(() => new Map(props.data.outputs.map(output => [output.id, output])));
+    return (
+      <div data-slot="turn-outputs" class={css.grid} style={{ width: `${widthOf(props.ctx.measureCtx!())}px` }}>
+        <For each={[...outputs().keys()]}>
+          {(id, index) => <OutputTile output={() => outputs().get(id)!} index={index()} animate={props.data.active} imageName={t('transcript.outputImage')} />}
+        </For>
+      </div>
+    );
+  },
+});
+
+function OutputTile(props: { output: () => TurnOutput; index: number; animate: boolean; imageName: string }) {
+  const t = useChatTranslator();
+  const commands = useCommands();
+  const result = () => props.output();
+  const opened = () => { const value = result(); return value.kind === 'opened' ? value.output : undefined; };
+  const look = () => { const output = opened(); return output && openedOutputLook(output); };
+  const imageRef = createMemo(() => {
+    const value = result();
+    return value.kind === 'image-ref' && commands().readToolImage ? value : undefined;
+  }, undefined, { equals: (a, b) => a?.itemId === b?.itemId && a?.index === b?.index });
+  const [read] = createResource(imageRef, async ({ itemId, index }) => {
+    try {
+      const image = await commands().readToolImage?.(itemId, index);
+      return image && /^image\/[a-z0-9.+-]+$/i.test(image.mimeType) ? `data:${image.mimeType};base64,${image.data}` : null;
+    } catch {
+      return null;
+    }
+  });
+  const image = () => {
+    const value = result();
+    return value.kind === 'image' ? value.dataUrl : value.kind === 'image-ref' ? read() ?? undefined : undefined;
+  };
+  const status = () => {
+    switch (result().kind) {
+      case 'pending': return t('transcript.outputWorking');
+      case 'failed': return t('transcript.failed');
+      case 'cancelled': return t('transcript.interrupted');
+      case 'unavailable': return t('transcript.outputUnavailableImage');
+      case 'image-ref': return image() ? '' : t(read.loading ? 'transcript.outputReading' : 'transcript.outputUnavailableImage');
+      default: return '';
+    }
+  };
+  const name = () => look()?.name ?? props.imageName;
+  const reason = () => { const output = opened(); return output && commands().outputUnavailable?.(output); };
+  const canOpen = () => !!(image() ? commands().onViewAttachment : opened() && !reason() && commands().onOpenOutput);
+  let thumb: HTMLImageElement | undefined;
+  const open = () => {
+    const dataUrl = image(), output = opened(), id = result().id;
+    if (dataUrl) commands().onViewAttachment?.({ attachment: { id, name: name(), kind: 'image', dataUrl }, source: 'tool-output', itemId: id, thumb });
+    else if (output && !reason()) commands().onOpenOutput?.({ output, itemId: id });
+  };
+  return (
+    <div class={css.tile} data-output-id={result().id} data-state={result().kind} data-animate={props.animate ? '' : undefined} style={{ '--output-delay': `${Math.min(props.index, 4) * 65}ms` }}>
+      <button data-pane-opener="" class={css.surface} type="button" disabled={!canOpen()}
+        title={reason() || status() || name()}
+        aria-label={canOpen() ? t('transcript.outputOpenLabel', { name: name() }) : undefined} onClick={open}>
+        <Show when={result().kind === 'pending'}><span class={css.ink} /><span class={css.inkSecondary} /><span class={css.scan} /><span class={css.ring} /></Show>
+        <Show when={image()}>{src => <img ref={thumb} class={css.image} src={src()} alt={name()} />}</Show>
+        <Show when={look()}>{file => (
+          <span class={css.document}>
+            <span><Show when={file().kind === 'page'} fallback={<FileTile name={file().name} />}><IconGlobe /></Show></span>
+            <strong>{file().name}</strong>
+            <small>{reason() || file().extension || t('transcript.outputWebsite')}</small>
+          </span>
+        )}</Show>
+        <Show when={status()}><span role="status" class={css.pill}>{status()}</span></Show>
+      </button>
+      <Show when={opened()}>{output => <span class={css.menu}><OutputRowEnd output={output()} itemId={result().id}
+        name={name()} canOpen={canOpen()} /></span>}</Show>
+    </div>
+  );
+}

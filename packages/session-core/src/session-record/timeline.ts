@@ -1,3 +1,4 @@
+import { readRecordImage } from './sources/record-images';
 import { endedTurnIds, recordHolds, sameTurnAs, turnIds, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
 import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts, type TurnHandover } from './host-prompts';
@@ -520,6 +521,36 @@ class RecordTimeline implements SessionTimeline {
 
   get epoch(): string {
     return this.epochValue;
+  }
+
+  async readToolImage(itemId: string, index: number): Promise<ToolImage | null> {
+    if (typeof itemId !== 'string' || !Number.isSafeInteger(index) || index < 0) return null;
+    const find = (items: readonly TranscriptItem[]): TranscriptItem | undefined => {
+      for (const item of items) {
+        if (item.id === itemId) return item;
+        if (item.kind === 'tool-group') {
+          const child = find(item.children);
+          if (child) return child;
+        }
+      }
+    };
+    for (const turn of this.currentTurns()) {
+      const item = find(turn.items);
+      if (!item || !('toolCallId' in item)) continue;
+      const inline = 'images' in item ? item.images?.[index] : undefined;
+      if (inline) return inline.data.length <= 8 * 1024 * 1024 ? inline : null;
+      const image = 'imageRefs' in item ? item.imageRefs?.[index] : undefined;
+      if (!image) return null;
+      let ref = this.archivedImages.get(itemId)?.[index];
+      if (!ref && image.record) {
+        const path = await this.source.recordPath?.();
+        if (path) ref = { ...image.record, path, chars: image.chars };
+      }
+      if (!ref) return null;
+      const data = await readRecordImage(ref);
+      return data === null ? null : { mimeType: image.mimeType, data };
+    }
+    return null;
   }
 
   getCursor(): RecordCursor { return { epoch: this.epochValue, seq: this.seq }; }

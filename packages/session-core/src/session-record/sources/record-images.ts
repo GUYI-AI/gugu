@@ -1,8 +1,10 @@
+import { createReadStream } from 'node:fs';
+import { createZstdDecompress } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { open, type FileHandle } from 'node:fs/promises';
 
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
-import type { RecordEntry } from '../contract';
+import type { RecordEntry, RecordImageRef } from '../contract';
 
 /** 核对用的首尾各取多少个字。 */
 const PROBE_CHARS = 32;
@@ -60,3 +62,40 @@ export async function jsonlCheckAt(path: string, position: number): Promise<stri
   }
 }
 const CHECK_BYTES = 4096;
+
+/** These offsets come from the timeline's own record, never a renderer request. */
+export async function readRecordImage(ref: RecordImageRef): Promise<string | null> {
+  if (ref.chars <= 0 || ref.chars > 8 * 1024 * 1024) return null;
+  const buffer = Buffer.alloc(ref.chars);
+  let read = 0;
+  if (ref.path.endsWith('.zst')) {
+    const input = createReadStream(ref.path);
+    const stream = createZstdDecompress();
+    input.on('error', error => stream.destroy(error));
+    try {
+      let offset = 0;
+      for await (const chunk of input.pipe(stream) as AsyncIterable<Buffer>) {
+        const from = Math.max(0, ref.start - offset);
+        if (from < chunk.length) read += chunk.copy(buffer, read, from);
+        if (read === buffer.length) break;
+        offset += chunk.length;
+      }
+    } finally {
+      input.destroy();
+      stream.destroy();
+    }
+  } else {
+    const handle = await open(ref.path, 'r');
+    try {
+      while (read < buffer.length) {
+        const { bytesRead } = await handle.read(buffer, read, buffer.length - read, ref.start + read);
+        if (!bytesRead) break;
+        read += bytesRead;
+      }
+    } finally {
+      await handle.close();
+    }
+  }
+  const data = buffer.toString('ascii');
+  return read === buffer.length && data.startsWith(ref.head) && data.endsWith(ref.tail) && /^[a-z0-9+/]+={0,2}$/i.test(data) ? data : null;
+}
