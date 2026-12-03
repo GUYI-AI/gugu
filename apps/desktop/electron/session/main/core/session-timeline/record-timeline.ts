@@ -11,8 +11,7 @@ import {
   pruneTimelineArchives,
   timelineArchiveFile,
 } from './archive-store';
-import { createFoldClient, FOLD_TOO_LARGE, type FoldClient } from './fold-client';
-import { sessionHostCopy } from '../host-copy';
+import { createFoldClient, type FoldClient } from './fold-client';
 import { readSessionRow } from './session-rows';
 import { countTurnHandover } from './turn-handovers';
 
@@ -90,12 +89,12 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
 
 let foldClient: FoldClient | null = null;
 
-/** A failed fold stays a read failure: repeating it on the main thread can take down every session. */
+/** The record folded on the fold thread (`fold.ts`); if that thread fails, the timeline folds the record here. */
 async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: string; parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean }) {
   const checkpoint = timelineArchiveFile(input.sessionId);
   if (!checkpoint) return null;
   try {
-    const archive = await (foldClient ??= createFoldClient((message, detail) => log.warn(message, detail), undefined,
+    const archive = await (foldClient ??= createFoldClient((message, detail) => log.warn(message, detail),
       (message, detail) => log.info(message, detail))).fold({
       locator: input.locator,
       sessionId: input.sessionId,
@@ -106,11 +105,8 @@ async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: 
     void pruneTimelineArchives();
     return archive;
   } catch (error) {
-    log.warn('sessionTimeline: fold thread failed', { sessionId: input.sessionId, error: String(error) });
-    if ((error as NodeJS.ErrnoException).code === FOLD_TOO_LARGE) {
-      throw Object.assign(new Error(sessionHostCopy().timelineRecordTooLong), { code: FOLD_TOO_LARGE });
-    }
-    throw error;
+    log.warn('sessionTimeline: fold thread failed; folding on the main thread', { sessionId: input.sessionId, error: String(error) });
+    return null;
   }
 }
 
