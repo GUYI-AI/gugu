@@ -148,8 +148,10 @@ async function runNext(): Promise<void> {
       notify({
         key,
         tier: failed > 0 ? 'warning' : 'success',
-        description: cancelled ? undefined : failed > 0 ? failureDescription
-          : count > 0 && job.provider.doneNoteKey ? t(job.provider.doneNoteKey, { source: job.provider.label }) : undefined,
+        // What was written is said even when some items were refused: both, failure first.
+        description: cancelled ? undefined : [failed > 0 ? failureDescription : undefined,
+          count > 0 && job.provider.doneNoteKey ? t(job.provider.doneNoteKey, { source: job.provider.label }) : undefined]
+          .filter(Boolean).join(' ') || undefined,
         title: cancelled ? t('settings.dataImport.cancelledSummary', { count }) :
           failed > 0 ? t('settings.dataImport.partialSummary', { count, failed }) :
             count === 0 && result.existing > 0 ? t('settings.dataImport.alreadyImported', { count: result.existing }) :

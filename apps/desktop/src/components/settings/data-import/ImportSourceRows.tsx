@@ -32,7 +32,12 @@ function useSources(providers: readonly ImportProvider[], deviceId: string | nul
     const timer = setInterval(() => { void importSourceCounts.refresh(undefined, deviceId) }, 1200)
     return () => clearInterval(timer)
   }, [indexing, enabled, deviceId])
-  return providers.map((provider, index) => ({ provider, reading: readings[index] }))
+  return providers.map((provider, index) => {
+    const reading = readings[index]
+    // A failed refresh keeps the last count beside its error. That count is no longer true: show the error.
+    return { provider, reading: reading?.state === 'value' && reading.error
+      ? { state: 'error' as const, error: reading.error, retry: reading.retry } : reading }
+  })
 }
 
 export function ImportSourceIcon({ provider }: { provider: ImportProvider }) {
@@ -88,11 +93,10 @@ function sourceDescription(t: ReturnType<typeof useTranslation<'main'>>['t'], re
 }
 
 function groupDescription(t: ReturnType<typeof useTranslation<'main'>>['t'], group: {
-  settled: boolean; failed: boolean; warning?: string; total?: number; historyOnly?: boolean
+  settled: boolean; failed: boolean; warning?: unknown; total?: number; historyOnly?: boolean
 }) {
   if (!group.settled) return t('settings.dataImport.reading')
-  if (group.failed) return t('settings.dataImport.sourceIncomplete')
-  if (group.warning) return importFailureDescription(group.warning) ?? t('settings.dataImport.sourceIncomplete')
+  if (group.failed || group.warning) return importFailureDescription(group.warning) ?? t('settings.dataImport.sourceIncomplete')
   if (group.total === undefined) return t('settings.dataImport.categoryUnavailable')
   return t(group.historyOnly ? 'settings.dataImport.readOnlyHistory' : 'settings.dataImport.environmentAvailable', { count: group.total })
 }
@@ -173,7 +177,9 @@ export function LocalImportSources({ providers, ownerId, jobs, modelImports }: R
         const modelCount = modelImports?.count(group.id) ?? 0
         if (!modelCount && rows.every(({ reading }) => reading?.state === 'value' && reading.value === null)) return null
         const failed = rows.some(({ reading }) => reading?.state === 'error')
-        const warning = rows.map(({ reading }) => reading?.state === 'value' ? reading.value?.warning : undefined).find(Boolean)
+        // A source that could not be read says why (no permission, a refused file), not only that it is incomplete.
+        const warning = rows.map(({ reading }) => reading?.state === 'error' ? reading.error
+          : reading?.state === 'value' ? reading.value?.warning : undefined).find(Boolean)
         const settled = rows.every(({ reading }) => reading?.state === 'error'
           || (reading?.state === 'value' && (reading.value === null || sourceCount(reading) !== undefined)))
         const ready = rows.every(({ reading }) => sourceCount(reading) !== undefined || (reading?.state === 'value' && reading.value === null))
