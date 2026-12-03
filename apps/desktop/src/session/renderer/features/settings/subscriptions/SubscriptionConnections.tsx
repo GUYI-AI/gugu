@@ -208,7 +208,7 @@ export function SubscriptionConnections({
           (nativeStatus?.kind === 'authenticated' && nativeStatus.credentialKind === 'subscription') ||
           (nativeStatus?.kind === 'unauthenticated' && nativeStatus.reason === 'expired')
     )
-    return listed?.filter(connection => connection.kind !== 'native' && !(agent.id === 'antigravity' && connection.id === 'native') || nativeHasPlan)
+    return listed?.filter(connection => connection.id !== 'native' || nativeHasPlan)
   })()
   const empty = listed?.length === 0
   const changeOpen = (next: boolean, details?: { reason?: string; event?: Event }) => {
