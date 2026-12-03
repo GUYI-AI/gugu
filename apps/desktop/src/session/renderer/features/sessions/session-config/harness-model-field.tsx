@@ -139,7 +139,5 @@ export function harnessCatalogNotice(
 // 档位与「目录 → models 能力」那几条纯规则搬去了 shared(主进程为手机端建会话时要同一份);
 // 这里只保旧 import 路径。
 export {
-  harnessCatalogToEfforts,
-  harnessCatalogToModelsCapability,
-  pluginDeclaredEfforts,
+  harnessCatalogToModelsCapability
 } from '@shared/core/agents/create-efforts';

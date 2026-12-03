@@ -82,7 +82,7 @@ function installApi(options: { hosts?: unknown[] } = {}) {
     if (channel === SERVER_SSH_INSTALL_CHANNELS.listHosts) return options.hosts ?? [{ alias: 'gpu', hostname: '10.0.0.9', user: 'alice' }]
     // No machine added over SSH from this desktop.
     if (channel === SERVER_SSH_MACHINES_CHANNELS.describe) return []
-    if (channel === SERVER_SSH_INSTALL_CHANNELS.info) {
+    if (channel === 'server-ssh-install:info') {
       return { installCommand: 'curl -fsSL https://d/install.sh | sh', installCommandWget: 'wget -qO- https://d/install.sh | sh' }
     }
     if (channel === SERVER_SSH_INSTALL_CHANNELS.start) {

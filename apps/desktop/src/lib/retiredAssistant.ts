@@ -26,7 +26,7 @@ export { ASSISTANT_APP_ID }
 // ── Who it was ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** `agentId: null` = read, and this account has none; `provisionDeviceId` = the device it was bound on. */
-export type RetiredAssistant = { agentId: string | null; provisionDeviceId: string | null }
+type RetiredAssistant = { agentId: string | null; provisionDeviceId: string | null }
 
 const log = rendererLogger('assistant/identity')
 

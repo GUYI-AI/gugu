@@ -29,7 +29,7 @@ it('describes no devices when the discovery query returns a null JSON body', asy
     desktopAuthProvider: () => ({ getAuth: async () => ({ userId: 'owner', accessToken: 'fixture-key' }) }),
     localDeviceId: async () => 'local-device',
     deviceActionsRuntime: () => runtime,
-    crossMachineRequester: () => null,
+    state: { crossMachineRequester: null },
   })
 
   await expect(caller.describe()).resolves.toEqual([])

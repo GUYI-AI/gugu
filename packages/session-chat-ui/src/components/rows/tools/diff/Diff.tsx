@@ -18,7 +18,7 @@ import { diffBodyVisible } from './diff-visibility';
 import * as css from './diff.css';
 
 type DiffHeaderProps = { item: ChatDiff; section?: PatchLayout; headerH: number; hasBody: boolean };
-export function DiffHeader(props: DiffHeaderProps) {
+function DiffHeader(props: DiffHeaderProps) {
   const commands = useCommands();
   const translate = useChatTranslator();
   const running = () => props.item.status === 'running' && !props.item.awaitingPermission;

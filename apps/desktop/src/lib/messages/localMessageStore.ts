@@ -197,23 +197,22 @@ class AccountRows {
 function openAccountRows(handle: ReturnType<typeof createIndexedDbHandle>, accounts: Map<string, Promise<AccountRows>>,
   accountId: string): Promise<AccountRows> {
   requireId(accountId)
-  let opened = accounts.get(accountId)
-  if (!opened) {
-    opened = (async () => {
-      const db = await handle.get()
-      const transaction = db.transaction(['access', 'accounts'], 'readonly')
-      const [access, progress] = await Promise.all([
-        requestResult(transaction.objectStore('access').getAll(accountRange(accountId))) as Promise<AccessRecord[]>,
-        requestResult(transaction.objectStore('accounts').get(accountId)) as Promise<{ through: string } | undefined>,
-      ])
-      const rows = new AccountRows(accountId)
-      for (const { accountId: _owner, ...row } of access) { rows.access.set(row.chatId, row); rows.link(row) }
-      rows.through = progress?.through ?? null
-      return rows
-    })()
-    accounts.set(accountId, opened)
-    opened.catch(() => { if (accounts.get(accountId) === opened) accounts.delete(accountId) })
-  }
+  const cached = accounts.get(accountId)
+  if (cached) return cached
+  const opened = (async () => {
+    const db = await handle.get()
+    const transaction = db.transaction(['access', 'accounts'], 'readonly')
+    const [access, progress] = await Promise.all([
+      requestResult(transaction.objectStore('access').getAll(accountRange(accountId))) as Promise<AccessRecord[]>,
+      requestResult(transaction.objectStore('accounts').get(accountId)) as Promise<{ through: string } | undefined>,
+    ])
+    const rows = new AccountRows(accountId)
+    for (const { accountId: _owner, ...row } of access) { rows.access.set(row.chatId, row); rows.link(row) }
+    rows.through = progress?.through ?? null
+    return rows
+  })()
+  accounts.set(accountId, opened)
+  opened.catch(() => { if (accounts.get(accountId) === opened) accounts.delete(accountId) })
   return opened
 }
 

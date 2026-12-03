@@ -114,11 +114,9 @@ function featuredApps<T extends CatalogApp>(apps: readonly T[], locale: string):
       ? [app]
       : []
   })
-  const first = candidates[0]
-  if (!first || candidates.length < 2) return []
-  const second =
-    candidates.find((item) => appCategory(item) !== appCategory(first)) ?? candidates[1]!
-  return [first, second]
+  if (candidates.length < 2) return []
+  const [first, second] = candidates
+  return [first, candidates.find((item) => appCategory(item) !== appCategory(first)) ?? second]
 }
 
 /** Both clients consume this model; connection health remains an input. */

@@ -14,7 +14,7 @@ export async function readLiveWindowSources(sessionId: string): Promise<LiveWind
     return { id: source.id, sessionId, type: 'app-projection', appId: source.extensionId, appVersion: manifest.version,
       title: manifest.name, size: source.size, activity: liveWindowActivity(sessionId, source.extensionId) };
   });
-  const lease = appSessionAppPages.describeSession(sessionId)[0];
+  const lease = appSessionAppPages.describeSession(sessionId).at(0);
   if (lease) {
     const page = await sessionAppPageForScreen(sessionId);
     lease.signal.throwIfAborted();

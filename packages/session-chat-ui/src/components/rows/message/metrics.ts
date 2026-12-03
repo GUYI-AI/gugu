@@ -107,7 +107,7 @@ function attachmentRowItem(attachment: ChatAttachment): FileRowItem {
 }
 
 /** The room a bubble keeps for its reply mark (an 18px mark and its gap), at the end of its last line or as a line. */
-export const REPLY_MARK_ROOM = 26;
+const REPLY_MARK_ROOM = 26;
 const withRoom = new WeakMap<HtmlBlock, HtmlBlock>();
 /**
  * A bubble's blocks with room for its reply mark (`MeasureCtx.replyMarkInBubble`), as a chat bubble keeps room for its time

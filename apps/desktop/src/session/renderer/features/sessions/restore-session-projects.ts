@@ -19,10 +19,7 @@ export function restoreSavedScreenSessionLocations(locations: readonly SessionPr
   alignSavedScreen(locations);
 }
 
-/**
- * A remote directory changed: update references before the old project is removed and guards revalidate.
- * `navigation` is appState.navigation, passed in by the project manager.
- */
+/** The project manager passes appState.navigation so references update before removal and guard revalidation. */
 export function reconcileSessionProjectLocations(locations: readonly SessionProjectLocation[], navigation: NavigationStore): void {
   if (!locations.length) return;
   const current = navigation.viewParamsStore.session;

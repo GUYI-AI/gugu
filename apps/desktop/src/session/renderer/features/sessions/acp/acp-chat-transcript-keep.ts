@@ -5,7 +5,7 @@ import type { AcpChatStore } from './acp-chat-store';
  * 最近来回切的那几条切回去是现成的。要挡住的是「打开过多少条会话,渲染进程就留多少份转录」——
  * store 跟着会话的 tab 活到会话删除为止(product spec「切走的会话」)。
  */
-export const KEPT_HIDDEN_TRANSCRIPTS = 3;
+const KEPT_HIDDEN_TRANSCRIPTS = 3;
 
 type ShownStore = Pick<AcpChatStore, 'isTransient' | 'releaseTranscript'>;
 

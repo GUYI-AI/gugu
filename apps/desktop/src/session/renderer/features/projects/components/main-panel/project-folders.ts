@@ -121,7 +121,7 @@ export const projectFolders = replica({
 });
 
 /** How many folders each member machine showed last, kept so the first open draws every paper at once. */
-export const projectFolderLayout = replica({
+const projectFolderLayout = replica({
   name: 'projectFolderLayout',
   scope: 'account',
   read: async (_owner, _rowId: string, _members: string): Promise<(number | null)[]> => {

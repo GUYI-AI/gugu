@@ -15,7 +15,7 @@ import { useToast, type ToastType } from '../components/toastContext'
 import { chatAttention, upsertChatRow } from '@gugu/core/shared/ui/chatModels'
 import { writeRead } from '../lib/readWriter'
 import { useGroupCreation } from './useGroupCreation'
-import { mergeMessagesById, optimisticReplyFields, upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
+import { optimisticReplyFields, upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
 import { useDevicePreferences } from '../lib/devicePreferences'
 import {
   openImRepository,
@@ -341,34 +341,34 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       commit: (msgs, readSeqs) => { applyMessagesSnapshot(chatId, msgs, readSeqs, epoch) } })
   }, [applyMessagesSnapshot, getMessageSnapshotEpoch, trackMessageRead, userId])
 
+  const commitHistoryWindow = useCallback((chatId: string, messages: MessageItem[], atTail: boolean) => {
+    if (atTail) cache.establishTail(chatId, messages)
+    else cache.update(chatId, messages)
+    completeIdentities(chatId)
+  }, [cache, completeIdentities])
   const loadHistoryPage = useCallback(async (direction: 'older' | 'newer' | 'latest', chatId = activeChatIdRef.current, viewport?: ConversationViewport) => {
     if (!userId || !chatId) return
     const targetWindow = cache.history(chatId, viewport)
     try {
       const changed = await targetWindow.load(direction, fetchChatHistoryPage(userId))
-      const window = targetWindow.getSnapshot()
-      if (changed && window.chatId) {
-        if (direction === 'latest') cache.establishTail(window.chatId, window.messages)
-        else cache.update(window.chatId, (rows) => mergeMessagesById(rows, window.messages, window.chatId!))
-        completeIdentities(window.chatId)
-      }
-      if (direction !== 'older' && window.chatId) noteFreshMessageRead(window.chatId) // #7199 往新翻 / 回到最新成了:读得到最新的了
+      const { chatId: loadedChatId, messages } = targetWindow.getSnapshot()
+      if (!loadedChatId) return
+      if (changed) commitHistoryWindow(loadedChatId, messages, direction === 'latest')
+      if (direction !== 'older') noteFreshMessageRead(loadedChatId) // #7199 往新翻 / 回到最新成了:读得到最新的了
     } catch (err) {
       if (!isLifecycleCancellation(err)) console.error('[ChatStore] history page failed', err)
       throw err
     }
-  }, [userId, cache, completeIdentities, noteFreshMessageRead])
+  }, [userId, cache, commitHistoryWindow, noteFreshMessageRead])
   const loadMessageAnchor = useCallback(async (messageId: string, targetChatId = activeChatIdRef.current, viewport?: ConversationViewport, commit?: UnreadLocatorCommit) => {
     if (!userId || !targetChatId) return
     const targetWindow = cache.history(targetChatId, viewport)
     const changed = commit ? await targetWindow.restoreAnchor(async () => ({ messages: commit.rows, hasNewer: !commit.reachedTail })) : await restoreChatHistoryAnchor(targetWindow, userId, messageId)
     if (changed) {
-      const window = targetWindow.getSnapshot()
-      if (!window.hasNewer) cache.establishTail(targetChatId, window.messages)
-      else cache.update(targetChatId, (rows) => mergeMessagesById(rows, window.messages, targetChatId))
-      completeIdentities(targetChatId)
+      const { hasNewer, messages } = targetWindow.getSnapshot()
+      commitHistoryWindow(targetChatId, messages, !hasNewer)
     }
-  }, [userId, cache, completeIdentities])
+  }, [userId, cache, commitHistoryWindow])
   const markMessageVisible = useCallback((message: MessageItem) => {
     const chatId = message.chat_id
     if (!userId || !isAppActive() || !cache.isObserved(chatId)) return

@@ -127,7 +127,7 @@ function removeWithShares(node: PaneLayoutNode, paneId: string): PaneLayoutNode 
 }
 
 /** Sizes that add up to 100, in the same proportions (all zero → even). Not rounded: a width comes back as it was left. */
-export function normalize(sizes: readonly number[]): number[] {
+function normalize(sizes: readonly number[]): number[] {
   const total = sizes.reduce((sum, size) => sum + Math.max(0, size), 0);
   if (total <= 0) return evenSizes(sizes.length);
   const result = sizes.map((size) => (Math.max(0, size) / total) * 100);

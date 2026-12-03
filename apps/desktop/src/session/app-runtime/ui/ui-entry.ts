@@ -83,7 +83,7 @@ function setTheme({ themeMode, themeColors }: Context): void {
 // ── <gugu-icon> ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const iconSheet = sheet(':host{display:inline-block}svg{display:block;width:100%;height:100%}');
 const warned = new Set<string>();
-export class GuguIcon extends HTMLElement {
+class GuguIcon extends HTMLElement {
   static observedAttributes = ['name', 'label'];
   static get names(): string[] {
     return [...ICONS.keys()];
@@ -132,7 +132,7 @@ const avatarSheet = sheet(`
 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 `);
 const avatars = new Set<GuguAvatar>();
-export class GuguAvatar extends HTMLElement {
+class GuguAvatar extends HTMLElement {
   static observedAttributes = ['user', 'size', 'name', 'label'];
   private turn = 0;
   connectedCallback(): void {
@@ -181,7 +181,7 @@ function when(value: string | null): Date | null {
   const date = /^\d+$/.test(value) ? new Date(Number(value)) : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 }
-export class GuguTime extends HTMLElement {
+class GuguTime extends HTMLElement {
   static observedAttributes = ['datetime'];
   connectedCallback(): void {
     times.add(this);
@@ -219,7 +219,7 @@ const emptySheet = sheet(`
 ::slotted(strong) { color: var(--em-foreground); font-weight: 500; }
 ::slotted(small) { color: var(--em-foreground-muted); }
 `);
-export class GuguEmpty extends HTMLElement {
+class GuguEmpty extends HTMLElement {
   static observedAttributes = ['icon'];
   connectedCallback(): void {
     this.draw();
@@ -240,7 +240,7 @@ export class GuguEmpty extends HTMLElement {
 // Drawn in its colour (`--em-file-<colour>`); with `tile`, on the same colour's wash. With `folder` (`open`): a folder
 // (API 63), drawn in currentColor so an App's own CSS can colour it (ui.css gives it --em-file-mute).
 const fileMarkSheet = sheet(`:host{display:inline-block}svg{display:block;width:100%;height:100%}${tileCss}`);
-export class GuguFileMark extends HTMLElement {
+class GuguFileMark extends HTMLElement {
   static observedAttributes = ['name', 'mime', 'tile', 'folder', 'open'];
   connectedCallback(): void {
     this.draw();

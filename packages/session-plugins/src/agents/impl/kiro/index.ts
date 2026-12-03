@@ -32,7 +32,7 @@ const managed = miseDependency({
 });
 const { windows: _noWindowsPackage, ...installCommands } = managed.installCommands;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'kiro',
     name: 'Kiro',

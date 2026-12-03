@@ -297,7 +297,6 @@ export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => 
 
 export type AppSettings = z.infer<ReturnType<typeof createAppSettingsSchemas>['appSettingsSchema']>;
 export type AppSettingsKey = keyof AppSettings;
-export type ProjectSettings = AppSettings['project'];
 export type SessionSettings = AppSettings['sessions'];
 export type NewSessionMemory = AppSettings['newSessionMemory'];
 export type ChangesViewMode = AppSettings['changesViewMode'];

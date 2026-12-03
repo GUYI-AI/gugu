@@ -143,7 +143,7 @@ export const SidebarMenu = React.forwardRef<HTMLDivElement, React.HTMLAttributes
 );
 SidebarMenu.displayName = 'SidebarMenu';
 
-export const SidebarItemMiniButton = React.forwardRef<
+const SidebarItemMiniButton = React.forwardRef<
   HTMLButtonElement,
   React.ButtonHTMLAttributes<HTMLButtonElement>
 >(({ className, ...props }, ref) => (

@@ -213,7 +213,7 @@ export const HOST_EVENTS = {
 } satisfies Record<string, HostEvent>;
 
 export type HostMember = keyof typeof HOST_CALLS | keyof typeof HOST_EVENTS;
-export type HostCaller = 'page' | 'background' | 'program';
+type HostCaller = 'page' | 'background' | 'program';
 
 /**
  * #6387 Events a page may not be listening for yet when they arrive — a link, command or banner click that opened this page

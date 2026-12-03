@@ -18,7 +18,7 @@ function MentionAvatar({ id, name, role }: { id: string; name: string; role?: Me
 }
 
 /** The agent tools this computer can create agents with (web and mobile have the static catalog). */
-export const agentCreationTools = replica({
+const agentCreationTools = replica({
   name: 'agentCreationTools',
   scope: 'device',
   read: () => loadLocalAgentCreationTools(platform),

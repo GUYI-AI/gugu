@@ -35,7 +35,7 @@ import type { createSelfGuguNumber } from './self-gugu-number'
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 
 /** What the body reads and writes in main.ts. The lets stay declared there, so every other reader sees them as before. */
-export interface EmdashBridgeLoaderDeps {
+interface EmdashBridgeLoaderDeps {
   /** main.ts `let emdashBridgeModule`: set by the dynamic import in app.whenReady; read on each attempt. */
   emdashBridgeModule: () => EmdashBridgeModule | null
   /** main.ts `let emdashBridge`: written the moment the preloaded module is adopted, before any hook is injected. */

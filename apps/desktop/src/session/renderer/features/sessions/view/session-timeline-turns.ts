@@ -145,7 +145,7 @@ export function timelineTurnsFromOutline(
  * 画在轨道上的一格。轮数超过轨道站得下的格数时一格代表多轮(见 `turnsPerTick`),
  * 于是「一格 = 一轮」不再恒成立,`from`/`to` 说清它到底代表哪几轮(1 基,闭区间)。
  */
-export interface TimelineTick {
+interface TimelineTick {
   /** 代表这一格的那一轮:格子里有投递就取第一条投递,否则取头一轮。 */
   turn: TimelineTurn;
   from: number;

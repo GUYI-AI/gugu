@@ -9,8 +9,8 @@ export async function recoverTimelineRead<T>(read: () => Promise<T>, signal: Abo
     catch (error) {
       signal.throwIfAborted()
       onFailure?.(error)
-      const delay = LOAD_RETRY_DELAYS_MS[attempt++] ?? null
-      if (delay === null) throw error
+      const delay = LOAD_RETRY_DELAYS_MS.at(attempt++)
+      if (delay === undefined) throw error
       await new Promise<void>((resolve) => {
         const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve() }
         const timer = setTimeout(done, delay)

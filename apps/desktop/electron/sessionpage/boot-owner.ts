@@ -1,7 +1,4 @@
-/**
- * 开机归属只接受明确答复（登录用户或确认未登录）。渲染层尚在恢复时继续等，受路由的总预算约束。
- * 预算耗尽返回 null，避免尚未确定归属时漏注册自己的会话而误启原生引擎。
- */
+/** 开机归属只接受明确答复，等恢复受路由总预算约束；耗尽返回 null，避免漏注册自己的会话而误启原生引擎。 */
 /** 单次 IPC 的驻留上限。渲染命令通道自身 30s 超时,越过它对面会先超时,反而拿不到答案。 */
 // #5025 The old Promise.race returned the renderer's immediate null during sign-in restoration even with a 60 s timer, misclassifying startup ownership.
 const ASK_CHUNK_MS = 20_000

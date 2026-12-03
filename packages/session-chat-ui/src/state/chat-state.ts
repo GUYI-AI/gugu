@@ -311,7 +311,7 @@ export type BackgroundTasks = {
   readonly subagents: readonly SubagentRosterEntry[];
 };
 
-export const NO_BACKGROUND_TASKS: BackgroundTasks = { commands: [], subagents: [] };
+const NO_BACKGROUND_TASKS: BackgroundTasks = { commands: [], subagents: [] };
 
 /** 画出来会不会不一样:条目、名字、子智能体的起点与走到第几步、能不能停。 */
 function sameBackgroundTasks(a: BackgroundTasks, b: BackgroundTasks): boolean {

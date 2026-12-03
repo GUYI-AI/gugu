@@ -140,7 +140,7 @@ export function installIdleReclaim(sources: { agentStatus: StatusSource }): () =
     void reclaimer.tick().catch((error: unknown) => log.warn('idle reclaim: could not read live session processes', { error: String(error) }));
   }, IDLE_RECLAIM_TICK_MS);
   const offResume = onConfirmedSleep(sleep => reclaimer.resumedFromConfirmedSleep(sleep));
-  timer.unref?.();
+  timer.unref();
   return () => {
     clearInterval(timer);
     offResume();

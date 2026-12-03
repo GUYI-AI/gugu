@@ -58,7 +58,7 @@ export type SessionHostPiece = (HostFrameCarrier | PackedFrameCarrier) & { p?: n
 export type SessionHostFrameBatch = { client: string; seq: number; frames: SessionHostPiece[] };
 
 /** 单片上限(字符):咕咕云一条广播放得下,SSH 一行也不嫌长。 */
-export const PIECE_CHARS = 200_000;
+const PIECE_CHARS = 200_000;
 
 /** 把一批帧切成信封里的片(大帧拆成 p/n 几片,接收端 joinPieces 拼回)。 */
 export function toPieces(frames: readonly (string | Uint8Array)[], pack?: (frame: string) => string | null): SessionHostPiece[][] {

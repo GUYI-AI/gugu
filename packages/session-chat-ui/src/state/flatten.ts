@@ -29,7 +29,6 @@ import { processHookNotice } from '@session-chat/lib/hook-notice';
 
 export { lastConversationMessage } from './conversation-density';
 export { planTurnFold, turnProcessId } from '@session-chat/state/turn-fold';
-export type { TurnFoldPlan, TurnFoldSegment } from '@session-chat/state/turn-fold';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
