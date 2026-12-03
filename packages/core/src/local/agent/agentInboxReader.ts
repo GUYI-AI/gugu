@@ -39,8 +39,8 @@ import { buildThreadBootstrapBody, type ThreadMessageRow } from './threadBootstr
 import { encodeTypedId } from '../../shared/typedId.mjs'
 import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
-import { agentFailureReason, type AgentFailureReason } from '../../shared/agentQuotaReason'
-import { isReplyFailure, REPLY_FAILURE_REASONS } from '../../shared/replyFailure'
+import { agentFailureIsQuota, agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '../../shared/agentQuotaReason'
+import { isReplyFailure, replyFailureResetLine, REPLY_FAILURE_REASONS } from '../../shared/replyFailure'
 import { parseSystemNotice, turnFailureMarker, turnFailureReason } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
@@ -368,6 +368,7 @@ function deliveryContextOf(raw: Record<string, unknown>): { clientMessageId: str
 
 type DisclosureRow = {
   agentUserId: string; chatId: string; threadRootId: string | null; key: string; reason: AgentFailureReason
+  quotaResetAt?: number
   /** Public group sources only. A single source keeps its reply reference. */
   sourceMessageIds?: string[]
   /** Original human authors who explicitly addressed this Agent. Never visible prose. */
@@ -415,11 +416,12 @@ function disclosureMessageId(key: string): string {
  */
 export function deliveryDisclosureMessage(input: DisclosureRow) {
   const id = disclosureMessageId(input.key)
+  const reset = input.quotaResetAt
   return {
     id,
     chat_id: input.chatId,
     sender_user_id: input.agentUserId,
-    content: FAILURE_CONTENT[input.reason],
+    content: FAILURE_CONTENT[input.reason] + (reset !== undefined ? replyFailureResetLine(reset) : ''),
     content_type: 'system' as const,
     client_message_id: turnFailureMarker(id, input.reason),
     thread_root_id: input.threadRootId,
@@ -1307,6 +1309,7 @@ async function discloseBatchFailure(
   beforeAdmission = false,
 ): Promise<Disclosure> {
   const post = deps.postDisclosure ?? ((input: DisclosureRow) => postDeliveryDisclosureRow(input, deps.accessToken))
+  const quotaResetAt = agentFailureIsQuota(reason) ? agentQuotaResetAt(errorText(completionError)) : undefined
   const byChat = new Map<string, Pick<PreparedMessage, 'row'>[]>()
   const byApp = new Map<string, { source: string; key: string }>()
   for (const member of members) {
@@ -1360,6 +1363,7 @@ async function discloseBatchFailure(
       const publicRows = chatMembers.map(member => member.row).filter(row => !row.isWhisper)
       const groupFailure = isReplyFailure(reason) && publicRows.every(row => row.chatKind === 'group' || row.chatKind === 'topic')
       await post({ agentUserId, chatId, threadRootId: chatMembers[0]!.row.threadRootId, key, reason,
+        ...(quotaResetAt === undefined ? {} : { quotaResetAt }),
         ...(groupFailure ? {
           sourceMessageIds: publicRows.map(row => row.id),
           notifyUserIds: [...new Set(publicRows.filter(row => row.senderType === 'human'

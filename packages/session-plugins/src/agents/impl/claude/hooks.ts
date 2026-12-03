@@ -1,4 +1,5 @@
 import type { CanonicalHookEvent, HookWaitKind } from '@gugu/session-core/agents/plugins';
+import { agentQuotaReason } from '@gugu/core/shared/agentQuotaReason';
 import {
   buildNestedJsonHookConfig,
   defaultHookEventParser,
@@ -89,7 +90,14 @@ function readStopSelfDrivenWork(body: Record<string, unknown>): { backgroundTask
 
 /** `StopFailure` 代替 Stop 到达:失败类别与细节进 `message`,成为 error 的原因。 */
 function parseStopFailure(body: Record<string, unknown>): CanonicalHookEvent {
-  return stopFailureEvent(requireString(body, 'error', 'StopFailure'), body);
+  const error = requireString(body, 'error', 'StopFailure');
+  // Claude's StopFailure includes its rendered refusal separately from the HTTP diagnostic.
+  const rendered = body.last_assistant_message;
+  const quota = error === 'rate_limit' && typeof rendered === 'string' ? agentQuotaReason(rendered) : null;
+  const details = body.error_details;
+  return stopFailureEvent(error, quota && quota !== 'rate-limited'
+    ? { ...body, error_details: [typeof details === 'string' ? details : '', rendered].filter(Boolean).join('\n') }
+    : body);
 }
 
 /**
