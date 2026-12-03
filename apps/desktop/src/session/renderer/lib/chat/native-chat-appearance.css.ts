@@ -1,4 +1,3 @@
-import { viewportTopFade } from '@gugu/session-chat-ui/styles/effects';
 import { globalStyle, style } from '@vanilla-extract/css';
 import { CHAT_COMPOSER_EDGE_FADE_PX } from '@gugu/session-chat-ui/layout-geometry';
 
@@ -6,7 +5,7 @@ import { CHAT_COMPOSER_EDGE_FADE_PX } from '@gugu/session-chat-ui/layout-geometr
  * 会话页通用对话的外观(用户 2026-10-17 的原生聊天参考,Refs #7324;#7333 起消费全局 token)。
  * 字体(系统栈)与圆角(composer / 用户气泡 24,会话页 index.css 的 --chat-radius-thread)已经是全局取值,这里不再就地覆盖;
  * 主输入框只留轻边框(--border / --border-strong),不加外投影(用户 2026-10-19,Refs #7528)。
- * 对话专属绘制还包括用户气泡/停止钮反色、过程分隔线、日期居中和上下渐隐;几何与动作沿用宿主契约。
+ * 对话专属绘制还包括用户气泡/停止钮反色、过程分隔线、日期居中和输入框上沿渐隐;几何与动作沿用宿主契约。
  */
 
 /** Creation and in-session composers share the same appearance contract. */
@@ -59,18 +58,9 @@ globalStyle(`${nativeChatAppearance} [data-slot="day-separator-rule"]`, { displa
 // phone's (the phone page is its own gradient, not the session palette's --bg).
 globalStyle(`${nativeChatAppearance}:is([data-phone-shell] *)`, { vars: { '--chat-bg': 'var(--ta-panel-bg)' } });
 
-// Viewport-bound fades soften the scrolling messages.
-// They do not intercept input or change measured row heights. The lower fade
-// follows the actual composer layer as drafts and attachments change its height.
-globalStyle(`${nativeChatAppearance} [data-chat-root]::before`, {
-  ...viewportTopFade,
-  content: '""',
-  position: 'absolute',
-  top: 0,
-  left: 0,
-  right: 0,
-  zIndex: 11,
-});
+// The composer's fades soften the messages scrolling behind it. They do not intercept input or change measured row
+// heights, and follow the actual composer layer as drafts and attachments change its height. The top edge fades by
+// mask on the scroller itself (tokens.css .gg-scroll-top-fade, set by ChatTranscript).
 
 const bottomComposer = `${nativeChatAppearance} [data-chat-composer-placement="bottom"]`;
 const desktopComposerColumn = `${bottomComposer} > :last-child:not([data-phone-shell] *)`;

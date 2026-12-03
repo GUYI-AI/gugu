@@ -1,0 +1,39 @@
+
+.ta-onb {
+  display: flex;
+  width: min(460px, 100%);
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 24px;
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--card);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.ta-onb-title { margin: 0; font-size: var(--font-size-xl); line-height: var(--lh-page); font-weight: 600; }
+.ta-onb-sub { margin: 0; font-size: var(--font-prose); line-height: var(--lh-prose); color: var(--muted-fg); }
+.ta-onb-field { display: flex; width: 100%; flex-direction: column; gap: 8px; text-align: left; }
+.ta-onb-actions { display: flex; width: 100%; justify-content: center; gap: 8px; margin-top: 8px; }
+.ta-onb-actions > button,
+.ta-onb-chips > button { min-height: var(--control-h-touch); }
+.ta-onb-error { margin: 0; font-size: var(--font-body); line-height: var(--lh-body); color: var(--danger-fg); }
+
+/* 引导输入与其他页面使用同一档控件边界，不叠第二层阴影。 */
+.ta-onb .ta-input { border: 1px solid var(--border); border-radius: var(--radius-control); box-shadow: none; }
+.ta-onb .ta-input:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--fg); outline-offset: 2px; }
+.ta-onb-actions-stack { flex-direction: column; align-items: stretch; }
+.ta-onb-primary { width: 100%; }
+/* 「继续」下面那一行「帮助改进咕咕」勾选(owner 11-09 方案 B):小字、居中、不和称呼身份抢视线。 */
+.ta-onb-check { display: flex; align-items: flex-start; justify-content: center; gap: 8px; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--muted-fg); text-align: left; cursor: pointer; }
+.ta-onb-check input { flex: none; margin: 2px 0 0; accent-color: var(--fg); cursor: pointer; }
+/* 应用没有全局声明 color-scheme,原生复选框在深色下会画成亮白方块;只给这一个控件声明深色。 */
+[data-theme='dark'] .ta-onb-check input { color-scheme: dark; }
+/* 「认识你」(FirstRunProfile):身份一排胶囊单选(ui/Button 的 option 变体),这里只管换行与间距。 */
+.ta-onb-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* 首次引导是整页(登录之后、主界面之前):卡片居中,底色同咕咕中性底。 */
+.ta-first-run { display: flex; min-height: 100dvh; width: 100%; align-items: center; justify-content: center; padding: 24px 16px; background: var(--page); overflow-y: auto; }
+.ta-first-run-overlay { position: fixed; inset: 0; z-index: var(--z-modal); height: 100dvh; }

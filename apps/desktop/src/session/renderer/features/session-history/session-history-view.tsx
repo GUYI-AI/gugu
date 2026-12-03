@@ -13,7 +13,6 @@ import { useWakeCloudOnce } from '@renderer/features/remote-hosts/use-wake-cloud
 import {
   describeImportFailure,
   importDeviceChoices,
-  importDeviceState,
 } from '@renderer/features/session-import/import-device';
 import { countOutcomes, runImport, type ImportOutcome } from '@renderer/features/session-import/import-runner';
 import { LOCAL_IMPORT_DEVICE, resolveImportSource, type SessionImportSource } from '@renderer/features/session-import/import-source';
@@ -68,6 +67,18 @@ import {
   type SectionKeyed,
   type SectionRef,
 } from './history-sections';
+import {
+  activeCursor,
+  baseName,
+  countHiddenBySection,
+  countSectionLabels,
+  directoryPageStatus,
+  findIdHit,
+  indexingProgress,
+  reachableMachines,
+  sectionsSpanMachines,
+  sessionCount,
+} from './session-history-derive';
 import { STATUS_MESSAGE_KEY, SessionHistoryRow, historyOptionId, sourceLabel } from './session-history-row';
 import { SessionHistorySectionBox } from './session-history-section-box';
 import { SessionHistoryBulkBar } from './session-history-bulk-bar';
@@ -125,8 +136,6 @@ const SECTION_PAGE = 20;
 const ALL_ROWS = 100_000;
 /** 节头最多画几个 agent 图标:再多就成了一排噪音。 */
 const SECTION_AGENT_ICONS = 3;
-/** 搜索词像一个 session id 前缀时(不含空格、够长)才按「id 命中」高亮那一条;短词只是普通关键词。 */
-const SESSION_ID_QUERY_MIN = 6;
 const DEFAULT_SOURCE: SourceFilter = 'gugu';
 /**
  * 冷进页(这几台在这套筛选下还没读过)时,等所有问得到的机器的第一页最多这么久再一起画,❌ 先画先到的那台、
@@ -154,24 +163,12 @@ function machineArg(machine: string): string | null {
 
 function noop(): void {}
 
-function baseName(path: string): string {
-  const segments = path.split(/[\\/]/).filter(Boolean);
-  return segments[segments.length - 1] ?? path;
-}
-
-/** 搜索词是不是某条会话的 session id(或 conversation id)的前缀:是就把那条当作「搜到的就是它」。 */
-function matchesSessionId(row: HistoryEntry, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (q.length < SESSION_ID_QUERY_MIN || /\s/.test(q)) return false;
-  return [row.providerSessionId, row.gugu?.sessionId].some((id) => !!id && id.toLowerCase().startsWith(q));
-}
-
 // observer:名下机器上线 / 离线 / 改名、项目行变了时列表跟着变。
 export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel() {
   const { translate, locale } = useSessionMessages();
   useEffect(() => remoteHostsStore.start(), []);
   const choices = importDeviceChoices(
-    translate('task.deviceLocal'),
+    translate('session.deviceLocal'),
     [...remoteHostsStore.hosts.values()].map(({ device }) => device),
     (id) => remoteHostsStore.connectionState(id) === 'reconnecting'
   );
@@ -184,8 +181,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
   useWakeCloudOnce(machineFilter, filterChoice ? (filterChoice.cloudComputer === 'asleep' ? 'asleep' : 'other') : null);
   const inView = filterChoice ? [filterChoice] : choices;
   // 问得到的才去问(离线、没醒的只会挂满超时);问不到的读心跳摘要。
-  const reachable = inView.filter((choice) => importDeviceState(choice.id, choices).blocked === null).map((choice) => choice.id);
-  const unreachable = inView.filter((choice) => !reachable.includes(choice.id)).map((choice) => choice.id);
+  const { reachable, unreachable } = reachableMachines(inView, choices);
   const describe = (error: unknown, kind: 'list' | 'preview' | 'import', machine: string) =>
     describeImportFailure(error, { isLocal: machine === LOCAL_IMPORT_DEVICE }, labelOf(machine), kind, translate);
   // 进来时可以带一部分(#2548 侧栏「导入以前的会话」带的是导入那一部分,SESSION_HISTORY_IMPORT_PART):首帧就停在那里;
@@ -346,26 +342,14 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
   // 上一套筛选的页(新的还没到)不记先后:新的一到照它自己的排序画。
   if (!holdFirstDraw && !states.some((state) => state?.isPrevious)) drawnOrder.current = sections.map((section) => section.key);
   // 只有一台机器的行时不标机器(与侧栏「跟上面那一行比」同一个道理:全是一台就不用说)。
-  const spansMachines =
-    new Set(sections.flatMap((section) => [...section.members.map((member) => member.machine), ...section.offlineMachines])).size > 1;
+  const spansMachines = sectionsSpanMachines(sections);
 
   const compareRows = compareSessionHistoryRows(sort);
   // 搜索词就是某条的 session id 前缀 → 那条就是用户要找的:它那一节自己展开,光标落在它身上并上色。
-  const idHit = query.trim()
-    ? (sections.flatMap((section) => [...section.preview, ...section.offline]).find((row) => matchesSessionId(row, query)) ?? null)
-    : null;
-  const idHitSection = idHit
-    ? (sections.find((section) => section.preview.includes(idHit) || section.offline.includes(idHit))?.key ?? null)
-    : null;
+  const { idHit, idHitSection } = findIdHit(sections, query);
   const isSectionOpen = (section: HistorySection) => openSections.has(section.key) || section.key === idHitSection;
-  const sessionCount = (section: HistorySection) => section.onlineCount + section.offline.length;
   // 收起的行(等着删、正在删)按节记数:节头的数照它减,节里不画它们。
-  const hiddenBySection = new Map<string, { active: number; archived: number }>();
-  for (const row of bulk.hidden.values()) {
-    const counts = hiddenBySection.get(row.sectionKey) ?? { active: 0, archived: 0 };
-    counts[row.status] += 1;
-    hiddenBySection.set(row.sectionKey, counts);
-  }
+  const hiddenBySection = countHiddenBySection(bulk);
   const hiddenIn = (section: HistorySection) => {
     const counts = hiddenBySection.get(section.key);
     return counts ? counts.active + counts.archived : 0;
@@ -397,17 +381,12 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
       return picked ? [picked] : [];
     })
   );
-  const isLoading = states.some((state) => !state || state.isLoading);
-  const isIndexing = states.some((state) => state?.isIndexing);
-  const loaded = Math.max(0, ...states.map((state) => state?.page?.rows.length ?? 0));
-  const hasMore = states.some((state) => !!state?.page && state.page.rows.length < state.page.matched);
+  const { isLoading, isIndexing, loaded, hasMore } = directoryPageStatus(states);
   const failed = reachable.filter((machine) => byMachine[machine]?.error);
   // activeKey 只记「用户点过哪条」,真正生效的光标在渲染时算:列表一变(换筛选、翻页、索引补进来一批),
   // 原来那条可能已经不在列表里,直接回落到第一条。❌ 用 effect 纠正 —— 那多一帧,而那一帧里动作指着一条
   // 已经不在列表里的会话。
-  const active = rows.find((row) => row.key === activeKey) ?? idHit ?? rows[0] ?? null;
-  const activeIndex = active ? rows.indexOf(active) : -1;
-  const highlightedKey = rows.some((row) => row.key === activeKey) ? activeKey : (idHit?.key ?? null);
+  const { active, activeIndex, highlightedKey } = activeCursor(rows, activeKey, idHit);
 
   // 列表末尾的哨兵进了视口就多要一批。limit 只增不减,上一批没回来时 loaded 不变 ⇒ 同一个 limit,不会连环触发。
   // ❌ 等所有机器都读完再放行:一台慢机器还没回第一页,别的机器已经带回的那些就滚不下去。
@@ -777,8 +756,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
   const filtered = Boolean(query.trim() || source !== DEFAULT_SOURCE || status !== 'all' || machineFilter !== null || before !== undefined);
   // 节头的名字 = 项目名;对不上项目的目录 = 目录末级名,完整路径悬停看。
   // 同一页里两节末级名撞了(一堆 …/task-home)才退回末两级,❌ 让两节长得一模一样。
-  const labelCounts = new Map<string, number>();
-  for (const section of sections) if (section.path) labelCounts.set(section.label, (labelCounts.get(section.label) ?? 0) + 1);
+  const labelCounts = countSectionLabels(sections);
   const sectionLabel = (section: HistorySection) =>
     section.path && (labelCounts.get(section.label) ?? 0) > 1 ? shortenPath(section.path, '') : section.label;
   // 筛选菜单的触发钮上写着当前生效的筛选;默认(咕咕会话、不筛状态 / 时间)就写「咕咕会话」。
@@ -793,9 +771,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
     .filter(Boolean)
     .join(metadataSeparator());
   // 索引进度:还在补的那几台加起来。
-  const indexing = states.filter((state) => state?.isIndexing);
-  // 只读了缓存的那台还没扫盘,手里的数不是进度:那就先不报数。
-  const progress = indexing.every((state) => state?.progress) ? indexing.map((state) => state!.progress!) : null;
+  const { indexing, progress } = indexingProgress(states);
   const localPage = byMachine[LOCAL_IMPORT_DEVICE]?.page;
   sectionsRef.current = sections;
   viewRef.current = {
@@ -885,7 +861,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
               {/* 档名带引擎名和「本机未导入」,窄了会折成两行:给够宽度,档名不换行。 */}
               <DropdownMenuContent align="start" className="min-w-56 whitespace-nowrap">
                 <DropdownMenuGroup label={translate('sessionHistory.colSource')}>
-                  <DropdownMenuRadioGroup value={source} onValueChange={(value) => setSource(value as SourceFilter)}>
+                  <DropdownMenuRadioGroup value={source} onValueChange={(value: SourceFilter) => setSource(value)}>
                     <DropdownMenuRadioItem value="all" data-testid="session-history-filter-source-all">
                       {translate('sessionHistory.sourceAll')}
                     </DropdownMenuRadioItem>
@@ -901,7 +877,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup label={translate('sessionHistory.colStatus')}>
-                  <DropdownMenuRadioGroup value={status} onValueChange={(value) => setStatus(value as StatusFilter)}>
+                  <DropdownMenuRadioGroup value={status} onValueChange={(value: StatusFilter) => setStatus(value)}>
                     <DropdownMenuRadioItem value="all" data-testid="session-history-filter-status-all">
                       {translate('sessionHistory.statusAll')}
                     </DropdownMenuRadioItem>
@@ -914,7 +890,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup label={translate('sessionHistory.sortLabel')}>
-                  <DropdownMenuRadioGroup value={sort} onValueChange={(value) => setSort(value as SessionHistorySort)}>
+                  <DropdownMenuRadioGroup value={sort} onValueChange={(value: SessionHistorySort) => setSort(value)}>
                     {SORT_OPTIONS.map((value) => (
                       <DropdownMenuRadioItem key={value} value={value} data-testid={`session-history-filter-sort-${value}`}>
                         {translate(SORT_KEY[value])}
@@ -944,7 +920,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
               <DropdownMenuContent align="end" className="min-w-48 whitespace-nowrap">
                 <DropdownMenuRadioGroup
                   value={machineFilter ?? ''}
-                  onValueChange={(value) => setPickedMachine(value ? (value as string) : null)}
+                  onValueChange={(value: string) => setPickedMachine(value ? value : null)}
                 >
                   <DropdownMenuRadioItem value="" data-testid="session-history-machine-all">
                     {translate('sessionHistory.machineAll')}
@@ -1234,7 +1210,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
   );
 });
 
-export function SessionHistoryTitlebar() {
+function SessionHistoryTitlebar() {
   return <ShellTitlebar />;
 }
 

@@ -134,7 +134,7 @@ async function hostDependencyInventory(platform = toPlatform(process.platform)) 
 }
 
 type AgentConfigRuntimeHandle = WorkerHandle<AgentConfigRuntimeContract>;
-export type AgentConfigRuntimeClient = ContractClient<AgentConfigContract>;
+type AgentConfigRuntimeClient = ContractClient<AgentConfigContract>;
 
 let rendererWireDispose: (() => void) | null = null;
 
@@ -143,7 +143,7 @@ export async function initializeAgentConfigRuntimeProcess(): Promise<AgentConfig
   return agentConfigWorker.get();
 }
 
-export async function getAgentConfigRuntimeHandle(): Promise<AgentConfigRuntimeHandle> {
+async function getAgentConfigRuntimeHandle(): Promise<AgentConfigRuntimeHandle> {
   return initializeAgentConfigRuntimeProcess();
 }
 
@@ -255,7 +255,7 @@ export function withHostResolvedCli(
         await switchSubscription(input.providerId, 'native', nativeEnv, { stopBusySessions });
       }
       await removeHarnessConnection(input.providerId, input.connectionId, { nativeEnv });
-      const cancelled = await client.cancelLogin(input);
+      const cancelled = await client.cancelLogin(connectionSignIn(input));
       if (!cancelled.success) throw new Error('Connection removed, but its sign-in process could not be cancelled');
       if (!current) return;
       // 主读数跟着选择走(同 `selectConnection`)。
@@ -268,7 +268,8 @@ export function withHostResolvedCli(
         await switchSubscription(input.providerId, input.connectionId, {}, { stopBusySessions });
         return;
       }
-      const status = await client.refreshAuthStatus({ ...input, runContext: await runContextFor(input) });
+      const signIn = connectionSignIn(input);
+      const status = await client.refreshAuthStatus({ ...signIn, runContext: await runContextFor(signIn) });
       if (!status.success) throw new Error('Cannot read the connection’s sign-in status');
       if (input.connectionId !== 'native' && status.data.kind !== 'authenticated') throw new Error('Sign in before using this connection');
       if (harnessHasConnections(input.providerId)) {
@@ -290,8 +291,10 @@ export function withHostResolvedCli(
         { ...input, runContext: await runContextFor({ ...input, connectionId: harnessLoginConnectionId(input.providerId, input.connectionId), forLogin: true }) },
         options
       ),
-    refreshAuthStatus: async (input, options) =>
-      client.refreshAuthStatus({ ...input, runContext: await runContextFor(input) }, options),
+    refreshAuthStatus: async (input, options) => {
+      const signIn = connectionSignIn(input);
+      return client.refreshAuthStatus({ ...signIn, runContext: await runContextFor(signIn) }, options);
+    },
     modelCredential: async (input, options) =>
       client.modelCredential(
         { ...input, runContext: await resolveLocalAgentRunContext(input.providerId, { role: 'primary', connectionId: input.connectionId }) },
@@ -310,11 +313,26 @@ async function connectionOperation<T>(operation: () => Promise<T>): Promise<Resu
   catch (error) { return err(connectionFailure(error)); }
 }
 
+/**
+ * A named connection's sign-in is the one its plugin's declared subscription program holds (Antigravity: `agy`, not
+ * the ACP server). Every connection-scoped status read — account rows, the switch gate — asks it here, so a row shown
+ * signed in is the row that can be switched to, and removing a connection cancels the sign-in it started. A call that
+ * names a program, or no connection, is unchanged.
+ */
+function connectionSignIn<T extends { providerId: string; program?: string; connectionId?: string }>(input: T): T {
+  return input.program === undefined && input.connectionId !== undefined
+    ? { ...input, program: subscriptionProgram(input.providerId) }
+    : input;
+}
+
+function subscriptionProgram(providerId: string): string | undefined {
+  const descriptor = getPlugin(providerId)?.capabilities.subscription;
+  return descriptor?.kind === 'supported' ? descriptor.program : undefined;
+}
+
 function subscriptionRunContext(providerId: string, connectionId?: string) {
   const plugin = getPlugin(providerId);
-  const descriptor = plugin?.capabilities.subscription;
-  const program = descriptor?.kind === 'supported' ? descriptor.program : undefined;
-  return resolveLocalAgentRunContext(providerId, { role: plugin ? authProgramRole(plugin, program) : 'primary', connectionId });
+  return resolveLocalAgentRunContext(providerId, { role: plugin ? authProgramRole(plugin, subscriptionProgram(providerId)) : 'primary', connectionId });
 }
 
 /** 与 ACP 那条同形(见 acp/runtime-process/host.ts `exposeRendererWire`):开机就挂上,每次 connect 先 `get()`。 */

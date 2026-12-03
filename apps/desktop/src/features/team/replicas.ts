@@ -1,6 +1,5 @@
-import { replica } from '@/lib/replica'
+import { replica, valueOf } from '@/lib/replica'
 import { TeamCheckoutError, type TeamTopupOrder } from '../../../shared/team-topup'
-import { TEAM_REALTIME_CONTEXT_CHANGED } from '../../../shared/team-realtime'
 import { TeamApiError } from './errors'
 import { teamApi } from './runtime'
 import type { CurrentTeamContext, TeamMemberState, TeamProfile } from './types'
@@ -26,11 +25,6 @@ export const teamSession = replica({
   },
   refreshOnFocus: true,
   refreshEvery: 30_000,
-  watch: { start: () => {
-    const refresh = () => { void teamSession.refresh() }
-    window.addEventListener(TEAM_REALTIME_CONTEXT_CHANGED, refresh)
-    return () => window.removeEventListener(TEAM_REALTIME_CONTEXT_CHANGED, refresh)
-  } },
 })
 
 /** One page of the team directory with its usage (the settings page), for a search; page by cursor (null = the first). */
@@ -46,7 +40,11 @@ export const teamDirectoryPage = replica({
   refreshEvery: 30_000,
 })
 
-/** One page of the team's members in one state; page by cursor (null = the first). */
+/**
+ * One page of the team's members in one state; page by cursor (null = the first). It has no timer of its own: the team
+ * page reads it again when its tab is chosen, after a change made here (`refreshTag(TEAM)`), and whenever the directory's
+ * own periodic read brings a changed roster (`followDirectory`).
+ */
 export const teamMembersPage = replica({
   name: 'teamMembersPage',
   scope: 'account',
@@ -62,6 +60,14 @@ export const teamUsagePage = replica({
   tags: [TEAM],
   read: (_owner, _teamId: string, _scope: string, cursor: string | null) =>
     teamApi.myUsage({ cursor: cursor ?? undefined, limit: 50 }),
+})
+
+/** One page of the team's top-up history (administrators), newest first; page by cursor (null = the first). */
+export const teamTopupOrdersPage = replica({
+  name: 'teamTopupOrdersPage',
+  scope: 'account',
+  tags: [TEAM],
+  read: (_owner, _teamId: string, limit: number, cursor: string | null) => teamApi.topupOrders({ cursor: cursor ?? undefined, limit }),
 })
 
 /** The price of a top-up of this many credits (with a coupon). */
@@ -85,3 +91,17 @@ export const teamTopupOrder = replica({
   },
   refreshEvery: (value) => (value?.status && value.status !== 'pending' ? false : 3000),
 })
+
+/**
+ * The member-state pages follow the directory's periodic read instead of keeping a timer: when a directory read brings a
+ * different roster (a seat accepted, disabled or restored elsewhere), they are read again. Returns its stop.
+ */
+export function followDirectory(teamId: string): () => void {
+  const seen = new Map(teamDirectoryPage.entries(teamId).map(entry => [JSON.stringify(entry.args), valueOf(entry.reading)]))
+  return teamDirectoryPage.subscribe([teamId], entry => {
+    const key = JSON.stringify(entry.args), value = valueOf(entry.reading)
+    if (value === undefined || seen.get(key) === value) return
+    const known = seen.has(key); seen.set(key, value)
+    if (known) void teamMembersPage.refresh(teamId)
+  })
+}

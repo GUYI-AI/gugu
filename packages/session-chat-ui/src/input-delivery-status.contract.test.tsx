@@ -10,9 +10,9 @@ import type { ChatMessage } from './model';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).reverse().forEach(close => close()));
-function status(state: 'unknown' | 'failed', retryable: boolean, commands: ChatCommands, chinese = false) {
+function status(state: 'unknown' | 'failed', retryable: boolean, commands: ChatCommands, chinese = false, publicationFailed = false) {
   const host = document.createElement('div'); document.body.appendChild(host);
-  const item: ChatMessage = { kind: 'message', id: 'input-one', seq: 0, role: 'user', text: 'test input', sendStatus: { state, retryable } };
+  const item: ChatMessage = { kind: 'message', id: 'input-one', seq: 0, role: 'user', text: 'test input', publicationFailed, sendStatus: { state, retryable } };
   const dispose = render(() => <ChatTranslationProvider value={{ locale: () => chinese ? 'zh-CN' : 'en-US', translate: key =>
     chinese && key === 'transcript.resendInput' ? '重发' : defaultChatTranslator(key) }}>
     <CommandsContext.Provider value={() => commands}><InputSendStatus item={item} top={0} right={0} /></CommandsContext.Provider>
@@ -43,4 +43,12 @@ it('does not expose an unsupported resend on an older host or with no command', 
   const detached = status('unknown', true, {});
   expect(old.querySelector('button')).toBeNull(); expect(detached.querySelector('button')).toBeNull();
   expect(old.textContent).toContain('Failed to send'); expect(detached.textContent).toContain('Failed to send');
+});
+
+it('mounts a reason-only disclosure for a publication failure without retrying or discarding engine input', () => {
+  const mount = vi.fn();
+  status('failed', true, { onRetrySend: vi.fn(), canDiscardSend: () => true, onInputSendFailureMount: mount }, false, true);
+  expect(mount).toHaveBeenCalledWith(expect.objectContaining({
+    error: 'native_conversation_publication_denied', retryable: false, discardable: false,
+  }));
 });

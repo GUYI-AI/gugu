@@ -1,16 +1,18 @@
 // @@@vitest-environment node
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { afterEach, expect, it } from 'vitest'
 import { awaitFact } from '../../../support/awaitFact'
+import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutable'
 
 const ADAPTER = resolve(__dirname, '../../../../apps/desktop/electron/runtime/codex-app-server-acp.mjs')
 const FAKE_CODEX = `#!/usr/bin/env node
 const fs = require('node:fs')
 const rl = require('node:readline').createInterface({ input: process.stdin })
+const catalogPages = JSON.parse(process.env.FIXTURE_MODEL_PAGES ?? 'null')
 rl.on('close', () => process.exit(0))
 rl.on('line', (line) => {
   const m = JSON.parse(line)
@@ -18,9 +20,16 @@ rl.on('line', (line) => {
   fs.appendFileSync(process.env.FIXTURE_RECORD, JSON.stringify(m) + '\\n')
   let result = { data: [] }
   if (m.method === 'initialize') result = { userAgent: 'gugu/0.156.1 (Mac OS 26.5.1; arm64) unknown (gugu; 0)' }
-  if (m.method === 'thread/start') result = { thread: { id: 'thread-permission' }, activePermissionProfile: ':danger-full-access' }
-  if (m.method === 'model/list') result = { data: [{ id: 'model-a', model: 'model-a', displayName: 'Model A', supportedReasoningEfforts: [] }, { id: 'codex-auto-review', model: 'codex-auto-review', displayName: 'Reviewer', supportedReasoningEfforts: [] }] }
+  if (m.method === 'thread/start') result = { thread: { id: 'thread-permission' }, activePermissionProfile: ':danger-full-access', ...(catalogPages ? { model: 'model-a' } : {}) }
+  if (m.method === 'model/list') result = catalogPages
+    ? catalogPages[m.params.cursor ?? 'first']
+    : { data: [{ id: 'model-a', model: 'model-a', displayName: 'Model A', supportedReasoningEfforts: [] }, { id: 'codex-auto-review', model: 'codex-auto-review', displayName: 'Reviewer', supportedReasoningEfforts: [] }] }
   if (m.method === 'permissionProfile/list') result = { data: [':read-only', ':workspace', ':danger-full-access', 'custom'].map(id => ({ id, allowed: true })) }
+  if (process.env.FIXTURE_MODEL_SWITCH && m.method === 'thread/settings/update' && m.params.permissions === 'custom') {
+    process.stdout.write(JSON.stringify({ method: 'thread/settings/updated', params: {
+      threadId: 'thread-permission', threadSettings: { model: 'model-b', modelProvider: 'openai', effort: 'low' },
+    } }) + '\\n')
+  }
   process.stdout.write(JSON.stringify({ id: m.id, result }) + '\\n')
 })
 `
@@ -36,23 +45,34 @@ afterEach(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true })
 })
 
-async function startBridge(threshold?: string) {
+async function startBridge(threshold?: string, catalogPages?: Record<string, object>, modelSwitch = false) {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'codex-permission-mode-')))
-  const fake = join(dir, 'fake-codex.cjs')
+  const fake = cachedFixtureExecutable('fake-codex.cjs', FAKE_CODEX)
   const record = join(dir, 'requests.jsonl')
-  writeFileSync(fake, FAKE_CODEX)
-  chmodSync(fake, 0o755)
   writeFileSync(record, '')
   const child = spawn(process.execPath, [ADAPTER], {
     cwd: dir,
-    env: { ...process.env, GUGU_CODEX_BIN: fake, FIXTURE_RECORD: record, GUGU_MODEL_CONTEXT_THRESHOLD: threshold },
+    env: {
+      ...process.env,
+      GUGU_HOME: join(dir, 'gugu-home'),
+      GUGU_USER_DATA_DIR: join(dir, 'user-data'),
+      GUGU_CODEX_BIN: fake,
+      FIXTURE_RECORD: record,
+      FIXTURE_MODEL_PAGES: catalogPages ? JSON.stringify(catalogPages) : undefined,
+      FIXTURE_MODEL_SWITCH: modelSwitch ? '1' : undefined,
+      GUGU_MODEL_CONTEXT_THRESHOLD: threshold,
+    },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   adapter = child
+  let stderr = ''
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk })
   const responses = new Map<number, { result?: unknown; error?: { code: number; data?: unknown } }>()
+  const updates: Array<{ update?: { sessionUpdate?: string; configOptions?: Array<{ configId: string; currentValue?: string }> } }> = []
   createInterface({ input: child.stdout }).on('line', (line) => {
     const m = JSON.parse(line)
     if (m.id !== undefined && !m.method) responses.set(m.id, m)
+    if (m.method === 'session/update') updates.push(m.params)
   })
   let nextId = 0
   const call = async (method: string, params: unknown) => {
@@ -63,8 +83,21 @@ async function startBridge(threshold?: string) {
   const requests = () => readFileSync(record, 'utf8').trim().split('\n')
     .map((line) => JSON.parse(line) as { method: string; params: Record<string, unknown> })
   expect((await call('initialize', { protocolVersion: 2, clientCapabilities: {} })).error).toBeUndefined()
-  return { call, requests }
+  return { call, requests, updates, stderr: () => stderr }
 }
+
+it('#2038 publishes a native mid-session model change through ACP without a model selection request', async () => {
+  const { call, updates } = await startBridge(undefined, { first: { data: [
+    { id: 'model-a' }, { id: 'model-b', supportedReasoningEfforts: ['low'] },
+  ] } }, true)
+  expect((await call('session/new', { cwd: dir, mcpServers: [] })).result).toMatchObject({
+    configOptions: expect.arrayContaining([expect.objectContaining({ configId: 'model', currentValue: 'model-a' })]),
+  })
+  await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'mode', value: 'custom' })
+  await awaitFact('native model change reaches ACP', () => updates.find(({ update }) =>
+    update?.sessionUpdate === 'config_option_update' && update.configOptions?.some(option =>
+      option.configId === 'model' && option.currentValue === 'model-b')))
+})
 
 it('delivers the session compaction threshold in the native thread/start JSON-RPC request', async () => {
   const { call, requests } = await startBridge('8000')
@@ -112,4 +145,46 @@ it('hot-switches approval policy with each builtin profile while preserving nati
   const options = (selected.result as { configOptions: Array<{ category: string; options: Array<{ value: string }> }> }).configOptions
   expect(options.find(option => option.category === 'model')?.options.map(option => option.value)).toEqual(['model-a'])
   expect(settings().at(-1)).toEqual({ threadId: 'thread-permission', model: 'model-a' })
+})
+
+it('publishes the visible models and their options across native catalog pages', async () => {
+  const { call, requests } = await startBridge(undefined, {
+    first: {
+      data: [null, 3, {}, { id: 'codex-auto-review' }, { id: 'hidden-model', hidden: true }, {
+        id: ' model-a ',
+        displayName: ' Model A ',
+        description: 'First model',
+        supportedReasoningEfforts: [{ reasoningEffort: ' high ' }, 'low', null, ''],
+        defaultReasoningEffort: ' high ',
+        serviceTiers: [{ id: 'priority' }],
+      }],
+      next_cursor: ' next ',
+    },
+    next: { models: [{ model: 'model-b', displayName: '  ', supportedReasoningEfforts: {} }], nextCursor: '  ' },
+  })
+  const created = await call('session/new', { cwd: dir, mcpServers: [] })
+  expect(created.error).toBeUndefined()
+  expect(requests().filter(({ method }) => method === 'model/list').map(({ params }) => params))
+    .toEqual([{ limit: 100 }, { cursor: 'next', limit: 100 }])
+  expect(created.result).toMatchObject({ configOptions: expect.arrayContaining([
+    { configId: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'model-a',
+      options: [{ value: 'model-a', name: 'Model A', description: 'First model' }, { value: 'model-b', name: 'model-b' }] },
+    { configId: 'effort', name: 'Reasoning effort', category: 'thought_level', type: 'select', currentValue: 'high',
+      options: [{ value: 'high', name: 'high' }, { value: 'low', name: 'low' }] },
+    expect.objectContaining({ configId: 'fast', currentValue: 'off' }),
+  ]) })
+})
+
+it('stops a repeating model cursor and leaves an otherwise usable session', async () => {
+  const { call, requests, stderr } = await startBridge(undefined, {
+    first: { data: [{ id: 'model-a' }], nextCursor: 'repeat' },
+    repeat: { items: [], nextCursor: 'repeat' },
+  })
+  const created = await call('session/new', { cwd: dir, mcpServers: [] })
+  expect(created.error).toBeUndefined()
+  expect(created.result).toMatchObject({ sessionId: 'thread-permission' })
+  const options = (created.result as { configOptions: Array<{ configId: string }> }).configOptions
+  expect(options.map(({ configId }) => configId)).not.toContain('model')
+  expect(requests().filter(({ method }) => method === 'model/list')).toHaveLength(21)
+  await awaitFact('model catalog failure', () => stderr().includes('local Codex model/list pagination did not terminate') || undefined)
 })

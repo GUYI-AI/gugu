@@ -3,7 +3,7 @@ import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings'
 import { observer } from 'mobx-react-lite';
 import { Unknown } from '@/components/ui/Unknown';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useId, useRef, useState, type CSSProperties, type ReactNode, type DragEvent, type PointerEvent } from 'react';
 import { Check, Monitor, Plus, Server } from '@/lib/icons';
 import type { ProjectFolder } from '@shared/core/projects/project-folders';
 import { basenameFromAnyPath, shortHome } from '@shared/path-name';
@@ -13,6 +13,7 @@ import { sidebarStore } from '@renderer/lib/stores/app-state';
 import { compareAgentEntries } from '@renderer/features/sidebar/chat-agents';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { Button } from '@renderer/lib/ui/button';
+import { toast } from '@renderer/lib/hooks/use-toast';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,6 +22,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@renderer/lib/ui/dropdown-menu';
+import { Popover, PopoverContent, PopoverTrigger } from '@renderer/lib/ui/popover';
+import { useRowFit } from '@/hooks/useRowFit';
 import { cn } from '@renderer/utils/utils';
 import type { ProjectFoldersState, ShownFolder } from './project-folders';
 import { ProjectFolderMenu } from './project-folder-menu';
@@ -75,9 +78,9 @@ function maskStyle(d: string, w: number, h: number): CSSProperties {
  * caused long GPU raster flushes on first interaction in Electron, even with a Backdrop Root.
  * The two static images stay rasterized; opening only fades the paper image out.
  */
-function FrostedFront({ projectId, running, count, uid, W, paperW }: { projectId: string; running: number; count: number; uid: string; W: number; paperW: number }) {
-  const top = G.H - G.frontH;
-  const paperTop = G.H - G.frontH - G.peek;
+function FrostedFront({ projectId, running, count, uid, W, paperW, height = G.H }: { projectId: string; running: number; count: number; uid: string; W: number; paperW: number; height?: number }) {
+  const top = height - G.frontH;
+  const paperTop = height - G.frontH - G.peek;
   const peeking = Math.min(count, 3);
   return <>
     <svg className="gg-folder-card__cover-frost" width={W} height={G.frontH} viewBox={`0 ${G.backH - G.frontH} ${W} ${G.frontH}`} aria-hidden>
@@ -128,7 +131,7 @@ const FAN_MAX_ANGLE = (48 * Math.PI) / 180;
 const FAN_ROW_RISE = 30;
 
 /** 栏宽 → 0..1 的缓出量:420 起长,1200 到顶。 */
-export function fanEase(column: number): number {
+function fanEase(column: number): number {
   const t = Math.min(1, Math.max(0, (column - 420) / (1200 - 420)));
   return 1 - Math.pow(1 - t, 1.6);
 }
@@ -143,7 +146,7 @@ function jitter(key: string, salt: string, amplitude: number): number {
   return (((h >>> 0) % 1000) / 1000 - 0.5) * 2 * amplitude;
 }
 
-export type FanSlot = { x: number; y: number; rot: number; z: number; row: number };
+type FanSlot = { x: number; y: number; rot: number; z: number; row: number };
 
 /**
  * 第 slot 张(展示顺序:0 = 前一行最右,即选中的那张)在扇面里的位置,相对纸的收起位置(中心不动时)。
@@ -177,6 +180,21 @@ export function fanPlace(slot: number, count: number, opts: { column: number; pa
   return { x, y, rot: (angle * 180) / Math.PI, z: (rows - row) * 100 + position + 1, row };
 }
 
+/** Keep expanded papers inside the details scroller and above the avatar; existing fan geometry is unchanged. */
+export function groupCardFanLayout(slots: readonly FanSlot[], paperW: number): { height: number; base: number } {
+  if (!slots.length) return { height: 226, base: 24 };
+  const edges = slots.map(({ y, rot }) => {
+    // A paper includes its path and machine row when open (up to 96 px).
+    const radians = rot * Math.PI / 180;
+    const half = (Math.abs(Math.sin(radians)) * paperW + Math.abs(Math.cos(radians)) * 96) / 2;
+    const center = G.peek - G.paperH - 4 + y + G.paperH / 2;
+    return { top: center - half, bottom: center + half };
+  });
+  const base = 16 - Math.min(...edges.map(({ top }) => top));
+  const frontTop = base + Math.max(...edges.map(({ bottom }) => bottom)) + 48;
+  return { height: Math.ceil(frontTop + G.frontH), base };
+}
+
 /** 卡片所在这一栏有多宽(摊开的纸也不能超出它)。量到之前当它够宽。 */
 function useColumnWidth() {
   const ref = useRef<HTMLDivElement>(null);
@@ -198,6 +216,14 @@ export type FolderCardMachine = { id?: string | null; label: string; online: boo
 /** 「+」菜单里的一台机器;id null = 这台电脑。 */
 export type AttachMachine = FolderCardMachine & { id: string | null };
 
+export type FolderCardHeader = {
+  onClose?: () => void;
+  avatar: ReactNode;
+  title: ReactNode;
+  agentCount: number | null;
+  runningCount: number | null;
+};
+
 export const ProjectFolderCard = observer(function ProjectFolderCard({
   projectId,
   projectName,
@@ -211,10 +237,13 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
   onAddMachine,
   floating = false,
   touch = false,
+  header,
 }: {
   /** 代表这个项目的那一行(侧栏那一行)的本地项目 id。 */
   projectId: string;
   projectName: string;
+  /** Group details use the same cover, papers and folder actions, with the group identity on the front. */
+  header?: FolderCardHeader;
   folders: ProjectFoldersState;
   /** 这个项目在各台机器上的本地项目(#7341 第二步:绑在同一个项目群上);没合并 = 只有 projectId。 */
   memberIds?: readonly string[];
@@ -244,7 +273,6 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
   const W = Math.max(MIN_W, Math.min(G.W, column));
   // 纸跟着栏宽长(缓出);收起时也是这一张,不随开合换尺寸(换尺寸会逐帧重排)。
   const paperW = Math.min(Math.round(150 + 86 * fanEase(column)), W - 32);
-  const cardSize: CSSProperties = { width: W, height: G.H };
   const tiltFrame = useRef<number | null>(null);
   const pointer = useRef({ x: 0, y: 0 });
   useEffect(() => () => {
@@ -256,21 +284,23 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
     if (floating && foldersRead) setOpen(true);
   }, [floating, foldersRead]);
   const droppedRef = useRef<string | undefined>(undefined);
-  const uid = useMemo(() => projectId.replace(/[^a-z0-9]/gi, '').slice(0, 12), [projectId]);
+  const instanceId = useId();
+  const uid = useMemo(() => `${projectId.replace(/[^a-z0-9]/gi, '').slice(0, 12)}-${instanceId.replace(/[^a-z0-9]/gi, '')}`, [projectId, instanceId]);
 
   // 这个项目自己的会话(各台机器上的都算;挂在别的项目会话下的子会话不算)。
   const members = new Set(memberIds);
   const sessions = [...new Map((sidebarStore.placement.entries.get(projectId) ?? [])
     .filter((entry) => members.has(entry.projectId))
     .map((entry) => [entry.sessionId, entry] as const)).values()];
-  // 卡面列这个项目涉及的机器(同名去重),纸上标各自那一台;那台此刻答不上(只列着上次读到的)就标离线。
-  const machinesShown = [...new Map(machines.map((deviceId) => [deviceId ?? 'local', machineOf(deviceId)] as const)).values()];
+  // 卡面列这个项目涉及的机器(同名去重,在线的在前),纸上标各自那一台;那台此刻答不上(只列着上次读到的)就标离线。
+  const machinesShown = [...new Map(machines.map((deviceId) => [deviceId ?? 'local', machineOf(deviceId)] as const)).values()]
+    .sort((a, b) => Number(b.online) - Number(a.online));
   const paperMachine = (folder: ShownFolder): FolderCardMachine => {
     const m = machineOf(folder.deviceId);
     return folder.offline ? { ...m, online: false } : m;
   };
   const runningIds = new Set(sessions.filter((entry) => entry.group === 'working').map((entry) => entry.sessionId));
-  const running = runningIds.size;
+  const running = header ? header.runningCount ?? 0 : runningIds.size;
   const agents = [...sessions]
     .sort(compareAgentEntries)
     .map((entry) => {
@@ -280,7 +310,7 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
     })
     .filter((agent): agent is { sessionId: string; url: string; title: string; createdAt: string | undefined } => agent.url !== null);
   const shownNames = useShownAgentName(agents.map(agent => ({ name: agent.title, createdAt: agent.createdAt })));
-  const shownAgents = agents.slice(0, 6).map((agent, index) => ({ ...agent, title: shownNames[index] }));
+  const shownAgents = agents.slice(0, 3).map((agent, index) => ({ ...agent, title: shownNames[index] }));
 
   const folders = state.folders ?? [];
   // 「刚挂上」只在挂上后的两分钟里算数:过后它就是一个普通的文件夹,❌ 一直挂着那个标。
@@ -298,6 +328,14 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
     return rank(x) - rank(y);
   });
 
+  const chosenIndex = ordered.findIndex((folder) => folder.workspaceId === state.chosen?.workspaceId);
+  const groupLayout = header && open ? groupCardFanLayout(ordered.map((folder, index) => {
+    const slot = index === chosenIndex ? 0 : chosenIndex >= 0 && index < chosenIndex ? index + 1 : index;
+    return fanPlace(slot, ordered.length, { column: W, paperW, paperH: G.paperH, key: folder.workspaceId });
+  }), paperW) : null;
+  const H = groupLayout?.height ?? (header ? 226 : G.H);
+  const cardSize: CSSProperties = { width: W, height: H };
+
   // 刚挂上 = 这一页从卡片上方落进去一次。
   const dropping = state.fresh && state.fresh !== droppedRef.current ? state.fresh : undefined;
   useEffect(() => {
@@ -312,13 +350,23 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
   }, [dropping]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open && !header) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key !== 'Escape') return;
+      if (header) {
+        const target = event.target;
+        if (!(target instanceof Element) || !cardRef.current?.contains(target)
+          || target.closest('input, textarea, [contenteditable="true"], [role="menu"], [data-popup-open]')) return;
+        // The desktop command dispatcher captures at document: the focused card owns the first Escape.
+        event.preventDefault();
+        event.stopPropagation();
+        if (!open) { header.onClose?.(); return; }
+      }
+      setOpen(false);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+    window.addEventListener('keydown', onKey, !!header);
+    return () => window.removeEventListener('keydown', onKey, !!header);
+  }, [open, header]);
 
   const setTilt = (rx: number, ry: number, px: number, py: number) => {
     const node = cardRef.current;
@@ -337,6 +385,7 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
   const toggleOpen = () => {
     if (state.folders === null) return;
     resetTilt();
+    if (header) cardRef.current?.querySelector<HTMLButtonElement>('[data-testid="project-folder-card-toggle"]')?.focus({ preventScroll: true });
     setOpen((value) => !value);
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -371,7 +420,7 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
   const backD = backPath(W, G.backH, G.TW, G.TH);
   const frontD = frontPath(W, G.frontH, G.LW, G.S);
   const frontStyle: CSSProperties = { width: W, height: G.frontH, ...maskStyle(frontD, W, G.frontH) };
-  const base = G.H - G.frontH - G.peek;
+  const base = groupLayout?.base ?? H - G.frontH - G.peek;
 
   /**
    * 每一页纸的位置:收起时最相关的三页叠着探出来(其余的藏在叠底、透明),摊开时全部排成一手牌。
@@ -379,7 +428,6 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
    * 收起时不渲染的纸摊开时是新挂上的节点、同样没有过渡 —— 实测四页里只有一页在动,其余是瞬移过去的。
    */
   type Place = { transform: string; rot: number; tx: number; ty: number; top: number; z: number; hidden: boolean };
-  const chosenIndex = ordered.findIndex((folder) => folder.workspaceId === state.chosen?.workspaceId);
   const placement = (index: number, count: number): Place => {
     if (!open) {
       const peeking = Math.min(count, 3);
@@ -431,7 +479,7 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
       <div
         ref={cardRef}
         data-testid="project-folder-card"
-        className={cn('gg-folder-card', open && 'is-open', dragover && 'is-dragover', landing && 'is-landing')}
+        className={cn('gg-folder-card', header && 'gg-folder-card--group', open && 'is-open', dragover && 'is-dragover', landing && 'is-landing')}
         style={cardSize}
         // 鼠标点卡片任何一处 = 摊开 / 收起;键盘走卡面上的项目名(它是一颗真按钮,带 aria-expanded)。
         onClick={toggleOpen}
@@ -473,10 +521,11 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
                     </div>
                   </div>
                 ) :
-                <ProjectFolderMenu key={folder.workspaceId} folder={folder} projectName={projectName} state={state} disabled={!open}>
+                <ProjectFolderMenu key={folder.workspaceId} folder={folder} projectName={projectName} state={state} disabled={!open} group={!!header}>
                 <div
                   className={cn('gg-folder-paper-slot', folder.workspaceId === dropping && 'is-dropping')}
                   data-folder-of={folder.projectId}
+                  data-front-paper={index === 0 || undefined}
                   style={paperStyle(place, index)}
                   data-peek={place.hidden ? 'hidden' : 'shown'}
                   aria-hidden={place.hidden || undefined}
@@ -492,7 +541,12 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
                     // 收起时点到探出来的纸 = 点卡片(摊开);摊开后点一张 = 从这儿开工。
                     if (!open) return;
                     event.stopPropagation();
+                    if (header && !paperMachine(folder).online) {
+                      toast({ tier: 'warning', title: translate('projects.folders.groupOffline') });
+                      return;
+                    }
                     state.choose(folder.workspaceId);
+                    if (header) setOpen(false);
                   }}
                 >
                   {/* 名字在左上角:摊开后每张只露出这一角(像牌角的点数),❌ 让机器标签占着它 —— 那一格每张都一样。 */}
@@ -528,9 +582,16 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
           </div>
 
           <div className="gg-folder-card__front" style={frontStyle}>
-            <FrostedFront projectId={projectId} running={running} count={folders.length} uid={uid} W={W} paperW={paperW} />
+            <FrostedFront projectId={projectId} running={running} count={folders.length} uid={uid} W={W} paperW={paperW} height={H} />
             <div className="gg-folder-card__body" style={bodyStyle}>
-              <div className="gg-folder-card__title">
+              {header ? <div className="gg-folder-card__title">
+                <div className="gg-folder-card__group-name" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>{header.title}</div>
+                <span className="gg-folder-card__meta" data-testid="group-folder-statistics">
+                  {state.folders && !state.folders.some((folder) => folder.placeholder) && header.agentCount !== null && header.runningCount !== null
+                    ? translate('projects.folders.groupMeta', { folders: folders.length, agents: header.agentCount, running: header.runningCount })
+                    : <Unknown className="w-48" />}
+                </span>
+              </div> : <div className="gg-folder-card__title">
                 <Button
                   variant="ghost"
                   className="gg-folder-card__toggle"
@@ -554,7 +615,7 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
                     </>
                   ) : null}
                 </span>
-              </div>
+              </div>}
               {state.loadError ? (
                 <div className="gg-folder-card__error">
                   {translate('projects.folders.loadFailed')}
@@ -571,30 +632,32 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
                 </div>
               ) : null}
               <div className="gg-folder-card__foot">
-                <div className="gg-folder-card__machines">
-                  {machinesShown.map((m) => (
-                    <MachineChip key={m.id === undefined ? m.label : m.id ?? 'local'} machine={m} />
-                  ))}
-                </div>
+                <MachineRow machines={machinesShown} group={!!header} />
                 <div className="gg-folder-card__agents" title={translate('projects.folders.agentTotal', { count: agents.length })}>
                   {shownAgents.map((agent) => (
                     <img key={agent.sessionId} src={agent.url} alt="" title={agent.title} />
                   ))}
                   {agents.length > shownAgents.length ? (
-                    <span className="gg-folder-card__more" title={shownNames.slice(shownAgents.length).join('\n')} aria-label={translate('projects.folders.agentMore', { count: agents.length - shownAgents.length })}>{translate('projects.folders.agentCount', { count: agents.length })}</span>
+                    <span className="gg-folder-card__more" title={shownNames.slice(shownAgents.length).join('\n')} aria-label={translate('projects.folders.agentMore', { count: agents.length - shownAgents.length })}>{agents.length}</span>
                   ) : null}
                 </div>
                 <AttachButton machines={attachMachines} onAttach={onAttach} onAddMachine={onAddMachine} label={translate('projects.folders.attach')} heading={translate('projects.folders.attachOn')} addLabel={translate('projects.folders.addMachine')} />
               </div>
             </div>
           </div>
+          {header ? <>
+            <Button variant="ghost" className="gg-folder-card__group-toggle" aria-expanded={open}
+              disabled={state.folders === null} aria-label={translate('projects.folders.cardLabel', { projectName })}
+              data-testid="project-folder-card-toggle" onClick={(event) => { event.stopPropagation(); toggleOpen(); }} />
+            <div className="gg-folder-card__group-avatar" style={{ top: H - G.frontH - 24 }} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>{header.avatar}</div>
+          </> : null}
           <svg className="gg-folder-card__front-edge" width={W} height={G.frontH} viewBox={`0 0 ${W} ${G.frontH}`} aria-hidden>
             <path d={frontD} fill="none" stroke="var(--fc-edge)" strokeWidth={0.8} />
             <path d={`M12 .6 L${G.LW - 10} .6`} stroke="var(--fc-hi)" strokeWidth={1} />
           </svg>
         </div>
       </div>
-      {state.folders !== null || !state.loadError ? (
+      {(!header || open) && (state.folders !== null || !state.loadError) ? (
         <p className="gg-folder-card__hint" role={state.folders === null ? 'status' : undefined}>
           {state.folders === null
             // As a placeholder (@@@placeholder-reveal): nothing for 150 ms, then fading in — a read that answers sooner shows nothing.
@@ -672,9 +735,58 @@ function AttachButton({
   );
 }
 
-function MachineChip({ machine }: { machine: FolderCardMachine }) {
+const machineKey = (machine: FolderCardMachine) => (machine.id === undefined ? machine.label : machine.id ?? 'local');
+const MACHINE_GAP_PX = 4;
+
+/**
+ * 卡面那一行机器:一行不换行,放得下几个放几个,其余收进最后一个「+N」(离线的排在后面,最先收进去)。
+ * 点「+N」列出全部机器和各自在不在线。浮层开在 portal 里,点击照样冒泡回卡片 —— 拦住,❌ 顺手把卡片摊开。
+ */
+function MachineRow({ machines, group }: { machines: readonly FolderCardMachine[]; group: boolean }) {
+  const { translate } = useSessionMessages();
+  const box = useRef<HTMLDivElement | null>(null);
+  const visible = useRowFit(box, { items: ':scope > .gg-folder-chip:not(.gg-folder-card__machines-more)', more: ':scope > .gg-folder-card__machines-more', gap: MACHINE_GAP_PX },
+    machines.map((m) => `${machineKey(m)}:${m.label}:${m.online}`).join(' '));
+  const hidden = machines.length - Math.min(visible, machines.length);
+  const online = machines.filter((m) => m.online).length;
+  const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
   return (
-    <span className="gg-folder-chip">
+    <div ref={box} className="gg-folder-card__machines" data-testid="project-folder-machines">
+      {machines.map((m, index) => (
+        <MachineChip key={machineKey(m)} machine={m} folded={index >= visible}
+          title={group ? translate(m.online ? 'projects.folders.groupMachineOnline' : 'projects.folders.groupMachineOffline', { machine: m.label }) : undefined} />
+      ))}
+      {hidden > 0 ? (
+        <Popover>
+          <PopoverTrigger className="gg-folder-chip gg-folder-card__machines-more" data-testid="project-folder-machines-more"
+            aria-label={translate('projects.folders.machinesMore', { count: hidden })} onClick={stop}>
+            +{hidden}
+          </PopoverTrigger>
+          <PopoverContent side="bottom" align="end" className="w-64 gap-0 p-2" onClick={stop} onKeyDown={stop}
+            data-testid="project-folder-machines-list">
+            <div className="flex items-center justify-between px-2 py-1 text-xs text-foreground-muted">
+              <span>{translate('projects.folders.machineCount', { count: machines.length })}</span>
+              <span>{translate('projects.folders.machinesOnline', { count: online })}</span>
+            </div>
+            {machines.map((m) => (
+              <div key={machineKey(m)} className="flex min-w-0 items-center gap-2 px-2 py-2">
+                {m.kind === 'server' ? <Server className="size-3.5 shrink-0 text-foreground-muted" /> : <Monitor className="size-3.5 shrink-0 text-foreground-muted" />}
+                <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                <span className="shrink-0 text-xs text-foreground-muted">{translate(m.online ? 'projects.folders.machineOnline' : 'machinePicker.offline')}</span>
+                <span className={cn('gg-folder-chip__dot', !m.online && 'is-offline')} />
+              </div>
+            ))}
+          </PopoverContent>
+        </Popover>
+      ) : null}
+    </div>
+  );
+}
+
+function MachineChip({ machine, title, folded = false }: { machine: FolderCardMachine; title?: string; folded?: boolean }) {
+  return (
+    // A folded chip stays only to be measured (useRowFit): hidden and out of the row.
+    <span className="gg-folder-chip" title={title} data-folded={folded ? '' : undefined} aria-hidden={folded || undefined}>
       {machine.kind === 'server' ? <Server /> : <Monitor />}
       {machine.label}
       <span className={cn('gg-folder-chip__dot', !machine.online && 'is-offline')} />

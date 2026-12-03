@@ -12,6 +12,8 @@ vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: mocks.toast }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({ getSessionView: vi.fn() }));
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ showModal: vi.fn() }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { navigation: { currentViewId: 'home' } } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/localization/locale-store', () => ({ translateSessionMessage: (key: string) => key }));
 
 vi.mock('@renderer/features/sessions/session-view-context', () => ({

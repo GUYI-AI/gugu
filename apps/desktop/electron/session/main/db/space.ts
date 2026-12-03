@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 
 export type DatabaseSpace = { pageCount: number; freelistCount: number; pageSize: number };
-export type DatabaseSpaceChange = { reason: string; before: DatabaseSpace; after: DatabaseSpace };
+type DatabaseSpaceChange = { reason: string; before: DatabaseSpace; after: DatabaseSpace };
 
 // Header-only readings, never dbstat or a scan of the tables.
 export function databaseSpace(connection: Database.Database): DatabaseSpace {

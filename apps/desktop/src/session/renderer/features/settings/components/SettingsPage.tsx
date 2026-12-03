@@ -1,6 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SettingsGroup, SettingsPage } from '@/components/settings/SettingsPrimitives';
-import type { AssistantHomePlace } from '@/lib/assistantHome';
 import { useLayoutEffect, type ReactNode } from 'react';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
 import { InSettingsPanelProvider, PageHeader } from '@renderer/lib/components/page-header';
@@ -33,7 +32,6 @@ import { DeviceSettingsScope } from './DeviceSettingsScope';
 import { AuxiliaryModelsGroup } from '@/components/settings/AuxiliaryModelsGroup';
 import { SubscriptionsSettingsPage } from '../subscriptions/SubscriptionsSettingsPage';
 import { OwnerConnectorsSettings, type PhoneConnectorPresentation } from '@/components/connections/OwnerConnectorsSettings';
-import { HomeConnectorsSettings,CloudConnectorsSettings } from '../../assistant/assistant-connectors-settings';
 import { PromptLibraryView } from '@renderer/features/library/prompts/prompt-library-view';
 import { ConnectionRouteBoundary } from '@/components/connections/ConnectionRouteBoundary';
 import type { ConnectionRoute } from '@gugu/core/cloud/connectionRouting';
@@ -112,12 +110,8 @@ function BrowserSettingsPage() {
 /** 设置弹窗里由本页画的那几格(product spec);键与壳的 ActiveSection 同名。 */
 export type SessionSettingsSection = 'theme-packs-first-run' | 'sessions' | 'prompts' | 'interface' | 'browser' | 'subscriptions' | 'connectors' | 'resource-monitor' | 'auxiliary-models';
 
-/** 个别格要壳告诉它的事实(「连接应用」要知道咕咕住的那台云端宿主是谁);其余格不用。 */
+/** What a section needs the shell to tell it (connectors: the owner's route and device); other sections need nothing. */
 export type SessionSettingsContext = {
-  cloudDeviceId?: string | null;
-  /** 咕咕住哪(云上 / 某台电脑);给了就按它读写集成(住电脑 = 那台电脑自己的),不给才退回 cloudDeviceId 那台云端。 */
-  home?: AssistantHomePlace | null;
-  assistantName?: string;
   panelNavigation?: boolean;
   connectionRoute?: ConnectionRoute;
   initialConnectorId?: string;
@@ -130,9 +124,7 @@ function RoutedConnectors(context: SessionSettingsContext) {
   const owner = (route: ConnectionRoute) => <OwnerConnectorsSettings route={route} panelNavigation={context.panelNavigation} initialConnectorId={context.initialConnectorId}
     deviceId={context.connectionDeviceId} phoneCatalog={context.phoneConnectorCatalog} connectOnly={context.connectOnly} />;
   if (context.connectionRoute) return owner(context.connectionRoute);
-  return <ConnectionRouteBoundary owner={owner} legacy={context.home
-    ? <HomeConnectorsSettings home={context.home} assistantName={context.assistantName ?? ''} panelNavigation={context.panelNavigation} />
-    : context.cloudDeviceId ? <CloudConnectorsSettings cloudDeviceId={context.cloudDeviceId} assistantName={context.assistantName ?? ''} /> : null} />;
+  return <ConnectionRouteBoundary owner={owner} legacy={null} />;
 }
 
 const SECTION_CONTENT: Record<SessionSettingsSection, (context: SessionSettingsContext) => ReactNode> = {

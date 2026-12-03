@@ -5,7 +5,7 @@ import { DirectoryWatch } from './directory-watch';
 import { NativeWatch, type ParcelSubscribeFn } from './native-watch';
 import { buildIgnoreFilter } from './paths';
 
-export type NativeWatchBackendOptions = {
+type NativeWatchBackendOptions = {
   onError?: WatchOnError;
   subscribe?: ParcelSubscribeFn;
   /** 测试用:按哪个平台兑现整棵树的订阅。默认 process.platform。 */

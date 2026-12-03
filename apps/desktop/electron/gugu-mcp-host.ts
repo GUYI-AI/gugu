@@ -5,22 +5,19 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js'
 import { onErrorEvent } from '@gugu/session-shared'
 import { createLogger } from './lib/logger'
-import { agentEndpointServer, listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from './session/main/lib/stable-endpoint'
+import { agentEndpointServer, listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from './foundation/stable-endpoint'
 import { defaultServicePermissionRuntime } from './permissions/default-runtime'
 import { permissionTransport } from './permissions/transport'
 import type { ServicePermissionRuntime } from './permissions/runtime'
+import type { GuguMcpRequestTracker } from '../shared/mcp/request-tracker'
+export type { GuguMcpRequestTracker } from '../shared/mcp/request-tracker'
 const MCP_PATH = '/mcp'
 const MCP_BODY_MAX_BYTES = 40 * 1024 * 1024
 const MCP_DRAIN_TIMEOUT_MS = 5_000
 const MCP_PAYLOAD_TOO_LARGE = Symbol('MCP_PAYLOAD_TOO_LARGE')
 const log = createLogger('gugu-mcp-host')
 export interface GuguMcpGrant { url: string; capability: string }
-export interface GuguMcpGrantInvariant { ownerId: string; subjectId: string; toolScope: string }
-/**
- * Track each tool call. When supplied, `toolName` is also recorded with its elapsed time so slow IM
- * calls identify the actual tool instead of leaving the host log to guess.
- */
-export type GuguMcpRequestTracker = <T>(work: Promise<T>, toolName?: string, requestId?: string | number) => Promise<T>
+interface GuguMcpGrantInvariant { ownerId: string; subjectId: string; toolScope: string }
 export type GuguMcpServerFactory<TContext> = (
   getContext: () => TContext,
   signal: AbortSignal,
@@ -86,7 +83,7 @@ interface GrantRecord<TContext> {
 export type PersistedGuguMcpGrant = { key: string; capability: string; slot: string; invariant: GuguMcpGrantInvariant; toolsListed?: boolean }
 
 /**
- * #6264 让发出去的卡活过宿主进程重启(见 session/main/lib/stable-endpoint.ts):端口绑回原来那个,卡的凭据与地址落盘,
+ * #6264 让发出去的卡活过宿主进程重启(见 foundation/stable-endpoint.ts):端口绑回原来那个,卡的凭据与地址落盘,
  * 新进程把它们原样认回来。重启前的 agent 拿着旧卡来敲门时,卡在盘上却还没人重新发过(那条会话还没被重新接上),
  * 就请 `restore` 把那条会话唤醒 —— 唤醒走的是正常起会话的路,会对同一个 key 再 grant 一次,
  * 而同一个 key、同一张卡面拿回的正是盘上那张卡。
@@ -596,8 +593,8 @@ export class GuguMcpHost<TContext> {
  * standalone SSE 流会这样一直开着(出错的 GET 当场就结束了)。❌ 读 content-type:SDK 经 hono 用 writeHead 直接发头,
  * `getHeader` 读不到。
  */
-export const SSE_KEEPALIVE_MS = 60_000
-export function keepSseStreamAlive(response: ServerResponse): () => void {
+const SSE_KEEPALIVE_MS = 60_000
+function keepSseStreamAlive(response: ServerResponse): () => void {
   const timer = setInterval(() => {
     if (!response.headersSent || response.writableEnded || response.statusCode !== 200) return
     response.write(': keepalive\n\n')
@@ -616,7 +613,7 @@ export function keepSseStreamAlive(response: ServerResponse): () => void {
  * stream. A call without a token gets nothing: the spec only allows progress for a token the caller sent.
  */
 export const TOOL_CALL_PROGRESS_MS = 30_000
-export function reportToolCallProgress(server: McpServer, body: unknown): (() => void) | null {
+function reportToolCallProgress(server: McpServer, body: unknown): (() => void) | null {
   const call = body as { method?: unknown; id?: unknown; params?: { _meta?: { progressToken?: unknown } } } | null | undefined
   const progressToken = call?.params?._meta?.progressToken
   if (call?.method !== 'tools/call' || (typeof call.id !== 'string' && typeof call.id !== 'number')) return null

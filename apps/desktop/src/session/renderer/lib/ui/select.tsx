@@ -9,25 +9,6 @@ import { useProbedRef } from '@/lib/overlayOcclusion';
 
 const Select = SelectPrimitive.Root;
 
-/** A titled group; the title is a prop because Select.GroupLabel throws outside a Select.Group. */
-function SelectGroup({
-  className,
-  label,
-  children,
-  ...props
-}: SelectPrimitive.Group.Props & { label?: React.ReactNode }) {
-  return (
-    <SelectPrimitive.Group data-slot="select-group" className={cn('scroll-my-1 p-1', className)} {...props}>
-      {label ? (
-        <SelectPrimitive.GroupLabel data-slot="select-label" className="px-2 py-1.5 text-xs text-foreground-muted">
-          {label}
-        </SelectPrimitive.GroupLabel>
-      ) : null}
-      {children}
-    </SelectPrimitive.Group>
-  );
-}
-
 function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
   return (
     <SelectPrimitive.Value
@@ -138,16 +119,6 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
   );
 }
 
-function SelectSeparator({ className, ...props }: SelectPrimitive.Separator.Props) {
-  return (
-    <SelectPrimitive.Separator
-      data-slot="select-separator"
-      className={cn('pointer-events-none -mx-1 my-1 h-px bg-border', className)}
-      {...props}
-    />
-  );
-}
-
 function SelectScrollUpButton({
   className,
   ...props
@@ -184,14 +155,4 @@ function SelectScrollDownButton({
   );
 }
 
-export {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectScrollDownButton,
-  SelectScrollUpButton,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-};
+export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue };

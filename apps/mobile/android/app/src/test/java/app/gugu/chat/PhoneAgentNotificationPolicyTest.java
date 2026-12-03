@@ -36,15 +36,15 @@ public class PhoneAgentNotificationPolicyTest {
     @Test public void stoppingExecutionCannotBeStoppedAgain() {
         PhoneAgentNotificationPolicy.Execution current = PhoneAgentNotificationPolicy.execution(OWNER, HOST, SESSION, JOB, "tool");
         assertFalse(PhoneAgentNotificationPolicy.canStop(current.stopping(), OWNER, HOST, SESSION, JOB));
-        assertEquals("手机任务正在取消", PhoneAgentNotificationPolicy.title("ready", true, current.stopping(), 0));
+        assertEquals("手机上的 Agent 正在停止", PhoneAgentNotificationPolicy.title("ready", true, current.stopping(), 0));
     }
 
     @Test public void notificationUsesOnlyRealPhaseAndAggregateWaitingState() {
-        assertEquals("手机任务正在准备", PhoneAgentNotificationPolicy.title("ready", true, PhoneAgentNotificationPolicy.execution(OWNER, HOST, SESSION, JOB, "preparing"), 0));
-        assertEquals("手机任务正在生成回复", PhoneAgentNotificationPolicy.title("ready", true, PhoneAgentNotificationPolicy.execution(OWNER, HOST, SESSION, JOB, "model"), 0));
-        assertEquals("手机任务正在执行工具", PhoneAgentNotificationPolicy.title("ready", true, PhoneAgentNotificationPolicy.execution(OWNER, HOST, SESSION, JOB, "tool"), 0));
-        assertEquals("当前没有正在运行的任务", PhoneAgentNotificationPolicy.detail("ready", true, null, 0));
-        assertEquals("手机任务等你处理", PhoneAgentNotificationPolicy.title("ready", true, null, 2));
+        assertEquals("手机上的 Agent 正在准备", PhoneAgentNotificationPolicy.title("ready", true, PhoneAgentNotificationPolicy.execution(OWNER, HOST, SESSION, JOB, "preparing"), 0));
+        assertEquals("手机上的 Agent 正在生成回复", PhoneAgentNotificationPolicy.title("ready", true, PhoneAgentNotificationPolicy.execution(OWNER, HOST, SESSION, JOB, "model"), 0));
+        assertEquals("手机上的 Agent 正在执行工具", PhoneAgentNotificationPolicy.title("ready", true, PhoneAgentNotificationPolicy.execution(OWNER, HOST, SESSION, JOB, "tool"), 0));
+        assertEquals("当前没有正在运行的 Agent", PhoneAgentNotificationPolicy.detail("ready", true, null, 0));
+        assertEquals("手机上的 Agent 等你处理", PhoneAgentNotificationPolicy.title("ready", true, null, 2));
         assertTrue(PhoneAgentNotificationPolicy.detail("ready", true, null, 2).contains("2"));
     }
 

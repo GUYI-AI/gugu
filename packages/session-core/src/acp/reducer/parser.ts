@@ -180,6 +180,12 @@ export class AcpTranscriptParser {
       : { ...item, revertAnchor: anchor, ...(files ? { revertFiles: true as const } : {}) });
   }
 
+  /** The agent's own id for this submitted message (`guguNativeMessageId`): its record keeps the same id for it. */
+  setNativeMessageId(messageId: string, nativeId: string): void {
+    this.updateUserMessage(messageId, (item) => item._meta?.guguNativeMessageId === nativeId ? item
+      : { ...item, _meta: { ...item._meta, guguNativeMessageId: nativeId } });
+  }
+
   /** The agent keeps no record of this input (`UNRECORDED_PROMPT`); the host journals it when its turn commits. */
   markUnrecorded(messageId: string): void {
     this.updateUserMessage(messageId, (item) => item._meta?.[UNRECORDED_PROMPT] === true ? item
@@ -232,6 +238,12 @@ export class AcpTranscriptParser {
       transcript: { committed: index < 0 ? [] : this.history.slice(0, index), active: null },
       agents: [], plan: null, usage: null,
     };
+  }
+
+  /** The committed turns, replaced: a replay folded as history keeps what of it is history (`@@@replay-is-history`). */
+  replaceHistory(turns: readonly TranscriptTurn[]): void {
+    if (turns === this.state.transcript.committed) return;
+    this.state = { ...this.state, transcript: { ...this.state.transcript, committed: [...turns] } };
   }
 
   /** All finalized, committed turns in chronological order. */

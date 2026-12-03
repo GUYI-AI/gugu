@@ -14,7 +14,7 @@ import { layoutBlockStack } from '@session-chat/core/layout/block-stack';
 import { Index, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 
 /** Between two sent messages in one bubble (a group of files). */
-export const SENT_BODY_GAP = 8;
+const SENT_BODY_GAP = 8;
 /** A picture before the host has drawn it. */
 const IMAGE_H = 200;
 /** A widget before the host has drawn it: WidgetBubble's width, and a height for when its App declares it (not the message). */
@@ -30,7 +30,7 @@ function estimate(message: MessageItem, ctx: MeasureCtx, width: number): { width
 }
 
 /** One sent message's slot: the host's drawn size, else the estimate. */
-export function sentBodySize(message: MessageItem, ctx: MeasureCtx, width: number): { width: number; height: number } {
+function sentBodySize(message: MessageItem, ctx: MeasureCtx, width: number): { width: number; height: number } {
   return ctx.bodySize?.(message.id) ?? estimate(message, ctx, width);
 }
 

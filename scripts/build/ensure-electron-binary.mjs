@@ -19,6 +19,14 @@ import { join } from 'node:path'
 import { configureVendorDownloads } from './vendor-download-env.cjs'
 
 const require = createRequire(import.meta.url)
+
+// A job that never loads the electron package (CI Source checks, via setup-community `electron: 'false'`) skips
+// the eager download. Any job that loads it must keep the binary: electron's index.js downloads it again in every
+// process whose require() finds it missing.
+if (process.env.GUGU_SKIP_ELECTRON_BINARY === '1') {
+  console.log('[ensure-electron-binary] skipped: GUGU_SKIP_ELECTRON_BINARY=1 (electron downloads on first require)')
+  process.exit(0)
+}
 configureVendorDownloads()
 
 try {

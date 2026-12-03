@@ -2,12 +2,10 @@ import { createGuguSupabaseClient, type GuguSupabaseStorage } from '@gugu/core/c
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { Session } from '@supabase/supabase-js'
 import { authBoundedFetch } from './authBoundedFetch'
-import { withIdentityRealtime } from '../../shared/team-realtime-client'
-import { createRealtimeIdentityReader, publishTeamRealtimeRpc } from '../../shared/team-realtime-http'
-import { TEAM_REALTIME_CONTEXT_CHANGED } from '../../shared/team-realtime'
+import { withTeamPublish } from '../../shared/team-realtime'
 import { getRendererAccessToken, getRendererSession } from './sessionPublication'
 import { MAIN_AUTH_STORAGE_KEY, isAuthTemporaryStorageKey } from '../../shared/auth-storage-keys'
-export { MAIN_AUTH_STORAGE_KEY, MAIN_PKCE_STORAGE_KEY, OAUTH_PENDING_STORAGE_KEY } from '../../shared/auth-storage-keys'
+export { MAIN_AUTH_STORAGE_KEY } from '../../shared/auth-storage-keys'
 
 const mainAuthStorage = window.localStorage
 type NativeAuthStorage = {
@@ -28,6 +26,20 @@ function readStoredSession(raw: string): Session {
 }
 const sameSession = (left: Session, right: Session): boolean =>
   left.user.id === right.user.id && left.access_token === right.access_token && left.refresh_token === right.refresh_token
+
+/** Local iOS exit also retires a refresh already committing for this exact login. */
+function sameIOSLogin(left: Session, right: Session): boolean {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios' || left.user.id !== right.user.id) return false
+  const scope = (session: Session): string | null => {
+    try {
+      const claims = JSON.parse(atob(session.access_token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: unknown; session_id?: unknown }
+      return claims.sub === session.user.id && typeof claims.session_id === 'string'
+        && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(claims.session_id) ? claims.session_id : null
+    } catch { return null }
+  }
+  const id = scope(left)
+  return id !== null && id === scope(right)
+}
 
 function ordered<T>(work: () => Promise<T>): Promise<T> {
   const result = storageTail.then(work)
@@ -117,7 +129,7 @@ export const mainAuthSessionStorage = {
         const result = await nativeAuthStorage.get({ key: MAIN_AUTH_STORAGE_KEY })
         if (result.value === null) throw new Error('Native auth storage is uninitialized during cleanup')
         const current = readEnvelope(result.value)
-        if (current.session && !sameSession(current.session, session)) throw new Error('Persisted auth session changed before cleanup')
+        if (current.session && !sameSession(current.session, session) && !sameIOSLogin(current.session, session)) throw new Error('Persisted auth session changed before cleanup')
         if (current.session) await nativeAuthStorage.write({ key: MAIN_AUTH_STORAGE_KEY, value: JSON.stringify({ state: 'RETIRED_EMPTY' }) })
         cleanLegacyStorage()
       } else {
@@ -151,29 +163,23 @@ const authClient = createGuguSupabaseClient({
 })
 export const supabase: Pick<typeof authClient, 'auth'> = authClient
 
-const teamRealtimeFetch: typeof fetch = (input, init) => fetch(input, init)
-const realtimeIdentity = createRealtimeIdentityReader(mainAccessToken, teamRealtimeFetch)
-const realtimeRuntime = {
-  readContext: realtimeIdentity.read,
-  publishTeam: (token: string, args: { p_topic: string; p_payload: unknown; p_event: string }) => publishTeamRealtimeRpc(teamRealtimeFetch, token, args),
-  onInvalidated: () => window.dispatchEvent(new Event(TEAM_REALTIME_CONTEXT_CHANGED)),
-}
+const teamPublishFetch: typeof fetch = (input, init) => fetch(input, init)
 
-export const dataClient = withIdentityRealtime(createGuguSupabaseClient({
+export const dataClient = withTeamPublish(createGuguSupabaseClient({
   accessToken: mainAccessToken,
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
-}), realtimeRuntime)
+}), mainAccessToken, teamPublishFetch)
 
-export const chatDb = withIdentityRealtime(createGuguSupabaseClient({
+export const chatDb = withTeamPublish(createGuguSupabaseClient({
   schema: 'chat',
   accessToken: mainAccessToken,
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
-}), realtimeRuntime)
-export const identityDb = withIdentityRealtime(createGuguSupabaseClient({
+}), mainAccessToken, teamPublishFetch)
+export const identityDb = withTeamPublish(createGuguSupabaseClient({
   schema: 'identity',
   accessToken: mainAccessToken,
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
-}), realtimeRuntime)
+}), mainAccessToken, teamPublishFetch)
 
 export async function getCurrentAuthUserId(): Promise<string> {
   const userId = getRendererSession()?.user.id

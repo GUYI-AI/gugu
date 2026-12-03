@@ -1,4 +1,4 @@
-import { createGuguSupabaseClient } from './supabase'
+import { createBearerSupabaseClient } from './bearerSupabaseClient'
 
 /**
  * #6396 这个账号每个名字前缀(`Claude` / `Codex` …)**用过的**最大序号 —— identity.agent_name_serials,
@@ -8,10 +8,7 @@ import { createGuguSupabaseClient } from './supabase'
 export async function listAgentNameSerialsViaSupabase(input: {
   accessToken: string
 }): Promise<Map<string, number>> {
-  const client = createGuguSupabaseClient({
-    schema: 'identity',
-    headers: { Authorization: `Bearer ${input.accessToken}` },
-  })
+  const client = createBearerSupabaseClient(input.accessToken, 'identity')
   const { data, error } = await client.from('agent_name_serials').select('base, high_water')
   if (error) throw new Error(error.message)
   return new Map(((data as Array<{ base: string; high_water: number }> | null) ?? []).map((row) => [row.base, row.high_water]))

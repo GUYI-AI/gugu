@@ -1,6 +1,7 @@
 import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { events } from '@renderer/lib/ipc';
+import { prSyncProgressChannel } from '@shared/core/pull-requests/prEvents';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import type { Session } from '@shared/core/sessions/sessions';
 import { sessionProvisionedChannel, sessionReclaimedChannel } from '@shared/core/sessions/provisionEvents';
@@ -145,10 +146,10 @@ function makeSession(overrides: Partial<Session> = {}): Session {
   };
 }
 
-function makeSessionManager(): ProjectSessionsStore {
+function makeSessionManager(pullRequestRepositoryUrl: string | null = null): ProjectSessionsStore {
   return new ProjectSessionsStore(
     'project-1',
-    { pullRequestRepositoryUrl: null } as never,
+    { pullRequestRepositoryUrl } as never,
     { pageData: { invalidate: vi.fn() } } as never
   );
 }
@@ -175,6 +176,35 @@ describe('ProjectSessionsStore session lifecycle', () => {
       success: true, data: { path: '/tmp/workspace-1', workspaceId: 'workspace-1' },
     } });
     mocks.viewStateRead.mockReturnValue(undefined);
+  });
+
+  it('reloads only provisioned sessions when the project’s pull-request sync finishes', async () => {
+    const repo = 'https://example.test/owner/project';
+    const manager = makeSessionManager(repo);
+    const first = makeSession({ id: 'provisioned-session' });
+    const second = makeSession({ id: 'unprovisioned-session' });
+    manager.acceptCreatedSession(first);
+    manager.acceptCreatedSession(second);
+
+    try {
+      await manager.provisionSession(first.id);
+      expect(manager.sessions.get(first.id)?.state).toBe('provisioned');
+      expect(manager.sessions.get(second.id)?.state).toBe('unprovisioned');
+      mocks.getPullRequestsForSession.mockClear();
+
+      const progress = vi.mocked(events.on).mock.calls.find(([event]) => event === prSyncProgressChannel)?.[1];
+      if (!progress) throw new Error('Pull request sync listener was not registered');
+
+      progress({ kind: 'full', status: 'running', remoteUrl: repo });
+      progress({ kind: 'full', status: 'done', remoteUrl: 'https://example.test/owner/other' });
+      expect(mocks.getPullRequestsForSession).not.toHaveBeenCalled();
+
+      progress({ kind: 'full', status: 'done', remoteUrl: repo });
+      expect(mocks.getPullRequestsForSession).toHaveBeenCalledExactlyOnceWith('project-1', first.id);
+      await Promise.resolve();
+    } finally {
+      manager.dispose();
+    }
   });
 
   // @@@5173 引擎此刻起不来 ⇒ 这一轮**什么都没落库**(闸在事务之前就返回了)。于是这条失败

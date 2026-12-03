@@ -9,11 +9,11 @@ import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
 import { events, onMachineEvent, routeMachine, rpc, rpcOn } from '@renderer/lib/ipc';
 import { TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
 import {
-  createRemoteExtensionsHost,
-  LOCAL_EXTENSIONS_HOST,
-  type ExtensionsHost,
+  createRemoteAppsHost,
+  LOCAL_APPS_HOST,
+  type AppsHost,
   type RemoteLibraryTransport,
-} from '@renderer/features/extensions/extensions-host';
+} from '@renderer/features/apps/apps-host';
 import { agentInstallProgressChannel } from '@shared/events/appEvents';
 import type {
   AgentPayload,
@@ -22,8 +22,7 @@ import type {
   InstallMethod,
 } from '@shared/core/agents/agent-payload';
 import type { ProviderCustomConfig } from '@shared/core/app-settings';
-import type { AssistantPanelFiles } from '@gugu/core/cloud/assistantPanelFiles';
-import type { ConnectionMetadataStore } from '@/components/connections/connection-metadata';
+import type { ConnectionMetadataStore } from '@/lib/connection-metadata';
 
 /** 与本机 `rpc.agents.*` 同名同参的那几个(资源库「智能体」一页用到的全部)。 */
 export type LibraryAgentsRpc = {
@@ -44,6 +43,8 @@ export type LibraryAgentsRpc = {
 
 /** 资源库 → MCP:咕咕自己管的那份列表与各家自己的那几台(本机 `rpc.mcpLibrary.*`,别的机器同一个控制器)。 */
 export type LibraryMcpRpc = typeof rpc.mcpLibrary;
+/** #1800 资源库 → 技能(本机 `rpc.skillLibrary.*`,别的机器同一个控制器)。 */
+export type LibrarySkillRpc = typeof rpc.skillLibrary;
 
 type IntegrationsApi = typeof rpc.integrations;
 type GithubApi = typeof rpc.github;
@@ -98,18 +99,16 @@ export type LibraryHost = {
   connectionMetadata?: ConnectionMetadataStore;
   connectionMetadataExpected?: boolean;
   connectionMetadataError?: unknown;
-  assistantPanel?: AssistantPanelFiles;
-  assistantPanelExpected?: boolean;
-  assistantPanelError?: unknown;
-  prepareAssistantAction?: () => Promise<void>;
+  prepareConnectionAction?: () => Promise<void>;
   /** 缓存键里区分机器的那一段:本机 `local`,别的机器 `remote:<deviceId>`。 */
   key: string;
   agents: LibraryAgentsRpc;
   mcpLibrary: LibraryMcpRpc;
+  skillLibrary: LibrarySkillRpc;
   integrations: LibraryIntegrationsRpc;
   github: LibraryGithubRpc;
   /** 扩展(另一台咕咕桌面才有;咕咕 server 没有窗口,那一格不用它)。 */
-  extensions: ExtensionsHost;
+  extensions: AppsHost;
   /** null = 本机。 */
   remote: LibraryRemoteDevice | null;
 };
@@ -171,9 +170,10 @@ export const LOCAL_LIBRARY_HOST: LibraryHost = {
   key: LOCAL_HOST_KEY,
   agents: localAgents,
   mcpLibrary: rpc.mcpLibrary,
+  skillLibrary: rpc.skillLibrary,
   integrations: localIntegrations,
   github: localGithub,
-  extensions: LOCAL_EXTENSIONS_HOST,
+  extensions: LOCAL_APPS_HOST,
   remote: null,
 };
 
@@ -248,6 +248,7 @@ export function createRemoteLibraryHost(
     key: `remote:${deviceId}`,
     agents,
     mcpLibrary: there.mcpLibrary,
+    skillLibrary: there.skillLibrary,
     integrations,
     github: {
       listAccounts: () => there.github.listAccounts(),
@@ -258,7 +259,7 @@ export function createRemoteLibraryHost(
       authCancel: () => there.github.authCancel(),
       onEvent: subscribe,
     },
-    extensions: createRemoteExtensionsHost(deviceId, pickFolder, subscribe),
+    extensions: createRemoteAppsHost(deviceId, pickFolder, subscribe),
     remote: device,
   };
 }

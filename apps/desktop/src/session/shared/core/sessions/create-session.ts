@@ -31,6 +31,15 @@ export type CreateSessionParams = {
  */
 export type BirthGroup = { chatId: string; asTask: boolean };
 
+/** A birth group as its session row keeps it, so the first mint finds it after a restart too. */
+export function birthGroupConfig(group: BirthGroup | undefined): { birthChatId?: string; birthJoinAnnounced?: true } {
+  return group ? { birthChatId: group.chatId, ...(group.asTask ? {} : { birthJoinAnnounced: true as const }) } : {};
+}
+
+export function birthGroupOfConfig(config: { birthChatId?: string; birthJoinAnnounced?: true } | null | undefined): BirthGroup | null {
+  return config?.birthChatId ? { chatId: config.birthChatId, asTask: !config.birthJoinAnnounced } : null;
+}
+
 export type CreateSessionError =
   | { type: 'project-not-found' }
   /**

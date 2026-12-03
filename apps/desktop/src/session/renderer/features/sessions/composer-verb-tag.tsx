@@ -24,6 +24,11 @@ export function cancelComposerVerb(verbKey: string, draftKey: string): void {
   setComposerVerb(verbKey, null, text);
 }
 
+/** The draft of a conversation's task composer (the group's agent creation writes the same one). */
+export function sessionDispatchDraftKey(chatId: string): string {
+  return `task:${chatId}`;
+}
+
 export function composerVerbLook(
   tone: ComposerVerbLook['tone'],
   { label, onCancel, testId }: { label: string; onCancel?: () => void; /** 标签 `<testId>-verb`,× 是 `<testId>-cancel`。 */ testId?: string },
@@ -33,7 +38,7 @@ export function composerVerbLook(
 
 function ComposerVerbTag({ tone, agentId, label, onCancel, testId }: {
   tone: ComposerVerbLook['tone'];
-  /** 所选 agent 的标(与任务卡卡头、按钮上的同一枚)。 */
+  /** 所选 agent 的标(与 Agent 卡 卡头、按钮上的同一枚)。 */
   agentId: string | undefined;
   label: string;
   onCancel?: () => void;
@@ -52,8 +57,8 @@ function ComposerVerbTag({ tone, agentId, label, onCancel, testId }: {
       {onCancel ? (
         <button
           type="button"
-          aria-label={translate('taskDispatch.cancel')}
-          title={translate('taskDispatch.cancel')}
+          aria-label={translate('sessionDispatch.cancel')}
+          title={translate('sessionDispatch.cancel')}
           onClick={onCancel}
           className="grid size-4 place-items-center rounded-full opacity-70 hover:opacity-100"
           data-testid={testId ? `${testId}-cancel` : undefined}

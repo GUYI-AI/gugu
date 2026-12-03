@@ -60,7 +60,7 @@ export type ModelSwitchPlan =
   | { kind: 'unsupported'; modelId: string; displayName: string }
   | { kind: 'unavailable'; modelId: string };
 
-export interface ModelSwitchInputs {
+interface ModelSwitchInputs {
   /** 用户点中的那一条,**已经由装配分好路**(`composerModelSelection`)。 */
   selection: ComposerModelSelection;
   /** 这条活会话的 ACP 现在报出来的模型清单 —— BYOK「当场换得成」判据。 */
@@ -139,11 +139,6 @@ export function planModelSwitch(input: ModelSwitchInputs): ModelSwitchPlan {
   // 换过去要重开。名字用 id 本身 —— 我们对 harness 自家模型没有第二份权威名字,
   // ❌ 不去猜一个好看的显示名。
   return { kind: 'reload', modelId, displayName, source: 'harness' };
-}
-
-/** 这条会话此刻**当场换得成**的那些(用于给下拉分档)。清单就是真值,不另算。 */
-export function hotSwitchableIds(advertised: readonly string[]): ReadonlySet<string> {
-  return new Set(advertised);
 }
 
 // ⚠️ 这里**不**碰 option id 的拼法与解法 —— 编解码只有装配那一处

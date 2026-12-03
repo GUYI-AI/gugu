@@ -8,7 +8,7 @@ import {
 } from '@shared/core/pull-requests/pull-requests';
 
 /** A pull request's comments on its host (GitHub): no push, so read again after a while and when the window returns. */
-export const pullRequestComments = replica({
+const pullRequestComments = replica({
   name: 'pullRequestComments',
   scope: 'device',
   read: async (_owner, projectId: string, repositoryUrl: string, prNumber: number): Promise<PullRequestComment[]> => {

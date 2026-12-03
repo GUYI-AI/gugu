@@ -5,13 +5,13 @@ import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import type { IDisposable, IInitializable } from '@gugu/session-shared';
 import { app, clipboard, dialog, shell } from 'electron';
 import { getMainWindow } from '@main/app/window';
-import { showContentContextMenu } from '../../../../content-context-menu';
+import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
 import { textContextMenuItems } from '@shared/text-context-menu';
 import { isWebLink, linkMenuEntries } from '@shared/link-menu';
 import { sessionHostCopy } from '@main/core/host-copy';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import { buildExternalToolEnv } from '@main/utils/childProcessEnv';
+import { buildExternalToolEnv } from '../../../../foundation/external-tool-env';
 import {
   appPasteChannel,
   appRedoChannel,
@@ -46,6 +46,25 @@ import { systemSettingsUrl } from '../../../../../shared/system-settings-urls';
 
 const FONT_CACHE_TTL_MS = 5 * 60 * 1_000;
 const INSTALLED_APPS_FRESH_MS = 5 * 60 * 1_000;
+
+async function anyInstalledProbe(
+  values: string[], check: (value: string) => Promise<boolean>,
+): Promise<boolean> {
+  for (const value of values) {
+    if (await check(value)) return true;
+  }
+  return false;
+}
+
+async function checkPlatformApp(config: PlatformConfig | undefined, platform: PlatformKey): Promise<boolean> {
+  if (config?.bundleIds && await anyInstalledProbe(config.bundleIds, checkMacApp)) return true;
+  if (config?.appNames && await anyInstalledProbe(config.appNames, checkMacAppByName)) return true;
+  if (config?.checkCommands && await anyInstalledProbe(config.checkCommands, checkCommand)) return true;
+  if (config?.mdfindQuery && platform === 'darwin' && await checkMacMdfindQuery(config.mdfindQuery)) return true;
+  if (config?.winVswhere && platform === 'win32') return checkWindowsVisualStudio();
+  return false;
+}
+
 /**
  * @@@electron44-clipboard (#4394) — electron 44 起 clipboard.writeText 返回 Promise。
  * 原生菜单的 click 回调是同步的、返回值没人看,所以这里确实是 fire-and-forget;
@@ -206,38 +225,7 @@ class AppService implements IInitializable, IDisposable {
         continue;
       }
       try {
-        let isAvailable = false;
-        if (platformConfig?.bundleIds) {
-          for (const bundleId of platformConfig.bundleIds) {
-            if (await checkMacApp(bundleId)) {
-              isAvailable = true;
-              break;
-            }
-          }
-        }
-        if (!isAvailable && platformConfig?.appNames) {
-          for (const appName of platformConfig.appNames) {
-            if (await checkMacAppByName(appName)) {
-              isAvailable = true;
-              break;
-            }
-          }
-        }
-        if (!isAvailable && platformConfig?.checkCommands) {
-          for (const cmd of platformConfig.checkCommands) {
-            if (await checkCommand(cmd)) {
-              isAvailable = true;
-              break;
-            }
-          }
-        }
-        if (!isAvailable && platformConfig?.mdfindQuery && platform === 'darwin') {
-          isAvailable = await checkMacMdfindQuery(platformConfig.mdfindQuery);
-        }
-        if (!isAvailable && platformConfig?.winVswhere && platform === 'win32') {
-          isAvailable = await checkWindowsVisualStudio();
-        }
-        availability[openInApp.id] = isAvailable;
+        availability[openInApp.id] = await checkPlatformApp(platformConfig, platform);
       } catch (error) {
         log.error(`Error checking installed app ${openInApp.id}:`, error);
         availability[openInApp.id] = false;

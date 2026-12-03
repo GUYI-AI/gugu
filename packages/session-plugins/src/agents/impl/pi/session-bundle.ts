@@ -10,10 +10,11 @@ import type {
   SessionMaterialization,
   SessionMaterializationContext,
   SessionModelCapability,
-  SessionPromptBlocks,
   SessionpageSessionSurface,
 } from '@gugu/session-core/agents/plugins';
 import { assertSessionMcpStdioEnv, sessionMcpAuthorization, sessionMcpStdioEnv } from '../../helpers/session-mcp';
+import { definedEnv } from '../../helpers/session-bundle-env';
+import { renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 import {
   GUGU_PI_AUTONOMY_ENV,
   GUGU_PI_MCP_SERVERS_ENV,
@@ -22,8 +23,8 @@ import {
 } from './plugin-file';
 import { PI_AGENT_DIR_LEAF, PI_CONFIG_DIR_NAME, piAgentDir } from './agent-dir';
 
-export const PI_GUGU_PACKAGE_ID = 'gugu-product-pi';
-export const PI_GUGU_PACKAGE_VERSION = '1.0.0';
+const PI_GUGU_PACKAGE_ID = 'gugu-product-pi';
+const PI_GUGU_PACKAGE_VERSION = '1.0.0';
 export const PI_GUGU_EVENT_MODULE_PATH = '.pi/extensions/gugu-hook.ts';
 
 export const PI_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
@@ -60,12 +61,12 @@ export const PI_HOME_AGENTS_MD_RELATIVE =
  * (pi 官方 security 文档:声明为需要 trust 的是 `.pi/…` 那些项目级入口)。
  * ❌ 别改成「给工作区发一张 trust」:那会顺带让被测仓库自己的 `.pi/settings.json` 也被加载。
  */
-export const PI_ACP_EVENT_MODULE_RELATIVE = 'extensions/emdash-hook.ts';
-export const PI_ACP_SETTINGS_RELATIVE = 'settings.json';
-export const PI_MODELS_RELATIVE = 'models.json';
+const PI_ACP_EVENT_MODULE_RELATIVE = 'extensions/emdash-hook.ts';
+const PI_ACP_SETTINGS_RELATIVE = 'settings.json';
+const PI_MODELS_RELATIVE = 'models.json';
 
 /** 咕咕在 pi 的 `models.json` 里注册的自定义 provider 名 —— 两条腿、三个使用点共用一份。 */
-export const PI_PLATFORM_PROVIDER_ID = 'gugu-platform';
+const PI_PLATFORM_PROVIDER_ID = 'gugu-platform';
 
 /**
  * 这份模型声明在 pi 里的 provider id —— 两条腿、三个使用点(models.json 的键、`--provider`、`defaultProvider`)共用。
@@ -143,6 +144,7 @@ export const piSessionBundleDescriptor = {
   },
   // ACP 腿恒跑在咕咕自有的配置根上(见 `units.env` 注释:这条腿的 BYOK 是 env-only)。
   // 模型目录探针据此指到同一份根,于是「自己的模型」一档列的就是这条腿看得见的那些(#6211)。
+  skills: { configRoot: ['skills'], project: ['.pi/skills'], evidence: 'Pi reads <agent dir>/skills and <project>/.pi/skills.' },
   acpConfigRoot: {
     envVar: PI_AGENT_DIR_ENV,
     guguHomePath: [PI_CONFIG_DIR_NAME, PI_AGENT_DIR_LEAF['acp']],
@@ -307,17 +309,11 @@ export const piSessionBundleDescriptor = {
   //   出处 earendil-works/pi@d981de1229ef899957bbe968bc8dcda02a21f477。
 } satisfies SessionBundleDescriptor;
 
-function renderPromptBlocks(blocks: SessionPromptBlocks): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
-
 function childEnv(
   bundle: SessionCapabilityBundle,
   promptValue: string
 ): Record<string, string> {
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   const stdioEnvRefs = new Set(
     bundle.mcpServers.flatMap((server) =>
       server.transport === 'stdio' ? Object.values(server.env ?? {}) : []

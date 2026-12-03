@@ -11,7 +11,7 @@
  */
 
 /** 每单位 `deltaY` 缩放多少:一次捏合的 deltaY 通常是几到几十,指数换算让张开和合拢对称。 */
-export const PINCH_ZOOM_SENSITIVITY = 0.01;
+const PINCH_ZOOM_SENSITIVITY = 0.01;
 
 /** 网页预览与 PDF 的缩放范围(相对于默认排版)。 */
 export const DOCUMENT_MIN_ZOOM = 0.5;
@@ -21,9 +21,9 @@ export const DOCUMENT_MAX_ZOOM = 4;
 export const BROWSER_PINCH_MAX_LEVEL = 3;
 
 /** 图片至少能放到原图的这个倍数:长图缩进窗格后字只有一指宽,放不到原图大小就等于看不清。 */
-export const IMAGE_MIN_MAX_SCALE = 2;
+const IMAGE_MIN_MAX_SCALE = 2;
 /** 图片最多放到「适合窗格」的这个倍数(小图原本就清楚,再大没有意义)。 */
-export const IMAGE_MAX_FIT_MULTIPLE = 8;
+const IMAGE_MAX_FIT_MULTIPLE = 8;
 
 export function isPinchWheel(event: { ctrlKey: boolean }): boolean {
   return event.ctrlKey;

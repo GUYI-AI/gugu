@@ -22,7 +22,7 @@ import {
 import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 import { sessionDescendantIds } from './session-descendants';
 import { getRendererSession } from '@/lib/sessionPublication';
-import { rememberTask } from '@renderer/features/command-palette/recent-tasks';
+import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 import { rendererLogger } from '@/lib/log';
 
 export class PageSessionsStore implements IDisposable {
@@ -274,7 +274,7 @@ export class PageSessionsStore implements IDisposable {
    * spec session-graph:归档**这一条**会话(勾了范围就连它 spawn 出的子树)。乐观地把行从列表里收起,
    * 失败就放回去 —— ❌ 让一次失败的归档看起来像成功(行没了、库里还在)。
    *
-   * 入口上写的是「归档会话」,动的是这条会话。
+   * 入口上写的是「归档 Agent」,动的是这条会话。
    */
   async archiveSession(
     sessionId: string,
@@ -306,7 +306,7 @@ export class PageSessionsStore implements IDisposable {
     try {
       // 主进程报回这一次真正收走的行(含别的机器上的子会话):归档提示的「撤销」按它放回。
       const outcome = await rpc.sessions.archiveSession(this.projectId, sessionId, scope);
-      for (const ref of outcome.archived) rememberTask(ref.sessionId, true, recentOwner);
+      for (const ref of outcome.archived) rememberSession(ref.sessionId, true, recentOwner);
       if (scope.removeSocialIdentity !== false) hide();
       for (const session of removedSessions.values()) session.destroy();
       return outcome;

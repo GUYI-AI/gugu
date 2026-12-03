@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { hostCatalog } from '../../../shared/host-localization'
 import { useLongPress } from '@/hooks/useLongPress'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { FALLBACK_LOCALE, matchSupportedLocale } from '@/i18n/locale'
+import { FALLBACK_LOCALE, matchSupportedLocale } from '../../../shared/locale'
 import type { ContentMenuEntry } from '@/session/shared/content-context-menu'
 import { FILE_VIEWER_ATTRIBUTE, FILE_VIEWER_MENU_EVENT, fileViewerMenuItems, type FileViewerMenuRequest } from '@/session/shared/preview/file-viewer-menu'
 import { ContentMenu } from '../ContentMenu'
@@ -13,10 +13,12 @@ import { useToast } from '../toastContext'
 type Viewer = { root: HTMLElement; id: string }
 type MobileMenu = { requestId: string; x: number; y: number; items: ContentMenuEntry[] }
 const viewerAt = (target: EventTarget | null): Viewer | null => {
-  const root = target instanceof Element ? target.closest<HTMLElement>(`[${FILE_VIEWER_ATTRIBUTE}]`) : null
+  if (!(target instanceof Element) || target.closest('[data-file-cite]')) return null
+  const root = target.closest<HTMLElement>(`[${FILE_VIEWER_ATTRIBUTE}]`)
   const id = root?.getAttribute(FILE_VIEWER_ATTRIBUTE)
   return root && id ? { root, id } : null
 }
+const isCurrent = ({ root, id }: Viewer) => root.isConnected && root.getAttribute(FILE_VIEWER_ATTRIBUTE) === id
 
 /** Touch uses the same viewer snapshot and actions as desktop; opaque HTML stays behind its header. */
 export function MobileFileContextMenu() {
@@ -27,26 +29,18 @@ export function MobileFileContextMenu() {
   const viewer = useRef<Viewer | null>(null)
   const longPress = useLongPress(at => {
     const captured = viewer.current
-    if (!captured || !captured.root.isConnected || captured.root.getAttribute(FILE_VIEWER_ATTRIBUTE) !== captured.id) return
-    const { root, id } = captured
+    if (!captured || !isCurrent(captured)) return
+    const { root } = captured
     const selectionRoot = root.querySelector('[data-file-selection]') ?? root
     const selection = root.ownerDocument.getSelection()
     const text = selection?.anchorNode && selection.focusNode && selectionRoot.contains(selection.anchorNode) && selectionRoot.contains(selection.focusNode) ? selection.toString() : ''
-    const context: FileViewerMenuRequest = { action: 'snapshot', requestId: crypto.randomUUID(), selection: { text }, canSelectAll: true }
+    const context: FileViewerMenuRequest = { action: 'snapshot', requestId: crypto.randomUUID(), selection: { text } }
     root.dispatchEvent(new CustomEvent(FILE_VIEWER_MENU_EVENT, { detail: context }))
     const labels = hostCatalog(matchSupportedLocale(i18n.resolvedLanguage) ?? FALLBACK_LOCALE).fileViewerMenu
     const run = async (action: Parameters<Parameters<typeof fileViewerMenuItems>[2]>[0]) => {
       // A different file may have replaced this viewer while the menu was open.
-      if (!root.isConnected || root.getAttribute(FILE_VIEWER_ATTRIBUTE) !== id) return
+      if (!isCurrent(captured)) return
       if (action === 'copy') return platform.writeClipboardText(context.selection.text)
-      if (action === 'select-all' && !context.customSelectAll) {
-        const range = root.ownerDocument.createRange()
-        range.selectNodeContents(selectionRoot)
-        const selected = root.ownerDocument.getSelection()
-        selected?.removeAllRanges()
-        selected?.addRange(range)
-        return
-      }
       root.dispatchEvent(new CustomEvent(FILE_VIEWER_MENU_EVENT, { detail: { ...context, action } }))
     }
     setMenu({ ...at, requestId: context.requestId, items: fileViewerMenuItems(context, labels, run) })
@@ -54,33 +48,27 @@ export function MobileFileContextMenu() {
 
   useEffect(() => {
     if (!mobile) return
+    // Citable text keeps the platform's selection handles and its own Cite action.
     const down = (event: PointerEvent) => {
-      // Citable text keeps the platform's long-press selection handles; its range has its own Cite action.
-      if (event.target instanceof Element && event.target.closest('[data-file-cite]')) { viewer.current = null; return }
       viewer.current = viewerAt(event.target)
       if (viewer.current) longPress.onPointerDown(event)
     }
-    const contextMenu = (event: Event) => { if (event.target instanceof Element && event.target.closest('[data-file-cite]')) return; if (viewerAt(event.target)) event.preventDefault() }
-    document.addEventListener('pointerdown', down, true)
-    document.addEventListener('pointermove', longPress.onPointerMove, true)
-    document.addEventListener('pointerup', longPress.onPointerUp, true)
-    document.addEventListener('pointercancel', longPress.onPointerCancel, true)
-    document.addEventListener('touchend', longPress.onTouchEnd, { capture: true, passive: false })
-    document.addEventListener('contextmenu', contextMenu, true)
-    return () => {
-      document.removeEventListener('pointerdown', down, true)
-      document.removeEventListener('pointermove', longPress.onPointerMove, true)
-      document.removeEventListener('pointerup', longPress.onPointerUp, true)
-      document.removeEventListener('pointercancel', longPress.onPointerCancel, true)
-      document.removeEventListener('touchend', longPress.onTouchEnd, true)
-      document.removeEventListener('contextmenu', contextMenu, true)
-    }
+    const contextMenu = (event: Event) => { if (viewerAt(event.target)) event.preventDefault() }
+    const listeners = new AbortController()
+    const options = { capture: true, signal: listeners.signal }
+    document.addEventListener('pointerdown', down, options)
+    document.addEventListener('pointermove', longPress.onPointerMove, options)
+    document.addEventListener('pointerup', longPress.onPointerUp, options)
+    document.addEventListener('pointercancel', longPress.onPointerCancel, options)
+    document.addEventListener('touchend', longPress.onTouchEnd, { ...options, passive: false })
+    document.addEventListener('contextmenu', contextMenu, options)
+    return () => listeners.abort()
   }, [mobile, longPress])
 
   if (!mobile || !menu) return null
   return <ContentMenu key={menu.requestId} menu={menu} onClose={() => setMenu(null)} onAction={id => {
-    const item = menu.items.find(item => item.type !== 'separator' && item.id === id)
-    if (!item || item.type === 'separator' || item.enabled === false) return
+    const item = menu.items.find((item): item is Exclude<ContentMenuEntry, { type: 'separator' }> => item.type !== 'separator' && item.id === id)
+    if (!item || item.enabled === false) return
     setMenu(null)
     void Promise.resolve().then(item.click).catch(error => toast(String(error), 'error'))
   }} />

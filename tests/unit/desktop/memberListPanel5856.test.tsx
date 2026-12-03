@@ -26,6 +26,8 @@ import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPub
 import { setAgentDisplayStatusOverride, clearAgentDisplayStatusOverrides } from '../../support/agentDisplayStatusTestDouble'
 import { setAgentModelNameOverride, clearAgentModelNameOverrides } from '../../support/agentModelNameTestDouble'
 import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
+import { announceRoomChange } from '../../../apps/desktop/src/lib/roomChanges'
+import { announceTopicLineChange } from '../../../apps/desktop/src/lib/topicLineChanges'
 
 vi.mock('../../../apps/desktop/src/hooks/useAgentModelName', () => import('../../support/agentModelNameTestDouble'))
 vi.mock('../../../apps/desktop/src/lib/chat', () => ({
@@ -91,7 +93,7 @@ function collab(agents: GroupAgentItem[], humans: GroupMemberItem[] = []): Group
     },
     humans,
     agents,
-    tasks: [],
+    sessions: [],
   }
 }
 
@@ -299,7 +301,7 @@ function settingsRow(threshold: number | null, effective: number | null) {
     id: 'chat-1', public_id: 7, creator_user_id: 'owner-1', name: '话题', status: 'active' as const,
     group_prompt: null, default_agent_type: null, join_token: null, description: null,
     max_members: 100, allow_member_invite: false, invite_link_enabled: true, agent_join_approval: false,
-    join_mode: 'approval' as const, hide_history: false, avatar_url: null, is_discoverable: false,
+    join_mode: 'approval' as const, avatar_url: null, is_discoverable: false,
     agent_flood_threshold: threshold, agent_flood_threshold_effective: effective,
   }
 }
@@ -449,7 +451,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     await renderSettings(true)
     expect(inputs()[0].value).toBe('6')
   })
-  it('普通 chat_changed 保留群阈值框的草稿、DOM 和焦点', async () => {
+  it('群设置的 room 变化保留群阈值框的草稿、DOM 和焦点', async () => {
     const values = seedSettings()
     const listeners = new Set<AccountRevisionListener>()
     await renderSettings(true, (_event, listener) => {
@@ -464,7 +466,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     })
     values.set('source-1', 7)
     await act(async () => {
-      for (const listener of [...listeners]) await listener([{ revision: '1', event: 'chat_changed', payload: { chat_id: 'source-1' } }])
+      announceRoomChange('viewer', 'source-1', 'settings')
     })
     expect(inputs()[0]).toBe(input)
     expect(document.activeElement).toBe(input)
@@ -474,7 +476,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     await act(async () => { input.blur() })
     expect(updateSettings).toHaveBeenLastCalledWith('source-1', { agent_flood_threshold: 12 })
   })
-  it('话题的 chat_changed 重读那条话题时保留私聊话题阈值框的草稿、DOM 和焦点', async () => {
+  it('话题的 head row 重读那条话题时保留私聊话题阈值框的草稿、DOM 和焦点', async () => {
     const values = seedSettings()
     const listeners = new Set<AccountRevisionListener>()
     await renderSettings(undefined, (_event, listener) => {
@@ -492,7 +494,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     listTopics.mockImplementationOnce(() => new Promise((resolve) => { resolveTopics = resolve }))
     values.set('source-1', 7)
     await act(async () => {
-      for (const listener of [...listeners]) await listener([{ revision: '1', event: 'chat_changed', payload: { chat_id: 'source-1', entity_id: 'topic-1' } }])
+      announceTopicLineChange('owner-1', 'source-1', { kind: 'row', topicId: 'topic-1' })
     })
     expect(listTopics).toHaveBeenLastCalledWith('source-1', 'topic-1')
     expect(inputs()[0]).toBe(input)
@@ -507,7 +509,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     await act(async () => { input.blur() })
     expect(updateSettings).toHaveBeenLastCalledWith('topic-1', { agent_flood_threshold: 12 })
   })
-  it('没有本地草稿时 chat_changed 更新群阈值的权威值', async () => {
+  it('没有本地草稿时群设置的 room 变化更新群阈值的权威值', async () => {
     const values = seedSettings()
     const listeners = new Set<AccountRevisionListener>()
     await renderSettings(true, (_event, listener) => {
@@ -516,7 +518,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     })
     values.set('source-1', 6)
     await act(async () => {
-      for (const listener of [...listeners]) await listener([{ revision: '1', event: 'chat_changed', payload: { chat_id: 'source-1' } }])
+      announceRoomChange('viewer', 'source-1', 'settings')
     })
     expect(inputs()[0].value).toBe('6')
     expect(updateSettings).not.toHaveBeenCalled()
@@ -534,7 +536,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
       ? new Promise((resolve) => { resolveSettings = resolve })
       : read(id))
     await act(async () => {
-      for (const listener of [...listeners]) await listener([{ revision: '1', event: 'chat_changed', payload: { chat_id: 'source-1' } }])
+      announceRoomChange('viewer', 'source-1', 'settings')
     })
     await change(inputs()[0], '12')
     expect(inputs()[0].value).toBe('12')

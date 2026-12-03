@@ -7,7 +7,7 @@ import { sessionpageSessionListChannel } from '@shared/core/session-timeline/ses
 import {
   linkChangesOf,
   type SessionpageSessionListClient,
-} from '@/session/shared/remote-sessions/session-list-sync';
+} from '@renderer/lib/remote-sessions/session-list-sync';
 
 export const machineSessionListClient: SessionpageSessionListClient = {
   async subscribeSessionsList(deviceId, subscriptionId) {

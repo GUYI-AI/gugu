@@ -12,7 +12,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { nativeMessageKey } from '@gugu/session-core/session-record/native-read'
 import { sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
-import { liveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { liveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { sessionInputBaseline } from '../../pendingSessionInput'
 import { SessionInputFailureError, type SessionInput, type SessionInputFailure } from '../../sessionInput'
@@ -34,7 +34,7 @@ const sendOf = (input: SessionInput): SessionSend => {
   return send
 }
 
-export function inputOf(item: OutboxItem<SessionSend>): SessionInput {
+function inputOf(item: OutboxItem<SessionSend>): SessionInput {
   const { sendQueue, ...send } = item.payload
   const held = item.state === 'held'
   return {
@@ -208,11 +208,12 @@ export async function releaseQueuedSessionInput(sessionId: string, turns: readon
     const rows = sessionRows(sessionId)
     // One foreground completion releases one input, never all of a session's queue.
     if (!canRelease() || (!nowId && rows.some(row => !row.sendQueue && row.admission !== 'rejected'))) return null
-    const queued = rows.filter(row => row.sendQueue).sort((a, b) => a.sendQueue!.order - b.sendQueue!.order)
-    const input = nowId ? queued.find(row => row.id === nowId) : queued[0]
-    const predecessor = input?.sendQueue?.afterInputId
-    if (!input || input.sendQueue!.edit || (!nowId && predecessor && !completed.has(predecessor)
-      && !rows.some(row => row.id === predecessor && row.admission === 'rejected'))) return null
+    const queued = rows.filter((row): row is SessionInput & Required<Pick<SessionInput, 'sendQueue'>> => !!row.sendQueue)
+      .sort((a, b) => a.sendQueue.order - b.sendQueue.order)
+    const input = nowId ? queued.find(row => row.id === nowId) : queued.at(0)
+    if (!input || input.sendQueue.edit) return null
+    const predecessor = input.sendQueue.afterInputId
+    if (!nowId && predecessor && !completed.has(predecessor) && !rows.some(row => row.id === predecessor && row.admission === 'rejected')) return null
     // Remaining entries wait for this exact input to finish, including across a restart.
     for (const row of queued.filter(row => row.id !== input.id)) await outbox().edit(row.id, { ...sendOf(row), sendQueue: { ...row.sendQueue!, afterInputId: input.id } })
     const { sendQueue: _queue, ...released } = sendOf(input)
@@ -222,10 +223,7 @@ export async function releaseQueuedSessionInput(sessionId: string, turns: readon
   })
 }
 
-/**
- * The host's first answer to a send-now: resolves when it took the input, rejects on the first attempt that did not (the
- * input itself stays in the outbox and keeps its own retries; the person who pressed "send now" hears at once).
- */
+/** The first send-now answer resolves on acceptance or rejects immediately while the outbox keeps its own retries. */
 export const sessionInputTaken = (id: string): Promise<void> => outbox().answered(id)
 
 export function sessionInputSteeringAvailable(sessionId: string): boolean {

@@ -14,7 +14,7 @@ import {
 const fetchAgentHarnessModels = vi.fn()
 const location = vi.hoisted(() => ({ cloud: false }))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: 'owner-model-test' } }) }))
-vi.mock('../../../../apps/desktop/src/lib/myAssistant', () => ({ useMyAssistant: () => ({ state: 'value', value: { agentId: location.cloud ? 'agent-model-test' : null, provisionDeviceId: null }, stale: false, error: null }) }))
+vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (importOriginal) => ({ ...(await importOriginal<object>()), useRetiredAssistant: () => ({ state: 'value', value: { agentId: location.cloud ? 'agent-model-test' : null, provisionDeviceId: null }, stale: false, error: null }) }))
 vi.mock('../../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [{ device_id: 'device-1', is_current_device: !location.cloud }] }) }))
 vi.mock('../../../../apps/desktop/src/lib/cloudComputer', () => ({
   useCloudComputer: () => (location.cloud ? { state: 'value', value: { available: true, snapshot: { deviceId: 'device-1' } }, stale: false, error: null } : { state: 'value', value: { available: false }, stale: false, error: null }),
@@ -130,7 +130,7 @@ describe('AgentAiModelPane', () => {
     await clickElement(retry)
     await waitForCondition(() => setAgentModelSelection.mock.calls.length === 2, 'retry')
     expect(setAgentModelSelection.mock.calls[1]).toEqual(setAgentModelSelection.mock.calls[0])
-    await waitForCondition(() => harness.container.textContent?.includes('当前会话已立即切换') === true, 'applied')
+    await waitForCondition(() => harness.container.textContent?.includes('运行中的 Agent 已立即切换') === true, 'applied')
     expect(harness.container.querySelector('button')).toBeNull()
   })
 
@@ -171,7 +171,7 @@ describe('AgentAiModelPane', () => {
     })
     // 设备说当场切了 ⇒ 面板说「已生效」,而且是热切那句;❌ 不是一句泛泛的「已保存」。
     await waitForCondition(
-      () => harness.container.textContent?.includes('当前会话已立即切换') === true,
+      () => harness.container.textContent?.includes('运行中的 Agent 已立即切换') === true,
       'hot-switch outcome did not render',
     )
   })
@@ -204,7 +204,7 @@ describe('AgentAiModelPane', () => {
 
     it('preserved ⇒ says the history was restored', async () => {
       const text = await reopenWith({ applied: 'reload', nativeSession: 'preserved' })
-      expect(text).toContain('会话已重新打开，历史记录已恢复')
+      expect(text).toContain('Agent 已重新打开，历史记录已恢复')
     })
 
     it('replaced ⇒ says a new agent session started and Gugu’s history is kept, not “history restored”', async () => {
@@ -222,7 +222,7 @@ describe('AgentAiModelPane', () => {
 
     it('an older device that omits nativeSession ⇒ neutral copy, claims neither', async () => {
       const text = await reopenWith({ applied: 'reload' })
-      expect(text).toContain('已生效：会话已重开。')
+      expect(text).toContain('已生效：Agent 已重开。')
       expect(text).not.toContain('历史记录已恢复')
       expect(text).not.toContain('新会话')
     })

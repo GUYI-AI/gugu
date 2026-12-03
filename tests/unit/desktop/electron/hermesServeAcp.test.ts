@@ -1,6 +1,6 @@
 // @@@vitest-environment node
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { awaitFact } from '../../../support/awaitFact'
+import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutable'
 import { readDeliveryEnvelope, recoverDeliveryEnvelopes, renderDeliveryEnvelope } from '../../../../packages/core/src/local/agent/deliveryEnvelope'
 import { nativePromptMeta, indexNativePrompts, originalNativePrompt } from '../../../../packages/session-core/src/acp/native-prompt'
 
@@ -18,11 +19,11 @@ const ADAPTER = resolve(__dirname, '../../../../apps/desktop/electron/runtime/he
 const WS_MODULE = createRequire(__filename).resolve('ws')
 
 const FAKE_HERMES = String.raw`#!/usr/bin/env node
+if (process.argv[2] !== 'serve') process.exit(3)
 const fs = require('node:fs')
 const path = require('node:path')
 const { WebSocketServer } = require(process.env.FAKE_WS_MODULE)
 const record = (entry) => fs.appendFileSync(process.env.FAKE_RECORD, JSON.stringify(entry) + '\n')
-if (process.argv[2] !== 'serve') process.exit(3)
 record({
   kind: 'spawn',
   argv: process.argv.slice(2),
@@ -51,10 +52,12 @@ wss.on('connection', (ws, req) => {
   let built = false
   const announceBuild = () => setTimeout(() => { built = true; record({ kind: 'built' }); event('session.info', { ...info }) }, 100)
   const steers = []
+  let rowSeq = 0
   const until = async (check) => { while (!check()) await new Promise((r) => setTimeout(r, 10)) }
   async function turn(text) {
     running = true
     interrupted = false
+    const userRow = ++rowSeq
     history.push({ role: 'user', text })
     record({ kind: 'turn', reasoning: info.reasoning_effort })
     event('message.start', {})
@@ -76,7 +79,8 @@ wss.on('connection', (ws, req) => {
     event('message.delta', { text: 'answer:' + text.slice(0, 20) })
     history.push({ role: 'assistant', text: 'answer' })
     running = false
-    event('message.complete', { text: 'answer', status: interrupted ? 'interrupted' : 'complete', usage: { context_used: 100, context_max: 1000 } })
+    event('message.complete', { text: 'answer', status: interrupted ? 'interrupted' : 'complete', usage: { context_used: 100, context_max: 1000 },
+      ...(text.includes('ROWS') ? { persisted_turn: { row_ids: [userRow], complete: true, user_row_id: userRow } } : {}) })
   }
   event('gateway.ready', { skin: {}, change_events: true, replay_epoch: 'x' })
   ws.on('message', async (raw) => {
@@ -149,9 +153,7 @@ function startBridge(env: Record<string, string>, permissionAnswer: (params: Rec
   const raw = join(tmpdir(), `hermes-serve-acp-${process.pid}-${Date.now()}`)
   mkdirSync(raw, { recursive: true })
   dir = realpathSync(raw)
-  const fake = join(dir, 'hermes')
-  writeFileSync(fake, FAKE_HERMES)
-  chmodSync(fake, 0o755)
+  const fake = cachedFixtureExecutable('hermes', FAKE_HERMES)
   const recordPath = join(dir, 'record.jsonl')
   const child = spawn(process.execPath, [ADAPTER], {
     cwd: dir,
@@ -248,6 +250,15 @@ describe('hermes serve bridge', () => {
     await bridge.request('session/set_config_option', { sessionId: 'stored-1', configId: 'effort', value: 'high' })
     await bridge.request('session/prompt', { sessionId: 'stored-1', prompt: [{ type: 'text', text: 'go' }] })
     expect(bridge.records().filter((r) => r.kind === 'turn').map((r) => r.reasoning)).toEqual(['high'])
+  })
+
+  it('a prompt is answered with the row id Hermes committed for its user message, when Hermes reports one', async () => {
+    const bridge = startBridge(PLATFORM_ENV)
+    await newSession(bridge)
+    const ask = (text: string) => bridge.request('session/prompt', { sessionId: 'stored-1', prompt: [{ type: 'text', text }] })
+    expect((await ask('ROWS one')).result).toEqual({ stopReason: 'end_turn', userMessageId: '1' })
+    expect((await ask('no receipt')).result).toEqual({ stopReason: 'end_turn' })
+    expect((await ask('ROWS three')).result).toEqual({ stopReason: 'end_turn', userMessageId: '3' })
   })
 
   it('a prompt streams and ends with its turn; the session title reads the message body, not the delivery envelope', async () => {

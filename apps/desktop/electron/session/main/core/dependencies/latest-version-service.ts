@@ -2,7 +2,7 @@ import { egress } from '@gugu/core/shared/egress'
 import type { ReleaseSource } from '@gugu/session-core/deps';
 import { ACP_REGISTRY_URL, DEFAULT_NPM_REGISTRY_ID, npmRegistryUrl } from '@gugu/session-core/deps';
 import type { Logger } from '@gugu/session-core/lib';
-import { parseVendorManifest, vendorManifestUrl, vendorPlatformLookupKey } from './mise-distribution';
+import { githubLatestReleaseUrl, parseVendorManifest, vendorManifestUrl, vendorPlatformLookupKey } from './mise-distribution';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -123,7 +123,7 @@ export class LatestVersionService {
    */
   private cacheKeyFor(source: ReleaseSource, registryId?: string): string {
     if (source.kind === 'npm') {
-      return `npm:${source.package}@${registryId ?? DEFAULT_NPM_REGISTRY_ID}`;
+      return `npm:${source.package}@${source.version ?? 'latest'}@${registryId ?? DEFAULT_NPM_REGISTRY_ID}`;
     }
     if (source.kind === 'acp-registry') return `acp-registry:${source.agentId}`;
     if (source.kind === 'vendor-manifest') return `vendor-manifest:${source.manifest}`;
@@ -148,7 +148,8 @@ export class LatestVersionService {
       const selectedRegistry = registryId ?? DEFAULT_NPM_REGISTRY_ID;
       const base = npmRegistryUrl(selectedRegistry);
       if (!base) throw new Error(`Unknown npm registry: ${selectedRegistry}`);
-      const url = `${base}/${encodeURIComponent(source.package)}/latest`;
+      // A pinned source's newest installable release is the pin.
+      const url = `${base}/${encodeURIComponent(source.package)}/${encodeURIComponent(source.version ?? 'latest')}`;
       const { version, optionalDependencies } = (await fetchJson(url)) as ReleaseMetadata;
       return { version, optionalDependencies };
     }
@@ -168,7 +169,8 @@ export class LatestVersionService {
     }
 
     if (source.kind === 'github') {
-      const url = `https://api.github.com/repos/${source.repo}/releases/latest`;
+      // The same release a `github-release` install resolves (resolveGithubReleaseDistribution).
+      const url = githubLatestReleaseUrl(source.repo);
       const json = (await fetchJson(url)) as { tag_name?: string };
       const tag = json.tag_name ?? null;
       return { version: tag?.replace(/^v/, '') };
@@ -198,15 +200,17 @@ export class LatestVersionService {
     packageName: string,
     registryId: string,
     target: { platform: string; arch: string },
+    /** The pinned version an install would take; absent = `latest`. */
+    version = 'latest',
   ): Promise<PlatformBuildVerdict> {
     const base = npmRegistryUrl(registryId);
     if (!base) return 'unknown';
 
-    const cacheKey = `${packageName}@${registryId}:${target.platform}-${target.arch}`;
+    const cacheKey = `${packageName}@${version}@${registryId}:${target.platform}-${target.arch}`;
     const cached = this.platformCache.get(cacheKey);
     if (cached && Date.now() < cached.expiresAt) return cached.verdict;
 
-    const verdict = await this.resolvePlatformBuild(base, packageName, registryId, target);
+    const verdict = await this.resolvePlatformBuild(base, packageName, registryId, target, version);
     // Do not cache 'unknown'. It means the check did not get an answer — usually the network —
     // and freezing that for six hours would keep re-serving a non-answer long after it recovered.
     if (verdict !== 'unknown') {
@@ -220,10 +224,11 @@ export class LatestVersionService {
     packageName: string,
     registryId: string,
     target: { platform: string; arch: string },
+    version: string,
   ): Promise<PlatformBuildVerdict> {
     let manifest: ReleaseMetadata;
     try {
-      manifest = await this.releaseMetadata({ kind: 'npm', package: packageName }, registryId);
+      manifest = await this.releaseMetadata({ kind: 'npm', package: packageName, version }, registryId);
     } catch (err) {
       this.logger?.debug(`[latest-version] platform probe failed for ${packageName}: ${String(err)}`);
       return 'unknown';

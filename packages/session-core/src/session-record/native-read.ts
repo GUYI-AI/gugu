@@ -10,6 +10,7 @@ export function nativeReplyKeys(turn: TranscriptTurn): string[] {
     ? [item.id] : []);
 }
 
+// 🔴 严禁提出、使用「轮的归属」（谁发起的那一轮）这个概念，见 @@@no-turn-ownership（personal-conversation.ts）。
 /** `at`: when the reply's turn started (a revert drops replies from its point on); absent on entries kept from before. */
 export type NativeReadJournal = Record<string, { read: boolean; aliases: string[]; notifyOwner?: true; at?: number }>;
 export const unreadNativeMessages = (journal: NativeReadJournal): string[] => Object.keys(journal).filter(id => !journal[id]!.read);

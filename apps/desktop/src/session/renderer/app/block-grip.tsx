@@ -1,15 +1,28 @@
 import { observer } from 'mobx-react-lite';
-import type { DragEvent, ReactNode } from 'react';
+import { useContext, type DragEvent, type ReactNode } from 'react';
+import { BlockFrameContext } from './block-frame-context';
 import { ContextMenu } from '@/components/ui/Menu';
 import { clearDraggedScreenContent, setDraggedScreenContent, type DraggedScreenContent } from '@renderer/lib/drag-screen-content';
 import { dropShapeOf, hideDropHighlight, showDropHighlight } from '@renderer/lib/drop-highlight';
-import { screenLayout, type WindowableContent } from './screen-layout';
+import { screenLayout, windowableContent } from './screen-layout';
 import { IconButton } from '@/components/ui/IconButton';
 import { X } from '@/lib/icons';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { closeScreenBlock, openInWindow, screenBlockElement, setBlockDropPreview } from './screen-layout-actions';
+import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 
-export const CloseSplitBlock = observer(function CloseSplitBlock({ blockId }: { blockId: string }) {
+/** The block's frame (@@@block-frame, block-frame-context.ts): its ⋮⋮ and ×, for what it shows. */
+export function BlockFrame({ children, ...grip }: Parameters<typeof BlockGrip>[0] & { children: ReactNode }) {
+  const close = grip.blockId ? <CloseSplitBlock blockId={grip.blockId} /> : null;
+  return <BlockFrameContext.Provider value={{ grip: <BlockGrip {...grip} />, close }}>{children}</BlockFrameContext.Provider>;
+}
+
+/** 一块右上那排自己的控制,以这一块的 × 收尾(@@@block-frame)。 */
+export function BlockEdgeActions({ children }: { children?: ReactNode }) {
+  return <TabBarActionRow>{children}{useContext(BlockFrameContext).close}</TabBarActionRow>;
+}
+
+const CloseSplitBlock = observer(function CloseSplitBlock({ blockId }: { blockId: string }) {
   const { translate } = useSessionMessages();
   if (screenLayout.order.length < 2) return null;
   const label = translate('screen.leaveSplit');
@@ -19,12 +32,12 @@ export const CloseSplitBlock = observer(function CloseSplitBlock({ blockId }: { 
 /**
  * 每块左上的把手(V2 小胶囊,照 iPadOS 26 窗口左上那颗):只在这屏分成几块时有,一块时没有 —— 只为挪动、拿走一块而在。
  * 它的样子只在这里和 index.css 的 .screen-block-grip:换样式只动这两处。
- * 按住拖:落在一块的边上 = 这一块挪过去;落在输入框上 = 插一枚 @(会话);拖到窗口外 = 单独成窗(会话、App);
+ * 按住拖:落在一块的边上 = 这一块挪过去;落在输入框上 = 插一枚 @(会话);拖到窗口外 = 单独成窗(会话、App、对话);
  * 拖回内层侧栏(blockReturnDropTarget),或离开自己那块、松在哪儿都不收的地方 = 这一块从这屏拿走(取消并排);
  * 按 Esc 取消拖拽 = 什么都不变(@@@grip-drop-vs-cancel)。
- * 右键菜单由调用点给。不在这屏上的块(单独成窗的会话页)没有它。
+ * 右键菜单由框给。不在这屏上的块(单独成窗的会话页)没有它。
  */
-export const BlockGrip = observer(function BlockGrip({
+const BlockGrip = observer(function BlockGrip({
   blockId,
   content,
   label,
@@ -64,32 +77,41 @@ export const BlockGrip = observer(function BlockGrip({
 });
 
 /**
- * @@@grip-sticky-reveal - 把手指着这一块的页头才显出来,但页头的空白是窗口拖拽区(app-region drag),那里页面收不到任何
- * 指针事件:只靠 :hover,指针从胶囊移向把手的半路就进了拖拽区,把手就没了(yangchichi 11-24)。所以一旦指到页头里收得到
- * 事件的东西(胶囊、按钮、把手)就挂上 data-grip-shown,直到页面看见一次落在这条页头之外的移动、指针离开窗口或窗口失焦
- * 才摘掉 —— 拖拽区里没有事件,半路也就没有什么能把它藏掉。
+ * @@@grip-sticky-reveal - 这一块的「框」(⋮⋮ 和 ×,index.css)指着这一块的页头才显出来,但页头的空白是窗口拖拽区
+ * (app-region drag),那里页面收不到任何指针事件:只靠 :hover,指针从胶囊移向把手的半路就进了拖拽区,把手就没了
+ * (yangchichi 11-24)。所以一旦指到页头里收得到事件的东西(胶囊、按钮、×、把手)就挂上 data-grip-shown,直到页面看见一次
+ * 落在这条页头之外的移动、指针离开窗口或窗口失焦才摘掉 —— 拖拽区里没有事件,半路也就没有什么能把它藏掉。
+ * 页头 = 对话的整条页头([data-chat-workspace-header],× 可能浮在页签条之外),别的块就是它的页签条。
  */
 function stickyReveal(grip: HTMLElement | null): (() => void) | undefined {
   const bar = grip?.closest<HTMLElement>('.session-tab-bar');
   if (!grip || !bar) return undefined;
-  // Chat header actions can sit beside the tab bar. Both read the same header state.
-  const header = bar.closest<HTMLElement>('[data-chat-workspace-header]') ?? bar;
+  // The header is found as the pointer comes, ❌ when the grip mounts: a conversation's title row is portaled into its
+  // header and gets there after it mounts (until then this would be the bar alone, and the × beside it would show nothing).
+  const header = () => bar.closest<HTMLElement>('[data-chat-workspace-header]') ?? bar;
   const doc = bar.ownerDocument;
   const view = doc.defaultView ?? window;
-  const show = () => { header.dataset.gripShown = ''; };
-  const hide = () => { delete header.dataset.gripShown; };
+  let shown: HTMLElement | null = null;
+  const hide = () => { if (shown) delete shown.dataset.gripShown; shown = null; };
+  const over = (event: PointerEvent) => {
+    const at = header();
+    if (!at.contains(event.target as Node)) return;
+    if (shown !== at) hide();
+    at.dataset.gripShown = '';
+    shown = at;
+  };
   const moved = (event: PointerEvent) => {
-    if (!('gripShown' in header.dataset)) return;
-    const r = bar.getBoundingClientRect();
+    if (!shown) return;
+    const r = shown.getBoundingClientRect();
     if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) hide();
   };
   const left = (event: PointerEvent) => { if (!event.relatedTarget) hide(); };
-  bar.addEventListener('pointerover', show);
+  doc.addEventListener('pointerover', over, true);
   doc.addEventListener('pointermove', moved, true);
   doc.addEventListener('pointerout', left, true);
   view.addEventListener('blur', hide);
   return () => {
-    bar.removeEventListener('pointerover', show);
+    doc.removeEventListener('pointerover', over, true);
     doc.removeEventListener('pointermove', moved, true);
     doc.removeEventListener('pointerout', left, true);
     view.removeEventListener('blur', hide);
@@ -133,7 +155,8 @@ function blockDragImage(blockId: string, title: string): HTMLElement | null {
     Object.assign(cell.style, { width: `${card.width * GHOST_SCALE}px`, height: `${rect.height * GHOST_SCALE}px` });
     ghost.appendChild(cell);
   }
-  ghost.firstElementChild!.textContent = title || block.querySelector('[data-chat-workspace-title]')?.textContent?.trim() || '';
+  ghost.firstElementChild!.textContent = title || block.querySelector('[data-chat-workspace-title]')?.textContent?.trim()
+    || block.querySelector('[data-tab-active][data-tab-label]')?.getAttribute('data-tab-label') || '';
   block.ownerDocument.body.appendChild(ghost);
   return ghost;
 }
@@ -172,17 +195,13 @@ function startBlockDrag(event: DragEvent<HTMLElement>, blockId: string, content:
   };
 }
 
-const windowable = (content: DraggedScreenContent): content is DraggedScreenContent & WindowableContent =>
-  content.kind === 'session' || content.kind === 'app';
-
 /** 源上的 dragend:拖到窗口外 = 单独成窗;别的(落点办过了、松在不收的地方已经在 drop 里办了、Esc 取消)什么都不做。 */
 function endBlockDrag(event: DragEvent<HTMLElement>, content: DraggedScreenContent): void {
   finishBlockDrag();
   clearDraggedScreenContent();
   setBlockDropPreview(null);
-  if (droppedOutsideWindow(event) && windowable(content)) {
-    openInWindow(content.kind === 'session' ? { kind: 'session', projectId: content.projectId, sessionId: content.sessionId } : { kind: 'app', tabKind: content.tabKind }, { screenX: event.screenX, screenY: event.screenY });
-  }
+  const windowed = droppedOutsideWindow(event) ? windowableContent(content) : null;
+  if (windowed) openInWindow(windowed, { screenX: event.screenX, screenY: event.screenY });
 }
 
 /** 内层侧栏接 ⋮⋮ 拖回来的那一块:松手 = 这一块从这屏拿走(取消并排)。别的拖拽照旧交给侧栏里的行。 */
@@ -214,7 +233,7 @@ export function blockReturnDropTarget() {
  * 原生拖拽松手在窗口外:没有任何落点接(dropEffect 是 none),指针又在这扇窗的框外 —— 拖到窗口外 = 单独成窗。
  * 按屏幕坐标和这扇窗的框比(落在咕咕的另一扇窗上也算外面,那扇窗的落点会先接走,这里就不是 none)。
  */
-export function droppedOutsideWindow(event: DragEvent<HTMLElement>): boolean {
+function droppedOutsideWindow(event: DragEvent<HTMLElement>): boolean {
   if (event.dataTransfer.dropEffect !== 'none') return false;
   const view = event.currentTarget.ownerDocument.defaultView ?? window;
   const { screenX, screenY } = event;

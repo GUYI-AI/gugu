@@ -12,7 +12,7 @@ import { useShownAgentStatus } from './chat/useAgentsOnCloudComputer'
 
 export type AgentContactTone = AgentDisplayStatus
 
-export type AgentContactPresentation = {
+type AgentContactPresentation = {
   tone: AgentContactTone
   labelKey: `agentStatus.${string}`
   allowsLiveActions: boolean
@@ -40,11 +40,6 @@ export function useAgentContactStatusLabel(status?: AgentDisplayStatus, presenta
 export function useShownAgentContactStatus(agentUserId: string, status: AgentDisplayStatus, presentation?: AgentStatusPresentation | null): { tone: AgentContactTone | null; label: string } {
   const shown = useShownAgentStatus().status(agentUserId, status)
   return { tone: shown ?? null, label: useAgentContactStatusLabel(shown, presentation) }
-}
-
-export function agentContactTone(status: AgentDisplayStatus): Pick<AgentContactPresentation, 'tone' | 'labelKey'> {
-  const { tone, labelKey } = agentContactPresentation(status)
-  return { tone, labelKey }
 }
 
 export function agentContactRowStatusClass(tone: AgentContactTone | null): string {

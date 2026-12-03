@@ -1,6 +1,6 @@
 import { isImplicitSessionHomeProject } from '@renderer/features/sessions/session-home-project-constants';
 import { forgetSessionOnScreen } from '@renderer/app/screen-layout-actions';
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 
 /**
  * 一项 task 从会话列表里消失之后(删除 / 归档),不能把人留在它的视图上。删除留下的是一块谁也点不到

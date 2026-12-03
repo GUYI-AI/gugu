@@ -12,7 +12,7 @@ vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
 }));
 vi.mock('@renderer/lib/electron-api', () => ({ findSessionHostBridge: () => null }));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: {} }));
-vi.mock('@renderer/features/sessions/fork-task', () => ({ forkTask: vi.fn() }));
+vi.mock('@renderer/features/sessions/fork-session', () => ({ startSessionFork: vi.fn() }));
 vi.mock('@renderer/features/sessions/copy-session-id', () => ({ copySessionId: vi.fn() }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ data: [] }) }));
 vi.mock('@renderer/lib/layout/navigation-actions', () => ({ useNavigate: () => ({ navigate: vi.fn() }) }));
@@ -36,7 +36,7 @@ vi.mock('@renderer/features/sessions/session-reload-confirm', () => ({
 
 import { SessionActionsProvider, useSessionTabCommands } from './session-actions';
 
-function TaskMenu() {
+function SessionMenu() {
   const reload = useSessionTabCommands('task', () => undefined).find(command => command.id === 'session:reload');
   // While a restart is in flight the session menu table leaves the item out (session-menu.ts `reloading`).
   return <button data-reload disabled={!reload || reload.isAvailable?.() === false} onClick={() => reload?.run()}>reload</button>;
@@ -49,7 +49,7 @@ function mount() {
   h.showError.mockReset();
   container = document.createElement('div');
   root = createRoot(container);
-  act(() => root.render(<SessionActionsProvider><TaskMenu /></SessionActionsProvider>));
+  act(() => root.render(<SessionActionsProvider><SessionMenu /></SessionActionsProvider>));
 }
 function click(selector: string) {
   act(() => (container.querySelector(selector) as HTMLButtonElement).click());

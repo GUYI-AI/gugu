@@ -2,8 +2,8 @@ import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from 'reac
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { useDevicesStore } from '@/store/devicesContext'
 import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
-import { isAssistantHome, type AssistantHomeRow } from '@/lib/assistantHome'
-import { deviceSessionsOf, useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { isCloudComputer, type CloudComputerRow } from '@/lib/cloudComputerDevice'
+import { deviceSessionsOf, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { needsYouCount } from '@/session/renderer/features/sidebar/session-groups'
 import { sessionPresentation } from '@/lib/agent-wait/watch-status'
 import { partnerProjects, type PartnerProject } from './partnersModel'
@@ -30,7 +30,7 @@ function useChatProject(chatId: string | null): PartnerProject | undefined {
   const cloudComputer = useCloudComputer()
   // 个人助理宿主:与 useMachineLabel 同一个判据(只读设备 store,头像不依赖登录态)。
   const homeId = cloudSnapshotOf(cloudComputer)?.deviceId ?? null
-  const isHome = useCallback((row: AssistantHomeRow) => isAssistantHome(row, homeId), [homeId])
+  const isHome = useCallback((row: CloudComputerRow) => isCloudComputer(row, homeId), [homeId])
   const accountList = useSyncExternalStore(accountProjectsStore.subscribe, () => accountProjectsStore.projects)
   return useMemo(() => (chatId === null ? undefined : partnerProjects(accountList, devices, isHome).find((row) => row.chatId === chatId)), [accountList, devices, isHome, chatId])
 }

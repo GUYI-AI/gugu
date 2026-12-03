@@ -99,7 +99,8 @@ export const acpRuntimeStartInputSchema = acpStartInputSchema.extend({
    * #980 接回已有会话时**不让 agent 把历史重放一遍**(只由宿主给出)。会话页的历史以 agent 自己的记录为准、
    * 由宿主直接读文件补齐,重放回来的东西本来就会被丢掉;而重放本身在长会话上是几分钟的独占
    * (重启后 9 条 Codex 会话同时重放,共享进程卡了约 7 分钟)。宿主只对读得懂记录的那几家置 `false`。
-   * 缺席 = 照旧重放。
+   * 只会 `session/load` 的 agent(CodeBuddy)照样重放:那份重放只是它把自己恢复起来,运行时不把它当历史留下
+   * (`@@@replay-is-history`)。缺席 = 照旧重放,重放就是这条会话的历史。
    */
   replayHistory: z.boolean().optional(),
   /**
@@ -113,6 +114,11 @@ export const acpRuntimeStartInputSchema = acpStartInputSchema.extend({
    * 运行时回合 id 由序号派生,不接着数就会和上一次运行留在库里的同名回合撞上。缺席 = 0。
    */
   turnIndexBase: z.number().int().nonnegative().optional(),
+  /**
+   * The digest of the session context this agent session was last sent (`SESSION_CONTEXT_SENT`, kept by the host
+   * with the prompt receipts). Only the host gives it. The same context is not sent again; a changed one is.
+   */
+  sessionContextSent: z.string().optional(),
 });
 export type AcpRuntimeStartInput = z.infer<typeof acpRuntimeStartInputSchema>;
 
@@ -254,7 +260,7 @@ export const acpRuntimeApiContract = defineContract({
     }).nullable(),
   }),
   /**
-   * #6396 宿主告诉一条活会话一件事:转录里画一行(`notice`,给人看,❌ 进 agent 的上下文)。
+   * 宿主告诉一条活会话一件事:转录里画一行(`notice`,给人看,❌ 进 agent 的上下文)。
    * **只在私有合同里**:这是宿主的事实,渲染进程不发起它。会话不在这个 worker 里 ⇒ `delivered: false`。
    * #6490 这里曾经还有一格「挂到 agent 下一轮开头的一段话」,用来推改名后的身份块 —— 可变事实走一次性推送,
    * 推不到终端会话、进程一重启就丢。名字现在不进 agent 的上下文(要知道就调 profile_whoami),那一格没有调用方了,删掉。
@@ -266,7 +272,6 @@ export const acpRuntimeApiContract = defineContract({
         code: sessionNoticeCodeSchema,
         detail: z.string(),
         effectiveValue: z.string().optional(),
-        previousValue: z.string().optional(),
       }).optional(),
       /** #6387 扩展的「附带」:随下一轮进去、进转录;同键替换(见 SessionCell.setTurnContext)。 */
       turnContext: z.object({ key: z.string().min(1), text: z.string().min(1) }).optional(),

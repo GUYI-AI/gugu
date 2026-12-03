@@ -1,7 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { SessionSummary } from '@gugu/session-core/acp';
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge';
-import { currentOrLastSession } from '@main/core/extensions/extension-bridge';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
 import { ptySessionRegistry } from '@main/core/pty/pty-session-registry';
 import { decodeTmuxSessionName, getConfiguredTmuxSocketLabel, listTmuxSessionNames } from '@main/core/pty/tmux-session-name';
@@ -19,7 +18,7 @@ import {
   type SessionFacts,
   type LiveSession,
 } from './idle-reclaim';
-import { stopExactSessionpageSession } from './session-orchestration';
+import { stopExactSessionpageSession } from './session-transport-stop';
 import { sessionOnScreen } from './sessions-on-screen';
 import { tuiResumesExactly } from './tui-resume-exactness';
 import { mapSessionRowToSession } from './utils';
@@ -119,7 +118,7 @@ export function installIdleReclaim(sources: { agentStatus: StatusSource }): () =
     facts: readFacts,
     // 屏上的每一条(主窗那页、会话页上每一块、单独的窗、开在窗里的页签,渲染层报来的),加上最后显示的那条
     // (人离开了会话页,刚才看的那条仍留着,#6387)。❌ 只认主窗那一页:页签开在新窗口里审阅的会话会被当成没人看停掉。
-    onScreen: (sessionId) => sessionOnScreen(sessionId) || currentOrLastSession()?.sessionId === sessionId,
+    onScreen: sessionOnScreen,
     watchedRemotely: (sessionId) => sharedRemotePaneRoute().watching(sessionId),
     sessionsWithLiveTerminals: () => withTerminals,
     stop: async (target) => {

@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openFixture, type FixtureDb } from '@tooling/utils/db'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { ImMessageBatch, ImMessagePage, ImMessageWrite } from '@shared/core/im-messages'
+import type { ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessageWrite } from '@shared/core/im-messages'
 import { createImMessageStore } from './store'
-import { createLocalMessageStore } from '../../../../../src/lib/localMessageStore'
+import { createLocalMessageStore } from '../../../../../src/lib/messages/localMessageStore'
 
 vi.mock('@main/db/client', () => ({ db: {}, sqlite: {} }))
 
@@ -16,8 +16,9 @@ vi.mock('@main/db/client', () => ({ db: {}, sqlite: {} }))
 type Store = {
   ingest(accountId: string, batch: ImMessageBatch): Promise<ImMessageWrite[]>
   windows(accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]>
-  page(accountId: string, page: ImMessagePage): Promise<{ rows: MessageItem[]; covered: boolean }>
+  page(accountId: string, page: ImMessagePage): Promise<{ rows: MessageItem[]; covered: boolean; ev: number | null }>
   throughRevision(accountId: string): Promise<string | null>
+  coverage(accountId: string, chatId: string): Promise<ImMessageCoverage>
   clearAccount(accountId: string): Promise<void>
 }
 type Rig = { store: Store; reopen(): Store; close(): void }
@@ -30,6 +31,7 @@ const subjects: [string, () => Promise<Rig>][] = [
       windows: async (...args) => store.windows(...args),
       page: async (...args) => store.page(...args),
       throughRevision: async (...args) => store.throughRevision(...args),
+      coverage: async (...args) => store.coverage(...args),
       clearAccount: async (...args) => store.clearAccount(...args),
     })
     return { store: wrap(createImMessageStore(fixture.sqlite)), reopen: () => wrap(createImMessageStore(fixture.sqlite)), close: () => fixture.close() }
@@ -101,18 +103,16 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     expect((await store.windows(account, ['chat-a'], 10))[0]).not.toHaveProperty('local_timeline')
   })
 
-  it('keeps the main tail covered through revision arrivals whose sequence skips numbers thread replies took', async () => {
+  it('keeps the main tail covered through the conversation\'s events whose sequence skips numbers thread replies took', async () => {
     await setup()
-    await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2)), ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 2 }] })
-    await store.ingest(account, { writes: [], revisions: [
-      { revision: '1', writes: [{ type: 'put', message: message('r3', 'reply', 3, { thread_root_id: 'm1' }) }] },
-      { revision: '2', writes: [{ type: 'put', message: message('m4', 'c', 4) }] },
-    ], throughRevision: '2' })
+    await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2)), ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 2, ev: 2 }] })
+    await store.ingest(account, { ...batch(message('r3', 'reply', 3, { thread_root_id: 'm1' }), message('m4', 'c', 4)),
+      channel: { chatId: 'chat-a', from: 2, to: 4 } })
     // A page is covered only up to the cursor it names: the local tail alone never proves nothing newer exists.
     const tail = await store.page(account, { chatId: 'chat-a', beforeSeq: 5, limit: 3 })
     expect(ids(tail.rows)).toEqual(['m1', 'm2', 'm4'])
     expect(tail.covered).toBe(true)
-    // A body without a revision (an outbound acknowledgement) is stored, but proves nothing about the numbers before it.
+    // A body outside the conversation's events (an outbound acknowledgement) is stored, but proves nothing about the numbers before it.
     await store.ingest(account, batch(message('m9', 'ack', 9)))
     expect((await store.page(account, { chatId: 'chat-a', beforeSeq: 10, limit: 4 })).covered).toBe(false)
   })
@@ -290,16 +290,99 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     expect((await store.page(account, { chatId: 'observer', limit: 10 })).rows).toEqual([])
   })
 
-  it('clears one account history durably without admitting an older in-flight page', async () => {
+  // @@@range-ev
+  it('holds each range as of the event number it was read at; ranges that meet keep the older number', async () => {
     await setup()
-    await store.ingest(account, batch(message('old', 'orchid old', 1), message('new', 'orchid new', 2, { created_at: '2026-11-14T00:00:01Z' })))
-    await store.ingest('peer', batch(message('peer-old', 'orchid old', 1)))
-    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', clearedAt: '2026-11-14T00:00:00Z', revision: '9007199254740993' } }], revisions: [] })
-    expect(ids((await store.page(account, { chatId: 'chat-a', limit: 20 })).rows)).toEqual(['new'])
-    expect(ids((await store.page('peer', { chatId: 'chat-a', limit: 20 })).rows)).toEqual(['peer-old'])
-    const reopened = rig.reopen()
-    await reopened.ingest(account, batch(message('late-old', 'orchid resurrected', 3)))
-    expect(ids(await reopened.windows(account, ['chat-a'], 20))).toEqual(['new'])
+    await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2), message('m3', 'c', 3)),
+      ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 2, ev: 5 }] })
+    expect(await store.page(account, { chatId: 'chat-a', beforeSeq: 3, limit: 2 })).toMatchObject({ covered: true, ev: 5 })
+    await store.ingest(account, { writes: [], revisions: [], ranges: [{ chatId: 'chat-a', fromSeq: 3, toSeq: 3, ev: 9 }] })
+    expect(await store.page(account, { chatId: 'chat-a', beforeSeq: 4, limit: 3 })).toMatchObject({ covered: true, ev: 5 })
+    expect(await rig.reopen().page(account, { chatId: 'chat-a', beforeSeq: 4, limit: 3 })).toMatchObject({ covered: true, ev: 5 })
+  })
+
+  it('a conversation\'s gapless events move what was read at their start to their end and continue its covered tail', async () => {
+    await setup()
+    const reply = message('r1', 'in a thread', 4, { thread_root_id: 'm1' })
+    await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2), reply),
+      ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 2, ev: 5 }, { chatId: 'chat-a', threadRootId: 'm1', fromSeq: 4, toSeq: 4, ev: 3 }] })
+    // ev 6: a message in another stream took seq 3 and 5 is this one; the main tail still bridges it.
+    await store.ingest(account, { ...batch(message('m6', 'f', 6)), channel: { chatId: 'chat-a', from: 5, to: 7 } })
+    expect(await store.page(account, { chatId: 'chat-a', beforeSeq: 7, limit: 3 })).toMatchObject({ covered: true, ev: 7 })
+    // The thread was read at ev 3, not at the events' start: it stays as of 3.
+    expect(await store.page(account, { chatId: 'chat-a', threadRootId: 'm1', beforeSeq: 5, limit: 1 })).toMatchObject({ covered: true, ev: 3 })
+    await expect(store.ingest(account, { ...batch({ ...message('x', 'x', 9), chat_id: 'chat-b' }), channel: { chatId: 'chat-a', from: 7, to: 8 } }))
+      .rejects.toThrow('only that conversation')
+  })
+
+  it('lists a chat\'s ranges by stream, and a read that confirmed a span moves the older ranges inside it to its number', async () => {
+    await setup()
+    await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2), message('r3', 'reply', 3, { thread_root_id: 'm1' })),
+      ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 2, ev: 4 }, { chatId: 'chat-a', threadRootId: 'm1', fromSeq: 3, toSeq: 3, ev: 2 }] })
+    expect((await store.coverage(account, 'chat-a')).ranges).toEqual([
+      { chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 4 },
+      { chatId: 'chat-a', threadRootId: 'm1', fromSeq: 3, toSeq: 3, ev: 2 },
+    ])
+    await store.ingest(account, { writes: [], revisions: [], verified: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 9 }] })
+    expect((await store.coverage(account, 'chat-a')).ranges.map(range => range.ev)).toEqual([9, 2])
+    // A span older than what is stored changes nothing.
+    await store.ingest(account, { writes: [], revisions: [], verified: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 3 }] })
+    expect((await store.coverage(account, 'chat-a')).ranges.map(range => range.ev)).toEqual([9, 2])
+  })
+
+  it('a short newer page is covered when it ends in the newest stored range; rows past every range are not', async () => {
+    await setup()
+    await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2), message('m3', 'c', 3), message('m9', 'i', 9)),
+      ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 3, ev: 5 }] })
+    expect(await store.page(account, { chatId: 'chat-a', afterSeq: 1, limit: 20 })).toMatchObject({ covered: false })
+    await store.ingest(account, { writes: [], revisions: [], ranges: [{ chatId: 'chat-a', fromSeq: 9, toSeq: 9, ev: 5 }] })
+    expect(await store.page(account, { chatId: 'chat-a', afterSeq: 1, limit: 2 })).toMatchObject({ covered: true, ev: 5 })
+    expect(await store.page(account, { chatId: 'chat-a', afterSeq: 8, limit: 20 })).toMatchObject({ rows: [{ id: 'm9' }], covered: true, ev: 5 })
+  })
+
+  it('a row read before the stored one\'s event number changes nothing: a slow page does not undo an edit its channel gave', async () => {
+    await setup()
+    await store.ingest(account, batch(message('m1', 'edited', 1, { ev: 82 })))
+    await store.ingest(account, batch(message('m1', 'original', 1, { ev: 40 })))
+    expect((await store.page(account, { chatId: 'chat-a', limit: 1 })).rows[0]).toMatchObject({ content: 'edited', ev: 82 })
+    await store.ingest(account, batch(message('m1', 'edited again', 1, { ev: 83 })))
+    expect((await store.page(account, { chatId: 'chat-a', limit: 1 })).rows[0]).toMatchObject({ content: 'edited again', ev: 83 })
+  })
+
+  // @@@view-v
+  it('keeps the view version its rows are of; a different one drops the conversation\'s rows and coverage', async () => {
+    await setup()
+    // Rows stored before any view version are of no known view: the first one (an open's answer) drops them too.
+    await store.ingest(account, { ...batch(message('old', 'a', 1)), ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 1, ev: 1 }] })
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', viewV: 0 } }], revisions: [] })
+    expect(await store.coverage(account, 'chat-a')).toEqual({ viewV: 0, ranges: [] })
+    await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2)), ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 2, ev: 4 }] })
+    expect(await store.coverage(account, 'chat-a')).toMatchObject({ viewV: 0, ranges: [{ fromSeq: 1, toSeq: 2 }] })
+    // The same version again changes nothing.
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', viewV: 0 } }], revisions: [] })
+    expect(ids(await store.windows(account, ['chat-a'], 5))).toEqual(['m1', 'm2'])
+    const applied = await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', viewV: 1 } }], revisions: [] })
+    expect(applied).toEqual(expect.arrayContaining([{ type: 'delete', chatId: 'chat-a', id: 'm1' }, { type: 'delete', chatId: 'chat-a', id: 'm2' }]))
+    expect(await rig.reopen().coverage(account, 'chat-a')).toEqual({ viewV: 1, ranges: [] })
+    expect(await store.windows(account, ['chat-a'], 5)).toEqual([])
+  })
+
+  // @@@mine-overlay
+  it('keeps which of my agents sent a message apart from the shared row, whichever arrives first', async () => {
+    await setup()
+    const agent = { id: 'agent-1', name: 'Helper' }
+    expect(await store.ingest(account, { writes: [{ type: 'agentSender', chatId: 'chat-a', id: 'm1', agent_sender: agent }], revisions: [] })).toEqual([])
+    await store.ingest(account, batch(message('m1', 'sent for me', 1, { sent_by_agent: true, agent_sender: null })))
+    expect((await store.windows(account, ['chat-a'], 5))[0]).toMatchObject({ id: 'm1', agent_sender: agent })
+    // A later copy of the shared row (an edit, a reaction) does not take it away.
+    await store.ingest(account, batch(message('m1', 'edited', 1, { sent_by_agent: true, agent_sender: null })))
+    expect((await rig.reopen().page(account, { chatId: 'chat-a', limit: 5 })).rows[0]).toMatchObject({ content: 'edited', agent_sender: agent })
+    // The other order: the row first, then my agent's name, which also republishes the row.
+    await store.ingest(account, batch(message('m2', 'second', 2, { sent_by_agent: true, agent_sender: null })))
+    const [put] = await store.ingest(account, { writes: [{ type: 'agentSender', chatId: 'chat-a', id: 'm2', agent_sender: agent }], revisions: [] })
+    expect(put).toMatchObject({ type: 'put', message: { id: 'm2', agent_sender: agent } })
+    await store.ingest(account, { writes: [{ type: 'delete', chatId: 'chat-a', id: 'm2' }], revisions: [] })
+    expect(ids(await store.windows(account, ['chat-a'], 5))).toEqual(['m1'])
   })
 })
 
@@ -313,14 +396,14 @@ describe('phone retention (indexeddb)', () => {
     const count = MAX_WINDOW + 5
     const rows = Array.from({ length: count }, (_, index) => message(`m${index + 1}`, 'orchid', index + 1))
     await store.ingest(account, { writes: rows.map(row => ({ type: 'put', message: row })), revisions: [],
-      ranges: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: count }] })
+      ranges: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: count, ev: 1 }] })
     const reply = message('reply', 'orchid', count + 1, { thread_root_id: 'm1' })
     await store.ingest(account, batch(reply))
     store.close()
     const reopened = createLocalMessageStore({ indexedDb })
     const window = await reopened.windows(account, ['chat-a'], count)
     expect(window.map(row => row.seq)).toEqual(Array.from({ length: MAX_WINDOW }, (_, index) => index + 6))
-    expect(await reopened.page(account, { chatId: 'chat-a', beforeSeq: 6, limit: 5 })).toEqual({ rows: [], covered: false })
+    expect(await reopened.page(account, { chatId: 'chat-a', beforeSeq: 6, limit: 5 })).toEqual({ rows: [], covered: false, ev: null })
     expect((await reopened.page(account, { chatId: 'chat-a', beforeSeq: count + 1, limit: 40 })).covered).toBe(true)
     // A thread keeps its replies; retention is per main stream.
     expect(ids((await reopened.page(account, { chatId: 'chat-a', threadRootId: 'm1', limit: 10 })).rows)).toContain('reply')

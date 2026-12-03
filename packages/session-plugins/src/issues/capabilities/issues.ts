@@ -13,9 +13,7 @@ import type {
  * Repository-scoped services (GitHub, GitLab, Forgejo) need `repositoryUrl`;
  * account-scoped services (Linear, Jira, ...) need nothing.
  */
-export const issueRequiredInputSchema = z.enum(['repositoryUrl']);
-
-export type IssueRequiredInput = z.infer<typeof issueRequiredInputSchema>;
+const issueRequiredInputSchema = z.enum(['repositoryUrl']);
 
 const issuesDescriptorSchema = z.object({
   requiredInputs: z.array(issueRequiredInputSchema).default([]),

@@ -1,27 +1,10 @@
-import type { Project, User, WorkItem, WorkItemSearchItem } from '@makeplane/plane-node-sdk';
+import type { User, WorkItem, WorkItemSearchItem } from '@makeplane/plane-node-sdk';
 import {
   PLANE_CLOUD_API_BASE_URL,
   type PlaneCredentials,
   type PlaneWorkItemDetail,
 } from '../../../integrations/impl/plane/types';
 import type { IssueData, IssueDetail } from '../../types';
-
-/**
- * Listed work items reference state and assignees as bare UUIDs, so only
- * fields that are human-readable without expansion are mapped.
- */
-export function toIssueData(
-  item: WorkItem,
-  credentials: PlaneCredentials,
-  project: Project
-): IssueData {
-  const identifier = toIdentifier(project.identifier, item.sequence_id, item.id);
-
-  return {
-    ...toBaseIssueData(identifier, item, credentials),
-    project: project.name ?? project.identifier,
-  };
-}
 
 export function toSearchIssueData(
   item: WorkItemSearchItem,

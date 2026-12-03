@@ -127,6 +127,58 @@ function runShortcut(key: SessionNavShortcutKey): boolean {
   }
 }
 
+function registerSessionNavigationKeys(hotkeys: SessionNavHotkeys): () => void {
+  const onFocusIn = (event: FocusEvent) => {
+    const element = event
+      .composedPath()
+      .find((node): node is Element => node instanceof Element);
+    if (element) sessionKeyboardNav.syncFocusFromElement(element);
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    const where = sessionNavContextFor(event);
+    if (!where) return;
+    const { context, editor } = where;
+    // TipTap prevents ArrowUp/ArrowDown in an empty editor for its own history handling. A chord
+    // with ⌘ / ⌃ is never the editor's to claim here; overlays have already been filtered above,
+    // so only unmodified keys defer.
+    if (
+      event.defaultPrevented &&
+      !(event.metaKey || event.ctrlKey) &&
+      deferToDefaultPrevented(event.key, context)
+    ) {
+      return;
+    }
+    const shortcut = sessionNavShortcutFor(event, context, hotkeys, {
+      platform: PLATFORM,
+      caretAtStart: () => (editor ? caretAtStartOf(editor) : false),
+    });
+    // behavior session-page「键盘导航」: an armed archive is cancelled by "按下任何其它键", not only by
+    // the few that happen to move the cursor. Held modifiers are excluded — the second ⌃X starts
+    // with a Control keydown, which would otherwise disarm the very press meant to confirm.
+    if (shortcut !== 'session.archiveHighlighted' && !MODIFIER_KEYS.has(event.key)) {
+      sessionKeyboardNav.clearPendingArchive();
+    }
+    if (!shortcut) {
+      // behavior session-page「键盘导航」: typing while the nav layer holds the keyboard jumps back
+      // into the composer without eating the character. Focusing during keydown is enough — the
+      // resulting text input is delivered to whatever is focused by then — so this deliberately
+      // does NOT preventDefault. It also means → is only needed when you want the caret back
+      // without typing anything.
+      if (context === 'nav' && isPrintable(event)) focusSessionComposer();
+      return;
+    }
+    if (!runShortcut(shortcut)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  document.addEventListener('focusin', onFocusIn);
+  const stopLayer = registerKeyLayer(onKeyDown);
+  return () => {
+    document.removeEventListener('focusin', onFocusIn);
+    stopLayer();
+  };
+}
+
 /**
  * behavior session-page「键盘导航」. A key layer of the one dispatcher rather than per-composer wiring: by the
  * time the event reaches it, TipTap's suggestion plugin has already claimed ↑↓ if a mention or
@@ -142,7 +194,7 @@ export function SessionKeyboardNavListener() {
     getCommands: () => [{
       id: 'session.rename',
       hideFromPalette: sessionKeyboardNav.cursor?.kind !== 'conversation',
-      execute: (task) => sessionKeyboardNav.startRename(task ? { kind: 'conversation', ...task } : undefined),
+      execute: (session) => sessionKeyboardNav.startRename(session ? { kind: 'conversation', ...session } : undefined),
     }],
   });
 
@@ -161,68 +213,14 @@ export function SessionKeyboardNavListener() {
   // every key and ⌘0 is the remaining way back.
   useEffect(() => {
     if (!terminalExitHotkey) return;
-    return setTerminalKeyboardExitHandler((event) => {
-      if (!isTerminalExitChord(event, terminalExitHotkey, {
+    return setTerminalKeyboardExitHandler((event) =>
+      isTerminalExitChord(event, terminalExitHotkey, {
         platform: PLATFORM,
         modalOpen: modalStore.isOpen || hasOpenModalDialog(),
-      })) {
-        return false;
-      }
-      return sessionKeyboardNav.leaveComposer();
-    });
+      }) && sessionKeyboardNav.leaveComposer());
   }, [terminalExitHotkey]);
 
-  useEffect(() => {
-    const onFocusIn = (event: FocusEvent) => {
-      const element = event
-        .composedPath()
-        .find((node): node is Element => node instanceof Element);
-      if (element) sessionKeyboardNav.syncFocusFromElement(element);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      const where = sessionNavContextFor(event);
-      if (!where) return;
-      const { context, editor } = where;
-      // TipTap prevents ArrowUp/ArrowDown in an empty editor for its own history handling. A chord
-      // with ⌘ / ⌃ is never the editor's to claim here; overlays have already been filtered above,
-      // so only unmodified keys defer.
-      if (
-        event.defaultPrevented &&
-        !(event.metaKey || event.ctrlKey) &&
-        deferToDefaultPrevented(event.key, context)
-      ) {
-        return;
-      }
-      const shortcut = sessionNavShortcutFor(event, context, hotkeys, {
-        platform: PLATFORM,
-        caretAtStart: () => (editor ? caretAtStartOf(editor) : false),
-      });
-      // behavior session-page「键盘导航」: an armed archive is cancelled by "按下任何其它键", not only by
-      // the few that happen to move the cursor. Held modifiers are excluded — the second ⌃X starts
-      // with a Control keydown, which would otherwise disarm the very press meant to confirm.
-      if (shortcut !== 'session.archiveHighlighted' && !MODIFIER_KEYS.has(event.key)) {
-        sessionKeyboardNav.clearPendingArchive();
-      }
-      if (!shortcut) {
-        // behavior session-page「键盘导航」: typing while the nav layer holds the keyboard jumps back
-        // into the composer without eating the character. Focusing during keydown is enough — the
-        // resulting text input is delivered to whatever is focused by then — so this deliberately
-        // does NOT preventDefault. It also means → is only needed when you want the caret back
-        // without typing anything.
-        if (context === 'nav' && isPrintable(event)) focusSessionComposer();
-        return;
-      }
-      if (!runShortcut(shortcut)) return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    document.addEventListener('focusin', onFocusIn);
-    const stopLayer = registerKeyLayer(onKeyDown);
-    return () => {
-      document.removeEventListener('focusin', onFocusIn);
-      stopLayer();
-    };
-  }, [hotkeys]);
+  useEffect(() => registerSessionNavigationKeys(hotkeys), [hotkeys]);
 
   return null;
 }

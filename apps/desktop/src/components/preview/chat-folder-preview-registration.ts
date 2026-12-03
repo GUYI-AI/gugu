@@ -17,7 +17,7 @@ import type { HtmlPreviewRegistration } from './HtmlPreviewFrame';
 import { registerHtmlPreview } from './html-preview-registration';
 
 /** The machine keeping a file the page asked for is off: which one (the page around the preview says so). */
-export type BesideOffline = { machine: string; deviceId: string };
+type BesideOffline = { machine: string; deviceId: string };
 
 /**
  * A chat folder's HTML document, previewed with its folder (chat-folder-preview.ts): its page's relative URLs show the

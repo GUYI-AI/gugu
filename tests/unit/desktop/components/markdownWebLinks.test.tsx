@@ -13,7 +13,7 @@ vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({
   chatTabOf: () => 'conversation',
 }))
 vi.mock('@/platform', () => ({ platform: { kind: 'web' } }))
-vi.mock('@/lib/guguLinks', () => ({ followLink: vi.fn(() => false) }))
+vi.mock('@/lib/guguLinks', async (actual) => ({ ...(await actual<typeof import('@/lib/guguLinks')>()), followLink: vi.fn(() => false) }))
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const web = 'https://example.org/prices'
@@ -92,7 +92,7 @@ describe('Markdown web links in a file tab and a chat', () => {
   })
 
   it('keeps a Gugu file link with its existing opener, even with Cmd held', async () => {
-    const href = 'gugu-file://bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb?v=2#section'
+    const href = 'gugu-file://bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb#section'
     vi.mocked(followLink).mockReturnValueOnce(true)
     await draw(`[notes](${href})`)
     expect(await click(href, { metaKey: true })).toBe(true)
@@ -109,5 +109,28 @@ describe('Markdown web links in a file tab and a chat', () => {
     expect(scroll).toHaveBeenCalledOnce()
     expect(followLink).not.toHaveBeenCalled()
     expect(open).not.toHaveBeenCalled()
+  })
+
+  const chat = 'gugu-chat://aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  it.each([{ metaKey: true }, { ctrlKey: true }])('opens a chat link beside on a modified click, as its row does: %j', async modifiers => {
+    vi.mocked(followLink).mockReturnValueOnce(true)
+    await draw(`[group](${chat})`)
+    expect(await click(chat, modifiers)).toBe(true)
+    expect(followLink).toHaveBeenCalledWith({ kind: 'chat', chatId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', beside: true })
+  })
+
+  it('keeps a plain click on a chat link as it was', async () => {
+    vi.mocked(followLink).mockReturnValueOnce(true)
+    await draw(`[group](${chat})`)
+    expect(await click(chat)).toBe(true)
+    expect(followLink).toHaveBeenCalledWith(chat)
+  })
+
+  it('opens a message link as a plain click would, even with Cmd held', async () => {
+    const message = `${chat}/cccccccc-cccc-4ccc-8ccc-cccccccccccc`
+    vi.mocked(followLink).mockReturnValueOnce(true)
+    await draw(`[message](${message})`)
+    expect(await click(message, { metaKey: true })).toBe(true)
+    expect(followLink).toHaveBeenCalledWith(message)
   })
 })

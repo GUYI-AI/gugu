@@ -35,7 +35,7 @@ const ANSI_PATTERN = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)
  * 一趟登录 / 一份读数的键 —— 「哪一家 × 哪个程序」(#6335)。主程序就是 providerId 本身
  * (与改之前逐字节一致);伴随程序另占一格,两个程序的登录进程与读数互不顶替。
  */
-export function authKey(providerId: string, program: string | undefined, connectionId?: string): string {
+function authKey(providerId: string, program: string | undefined, connectionId?: string): string {
   const key = program === undefined ? providerId : `${providerId}\u0000${program}`;
   return connectionId ? `${key}\u0000connection:${connectionId}` : key;
 }
@@ -79,6 +79,21 @@ type LoginLease = {
   lease: PendingLease<LoginSession>;
 };
 
+type StatusRead = {
+  providerId: string;
+  program: string | undefined;
+  runContext: AgentRunContext;
+};
+
+/**
+ * 一次读数问的是什么:这一家 × 这个程序 × 解析好的这一份运行上下文(CLI、env、凭据目录,连同它解析到的连接)。
+ * ❌ 带调用方写的 `connectionId`:「不写(= 当前的)」和「写明 native」解析到同一份上下文时是同一个问题,
+ * 各问一次就是同一刻同一份凭据问了两遍(gugu-dev#1874)。读数写回哪一位另按 `authKey` 算。
+ */
+function readingKey(input: StatusRead): string {
+  return `${authKey(input.providerId, input.program)}\u0000${agentRunContextKey(input.runContext)}`;
+}
+
 type StatusProbe = {
   providerId: string;
   program: string | undefined;
@@ -91,11 +106,15 @@ type StatusProbe = {
  *  · 同一时刻只跑**一个**探测。每次探测都是在本机起一个 CLI(`mimo auth list` 实测单个就占满一个核,`claude auth status`
  *    约 35%),几家并行 = 资源监视器上一个几核的波峰(2026-11-10 MBP:打开「订阅」「模型」两页,最高 950%)。排队后
  *    峰值就是一个进程的量;代价是最后一家的读数晚几秒出来,界面本来就按「读数还没来」显示。
- *  · 探到**已登录**之后 5 分钟内,再被问同一家同一份 CLI 就直接用那次读数,❌ 每打开一次页面重起一个 CLI。
- *    只复用「已登录」:没登录 / 判不出 / 已失效这几种要尽快翻,每次照问。登录、登出、被鉴权拒、标记失效与撤销都先把
- *    这家的复用读数作废,所以换了账号、重新登录之后的第一次读数一定是新探的。
+ *  · 探到读数之后 5 分钟内,再被问同一家同一份 CLI 就直接用那次读数,❌ 每打开一次页面重起一个 CLI。
+ *    「已登录」「没登录」都复用:同一刻同一份凭据只该问一次(gugu-dev#1859:第一次装好 Claude、还没登录的用户,
+ *    选一次 Claude 就起了 8 个 `claude auth status`)。判不出(`unknown`)不是读数,照问。读数按「问的是什么」记
+ *    (`readingKey`),不按调用方怎么写连接:「当前的」与「写明 native」是同一个问题(gugu-dev#1874)。订阅页的套餐
+ *    也从这份读数里拿,❌ 另起一次检查。登录开始与结束、被鉴权拒、标记失效与撤销都先把这家的复用读数作废
+ *    (`forgetRecentReadings`),所以在咕咕里登录、换账号之后的第一次读数一定是新探的。
+ *    代价如实记:在咕咕之外(自己的终端里)登录,咕咕最多晚这一个窗口才看到,与「已登录」这一侧一直以来的代价相同。
  */
-export const AUTH_PROBE_REUSE_MS = 5 * 60_000;
+const AUTH_PROBE_REUSE_MS = 5 * 60_000;
 
 export class AgentAuthManager {
   private readonly scope: Scope;
@@ -104,12 +123,14 @@ export class AgentAuthManager {
   private readonly loginSource: ManagedSource<string, LoginSession, LoginContext>;
   private readonly loginLeases = new Map<string, LoginLease>();
   private readonly probeStatus: (input: StatusProbe) => Promise<AgentAuthStatus>;
+  /** 真去问 CLI 的那一步,按「问的是什么」合并(见 `readingKey`);`epoch` 在键里:作废之后 ❌ 并进作废之前那次。 */
+  private readonly readStatus: (input: StatusRead & { epoch: number }) => Promise<AgentAuthStatus>;
   /** #6264「登录已失效」标记 —— 见 `auth-expiry.ts`。 */
   readonly expiry: AuthExpiryMarks;
   /** 每家上一次读登录态用的那份 CLI —— 撤掉「登录已失效」后重读时量同一份。 */
   private readonly lastRunContext = new Map<string, AgentRunContext>();
-  /** 探到「已登录」的读数(键同在途去重那一把),`AUTH_PROBE_REUSE_MS` 内被问到就直接用它。 */
-  private readonly recentLoggedIn = new Map<string, { at: number; providerId: string; status: AgentAuthStatus }>();
+  /** 探到的读数(已登录或没登录;键是 `readingKey`),`AUTH_PROBE_REUSE_MS` 内被问到就直接用它。 */
+  private readonly recentReadings = new Map<string, { at: number; providerId: string; status: AgentAuthStatus }>();
   /** 探测排成一条队:同一时刻只有一个 CLI 在被问。 */
   private probeTail: Promise<unknown> = Promise.resolve();
   private invalidations = 0;
@@ -150,12 +171,15 @@ export class AgentAuthManager {
         key: (input) => this.probeKey(input),
       }
     );
+    this.readStatus = deduplicateRequests((input: StatusRead & { epoch: number }) => this.readAndRemember(input), {
+      key: (input) => `${input.epoch}\u0000${readingKey(input)}`,
+    });
     this.scope.add(() => {
       this.loginLeases.clear();
       this.statusGenerations.clear();
       this.lastRunContext.clear();
       this.currentConnection.clear();
-      this.recentLoggedIn.clear();
+      this.recentReadings.clear();
     });
   }
 
@@ -171,24 +195,29 @@ export class AgentAuthManager {
       this.lastRunContext.set(authExpiryKey(providerId, runContext.connectionId), runContext);
       if (!connectionId) this.currentConnection.set(providerId, runContext.connectionId ?? 'native');
     }
-    const recent = this.recentLoggedIn.get(this.probeKey({ providerId, program, connectionId, runContext }));
-    if (recent && Date.now() - recent.at < AUTH_PROBE_REUSE_MS) return ok(recent.status);
+    const recent = this.recentReadings.get(readingKey({ providerId, program, runContext }));
+    if (recent && Date.now() - recent.at < AUTH_PROBE_REUSE_MS) {
+      // 读数可能是替别的位(别的 connectionId 写法)探的:这一位也照它更新,与新探一次时一样。
+      this.publishReading(providerId, program, runContext, connectionId, recent.status);
+      return ok(recent.status);
+    }
     return ok(await this.probeStatus({ providerId, program, connectionId, runContext }));
   }
 
+  /** 在途去重按位(`authKey`)× 这一份上下文 × 作废的页码:作废之后发起的 ❌ 并进作废之前在途的那次。 */
   private probeKey(input: StatusProbe): string {
-    return `${authKey(input.providerId, input.program, input.connectionId)}\u0000${agentRunContextKey(input.runContext)}`;
+    return `${this.invalidations}\u0000${authKey(input.providerId, input.program, input.connectionId)}\u0000${agentRunContextKey(input.runContext)}`;
   }
 
   /** 作废这家的复用读数;已经在途的探测(开始在作废之前)探完也不许再存。 */
   private forgetRecentReadings(providerId: string): void {
     this.invalidations += 1;
-    for (const [key, entry] of this.recentLoggedIn) if (entry.providerId === providerId) this.recentLoggedIn.delete(key);
+    for (const [key, entry] of this.recentReadings) if (entry.providerId === providerId) this.recentReadings.delete(key);
   }
 
   /** 排队跑一个探测:前一个(不论成败)结束后才轮到它。 */
-  private inProbeLane<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.probeTail.then(task, task);
+  private inProbeLane<T>(session: () => Promise<T>): Promise<T> {
+    const run = this.probeTail.then(session, session);
     this.probeTail = run.catch(() => undefined);
     return run;
   }
@@ -529,8 +558,10 @@ export class AgentAuthManager {
     );
     await this.releaseLogin(key, generation);
     if (this.scope.disposed || outcome.kind === 'cancelled') return;
+    // 凭据就在这一刻换了:登录进行中探到的读数(多半是「没登录」)❌ 再复用。
+    this.forgetRecentReadings(providerId);
     await this.probeStatus({ providerId, program, connectionId, runContext: context.runContext }).catch(
-      (error) => {
+      (error: unknown) => {
         this.deps.logger.warn('AgentAuthManager: failed to refresh auth after ACP login', {
           providerId,
           error: errorMessage(error),
@@ -546,6 +577,8 @@ export class AgentAuthManager {
     this.publishLoginExit(context, info);
     await this.releaseLogin(key, generation);
     if (this.scope.disposed) return;
+    // 凭据就在这一刻换了:登录进行中探到的读数(多半是「没登录」)❌ 再复用。
+    this.forgetRecentReadings(providerId);
     // 登录命令正常走完 = 这台机器上刚换上了一份新凭据 ⇒「登录已失效」到此为止,下面那次探测给的是真读数。
     // 非 0 退出(取消、失败)不撤:旧凭据还是那份坏的。失效标记只挂在主程序上(#6264)。
     if (
@@ -556,7 +589,7 @@ export class AgentAuthManager {
       this.deps.logger.info('AgentAuthManager: signed in again, expiry cleared', { providerId });
     }
     await this.probeStatus({ providerId, program, connectionId, runContext: context.runContext }).catch(
-      (error) => {
+      (error: unknown) => {
         this.deps.logger.warn('AgentAuthManager: failed to refresh auth after login exit', {
           providerId,
           error: error instanceof Error ? error.message : String(error),
@@ -590,23 +623,36 @@ export class AgentAuthManager {
   ): Promise<AgentAuthStatus> {
     const key = authKey(providerId, program, connectionId);
     const generation = this.nextStatusGeneration(key);
-    const epoch = this.invalidations;
-    const status = await this.probe(providerId, program, runContext);
-    const reuseKey = this.probeKey({ providerId, program, connectionId, runContext });
-    // 探测期间有人登录 / 登出 / 标记失效(`invalidations` 翻了页),这次读数就不留作复用。
-    if (status.kind === 'authenticated' && this.statusGenerations.get(key) === generation && this.invalidations === epoch) {
-      this.recentLoggedIn.set(reuseKey, { at: Date.now(), providerId, status });
+    const status = await this.readStatus({ providerId, program, runContext, epoch: this.invalidations });
+    if (this.statusGenerations.get(key) === generation) this.publishReading(providerId, program, runContext, connectionId, status);
+    return status;
+  }
+
+  /** 真去问 CLI,并按 `readingKey` 记下读数;问的时候有人登录 / 登出 / 标记失效(`invalidations` 翻了页)就不记。 */
+  private async readAndRemember(input: StatusRead & { epoch: number }): Promise<AgentAuthStatus> {
+    const status = await this.probe(input.providerId, input.program, input.runContext);
+    const key = readingKey(input);
+    if (status.kind !== 'unknown' && this.invalidations === input.epoch) {
+      this.recentReadings.set(key, { at: Date.now(), providerId: input.providerId, status });
     } else {
-      this.recentLoggedIn.delete(reuseKey);
+      this.recentReadings.delete(key);
     }
+    return status;
+  }
+
+  /** 把读数写到请求的那一位(`connectionId` 缺席 = 当前选中的连接;它不再是当前的就不写)。 */
+  private publishReading(
+    providerId: string,
+    program: string | undefined,
+    runContext: AgentRunContext,
+    connectionId: string | undefined,
+    status: AgentAuthStatus
+  ): void {
     const selected =
       !runContext.connectionId ||
       connectionId !== undefined ||
       this.currentConnection.get(providerId) === runContext.connectionId;
-    if (!this.scope.disposed && this.statusGenerations.get(key) === generation && selected) {
-      this.updateStatus(providerId, program, status, connectionId);
-    }
-    return status;
+    if (!this.scope.disposed && selected) this.updateStatus(providerId, program, status, connectionId);
   }
 
   private async probe(

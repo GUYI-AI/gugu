@@ -28,16 +28,7 @@ export const menuOpenSettingsChannel = defineEvent<void>('menu:open-settings');
 export const menuCloseChannel = defineEvent<boolean>('menu:close');
 /** 渲染层向主进程认领(true)或放下(false)「关闭」:没人认领时主进程自己关窗。 */
 export const menuCloseHandlerChannel = defineEvent<boolean>('menu:close-handler');
-export const menuUndoChannel = defineEvent<void>('menu:undo');
-export const menuRedoChannel = defineEvent<void>('menu:redo');
-export const menuCloseTabChannel = defineEvent<void>('menu:close-tab');
 export const menuQuitRequestedChannel = defineEvent<void>('menu:quit-requested');
-export const menuGiveFeedbackChannel = defineEvent<void>('menu:give-feedback');
-
-/** Emitted by main process when the window maximize state changes (Linux custom controls). */
-export const windowMaximizeChangedChannel = defineEvent<{ maximized: boolean }>(
-  'window:maximize-changed'
-);
 
 export const externalLinkOpenRequestedChannel = defineEvent<{ url: string }>(
   'external-link:open-requested'
@@ -56,7 +47,7 @@ export const browserAppShortcutChannel = defineEvent<{
 export const notificationFocusSessionChannel = defineEvent<{
   projectId: string;
   sessionId: string;
-  /** On the screen view: beside what is there, the layout kept (a task card's click). */
+  /** On the screen view: beside what is there, the layout kept (an Agent card's click). */
   beside?: true;
   /** Receipt for one group participant click; ordinary task opens never carry it. */
   groupParticipantRequestId?: string;
@@ -171,7 +162,7 @@ export const remotePreviewReadResultChannel = defineEvent<{
  * `tabKind` is the runtime `<extension-id>.<tab-name>` string; the renderer opens it
  * through the pane layout, which is what takes a runtime kind.
  */
-export const sessionOpenExtensionInPaneChannel = defineEvent<{
+export const sessionOpenAppInPaneChannel = defineEvent<{
   requestId: string;
   projectId: string;
   sessionId: string;
@@ -193,7 +184,7 @@ export const sessionOpenExtensionInPaneChannel = defineEvent<{
 }>('session:open-extension-in-pane');
 
 /** Renderer acknowledgement for a host-requested extension tab. */
-export const sessionOpenExtensionInPaneResultChannel = defineEvent<{
+export const sessionOpenAppInPaneResultChannel = defineEvent<{
   tabs?: SessionPaneTab[];
   requestId: string;
   success: boolean;
@@ -204,7 +195,7 @@ export const ptyStartedChannel = defineEvent<{
   id: string;
 }>('pty:started');
 
-export type PlanEvent = {
+type PlanEvent = {
   type: 'write_blocked' | 'remove_blocked';
   root: string;
   path: string;
@@ -213,28 +204,6 @@ export type PlanEvent = {
 };
 
 export const planEventChannel = defineEvent<PlanEvent>('plan:event');
-
-export const ptyDataChannel = defineEvent<string>('pty:data');
-
-export const ptyExitChannel = defineEvent<{
-  exitCode: number;
-  signal?: number;
-}>('pty:exit');
-
-/** Emitted by main process when a PTY is definitively killed (e.g. on deleteTask/deleteConversation). */
-export const ptyKilledChannel = defineEvent<{ id: string }>('pty:killed');
-
-/** Emitted by main process when a lifecycle/dev-server shell session is created.
- *  These sessions are standalone PTYs — they are NOT backed by a DB conversation record.
- *  The renderer uses sessionId (not conversationId) to connect to the PTY terminal.
- */
-export const shellSessionStartedChannel = defineEvent<{
-  sessionId: string;
-  /** Opaque UUID identifying this PTY session — not a DB conversationId. */
-  ptySessionId: string;
-  ptyId: string;
-  title: string;
-}>('shell:session-started');
 
 /** Emitted when an agent installation status changes (probe, install, update, or selection change). */
 export const agentInstallationStatusUpdatedChannel = defineEvent<AgentInstallationStatus>(

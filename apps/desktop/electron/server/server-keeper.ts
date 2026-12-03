@@ -23,25 +23,25 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { isProcessAlive, readProcCmdline } from './process-alive'
-import { quoteShellArg } from '../session/main/utils/shellEscape'
+import { quoteShellArg } from '../foundation/shell-escape'
 import { EXIT_CONFIG, EXIT_RESTART, EXIT_SIGNED_OUT } from './server-exit'
 
 /** 守护进程发现锁被另一个活着的守护进程占着时的退出码:看门人见到它就收手。 */
-export const SUPERVISOR_EXIT_ALREADY_RUNNING = 4
+const SUPERVISOR_EXIT_ALREADY_RUNNING = 4
 /** 看门人两次拉起之间至少隔这么久(与 systemd 单元的 RestartSec=3 同一量级)。 */
-export const KEEPER_RESTART_DELAY_S = 3
+const KEEPER_RESTART_DELAY_S = 3
 const KEEPER_MARK = 'gugu-server-keeper'
 
-export const keeperPidFile = (home: string): string => path.join(home, 'data', 'keeper.pid')
-export const stopFlagFile = (home: string): string => path.join(home, 'data', 'stopped')
-export const loginShellFile = (home: string): string => path.join(home, 'data', 'login-shell')
+const keeperPidFile = (home: string): string => path.join(home, 'data', 'keeper.pid')
+const stopFlagFile = (home: string): string => path.join(home, 'data', 'stopped')
+const loginShellFile = (home: string): string => path.join(home, 'data', 'login-shell')
 
 
 /**
  * 看门人脚本。`adoptPid`:先等这个已经在跑的守护进程退出再接手(它不归任何人管时,由它自己请看门人来);
  * `waitPid`:第一轮起的守护进程要等这个旧进程退干净(放掉单实例锁)再启动 —— 与升级换版同一招。
  */
-export function keeperScript(home: string, options: { adoptPid?: number; waitPid?: number; executable?: string } = {}): string {
+function keeperScript(home: string, options: { adoptPid?: number; waitPid?: number; executable?: string } = {}): string {
   const data = path.join(home, 'data')
   // 装过(有 current)就每一轮按 current 解析 —— 升级换版、回滚只切软链;没有 current(手动解包)用给定的那一份。
   const exe = options.executable ?? path.join(home, 'current', 'bin', 'gugu-server')
@@ -151,7 +151,7 @@ export function clearStopped(home: string): void {
  * 顺序:安装时那个交互终端里的 $SHELL(用户实际在用的)→ /etc/passwd 里的登录 shell → 进程环境 → 不改。
  * 每一项都要真是个能执行的文件;nologin / false 这类「禁止登录」的不算。
  */
-export function resolveLoginShell(input: {
+function resolveLoginShell(input: {
   recorded: string | null
   passwd: string | null
   env: string | undefined

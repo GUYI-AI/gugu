@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { SshConfigHost } from '../../../src/lib/serverSshInstall'
+import type { SshConfigHost } from '../../../shared/server-ssh-install'
 import { includePatterns, parseSshConfigHosts } from './logic'
 
 const MAX_INCLUDE_DEPTH = 8

@@ -1,11 +1,11 @@
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
-import { isDmFriendshipRequired, messageForUser } from '../lib/userFacingError'
+import { messageForUser, serverDenial } from '../lib/userFacingError'
 import { openTopicChat } from '../hooks/useTopicSurface'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { AttachmentsError, commitAttachment, forwardAttachment, shareAttachment, type CommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import { attachmentsEndpoint, commitPreparedChatAttachment, prepareChatAttachment, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
-import { parseComposerCard } from '@gugu/core/shared/ui/taskCardModels'
+import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { topicService, type CreateTopicInput, type CreatedTopic } from '../lib/topics'
 // @@@send-outbox (#1762 洞③/#1941) — outbox 与 chat store 的接线层(卫星,参照 chatRealtimeMutations
@@ -41,6 +41,7 @@ import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { messageFailureNotice } from '../lib/messageFailureNotice'
 import { messagePreviewLines } from '../lib/messagePreviews'
 import { adoptSentFile, dropSentFile, forgetSentFiles } from '../lib/sentFileCopies'
+import { recordSentFile } from '../lib/fileAccess'
 
 export interface OutboxWiringIo {
   getImRepository(): Promise<AccountImRepository>
@@ -134,7 +135,7 @@ export function forwardingDeviceFiles<Actions extends Pick<ChatContextValue, 'fo
 }
 
 // 乐观行从 outbox 记录重建(恢复路径)/首建(发送路径)共用一个构造,字段口径一处定。
-export function outboxRecordToMessage(
+function outboxRecordToMessage(
   record: OutboxRecord,
   _user: { id: string; nickname: string; avatarUrl: string | null },
 ): MessageItem {
@@ -165,12 +166,12 @@ export function outboxRecordToMessage(
 }
 
 /** The same durable shape backs text, attachment commits, forwards, and topic requests. */
-export function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation, dependsOn?: string): OutboxRecord {
+function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation, dependsOn?: string): OutboxRecord {
   if (!message.sender_user_id) throw new Error('An outbox operation requires a sender')
   const now = new Date().toISOString()
   return {
     clientMessageId: message.id, chatId: message.chat_id, senderUserId: message.sender_user_id,
-    preview: { file_item_id: message.file_item_id, file_version: message.file_version, file_blob_id: message.file_blob_id,
+    preview: { file_item_id: message.file_item_id, file_blob_id: message.file_blob_id,
       file_metadata: message.file_metadata, image_dimensions: message.image_dimensions,
       send_group_id: message.send_group_id, send_group_size: message.send_group_size, annotations: message.annotations },
     operation, dependsOn: dependsOn ?? (operation.kind === 'forward' && operation.source.kind === 'message' ? operation.source.id : message.reply_to_message_id ?? undefined),
@@ -214,7 +215,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   }
   // Bytes never enter persistence. An interrupted native publication requires a fresh selection.
   const attachmentTimings = new Map<string, AttachmentSendTiming>()
-  // A project chat's file is published from this device: its File lives only in this run (a restart reads back instead).
+  // A file this device keeps is published from it: its File lives only in this run (a restart reads back instead).
   const nativeFiles = new Map<string, File>()
   const topicResults = new Map<string, CreatedTopic | undefined>()
   // Failed uploads whose File this run still holds: retrying sends those bytes again. A reload forgets them (select the file again).
@@ -253,7 +254,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         const name = chat && chatDisplayName(chat, chat.peer_user_id ? io.identity(chat.peer_user_id)?.display_name : null)
         const chatName = name || i18n.t('outbox.chatById', { ns: 'messaging', id: record.chatId })
         failureFor(record).begin().failed({ title: i18n.t('outbox.offscreenFailure', { ns: 'messaging', chatName }), tier: 'error',
-          ...(isDmFriendshipRequired(record.lastError) ? { description: messageForUser(record.lastError) } : {}) })
+          ...(serverDenial(record.lastError) ? { description: messageForUser(record.lastError) } : {}) })
       }
     }
   }
@@ -335,7 +336,9 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         if (topicResults.has(record.clientMessageId)) topicResults.set(record.clientMessageId, delivered as CreatedTopic)
         return delivered
       }
-      return confirmSentMessage(await io.getImRepository(), record, delivered as MessageItem)
+      const confirmed = await confirmSentMessage(await io.getImRepository(), record, delivered as MessageItem)
+      if (record.operation?.kind === 'attachment') recordSent(record, confirmed, record.operation.commit)
+      return confirmed
     },
     prepare: async (record) => {
       await beforeDeliverHooks.get(record.clientMessageId)?.()
@@ -363,7 +366,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       if (operation?.kind === 'nativeAttachment') return publishNativeAttachment(record, operation.commit)
       if (operation?.kind === 'forward' && operation.source.kind === 'file') {
         raw = await shareAttachment(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), {
-          item_id: operation.source.id, version: operation.source.version, message_id: record.clientMessageId,
+          item_id: operation.source.id, message_id: record.clientMessageId,
           chat_id: record.chatId, sender_user_id: record.senderUserId,
         })
       }
@@ -391,7 +394,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         removeRow(record)
         return
       }
-      return handleSent(record, acknowledged as MessageItem).catch((err) => {
+      return handleSent(record, acknowledged as MessageItem).catch((err: unknown) => {
         // 连带动作失败(回读/摘要刷新)不影响送达事实——realtime 回显会补;大声记录不静默。
         console.error('[chatOutbox] post-send side effects failed', err)
       })
@@ -400,9 +403,23 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   })
 
   /**
-   * A project chat's file, published from this device with its message. Publishing again is refused once the message
-   * exists (its id is taken), so a replay whose first answer was lost reads the message back instead; after a restart the
-   * File is gone and only that read-back can confirm it.
+   * A file this account just sent, once its message is confirmed, opens offline from the bytes it was sent from (main's
+   * record). The file lives in its chat's folder, which for a topic is the folder of the chat it came from; a chat not
+   * in the list says neither, so nothing is recorded.
+   */
+  function recordSent(record: OutboxRecord, sent: MessageItem, commit: CommitArgs): void {
+    const itemId = sent.file_item_id
+    const chat = io.chats().find(item => item.id === record.chatId)
+    if (!itemId || !chat || !commit.sha256 || commit.size_bytes === undefined || record.senderUserId !== io.user()?.id) return
+    void recordSentFile({ source: 'managed-object', item_id: itemId, chat_id: chat.source_chat_id ?? chat.id,
+      file_name: commit.file_name, content_type: commit.content_type || 'application/octet-stream', size_bytes: commit.size_bytes, sha256: commit.sha256 })
+      .catch((error: unknown) => rendererLogger('chat/outbox').warn({ error: String(error) }, 'sent file not recorded'))
+  }
+
+  /**
+   * A file this device keeps (its own file storage setting), published from this device with its message. Publishing
+   * again is refused once the message exists (its id is taken), so a replay whose first answer was lost reads the message
+   * back instead; after a restart the File is gone and only that read-back can confirm it.
    */
   async function publishNativeAttachment(record: OutboxRecord, commit: Omit<CommitArgs, 'staging_key'>): Promise<MessageItem> {
     const file = nativeFiles.get(record.clientMessageId)
@@ -444,10 +461,10 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         // This upload is the one a send may make: should its commit still find the permit lapsed, the row stops.
         uploadedAgain.add(clientMessageId)
         again()
-      }).catch((err) => { if (active) rendererLogger('chat/outbox').error({ messageId: clientMessageId, error: err }, 'upload retry failed') })
+      }).catch((err: unknown) => { if (active) rendererLogger('chat/outbox').error({ messageId: clientMessageId, error: err }, 'upload retry failed') })
       return
     }
-    void outbox.retry(clientMessageId).catch((err) => { if (active) console.error('[chatOutbox] retry failed', err) })
+    void outbox.retry(clientMessageId).catch((err: unknown) => { if (active) console.error('[chatOutbox] retry failed', err) })
   }
 
   const wiring: OutboxWiring = {
@@ -480,10 +497,10 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         seq: -1, created_at: new Date().toISOString(), reactions: [], is_mine: true, local_send_state: 'sending',
         retracted_at: null, delivered: false, delivery_status: null, send_group_id: opts?.sendGroup?.id ?? null, send_group_size: opts?.sendGroup?.size ?? null }
       const record = outboxRecordForMessage(message, { kind: 'forward', source: file
-        ? { kind: 'file', id: source.itemId, version: source.document ? null : source.version }
+        ? { kind: 'file', id: source.itemId }
         : { kind: 'message', id: source.id } })
       const target = io.chats().find(chat => chat.id === targetChatId)
-      record.payload.resolveDmPeer = !record.payload.toUserIds && (target?.kind === 'dm' || target?.kind === 'ai')
+      record.payload.resolveDmPeer = !record.payload.toUserIds && target?.kind === 'dm'
       await outbox.enqueue(record)
       io.appendMessage(outboxRecordToMessage(record, io.user()!))
       const card = !file && source.content_type === 'card' ? parseComposerCard(source.content) : null
@@ -494,7 +511,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       for (const ref of card.files) {
         let row: Awaited<ReturnType<typeof placeholderRow>> | undefined
         try {
-          const resolved = await resolveFile({ item_id: ref.itemId, version: ref.version }, fileReader(senderUserId), { signal: fileReadSignal() })
+          const resolved = await resolveFile({ item_id: ref.itemId }, fileReader(senderUserId), { signal: fileReadSignal() })
           if (resolved.status !== 'ready') throw new Error('File is no longer available')
           let attachment: File
           try {
@@ -589,7 +606,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     restoreAndWatch() {
       if (!active) return () => {}
-      const resumeUploads = () => void resumeAttachmentUploads().catch((err) => rendererLogger('chat/outbox').error({ error: String(err) }, 'attachment upload resume failed'))
+      const resumeUploads = () => void resumeAttachmentUploads().catch((err: unknown) => rendererLogger('chat/outbox').error({ error: String(err) }, 'attachment upload resume failed'))
       void (async () => {
         // @@@legacy-chat-outbox — rows an older build queued in the IM cache move into the outbox once, keeping their order.
         await takeLegacyOutboxRecords(await io.getImRepository(), (record) => outbox.enqueue(record))
@@ -604,7 +621,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
           const row = { ...outboxRecordToMessage(record, user), local_send_retryable: retryable(record) }
           io.setMessagesAndCache((prev) => upsertMessageById(prev, row), record.chatId)
         }
-      })().catch((err) => { if (active) console.error('[chatOutbox] restore failed', err) })
+      })().catch((err: unknown) => { if (active) console.error('[chatOutbox] restore failed', err) })
       // The outbox sends failed rows again on recovery itself; the bytes of sent files are this wiring's to resume.
       return subscribeBackendRecovered(() => { if (active) resumeUploads() })
     },
@@ -621,7 +638,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       resend(clientMessageId)
     },
     discardSend(clientMessageId) {
-      if (active) void outbox.discard(clientMessageId).catch((err) => { if (active) console.error('[chatOutbox] discard failed', err) })
+      if (active) void outbox.discard(clientMessageId).catch((err: unknown) => { if (active) console.error('[chatOutbox] discard failed', err) })
     },
   }
   return wiring

@@ -1,11 +1,11 @@
 import type { WorkingCopyPart } from '@shared/extensions/working-copy-upload';
 import type { TabOpenIntent } from '@shared/view-state';
 import { fileRefOf, type AppFileChunk, type AppFileEntry, type AppFileOpened, type AppFileSearch, type AppFileRef,
-  type AppFileText, type AppFileUpload, type AppFileVersion, type AppFileVersionContent, type AppPlace, type ChatListOptions } from '@shared/extensions/app-runtime-protocol';
+  type AppFileText, type AppFileUpload, type AppPlace, type ChatListOptions } from '@shared/extensions/app-runtime-protocol';
 import type { BridgeErrorCode, ErrorDetail, ExtensionFileChangeBatch, PageCounts } from '@shared/extensions/bridge-protocol';
 import type { AppSessionIndexOptions, AppSessionIndex, AppSessionReadOptions, AppSessionRead } from '@shared/extensions/app-sessions';
 import type { ProjectionHost } from './projection-source';
-import type { TaskPageHost } from '@shared/extensions/task-page-protocol';
+import type { SessionAppPageHost } from '@shared/extensions/session-app-page-protocol';
 import type { AppSurfaceHost } from '@shared/extensions/app-surface';
 
 /**
@@ -14,7 +14,7 @@ import type { AppSurfaceHost } from '@shared/extensions/app-surface';
  * Only the part the runtime itself calls is typed here; every other member is copied onto
  * `window.gugu` verbatim (`gugu-entry.ts`), so the v1 verbs keep their preload-side types.
  */
-export interface GuguHost extends ProjectionHost, TaskPageHost, AppSurfaceHost {
+export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurfaceHost {
   readonly bindings?: {
     get(name: string): Promise<import('@shared/extensions/unread-binding').AppUnreadBinding>;
     list?(name: string, options?: { folder?: string }): Promise<import('@shared/extensions/unread-binding').AppBoundList>;
@@ -22,55 +22,15 @@ export interface GuguHost extends ProjectionHost, TaskPageHost, AppSurfaceHost {
     surface?(name: string): Promise<import('@shared/extensions/unread-binding').AppBindingSurface>;
     setPanel?(name: string, options: { collapsed: boolean }): Promise<import('@shared/extensions/unread-binding').AppBindingSurface>;
     onSurface?(listener: (surface: import('@shared/extensions/unread-binding').AppBindingSurface) => void): () => void;
-    /** #1927 (42): the bound conversation's agent's resources (agent-resources.ts). */
-    resources?(name: string, domain: string): Promise<import('@shared/extensions/agent-resources').AppResourceList>;
-    resource?(name: string, domain: string, key: string): Promise<import('@shared/extensions/agent-resources').AppResourceRead>;
-    watch?(watchId: string, name: string, on: boolean): Promise<unknown>;
-    save?(name: string, change: Record<string, unknown>): Promise<import('@shared/extensions/agent-resources').AppResourceWrite>;
-    remove?(name: string, change: Record<string, unknown>): Promise<import('@shared/extensions/agent-resources').AppResourceWrite>;
-    /** 50: 给助理的资料 and voice notes as the assistant's own pages manage them (resources-management.ts). */
-    upload?(name: string, options?: { folder?: string }): Promise<import('@shared/extensions/resources-management').AppUploadAnswer>;
-    createFolder?(name: string, key: string): Promise<import('@shared/extensions/resources-management').AppFolderAnswer>;
-    rename?(name: string, key: string, to: string): Promise<import('@shared/extensions/resources-management').AppRenameAnswer>;
-    removeFolder?(name: string, key: string): Promise<import('@shared/extensions/resources-management').AppRemoveAllAnswer>;
-    transcribeVoiceNote?(name: string, key: string): Promise<import('@shared/extensions/resources-management').AppTranscribeAnswer>;
-    removeVoiceNote?(name: string, key: string): Promise<import('@shared/extensions/resources-management').AppRemoveAllAnswer>;
-    exportVoiceNote?(name: string, key: string): Promise<import('@shared/extensions/resources-management').AppExportAnswer>;
     /** #1928 (43): the bound agent's schedules; `onSchedulesChanged` is composed of `watchSchedules` and the event. */
     schedules?(name: string): Promise<import('@shared/extensions/bound-schedules').AppBoundSchedules>;
     watchSchedules?(name: string, on: boolean): Promise<unknown>;
     controlSchedule?(name: string, change: Record<string, unknown>): Promise<import('@shared/extensions/bound-schedules').AppScheduleReceipt>;
-    /** #1925 (46): the assistant's work; `onWorkChanged` is composed of `onWork` and the binding's name. */
-    work?(name: string): Promise<import('@shared/extensions/work-binding').AppBindingWork>;
-    openWork?(name: string, handle: string): Promise<void>;
-    closeWork?(name: string): Promise<void>;
-    onWork?(listener: (work: import('@shared/extensions/work-binding').AppBindingWork) => void): () => void;
   };
-  /** #1925 (44) The bound conversation's assistant, when it is the person's own (`assistant-binding.ts`): a page's. */
-  readonly assistant?: {
-    status(name: string): Promise<import('@shared/extensions/assistant-binding').AppAssistantRead>;
-    open(name: string, screen: string): Promise<void>;
-    advanceSetup(name: string, next: string): Promise<void>;
-    rename(name: string, text: string): Promise<import('@shared/extensions/assistant-binding').AssistantRenameResult>;
-    figure(name: string, figure: import('@shared/extensions/assistant-binding').AssistantFigure | null): Promise<void>;
-    connect(name: string, id: string): Promise<void>;
-  };
-  onAssistantChanged?(handler: (read: import('@shared/extensions/assistant-binding').AppAssistantHeard) => void): () => void;
-  onBindingResources?(handler: (watchId: string, event: import('@shared/extensions/agent-resources').AppResourceEvent) => void): () => void;
-  /** #1927 (47): the host's voice-note recorder for the bound conversation's personal assistant (voice-note-session.ts). */
-  readonly voiceNote?: {
-    start(name: string, options?: Record<string, unknown>): Promise<import('@shared/extensions/voice-note-session').AppVoiceNoteStart>;
-    pause(name: string): Promise<import('@shared/extensions/voice-note-session').AppVoiceNoteStatus>;
-    resume(name: string): Promise<import('@shared/extensions/voice-note-session').AppVoiceNoteStatus>;
-    stop(name: string): Promise<import('@shared/extensions/voice-note-session').AppVoiceNoteStatus>;
-    retry(name: string, job: string): Promise<import('@shared/extensions/voice-note-session').AppVoiceNoteStatus>;
-    openMicSettings(name: string): Promise<void>;
-    status(name: string): Promise<import('@shared/extensions/voice-note-session').AppVoiceNoteStatus>;
-    watch(watchId: string, name: string, on: boolean): Promise<unknown>;
-  };
-  onVoiceNote?(handler: (watchId: string, event: import('@shared/extensions/voice-note-session').AppVoiceNoteEvent) => void): () => void;
   onSchedulesChanged?(handler: (binding: string) => void): () => void;
   taskMessage?(args: { intent: 'pause' | 'continue' }): Promise<void>;
+  /** The same call as `taskMessage`, under the session word. */
+  sessionMessage?(args: { intent: 'pause' | 'continue' }): Promise<void>;
   readonly sessions?: {
     index(options?: AppSessionIndexOptions): Promise<AppSessionIndex>;
     read(options: AppSessionReadOptions): Promise<AppSessionRead>;
@@ -105,18 +65,18 @@ export interface GuguHost extends ProjectionHost, TaskPageHost, AppSurfaceHost {
   onFilesChanged(handler: (watchId: string, change: ExtensionFileChangeBatch) => void): () => void;
   /** Every call names where its file is (`AppPlace`, `AppFileRef`, 真源原则 13). */
   readonly appFiles: {
-    open(args: { ref: AppFileRef; readOnly?: boolean; deferDetails?: boolean; expectedVersion?: number }): Promise<AppFileOpened>;
+    open(args: { ref: AppFileRef; readOnly?: boolean; deferDetails?: boolean }): Promise<AppFileOpened>;
     reopen(args: { ref: AppFileRef; readOnly?: boolean }): Promise<AppFileOpened>;
-    close(args: { docName?: string; ref?: AppFileRef & { version?: number } }): Promise<void>;
-    /** A pinned chat file or working copy, up to 512 KB at an offset, in the shared range packet. */
-    read(args: { ref: AppFileRef & { version?: number }; offset: number; length: number }): Promise<AppFileChunk>;
+    close(args: { docName?: string; ref?: AppFileRef & { updatedAt?: string } }): Promise<void>;
+    /** A chat file as it was opened (its entry's `updatedAt`) or a working copy, up to 512 KB at an offset, in the shared range packet. */
+    read(args: { ref: AppFileRef & { updatedAt?: string }; offset: number; length: number }): Promise<AppFileChunk>;
     /** `folder` (子文件夹): only what is directly in that folder; not given, every file of the place. A chat's: `ChatListOptions`. */
     list(args: { place: AppPlace } & ChatListOptions): Promise<AppFileEntry[]>;
     /** Across every chat the reader is in: by a piece of the path, newest first; the ones this person opened last. */
     search(args: AppFileSearch): Promise<AppFileEntry[]>;
     recent(args: { limit?: number }): Promise<AppFileEntry[]>;
     viewPreferences(args: { place: AppPlace; showAppData?: boolean }): Promise<{ showAppData: boolean }>;
-    create(args: { place: AppPlace; name: string; content: string; sourceMessageIds?: string[]; folder?: string; ifExists?: 'use' }): Promise<AppFileEntry>;
+    create(args: { place: AppPlace; name: string; content: string; sourceMessageIds?: string[]; folder?: string; ifExists?: 'use'; readOnly?: boolean }): Promise<AppFileEntry>;
     /** 子文件夹: a chat's folder at `path`, made all the way down; one already there is answered as it is. */
     mkdir(args: { place: AppPlace; path: string }): Promise<AppFileEntry>;
     /** 子文件夹: into another folder (`folder`, '' the top; not given, where it is), renamed too when `name` is given. */
@@ -132,7 +92,9 @@ export interface GuguHost extends ProjectionHost, TaskPageHost, AppSurfaceHost {
     /** 「设为临时 / 一直保留」: the cloud copy of a chat file this person uploaded, cleared after their temporary period or kept. */
     keep(args: { refs: AppFileRef[]; how: 'temporary' | 'permanent' }): Promise<{ changed: number }>;
     watch(args: { watchId: string; place: AppPlace & { folder?: string; id?: string }; on: boolean }): Promise<void>;
-    replace(args: { ref: AppFileRef; file: AppFileUpload; expectedVersion?: number | null }): Promise<AppFileEntry>;
+    replace(args: { ref: AppFileRef; file: AppFileUpload; expectedUpdatedAt?: string | null }): Promise<AppFileEntry>;
+    /** A writable copy of a chat file: beside it, or in `folder`, named `name`. */
+    copy(args: { ref: AppFileRef; name?: string; folder?: string }): Promise<AppFileEntry>;
     readText(args: { ref: AppFileRef; maxBytes?: number; transferId?: string }): Promise<AppFileText>;
     /** API 60, a page's (file-selection.ts): the person pressed Cite or Send on the menu the runtime drew; in their gesture. */
     selectionAction?(args: Record<string, unknown>): Promise<void>;
@@ -141,10 +103,8 @@ export interface GuguHost extends ProjectionHost, TaskPageHost, AppSurfaceHost {
     writeText(args: { ref: AppFileRef; text: string }): Promise<{ entry: AppFileEntry }>;
     /** Whether whoever reads may delete each file, in order: asked as a file's menu opens, never carried by a list. */
     canDelete(args: { refs: AppFileRef[] }): Promise<boolean[]>;
-    versions(args: { ref: AppFileRef }): Promise<AppFileVersion[]>;
-    readVersion(args: { ref: AppFileRef; n: number }): Promise<AppFileVersionContent>;
     /** Bytes the caller has, or (no `files`) the person's picker — which only a page has, inside a gesture. */
-    upload(args: { place: AppPlace; files?: AppFileUpload[]; sourceMessageIds?: string[]; folder?: string; keep?: string }): Promise<AppFileEntry[]>;
+    upload(args: { place: AppPlace; files?: AppFileUpload[]; sourceMessageIds?: string[]; folder?: string; keep?: string; readOnly?: boolean }): Promise<AppFileEntry[]>;
     /** The gesture halves: a page's only (`VerbFacts.only`) — a background page and a program have none. */
     openWith?(args: { ref: AppFileRef; fileName?: string; ask?: boolean; at?: Record<string, string>; peek?: boolean; tab?: string; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: { id: string; chat?: string; workspace?: string }[]; origin?: { x: number; y: number; width: number; height: number } }): Promise<void>;
     /** One file (`true` saved), or several (API 20: how many were saved; `0` when the person cancelled). */
@@ -200,7 +160,7 @@ export interface GuguHost extends ProjectionHost, TaskPageHost, AppSurfaceHost {
  * - `read-only`: a write to a file opened read-only;
  * - `file-unavailable`: `files.open(…)` got no answer from the file service in time (摩擦单 F28): the message says at which step.
  */
-export type GuguErrorCode = BridgeErrorCode | 'read-only' | 'file-unavailable';
+export type GuguErrorCode = BridgeErrorCode | 'file-unavailable';
 
 export function guguError(code: GuguErrorCode, message: string, detail?: ErrorDetail): Error & { code: GuguErrorCode; detail?: ErrorDetail } {
   const error = new Error(message) as Error & { code: GuguErrorCode; detail?: ErrorDetail };

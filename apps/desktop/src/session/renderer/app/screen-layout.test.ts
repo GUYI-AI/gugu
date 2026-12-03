@@ -252,17 +252,6 @@ describe('一屏几块(spec session-page,#7052)', () => {
     expect(sessionsOn(screen)).toEqual(['c']);
   });
 
-  it('角:只有左上那块让开展开侧栏的钮', () => {
-    const screen = new ScreenLayoutStore();
-    screen.show(s('a'));
-    const a = screen.blockOfSession('a')!;
-    screen.placeAt({ kind: 'session', ...s('b') }, a, 'right');
-    screen.placeAt({ kind: 'session', ...s('c') }, screen.blockOfSession('b')!, 'bottom');
-    expect(screen.corners(a)).toEqual({ topLeft: true });
-    expect(screen.corners(screen.blockOfSession('b')!)).toEqual({ topLeft: false });
-    expect(screen.corners(screen.blockOfSession('c')!)).toEqual({ topLeft: false });
-  });
-
   it('对半放不下(调用方量过):这一排一起均分', () => {
     const screen = new ScreenLayoutStore();
     screen.show(s('a'));
@@ -362,16 +351,6 @@ describe('一屏几块(spec session-page,#7052)', () => {
     screen.focus(screen.blockOfApp('x.clock')!);
     expect(screen.focusedSession).toBeUndefined();
     expect(screen.recentSession?.sessionId).toBe('a');
-  });
-
-  it('拿走之前记下它挨着谁、在哪边(放回来回到原处)', () => {
-    const screen = new ScreenLayoutStore();
-    screen.show(s('a'));
-    screen.showBeside(s('b'));
-    screen.placeAt({ kind: 'session', ...s('c') }, screen.blockOfSession('b')!, 'bottom');
-    expect(screen.originOf(screen.blockOfSession('b')!)).toEqual({ neighborId: screen.blockOfSession('c'), edge: 'top' });
-    expect(screen.originOf(screen.blockOfSession('c')!)).toEqual({ neighborId: screen.blockOfSession('b'), edge: 'bottom' });
-    expect(screen.originOf(screen.blockOfSession('a')!)).toEqual({ neighborId: screen.blockOfSession('b'), edge: 'left' });
   });
 });
 

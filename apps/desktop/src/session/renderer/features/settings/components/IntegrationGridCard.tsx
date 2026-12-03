@@ -76,7 +76,7 @@ function AccountCount({ integrationId }: { integrationId: string }) {
   );
 }
 
-export function ConnectionIssueIndicator({
+function ConnectionIssueIndicator({
   providerName,
   error,
 }: {

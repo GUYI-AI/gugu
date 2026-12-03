@@ -33,7 +33,7 @@ const isSingle = (item: FileChangeSummaryItem) => item.files.length === 1
 type File = FileChangeSummaryItem['files'][number]
 
 /** The folder a file sits in, as its last two levels: 「…/task-home/notes」; the whole path is the row's tooltip. */
-export function lastTwoFolders(path: string): string {
+function lastTwoFolders(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean).slice(0, -1)
   return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : parts.join('/')
 }

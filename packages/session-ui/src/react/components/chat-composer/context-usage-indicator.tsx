@@ -26,7 +26,7 @@ export function formatTokens(n: number): string {
   return formatTokenCount(n);
 }
 
-export function providerCostForRoute(
+function providerCostForRoute(
   usage: Pick<ContextUsage, 'cost' | 'costSource'>
 ): { amount: number; currency: string } | null {
   return usage.costSource === 'api-key' ? (usage.cost ?? null) : null;

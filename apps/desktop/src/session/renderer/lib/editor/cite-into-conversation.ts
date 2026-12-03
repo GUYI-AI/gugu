@@ -2,9 +2,8 @@ import type { AnnotationConversation } from '@shared/browser-annotation';
 import type { SelectionCite } from '@/components/preview/quote-preview-file';
 import { composeChatDraft } from '@/lib/composeDraft';
 import { findSessionAnywhere } from '@renderer/features/sessions/stores/session-selectors';
-import { composeInSession } from '@renderer/features/extensions/compose-in-session';
+import { composeInSession } from '@renderer/features/apps/compose-in-session';
 import { sessionConversationTabId } from '@renderer/features/sessions/view/session-pane-policy';
-import { sessionAnnotations, type SessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations';
 
 /**
  * A selection's Cite on a computer, into the conversation `selectionConversationOf` named: a chat's composer (the words,
@@ -24,9 +23,4 @@ export async function citeIntoConversation(conversation: AnnotationConversation,
     group.pane.setActiveTab(tabId);
   }
   await composeInSession(view, cite.draft);
-}
-
-/** The conversation's annotation draft, as its composer reads it (a chat's is the signed-in account's). */
-export function annotationsOf(conversation: AnnotationConversation): SessionAnnotations {
-  return sessionAnnotations.forConversation(conversation);
 }

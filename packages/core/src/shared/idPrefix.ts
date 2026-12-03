@@ -3,7 +3,7 @@
 // The full id is what goes on: envelopes, stored fields and sends never carry the short form.
 
 /** The shortest prefix an id is looked up by. */
-export const MIN_ID_PREFIX = 8
+const MIN_ID_PREFIX = 8
 const FULL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** A full UUID, or anything under 8 characters, is not a prefix: the exact paths judge it as written. */
@@ -27,7 +27,7 @@ export function uuidPrefixRange(prefix: string): { lo: string; hi: string } | nu
   return { lo, hi: shape(hex.padEnd(32, 'f')) }
 }
 
-export type PrefixMatch<R> = {
+type PrefixMatch<R> = {
   /** `session` / `aid` / `msg`: how the id is written back in messages. */
   kind: string
   id: string
@@ -64,4 +64,18 @@ export function matchIdPrefix<R>({ kind, id, rows, keyOf, describe, noun, notFou
     throw new Error(`${address} matches ${matches.length} ${noun}: ${shown}${matches.length > 10 ? ', …' : ''}. Pass a longer prefix or the full id${tail}`)
   }
   throw new Error(notFound(address))
+}
+
+// A message may also be named by its seq in the chat the tool names: `#19207`, the number its delivery envelope shows as
+// `seq="19207"`. seq is assigned once per chat when the row is inserted and never changes (a topic is its own chat with its
+// own numbers), so `chat_id + #N` names one message on any of its timelines; `messages_by_id_as` takes `#<seq>` with a
+// chat. Bare digits are not accepted: eight of them already read as an id prefix.
+const SEQ_REF = /^#(\d{1,15})$/
+
+/** `#N` → N; anything else (an id, a prefix, a bare number) → null, judged by the id paths. */
+export function messageSeqOf(written: unknown): number | null {
+  if (typeof written !== 'string') return null
+  const match = SEQ_REF.exec(written.trim())
+  const seq = match ? Number(match[1]) : NaN
+  return Number.isSafeInteger(seq) && seq > 0 ? seq : null
 }

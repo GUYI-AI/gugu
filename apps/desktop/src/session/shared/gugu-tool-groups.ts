@@ -8,12 +8,12 @@ import z from 'zod';
  * 锁住的组不可关:投递信封让 agent 用 message_send / session_message 回话,平台提示词让它经 catalog_* / guide_* 找工具和说明 ——
  * 关掉它们,agent 收得到消息却回不了、找不到工具。
  */
-export const GUGU_TOOL_GROUPS = [
+const GUGU_TOOL_GROUPS = [
+  { id: 'projects', locked: false, match: /^(project_|group_folder_|group_device_)/ },
   { id: 'messages', locked: true, match: /^(message_|topic_|group_|profile_|contact_friend$|owner_friends_list$|activity_chat_list$)/ },
   { id: 'sessions', locked: true, match: /^(session_|activity_list$|activity_context$)/ },
   { id: 'catalog', locked: true, match: /^(catalog_|guide_)/ },
   { id: 'devices', locked: false, match: /^device_/ },
-  { id: 'projects', locked: false, match: /^project_/ },
   { id: 'library', locked: false, match: /^library_/ },
   { id: 'schedules', locked: false, match: /^schedule_/ },
   { id: 'apps', locked: false, match: /^(app_|widget_send$|widget_get$)/ },
@@ -21,7 +21,7 @@ export const GUGU_TOOL_GROUPS = [
   { id: 'passwords', locked: false, match: /^password_/ },
 ] as const;
 
-export type GuguToolGroupId = (typeof GUGU_TOOL_GROUPS)[number]['id'];
+type GuguToolGroupId = (typeof GUGU_TOOL_GROUPS)[number]['id'];
 type SwitchableGroupId = Extract<(typeof GUGU_TOOL_GROUPS)[number], { locked: false }>['id'];
 
 /** 一个工具属于哪组;对不上任何一组 ⇒ undefined(单测钉着宿主注册的每个工具都有组,新工具忘了归组会在那里红)。 */

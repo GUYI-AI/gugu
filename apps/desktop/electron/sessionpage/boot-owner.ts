@@ -1,25 +1,14 @@
 /**
- * #5025 开机时「当前登录的是谁」的唯一取法。
- *
- * 老写法是 `Promise.race([getAuth(), 计时器(ms)])`。它的缺陷不在时长上:渲染进程在 session 恢复落地前
- * 会**立刻**回一个 `null`,race 于是在几十毫秒内就以 `null` 结束,不管 `ms` 写的是 3 秒还是 60 秒。
- * 而下游 `agentMayBelongTo(row, null)` 把 `null` 读作「不知道 ⇒ 全放行」,归属过滤就此静默失效。
- * ⇒ 把 `ms` 调大治不了这个:答案 1.7 秒就回来了,只是答错了。
- *
- * 这里改成问一个**会区分「还不知道」和「没登录」**的问题(渲染侧 `getSessionOwner`),并且:
- *   · 只有 `decided` 为真才算答案;
- *   · 整体不超过调用方给的预算 —— 路由等着这份结果,❌ 让它干等;
- *   · 预算内没等到答案 ⇒ 返回 `null`(未知),沿用调用方原有的宽松兜底。
- *     兜底方向是**有意的**:漏注册自己的行会让投递掉到原生引擎去 spawn 进程,比多注册别家的行
- *     (只是内存路由表里一条死记录 + 收件扫描多几行 400)危险得多。
+ * 开机归属只接受明确答复（登录用户或确认未登录）。渲染层尚在恢复时继续等，受路由的总预算约束。
+ * 预算耗尽返回 null，避免尚未确定归属时漏注册自己的会话而误启原生引擎。
  */
-
 /** 单次 IPC 的驻留上限。渲染命令通道自身 30s 超时,越过它对面会先超时,反而拿不到答案。 */
+// #5025 The old Promise.race returned the renderer's immediate null during sign-in restoration even with a 60 s timer, misclassifying startup ownership.
 const ASK_CHUNK_MS = 20_000
 
 export type BootOwnerAnswer = { decided?: boolean; userId?: string | null } | null
 
-export type BootOwnerAsk = (waitMs: number) => Promise<BootOwnerAnswer>
+type BootOwnerAsk = (waitMs: number) => Promise<BootOwnerAnswer>
 
 /**
  * 在 `budgetMs` 内拿一个**定了的**归属答案。
@@ -46,5 +35,17 @@ export async function resolveBootOwner(ask: BootOwnerAsk, budgetMs: number): Pro
   // 路由等着这份结果,所以预算到点就必须交卷。
   let timer: ReturnType<typeof setTimeout> | undefined
   const budget = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), budgetMs) })
-  return Promise.race([poll(), budget]).finally(() => { if (timer !== undefined) clearTimeout(timer) })
+  return Promise.race([poll(), budget]).finally(() => clearTimeout(timer))
+}
+
+export function createBootOwnerReader(
+  readServerAuth: () => { signedInUserId(): string | null } | null,
+  invokeRendererAuth: (method: string, params: unknown) => Promise<unknown>,
+): (budgetMs: number) => Promise<string | null> {
+  return budgetMs => resolveBootOwner(waitMs => {
+    const serverAuth = readServerAuth()
+    return serverAuth
+      ? Promise.resolve<BootOwnerAnswer>({ decided: true, userId: serverAuth.signedInUserId() })
+      : (invokeRendererAuth('getSessionOwner', { waitMs }) as Promise<BootOwnerAnswer>)
+  }, budgetMs)
 }

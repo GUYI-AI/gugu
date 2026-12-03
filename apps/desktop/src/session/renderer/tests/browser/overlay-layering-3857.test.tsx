@@ -19,7 +19,9 @@ import { SessionModalHost } from '@/components/SessionModalHost';
 import { confirmDanger } from '@/lib/confirmDanger';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import { useConfirm } from '@renderer/lib/modal/modal-surface';
-import { MarketDetailDialog } from '@renderer/features/extensions/panel/market-detail-dialog';
+import { MarketConnectorDetail } from '@renderer/features/apps/panel/market-detail-connector';
+import { LOCAL_LIBRARY_HOST } from '@renderer/features/library/library-host';
+import { MarketDetailDialog } from '@renderer/features/apps/panel/market-detail-dialog';
 import { ManagedVersionsRow } from '@renderer/features/settings/agents-page/ManagedVersionsRow';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
@@ -66,6 +68,36 @@ function mount(node: ReactNode) {
 
 const confirmation = () => document.querySelector<HTMLElement>('[data-surface-modal="confirmActionModal"]');
 const centerHit = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); };
+
+it('dismisses connector details back to their Market card and handles the connection dialog first', async () => {
+  function ConnectorMarket() {
+    const [open, setOpen] = useState(false);
+    return <PageModalFrame>
+      <button type="button" onClick={() => setOpen(true)}>GitHub</button>
+      {open && <MarketConnectorDetail id="github" name="GitHub" description="" icon={null}
+        connected={false} abilities={[]} playbooks={[]} local={{ deviceId: null, host: LOCAL_LIBRARY_HOST }}
+        authorize={() => <DialogTitle>Connect GitHub</DialogTitle>} onClose={() => setOpen(false)} />}
+    </PageModalFrame>;
+  }
+  mount(<ConnectorMarket />);
+  const card = page.getByRole('button', { name: 'GitHub', exact: true });
+  const detail = page.getByRole('dialog', { name: 'GitHub', exact: true });
+  await card.click();
+  await detail.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect.element(page.getByRole('dialog', { name: 'Connect GitHub' })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByRole('dialog', { name: 'Connect GitHub' })).not.toBeInTheDocument();
+  await expect.element(detail).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(card).toHaveFocus();
+  await card.click();
+  await expect.element(detail).toBeVisible();
+  const backdrop = document.querySelectorAll<HTMLElement>('.gg-sheet-backdrop');
+  expect(backdrop).toHaveLength(2);
+  await userEvent.click(backdrop[1]!, { position: { x: 24, y: 24 } });
+  await expect.element(detail).not.toBeInTheDocument();
+  await expect.element(card).toHaveFocus();
+});
 
 // 390: the phone shell (web target under 720px) — the page modal is a full-screen phone sheet.
 it.each([1280, 390])('the old-versions confirmation opens above the market details, inside the page modal, at %ipx', async (width) => {

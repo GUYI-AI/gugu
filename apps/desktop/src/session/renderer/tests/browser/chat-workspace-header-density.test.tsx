@@ -24,7 +24,7 @@ const collaboration: GroupCollabSnapshot = {
   scheduler: { chat_id: groupId, paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-11-18T00:00:00Z' },
   humans: ['one', 'two', 'three'].map((id) => ({ id, role: 'member', type: 'human', account_status: null })),
   agents: [],
-  tasks: [],
+  sessions: [],
 };
 
 let harness: ReturnType<typeof createReactHarness> | undefined;
@@ -56,12 +56,12 @@ it('keeps group actions in reach as the chat column crosses both header widths',
   const groupHeader = view.container.querySelector<HTMLElement>('[data-chat-workspace-chat-header]')!;
   const hasText = (id: string, text: string) => groupHeader.querySelector(`[data-testid="${id}"]`)?.textContent?.includes(text);
   const resize = (width: number) => act(() => { groupHeader.style.width = `${width}px`; });
-  const { groupMenuTopics, chatHeaderAppsButton, chatHeaderMembersButton, chatHeaderMoreButton } = AUTOMATION_TEST_IDS;
+  const { chatHeaderAppsButton, chatHeaderMembersButton, chatHeaderMoreButton } = AUTOMATION_TEST_IDS;
 
-  await until('both group labels are shown above 400 px', () => hasText(groupMenuTopics, '话题') === true && hasText(chatHeaderAppsButton, '应用') === true);
+  await until('the apps label is shown above 400 px', () => hasText(chatHeaderAppsButton, '应用') === true);
   await resize(324);
-  await until('fold the labels and keep the two icon buttons at the default width', () =>
-    hasText(groupMenuTopics, '话题') === false && hasText(chatHeaderAppsButton, '应用') === false);
+  await until('fold the label and keep the icon button at the default width', () =>
+    hasText(chatHeaderAppsButton, '应用') === false);
   expect(hasText(chatHeaderMembersButton, '3')).toBe(true);
   await userEvent.click(page.getByTestId(chatHeaderMoreButton));
   expect(page.getByRole('menuitem', { name: /成员列表.*3/ }).query()).toBeNull();
@@ -70,12 +70,11 @@ it('keeps group actions in reach as the chat column crosses both header widths',
   await resize(240);
   await until('only the ellipsis remains beside the title below 300 px', () => groupHeader.querySelectorAll('button').length === 1);
   await userEvent.click(page.getByTestId(chatHeaderMoreButton));
-  await expect.element(page.getByRole('menuitem', { name: '话题' })).toBeVisible();
   await expect.element(page.getByRole('menuitem', { name: '应用' })).toBeVisible();
   await expect.element(page.getByRole('menuitem', { name: /搜索聊天记录/ })).toBeVisible();
   await userEvent.click(page.getByRole('menuitem', { name: /成员列表.*3/ }));
   expect(openInfo).toHaveBeenCalledWith('members');
 
   await resize(456);
-  await until('wide actions return when the divider moves back', () => hasText(groupMenuTopics, '话题') === true && hasText(chatHeaderAppsButton, '应用') === true);
+  await until('wide actions return when the divider moves back', () => hasText(chatHeaderAppsButton, '应用') === true);
 });

@@ -1,5 +1,5 @@
 import { NEW_SESSION_PERMISSION_MODE } from '@gugu/session-core/acp';
-import { taskNameFor } from '../task-name';
+import { sessionNameFor } from '../session-name';
 import { mcpLibraryService } from '@main/core/mcp-library/service';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { err, ok, type Result } from '@gugu/session-shared';
@@ -9,7 +9,6 @@ import {
 } from '@main/core/sessions/platform-model-selection';
 import { buildSessionRow } from '@main/core/sessions/build-session-row';
 import { sessionBorn } from '@main/core/sessions/session-born';
-import { rememberBirthGroup } from '@main/core/sessions/birth-groups';
 import {
   checkLocalHarnessAvailable,
   type HarnessUnavailable,
@@ -50,7 +49,7 @@ async function preflightHarness(
 
 type InitialSession = NonNullable<CreateSessionParams['sessionConfig']['initialSession']>;
 
-export interface PreparedCreateSession {
+interface PreparedCreateSession {
   params: CreateSessionParams;
   workspaceId: string;
   convInsert: ConvInsert;
@@ -114,7 +113,7 @@ export async function prepareCreateSession(
     workspaceId,
     ...(params.sessionConfig.linkedIssue && { linkedIssue: params.sessionConfig.linkedIssue }),
     ...(params.automationRunId && { automationRunId: params.automationRunId }),
-    agentDisplayName: await taskNameFor(ic.provider as AgentProviderId, ic.title),
+    agentDisplayName: await sessionNameFor(ic.provider as AgentProviderId, ic.title),
     provider: ic.provider as AgentProviderId,
     runtime: ic.type ?? 'pty',
     origin: ic.origin,
@@ -130,7 +129,7 @@ export async function prepareCreateSession(
     startupOrigin: ic.startupOrigin,
     initialMessageId: ic.initialMessageId,
     taskChatId: ic.taskChatId,
-    ...(params.birthGroup && { birthChatId: params.birthGroup.chatId }),
+    ...(params.birthGroup && { birthGroup: params.birthGroup }),
     // 首启由 hydrateSession 做(工作区要先 provision 完),所以这一行落库时**不**认领
     // session_id —— 那把尺子留给 hydrate 用。
     claimsFirstSpawn: false,
@@ -158,8 +157,6 @@ export function finalizeCreateSession(
   prepared: PreparedCreateSession,
   convRow: SessionRow
 ): CreateSessionSuccess {
-  // Born in a group: its identity joins it when first minted (birth-groups.ts), the same as a spawned child.
-  if (prepared.params.birthGroup) rememberBirthGroup(convRow.id, prepared.params.birthGroup);
   // 出生排在这条会话的任何事件之前。新建带首轮 ⇒ 出生即 working,
   // ❌ 不再补发一条首句的 start:running 时 start 翻成空,它对读数从来不起作用。
   const session = sessionBorn(convRow, 'createSession');

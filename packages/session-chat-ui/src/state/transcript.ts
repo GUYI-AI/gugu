@@ -1,5 +1,4 @@
 import { batch, createSignal } from 'solid-js';
-import { clearedHistoryTurns } from '@gugu/session-core/session-record/conversation-history-clear';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import type { ChatItem, TranscriptTurn } from '@session-chat/model';
 
@@ -67,7 +66,6 @@ export type ActiveTurn = {
 // ── TranscriptApi ──────────────────────────────────────────────────────────────
 
 export type TranscriptApi = {
-  setHistoryFloor?(floor: string | null): void;
   /** Imperative history write surface (seed / prepend / append). */
   history: ChatHistory;
   /** Controlled active-turn write surface (set / commit). */
@@ -135,10 +133,26 @@ function assertOrderedItems(turn: TranscriptTurn): void {
   }
 }
 
+function rebuildTranscriptItemMap(itemMap: Map<string, ChatItem>, turns: readonly TranscriptTurn[]): void {
+  itemMap.clear();
+  for (const turn of turns) {
+    assertOrderedItems(turn);
+    for (const item of turn.items) {
+      if (import.meta.env.DEV && itemMap.has(item.id)) {
+        console.error(
+          `[chat-ui] duplicate ChatItem id "${item.id}" in turn "${turn.id}" — ` +
+            'item ids must be unique across the entire transcript. ' +
+            'This will corrupt id-keyed lookups (heightmap, scroll anchor, reconcile).'
+        );
+      }
+      itemMap.set(item.id, item as ChatItem);
+    }
+  }
+}
+
 // ── Factory ───────────────────────────────────────────────────────────────────
 
 export function createTranscript(): TranscriptApi {
-  const [historyFloor, setHistoryFloor] = createSignal<string | null>(null);
   // Committed items are immutable after placement — only ever swapped as a whole
   // array identity (seed/prepend/append). A plain signal gives coarse tracking
   // with zero store-proxy overhead on the hot measure/render path.
@@ -157,17 +171,12 @@ export function createTranscript(): TranscriptApi {
   // Expose the TranscriptState shape via getters. committed() is read in the
   // getter so createMemo/createEffect readers re-run on identity changes.
   // live.activeTurn/live.turnStatus retain fine-grained reactivity.
-  let masked: { input: readonly TranscriptTurn[]; floor: string; turns: TranscriptTurn[] } | undefined;
   const state: TranscriptState = {
     get committedTurns() {
-      const input = committed(), floor = historyFloor();
-      if (!floor) return input;
-      if (masked?.input !== input || masked.floor !== floor) masked = { input, floor, turns: clearedHistoryTurns([...input], floor) };
-      return masked.turns;
+      return committed();
     },
     get activeTurnSnapshot() {
-      const active = live.activeTurn, floor = historyFloor();
-      return active && floor ? clearedHistoryTurns([active], floor)[0] ?? null : active;
+      return live.activeTurn;
     },
     get turnStatus() {
       return live.turnStatus;
@@ -176,23 +185,6 @@ export function createTranscript(): TranscriptApi {
 
   // item id → committed item map; rebuilt on history mutations.
   const itemMap = new Map<string, ChatItem>();
-
-  const rebuildItemMap = (turns: readonly TranscriptTurn[]): void => {
-    itemMap.clear();
-    for (const turn of turns) {
-      assertOrderedItems(turn);
-      for (const item of turn.items) {
-        if (import.meta.env.DEV && itemMap.has(item.id)) {
-          console.error(
-            `[chat-ui] duplicate ChatItem id "${item.id}" in turn "${turn.id}" — ` +
-              'item ids must be unique across the entire transcript. ' +
-              'This will corrupt id-keyed lookups (heightmap, scroll anchor, reconcile).'
-          );
-        }
-        itemMap.set(item.id, item as ChatItem);
-      }
-    }
-  };
 
   // ── history ─────────────────────────────────────────────────────────────────
 
@@ -207,7 +199,7 @@ export function createTranscript(): TranscriptApi {
         setCommitted(turns);
         setLive({ activeTurn: null, turnStatus: 'done' });
       });
-      rebuildItemMap(turns);
+      rebuildTranscriptItemMap(itemMap, turns);
     },
 
     prepend(turns) {
@@ -217,7 +209,7 @@ export function createTranscript(): TranscriptApi {
         assertOrderedTurns(next, 'history.prepend');
         return next;
       });
-      rebuildItemMap(committed());
+      rebuildTranscriptItemMap(itemMap, committed());
     },
 
     append(turns) {
@@ -227,7 +219,7 @@ export function createTranscript(): TranscriptApi {
         assertOrderedTurns(next, 'history.append');
         return next;
       });
-      rebuildItemMap(committed());
+      rebuildTranscriptItemMap(itemMap, committed());
     },
   };
 
@@ -268,13 +260,11 @@ export function createTranscript(): TranscriptApi {
   };
 
   return {
-    setHistoryFloor,
     history,
     activeTurn: activeTurnApi,
     state,
 
     findItemById(id) {
-      if (historyFloor()) return [...state.committedTurns, ...(state.activeTurnSnapshot ? [state.activeTurnSnapshot] : [])].flatMap(turn => turn.items).find(item => item.id === id) as ChatItem | undefined;
       const committedItem = itemMap.get(id);
       if (committedItem) return committedItem;
       const at = live.activeTurn;

@@ -19,7 +19,7 @@ const message = (id: string, owner = A) => {
 }
 const batch = (id: string, owner = A): ImMessageBatch => ({
   writes: [{ type: 'put', message: message(id, owner) }],
-  revisions: [], ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 1 }], throughRevision: '7',
+  revisions: [], ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 1, ev: 1 }], throughRevision: '7',
 })
 const rows = (table: string, owner = A) => fixture!.sqlite.prepare('SELECT * FROM '+table+' WHERE account_id = ?').all(owner)
 describe('permanent native IM retirement', () => {
@@ -41,10 +41,9 @@ describe('permanent native IM retirement', () => {
     expect(() => store.ingest(A, batch('late-a'))).toThrow('im_account_retired')
     expect(() => store.ingest(A, { writes: [], revisions: [], throughRevision: '999' })).toThrow('im_account_retired')
     expect(store.throughRevision(A)).toBeNull()
-    expect(await store.search(A, 'chat', 'orchid', 10)).toEqual([])
+    expect(store.windows(A, ['chat'], 10)).toEqual([])
     store.ingest(B, batch('new-b', B))
     expect(store.windows(B, ['chat'], 10).map(row => row.id).sort()).toEqual(['new-b','old-b'])
-    expect(await store.search(B, 'chat', 'orchid', 10)).toHaveLength(2)
   })
   it('fences a second connection with a batch captured before retirement and survives reopening/ordinary clearing', async () => {
     fixture = await openFixture('empty')
@@ -74,7 +73,8 @@ describe('permanent native IM retirement', () => {
     for (const statement of [
       "INSERT INTO im_message_accounts VALUES('account-a','99')",
       "INSERT INTO im_message_chats(account_id,chat_id) VALUES('account-a','late')",
-      "INSERT INTO im_message_ranges VALUES('account-a','chat','',1,1)",
+      "INSERT INTO im_message_ranges VALUES('account-a','chat','',1,1,1)",
+      "INSERT INTO im_message_overlays VALUES('account-a','chat','late','{\"name\":\"x\"}')",
       "INSERT INTO im_message_tombstones VALUES('account-a','chat','late')",
       "UPDATE im_messages SET account_id='account-a' WHERE account_id='account-b'",
       "UPDATE im_message_accounts SET account_id='account-a' WHERE account_id='account-b'",
@@ -111,7 +111,6 @@ describe('permanent native IM retirement', () => {
     expect(() => store.retireAccount(A)).toThrow('controlled purge refusal')
     expect(rows('im_message_retired_accounts')).toEqual([])
     expect(store.windows(A, ['chat'], 10).map(row => row.id)).toEqual(['retained'])
-    expect(await store.search(A, 'chat', 'orchid', 10)).toHaveLength(1)
     fixture.sqlite.exec('DROP TRIGGER controlled_retire_failure')
     store.retireAccount(A); store.retireAccount(A)
     expect(rows('im_message_retired_accounts')).toHaveLength(1)
@@ -131,8 +130,7 @@ describe('permanent native IM retirement', () => {
     expect(rows('im_message_retired_accounts')).toEqual([])
     expect(createImMessageStore(sql).throughRevision(A)).toBe('19')
     await initializeDatabase(sql)
-    expect(sql.prepare('SELECT * FROM __drizzle_migrations').all()).toHaveLength(oldLedger.length+1)
-    expect(bundledMigrations().at(-1)?.tag).toBe('0060_retired_message_accounts')
+    expect(sql.prepare('SELECT * FROM __drizzle_migrations').all()).toHaveLength(bundledMigrations().length)
     expect(sql.pragma('foreign_key_check')).toEqual([])
   })
   it('refuses an unmigrated connection instead of silently disabling the permanent fence', async () => {

@@ -52,7 +52,7 @@ it('keeps the remote update cause and records the stage the host reached', async
   try {
     const update = vi.fn()
       .mockResolvedValueOnce({ success: false, error: {
-        type: 'command-failed', message: 'Managed installation failed.', output: 'EACCES writing the package',
+        type: 'command-failed', message: 'Managed installation failed.', cause: 'EACCES writing the package', output: 'ERROR EACCES writing the package',
         stage: 'download', lastProgress: { phase: 'installing', elapsedMs: 50 },
       } })
       .mockResolvedValueOnce({ success: true })

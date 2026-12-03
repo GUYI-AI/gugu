@@ -14,7 +14,7 @@ import type { IssueListResult, IssueSearchOpts } from '../../types';
 import { toAsanaTask, toIssueData } from './mapper';
 import { resolveAsanaWorkspace } from './workspace-resolver';
 
-const TASK_OPT_FIELDS =
+const SESSION_OPT_FIELDS =
   'name,notes,permalink_url,completed,modified_at,assignee.name,projects.name,memberships.section.name,memberships.project.name';
 
 export async function searchIssues(
@@ -37,10 +37,10 @@ export async function searchIssues(
       resource_subtype: 'default_task',
       completed: false,
       limit: clampIssueLimit(opts.limit, 20, 100),
-      opt_fields: TASK_OPT_FIELDS,
+      opt_fields: SESSION_OPT_FIELDS,
     };
 
-    const response = (await client.tasks.searchTasksForWorkspace(
+    const response = (await client.sessions.searchTasksForWorkspace(
       workspace.data.gid,
       searchOpts
     )) as AsanaResponse<RawAsanaTask[]>;
@@ -48,7 +48,7 @@ export async function searchIssues(
     return ok(
       (response.data ?? [])
         .map(toAsanaTask)
-        .filter((task): task is AsanaTask => task !== null)
+        .filter((session): session is AsanaTask => session !== null)
         .map(toIssueData)
     );
   } catch (error) {

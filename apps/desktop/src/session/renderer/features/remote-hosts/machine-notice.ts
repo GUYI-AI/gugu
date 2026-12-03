@@ -5,13 +5,14 @@ import { useEffect } from 'react';
 import type { ServerMachineNotice } from '@gugu/core/cloud/serverMachineHealth';
 import type { DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
 import { dismissNotice, notify, type Notice } from '@/lib/notices';
-import { machineBlockIsStatus, machineNoticeLabel, machineUnavailableReason, type HostConnectionState, type Translate } from './connection-status';
+import { openDeviceRecovery } from '@/lib/deviceActionsIntent';
+import { isSshAttention, machineBlockIsStatus, machineNoticeLabel, machineUnavailableReason, type HostConnectionState, type Translate } from './connection-status';
 
 /**
  * 正在连 / 重连的提示等这么久才出现:一次转瞬的重连(几百毫秒)不值得打扰人 ——
  * 出现又消失的提示本身就是闪烁。已经出现了的,后面的变化立刻换,不再等。
  */
-export const CONNECTING_NOTICE_DELAY_MS = 2_500;
+const CONNECTING_NOTICE_DELAY_MS = 2_500;
 
 export type MachineNoticeSpec = Pick<Notice, 'title' | 'description' | 'tier' | 'waiting' | 'action'> & {
   /** 是个「还在试」的状态:先等 CONNECTING_NOTICE_DELAY_MS 看会不会自己好。 */
@@ -30,16 +31,16 @@ export function machineNotice(input: {
   serverUpdate?: DeviceServerUpdate;
   /** 要先登录时提示条上那一段「登录」(登录的提问浮在窗口顶上那张卡片里)。 */
   signIn?: () => void;
+  deviceId?: string;
   translate: Translate;
 }): MachineNoticeSpec | null {
-  const { connection, label, dials, translate } = input;
-  const update = connection === 'connected' ? undefined : input.serverUpdate;
-  const versionNotice = machineNoticeLabel(input.notices, label ?? '', translate, { protocolOnly: true, serverUpdate: update });
-  if (versionNotice && (update || (connection !== 'updating' && connection !== 'update-failed'))) {
+  const { connection, label, dials, translate, serverUpdate: update, signIn, deviceId } = input;
+  const versionNotice = machineNoticeLabel(input.notices, label ?? '', translate, { connection, protocolOnly: true, serverUpdate: update });
+  if (versionNotice) {
     const updateNotice = input.notices?.some(notice => notice.kind === 'desktop-too-old') ? undefined : update;
     return { title: versionNotice, tier: updateNotice && updateNotice.state !== 'failed' ? 'info' : 'error', waiting: updateNotice?.state === 'downloading', delayed: false };
   }
-  if (connection === 'connected') return null;
+  if (connection === 'connected' || connection === 'disconnected') return null;
   const trying = connection === 'connecting' || connection === 'reconnecting';
   // 第一次拨不算「重试」;连上过的机器断了,拨的每一次都是。
   const retries = connection === 'connecting' ? dials - 1 : dials;
@@ -49,7 +50,10 @@ export function machineNotice(input: {
     // 离线 / 休眠 / 正在连只是那台此刻用不了;叫醒没成、要先登录、版本太旧是要人知道、可能要人去做点什么的事。
     tier: machineBlockIsStatus(connection, input.signInExpiredAt) ? 'info' : 'error',
     waiting: trying || connection === 'waking' || connection === 'updating',
-    action: connection === 'sign-in' && input.signIn ? { label: translate('remoteHost.signIn'), onClick: input.signIn } : undefined,
+    action: connection === 'sign-in' && signIn ? { label: translate('remoteHost.signIn'), onClick: signIn }
+      : deviceId && isSshAttention(connection) ? {
+          label: translate('remoteHost.ssh.settings'), onClick: () => openDeviceRecovery(deviceId),
+        } : undefined,
     delayed: trying,
   };
 }
@@ -138,6 +142,6 @@ export function useMachineNotice(deviceId: string | null, label: string, spec: M
       if (latest) show(deviceId, latest.spec);
     }, CONNECTING_NOTICE_DELAY_MS);
     pending.set(deviceId, { spec, timer });
-    // 按提示的内容重跑;spec / translate 每次渲染都是新对象,signature 才是变没变。
-  }, [deviceId, signature]);
+    // 按提示的内容重跑:spec 每次渲染都是新对象,signature 才是变没变。translate 只在切换语言时换(use-session-messages),
+      }, [deviceId, signature, translate]);
 }

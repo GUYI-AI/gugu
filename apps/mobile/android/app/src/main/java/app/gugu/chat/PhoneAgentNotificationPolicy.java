@@ -38,25 +38,25 @@ final class PhoneAgentNotificationPolicy {
     static String title(String hostStatus, boolean ready, Execution execution, int waitingTasks) {
         if (execution != null) {
             switch (execution.phase) {
-                case "preparing": return "手机任务正在准备";
-                case "model": return "手机任务正在生成回复";
-                case "tool": return "手机任务正在执行工具";
-                case "stopping": return "手机任务正在取消";
-                default: return "手机任务正在运行";
+                case "preparing": return "手机上的 Agent 正在准备";
+                case "model": return "手机上的 Agent 正在生成回复";
+                case "tool": return "手机上的 Agent 正在执行工具";
+                case "stopping": return "手机上的 Agent 正在停止";
+                default: return "手机上的 Agent 正在运行";
             }
         }
         if ("failed".equals(hostStatus)) return "手机 Agent 宿主连接失败";
         if ("stopped".equals(hostStatus)) return "手机 Agent 宿主已停止";
-        if (ready) return waitingTasks > 0 ? "手机任务等你处理" : "这台手机的 Agent 宿主已连接";
+        if (ready) return waitingTasks > 0 ? "手机上的 Agent 等你处理" : "这台手机的 Agent 宿主已连接";
         return "手机 Agent 正在连接";
     }
 
     static String detail(String hostStatus, boolean ready, Execution execution, int waitingTasks) {
-        if (execution != null) return "点此回到咕咕查看任务";
+        if (execution != null) return "点此回到咕咕查看 Agent";
         if ("failed".equals(hostStatus)) return "点此查看连接状态";
-        if ("stopped".equals(hostStatus)) return "任务记录已保留，恢复宿主后可继续";
-        if (ready && waitingTasks > 0) return "有 " + waitingTasks + " 个任务需要你处理，点此查看";
-        if (ready) return "当前没有正在运行的任务";
+        if ("stopped".equals(hostStatus)) return "Agent 记录已保留，恢复宿主后可继续";
+        if (ready && waitingTasks > 0) return "有 " + waitingTasks + " 个 Agent 需要你处理，点此查看";
+        if (ready) return "当前没有正在运行的 Agent";
         return "点此查看运行状态";
     }
 

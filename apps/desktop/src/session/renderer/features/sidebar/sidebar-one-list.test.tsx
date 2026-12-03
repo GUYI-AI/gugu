@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   /** The shell slots: the places the chat list left for project rows, under oneListProjectSlotKey. */
   slots: new Map<string, HTMLElement>(),
   /** Top-level standalone tasks whose session has no 咕咕 identity (sidebarStore.tasksWithoutAgent). */
-  tasks: [] as { projectId: string; sessionId: string }[],
+  sessions: [] as { projectId: string; sessionId: string }[],
   sampleShown: false,
   accountStatus: 'ready' as 'loading' | 'ready' | 'error',
   leftOpen: true,
@@ -33,9 +33,11 @@ vi.mock('@renderer/features/sample-project/use-sample-project', () => ({
 vi.mock('@renderer/lib/stores/app-state', () => ({
   sidebarStore: {
     get sidebarProjects() { return state.projects; },
-    get tasksWithoutAgent() { return state.tasks; },
+    get standaloneSessions() { return state.sessions.map((session) => ({ ...session, agentUserId: null })); },
   },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ sidebarStore: (await import('@renderer/lib/stores/app-state')).sidebarStore, bindAppState: () => {} }));
 // The chat list is drawn into this slot by the shell's tree (ChatListPanel, its own tests); here it stands for every
 // activity-sorted conversation row, with the places it left for project rows between them.
 vi.mock('./sidebar-chats-section', () => ({
@@ -44,19 +46,28 @@ vi.mock('./sidebar-chats-section', () => ({
 vi.mock('./project-item', () => ({
   SidebarProjectItem: ({ projectId }: { projectId: string }) => <div data-row={`project:${projectId}`} />,
 }));
-vi.mock('./sample-project-row', () => ({ SampleProjectSidebar: () => <div data-row="sample" /> }));
-vi.mock('./one-list-task-row', () => ({
-  OneListTaskRow: ({ sessionId }: { sessionId: string }) => <div data-row={`task:${sessionId}`} />,
+// Opening and lighting a row are the rows' own (their files' tests); here only what the walk is handed is recorded.
+const walked = vi.hoisted(() => ({ opened: [] as string[], lit: null as string | null }));
+vi.mock('./sample-project-row', () => ({
+  SampleProjectSidebar: () => <div data-row="sample" />,
+  openSampleProject: () => walked.opened.push('sample'),
+}));
+vi.mock('@renderer/features/sample-project/sample-project-view', () => ({ sampleProjectInView: () => walked.lit === 'sample' }));
+vi.mock('./sidebar-session-item', () => ({ openSidebarSession: (_projectId: string, sessionId: string) => walked.opened.push(`task:${sessionId}`) }));
+vi.mock('./one-list-session-row', () => ({
+  OneListSessionRow: ({ sessionId }: { sessionId: string }) => <div data-row={`task:${sessionId}`} />,
+  oneListSessionLit: (sessionId: string) => walked.lit === `task:${sessionId}`,
 }));
 
 const { SidebarOneList } = await import('./sidebar-one-list');
+const { readOneListEnds } = await import('@/lib/sidebarChatsBridge');
 
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   state.projects = [{ id: 'with-group', chatId: 'chat-1' }, { id: 'no-group-b', chatId: 'chat-b' }, { id: 'no-group-a', chatId: 'chat-a' }];
   state.slots = new Map();
-  state.tasks = [];
+  state.sessions = [];
   state.sampleShown = true;
   state.accountStatus = 'ready';
   state.leftOpen = true;
@@ -110,9 +121,17 @@ describe('rows that are not a conversation yet', () => {
 
   // A standalone task is its agent's conversation row; one whose session has no identity has no conversation to be.
   it('a top-level task with no agent identity is a row of its own, after the conversations and before the sample', async () => {
-    state.tasks = [{ projectId: 'workspace', sessionId: 'pty-new' }, { projectId: 'workspace', sessionId: 'pty-old' }];
+    state.sessions = [{ projectId: 'workspace', sessionId: 'pty-new' }, { projectId: 'workspace', sessionId: 'pty-old' }];
     await render();
     expect(order()).toEqual(['conversations', 'task:pty-new', 'task:pty-old', 'sample']);
+    // ⌘↑/⌘↓ walk the order drawn: these rows go after the chat list's, each opening and lighting itself as its click does.
+    const ends = readOneListEnds();
+    expect(ends.head).toEqual([]);
+    expect(ends.tail.map((row) => row.id)).toEqual(['task:pty-new', 'task:pty-old', 'sample']);
+    walked.lit = 'task:pty-old';
+    expect(ends.tail.map((row) => row.lit())).toEqual([false, true, false]);
+    ends.tail.forEach((row) => row.open());
+    expect(walked.opened).toEqual(['task:pty-new', 'task:pty-old', 'sample']);
   });
 
   it('the account project list unread: the list ends with that line and its retry, not on the rail', async () => {

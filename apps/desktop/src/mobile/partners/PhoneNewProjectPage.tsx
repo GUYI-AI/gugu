@@ -1,5 +1,7 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
+import type { Device } from '@gugu/core/shared/types/chat'
 import { PaneBackButton } from '@/components/contacts/ContactDetail'
 import { RemoteFolderPicker } from '@/components/RemoteFolderPicker'
 import { Button } from '@/components/ui/Button'
@@ -23,7 +25,7 @@ import { LOCAL_SETTINGS_HOST_KEY, appSettingsModel } from '@/session/renderer/fe
 import { readInterface, takeLegacyInterface, writeInterface } from '@/lib/viewStateTable'
 import { isImeComposing } from '@/lib/ime'
 
-export type CreatedProject = { chatId: string | null; deviceId: string; localProjectId: string; name: string; createdAt: string }
+type CreatedProject = { chatId: string | null; deviceId: string; localProjectId: string; name: string; createdAt: string }
 
 const LAST_MACHINE_KEY = 'gugu.partners.newProjectMachine'
 const log = rendererLogger('partners/new-project')
@@ -31,20 +33,8 @@ const log = rendererLogger('partners/new-project')
 // 上次选的那台是本机的视图状态(lib/viewStateTable);以前存在 localStorage 里的搬一次。
 takeLegacyInterface(LAST_MACHINE_KEY, LAST_MACHINE_KEY, (raw) => raw || undefined)
 
-function readLastMachine(): string | null {
-  return readInterface<string>(LAST_MACHINE_KEY) ?? null
-}
-
-function writeLastMachine(deviceId: string): void {
-  writeInterface(LAST_MACHINE_KEY, deviceId)
-}
-
-
-/**
- * 手机「新项目」(OpenDCAI/gugu#446):名字 + 机器 + 文件夹。项目一定有文件夹(owner 10-26「新建项目我们不存在空文件夹的情况」):
- * 默认在那台机器的默认项目目录下新建一个跟项目同名的空文件夹,也可以选那台机器上已有的文件夹。机器默认上次那台,离线的点不了。
- * 建法同电脑「新建项目」(create-project-name-modal):那台机器上建项目、再把项目群备好。出错在原处说一次。
- */
+/** Choose a machine and use its default project directory or an existing folder. */
+// Owner 10-26「新建项目我们不存在空文件夹的情况」. Resolve a folder on the selected machine before creating the project.
 export function PhoneNewProjectPage({ active, onBack, onCreated }: {
   active: boolean
   onBack: () => void
@@ -57,7 +47,7 @@ export function PhoneNewProjectPage({ active, onBack, onCreated }: {
   // 头像按这个 id 取色,建出来的项目也用它:建好前后是同一张封面。
   const [projectId] = useState(() => crypto.randomUUID())
   const [name, setName] = useState('')
-  const [pickedMachineId, setPickedMachineId] = useState<string | null>(readLastMachine)
+  const [pickedMachineId, setPickedMachineId] = useState(() => readInterface<string>(LAST_MACHINE_KEY) ?? null)
   const [existingFolder, setExistingFolder] = useState<{ deviceId: string; path: string } | null>(null)
   const [picking, setPicking] = useState(false)
   const [folderMenu, setFolderMenu] = useState(false)
@@ -65,27 +55,17 @@ export function PhoneNewProjectPage({ active, onBack, onCreated }: {
   const [error, setError] = useState<string | null>(null)
   const nameInput = useRef<HTMLInputElement>(null)
 
-  const device = machines.find((row) => row.device_id === pickedMachineId && row.is_online) ?? machines.find((row) => row.is_online) ?? null
-  const deviceId = device?.device_id ?? null
-  const folderPath = existingFolder && existingFolder.deviceId === deviceId ? existingFolder.path : null
-  // 那台机器的默认项目目录(它自己的设置,同电脑设置 → 机器 → 默认项目目录):那台机器的设置 replica,这台手机的线路。
-  const host = device ? (device.is_current_device ? LOCAL_SETTINGS_HOST_KEY : device.device_id) : null
+  const { device, folderPath, host } = selectProjectLocation(machines, pickedMachineId, existingFolder)
+  // Settings are read from the project machine.
   const settings = useReplica(appSettingsModel, host ? ['localProject', host] : null)
   const shownDirectory = settings.state === 'value'
     ? { path: (settings.value.value as { defaultProjectsDirectory?: string }).defaultProjectsDirectory?.trim() || null } : null
-  // Not read, or read before and read again failed: said under the rows with a retry (❌ 「没有默认目录」, ❌ the kept one as current).
 
   const trimmed = name.trim()
   const placeholder = t('partners.newProject.title')
-  const folderValue = folderPath
-    ? shortHome(folderPath)
-    : shownDirectory?.path
-      ? shortHome(newProjectPath(shownDirectory.path, trimmed || placeholder))
-      : shownDirectory
-        ? t('partners.newProject.noDefaultDirectory')
-        : device && settings.state !== 'error' ? <Unknown className="w-32" /> : ''
+  const folderValue = projectFolderValue(folderPath, shownDirectory, trimmed, placeholder, Boolean(device && settings.state !== 'error'), t)
 
-  const create = async () => {
+  async function create() {
     if (!device || creating) return
     const problem = projectNameProblem(trimmed)
     if (problem === 'empty') { nameInput.current?.focus(); return }
@@ -115,7 +95,7 @@ export function PhoneNewProjectPage({ active, onBack, onCreated }: {
       }
       const group = await rpc.projects.ensureProjectGroup(created.id)
       if (!group.success) throw new Error(group.error.message)
-      writeLastMachine(device.device_id)
+      writeInterface(LAST_MACHINE_KEY, device.device_id)
       void refresh()
       onCreated({ chatId: group.data.chatId, deviceId: device.device_id, localProjectId: created.id, name: created.name, createdAt: new Date().toISOString() })
     } catch (cause) {
@@ -126,90 +106,109 @@ export function PhoneNewProjectPage({ active, onBack, onCreated }: {
     }
   }
 
-  if (picking && device) {
-    const closePicker = () => navigateMobile(() => setPicking(false), 'pop')
-    return (
-      <Pane paneRole="detail" mobile className="gg-partners" data-testid="phone-new-project-folder">
-        <PaneHeader mobile leading={<PaneBackButton label={t('shell.back')} onBack={closePicker} />} title={t('partners.newProject.pickFolder')} />
-        <div className="gg-partners-picker">
-          {/* The picker owns its home starting point; an unread project setting supplies no starting path. */}
-          <RemoteFolderPicker
-            deviceId={device.device_id}
-            initialPath={shownDirectory?.path ?? undefined}
-            onSelect={(path) => navigateMobile(() => { setExistingFolder({ deviceId: device.device_id, path }); setPicking(false) }, 'pop')}
-            onCancel={closePicker}
-          />
-        </div>
-      </Pane>
-    )
+  function renderLocation() {
+    const chooseNewFolder = () => { setFolderMenu(false); setExistingFolder(null); setError(null) }
+    const chooseExistingFolder = () => navigateMobile(() => { setFolderMenu(false); setPicking(true) }, 'push')
+    return <div className="gg-partners-navrows">
+      <DropdownMenu.Root modal={false}>
+        <DropdownMenu.Trigger render={
+          <Button variant="ghost" size="option" className="gg-partners-navrow" disabled={!machines.length} data-testid="phone-new-project-machine">
+            <span className="gg-partners-navrow-icon"><Monitor size={20} /></span>
+            <span className="gg-partners-navrow-label">{t('partners.newProject.machine')}</span>
+            <span className="gg-partners-row-value">{device ? machineLabel(device) : t('partners.newProject.noMachine')}</span>
+            {machines.length ? <ChevronRight size={16} aria-hidden className="gg-partners-navrow-chevron" /> : null}
+          </Button>
+        } />
+        <DropdownMenu.Content className="min-w-[160px]">
+          {machines.map((row) => (
+            <MenuItem key={row.device_id} icon={<Monitor size={15} />} disabled={!row.is_online}
+              onClick={() => { setPickedMachineId(row.device_id); setError(null) }}>
+              {machineLabel(row)}
+              {row.is_online ? null : <span className="gg-partners-menu-note">{t('partners.newProject.offline')}</span>}
+            </MenuItem>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+      <Button variant="ghost" size="option" className="gg-partners-navrow" disabled={!device} data-testid="phone-new-project-folder-row"
+        aria-haspopup="dialog" aria-expanded={folderMenu && !!device} onClick={() => setFolderMenu(true)}>
+        <span className="gg-partners-navrow-icon">{folderPath ? <Folder size={20} /> : <FolderPlus size={20} />}</span>
+        <span className="gg-partners-navrow-label">{t('partners.newProject.folder')}</span>
+        <span className="gg-partners-row-value" title={folderPath ?? undefined}>{folderValue}</span>
+        {device ? <ChevronRight size={16} aria-hidden className="gg-partners-navrow-chevron" /> : null}
+      </Button>
+      <PhoneComposerSheet open={folderMenu && !!device} onClose={() => setFolderMenu(false)}
+        title={t('partners.newProject.folder')} testId="phone-new-project-folder-sheet">
+        <Button variant="ghost" size="option" className="gg-phone-composer-choice" onClick={chooseNewFolder}><FolderPlus aria-hidden />{t('partners.newProject.newFolder')}</Button>
+        <Button variant="ghost" size="option" className="gg-phone-composer-choice" onClick={chooseExistingFolder}><Folder aria-hidden />{t('partners.newProject.existingFolder')}</Button>
+      </PhoneComposerSheet>
+    </div>
   }
 
-  return (
-    <Pane paneRole="detail" mobile className="gg-partners" data-testid="phone-new-project">
-      <PaneHeader
-        mobile
-        leading={<PaneBackButton label={t('shell.back')} onBack={onBack} />}
-        title={t('partners.newProject.title')}
-        actions={
-          <Button variant="primary" size="sm" disabled={!device || !trimmed || creating} onClick={() => void create()} data-testid="phone-new-project-create">
-            {t('partners.newProject.create')}
-          </Button>
-        }
-      />
-      <div className="gg-partners-scroll">
-        <div className="gg-partners-new-hero">
-          <Avatar variant="group" name={trimmed} seed={projectId} size={64} />
-          <input
-            ref={nameInput}
-            className="gg-partners-name-input"
-            aria-label={t('partners.newProject.name')}
-            placeholder={placeholder}
-            value={name}
-            autoFocus={active}
-            onChange={(event) => { setName(event.target.value); setError(null) }}
-            onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) void create() }}
-          />
-        </div>
-        <div className="gg-partners-navrows">
-          <DropdownMenu.Root modal={false}>
-            <DropdownMenu.Trigger render={
-              <Button variant="ghost" size="option" className="gg-partners-navrow" disabled={!machines.length} data-testid="phone-new-project-machine">
-                <span className="gg-partners-navrow-icon"><Monitor size={20} /></span>
-                <span className="gg-partners-navrow-label">{t('partners.newProject.machine')}</span>
-                <span className="gg-partners-row-value">{device ? machineLabel(device) : t('partners.newProject.noMachine')}</span>
-                {machines.length ? <ChevronRight size={16} aria-hidden className="gg-partners-navrow-chevron" /> : null}
-              </Button>
-            } />
-            <DropdownMenu.Content className="min-w-[160px]">
-              {machines.map((row) => (
-                <MenuItem key={row.device_id} icon={<Monitor size={15} />} disabled={!row.is_online}
-                  onClick={() => { setPickedMachineId(row.device_id); setError(null) }}>
-                  {machineLabel(row)}
-                  {row.is_online ? null : <span className="gg-partners-menu-note">{t('partners.newProject.offline')}</span>}
-                </MenuItem>
-              ))}
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
-          <Button variant="ghost" size="option" className="gg-partners-navrow" disabled={!device} data-testid="phone-new-project-folder-row"
-            aria-haspopup="dialog" aria-expanded={folderMenu && !!device} onClick={() => setFolderMenu(true)}>
-            <span className="gg-partners-navrow-icon">{folderPath ? <Folder size={20} /> : <FolderPlus size={20} />}</span>
-            <span className="gg-partners-navrow-label">{t('partners.newProject.folder')}</span>
-            <span className="gg-partners-row-value" title={folderPath ?? undefined}>{folderValue}</span>
-            {device ? <ChevronRight size={16} aria-hidden className="gg-partners-navrow-chevron" /> : null}
-          </Button>
-          <PhoneComposerSheet open={folderMenu && !!device} onClose={() => setFolderMenu(false)}
-            title={t('partners.newProject.folder')} testId="phone-new-project-folder-sheet">
-            <Button variant="ghost" size="option" className="gg-phone-composer-choice" onClick={() => {
-              setFolderMenu(false); setExistingFolder(null); setError(null)
-            }}><FolderPlus aria-hidden />{t('partners.newProject.newFolder')}</Button>
-            <Button variant="ghost" size="option" className="gg-phone-composer-choice" onClick={() => {
-              navigateMobile(() => { setFolderMenu(false); setPicking(true) }, 'push')
-            }}><Folder aria-hidden />{t('partners.newProject.existingFolder')}</Button>
-          </PhoneComposerSheet>
-        </div>
-        {host && !folderPath ? <RefreshFailed reading={settings} /> : null}
-        {error ? <p className="gg-partners-error" role="alert">{error}</p> : null}
+  if (picking && device) {
+    const closePicker = () => navigateMobile(() => setPicking(false), 'pop')
+    const selectFolder = (path: string) => navigateMobile(() => {
+      setExistingFolder({ deviceId: device.device_id, path })
+      setPicking(false)
+    }, 'pop')
+    return <Pane paneRole="detail" mobile className="gg-partners" data-testid="phone-new-project-folder">
+      <PaneHeader mobile leading={<PaneBackButton label={t('shell.back')} onBack={closePicker} />} title={t('partners.newProject.pickFolder')} />
+      <div className="gg-partners-picker">
+        {/* The picker owns its home starting point; an unread project setting supplies no starting path. */}
+        <RemoteFolderPicker deviceId={device.device_id} initialPath={shownDirectory?.path ?? undefined} onSelect={selectFolder} onCancel={closePicker} />
       </div>
     </Pane>
-  )
+  }
+
+  return <Pane paneRole="detail" mobile className="gg-partners" data-testid="phone-new-project">
+    <PaneHeader
+      mobile
+      leading={<PaneBackButton label={t('shell.back')} onBack={onBack} />}
+      title={t('partners.newProject.title')}
+      actions={
+        <Button variant="primary" size="sm" disabled={!device || !trimmed || creating} onClick={() => void create()} data-testid="phone-new-project-create">
+          {t('partners.newProject.create')}
+        </Button>
+      }
+    />
+    <div className="gg-partners-scroll">
+      <div className="gg-partners-new-hero">
+        <Avatar variant="group" name={trimmed} seed={projectId} size={64} />
+        <input
+          ref={nameInput}
+          className="gg-partners-name-input"
+          aria-label={t('partners.newProject.name')}
+          placeholder={placeholder}
+          value={name}
+          autoFocus={active}
+          onChange={(event) => { setName(event.target.value); setError(null) }}
+          onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) void create() }}
+        />
+      </div>
+      {renderLocation()}
+      {host && !folderPath ? <RefreshFailed reading={settings} /> : null}
+      {error ? <p className="gg-partners-error" role="alert">{error}</p> : null}
+    </div>
+  </Pane>
+}
+
+type ProjectDirectory = { path: string | null } | null
+
+function selectProjectLocation(machines: readonly Device[], pickedMachineId: string | null, existingFolder: { deviceId: string; path: string } | null) {
+  const device = machines.find((row) => row.device_id === pickedMachineId && row.is_online)
+    ?? machines.find((row) => row.is_online)
+    ?? null
+  const folderPath = existingFolder && existingFolder.deviceId === device?.device_id ? existingFolder.path : null
+  const host = device ? (device.is_current_device ? LOCAL_SETTINGS_HOST_KEY : device.device_id) : null
+  return { device, folderPath, host }
+}
+
+
+function projectFolderValue(folderPath: string | null, shownDirectory: ProjectDirectory, trimmed: string, placeholder: string, showLoading: boolean, t: TFunction<'main'>): ReactNode {
+  return folderPath
+    ? shortHome(folderPath)
+    : shownDirectory?.path
+      ? shortHome(newProjectPath(shownDirectory.path, trimmed || placeholder))
+      : shownDirectory
+        ? t('partners.newProject.noDefaultDirectory')
+        : showLoading ? <Unknown className="w-32" /> : ''
 }

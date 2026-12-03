@@ -1,7 +1,7 @@
 import { setOwnerTimeZoneContext, type OwnerTimeZoneContext } from '../../src/session/shared/core/automations/timezone'
 
 /** Controller-supplied account facts, never a machine-wide time zone change. */
-export function parseOwnerTimeZoneContext(value: unknown): OwnerTimeZoneContext {
+function parseOwnerTimeZoneContext(value: unknown): OwnerTimeZoneContext {
   const row = typeof value === 'string' ? JSON.parse(value) : value
   if (!row || typeof row !== 'object' || Array.isArray(row)
     || typeof row.time_zone !== 'string' || !['device', 'cached', 'unknown'].includes(row.status)

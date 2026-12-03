@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import { spawnSync, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,23 +13,21 @@ import { CodexAppServerRegistry, CodexAppServerSession } from '../../../../apps/
 import { HarnessStartupError } from '@gugu/session-core/agents/plugins'
 import type { WindowsShimReader } from '@gugu/session-core/exec'
 import { startupFailureForUser } from '../../../../apps/desktop/electron/session/main/core/sessions/spawn-failure'
-import {
+import * as transport from '../../../../apps/desktop/electron/sessionpage/codex-app-server-transport'
+
+const {
   createCodexAppServerEndpoint,
   removeCodexAppServerEndpoint,
   resolveCodexAppServerSpawn,
   waitForCodexAppServerEndpoint,
   waitForCodexAppServerProcessClose
-} from '../../../../apps/desktop/electron/sessionpage/codex-app-server-transport'
+} = transport
 
 const require = createRequire(import.meta.url)
 const sessions = new Set<CodexAppServerSession>()
 const NON_TIMEOUT_STARTUP_TIMEOUT_MS = 60_000
-// 就绪期限是从 spawn 起算的真 wall-clock(产品侧 waitForCodexAppServerEndpoint 没有可注入的时钟),
-// 所以它天然在和假 codex 的解释器冷启动赛跑。1s 本身不是问题 —— 用 node 当假 codex 才是:
-// 见下面 windows-timeout 那条改用 /bin/sh 的理由。余量已有两三个数量级,❌ 别再靠调大这个数字
-// 去盖时序问题,那只是给每次 CI 白加秒数。
 const READINESS_TIMEOUT_MS = 1_000
-const FIXTURE_SIDE_EFFECT_DELAY_MS = 1_000
+const FIXTURE_STDERR_DELAY_MS = 1_000
 
 afterEach(async () => {
   await Promise.all([...sessions].map((session) => session.dispose()))
@@ -120,7 +118,7 @@ async function waitForSpawnedPid(session: CodexAppServerSession, start?: Promise
 // @@@4918 正文里**不许**出现 per-test 路径 —— 它是 cachedFixtureExecutable 的内容寻址键。
 // 台账写到自己的 cwd 下:产品 spawn 传的 cwd 就是 session.start(dir) 的 dir
 // (codex-app-server-delivery.ts:968-969),而每个调用点的 recordPath 都是 join(dir,'record.json')。
-function fakeCodexAppServer(recordDelayMs = 0, paginateAfterFirstTurn = false, failDuringInterrupt = false): string {
+function fakeCodexAppServer(holdRecord = false, paginateAfterFirstTurn = false, failDuringInterrupt = false): string {
   const wsPath = require.resolve('ws')
   return `#!/usr/bin/env node
 const http = require('node:http')
@@ -129,9 +127,8 @@ const { WebSocketServer } = require(${JSON.stringify(wsPath)})
 
 const argv = process.argv.slice(2)
 const record = { argv, pid: process.pid, guguTestToken: process.env.GUGU_TEST_TOKEN, rpc: [] }
-const recordDelayMs = ${recordDelayMs}
+let recordHeld = ${holdRecord}
 let threadMaterialized = false
-let recordFlushTimer
 const recordPath = require('node:path').join(process.cwd(), 'record.json')
 const recordTempPath = recordPath + '.tmp'
 const writeRecord = () => {
@@ -139,13 +136,7 @@ const writeRecord = () => {
   renameSync(recordTempPath, recordPath)
 }
 const flushRecord = () => {
-  if (recordDelayMs === 0) {
-    writeRecord()
-    return
-  }
-  if (!record.rpc.some(({ method }) => method === 'thread/start')) return
-  clearTimeout(recordFlushTimer)
-  recordFlushTimer = setTimeout(writeRecord, recordDelayMs)
+  if (!recordHeld) writeRecord()
 }
 // @@@engine-preflight (#3685) — 真 codex 会回答 \`--version\`，宿主在 spawn 前拿它证明引擎跑得起来。
 // 桩必须一样能回答，否则它模拟的是一个「装了但跑不起来」的引擎，而那正是宿主该拒绝的东西。
@@ -179,8 +170,14 @@ sockets.on('connection', (websocket) => {
     const message = JSON.parse(raw.toString())
     record.rpc.push({ method: message.method, params: message.params })
     flushRecord()
-    if (message.method === 'initialize') {
+    if (message.method === 'fixture/flush-record') {
+      recordHeld = false
+      writeRecord()
+      websocket.send(JSON.stringify({ id: message.id, result: {} }))
+    } else if (message.method === 'initialize') {
       websocket.send(JSON.stringify({ id: message.id, result: { userAgent: 'fake-codex' } }))
+    } else if (message.method === 'skills/extraRoots/set') {
+      websocket.send(JSON.stringify({ id: message.id, result: {} }))
     } else if (message.method === 'thread/start') {
       websocket.send(JSON.stringify({ id: message.id, result: { thread: { id: 'thread-transport' } } }))
     } else if (message.method === 'thread/resume') {
@@ -200,7 +197,10 @@ sockets.on('connection', (websocket) => {
           error: { code: -32600, message: 'paginated threads do not support thread/read(includeTurns=true)' },
         }))
       } else {
-        websocket.send(JSON.stringify({ id: message.id, result: { thread: { id: 'thread-transport', turns: [] } } }))
+        websocket.send(JSON.stringify({
+          id: message.id,
+          result: { thread: { id: 'thread-transport', model: 'fixture-model', reasoningEffort: 'medium', turns: [] } },
+        }))
       }
     } else if (message.method === 'turn/start') {
       threadMaterialized = true
@@ -209,6 +209,11 @@ sockets.on('connection', (websocket) => {
       websocket.send(JSON.stringify({ method: 'turn/started', params: {
         threadId: 'thread-transport', turn: { id: 'turn-active' },
       } }))
+      websocket.send(JSON.stringify({ id: message.id, result: {} }))
+    } else if (message.method === 'fixture/items-started') {
+      for (const params of message.params.items) {
+        websocket.send(JSON.stringify({ method: 'item/started', params }))
+      }
       websocket.send(JSON.stringify({ id: message.id, result: {} }))
     } else if (message.method === 'fixture/exit' || (message.method === 'turn/interrupt' && ${failDuringInterrupt})) {
       // Failure injection terminates only this fixture itself; never signals a discovered process.
@@ -247,7 +252,7 @@ describe('Codex app-server Windows transport (#2808)', () => {
       const dir = makeTempDir('gugu-codex-recovery-5954')
       const agent = `recovery-${dir}`
       const lifecycle = vi.fn()
-      const codexBin = cachedFixtureExecutable('codex', fakeCodexAppServer(0, false, failure === 'interrupt-exit'))
+      const codexBin = cachedFixtureExecutable('codex', fakeCodexAppServer(false, false, failure === 'interrupt-exit'))
       const session = new CodexAppServerSession(agent, codexBin, lifecycle, {
         platform: process.platform,
         startupTimeoutMs: NON_TIMEOUT_STARTUP_TIMEOUT_MS,
@@ -410,8 +415,8 @@ describe('Codex app-server Windows transport (#2808)', () => {
   it('keeps Unix sessions on their socket endpoint', async () => {
     const dir = makeTempDir('gugu-codex-unix-socket')
     const recordPath = join(dir, 'record.json')
-    // Keep this side effect asynchronous so a synchronous record read is a deterministic mutation.
-    const codexBin = cachedFixtureExecutable('codex', fakeCodexAppServer(FIXTURE_SIDE_EFFECT_DELAY_MS))
+    // The record stays absent until the test releases it through the running app-server.
+    const codexBin = cachedFixtureExecutable('codex', fakeCodexAppServer(true))
 
     // Unix endpoints live in global tmp, so concurrent test processes need distinct socket keys.
     const session = new CodexAppServerSession(`unix-agent-${dir}`, codexBin, undefined, {
@@ -433,7 +438,15 @@ describe('Codex app-server Windows transport (#2808)', () => {
       'check_for_update_on_startup=false',
     ])
 
-    const record = JSON.parse(await readWhenPresent(recordPath, session)) as { argv: string[]; pid: number }
+    expect(existsSync(recordPath)).toBe(false)
+    const client = (session as unknown as {
+      client: { rpc: (method: string, params: unknown) => Promise<unknown> }
+    }).client
+    const [recordText] = await Promise.all([
+      readWhenPresent(recordPath, session),
+      client.rpc('fixture/flush-record', {}),
+    ])
+    const record = JSON.parse(recordText) as { argv: string[]; pid: number }
     expect(record.argv[record.argv.indexOf('--listen') + 1]).toBe(remoteArgs[remoteArgs.indexOf('--remote') + 1])
 
     await session.dispose()
@@ -528,6 +541,71 @@ describe('Codex app-server Windows transport (#2808)', () => {
     sessions.delete(session)
   })
 
+  it('sets skill roots before reading the thread that the TUI will resume', async () => {
+    const dir = makeTempDir('gugu-codex-tui-resume')
+    const codexBin = cachedFixtureExecutable('codex', fakeCodexAppServer())
+    const session = new CodexAppServerSession(`tui-resume-${dir}`, codexBin, undefined, {
+      platform: 'darwin',
+      startupTimeoutMs: NON_TIMEOUT_STARTUP_TIMEOUT_MS,
+    })
+    sessions.add(session)
+    const roots = [join(dir, 'skills-a'), join(dir, 'skills-b')]
+
+    try {
+      await expect(session.start(dir, {
+        tuiLoads: 'resume', resumeThreadId: ' thread-transport ', skillRoots: roots,
+      })).resolves.toBe('thread-transport')
+      const record = JSON.parse(await readWhenPresent(join(dir, 'record.json'), session)) as {
+        rpc: { method: string; params: unknown }[]
+      }
+      expect(record.rpc.filter(({ method }) => method.startsWith('thread/') || method.startsWith('skills/'))).toEqual([
+        { method: 'skills/extraRoots/set', params: { extraRoots: roots } },
+        { method: 'thread/read', params: { threadId: 'thread-transport', includeTurns: false } },
+      ])
+      expect(session.remoteTuiArgs()).toEqual(expect.arrayContaining([
+        'resume', 'thread-transport', 'model="fixture-model"', 'model_reasoning_effort="medium"',
+      ]))
+    } finally {
+      await session.dispose()
+      sessions.delete(session)
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('records tool labels from the current thread and ignores another thread and agent narration', async () => {
+    const dir = makeTempDir('gugu-codex-recent-actions')
+    const codexBin = cachedFixtureExecutable('codex', fakeCodexAppServer())
+    const session = new CodexAppServerSession(`recent-actions-${dir}`, codexBin, undefined, {
+      platform: 'darwin',
+      startupTimeoutMs: NON_TIMEOUT_STARTUP_TIMEOUT_MS,
+    })
+    sessions.add(session)
+
+    try {
+      const threadId = await session.start(dir)
+      expect(threadId).toBe('thread-transport')
+      const { client } = session as unknown as {
+        client: { rpc: (method: string, params: unknown) => Promise<unknown> }
+      }
+      await client.rpc('fixture/items-started', { items: [
+        { threadId: 'other-thread', item: { type: 'commandExecution' } },
+        { threadId, item: { type: 'agentMessage', name: 'not a tool' } },
+        { threadId, item: { type: 'mcpToolCall', tool: 'lookup' } },
+        { threadId, item: { type: 'mcpToolCall', name: '', tool: 'ignored' } },
+        { item: { type: 'fileChange' } },
+        { item: { type: 'custom', title: 'Preview' } },
+      ] })
+      expect(session.recentActionsSnapshot()).toEqual({
+        actions: ['lookup', 'MCP', 'Edit', 'Preview'],
+        lastActionAt: expect.any(String),
+      })
+    } finally {
+      await session.dispose()
+      sessions.delete(session)
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   // @@@6112 空闲时投递 = `thread/queue/add`(官方给外部程序往会话送消息的路),❌ 不 turn/start。
   it('queues the first fresh delivery without reading turns from an unmaterialized thread', async () => {
     const dir = makeTempDir('gugu-codex-first-delivery')
@@ -568,7 +646,7 @@ describe('Codex app-server Windows transport (#2808)', () => {
   it('keeps delivering after the thread paginates and codex refuses includeTurns', async () => {
     const dir = makeTempDir('gugu-codex-paginated')
     const recordPath = join(dir, 'record.json')
-    const codexBin = cachedFixtureExecutable('codex', fakeCodexAppServer(0, true))
+    const codexBin = cachedFixtureExecutable('codex', fakeCodexAppServer(false, true))
 
     const session = new CodexAppServerSession(`paginated-${dir}`, codexBin, undefined, {
       platform: 'darwin',
@@ -784,7 +862,7 @@ function delayStderr() {
   setTimeout(() => {
     process.stderr.write('late Codex startup failure\\n')
     process.exit(2)
-  }, ${FIXTURE_SIDE_EFFECT_DELAY_MS})
+  }, ${FIXTURE_STDERR_DELAY_MS})
 }
 
 function waitForHandlerRequest() {
@@ -914,17 +992,7 @@ process.on('SIGINT', stop)
 
   it('kills a still-running Codex process after a readiness timeout', async () => {
     const dir = makeTempDir('gugu-codex-windows-timeout')
-    // 被测的就是就绪期限本身,而那个期限从 spawn 起算,没有可以插进去的同步点(隔壁 stderr 那条能
-    // 改用 handshakeTimeout,是因为握手期限从「端点已就绪」才起算)。
-    //
-    // 这条用例曾经**必然**和假进程赛跑:它靠假 codex 自己写 record.json 来告知 pid,于是要求子进程
-    // 在 1s 期限内跑完「OS 调度 + 解释器启动 + 写文件」。先用 node、后换 /bin/sh 压小另一头,都只是
-    // 把概率往下压 —— mac1 八槽并发下照样期限先到、脚本第一行没执行就被杀,record.json 永不出现
-    // (run 31218563448、31248564582 两次红都是这样,而同一条用例本地 1.6s 稳过)。
-    //
-    // 现在 pid 改从会话持有的进程句柄取(waitForSpawnedPid):spawn 一返回就有值,不需要子进程被调度、
-    // 更不需要它执行任何一行 —— 赛跑不是被压小,是**不存在了**。假 codex 因此也不用再写记录文件,
-    // 连带去掉了「`>` 先把目标截空、readWhenPresent 只看存在不看内容」那个自造的次生 flake。
+    // Observe the real wait after spawn, then advance its elapsed-time check independently of child scheduling.
     const codexBin = cachedFixtureExecutable(
       'codex.exe',
       `#!/bin/sh
@@ -943,14 +1011,22 @@ while :; do sleep 1; done
     })
     sessions.add(session)
 
-    const failure = session.start(dir)
-    // 先挂上 catch:下面要先去取 pid,期间这个 promise 会先 reject,没人接住就是 unhandled rejection。
-    // 同一个 promise 可以被多次消费,后面的 expect(...).rejects 仍然照常断言。
-    failure.catch(() => {})
-    const pid = await waitForSpawnedPid(session, failure)
-
-    await expect(failure).rejects.toThrow(`endpoint 未在 ${READINESS_TIMEOUT_MS}ms 内就绪`)
-    await waitForProcessExit(pid)
+    const readiness = vi.spyOn(transport, 'waitForCodexAppServerEndpoint')
+    const realNow = Date.now
+    const clock = vi.spyOn(Date, 'now')
+    try {
+      const failure = session.start(dir)
+      const rejected = expect(failure).rejects.toThrow(`endpoint 未在 ${READINESS_TIMEOUT_MS}ms 内就绪`)
+      const pid = await waitForSpawnedPid(session, failure)
+      await awaitFact('app-server readiness wait started', () => readiness.mock.calls[0], { producer: sessionProc(session) })
+      expect(isProcessAlive(pid)).toBe(true)
+      clock.mockImplementation(() => realNow() + READINESS_TIMEOUT_MS + 1)
+      await rejected
+      await waitForProcessExit(pid)
+    } finally {
+      clock.mockRestore()
+      readiness.mockRestore()
+    }
   })
 
   it('wraps generic batch launchers without routing native exe files through a shell', () => {

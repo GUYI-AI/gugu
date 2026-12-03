@@ -4,7 +4,7 @@ import { createVariableThemeContract } from '@session-chat/styles/variable-theme
 
 // ── Runtime geometry contract (set per instance by DeliveryCard) ──────────────
 
-export type DeliveryStyleVars = {
+type DeliveryStyleVars = {
   height: number;
   padY: number;
   headerH: number;

@@ -236,6 +236,45 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
     expect(await fixture.db.select().from(sessions)).toHaveLength(1);
   });
 
+  it('binds the earliest related continuation within the recorded intent window', async () => {
+    const sessionPath = await realpath(workspace);
+    const dir = claudeTranscriptDirFor(sessionPath);
+    const olderId = randomUUID();
+    const unrelatedId = randomUUID();
+    await recordProviderContinuationIntent({ sessionPath, sessionId: PARENT, sourceProviderSessionId: PARENT });
+    const [intent] = await listProviderContinuationIntents(sessionPath);
+    const startedAt = Date.parse(intent.startedAt);
+    await writeFile(path.join(dir, `${olderId}.jsonl`), jsonl(['p1', 'stale']));
+    await writeFile(path.join(dir, `${unrelatedId}.jsonl`), jsonl(['other-root']));
+    for (const [id, offset] of [[olderId, -1000], [unrelatedId, 1000], [GRANDCHILD, 2000], [CHILD, 3000]] as const) {
+      const time = new Date(startedAt + offset);
+      await utimes(path.join(dir, `${id}.jsonl`), time, time);
+    }
+
+    await captureExternalForks(projectId, PARENT);
+
+    const [parent] = await fixture.db.select().from(sessions).where(eq(sessions.id, PARENT));
+    expect(parent.providerSessionId).toBe(GRANDCHILD);
+    const [completed] = await listProviderContinuationIntents(sessionPath);
+    expect(completed.continuationProviderSessionId).toBe(GRANDCHILD);
+    expect(await fixture.db.select().from(sessions).where(eq(sessions.id, GRANDCHILD))).toHaveLength(0);
+  });
+
+  it('waits for the owning session sweep before registering a fork of another watched lineage', async () => {
+    await fixture.db.insert(sessions).values({
+      id: CHILD, projectId, workspaceId: 'workspace-1', provider: 'claude',
+      config: { agentDisplayName: 'Unwatched child', version: '1', type: 'pty', permissionMode: 'edit' },
+      providerSessionId: CHILD, runtime: 'pty', lastInteractedAt: '2026-07-02T00:00:00.000Z',
+    });
+
+    await captureExternalForks(projectId, PARENT);
+    expect(await fixture.db.select().from(sessions).where(eq(sessions.id, GRANDCHILD))).toHaveLength(0);
+
+    await captureExternalForks(projectId, CHILD);
+    const [grandchild] = await fixture.db.select().from(sessions).where(eq(sessions.id, GRANDCHILD));
+    expect(forkedFromId(grandchild)).toBe(CHILD);
+  });
+
   it('leaves the child minted by a product fork spawn to that fork row, then releases once claimed', async () => {
     // 产品里点一次「Fork conversation」:fork 住进**自己的新任务**(#6269),与来源共用同一行 workspace,
     // 先落一条自己的会话行(pty fork 出生时 sessionId = id),再 spawn `claude --resume <PARENT> --fork-session`。
@@ -407,6 +446,44 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
     expect(child?.config).toMatchObject({ permissionMode: 'read-only' });
     // A source that never recorded a model decision passes the fallback on.
     expect(await sessionPlatformModel(child!.id)).toBeUndefined();
+  });
+
+  it('captures chained Codex forks in timestamp order within their workspace', async () => {
+    const rootSessionId = randomUUID();
+    const rootThread = randomUUID();
+    const childThread = randomUUID();
+    const grandchildThread = randomUUID();
+    const otherThread = randomUUID();
+    await fixture.db.insert(sessions).values({
+      id: rootSessionId, projectId, workspaceId: 'workspace-1', provider: 'codex',
+      config: { agentDisplayName: 'Codex root', version: '1', type: 'pty', permissionMode: 'read-only' },
+      providerSessionId: rootThread, runtime: 'pty', lastInteractedAt: '2026-07-04T00:00:00.000Z',
+    });
+    const dir = path.join(configDir, 'codex', 'sessions', '2026', '07', '30');
+    await mkdir(dir, { recursive: true });
+    const cwd = await realpath(workspace);
+    const rollouts = [
+      { name: 'a-grandchild', id: grandchildThread, parent: childThread, cwd, at: '2026-07-30T00:02:00Z' },
+      { name: 'b-child', id: childThread, parent: rootThread, cwd, at: '2026-07-30T00:01:00Z' },
+      { name: 'c-other', id: otherThread, parent: rootThread, cwd: configDir, at: '2026-07-30T00:00:00Z' },
+    ];
+    for (const rollout of rollouts) {
+      const file = path.join(dir, `rollout-${rollout.name}.jsonl`);
+      await writeFile(file, JSON.stringify({
+        type: 'session_meta', payload: { id: rollout.id, forked_from_id: rollout.parent, cwd: rollout.cwd },
+      }));
+      const time = new Date(rollout.at);
+      await utimes(file, time, time);
+    }
+
+    await captureExternalForks(projectId, rootSessionId);
+
+    const byThread = new Map((await fixture.db.select().from(sessions)).map(row => [row.providerSessionId, row]));
+    const child = byThread.get(childThread);
+    expect(forkedFromId(child)).toBe(rootSessionId);
+    expect(forkedFromId(byThread.get(grandchildThread))).toBe(child?.id);
+    expect(byThread.get(grandchildThread)?.config).toMatchObject({ permissionMode: 'read-only' });
+    expect(byThread.has(otherThread)).toBe(false);
   });
 
   it('reads Codex rollouts from the home Gugu manages for codex, not the app env', async () => {

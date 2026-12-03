@@ -25,10 +25,8 @@ const LEGACY_SESSION_UPDATES = new Set([
   'compaction_summary_chunk', 'notice',
 ]);
 
-export type NativeAcpOptions = {
+type NativeAcpOptions = {
   interruptAtToolBoundary?: boolean;
-  /** Do not offer the ACP client terminal: this harness runs its own commands (see the plugin for why). */
-  ownTerminal?: boolean;
   /**
    * Answers a vendor permission request that needs no person: Gugu's own tools, for a harness with no way to declare
    * them approved up front (Claude's `allowedTools`, Codex's `default_tools_approval_mode`). Returns the option to select.
@@ -36,7 +34,7 @@ export type NativeAcpOptions = {
   preApprove?: (request: RequestPermissionRequest) => string | undefined;
 };
 
-export function routeSessionUpdates(
+function routeSessionUpdates(
   source: ReadableStream<Uint8Array>,
   deliver: (notification: SessionNotification) => void,
 ): ReadableStream<Uint8Array> {
@@ -110,7 +108,7 @@ export function connectStdioAcp(io: AcpProcessIo, toClient: AcpClientFactory, op
   return new Proxy(api, { get(target, property) {
     if (property === 'initialize') return (params: Parameters<AcpAgentApi['initialize']>[0]) => initialize({
       ...params,
-      clientCapabilities: { ...params.clientCapabilities, ...(options.ownTerminal ? { terminal: false } : {}), _meta: {
+      clientCapabilities: { ...params.clientCapabilities, _meta: {
         ...params.clientCapabilities?._meta,
         jetbrains: { air: { version: 1, capabilities: ['nativeSubagentSessions', 'asyncTasks'] } },
       } },

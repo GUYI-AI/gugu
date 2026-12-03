@@ -115,3 +115,23 @@ it('shares one account reading across source fields and keeps another account is
   expect(harness.container.textContent).toContain('暂无邀请记录')
   expect(rpc.activity.mock.calls.at(-1)?.[0]).toBe('second')
 })
+
+it('lets the first-run Continue confirm a typed code, and keeps the step open when the code is refused', async () => {
+  rpc.read.mockResolvedValue(summary()); rpc.claim.mockResolvedValueOnce('invalid_code').mockResolvedValueOnce('attributed')
+  const claimOnContinue: { current: (() => Promise<boolean>) | null } = { current: null }
+  await renderWithAppProviders(harness, createNode(ReferralClaimField, { userId: 'new-user', claimOnContinue }), { auth: { id: 'new-user' } })
+  expect([...harness.container.querySelectorAll('button')].some(button => button.textContent === '确认邀请来源')).toBe(false)
+  expect(harness.container.textContent).toContain('点“继续”即确认')
+  let moved = false
+  await act(async () => { moved = await claimOnContinue.current!() })
+  expect(moved).toBe(true)
+  expect(rpc.claim).not.toHaveBeenCalled()
+  await typeInto(harness.container.querySelector('input')!, 'ABCDEF123456')
+  expect(rpc.claim).not.toHaveBeenCalled()
+  await act(async () => { moved = await claimOnContinue.current!() })
+  expect(moved).toBe(false)
+  expect(harness.container.textContent).toContain('邀请码无效')
+  await act(async () => { moved = await claimOnContinue.current!() })
+  expect(rpc.claim).toHaveBeenLastCalledWith('new-user', 'ABCDEF123456')
+  expect(moved).toBe(true)
+})

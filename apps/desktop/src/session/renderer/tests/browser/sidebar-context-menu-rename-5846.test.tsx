@@ -31,6 +31,11 @@ vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
     }),
   },
 }))
+// session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
+vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
+  const { sessionRegistry } = await import('@renderer/features/sessions/stores/session-registry')
+  return { bindPageSessionsLookup: () => {}, lookupPageSessions: (sessionId: string) => sessionRegistry.get(sessionId) }
+})
 
 /**
  * 这一格刻意把世界摆成「右键的这一行不在键盘链上、主区停在另一条会话」——验证菜单
@@ -52,6 +57,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     launchedByAssistant: () => false,
   },
 }))
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state')
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} }
+})
 vi.mock('@renderer/features/sessions/archive-session-flow', () => ({
   requestArchiveSession: () => undefined,
   archiveSessionNow: () => undefined,
@@ -74,10 +84,10 @@ import { ModalRenderer } from '@renderer/lib/modal/modal-renderer'
 import { modalStore } from '@renderer/lib/modal/modal-store'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
-import { installedExtensions } from '@renderer/features/extensions/installed-extensions'
+import { installedApps } from '@renderer/features/apps/installed-apps'
 
 // Nothing installed on this computer (the sidebar's rows name no App).
-installedExtensions.set(['local'], { extensions: [], invalid: [] } as never)
+installedApps.set(['local'], { extensions: [], invalid: [] } as never)
 
 let root: Root
 let host: HTMLDivElement

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { replica, retryOf, useReplica } from '../../lib/replica'
+import { replica, retryOf, useReplica, type Reading } from '../../lib/replica'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import type { CreditUsageDay } from '@gugu/core/shared/usage/dailyUsage'
 import { formatNumber } from '@/i18n'
 import { formatUsageCredits, useSpendingPower } from '../../lib/billing'
@@ -9,14 +10,11 @@ import { type DayRange } from '../../lib/usage/derive'
 import { creditAmounts } from '../../lib/usage/charts'
 import { fetchLedgerPage, type LedgerRow } from '../../lib/usage/cloud'
 import { Button } from '../ui/Button'
-import { plain } from './format'
+import { plain, stamp } from './format'
 import { EmptyRows, ModelBadge, Pagination } from './UsageParts'
 import { ConsumptionCard, ModelAnalysisCard } from './UsageChartCards'
 import type { Loadable } from './useUsageData'
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 const EMPTY: CreditUsageDay[] = []
 
 /** Account consumption follows the page period; balances and membership belong in subscriptions. */
@@ -26,36 +24,21 @@ export function UsageCredits({ credits, range }: {
 }) {
   const { t } = useTranslation('settings')
   const rows = credits.status === 'ready' ? credits.value : EMPTY
-  const creditValues = useMemo(() => creditAmounts(rows, 'credits'), [rows])
-  const requestValues = useMemo(() => creditAmounts(rows, 'requests'), [rows])
-  return (
-    <section className="gg-usage-section" data-testid="usage-credits">
-      {credits.status === 'loading' && <div className="gg-usage-skeleton gg-usage-bars" data-testid="usage-credits-loading" />}
-      {credits.status === 'error' && <span className="gg-usage-muted" data-testid="usage-credit-bars-error" title={credits.error}>{t('credits.activityError', { error: credits.error })}</span>}
-      {credits.status === 'ready' && (
-        <>
-          <ConsumptionCard amounts={creditValues} range={range} format={formatUsageCredits} testId="usage-consumption" />
-          <ModelAnalysisCard amounts={requestValues} range={range} kind="calls" format={(n: number) => plain(n)} testId="usage-model-calls" />
-        </>
-      )}
-      <Ledger range={range} />
-    </section>
-  )
+  const [creditValues, requestValues] = useMemo(() => [creditAmounts(rows, 'credits'), creditAmounts(rows, 'requests')] as const, [rows])
+  return <section className="gg-usage-section" data-testid="usage-credits">
+    {credits.status === 'loading' && <div className="gg-usage-skeleton gg-usage-bars" data-testid="usage-credits-loading" />}
+    {credits.status === 'error' && <span className="gg-usage-muted" data-testid="usage-credit-bars-error" title={credits.error}>{t('credits.activityError', { error: credits.error })}</span>}
+    {credits.status === 'ready' && (
+      <>
+        <ConsumptionCard amounts={creditValues} range={range} format={formatUsageCredits} testId="usage-consumption" />
+        <ModelAnalysisCard amounts={requestValues} range={range} kind="calls" format={(n: number) => plain(n)} testId="usage-model-calls" />
+      </>
+    )}
+    <Ledger range={range} />
+  </section>
 }
 
-function pad(n: number) { return String(n).padStart(2, '0') }
-/** 时间列:YYYY-MM-DD HH:mm:ss,本地时区。 */
-function stamp(iso: string): string {
-  const d = new Date(iso)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-}
-
-const DEFAULT_PAGE_SIZE = 20
-
-/**
- * 使用日志表 —— 时间 / 模型 / Tokens / 费用,顶上是「模型名称」筛选,底下是分页器
- * (❌ 一路往下滚的长列表)。总数是库里精确计数,翻页按页码取。
- */
+/** Query the usage ledger by model and page, with the exact total. */
 const ledgerPage = replica({
   name: 'usageLedgerPage',
   scope: 'account',
@@ -78,6 +61,47 @@ function Ledger({ range }: { range: DayRange }) {
   return user ? <LedgerRows key={user.id} range={range} creditVersion={creditVersion} /> : null
 }
 
+type LedgerPage = Awaited<ReturnType<typeof fetchLedgerPage>>
+
+function ledgerDisplay(reading: Reading<LedgerPage>, latest: LedgerPage | null) {
+  const error = reading.state === 'error' ? (reading.error instanceof Error ? reading.error.message : String(reading.error)) : null
+  const rows = error === null ? latest?.rows ?? null : null
+  const total = latest?.total ?? 0
+  const busy = reading.state === 'unknown'
+  const showSkeleton = rows === null && error === null
+  const empty = rows !== null && rows.length === 0
+  return { error, rows, total, busy, showSkeleton, empty }
+}
+
+function ledgerDataRows(rows: LedgerRow[] | null, t: TFunction<'settings'>) {
+  return rows?.map((row) => (
+    <tr key={row.id}>
+      <td data-field="time" data-label={t('usage.na.colTime')}>
+        <div className="na-cell-stack">
+          <span className="na-mono-xs">{stamp(row.created_at)}</span>
+          <span className="na-type">{t('usage.na.typeConsume')}</span>
+        </div>
+      </td>
+      <td data-field="model" data-label={t('usage.na.colModel')}>{row.model ? <ModelBadge model={row.model} /> : <span className="gg-usage-muted">{t('credits.modelUsage')}</span>}</td>
+      <td data-field="tokens" data-label={t('usage.na.inputOutputTokens')}>
+        <div className="na-cell-stack">
+          <span className="na-mono-xs">{`${formatNumber(row.input_tokens)} / ${formatNumber(row.output_tokens)}`}</span>
+          {/* 缓存行:读 ↓、写 ↑,为 0 的那项不写。 */}
+          {(row.cache_read_tokens > 0 || row.cache_creation_tokens > 0) && (
+            <span className="na-sub-meta" data-testid="usage-ledger-cache">
+              {[t('usage.na.cache'),
+                row.cache_read_tokens > 0 && `↓ ${formatNumber(row.cache_read_tokens)}`,
+                row.cache_creation_tokens > 0 && `↑ ${formatNumber(row.cache_creation_tokens)}`,
+              ].filter(Boolean).join(' ')}
+            </span>
+          )}
+        </div>
+      </td>
+      <td data-field="cost" data-label={t('usage.na.colCost')}><span className="na-cost">{formatUsageCredits(row.credits_charged)}</span></td>
+    </tr>
+  ))
+}
+
 function LedgerRows({ range, creditVersion }: { range: DayRange; creditVersion: string | null }) {
   const { t } = useTranslation('settings')
   const [draft, setDraft] = useState('')
@@ -89,30 +113,23 @@ function LedgerRows({ range, creditVersion }: { range: DayRange; creditVersion: 
     setPageRange({ from: range.from, to: range.to })
     setPage(1)
   }
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const [pageSize, setPageSize] = useState(20)
   const reading = useReplica(ledgerPage, [page, pageSize, model, range.from, range.to, creditVersion])
-  // 翻页时上一页先留在表里(半透明),新的一页到了再换,❌ 每翻一页闪一次骨架。
-  // 这一页读失败:❌ 把上一页的行挂在新页码下冒充这一页;页码器留着(总数照旧),好翻回去或重试。
-  const [shown, setShown] = useState<{ rows: LedgerRow[]; total: number } | null>(null)
+  // Keep the last page during loading. On failure keep only its total for navigation.
+  const [shown, setShown] = useState<LedgerPage | null>(null)
   const result = reading.state === 'value' ? reading.value : null
   if (result && result !== shown) setShown(result)
-  const error = reading.state === 'error' ? message(reading.error) : null
-  const rows = error === null ? (result ?? shown)?.rows ?? null : null
-  const total = (result ?? shown)?.total ?? 0
-  const busy = reading.state === 'unknown'
+  const { error, rows, total, busy, showSkeleton, empty } = ledgerDisplay(reading, result ?? shown)
   // 翻到了已经不存在的页(别处刚删过数据、或换了每页行数)→ 退到最后一页。
   if (result && page > Math.max(1, Math.ceil(result.total / pageSize))) setPage(Math.max(1, Math.ceil(result.total / pageSize)))
-
-  const search = () => { setModel(draft.trim() || null); setPage(1) }
-  const reset = () => { setDraft(''); setModel(null); setPage(1) }
 
   return (
     <div className="grid gap-[var(--spacing-md)]" data-testid="usage-ledger">
       <div className="gg-usage-caption">{t('usage.na.logs')}</div>
-      <form className="na-filter gg-settings-surface" onSubmit={(e) => { e.preventDefault(); search() }}>
+      <form className="na-filter gg-settings-surface" onSubmit={(e) => { e.preventDefault(); setModel(draft.trim() || null); setPage(1) }}>
         <input className="na-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t('usage.na.modelName')}
           aria-label={t('usage.na.modelName')} data-testid="usage-ledger-model" />
-        <Button variant="secondary" size="md" onClick={reset} data-testid="usage-ledger-reset">{t('usage.na.reset')}</Button>
+        <Button variant="secondary" size="md" onClick={() => { setDraft(''); setModel(null); setPage(1) }} data-testid="usage-ledger-reset">{t('usage.na.reset')}</Button>
         <Button type="submit" variant="primary" size="md" data-testid="usage-ledger-search">{t('usage.na.search')}</Button>
       </form>
       {error !== null && (
@@ -129,38 +146,13 @@ function LedgerRows({ range, creditVersion }: { range: DayRange; creditVersion: 
             </tr>
           </thead>
           <tbody>
-            {rows === null && error === null && Array.from({ length: 5 }, (_, i) => (
+            {showSkeleton && Array.from({ length: 5 }, (_, i) => (
               <tr key={i} className="na-skel-row">{[0, 1, 2, 3].map((c) => <td key={c}><div className="na-skel" /></td>)}</tr>
             ))}
-            {rows !== null && rows.length > 0 && rows.map((row) => (
-              <tr key={row.id}>
-                <td data-field="time" data-label={t('usage.na.colTime')}>
-                  <div className="na-cell-stack">
-                    <span className="na-mono-xs">{stamp(row.created_at)}</span>
-                    <span className="na-type">{t('usage.na.typeConsume')}</span>
-                  </div>
-                </td>
-                <td data-field="model" data-label={t('usage.na.colModel')}>{row.model ? <ModelBadge model={row.model} /> : <span className="gg-usage-muted">{t('credits.modelUsage')}</span>}</td>
-                <td data-field="tokens" data-label={t('usage.na.inputOutputTokens')}>
-                  <div className="na-cell-stack">
-                    <span className="na-mono-xs">{`${formatNumber(row.input_tokens)} / ${formatNumber(row.output_tokens)}`}</span>
-                    {/* 缓存行:读 ↓、写 ↑,为 0 的那项不写。 */}
-                    {(row.cache_read_tokens > 0 || row.cache_creation_tokens > 0) && (
-                      <span className="na-sub-meta" data-testid="usage-ledger-cache">
-                        {[t('usage.na.cache'),
-                          row.cache_read_tokens > 0 && `↓ ${formatNumber(row.cache_read_tokens)}`,
-                          row.cache_creation_tokens > 0 && `↑ ${formatNumber(row.cache_creation_tokens)}`,
-                        ].filter(Boolean).join(' ')}
-                      </span>
-                    )}
-                  </div>
-                </td>
-                <td data-field="cost" data-label={t('usage.na.colCost')}><span className="na-cost">{formatUsageCredits(row.credits_charged)}</span></td>
-              </tr>
-            ))}
+            {ledgerDataRows(rows, t)}
           </tbody>
         </table>
-        {rows !== null && rows.length === 0 && error === null && <EmptyRows title={t('usage.na.empty')} hint={model ? t('usage.na.emptyHint') : undefined} />}
+        {empty && <EmptyRows title={t('usage.na.empty')} hint={model ? t('usage.na.emptyHint') : undefined} />}
       </div>
       {(rows !== null || error !== null) && total > 0 && (
         <Pagination page={page} pageSize={pageSize} total={total} onPage={setPage}

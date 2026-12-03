@@ -1,14 +1,50 @@
 import { useEffect, useState } from 'react'
+import { afterPaint } from '../lib/afterPaint'
+import { rendererLogger } from '../lib/log'
 import { UI_EVENTS } from '../lib/uiEvents'
+import { platform } from '../platform'
 import { FeedbackModal } from './FeedbackModal'
+import type { FeedbackAttachments, FeedbackContext } from '../../shared/feedback-attachments'
 
-/** Settings and session menus use the same feedback form, on desktop and mobile alike. */
+type Opened = { context: FeedbackContext; attachments: FeedbackAttachments | 'failed' | null }
+
+const log = rendererLogger('feedback')
+
+const painted = () => new Promise<void>((resolve) => afterPaint(resolve).schedule())
+/**
+ * Every entry closes what it was clicked in (the avatar menu, a title bar menu, the settings dialog) in the same click
+ * that opens the form. Resolves once that close is on screen, exit animations included, so the window screenshot shows
+ * the window rather than the menu that was just dismissed. Endless animations (spinners) are not waited for.
+ */
+async function entryDismissed(): Promise<void> {
+  await painted()
+  const ending = document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
+  await Promise.all(ending.map((animation) => animation.finished.catch(() => undefined)))
+  await painted()
+}
+
+/**
+ * Every feedback entry (an error turn, the avatar menu, settings, the session menus) opens this one form, on desktop
+ * and mobile alike. The attachments are gathered before the form draws and after the entry's menu has closed, so the
+ * window screenshot shows what the person saw rather than the form or the menu.
+ */
 export function FeedbackHost() {
-  const [open, setOpen] = useState(false)
+  const [opened, setOpened] = useState<Opened | null>(null)
   useEffect(() => {
-    const show = () => setOpen(true)
+    const show = (event: Event) => {
+      const context = ((event as CustomEvent<FeedbackContext | null>).detail ?? {}) as FeedbackContext
+      const collect = platform.collectFeedback
+      if (!collect) { setOpened({ context, attachments: null }); return }
+      void entryDismissed().then(() => collect(context)).then(
+        (attachments) => setOpened({ context, attachments }),
+        (error: unknown) => {
+          log.error({ error }, 'collect feedback attachments failed')
+          setOpened({ context, attachments: 'failed' })
+        },
+      )
+    }
     window.addEventListener(UI_EVENTS.sessionpageOpenFeedback, show)
     return () => window.removeEventListener(UI_EVENTS.sessionpageOpenFeedback, show)
   }, [])
-  return open ? <FeedbackModal onClose={() => setOpen(false)} /> : null
+  return opened ? <FeedbackModal context={opened.context} attachments={opened.attachments} onClose={() => setOpened(null)} /> : null
 }

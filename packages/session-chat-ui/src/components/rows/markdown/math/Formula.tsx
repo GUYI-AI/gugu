@@ -15,7 +15,7 @@ import { BlockFrame } from '@session-chat/components/engine/block-frame';
 import type { MathLaidOut } from '@session-chat/core/layout/layout-types';
 import { mathBlock, mathContent } from './math.css';
 
-export type FormulaProps = {
+type FormulaProps = {
   block: MathLaidOut;
 };
 

@@ -9,6 +9,9 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import { AgentConnectionDetails } from '@renderer/features/settings/agents-page/AgentConnectionDetails'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@renderer/index.css'
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 const mocks = vi.hoisted(() => ({
   connections: [] as HarnessConnection[],
@@ -120,7 +123,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 async function open() {
-  await userEvent.click(page.getByRole('combobox', { name: 'Current connection', exact: true }))
+  await userEvent.click(page.getByRole('combobox', { name: 'Current account', exact: true }))
 }
 // owner 2026-11-12:没登上的「现有 CLI 配置」不列;状态那一行与订阅页同一种写法(谁在付钱)。
 it('does not list an unsigned native configuration and switches through the real select', async () => {
@@ -128,7 +131,7 @@ it('does not list an unsigned native configuration and switches through the real
     'the status line is read',
     () => host.querySelector('[data-testid="connection-status-codex"]')?.textContent === 'Not signed in'
   )
-  const select = page.getByRole('combobox', { name: 'Current connection', exact: true })
+  const select = page.getByRole('combobox', { name: 'Current account', exact: true })
   await expect.element(select).toBeEnabled()
   expect(select.element().textContent).toBe('None')
   expect(host.textContent).not.toContain('Existing CLI configuration')
@@ -141,13 +144,13 @@ it('does not list an unsigned native configuration and switches through the real
     'selected connection updates',
     () =>
       page
-        .getByRole('combobox', { name: 'Current connection', exact: true })
+        .getByRole('combobox', { name: 'Current account', exact: true })
         .query()
         ?.textContent?.includes('Other account') === true
   )
 })
 it('retains removal of an inactive account inside its existing options menu', async () => {
-  await expect.element(page.getByRole('combobox', { name: 'Current connection', exact: true })).toBeEnabled()
+  await expect.element(page.getByRole('combobox', { name: 'Current account', exact: true })).toBeEnabled()
   await open()
   await userEvent.click(
     page.getByRole('button', { name: 'Options for Other account', exact: true })

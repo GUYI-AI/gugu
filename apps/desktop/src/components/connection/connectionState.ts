@@ -15,7 +15,7 @@
  */
 export type ConnectionState = 'online' | 'connecting' | 'device_offline'
 
-export interface ConnectionFacts {
+interface ConnectionFacts {
   /** The page's own link to the machine answers (RPC / window frames arrive). `undefined` = the page has no link of its own. */
   answering?: boolean
   /** The device directory's reading (`Device.is_online`). */

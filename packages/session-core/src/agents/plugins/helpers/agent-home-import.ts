@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, promises as fs } from 'node:fs';
+import { constants, promises as fs, type Stats } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import * as toml from 'smol-toml';
@@ -17,6 +17,7 @@ import {
 } from './agent-home-migration';
 export * from './agent-home-migration';
 export * from './agent-home-history';
+import { directoryLinkType } from './directory-link';
 import {
   AGENT_HOME_NOT_IMPORTED, AGENT_HOME_IMPORT_REQUIRED } from '../../../workspace-server/agent-config/homes';
 
@@ -170,7 +171,7 @@ async function snapshot(root: string, path: string, limit = FILE_LIMIT, signal?:
     const before = await disk.lstat(path);
     if (!before.isFile()) return null;
     if (before.size > limit) throw Object.assign(new Error('Import file exceeds size limit'), { code: 'EFBIG' });
-    const handle = await disk.open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const handle = await disk.open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
       const opened = await handle.stat();
       if (opened.ino !== before.ino || opened.dev !== before.dev) throw Object.assign(new Error('Source changed'), { code: 'ESTALE' });
@@ -195,7 +196,9 @@ async function snapshot(root: string, path: string, limit = FILE_LIMIT, signal?:
 }
 function issue(path: string, error: unknown): AgentHomeImportIssue {
   if (error instanceof AgentHomeSensitiveLinkError) return { path, reason: 'sensitive' };
-  const code = (error as NodeJS.ErrnoException).code;
+  const { code, syscall } = error as NodeJS.ErrnoException;
+  // A link the OS refused to make (EPERM without the privilege, a network target) is a link skipped, not an unreadable file.
+  if (syscall === 'symlink') return { path, reason: 'symlink' };
   return { path, reason: code === 'ELOOP' ? 'symlink' : code === 'EFBIG' ? 'tooLarge' : code === 'ESTALE' ? 'sourceChanged' : 'unreadable' };
 }
 
@@ -211,23 +214,26 @@ function matchesPath(path: string, declared: string): boolean {
   return path === declared || path.startsWith(`${declared}/`);
 }
 
-async function collect(home: ResolvedAgentHome, options: {
+type CollectOptions = {
   root?: string;
   strict?: (item: { group: AgentHomeGroupId; id: string }) => boolean;
   groups?: ReadonlySet<AgentHomeGroupId>;
   consume?: (items: SnapshotItem[]) => Promise<void>;
   signal?: AbortSignal;
-} = {}) {
-  const items: Item[] = [], issues: AgentHomeImportIssue[] = [];
-  const directories: { path: string; mode: number }[] = [];
-  const mcpSecrets = new Set<string>();
-  const mcpNames = new Set<string>();
-  let projectMcpCount = 0;
-  let newestMtime = 0;
+};
+type ImportDeclarations = ReturnType<typeof importDeclarations>;
+async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
+  const items: Item[] = [], issues: AgentHomeImportIssue[] = [], directories: { path: string; mode: number }[] = [];
+  const mcpSecrets = new Set<string>(), mcpNames = new Set<string>(), seen = new Set<string>();
+  let newestMtime = 0, projectMcpCount = 0;
   const declarations = importDeclarations(home, options.groups);
-  const root = options.root ?? (await realSource(home.userConfigRoot));
-  const seen = new Set<string>();
-  const visit = async (path: string, boundary: string, depth: number): Promise<void> => {
+  const root = options.root ?? await realSource(home.userConfigRoot);
+  const paths = [...new Set(declarations.map(entry => entry.path))].sort();
+  const parent = paths.some(path => path.startsWith('../')) ? await realSource(dirname(home.userConfigRoot)) : root;
+  for (const path of paths) await visit(path, path.startsWith('../') ? parent : root, 0);
+  return { items, directories, issues, newestMtime, mcpSecrets: [...mcpSecrets], mcpNames: [...mcpNames], projectMcpCount };
+
+  async function visit(path: string, boundary: string, depth: number): Promise<void> {
     options.signal?.throwIfAborted();
     if (seen.has(path)) return;
     seen.add(path);
@@ -236,56 +242,23 @@ async function collect(home: ResolvedAgentHome, options: {
       issues.push({ path, reason: 'sensitive' }); return;
     }
     if (excluded(path, home.carryExclusions)) { issues.push({ path, reason: 'excluded' }); return; }
-    const stat = await (async () => {
+    let stat: Stats;
+    try {
       await noLinks(boundary, full === boundary ? boundary : dirname(full));
-      return disk.lstat(full);
-    })().catch((error: unknown) => {
-      if (!missing(error)) {
-        issues.push(issue(path, error));
-      }
-      return null;
-    });
-    if (!stat) { if (depth > 0) issues.push({ path, reason: 'sourceChanged' }); return; }
-    const selected = declarations.filter((entry) => matchesPath(path, entry.path));
-    const projectLink = stat.isSymbolicLink() && selected.some(({ spec }) => spec.keys || spec.omitKeys);
-    if (stat.isSymbolicLink() && !projectLink) {
-      let linkSnapshots: SnapshotItem[];
-      try {
-        const linkTarget = await importedLinkTarget(
-          home,
-          full,
-          declarations.map((entry) => entry.path),
-          root
-        );
-        linkSnapshots = selected.map(({ group, spec }) => ({
-          id: itemId(path, spec),
-          path,
-          target: localPath(spec.target ?? path),
-          group,
-          spec,
-          hash: hash('symlink:' + linkTarget),
-          mode: stat.mode & 0o777,
-          count: 1,
-          mcpCount: 0,
-          linkTarget,
-          bytes: Buffer.alloc(0)
-        }));
-      } catch (error) {
-        options.signal?.throwIfAborted();
-        if ((error as NodeJS.ErrnoException).code === 'ENOSPC') throw error;
-        issues.push(issue(path, error));
-        return;
-      }
-      items.push(...linkSnapshots);
-      if (linkSnapshots.length) newestMtime = Math.max(newestMtime, stat.mtimeMs);
-      await options.consume?.(linkSnapshots);
+      stat = await disk.lstat(full);
+    } catch (error) {
+      if (!missing(error)) issues.push(issue(path, error));
+      if (depth > 0) issues.push({ path, reason: 'sourceChanged' });
       return;
     }
+    const selected = declarations.filter((entry) => matchesPath(path, entry.path));
+    const projectLink = stat.isSymbolicLink() && selected.some(({ spec }) => spec.keys || spec.omitKeys);
+    if (stat.isSymbolicLink() && !projectLink) return importLinkSnapshot(path, full, stat, selected);
     if (stat.isDirectory()) {
       directories.push({ path, mode: stat.mode & 0o777 });
       const children = await disk.readdir(full).catch((error: unknown) => {
         if (!missing(error)) {
-            issues.push(issue(path, error));
+          issues.push(issue(path, error));
         }
         return [];
       });
@@ -296,42 +269,52 @@ async function collect(home: ResolvedAgentHome, options: {
       issues.push({ path, reason: 'unreadable' });
       return;
     }
+    return importFileSnapshots({ path, full, stat, selected, boundary, projectLink });
+  }
+
+  function itemMetadata(path: string, stat: Stats, { group, spec }: ImportDeclarations[number]) {
+    return { id: itemId(path, spec), path, target: localPath(spec.target ?? path), group, spec, mode: stat.mode & 0o777 };
+  }
+
+  async function importLinkSnapshot(path: string, full: string, stat: Stats, selected: ImportDeclarations): Promise<void> {
+    let linkSnapshots: SnapshotItem[];
+    try {
+      const linkTarget = await importedLinkTarget(home, full, declarations.map(entry => entry.path), root);
+      linkSnapshots = selected.map(entry => ({
+        ...itemMetadata(path, stat, entry), hash: hash('symlink:' + linkTarget), count: 1, mcpCount: 0, linkTarget, bytes: Buffer.alloc(0),
+      }));
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      if ((error as NodeJS.ErrnoException).code === 'ENOSPC') throw error;
+      issues.push(issue(path, error));
+      return;
+    }
+    items.push(...linkSnapshots);
+    if (linkSnapshots.length) newestMtime = Math.max(newestMtime, stat.mtimeMs);
+    await options.consume?.(linkSnapshots);
+  }
+
+  type ImportFile = { path: string; full: string; stat: Stats; selected: ImportDeclarations; boundary: string; projectLink: boolean };
+
+  async function importFileSnapshots(file: ImportFile): Promise<void> {
+    const { path, full, stat, boundary, projectLink } = file;
     const snapshots: SnapshotItem[] = [];
-    const declared = selected.some((entry) => entry.path === path);
-    const wholeTree = !projectLink && selected.some(
-      (entry) =>
-        path.startsWith(entry.path.replace(/\/$/, '') + '/') &&
-        !entry.spec.keys &&
-        !entry.spec.omitKeys
-    );
-    const strict = selected.some((entry) => entry.path === path && options.strict?.({ group: entry.group, id: itemId(path, entry.spec) }));
+    const { declared, wholeTree, strict } = selectImportFile(file, options);
     try {
       // Project linked documents into regular files so unselected fields cannot cross the import boundary.
       const input = projectLink ? (await resolveAgentHomeImportLink(home, full, root)).resolved : full;
       if (input === null) { issues.push({ path, reason: 'sourceChanged' }); return; }
       const inputStat = projectLink ? await disk.lstat(input) : stat;
       if (projectLink) {
-        const targetRel = relative(root, input).split(sep).join('/');
-        if (excluded(targetRel, home.carryExclusions)) { issues.push({ path, reason: 'excluded' }); return; }
-        if (!inputStat.isFile()) { issues.push({ path, reason: 'unreadable' }); return; }
+        const reason = linkedSourceIssue(root, input, home, inputStat);
+        if (reason) { issues.push({ path, reason }); return; }
       }
-      if (!wholeTree && inputStat.size > FILE_LIMIT) { issues.push({ path, reason: 'tooLarge' }); return; }
-      if (wholeTree && stat.size > FILE_LIMIT) {
+      if (inputStat.size > FILE_LIMIT) {
+        if (!wholeTree) { issues.push({ path, reason: 'tooLarge' }); return; }
         const digest = await streamImportFile(full, undefined, undefined, boundary, options.signal);
-        for (const { group, spec } of selected) {
-          const item: SnapshotItem = {
-            id: itemId(path, spec),
-            path,
-            target: localPath(spec.target ?? path),
-            group,
-            spec,
-            hash: digest,
-            mode: stat.mode & 0o777,
-            count: 1,
-            mcpCount: 0,
-            sourceFile: full, sourceRoot: boundary,
-            bytes: Buffer.alloc(0)
-          };
+        for (const entry of file.selected) {
+          const item = { ...itemMetadata(path, stat, entry), hash: digest, count: 1, mcpCount: 0,
+            sourceFile: full, sourceRoot: boundary, bytes: Buffer.alloc(0) };
           items.push(item);
           snapshots.push(item);
         }
@@ -340,61 +323,87 @@ async function collect(home: ResolvedAgentHome, options: {
       if (projectLink && await disk.realpath(full) !== input) { issues.push({ path, reason: 'sourceChanged' }); return; }
       if (!content && !snapshots.length) { issues.push({ path, reason: 'sourceChanged' }); return; }
       if (content) {
-        if (/\.(?:json|toml)$/.test(path)) {
-        try {
-          const doc = parseDocument(content, path);
-          const servers = doc.mcpServers ?? doc.mcp_servers;
-          if (object(servers)) for (const [name, server] of Object.entries(servers)) {
-            mcpNames.add(name);
-            if (object(server) && (object(server.env) || object(server.headers)
-              ||
-                    (Array.isArray(server.args) && server.args.some((arg: unknown) => typeof arg === 'string' && /(?:--(?:api[-_]?key|token|secret|password)|(?:sk|key)-[a-z0-9]{12})/i.test(arg
-                          )
-                      )))) mcpSecrets.add(name);
-          }
-          if (object(doc.projects)) for (const project of Object.values(doc.projects)) {
-            if (object(project) && object(project.mcpServers)) projectMcpCount += Object.keys(project.mcpServers).length;
-          }
-        } catch (error) { if (declared) throw error; }
+        observeMcpSnapshot(content, path, declared);
+        appendProjectedSnapshots(snapshots, content, path, inputStat, file.selected);
       }
-      for (const { group, spec } of selected) {
-        const target = localPath(spec.target ?? path);
-        const projected = project(content, spec, group);
-        let count = (!spec.keys && !spec.omitKeys) || projected.toString('utf8') !== '{}' ? 1 : 0;
-        let mcpCount = 0;
-        if (/\.(?:json|toml)$/.test(path)) {
-          try {
-            const doc = parseDocument(projected, path), servers = doc.mcpServers ?? doc.mcp_servers;
-            mcpCount = object(servers) ? Object.keys(servers).length : 0;
-            if (group === 'mcp') count = mcpCount;
-            if (group === 'hooks') count = Array.isArray(doc.hooks) ? doc.hooks.length : object(doc.hooks) ? Object.values(doc.hooks).reduce<number>((total, hooks) => total + (Array.isArray(hooks)
-              ? hooks.reduce<number>((sum, entry: unknown) => sum + (object(entry) && Array.isArray(entry.hooks) ? entry.hooks.length : 1), 0) : 0), 0) : 0;
-          } catch { /* Unprojected files may be arbitrary user content. */ }
-        }
-        const item: Item = { id: itemId(path, spec), path, target, group, spec, hash: hash(projected), mode: inputStat.mode & 0o777, count, mcpCount };
-        items.push(item);
-        snapshots.push({ ...item, bytes: projected });
-      }
-    }
-    if (snapshots.length) newestMtime = Math.max(newestMtime, inputStat.mtimeMs);
+      if (snapshots.length) newestMtime = Math.max(newestMtime, inputStat.mtimeMs);
     } catch (error) {
-      options.signal?.throwIfAborted();
-      if (!missing(error)) {
-        const rejected = issue(path, error);
-        if (strict && rejected.reason === 'unreadable') throw new Error(`Cannot read declared configuration file ${path}; repair the file and retry the import`);
-        issues.push(rejected);
-      }
+      recordSourceReadFailure(path, error, strict, options, issues);
     }
     // Source failures are listed; destination writes and stale choices must fail the operation.
     // Keep at most one bounded source file in memory; large tree assets are streamed.
-    if (snapshots.length) {
-      await options.consume?.(snapshots);
+    if (snapshots.length) await options.consume?.(snapshots);
+  }
+
+  function selectImportFile({ path, selected, projectLink }: ImportFile, options: CollectOptions) {
+    const declared = selected.some((entry) => entry.path === path);
+    const wholeTree = !projectLink && selected.some(
+      (entry) =>
+        path.startsWith(entry.path.replace(/\/$/, '') + '/') &&
+        !entry.spec.keys &&
+        !entry.spec.omitKeys
+    );
+    const strict = selected.some((entry) => entry.path === path && options.strict?.({ group: entry.group, id: itemId(path, entry.spec) }));
+    return { declared, wholeTree, strict };
+  }
+
+  function linkedSourceIssue(root: string, input: string, home: ResolvedAgentHome, inputStat: Stats): AgentHomeImportIssue['reason'] | undefined {
+    const targetRel = relative(root, input).split(sep).join('/');
+    if (excluded(targetRel, home.carryExclusions)) return 'excluded';
+    if (!inputStat.isFile()) return 'unreadable';
+    return undefined;
+  }
+
+  function recordSourceReadFailure(
+    path: string, error: unknown, strict: boolean, options: CollectOptions, issues: AgentHomeImportIssue[],
+  ): void {
+    options.signal?.throwIfAborted();
+    if (!missing(error)) {
+      const rejected = issue(path, error);
+      if (strict && rejected.reason === 'unreadable') throw new Error(`Cannot read declared configuration file ${path}; repair the file and retry the import`);
+      issues.push(rejected);
     }
-  };
-  const paths = [...new Set(declarations.map((entry) => entry.path))].sort();
-  const parent = paths.some((path) => path.startsWith('../')) ? await realSource(dirname(home.userConfigRoot)) : root;
-  for (const path of paths) await visit(path, path.startsWith('../') ? parent : root, 0);
-  return { items, directories, issues, newestMtime, mcpSecrets: [...mcpSecrets], mcpNames: [...mcpNames], projectMcpCount };
+  }
+
+  function observeMcpSnapshot(content: Buffer, path: string, declared: boolean): void {
+    if (!/\.(?:json|toml)$/.test(path)) return;
+    try {
+      const doc = parseDocument(content, path);
+      const servers = doc.mcpServers ?? doc.mcp_servers;
+      if (object(servers)) for (const [name, server] of Object.entries(servers)) {
+        mcpNames.add(name);
+        if (object(server) && (object(server.env) || object(server.headers)
+          || (Array.isArray(server.args) && server.args.some((arg: unknown) =>
+            typeof arg === 'string' && /(?:--(?:api[-_]?key|token|secret|password)|(?:sk|key)-[a-z0-9]{12})/i.test(arg))))) mcpSecrets.add(name);
+      }
+      if (object(doc.projects)) for (const project of Object.values(doc.projects)) {
+        if (object(project) && object(project.mcpServers)) projectMcpCount += Object.keys(project.mcpServers).length;
+      }
+    } catch (error) { if (declared) throw error; }
+  }
+
+  function appendProjectedSnapshots(
+    snapshots: SnapshotItem[], content: Buffer, path: string, inputStat: Stats, selected: ImportDeclarations,
+  ): void {
+    for (const entry of selected) {
+      const { group, spec } = entry;
+      const projected = project(content, spec, group);
+      let count = (!spec.keys && !spec.omitKeys) || projected.toString('utf8') !== '{}' ? 1 : 0;
+      let mcpCount = 0;
+      if (/\.(?:json|toml)$/.test(path)) {
+        try {
+          const doc = parseDocument(projected, path), servers = doc.mcpServers ?? doc.mcp_servers;
+          mcpCount = object(servers) ? Object.keys(servers).length : 0;
+          if (group === 'mcp') count = mcpCount;
+          if (group === 'hooks') count = Array.isArray(doc.hooks) ? doc.hooks.length : object(doc.hooks) ? Object.values(doc.hooks).reduce<number>((total, hooks) => total + (Array.isArray(hooks)
+            ? hooks.reduce<number>((sum, entry: unknown) => sum + (object(entry) && Array.isArray(entry.hooks) ? entry.hooks.length : 1), 0) : 0), 0) : 0;
+        } catch { /* Unprojected files may be arbitrary user content. */ }
+      }
+      const item: Item = { ...itemMetadata(path, inputStat, entry), hash: hash(projected), count, mcpCount };
+      items.push(item);
+      snapshots.push({ ...item, bytes: projected });
+    }
+  }
 }
 
 export async function readAgentHomeMarker(home: ResolvedAgentHome, filename = AGENT_HOME_MARKER): Promise<AgentHomeMarker | null> {
@@ -429,15 +438,20 @@ async function writeMarker(home: ResolvedAgentHome, marker: unknown, filename = 
   try { await disk.rename(temporary, destination); }
   finally { await disk.rm(temporary, { force: true }); }
 }
+
+function linkType(source: string, target: string) {
+  return disk.stat(source).then(stat => stat.isDirectory() ? directoryLinkType(target) : 'file' as const, () => 'file' as const);
+}
+
 async function writeItem(
   home: ResolvedAgentHome, items: SnapshotItem[], mode: 'import' | 'upgrade' | 'repair' | 'reimport',
   guard?: (current: Buffer | null, currentHash?: string) => void,
   signal?: AbortSignal
 ): Promise<void> {
   signal?.throwIfAborted();
-  const target = join(home.configRoot, items[0]!.target);
-  await makeDirectory(home, dirname(target));
   const first = items[0]!;
+  const target = join(home.configRoot, first.target);
+  await makeDirectory(home, dirname(target));
   if (first.linkTarget !== undefined || first.sourceFile) {
     const before = await currentItemHash(home, first.target, first.spec);
     guard?.(null, before);
@@ -447,14 +461,7 @@ async function writeItem(
     const temporary = target + '.' + randomUUID();
     try {
       if (first.linkTarget !== undefined)
-        await disk.symlink(
-          first.linkTarget,
-          temporary,
-          await disk.stat(resolve(home.userConfigRoot, first.path)).then(
-            (stat) => (stat.isDirectory() ? 'dir' : 'file'),
-            () => 'file'
-          )
-        );
+        await disk.symlink(first.linkTarget, temporary, await linkType(resolve(home.userConfigRoot, first.path), first.linkTarget));
       else await streamImportFile(first.sourceFile!, temporary, first.hash, first.sourceRoot, signal);
       if ((await currentItemHash(home, first.target, first.spec)) !== before)
         throw new Error('Managed configuration changed; retry import');
@@ -480,7 +487,7 @@ async function writeItem(
     if (conflict) throw new Error(`Managed configuration already differs at ${conflict.target}; review the differences in Settings → Subscriptions before importing`);
     if (items.every((item) => hash(project(existing, item.spec, item.group)) === item.hash)) return;
   }
-  let bytes = items[0]!.bytes;
+  let bytes = first.bytes;
   if (projected) {
     // A CLI may have written defaults while it was being discovered. Add selected values
     // without removing unrelated runtime settings on the first import.
@@ -495,13 +502,10 @@ async function writeItem(
     }
     bytes = Buffer.from(target.endsWith('.toml') ? toml.stringify(current) : `${JSON.stringify(current, null, 2)}\n`);
   }
-  if (!existing) {
-    await disk.writeFile(target, bytes, { mode: items[0]!.mode, flag: 'wx' });
-    return;
-  }
-  await noLinks(home.configRoot, target).catch((error: unknown) => { if (!missing(error)) throw error; });
-  const temporary = `${target}.${randomUUID()}`;
-  await disk.writeFile(temporary, bytes, { mode: items[0]!.mode, flag: 'wx' });
+  if (existing) await noLinks(home.configRoot, target).catch((error: unknown) => { if (!missing(error)) throw error; });
+  const temporary = existing ? `${target}.${randomUUID()}` : target;
+  await disk.writeFile(temporary, bytes, { mode: first.mode, flag: 'wx' });
+  if (!existing) return;
   try {
     const current = await snapshot(home.configRoot, target);
     if (!current?.equals(existing)) throw new Error('Managed configuration changed; review the differences before importing');
@@ -551,11 +555,9 @@ export type AgentHomeDirectorySnapshot = {
   issues: AgentHomeImportIssue[];
 };
 
-/**
- * An already selected resource directory, using the same whole-tree reader/writer as home migration.
- * No home marker is read or written. Callers own source selection, admission and atomic publication.
- * destination must be an empty staging directory inside the managed shadow home.
- */
+const resourceRelativePath = (path: string) => path === '.' ? '' : path.replace(/^\.\//, '');
+
+/** Snapshot a selected resource without a home marker. Pass an empty managed stage to copy it for publication. */
 export async function snapshotAgentHomeDirectory(
   home: ResolvedAgentHome,
   source: string,
@@ -586,8 +588,7 @@ export async function snapshotAgentHomeDirectory(
       }
     } : undefined,
   });
-  const local = (path: string) => path === '.' ? '' : path.replace(/^\.\//, '');
-  const directories = collected.directories.map(({ path, mode }) => ({ path: local(path), mode }));
+  const directories = collected.directories.map(({ path, mode }) => ({ path: resourceRelativePath(path), mode }));
   if (options.destination) {
     // Include empty directories and restore their modes only after all file writes have finished.
     for (const directory of directories) {
@@ -610,7 +611,7 @@ export async function snapshotAgentHomeDirectory(
   options.signal?.throwIfAborted();
   return {
     files: collected.items.map(({ path, hash, mode, linkTarget }) => ({
-      path: local(path), hash, mode, ...(linkTarget !== undefined ? { linkTarget } : {}),
+      path: resourceRelativePath(path), hash, mode, ...(linkTarget !== undefined ? { linkTarget } : {}),
     })),
     directories,
     issues: collected.issues,
@@ -707,24 +708,33 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
       }
       await makeDirectory(target, target.configRoot);
       const root = options.groups.size || options.historyPaths?.length ? await realSource(home.userConfigRoot) : home.userConfigRoot;
+      const linkIssues: AgentHomeImportIssue[] = [];
+      const mode = existing?.skipped ? 'repair' : options.migratedFrom === 'shared' ? 'upgrade' : 'import';
       const { items, issues } = options.groups.size ? await collect(target, {
         root, groups: options.groups, strict: () => true,
         consume: async (snapshots) => {
           for (const entries of byTarget(snapshots)) {
-            const mode = existing?.skipped ? 'repair' : options.migratedFrom === 'shared' ? 'upgrade' : 'import';
-            await writeItem(target, entries, mode);
+            try { await writeItem(target, entries, mode); }
+            catch (error) {
+              // An OS-refused link is skipped while the other items finish importing.
+              if ((error as NodeJS.ErrnoException).syscall !== 'symlink') throw error;
+              linkIssues.push({ path: entries[0]!.path, reason: 'symlink' });
+            }
           }
-        }
-          }) : { items: [] as Item[], issues: [] as AgentHomeImportIssue[] };
+        },
+      }) : { items: [] as Item[], issues: [] as AgentHomeImportIssue[] };
+      // A link that was not made is not imported: the marker records only what landed.
+      const notLinked = new Set(linkIssues.map((entry) => entry.path));
+      issues.push(...linkIssues);
       stage = 'history';
       if (options.historyPaths?.length) issues.push(...(await copyAgentHomeHistory(target, options.historyPaths, root)));
       issues.push(...options.historyIssues ?? []);
       const marker: AgentHomeMarker = {
-        importedAt: (options.now ?? new Date()).toISOString(), sourceRoot: home.userConfigRoot,
-        groups: [...options.groups], files: Object.fromEntries(items.map((item) => [item.id, item.hash])),
-        ...(options.skip ? { skipped: true as const } : {}),
+        importedAt: (options.now ?? new Date()).toISOString(), sourceRoot: home.userConfigRoot, groups: [...options.groups],
+        files: Object.fromEntries(items.filter(item => !notLinked.has(item.path)).map(item => [item.id, item.hash])),
+        ...(options.skip ? { skipped: true } : {}),
         ...(options.migratedFrom ? { migratedFrom: options.migratedFrom } : {}),
-        ...options.upgradeSummary?.(issues)
+        ...options.upgradeSummary?.(issues),
       };
       stage = 'marker';
       if (options.prepareAfterPublish) {
@@ -753,11 +763,12 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
   }
 }
 
+
 /** Stream resumable transcripts separately from the configuration-file budget. */
 export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: readonly string[], sourceRoot?: string, signal?: AbortSignal): Promise<AgentHomeImportIssue[]> {
   const root = sourceRoot ?? (await realSource(home.userConfigRoot));
   const issues: AgentHomeImportIssue[] = [];
-  const visit = async (path: string, depth: number): Promise<void> => {
+  const visit = async (path: string): Promise<void> => {
     signal?.throwIfAborted();
     if (excluded(path, home.credentialPaths)) { issues.push({ path, reason: 'sensitive' }); return; }
     const source = join(root, localPath(path)), target = join(home.configRoot, localPath(path));
@@ -769,48 +780,36 @@ export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: reado
         const link = await importedLinkTarget(home, source, paths, root);
         await makeDirectory(home, dirname(target));
         try {
-          await disk.symlink(
-            link,
-            target,
-            await disk.stat(source).then(
-              (stat) => (stat.isDirectory() ? 'dir' : 'file'),
-              () => 'file'
-            )
-          );
+          await disk.symlink(link, target, await linkType(source, link));
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-          if (
-            !(await disk.lstat(target)).isSymbolicLink() ||
-            (await disk.readlink(target)) !== link
-          )
+          if (!(await disk.lstat(target)).isSymbolicLink() || (await disk.readlink(target)) !== link)
             issues.push({ path, reason: 'sourceChanged' });
         }
         return;
       }
       if (before.isDirectory()) {
-        for (const name of (await disk.readdir(source)).sort()) await visit(`${path}/${name}`, depth + 1);
+        for (const name of (await disk.readdir(source)).sort()) await visit(`${path}/${name}`);
         return;
       }
       if (!before.isFile()) {
         issues.push({ path, reason: 'unreadable' });
         return;
       }
-      const input = await disk.open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      const input = await disk.open(source, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         const opened = await input.stat();
         if (opened.ino !== before.ino || opened.dev !== before.dev) throw Object.assign(new Error('Source changed'), { code: 'ESTALE' });
         await makeDirectory(home, dirname(target));
         let output;
         try { output = await disk.open(target, 'wx', before.mode & 0o777); created = true; }
-        catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-            if (
-              (await disk.stat(target)).size !== before.size ||
-              (await streamImportFile(target)) !== (await streamImportFile(source))
-            )
-              issues.push({ path, reason: 'sourceChanged' });
-            return;
-          }
-          throw error; }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+          const sameSize = (await disk.stat(target)).size === before.size;
+          if (!sameSize || (await streamImportFile(target)) !== (await streamImportFile(source)))
+            issues.push({ path, reason: 'sourceChanged' });
+          return;
+        }
         let read = 0;
         try {
           const buffer = Buffer.alloc(64 * 1024);
@@ -819,8 +818,7 @@ export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: reado
             const result = await input.read(buffer, 0, buffer.length, null);
             if (!result.bytesRead) break;
             if (read + result.bytesRead > before.size) throw Object.assign(new Error('Source changed'), { code: 'ESTALE' });
-            let written = 0;
-            while (written < result.bytesRead) {
+            for (let written = 0; written < result.bytesRead;) {
               written += (await output.write(buffer, written, result.bytesRead - written, null)).bytesWritten;
             }
             read += result.bytesRead;
@@ -839,7 +837,7 @@ export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: reado
       if (!missing(error)) issues.push(issue(path, error));
     }
   };
-  for (const path of paths) await visit(localPath(path), 0);
+  for (const path of paths) await visit(localPath(path));
   return issues;
 }
 export async function diffAgentHome(home: ResolvedAgentHome, signal?: AbortSignal): Promise<{ entries: AgentHomeDiffEntry[]; issues: AgentHomeImportIssue[] }> {
@@ -865,14 +863,18 @@ export async function diffAgentHome(home: ResolvedAgentHome, signal?: AbortSigna
     // A rejected source is unreadable, never proof of a deletion.
     if (!item && issues.some((entry) => path === entry.path || path.startsWith(`${entry.path}/`))) continue;
     const uncertain = !base && marker.legacyBaseline === true;
-    const state: AgentHomeDiffState = !item ? 'userDeleted' : !base
-      ? managedHash === item.hash ? 'unchanged' : managedHash || uncertain ? 'bothChanged' : 'userAdded'
-      : item.hash === base ? managedHash === base ? 'unchanged' : 'guguChanged'
-          : managedHash === base ? 'userChanged' : managedHash === item.hash ? 'unchanged' : 'bothChanged';
+    const state = diffEntryState(item?.hash, base, managedHash, uncertain);
     entries.push({ id, path, group, state, ...(uncertain ? { uncertain: true } : {}),
       revision: hash(stable({ base, user: item?.hash, managed: managedHash })) });
   }
   return { entries, issues };
+}
+function diffEntryState(user: string | undefined, base: string | undefined, managed: string | undefined, uncertain: boolean): AgentHomeDiffState {
+  if (user === undefined) return 'userDeleted';
+  if (managed === user) return 'unchanged';
+  if (!base) return managed || uncertain ? 'bothChanged' : 'userAdded';
+  if (user === base) return 'guguChanged';
+  return managed === base ? 'userChanged' : 'bothChanged';
 }
 export async function reimportAgentHome(home: ResolvedAgentHome, decisions: ReadonlySet<string>, expected?: ReadonlyMap<string, string>, signal?: AbortSignal) {
   signal?.throwIfAborted();
@@ -902,9 +904,8 @@ export async function reimportAgentHome(home: ResolvedAgentHome, decisions: Read
           await writeItem(home, entries, 'reimport', (current, currentHash) => {
             for (const item of entries) {
               const managed = currentHash ?? (current ? hash(project(current, item.spec, item.group)) : undefined);
-              if (revisions.get(item.id) !== hash(stable({ base: marker.files[item.id], user: item.hash, managed }))) {
-                throw new Error('Configuration changed; review the differences again before importing');
-              }
+              const revision = hash(stable({ base: marker.files[item.id], user: item.hash, managed }));
+              if (revisions.get(item.id) !== revision) throw new Error('Configuration changed; review the differences again before importing');
             }
           }, signal);
           committed.push(...entries.map(({ id, hash, group }) => ({ id, hash, group })));
@@ -912,9 +913,8 @@ export async function reimportAgentHome(home: ResolvedAgentHome, decisions: Read
       }
     });
   } catch (error) {
-    // A cancelled collection may already have published complete files. Keep
-    // their existing marker baselines in step; unpublished temporary files are
-    // cleaned by writeItem. A retry can then resume without inventing conflicts.
+    // A completed write survives cancellation. Commit its marker so the retry does not treat it as a new conflict.
+    // A retry uses the marker for files that finished publishing before cancellation.
     if (signal?.aborted && committed.length) await commitMarker(committed);
     throw error;
   }

@@ -3,7 +3,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { formatAttachmentMetadata, inferAttachmentKind, resolveFileMimeType, sniffFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { rendererLogger } from '../../lib/log'
-import { imageSize } from '../../lib/imagePreview'
+import { acquireFilePreview, imageSize } from '../../lib/imagePreview'
 import { SEND_GROUP_MAX_FILES, type AttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
 import { attachmentsEndpoint, prepareChatAttachment, type PreparedChatAttachment } from '../../lib/attachmentsEndpoint'
 import { requireThreadCapableChat } from '../../lib/chatThreadGate'
@@ -28,7 +28,8 @@ type Words = { caption?: string; annotations?: TurnAnnotation[] }
 
 export async function placeholderRow(file: File, words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; threadRootId?: string | null; isThreadRoot?: boolean }, sendGroup?: SendGroup) {
   const dimensions: MessageItem['image_dimensions'] = inferAttachmentKind(file) === 'image' ? await imageSize(file) : undefined
-  const previewUrl = URL.createObjectURL(file)
+  const preview = acquireFilePreview(file)
+  const previewUrl = preview.url
   const message: MessageItem = {
     id: crypto.randomUUID(),
     chat_id: args.chatId,
@@ -60,7 +61,7 @@ export async function placeholderRow(file: File, words: Words | undefined, args:
     ...(words?.annotations?.length ? { annotations: words.annotations } : {}),
   }
   // The row reads its file from this device until it is delivered (then under its committed address) or discarded.
-  holdSentFile(message.id, file, previewUrl)
+  holdSentFile(message.id, file, previewUrl, dimensions ?? undefined, preview.release)
   const release = () => { dropSentFile(message.id) }
   return { message, release }
 }
@@ -76,6 +77,8 @@ type BatchArgs = {
   isThreadRoot?: boolean
   caption?: string
   annotations?: TurnAnnotation[]
+  /** The files among them sent read-only: the commit makes each a file nobody can change. */
+  readOnly?: ReadonlySet<File>
   outbox: Pick<OutboxWiring, 'stageAttachment' | 'commitAttachment' | 'failAttachmentUpload'> & { outbox: Pick<OutboxWiring['outbox'], 'discard'> }
   appendMessage: (message: MessageItem) => void
 }
@@ -134,7 +137,7 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
     for (const [index, row] of rows.entries()) {
       await commitWhenPrepared(args, args.files[index], row, prepared[index], timings[index], index === captionIndex ? words : undefined, sendGroups[index])
     }
-  })().catch((error) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(error) }, 'attachment failure not recorded'))
+  })().catch((error: unknown) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(error) }, 'attachment failure not recorded'))
   return rows.at(-1)?.message.id
 }
 
@@ -145,7 +148,7 @@ async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, p
     const again = attachmentSendTiming(row.message.id, args.chatId)
     const [retried] = prepareAll([file], attachmentsEndpoint(), { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper }, [again])
     void commitWhenPrepared(args, file, row, retried, again, words, sendGroup)
-      .catch((failure) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(failure) }, 'attachment failure not recorded'))
+      .catch((failure: unknown) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(failure) }, 'attachment failure not recorded'))
   }
   try {
     const prepared = await preparing
@@ -157,6 +160,7 @@ async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, p
       ...(words?.caption ? { caption: words.caption } : {}),
       ...(words?.annotations?.length ? { annotations: words.annotations } : {}),
       ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size } : {}),
+      ...(args.readOnly?.has(file) ? { read_only: true } : {}),
     }, timing, undefined, uploadAgain)
   } catch (error) {
     rendererLogger('chat/send').error({ chatId: args.chatId, messageId: row.message.id, error: String(error) }, 'attachment send failed')

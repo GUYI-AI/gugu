@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
-import { takeBirthGroup } from '@main/core/sessions/birth-groups';
+import { birthGroupOfConfig } from '@shared/core/sessions/create-session';
 import { createSession } from './createSession';
-import { setTaskNamer } from '../task-name';
+import { setSessionNamer } from '../session-name';
 
-// Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
-beforeEach(() => setTaskNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
-afterEach(() => setTaskNamer(null));
+// Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
+beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
+afterEach(() => setSessionNamer(null));
 
 const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
@@ -240,24 +240,9 @@ describe('createTask', () => {
       expect(mocks.recordSessionPlatformModel).not.toHaveBeenCalled();
     });
 
-    // 群成员里「新建 Agent」:会话一建好就记下那个群,身份第一次建出来时进群 —— 与 session_spawn 的 chat_id 同一条 birth-groups。
-    it('生在群里:记下那个群;不带群就什么都不记', async () => {
-      const params = {
-        projectId: 'project-1',
-        sessionConfig: { version: '1' as const, name: 'Test Task', initialSession },
-        workspaceConfig: {
-          version: '2' as const,
-          workspace: { kind: 'repository-instance' as const, workspaceId: 'ws-repo-1' },
-        },
-      };
-      await createSession({ ...params, birthGroup: { chatId: 'chat-group-1', asTask: true } });
-      expect(takeBirthGroup('conv-1')).toEqual({ chatId: 'chat-group-1', asTask: true });
-      await createSession(params);
-      expect(takeBirthGroup('conv-1')).toBeNull();
-    });
-
-    // #2599 the group is also kept on the row: the left sidebar places the agent there, whatever groups it joins later.
-    it('records the group it was born in on the row; no group, nothing recorded', async () => {
+    // #2599 the group is kept on the row: the left sidebar places the agent there, and its identity's first mint joins it —
+    // after a restart too.
+    it('records the group it was born in, and how it sits there, on the row; no group, nothing recorded', async () => {
       const params = {
         projectId: 'project-1',
         sessionConfig: { version: '1' as const, name: 'Test Task', initialSession },
@@ -268,10 +253,13 @@ describe('createTask', () => {
       };
       const { captured } = setupTransactionMock();
       await createSession({ ...params, birthGroup: { chatId: 'chat-group-1', asTask: false } });
-      expect((captured[0] as { config: Record<string, unknown> }).config.birthChatId).toBe('chat-group-1');
+      const config = () => (captured.at(-1) as { config: { birthChatId?: string; birthJoinAnnounced?: true } }).config;
+      expect(birthGroupOfConfig(config())).toEqual({ chatId: 'chat-group-1', asTask: false });
+      await createSession({ ...params, birthGroup: { chatId: 'chat-group-1', asTask: true } });
+      expect(config()).not.toHaveProperty('birthJoinAnnounced');
+      expect(birthGroupOfConfig(config())).toEqual({ chatId: 'chat-group-1', asTask: true });
       await createSession(params);
-      expect((captured[0] as { config: Record<string, unknown> }).config).not.toHaveProperty('birthChatId');
-      takeBirthGroup('conv-1');
+      expect(config()).not.toHaveProperty('birthChatId');
     });
 
   });

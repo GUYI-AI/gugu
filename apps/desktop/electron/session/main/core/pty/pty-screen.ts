@@ -22,14 +22,14 @@ import type { PtyDimensions } from './pty';
  * agent 屏幕快照的缺省回滚;普通终端由 LocalTerminalProvider 传入与前端一致的一万行,供关闭视图后重建。
  * 回滚越长,主进程每条写满的终端多占一份(每行 = 列数 × 12 字节)。全屏 TUI 在备用屏里,这一项与它无关。
  */
-export const SCREEN_SCROLLBACK_LINES = 1_000;
+const SCREEN_SCROLLBACK_LINES = 1_000;
 
 /**
  * 切快照时,解析多久毫无进展就算停了。正常是毫秒级(要等的只是已经到了、还没解析完的输出);积压大时只要还在往前解析
  * 就接着等。毫无进展说明这块屏幕的解析停了(xterm 的解析器在发布产物里抛过,抛一次写入循环就再也不走,#4904)。
  * spec task-renderer:回放解析必须有界等待,停了就记录、照常接上实时输出,❌ 让终端卡在连接中或全黑。
  */
-export const SNAPSHOT_STALL_MS = 10_000;
+const SNAPSHOT_STALL_MS = 10_000;
 
 /** 跨批次记着的「还没收尾的那个转义序列」最多这么长;更长的(超大的 OSC 52 剪贴板)接不上就算了。 */
 const MAX_CARRY = 64 * 1024;
@@ -97,16 +97,11 @@ export class PtyScreen {
   private reply: ((data: string) => void) | null = null;
 
   constructor(
-    size: PtyDimensions,
+    { cols, rows }: PtyDimensions,
     private readonly stallMs = SNAPSHOT_STALL_MS,
     private readonly scrollback = SCREEN_SCROLLBACK_LINES,
   ) {
-    this.terminal = new Terminal({
-      cols: size.cols,
-      rows: size.rows,
-      scrollback: this.scrollback,
-      allowProposedApi: true,
-    });
+    this.terminal = new Terminal({ cols, rows, scrollback: this.scrollback, allowProposedApi: true });
     this.terminal.loadAddon(this.serializer);
     // xterm.js 6.0 的 DECRQM(`CSI ? Ps $ p`)在发布产物里抛 ReferenceError(#4904),抛在解析里 ⇒ 写入循环就此停住。
     // 渲染层在 pty.ts 绕过同一处;这里只吞掉,❌ 应答 —— 应答是看得见终端的那个视图的事。

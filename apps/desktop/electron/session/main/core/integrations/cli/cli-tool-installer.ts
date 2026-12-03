@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import type { IntegrationCliTool } from '@gugu/session-plugins/integrations';
 import JSZip from 'jszip';
 import { log } from '@main/lib/logger';
-import { resolvesInside } from '../../extensions/path-containment';
+import { resolvesInside } from '@shared/extensions/path-containment';
 import { cliToolsRoot } from './cli-paths';
 import { preinstalledCliDirectory, preinstalledCliVersions } from './cli-preinstalled';
 import { DWS_LINUX_PRODUCT, installManagedProduct, managedProductRoot } from './cli-managed-products';
@@ -55,7 +55,7 @@ export function cliInstallProgress(tool: IntegrationCliTool): CliInstallProgress
 }
 
 /** 这个工具的登录态目录(断开 = 删掉它)。 */
-export function cliToolHome(tool: IntegrationCliTool, guguHome?: string): string {
+function cliToolHome(tool: IntegrationCliTool, guguHome?: string): string {
   return path.join(cliToolsRoot(guguHome), tool, 'home');
 }
 
@@ -195,7 +195,7 @@ async function downloadNpmPackage(pkg: CliPackage, workDir: string, report: Repo
 }
 
 /** 多久没收到新字节就算卡住。只按这个判、❌ 按总时长判:国内云上拉 GitHub 只有几十 KB/s,十几 MB 要下十来分钟,得让它下完。 */
-export const CLI_DOWNLOAD_STALL_MS = 60_000;
+const CLI_DOWNLOAD_STALL_MS = 60_000;
 
 class DownloadStalledError extends Error {
   constructor(file: string, stallMs: number) {
@@ -245,7 +245,7 @@ async function installTmeetSkills(staging: string, report: ReportProgress): Prom
 }
 
 /** 中途断了(对端关连接、卡住、5xx)最多下几次。国内云上慢链路一下十来分钟,中途断一次很常见。 */
-export const CLI_DOWNLOAD_ATTEMPTS = 4;
+const CLI_DOWNLOAD_ATTEMPTS = 4;
 
 class DownloadHttpError extends Error {
   constructor(url: string, readonly status: number) {
@@ -259,7 +259,7 @@ function retriesDownload(error: unknown): boolean {
   return !(error instanceof DownloadHttpError && error.status >= 400 && error.status < 500 && error.status !== 429);
 }
 
-export interface DownloadOptions {
+interface DownloadOptions {
   /** 多久没进新字节算卡住。 */
   stallMs?: number;
   attempts?: number;
@@ -271,7 +271,7 @@ export interface DownloadOptions {
  * 边下边算摘要;返回摘要(按 `encoding`)。`stallMs` 没进新字节就以「卡住」失败,慢但在动的下载照样下完。
  * 中途断了就再下:服务器认 Range 就从断处接着下(❌ 十几 MB 从头再等十分钟),不认就从头。
  */
-export async function downloadTo(
+async function downloadTo(
   url: string,
   file: string,
   algorithm: 'sha256' | 'sha512',
@@ -287,7 +287,7 @@ export async function downloadTo(
     try {
       return await downloadWatched(url, file, algorithm, encoding, report, watch, offset, (value) => (resumable = value));
     } catch (thrown) {
-      const error = watch.signal.aborted ? watch.signal.reason : thrown;
+      const error: unknown = watch.signal.aborted ? watch.signal.reason : thrown;
       if (attempt >= attempts || !retriesDownload(error)) throw error;
       log.warn('Connector tool download broke off; downloading again', {
         file: fileName,

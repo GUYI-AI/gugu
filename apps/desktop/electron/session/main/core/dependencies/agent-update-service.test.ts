@@ -51,6 +51,42 @@ describe('AgentUpdateService 的「有新版本」判据', () => {
       expect(version).toHaveBeenCalledOnce();
     } finally { version.mockRestore(); platformBuild.mockRestore(); }
   });
+  it('a pinned source shows and probes its pin, not latest (OpenCode 2.x pinned at 2.4.3)', async () => {
+    const version = vi.spyOn(LatestVersionService.prototype, 'fetchLatestVersion').mockResolvedValue('2.4.3');
+    const platformBuild = vi.spyOn(LatestVersionService.prototype, 'probePlatformBuild').mockResolvedValue('ok');
+    try {
+      const service = new AgentUpdateService();
+      await service.fetchInstallSourceVersions('opencode', [{ method: 'mise', command: 'install', registry: 'official', registryPackage: '@opencode/cli', registryVersion: '2.4.3' }], { platform: 'linux', arch: 'x64' } as never);
+      expect(version).toHaveBeenCalledWith({ kind: 'npm', package: '@opencode/cli', version: '2.4.3' }, 'official');
+      expect(platformBuild).toHaveBeenCalledWith('@opencode/cli', 'official', expect.anything(), '2.4.3');
+    } finally { version.mockRestore(); platformBuild.mockRestore(); }
+  });
+  it('reads a pinned npm version and its platform build from the same pinned manifest', async () => {
+    const fetch = vi.spyOn(egress, 'fetch').mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith('/2.4.3-linux-x64')) return new Response(null, { status: 404 });
+      if (path.endsWith('/2.4.3')) return Response.json({
+        version: '2.4.3',
+        optionalDependencies: { '@opencode/cli-linux-x64': 'npm:@opencode/cli@2.4.3-linux-x64' },
+      });
+      return Response.json({ version: '9.9.9' });
+    });
+    try {
+      const service = new LatestVersionService();
+      const source = { kind: 'npm', package: '@opencode/cli' } as const;
+      const values = await Promise.all([
+        service.fetchLatestVersion({ ...source, version: '2.4.3' }, 'official'),
+        service.probePlatformBuild(source.package, 'official', { platform: 'linux', arch: 'x64' }, '2.4.3'),
+        service.fetchLatestVersion(source, 'official'),
+      ]);
+      expect(values).toEqual(['2.4.3', 'missing', '9.9.9']);
+      expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+        'https://registry.npmjs.org/%40opencode%2Fcli/2.4.3',
+        'https://registry.npmjs.org/%40opencode%2Fcli/latest',
+        'https://registry.npmjs.org/%40opencode%2Fcli/2.4.3-linux-x64',
+      ]);
+    } finally { fetch.mockRestore(); }
+  });
   it('自己装的那份落后了、咕咕装得了这一家 → 照实报新版本(点「更新」= 咕咕装一份最新的切过去)', () => {
     const inst = enrich(descriptor(['mise']), '0.84.2', '0.87.0');
     expect(inst.updateAvailable).toBe(true);

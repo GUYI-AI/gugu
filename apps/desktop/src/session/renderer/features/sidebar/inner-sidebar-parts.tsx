@@ -2,7 +2,7 @@ import './inner-sidebar-head.css';
 import { Button } from '@/components/ui/Button';
 import { PanelToggleIcon } from '@/components/PanelToggleIcon';
 import { SquarePen } from '@/lib/icons';
-import { Fragment, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useContext, type CSSProperties, type ReactNode } from 'react';
 import { Chip } from '@/components/ui/Chip';
 import { TITLEBAR_ACTION_SLOT_GAP_PX, TITLEBAR_ACTION_SLOT_WIDTH_PX } from '@/lib/window-chrome';
 import { Button as TabStripButton } from '@renderer/lib/ui/button';
@@ -10,7 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/toolti
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { INNER_FOLD_FADES, INNER_FOLD_LINE } from '@renderer/lib/layout/inner-fold-paint';
 import { cn } from '@renderer/utils/utils';
-import { setInnerSidebarFolded } from './inner-sidebar-fold';
+import { FoldThisColumn } from './inner-sidebar-fold';
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -25,7 +25,7 @@ import {
  * card (inner-sidebar-head.css [data-inner-module-stack]). The head row is not a module: it stays on the card as the group's
  * title. `open` = the one module opened in place (the topics' "All"): it takes the panel and the others step aside.
  */
-export type InnerModule = { id: string; node: ReactNode };
+type InnerModule = { id: string; node: ReactNode };
 export function InnerModuleStack({ modules, open = null }: { modules: readonly InnerModule[]; open?: string | null }) {
   const shown = open ? modules.filter((module) => module.id === open) : modules;
   return (
@@ -75,7 +75,7 @@ export function InnerHeadRowLayout({
   onOpen: (beside: boolean) => void;
   /** 行尾的钮有几枚,名字给它们让出的宽度按它算。 */
   trailingButtons: number;
-  createAction?: { label: string; onClick: () => void };
+  createAction?: { label: string; onClick: () => void; active?: boolean };
   children: ReactNode;
 }) {
   const reserve = 8 + HEAD_BUTTON_PX * trailingButtons + HEAD_BUTTON_GAP_PX * Math.max(0, trailingButtons - 1);
@@ -100,7 +100,7 @@ export function InnerHeadRowLayout({
             {tag ? <Chip>{tag}</Chip> : null}
           </span>
         </SidebarMenuButton>
-        {createAction ? <Button variant="ghost" size="sm" className="gg-inner-head-create window-no-drag-region" data-inner-head-create="" onClick={createAction.onClick}><SquarePen size={14} /><span>{createAction.label}</span></Button> : null}
+        {createAction ? <Button variant="ghost" size="sm" className="gg-inner-head-create window-no-drag-region" data-inner-head-create="" aria-pressed={createAction.active} onClick={createAction.onClick}><SquarePen size={14} /><span>{createAction.label}</span></Button> : null}
         <span className="absolute inset-y-0 right-2 flex items-center gap-1" data-inner-head-actions="">
           {children}
         </span>
@@ -109,16 +109,19 @@ export function InnerHeadRowLayout({
   );
 }
 
-/** 头一行最右那枚，收起这一列（#2548 ⑤）。 */
-export function InnerSidebarFoldButton() {
+/** 头一行最右那枚，收起整屏的会话列表；收起后屏幕左上角同一枚展开它(home-column)。 */
+export function InnerSidebarFoldButton({ open = true, onClick }: { open?: boolean; onClick?: () => void }) {
   const { translate } = useSessionMessages();
-  const label = translate('sidebar.collapseInner');
+  const foldThisColumn = useContext(FoldThisColumn);
+  const press = onClick ?? foldThisColumn;
+  if (!press) throw new Error('a column fold button is drawn outside the shared screen column');
+  const label = translate(open ? 'sidebar.collapseInner' : 'sidebar.expandInner');
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <TabStripButton size="icon-sm" variant="ghost" className="window-no-drag-region" aria-label={label} data-inner-head-fold="" onClick={() => setInnerSidebarFolded(true)}>
-            <PanelToggleIcon open />
+          <TabStripButton size="icon-sm" variant="ghost" className="window-no-drag-region" aria-label={label} data-inner-head-fold={open ? '' : undefined} onClick={press}>
+            <PanelToggleIcon open={open} />
           </TabStripButton>
         }
       />

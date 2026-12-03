@@ -1,10 +1,9 @@
 import { creditDecimal, creditUnits } from '@gugu/core/billing/creditAmount'
 import { TeamResponseError, teamStopReason } from './errors'
-import { verifiedTeamRealtimeScope } from '../../../shared/team-realtime'
 import type {
   CurrentAccountContext, CurrentTeamContext, MyTeamUsage, TeamBillingSummary, TeamDirectoryMember,
   TeamMember, TeamMemberState, TeamMembership, TeamMonthScope, TeamPageResult, TeamProfile, TeamRole,
-  TeamDirectorySummary,
+  TeamDirectorySummary, TeamTopupRecord,
 } from './types'
 
 export function object(value: unknown, field: string): Record<string, unknown> {
@@ -15,7 +14,7 @@ export function text(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) throw new TeamResponseError(field)
   return value
 }
-export function nullableText(value: unknown, field: string): string | null {
+function nullableText(value: unknown, field: string): string | null {
   if (value === null || typeof value === 'string') return value
   throw new TeamResponseError(field)
 }
@@ -41,7 +40,7 @@ export function memberState(value: unknown): TeamMemberState {
   if (value !== 'active' && value !== 'disabled' && value !== 'invited' && value !== 'provisioning') throw new TeamResponseError('state')
   return value
 }
-export function monthScope(value: unknown): TeamMonthScope {
+function monthScope(value: unknown): TeamMonthScope {
   const row = object(value, 'scope')
   const starts_at = text(row.starts_at, 'scope.starts_at'), ends_at = text(row.ends_at, 'scope.ends_at')
   const label = text(row.label, 'scope.label')
@@ -77,11 +76,9 @@ export function membership(value: unknown): TeamMembership {
 export function profile(value: unknown): TeamProfile {
   const row = object(value, 'profile'), team = object(row.team, 'team'), person = object(row.profile, 'profile.profile')
   const member = membership(row.membership), membership_revision = revision(row.membership_revision, 'membership_revision')
-  const realtime_namespace = text(row.realtime_namespace, 'realtime_namespace')
   if (member.revision !== membership_revision) throw new TeamResponseError('membership_revision')
-  verifiedTeamRealtimeScope({ teamId: text(team.id, 'team.id'), memberId: member.id, membershipRevision: membership_revision, namespace: realtime_namespace })
   const pending = row.pending_email_change == null ? null : object(row.pending_email_change, 'pending_email_change')
-  return { realtime_namespace, membership_revision, team: { id: text(team.id, 'team.id'), name: text(team.name, 'team.name') }, membership: member,
+  return { membership_revision, team: { id: text(team.id, 'team.id'), name: text(team.name, 'team.name') }, membership: member,
     profile: { name: text(person.name, 'profile.name'), avatar: nullableText(person.avatar, 'profile.avatar'),
       bio: nullableText(person.bio, 'profile.bio'), email: text(person.email, 'profile.email') }, entitlements: object(row.entitlements, 'entitlements'),
     pending_email_change: pending ? { challenge_id: text(pending.challenge_id, 'challenge_id'), new_email: text(pending.new_email, 'new_email'), expires_at: text(pending.expires_at, 'expires_at') } : null }
@@ -149,4 +146,13 @@ export function directorySummary(value: unknown): TeamDirectorySummary {
   return { team_id: text(row.team_id, 'team_id'), team_name: text(row.team_name, 'team_name'), total_count, matching_count,
     team_balance_credits: credits(row.team_balance_credits, 'team_balance_credits'), billing_revision: revision(row.billing_revision, 'billing_revision'),
     scope: monthScope(row.scope), unit: { version: 2, currency: 'CNY', face_value: 1 }, members, next_cursor }
+}
+export function topupOrders(value: unknown): { orders: TeamTopupRecord[]; next_cursor: string | null } {
+  const row = object(value, 'orders')
+  return { orders: list(row.orders, 'orders').map(value => {
+    const order = object(value, 'order'), created_at = text(order.created_at, 'order.created_at'), amount_cny = text(order.amount_cny, 'order.amount_cny')
+    if (!Number.isFinite(Date.parse(created_at)) || !/^\d+\.\d{2}$/.test(amount_cny)
+      || (order.status !== 'paid' && order.status !== 'refunded' && order.status !== 'partially_refunded')) throw new TeamResponseError('order')
+    return { out_trade_no: text(order.out_trade_no, 'order.out_trade_no'), created_at, credits: credits(order.credits, 'order.credits'), amount_cny, status: order.status }
+  }), next_cursor: nullableText(row.next_cursor, 'next_cursor') }
 }

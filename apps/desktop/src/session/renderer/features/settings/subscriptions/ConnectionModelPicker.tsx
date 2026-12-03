@@ -1,21 +1,9 @@
 import type { CustomModelMeta, ModelProtocol } from '@gugu/session-core/models/custom-model'
 import type { ConnectionModelList, CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config'
-import { metadataSeparator } from '@/i18n/format'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
 import { Input } from '@renderer/lib/ui/input'
-import {
-  Combobox,
-  ComboboxChip,
-  ComboboxChips,
-  ComboboxChipsInput,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxValue,
-  useComboboxAnchor
-} from '@renderer/lib/ui/combobox'
+import { Autocomplete, ComboboxBareInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList } from '@renderer/lib/ui/combobox'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { errorText } from './subscription-queries'
 
@@ -34,187 +22,106 @@ export type ConnectionModelSource =
  * `endpoints`: what the background check found the typed address speaks (only for a `baseUrl` source; may be empty).
  * `undecided`: the protocols the check could not decide, neither taken nor answered no to: it ran out of time, could not
  * reach the address or did not get to ask (gugu-dev#1617).
+ * `reading` with `models`: the address has listed them, and which protocols it speaks is still being asked.
  */
 export type ModelList =
   | { kind: 'waiting' }
-  | { kind: 'reading' }
+  | { kind: 'reading'; models?: string[] }
   | { kind: 'listed'; models: string[]; endpoints?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[] }
   | { kind: 'unlisted'; reason: Extract<ConnectionModelList, { kind: 'unlisted' }>['reason']; endpoints?: CustomModelMeta['endpoints']; refused?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[] }
   | { kind: 'failed'; message: string }
 
-/** 手填的几个模型名:逗号(中英文)、空格、换行都算隔开;去空、去重。 */
-export function parseModelNames(text: string): string[] {
-  return [...new Set(text.split(/[\s,，]+/).map((name) => name.trim()).filter(Boolean))]
-}
-
 /** The background check's answer as the model list a typed address gives. */
 export function probeModelList(probe: CustomModelProtocolProbe): ModelList {
-  const { models, failures } = probe
+  const { models, failures, endpoints } = probe
   const undecided = failures.flatMap(({ step, reason }) => step !== 'models' && reason !== 'refused' && reason !== 'unauthorized' && reason !== 'model-not-found' ? [step] : [])
-  const endpoints = probe.endpoints
-  if (models.length) return { kind: 'listed', models, endpoints, ...(undecided.length ? { undecided } : {}) }
-  if (failures.some(({ reason }) => reason === 'unauthorized')) return { kind: 'unlisted', reason: 'unauthorized', endpoints, refused: probe.refused ?? [], ...(undecided.length ? { undecided } : {}) }
+  const undecidedField = undecided.length ? { undecided } : {}
+  if (models.length) return { kind: 'listed', models, endpoints, ...undecidedField }
+  if (failures.some(({ reason }) => reason === 'unauthorized')) return { kind: 'unlisted', reason: 'unauthorized', endpoints, refused: probe.refused ?? [], ...undecidedField }
   // The address answered, just without a list (or only that it does not offer the model it was asked about): the person
   // names the model and the check reruns with it on save.
-  if (endpoints.length || probe.unserved?.length || failures.some(({ step, reason }) => step === 'models' && reason === 'no-list')) return { kind: 'unlisted', reason: 'no-list', endpoints, ...(undecided.length ? { undecided } : {}) }
-  const failure = failures.find(({ reason }) => reason !== 'no-list' && reason !== 'no-model' && reason !== 'refused' && reason !== 'model-not-found')
-  const reason = failure?.reason
-  return { kind: 'unlisted', reason: reason && reason !== 'no-model' && reason !== 'refused' && reason !== 'model-not-found' ? reason : 'unreachable', endpoints, ...(undecided.length ? { undecided } : {}) }
+  if (endpoints.length || probe.unserved?.length || failures.some(({ step, reason }) => step === 'models' && reason === 'no-list')) return { kind: 'unlisted', reason: 'no-list', endpoints, ...undecidedField }
+  const reason = failures.map(failure => failure.reason).find(reason => reason !== 'no-list' && reason !== 'no-model' && reason !== 'refused' && reason !== 'model-not-found')
+  return { kind: 'unlisted', reason: reason ?? 'unreachable', endpoints, ...undecidedField }
 }
 
-/** key / 地址一变就重读(表单里打字时等 400ms 停下再读);已存的连接立刻读。 */
-export function useConnectionModelList(
-  machine: string | null,
-  source: ConnectionModelSource | null,
-  refresh = 0,
-): ModelList {
+/** The models a list names so far: the read's answer, or what the address listed while its protocols are still asked. */
+export function listedModels(list: ModelList): string[] {
+  return list.kind === 'listed' || list.kind === 'reading' ? list.models ?? [] : []
+}
+
+// Typed credentials debounce; saved connections read immediately. An address lists models before its slower probe finishes.
+export function useConnectionModelList(machine: string | null, source: ConnectionModelSource | null): ModelList {
   const sourceKey = source ? JSON.stringify(source) : ''
-  const [list, setList] = useState<ModelList>({ kind: 'waiting' })
+  const [read, setRead] = useState<{ key: string; list: ModelList }>({ key: '', list: { kind: 'waiting' } })
   useEffect(() => {
-    if (!sourceKey) {
-      setList({ kind: 'waiting' })
-      return
-    }
+    if (!sourceKey) return
     const input = JSON.parse(sourceKey) as ConnectionModelSource
     let cancelled = false
-    setList({ kind: 'reading' })
-    const timer = setTimeout(
-      async () => {
-        try {
-          const client = await getAgentConfigRuntimeClient(machine)
-          if ('baseUrl' in input) {
-            const result = await client.detectCustomModelProtocols(input)
-            if (cancelled) return
-            setList(result.success ? probeModelList(result.data) : { kind: 'failed', message: errorText(result.error) })
-            return
-          }
-          const result = await client.testCustomModel(input)
-          if (cancelled) return
-          if (!result.success) setList({ kind: 'failed', message: errorText(result.error) })
-          else if (result.data.kind === 'listed' && result.data.models.length > 0)
-            setList({ kind: 'listed', models: result.data.models })
-          else setList({ kind: 'unlisted', reason: result.data.kind === 'unlisted' ? result.data.reason : 'no-list' })
-        } catch (error) {
-          if (!cancelled) setList({ kind: 'failed', message: errorText(error) })
+    const delay = 'connectionId' in input && !('baseUrl' in input) ? 0 : 400
+    const timer = setTimeout(async () => {
+      try {
+        const client = await getAgentConfigRuntimeClient(machine)
+        if ('baseUrl' in input) {
+          let checked = false
+          void client.detectCustomModelProtocols({ ...input, listOnly: true }).then((listing) => {
+            // A failed early list leaves the final check to report its outcome.
+            if (!cancelled && !checked && listing.success && listing.data.models.length)
+              setRead({ key: sourceKey, list: { kind: 'reading', models: listing.data.models } })
+          }, () => {})
+          const result = await client.detectCustomModelProtocols(input)
+          checked = true
+          if (!cancelled) setRead({ key: sourceKey, list: result.success ? probeModelList(result.data) : { kind: 'failed', message: errorText(result.error) } })
+          return
         }
-      },
-      'connectionId' in input && !('baseUrl' in input) ? 0 : 400
-    )
+        const result = await client.testCustomModel(input)
+        if (cancelled) return
+        const list: ModelList = !result.success ? { kind: 'failed', message: errorText(result.error) }
+          : result.data.kind === 'listed' && result.data.models.length ? { kind: 'listed', models: result.data.models }
+          : { kind: 'unlisted', reason: result.data.kind === 'unlisted' ? result.data.reason : 'no-list' }
+        setRead({ key: sourceKey, list })
+      } catch (error) {
+        if (!cancelled) setRead({ key: sourceKey, list: { kind: 'failed', message: errorText(error) } })
+      }
+    }, delay)
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [machine, sourceKey, refresh])
-  return list
+  }, [machine, sourceKey])
+  // Switching source must show reading immediately. Never display models fetched for the previous source.
+  return !sourceKey ? { kind: 'waiting' } : read.key === sourceKey ? read.list : { kind: 'reading' }
 }
 
-/**
- * 一把连接点名的模型(#2507,owner:「如果多个模型那?」):地址报得出清单 ⇒ 带搜索的多选,至少勾一个;
- * 报不出 ⇒ 一行说为什么,退回手填(可以填好几个)。新建连接与「管理模型」用的是这同一个。
- */
-export function ConnectionModelPicker({
-  list,
-  value,
-  onChange
-}: {
-  /** From `useConnectionModelList`; the dialog keeps it because the same reading decides what is saved. */
+// #1866 Suggestions may be absent or incomplete. Keep the last list for the same address/key while the user types,
+// accept unlisted names unchanged and explain a missing list without blocking the field.
+export function ModelNameField({ list, from, value, onChange, placeholder }: {
   list: ModelList
-  value: string[]
-  onChange: (models: string[]) => void
+  from: string
+  value: string
+  onChange: (name: string) => void
+  placeholder: string
 }) {
   const { translate } = useSessionMessages()
-  const anchor = useComboboxAnchor()
-  const labelId = useId()
-  const [manual, setManual] = useState(() => value.join(', '))
-  // 搜索词自己管、清单自己筛:交给组件内部筛时,勾上一条之后再打字,清单停在上一次的结果上(@base-ui/react 1.6.0 实测)。
-  const [query, setQuery] = useState('')
-  if ((list.kind === 'unlisted' && list.reason === 'no-list') || list.kind === 'failed') {
-    return (
-      <div className="subscription-connection-models">
-        <label>
-          {translate('subscriptions.connections.models')}
-          <Input
-            name="models"
-            required
-            autoComplete="off"
-            spellCheck={false}
-            value={manual}
-            placeholder={translate('subscriptions.connections.modelsManual')}
-            onChange={(event) => {
-              setManual(event.target.value)
-              onChange(parseModelNames(event.target.value))
-            }}
-          />
-        </label>
-        <p className="subscription-connection-description" data-testid="connection-models-unlisted">
-          {list.kind === 'failed' ? list.message : translate('subscriptions.connections.modelsUnlisted.no-list')}
-        </p>
-      </div>
-    )
-  }
-  // 清单照地址报的顺序;已点名、清单里却没有的(「管理模型」时地址不再报它)接在后面照样摆着,取消勾选才去掉。
-  const items = list.kind === 'listed' ? [...list.models, ...value.filter((model) => !list.models.includes(model))] : value
-  const needle = query.trim().toLowerCase()
-  const shown = needle ? items.filter((model) => model.toLowerCase().includes(needle)) : items
+  const [kept, setKept] = useState<{ from: string; models: string[] } | null>(null)
+  const listed = listedModels(list)
+  if (listed.length && (kept?.from !== from || kept.models !== listed)) setKept({ from, models: listed })
+  const models = listed.length ? listed : kept?.from === from ? kept.models : []
+  const note = list.kind === 'failed' ? list.message
+    : list.kind === 'unlisted' && list.reason === 'no-list' ? translate('subscriptions.connections.modelsUnlisted.no-list')
+      : list.kind === 'reading' && !models.length ? translate('subscriptions.connections.modelsReading') : ''
   return (
-    <div className="subscription-connection-models">
-      <span id={labelId}>{translate('subscriptions.connections.models')}</span>
-      <Combobox<string, true>
-        multiple
-        items={items}
-        filteredItems={shown}
-        inputValue={query}
-        onInputValueChange={setQuery}
-        value={value}
-        onValueChange={(next) => onChange([...next])}
-        disabled={list.kind !== 'listed'}
-      >
-        <ComboboxChips ref={anchor} data-testid="connection-models">
-          <ComboboxValue>
-            {(selected: string[]) => (
-              <>
-                {selected.map((model) => (
-                  <ComboboxChip key={model}>{model}</ComboboxChip>
-                ))}
-                <ComboboxChipsInput
-                  aria-labelledby={labelId}
-                  placeholder={
-                    selected.length > 0
-                      ? ''
-                      : translate(
-                          list.kind === 'waiting' || list.kind === 'unlisted'
-                            ? 'subscriptions.connections.modelsWaiting'
-                            : list.kind === 'reading'
-                              ? 'subscriptions.connections.modelsReading'
-                              : 'subscriptions.connections.modelsSearch'
-                        )
-                  }
-                />
-              </>
-            )}
-          </ComboboxValue>
-        </ComboboxChips>
-        <ComboboxContent anchor={anchor}>
+    <>
+      <Autocomplete items={models} value={value} onValueChange={onChange} openOnInputClick>
+        <ComboboxBareInput render={<Input data-testid="custom-model-name" required spellCheck={false} autoComplete="off" maxLength={200} placeholder={placeholder} />} />
+        {models.length > 0 && <ComboboxContent>
           <ComboboxEmpty>{translate('subscriptions.connections.modelsNoMatch')}</ComboboxEmpty>
           <ComboboxList>
-            {(model: string) => (
-              <ComboboxItem key={model} value={model}>
-                {model}
-              </ComboboxItem>
-            )}
+            {(model: string) => <ComboboxItem key={model} value={model} showCheck={false}>{model}</ComboboxItem>}
           </ComboboxList>
-        </ComboboxContent>
-      </Combobox>
-    </div>
+        </ComboboxContent>}
+      </Autocomplete>
+      {note && <span className="gg-model-hint" role="status" data-testid="custom-model-name-note">{note}</span>}
+    </>
   )
-}
-
-/** 连接那一行写它点名的模型:两个以内全写,多了写第一个 +N。 */
-export function modelsLine(
-  models: readonly string[] | undefined,
-  translate: ReturnType<typeof useSessionMessages>['translate']
-): string | undefined {
-  if (!models?.length) return undefined
-  if (models.length <= 2) return models.join(metadataSeparator())
-  return translate('subscriptions.connections.moreModels', { first: models[0], count: models.length - 1 })
 }

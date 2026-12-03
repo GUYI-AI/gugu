@@ -182,11 +182,13 @@ describe('password vault sync between two devices of one account', () => {
       expect((await db.query('SELECT 1 FROM identity.password_vault_heads WHERE owner_user_id=$1', [owner])).rows).toHaveLength(0)
       macVault.items.set(randomUUID(), credential('https://github.com', 'me@example.com', 'canary-github'))
       expect(await mac.refresh()).toMatchObject({ state: 'ready' })
-      expect(await mac.poll()).toBe(false)
+      // Every step of joining advances the head revision: that is what says `vault` to the owner's devices.
+      const headRevision = async () => BigInt((await db.query<{ revision: string }>('SELECT revision FROM identity.password_vault_heads WHERE owner_user_id=$1', [owner])).rows[0]!.revision)
+      const created = await headRevision()
 
       // A round: the laptop asks, the Mac posts its nonce, the laptop reveals and shows a code.
       expect(await laptop.refresh()).toMatchObject({ state: 'joining' })
-      expect(await mac.poll()).toBe(true)
+      expect(await headRevision()).toBeGreaterThan(created)
       expect(ready(await mac.challenge(laptopId)).requests[0]!.stage).toBe('waiting')
       expect((await laptop.refresh() as Extract<SyncView, { state: 'joining' }>).code).toMatch(/^\d{6}$/)
       const first = await row()

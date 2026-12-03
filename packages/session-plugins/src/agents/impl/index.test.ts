@@ -1201,6 +1201,33 @@ describe('pluginRegistry', () => {
     );
   });
 
+  it('rejects a declared ACP surface missing its session page integration', () => {
+    const provider = pluginRegistry.get('kiro')!;
+    const bundle = provider.capabilities.sessionBundle;
+    const invalid = {
+      ...provider,
+      capabilities: { ...provider.capabilities, sessionBundle: { ...bundle, sessionpage: {} } },
+    };
+    expect(() => createAgentPluginRegistry([invalid])).toThrow(
+      "Agent plugin 'kiro' declares the acp session surface without sessionpage.acp"
+    );
+  });
+
+  it('rejects the Codex host adapter when its app-server surface is absent', () => {
+    const provider = pluginRegistry.get('codex')!;
+    const bundle = provider.capabilities.sessionBundle;
+    const invalid = {
+      ...provider,
+      capabilities: {
+        ...provider.capabilities,
+        sessionBundle: { ...bundle, surfaces: bundle.surfaces.filter((surface) => surface !== 'app-server') },
+      },
+    };
+    expect(() => createAgentPluginRegistry([invalid])).toThrow(
+      "Agent plugin 'codex' selects codex-app-server-v1 without the app-server surface"
+    );
+  });
+
   it('fails loud when a complete mode table has nothing at least as strict as the selected level (#6221)', () => {
     const provider = pluginRegistry.get('qwen')!;
     const onlyFullAccess = {
@@ -1798,6 +1825,14 @@ describe('pluginRegistry', () => {
               expect(key, `${d.metadata.id} vendor platform key`).toMatch(/^(darwin|linux|win32)-(x64|arm64)(-musl)?$/);
             }
             expect(option.registry, `${d.metadata.id} vendor-manifest has no npm source`).toBeUndefined();
+            continue;
+          }
+          if (target.backend.kind === 'github-release') {
+            expect(target.backend.repo, `${d.metadata.id} github repo`).toMatch(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
+            for (const key of Object.keys(target.backend.assets)) {
+              expect(key, `${d.metadata.id} asset platform key`).toMatch(/^(darwin|linux|win32)-(x64|arm64)(-musl)?$/);
+            }
+            expect(option.registry, `${d.metadata.id} github-release has no npm source`).toBeUndefined();
             continue;
           }
           const executables = Object.entries(target.backend.executables);

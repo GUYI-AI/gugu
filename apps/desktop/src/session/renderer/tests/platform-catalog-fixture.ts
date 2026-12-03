@@ -9,7 +9,7 @@ import type { PlatformModelProtocol } from '@shared/core/agents/platform-model';
  * Tests of a composer's Gugu group: the group derives from the account's catalog, offered or not as the engine's machine
  * answers with its harness catalog (platform-model-catalog.ts). This signs an account in and puts both as read.
  */
-export type CatalogRow = {
+type CatalogRow = {
   id: string;
   displayName?: string;
   protocol: PlatformModelProtocol;
@@ -20,7 +20,7 @@ export type CatalogRow = {
   hidden?: boolean;
 };
 
-export function accountCatalogRows(rows: readonly CatalogRow[]): PlatformCatalogModel[] {
+function accountCatalogRows(rows: readonly CatalogRow[]): PlatformCatalogModel[] {
   return rows.map((row) => ({
     id: row.id,
     displayName: row.displayName ?? row.id,
@@ -36,7 +36,7 @@ export function accountCatalogRows(rows: readonly CatalogRow[]): PlatformCatalog
 }
 
 /** A machine's harness catalog answer for an engine's leg, with its gate for the Gugu group. */
-export function harnessAnswer(gugu: GuguModelsOffer = { offered: true }): AgentModelCatalogAnswer {
+function harnessAnswer(gugu: GuguModelsOffer = { offered: true }): AgentModelCatalogAnswer {
   return { state: { kind: 'unknown' }, refreshing: false, gugu };
 }
 

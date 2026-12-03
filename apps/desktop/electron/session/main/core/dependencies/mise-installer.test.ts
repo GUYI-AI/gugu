@@ -3,12 +3,13 @@ import os from 'node:os';
 import lockfile from 'proper-lockfile';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { bundledMisePath, launcherRelease, managedLauncher, miseEnvironment, miseToolSlug, readManagedLauncherRelease, runMiseOperation, warmBundledMise } from './mise-installer';
+import * as egress from '@gugu/core/shared/egress';
+import { bundledMisePath, launcherRelease, printedVersion, managedLauncher, miseEnvironment, miseToolSlug, readManagedLauncherRelease, runMiseOperation, warmBundledMise } from './mise-installer';
 import { managedMiseBinDir } from './managed-agent-home';
 import * as progressMeter from './install-progress-meter';
 import * as selectionModule from './install-source-race';
 import { PlatformBuildMissingError } from './mise-distribution';
-import { installerEnvironment } from '../../../../egress/installer';
+import { installerEnvironment } from '../../../../foundation/egress/installer';
 
 const mocks = vi.hoisted(() => ({ appRoot: '', run: vi.fn(), exec: vi.fn(), resolve: vi.fn(), info: vi.fn(), env: {} as NodeJS.ProcessEnv }));
 vi.mock('@main/lib/logger', () => ({ log: { info: mocks.info, warn: vi.fn() } }));
@@ -46,6 +47,10 @@ let abort: AbortController | undefined;
 const automatic = { kind: 'automatic' as const, fallbackRegistry: 'official', registries: ['official', 'npmmirror', 'huawei'] };
 
 describe('common automatic installation execution', () => {
+  beforeEach(() => {
+    vi.spyOn(egress, 'fetchWithEnv').mockImplementation(async () => new Response(null, { status: 404 }));
+  });
+
   it.each(['install', 'update'] as const)('%s retries one download failure after cleanup and reports the actual mirror', async (operation) => {
     const original = mocks.run.getMockImplementation()!;
     let attempts = 0;
@@ -72,6 +77,18 @@ describe('common automatic installation execution', () => {
     });
     expect((await runMiseOperation({ mise: { target, operation: 'install', source: automatic } })).success).toBe(false);
     expect(mocks.run.mock.calls.filter((c) => c[1][0] === 'install')).toHaveLength(2);
+  });
+  it("hands mise's own cause and its log, not the raw stderr, to the failure", async () => {
+    const { MiseCommandError } = await import('./mise-process');
+    const original = mocks.run.getMockImplementation()!;
+    mocks.run.mockImplementation(async (command, args, options) => {
+      if (args[0] === 'install') throw new MiseCommandError('Failed to install http:gugu-agent@1: No space left on device (os error 28)', 'ERROR Failed to install http:gugu-agent@1: No space left on device (os error 28)');
+      return original(command, args, options);
+    });
+    const result = await runMiseOperation({ mise: { target, operation: 'install' } });
+    expect(result).toMatchObject({ success: false, error: { type: 'command-failed',
+      cause: 'Failed to install http:gugu-agent@1: No space left on device (os error 28)',
+      output: 'ERROR Failed to install http:gugu-agent@1: No space left on device (os error 28)' } });
   });
   it.each(['cleanup', 'verification', 'cancel'] as const)('%s failure does not retry', async (failure) => {
     const original = mocks.run.getMockImplementation()!;
@@ -427,13 +444,27 @@ describe('application-owned mise lifecycle', () => {
       const files = () => path.join(home, 'agents/mise/cache/npm/aube/store/v1/files');
       /** 别家早先装进 store 的一个文件。 */
       const earlier = () => path.join(files(), 'ab', 'earlier-package-file');
-      const silentFetch = (each: 'land' | 'nothing' | 'rewrite-earlier') => {
+      const silentFetch = (each: 'land' | 'nothing' | 'rewrite-earlier' | 'drop-then-land' | 'mise-counts') => {
         const run = mocks.run.getMockImplementation()!;
         mocks.run.mockImplementation(async (command, args, options) => {
           if (args[0] === 'install') {
             const blob = path.join(files(), '.aube-stream-test');
+            // mise unpacks node, then deletes the 3 MB download: the meter's total falls, and the store's growth
+            // (64 KB per 5 s) stays below that old high for the rest of the install.
+            const archive = path.join(home, 'agents/mise/data/downloads/node/node.zip');
+            if (each === 'drop-then-land') {
+              await mkdir(path.dirname(archive), { recursive: true });
+              await writeFile(archive, Buffer.alloc(3 * 1024 * 1024));
+            }
+            if (each === 'mise-counts') options.onOutput?.('node@24.21.0  installing  2.0s');
             for (let step = 0; step < 36; step += 1) {
               if (each === 'land') await appendFile(blob, Buffer.alloc(64 * 1024));
+              if (each === 'drop-then-land') {
+                if (step === 1) await rm(archive);
+                if (step > 1) await appendFile(blob, Buffer.alloc(64 * 1024));
+              }
+              // Nothing lands where the meter looks; only mise's own package count moves (it reads as an earlier phase).
+              if (each === 'mise-counts') options.onOutput?.(`npm:@vendor/js-agent@1.0.0  fetching  ${step * 5}.0s  ${step * 10}/669 pkgs · ${step}.0 MiB`);
               if (each === 'rewrite-earlier') await writeFile(earlier(), Buffer.alloc(64 * 1024));
               const sampled = new Promise<void>((resolve) => { sampleCompleted = resolve; });
               await vi.advanceTimersByTimeAsync(5_000);
@@ -472,6 +503,16 @@ describe('application-owned mise lifecycle', () => {
         silentFetch('nothing');
         expect(await runMiseOperation({ mise: { target: npmTarget, operation: 'install' } }))
           .toMatchObject({ success: false, error: { type: 'stalled', stage: 'download' } });
+      });
+
+      it('删掉下载包、读数下降之后 store 继续涨:有动静就不算卡住', async () => {
+        silentFetch('drop-then-land');
+        expect(await runMiseOperation({ mise: { target: npmTarget, operation: 'install' } })).toMatchObject({ success: true });
+      });
+
+      it('mise 自己报的包数在涨(阶段读成更早的一段):不算卡住', async () => {
+        silentFetch('mise-counts');
+        expect(await runMiseOperation({ mise: { target: npmTarget, operation: 'install' } })).toMatchObject({ success: true });
       });
 
       it('store 里早先就有的文件被反复改写(大小不变):最多涨一次,照样判卡住', async () => {
@@ -576,5 +617,20 @@ describe('warmBundledMise', () => {
     expect(options.signal).toBeInstanceOf(AbortSignal);
     mocks.run.mockRejectedValueOnce(new Error('spawn failed'));
     await expect(warmBundledMise()).resolves.toBeUndefined();
+  });
+});
+
+// After an install Gugu runs the executable's `--version` and requires the release it chose. Real outputs.
+describe('the version an installed executable prints', () => {
+  it.each([
+    ['opencode-ai 1.19.6', '1.19.6\n', '1.19.6'],
+    ['@opencode/cli 2.4.3', 'opencode v2.4.3\n', '2.4.3'],
+    ['claude', '2.1.312 (Claude Code)\n', '2.1.312'],
+    ['prerelease', 'tool 0.3.0-beta.2', '0.3.0-beta.2'],
+  ])('%s', (_label, stdout, version) => {
+    expect(printedVersion(stdout)).toBe(version);
+  });
+  it('does not read a version glued to a word', () => {
+    expect(printedVersion('abc2.4.3')).toBeUndefined();
   });
 });

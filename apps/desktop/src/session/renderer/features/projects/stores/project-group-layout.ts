@@ -3,7 +3,7 @@
  * 「由哪一个本地项目来画这个项目」;一个本地项目属于哪个项目只读 accountProjectsStore。
  */
 /** `machine` null = 这台电脑;`online` = 那台机器此刻连着(这台电脑恒在);`createdAt` = 那个本地项目建的时间(ISO)。 */
-export type GroupLayoutProject = { id: string; machine: string | null; online?: boolean; createdAt?: string | null };
+type GroupLayoutProject = { id: string; machine: string | null; online?: boolean; createdAt?: string | null };
 
 /**
  * 同群的几个本地项目并成一行时,由谁画这一行(桌面侧栏、手机「伙伴」与派任务那张卡同一条,每次算出来同一行):

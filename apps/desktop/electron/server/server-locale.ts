@@ -26,11 +26,11 @@ function normalize(name: string): string {
 }
 
 /** 此刻起作用的那一格:LC_ALL 最大,其次 LC_CTYPE(字符分类只看它),最后 LANG。 */
-export function effectiveCtype(env: NodeJS.ProcessEnv): string | undefined {
+function effectiveCtype(env: NodeJS.ProcessEnv): string | undefined {
   return env.LC_ALL?.trim() || env.LC_CTYPE?.trim() || env.LANG?.trim() || undefined
 }
 
-export type Utf8LocaleFix = {
+type Utf8LocaleFix = {
   /** 设成什么(写进 LANG);null = 已经是 UTF-8,不用动。 */
   lang: string | null
   /** 也要改成同一个值的格:值不是 UTF-8 的 LC_ALL / LC_CTYPE 会压过 LANG。改写而❌ 删掉 —— 登录 shell 快照里

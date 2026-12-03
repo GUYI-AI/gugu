@@ -2,8 +2,9 @@ import type { WebContents } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { events } from '@main/lib/events';
 import { browserAppShortcutChannel, tabNavigationShortcutChannel } from '@shared/events/appEvents';
-import { browserFocusedChannel } from '@shared/events/browserEvents';
+import { browserFocusedChannel, browserLinkCopiedChannel, browserOpenInNewTabChannel } from '@shared/events/browserEvents';
 import { BrowserWebContentsRegistry, isSamePreviewNavigation } from './browser-webcontents-registry';
+import type { ContentMenuEntry } from '@shared/content-context-menu';
 import { setSessionHostCopy } from '@main/core/host-copy';
 import { hostCatalog } from '../../../../../shared/host-localization';
 
@@ -11,11 +12,13 @@ const sessionsByPartition = new Map<string, object>();
 
 const showMenu = vi.hoisted(() => vi.fn());
 const showEditableMenu = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('../../../../content-context-menu', () => ({ showContentContextMenu: showMenu }));
-vi.mock('../../../../editable-context-menu', () => ({ showEditableContextMenu: showEditableMenu }));
+vi.mock('../context-menu/content-context-menu', () => ({ showContentContextMenu: showMenu }));
+vi.mock('../context-menu/editable-context-menu', () => ({ showEditableContextMenu: showEditableMenu }));
 const openExternal = vi.hoisted(() => vi.fn(async () => {}));
+const writeText = vi.hoisted(() => vi.fn(async (_text: string) => {}));
 vi.mock('electron', () => ({
   shell: { openExternal },
+  clipboard: { writeText },
   session: {
     fromPartition: (partition: string) => {
       let value = sessionsByPartition.get(partition);
@@ -140,16 +143,16 @@ describe('BrowserWebContentsRegistry', () => {
   it('takes annotation evidence only from the owning conversation while keeping chat pages outside agent sessions', () => {
     const registry = new BrowserWebContentsRegistry();
     const chat = { kind: 'chat' as const, chatId: 'same-id' };
-    const task = { kind: 'session' as const, sessionId: 'same-id' };
+    const session = { kind: 'session' as const, sessionId: 'same-id' };
     registry.registerSession({ browserId: 'chat-page', partition: PROFILE_PARTITION, conversation: chat });
-    registry.registerSession({ browserId: 'task-page', partition: PROFILE_PARTITION, conversation: task });
+    registry.registerSession({ browserId: 'task-page', partition: PROFILE_PARTITION, conversation: session });
     const chatPage = fakeWebContents();
-    const taskPage = fakeWebContents();
+    const sessionAppPage = fakeWebContents();
     adopt(registry, 'chat-page', chatPage);
-    adopt(registry, 'task-page', taskPage);
+    adopt(registry, 'task-page', sessionAppPage);
     expect(registry.browserForConversation('chat-page', chat)).toBe(chatPage);
-    expect(registry.browserForConversation('task-page', task)).toBe(taskPage);
-    expect(registry.browserForConversation('chat-page', task)).toBeUndefined();
+    expect(registry.browserForConversation('task-page', session)).toBe(sessionAppPage);
+    expect(registry.browserForConversation('chat-page', session)).toBeUndefined();
     expect(registry.browserForConversation('task-page', chat)).toBeUndefined();
     expect(registry.browserForConversation('chat-page', { kind: 'chat', chatId: 'other' })).toBeUndefined();
     expect(registry.browsersOfSession('same-id').map(page => page.browserId)).toEqual(['task-page']);
@@ -157,7 +160,7 @@ describe('BrowserWebContentsRegistry', () => {
     registry.registerSession({ browserId: 'chat-page', partition: PROFILE_PARTITION, conversation: { kind: 'chat', chatId: 'moved' } });
     expect(registry.browserForConversation('chat-page', chat)).toBeUndefined();
     registry.unregisterSession('task-page');
-    expect(registry.browserForConversation('task-page', task)).toBeUndefined();
+    expect(registry.browserForConversation('task-page', session)).toBeUndefined();
   });
   beforeEach(() => {
     sessionsByPartition.clear();
@@ -259,6 +262,28 @@ describe('BrowserWebContentsRegistry', () => {
     expect(events.emit).toHaveBeenCalledWith(expect.anything(), { sourceBrowserId: 'browser-1', url: 'https://example.com/a' });
     items.find((item) => item.id === 'open-link-system')!.click!();
     expect(openExternal).toHaveBeenCalledWith('https://example.com/a');
+  });
+
+  it('uses an image source for the image actions when the image is also a link', () => {
+    const registry = new BrowserWebContentsRegistry();
+    const contents = fakeWebContents();
+    const loadURL = vi.fn(async () => {});
+    const executeJavaScript = vi.fn(async () => undefined);
+    Object.assign(contents, { loadURL, executeJavaScript });
+    adopt(registry, 'image-browser', contents);
+    showMenu.mockClear();
+    const srcURL = 'https://example.com/picture.png';
+    contents.emitEvent('context-menu', { preventDefault: vi.fn() }, {
+      x: 0, y: 0, selectionText: '', linkURL: 'https://example.com/gallery', srcURL, mediaType: 'image',
+    });
+
+    const items = showMenu.mock.calls[0]?.[0] as ContentMenuEntry[];
+    const actions = items.flatMap((item) => 'id' in item ? [item] : []);
+    expect(actions.map((item) => item.id)).toEqual(['copy-link', 'open-link', 'open-tab', 'reload']);
+    actions.find((item) => item.id === 'open-link')?.click?.();
+    expect(loadURL).toHaveBeenCalledExactlyOnceWith(srcURL);
+    actions.find((item) => item.id === 'open-tab')?.click?.();
+    expect(events.emit).toHaveBeenCalledWith(browserOpenInNewTabChannel, { sourceBrowserId: 'image-browser', url: srcURL });
   });
 
   it('allows OAuth popups as hardened windows and routes tab links in-app', () => {
@@ -462,6 +487,29 @@ describe('BrowserWebContentsRegistry', () => {
         commandId: 'app.commandPalette',
       });
     }
+  });
+
+  it('publishes the browser URL shortcut only after the clipboard write resolves', async () => {
+    const write = Promise.withResolvers<void>();
+    writeText.mockClear();
+    writeText.mockReturnValueOnce(write.promise);
+    const url = 'https://example.com/docs';
+    const keyEvent = withPlatform('linux', () => {
+      const registry = new BrowserWebContentsRegistry();
+      const contents = fakeWebContents();
+      Object.assign(contents, { getURL: () => url });
+      adopt(registry, 'browser-url', contents);
+      const ev = { preventDefault: vi.fn() };
+      contents.emitEvent('before-input-event', ev, { type: 'keyDown', key: 'C', shift: true, control: true });
+      return ev;
+    });
+    expect(keyEvent.preventDefault).toHaveBeenCalledOnce();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(url);
+    expect(events.emit).not.toHaveBeenCalledWith(browserLinkCopiedChannel, expect.anything());
+
+    write.resolve();
+    await write.promise;
+    expect(events.emit).toHaveBeenCalledWith(browserLinkCopiedChannel, { kind: 'url', url });
   });
 
   it('does not emit disabled app shortcuts from focused browser webContents', () => {

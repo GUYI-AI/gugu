@@ -32,16 +32,17 @@ describe('VaultSync actual operation and write-queue shutdown', () => {
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
     const rpc = vi.fn(async () => '0'), f = await fixture(rpc)
     io.beforeWrite = async path => { if (path.startsWith(f.file + '.')) { entered.resolve(); await release.promise } }
-    const polling = f.sync.poll().catch(error => error)
+    // A device that has not joined: publish writes its device file and keeps the change local, without a call.
+    const publishing = f.sync.publish({ kind: 'delete', id: 'controlled-item' }).catch(error => error)
     await entered.promise
     let closed = false
     const closing = f.sync.close().then(() => { closed = true })
     await Promise.resolve(); expect(closed).toBe(false)
-    release.resolve(); await polling; await closing
+    release.resolve(); await publishing; await closing
     expect(await readFile(f.file, 'utf8')).toContain('fixture-device')
     expect(rpc).not.toHaveBeenCalled()
     await eraseClosedAccountPasswordData(f.root, A)
-    await expect(f.sync.poll()).rejects.toMatchObject({ code: 'UNAVAILABLE' })
+    await expect(f.sync.publish({ kind: 'delete', id: 'controlled-item' })).rejects.toMatchObject({ code: 'UNAVAILABLE' })
     await expect(readFile(f.file)).rejects.toMatchObject({ code: 'ENOENT' })
   })
   it('drains the admitted serialized refresh and refuses queued UI work after sealing', async () => {
@@ -59,7 +60,7 @@ describe('VaultSync actual operation and write-queue shutdown', () => {
     await expect(f.sync.refresh()).rejects.toMatchObject({ code: 'UNAVAILABLE' })
   })
   it('blocks the delayed refresh scheduled by a refused publish after close, without recreating erased files', async () => {
-    const f = await fixture(async () => '0'); await f.sync.poll(); await f.sync.close()
+    const f = await fixture(async () => '0'); await f.sync.publish({ kind: 'delete', id: 'controlled-item' }); await f.sync.close()
     const file = JSON.parse(await readFile(f.file, 'utf8')); file.merged = true
     await writeFile(f.file, JSON.stringify(file))
     const rpc = vi.fn(async () => { throw new Error('controlled offline') })
@@ -73,16 +74,16 @@ describe('VaultSync actual operation and write-queue shutdown', () => {
   })
   it('keeps B actual sync usable while A closes after an admitted write refusal', async () => {
     const a = await fixture(async () => '0'), rpcB = vi.fn(async () => '0'), b = await fixture(rpcB, B, a.root)
-    await b.sync.poll()
+    await b.sync.publish({ kind: 'delete', id: 'controlled-item' })
     const entered = Promise.withResolvers<void>(), refuse = Promise.withResolvers<void>()
     io.beforeWrite = async path => { if (path.startsWith(a.file + '.')) { entered.resolve(); await refuse.promise; throw new Error('controlled write refused') } }
-    const poll = a.sync.poll().catch(error => error); await entered.promise
+    const publishing = a.sync.publish({ kind: 'delete', id: 'controlled-item' }).catch(error => error); await entered.promise
     let closed = false
     const closing = a.sync.close().then(() => { closed = true })
     await Promise.resolve(); expect(closed).toBe(false)
-    refuse.resolve(); expect(await poll).toMatchObject({ message: 'controlled write refused' }); await closing
+    refuse.resolve(); expect(await publishing).toMatchObject({ message: 'controlled write refused' }); await closing
     await eraseClosedAccountPasswordData(a.root, A)
-    await b.sync.poll(); expect(rpcB).toHaveBeenCalledTimes(2)
+    await expect(b.sync.publish({ kind: 'delete', id: 'controlled-item' })).resolves.toBeUndefined(); expect(rpcB).not.toHaveBeenCalled()
     expect(await readFile(b.file, 'utf8')).toContain('fixture-device')
     await expect(readFile(a.file)).rejects.toMatchObject({ code: 'ENOENT' })
     await b.sync.close()

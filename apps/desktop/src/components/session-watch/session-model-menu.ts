@@ -1,4 +1,4 @@
-import { customComposerOptions, ownModelTag } from '@renderer/features/sessions/session-config/custom-model-options'
+import { ownModelTag } from '@renderer/features/sessions/session-config/custom-model-options'
 import { type ComposerModelItem, type ComposerModelOption } from '@gugu/session-ui/react/components'
 import type { SessionOptionGroup, SessionpageSessionCreateModels } from '@gugu/session-core/session-record/contract'
 import type { SessionModelMenu } from '@main/core/session-timeline/session-model-menu'
@@ -39,7 +39,10 @@ export function createModelOptions(
       requiresMembership: model.requires_membership === true,
       hidden: model.hidden === true,
     }))
-  return { ...assembleComposerModelOptions(own, gugu, agentName, undefined, undefined, ownModelTag(models.harness)), ...customComposerOptions(models.customModels ?? [], { id: models.harness, name: agentName, capabilities: { modelProtocols: models.modelProtocols, customModel: models.customModel } }, translateSessionMessage) }
+  return assembleComposerModelOptions(own, gugu, agentName, undefined, undefined, ownModelTag(models.harness), {
+    connections: models.customModels ?? [],
+    agent: { id: models.harness, name: agentName, capabilities: { modelProtocols: models.modelProtocols, customModel: models.customModel } },
+  }) ?? {}
 }
 
 /** 选完收起时写什么(桌面触发器同一格:咕咕的写「咕咕 X」)。 */
@@ -48,7 +51,7 @@ export function createModelName(models: SessionpageSessionCreateModels, id: stri
   return option ? (option.shortName ?? option.name) : null
 }
 
-export type SessionModelView = {
+type SessionModelView = {
   groups: Array<{ label: string; items: ComposerModelItem[] }>
   selectedId: string | undefined
   /** 点中一条之后怎么换:当场换 / 重开换计费路 / 到不了 —— 与桌面会话菜单同一个判定。 */
@@ -77,10 +80,13 @@ export function sessionModelView(menu: SessionModelMenu, live: SessionOptionGrou
   )
   // 正在用的那条要会员了、或被他在设置里关掉了也照列(与桌面会话菜单同一条,见 `composerModelOptions`)。
   const credentialKind = menu.ownAuth?.status.kind === 'authenticated' ? menu.ownAuth.status.credentialKind : undefined
-  const base = assembleComposerModelOptions(
-    own, menu.platformModels, menu.agentName, undefined, runningPlatformModel, ownModelTag(menu.providerId, { credentialKind })
+  const selectedId = composerSelectedOptionId({ platformModel: runningPlatformModel, model: live.selected, customModel: menu.customModel })
+  const options = assembleComposerModelOptions(
+    own, menu.platformModels, menu.agentName, undefined, runningPlatformModel, ownModelTag(menu.providerId, { credentialKind }), {
+      connections: menu.customModels ?? [], currentOptionId: selectedId,
+      agent: { id: menu.providerId ?? '', name: menu.agentName, capabilities: { modelProtocols: menu.modelProtocols, customModel: menu.customModelCapability } },
+    }
   ) ?? {}
-  const options = { ...base, ...customComposerOptions(menu.customModels ?? [], { id: menu.providerId ?? '', name: menu.agentName, capabilities: { modelProtocols: menu.modelProtocols, customModel: menu.customModelCapability } }, translateSessionMessage) }
   const advertised = live.available.map((choice) => choice.id)
   const plan = (optionId: string) =>
     planModelSwitch({
@@ -105,7 +111,7 @@ export function sessionModelView(menu: SessionModelMenu, live: SessionOptionGrou
   })
   return {
     groups: items.length ? [{ label: '', items }] : [],
-    selectedId: composerSelectedOptionId({ platformModel: runningPlatformModel, model: live.selected, customModel: menu.customModel }),
+    selectedId,
     plan,
     lockedModels: menu.platformModels.filter((model) => model.requiresMembership).map((model) => model.displayName),
   }

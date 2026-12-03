@@ -10,10 +10,9 @@ import { ThemeProvider } from '@/store/theme'
 import { hydrateHostTheme, readThemePreference, writeThemePreference } from '@/session/renderer/lib/theme/host-theme'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
-import '@/session/renderer/features/assistant/assistant-today.css'
+import '@/session/renderer/features/apps/app-conversation.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
-import '@/mobile/assistant/assistant-phone.css'
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({
   ...(await original<object>()),
@@ -89,19 +88,9 @@ function surfaces() {
   shell.setAttribute('data-ta-scope', '')
   // MainLayout paints this background inline; the shell stylesheet only supplies geometry.
   shell.style.background = 'var(--ta-panel-bg)'
-  const phone = document.createElement('div')
-  phone.className = 'ta-phone'
-  shell.appendChild(phone)
   const layer = document.createElement('div')
   layer.setAttribute('data-phone-layer', '')
   shell.appendChild(layer)
-  const onboarding = document.createElement('div')
-  onboarding.className = 'ta-app'
-  layer.appendChild(onboarding)
-  const nestedScope = document.createElement('div')
-  nestedScope.setAttribute('data-ta-scope', '')
-  nestedScope.style.background = 'var(--ta-panel-bg)'
-  onboarding.appendChild(nestedScope)
   const desktop = document.createElement('div')
   desktop.className = 'ta-app'
   const panel = document.createElement('div')
@@ -110,7 +99,7 @@ function surfaces() {
   const menu = document.createElement('div')
   menu.setAttribute('data-ta-menu', '')
   harness.container.append(shell, desktop, menu)
-  return { shell, phone, layer, onboarding, nestedScope, desktop, panel, menu }
+  return { shell, layer, desktop, panel, menu }
 }
 
 function referenceBackground(background: string) {
@@ -135,9 +124,9 @@ function setAppearance(preference: 'light' | 'dark' | 'system', dark: boolean) {
 
 it.each(appearances)('%s with system dark=%s: phone surfaces use the neutral %s background', (preference, dark) => {
   setAppearance(preference, dark)
-  const { shell, phone, layer, onboarding, nestedScope } = surfaces()
+  const { shell, layer } = surfaces()
   const neutral = referenceBackground('var(--bg)')
-  for (const surface of [shell, phone, layer, onboarding, nestedScope]) {
+  for (const surface of [shell, layer]) {
     const style = getComputedStyle(surface)
     expect(style.backgroundImage).toBe('none')
     expect(style.backgroundColor).toBe(neutral.color)
@@ -145,13 +134,12 @@ it.each(appearances)('%s with system dark=%s: phone surfaces use the neutral %s 
   }
 })
 
-it.each(['phone group', 'phone assistant'])(
-  '%s: received bubbles use the existing light gray fill', (place) => {
+it(
+  'phone group: received bubbles use the existing light gray fill', () => {
     writeThemePreference('light')
-    const { shell, phone } = surfaces()
-    const surface = place === 'phone group' ? shell : phone
+    const { shell } = surfaces()
+    const surface = shell
     const chat = document.createElement('div')
-    if (place !== 'phone group') chat.className = 'ta-chat'
     const bubble = document.createElement('div')
     bubble.textContent = 'Keyboard-assistant-check received.'
     Object.assign(bubble.style, buildBubbleStyle(false, false, true))

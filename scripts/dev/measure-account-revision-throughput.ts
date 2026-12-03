@@ -70,6 +70,8 @@ async function main(): Promise<void> {
       onSubscribed()
       return () => undefined
     },
+    // OPERATION_COUNT stays under RESNAPSHOT_AFTER_ROWS: this measures the replay, never the snapshot.
+    resnapshot: async () => { throw new Error('the throughput replay must not reach the snapshot bound') },
   }
   const coordinator = createAccountRevisionCoordinator('throughput-account', repository, source)
 
@@ -92,7 +94,7 @@ async function main(): Promise<void> {
   }) as AccountRevisionListener
 
   const dispatchStartedAt = performance.now()
-  coordinator.subscribe('chat_changed', listener)
+  coordinator.subscribe('chat_changed', listener, () => undefined)
   await coordinator.whenIdle()
   const dispatchMs = performance.now() - dispatchStartedAt
   const pendingAfterDispatch = repository.snapshot().view.length

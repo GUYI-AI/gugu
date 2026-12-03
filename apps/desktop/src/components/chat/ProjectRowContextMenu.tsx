@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { useChatSummaries } from '../../lib/chatSummariesBridge'
 import { requestShellChatAction } from '../../lib/sidebarChatsBridge'
-import { chatsInReadScope, hasUnreadInRows } from '../../session/shared/conversation-row-menu'
+import { chatsInReadScope, hasUnreadInRows } from '@renderer/lib/conversation-row-menu'
 import { ConversationRowContextMenu } from './ConversationRowContextMenu'
 
 /** Projects use the shell's existing chat projection/action channel across the two React roots. */
@@ -15,7 +15,7 @@ function ProjectRowMenuPopup({ chatId, onRemove, ...menu }: {
 }) {
   const summaries = useChatSummaries()
   const rows = [...summaries].map(([id, chat]) => ({ id, kind: chat.kind, source_chat_id: chat.sourceChatId,
-    unread_count: chat.unreadCount, is_marked_unread: chat.isMarkedUnread }))
+    first_unread: chat.firstUnread, calls: chat.calls }))
   const hasUnread = chatId !== undefined && summaries.has(chatId) && hasUnreadInRows(chatsInReadScope(rows, chatId))
   return <ConversationRowContextMenu {...menu} entry="project-row" state={{ kind: 'project', hasUnread }} run={{
     ...(chatId ? { 'mark-read': () => requestShellChatAction({ kind: 'mark-read', chatId }) } : {}),

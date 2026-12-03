@@ -57,7 +57,9 @@ const rows = () => Array.from(results()?.querySelectorAll<HTMLElement>('[data-se
 const rowTitles = () => rows().map((row) => row.querySelector('.gg-list-row-title')?.textContent)
 const detailTitle = () => $('[data-slot="pane"][data-role="detail"] [data-slot="pane-header"]')?.textContent ?? ''
 const browseHidden = () => $('[data-testid="contacts-browse"]')?.className === 'hidden'
-const press = (key: string) => act(async () => { input().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })) })
+const press = (key: string, isComposing = false) => act(async () => {
+  input().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, isComposing }))
+})
 
 describe('contacts search (desktop: box in the left column, results in the right area)', () => {
   it('finds by the real name while the opened agent shows the naming placeholder', async () => {
@@ -207,6 +209,18 @@ describe('contacts search (phone home)', () => {
     expect(detailTitle()).not.toBe('张三')
     await press('Enter')
     expect(detailTitle()).toBe('张三')
+  })
+
+  it('uses the keyboard row selection without opening it on a composition Enter', async () => {
+    await render({ mobile: true })
+    await clickElement($('[data-header-search-open]')!)
+    await typeInto(input(), 'al')
+    expect(rowTitles().slice(0, 2)).toEqual(['Alan', 'Alba'])
+    await press('ArrowDown')
+    await press('Enter', true)
+    expect(detailTitle()).toBe('')
+    await press('Enter')
+    expect(detailTitle()).toBe('Alba')
   })
 
   it('looks a 咕咕号 up on Enter from the header box when it finds nobody', async () => {

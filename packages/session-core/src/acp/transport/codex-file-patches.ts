@@ -3,7 +3,7 @@ import { textFilePatch } from '../../lib/text-diff.ts'
 
 import type { SessionPatch } from '../session-protocol';
 
-export interface CodexFileChange {
+interface CodexFileChange {
   path: string;
   kind: { type: 'add' | 'delete' } | { type: 'update'; move_path: string | null };
   diff: string;

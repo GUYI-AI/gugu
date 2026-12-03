@@ -18,7 +18,6 @@ vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({
 }));
 vi.mock('@/lib/avatarIdentity', () => ({
   useAvatarIdentity: (id: string) => (id ? { id, type: 'agent', display_name: '定价页搭建', avatar: null, created_at: null } : null),
-  useIsAssistantAvatar: () => false,
 }));
 vi.mock('@/hooks/useShownAgentName', () => ({ useShownAgentName: ({ name }: { name: string }) => name }));
 vi.mock('@/components/chat/useAgentsOnCloudComputer', () => ({ useShownAgentStatus: () => ({ presentation: () => state.presentation }) }));
@@ -65,17 +64,22 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     isWithin: () => false,
   },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state');
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
+});
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => null } }));
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({
   useNavigate: () => ({ navigate: () => {} }),
   useParams: () => ({ params: {} }),
   useWorkspaceSlots: () => ({ currentView: 'chat' }),
 }));
-vi.mock('@renderer/features/assistant/assistant-shell', () => ({ useAssistantShell: () => null }));
-vi.mock('@renderer/features/extensions/installed-extensions', () => ({ LOCAL_HOST: 'local', useInstalledApps: () => ({ state: 'value', value: { appName: () => undefined }, stale: false, error: null }) }));
+vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => null }));
+vi.mock('@renderer/features/apps/installed-apps', () => ({ LOCAL_HOST: 'local', useInstalledApps: () => ({ state: 'value', value: { appName: () => undefined }, stale: false, error: null }) }));
 vi.mock('@renderer/features/sessions/archive-session-flow', () => ({ requestArchiveSession: () => {} }));
 vi.mock('@renderer/features/sessions/set-session-parent-flow', () => ({ moveSessionUnder: () => {} }));
-vi.mock('@renderer/features/sessions/fork-task', () => ({ forkTask: () => {} }));
+vi.mock('@renderer/features/sessions/fork-session', () => ({ startSessionFork: () => {} }));
 vi.mock('@renderer/features/sessions/open-session-in-session', () => ({ openSessionInSessionWhenReady: () => {} }));
 vi.mock('@renderer/app/screen-layout-actions', () => ({
   closeScreenBlock: () => {},

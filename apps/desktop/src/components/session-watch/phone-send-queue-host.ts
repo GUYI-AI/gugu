@@ -3,7 +3,7 @@ import { releaseQueuedSessionInput, state, subscribeSessionInputs } from '@/lib/
 import { rendererLogger } from '@/lib/log'
 import { devicesModel } from '@/store/devicesCache'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
-import { directoryDevices, liveDeviceSessions, requestPhoneTaskDirectory, subscribeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryDevices, liveDeviceSessions, requestPhoneSessionDirectory, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { sessionLifeViewChannel, sessionTurnSettledChannel } from '@/session/shared/core/sessions/sessionEvents'
 import { phoneTimelineClient } from '../../mobile/local-agent/phoneTimelineClient'
 import * as remote from './sessionpage-rpc'
@@ -22,8 +22,7 @@ export function watchPhoneSessionSendQueues(accountId: string, options?: { phone
   const available = (input: SessionInput) => {
     const device = deviceOf(input)
     if (!device || device.is_online === false) return false
-    if (options?.phoneHostsOnly && !isPhoneDevice(device)) return false
-    if (!isPhoneDevice(device)) return true
+    if (!isPhoneDevice(device)) return !options?.phoneHostsOnly
     const directory = liveDeviceSessions()[device.device_id]
     return isAgentHostDevice(device) && directory?.cached === false && directory.connected === true
   }
@@ -72,7 +71,7 @@ export function watchPhoneSessionSendQueues(accountId: string, options?: { phone
         const readingEpoch = epoch
         if (closed || !connected || !current()) return { ready: false, turns: [] }
         const life = phone ? null : await remote.machineRpc(deviceId).sessions.lifeView(sessionId)
-        if (!phone && (!life || life.kind !== 'ready' || life.hold !== null)) return { ready: false, turns: [] }
+        if (!phone && (life?.kind !== 'ready' || life.hold !== null)) return { ready: false, turns: [] }
         const snapshot = await client.fetchSnapshot(deviceId, sessionId, 100)
         const summary = liveDeviceSessions()[deviceId]?.sessions.find(session => session.conversationId === sessionId)
         if (!phone && !summary) return { ready: false, turns: [] }
@@ -98,16 +97,16 @@ export function watchPhoneSessionSendQueues(accountId: string, options?: { phone
     }
   }
   return startPhoneSendQueueObserver(accountId, {
-    current, inputs: () => state().rows, retainDirectory: requestPhoneTaskDirectory, available, observe, report,
+    current, inputs: () => state().rows, retainDirectory: requestPhoneSessionDirectory, available, observe, report,
     subscribe: listener => {
       let signature = ''
       const stopInputs = subscribeSessionInputs(listener)
       const stopDirectory = subscribeDeviceSessions(() => {
         const next = JSON.stringify(state().rows.filter(input => input.accountId === accountId && input.sendQueue).map(input => {
           const device = deviceOf(input), directory = device ? liveDeviceSessions()[device.device_id] : null
+          const session = directory?.sessions.find(session => session.conversationId === input.sessionId)
           return [input.deviceId, input.sessionId, device?.is_online, device && isAgentHostDevice(device), directory?.cached,
-            directory?.connected, directory?.sessions.find(session => session.conversationId === input.sessionId)?.status,
-            directory?.sessions.find(session => session.conversationId === input.sessionId)?.runtime]
+            directory?.connected, session?.status, session?.runtime]
         }))
         if (next === signature) return
         signature = next; listener()

@@ -33,7 +33,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const inviteLink = useMemo(() => groupInviteLinkFor(chatId, settings), [chatId, settings])
+  const inviteLink = useMemo(() => groupInviteLinkFor(settings), [settings])
   const reloadRequests = () => myAgentJoinRequests.refresh(chatId)
 
   const add = async (ids: string[]): Promise<string[] | void> => {

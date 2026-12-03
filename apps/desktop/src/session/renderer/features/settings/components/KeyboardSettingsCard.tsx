@@ -1,8 +1,4 @@
 import { useHotkeyRecorder, type Hotkey } from '@tanstack/react-hotkeys';
-import { useStableHandler } from '@/hooks/useStableHandler';
-import { QUICK_CHAT_CHANNELS } from '@/lib/quickChatIpc';
-import { rendererLogger } from '@/lib/log';
-import { desktopIpc } from '@/platform/desktopIpc';
 import { RotateCcw, X } from '@/lib/icons'
 import React, { useEffect, useState } from 'react';
 import { commandRegistry } from '@renderer/lib/commands/registry';
@@ -85,20 +81,6 @@ const KeyboardSettingsForm: React.FC<{ keyboard: AppSettings['keyboard']; api: A
     if (!recorder.isRecording) return;
     return commandRegistry.pauseShortcuts();
   }, [recorder.isRecording]);
-
-  const rejectSystemShortcut = useStableHandler(() => rejectConflict('app.quickChat'));
-  useEffect(() => {
-    if (!recorder.isRecording) return;
-    const ipc = desktopIpc();
-    if (!ipc) return;
-    const off = ipc.eventOn(QUICK_CHAT_CHANNELS.shortcutRecorded, rejectSystemShortcut);
-    const setRecording = (active: boolean) => {
-      void ipc.invoke(QUICK_CHAT_CHANNELS.recordShortcut, active).catch(error =>
-        rendererLogger('keyboard-settings').warn({ error: String(error) }, 'Could not update native shortcut recording'));
-    };
-    setRecording(true);
-    return () => { off(); setRecording(false); };
-  }, [recorder.isRecording, rejectSystemShortcut]);
 
   const handleReset = (key: CommandId) => {
     const owner = defaultShortcutOwner(key, keyboard);

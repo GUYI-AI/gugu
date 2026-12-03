@@ -63,3 +63,26 @@ export async function machineLocalProjectsOf(id: string): Promise<string[]> {
 export async function machineLocalProjectOf(id: string): Promise<string> {
   return localProjectOf(id, await machineDeps());
 }
+
+/**
+ * Outward ids for local projects on any of the person's machines (a session row says only its own machine's local id):
+ * this machine's by its bindings, another's by the account's project list — read once per returned function, and only
+ * when a row is elsewhere. null: in no project group (or a project group this account does not list).
+ */
+export async function outwardProjectIdsOnMachines(): Promise<(localId: string, deviceId: string | null) => Promise<string | null>> {
+  const here = await machineOutwardProjectIds();
+  let account: Promise<Map<string, string>> | null = null;
+  const readAccount = async () => {
+    const { otherMachines } = await import('../sessions/session-family');
+    const byBinding = new Map<string, string>();
+    for (const project of await otherMachines().accountProjects()) {
+      for (const binding of project.bindings) byBinding.set(`${binding.deviceId}/${binding.localProjectId}`, project.chatId);
+    }
+    return byBinding;
+  };
+  return async (localId, deviceId) => {
+    if (deviceId === null) return here(localId);
+    account ??= readAccount();
+    return (await account).get(`${deviceId}/${localId}`) ?? null;
+  };
+}

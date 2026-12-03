@@ -5,7 +5,7 @@ import type { ForwardPiece } from '@/components/chat/forwardToChats';
 import { sessionPromptBody } from './session-message-quote';
 
 /** A forwarded answer brings the prompt it answers, cut here: the answer is what is forwarded, the prompt only says what it answers. */
-export const FORWARD_PROMPT_MAX = 280;
+const FORWARD_PROMPT_MAX = 280;
 
 /**
  * What forwarding one timeline bubble carries, or null when it carries nothing that can go. A chat message the agent sent goes

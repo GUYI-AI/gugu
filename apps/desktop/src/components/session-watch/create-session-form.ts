@@ -11,7 +11,7 @@ import type {
   SessionpageSessionSummary,
 } from '@gugu/session-core/session-record/contract'
 import { createModelName } from './session-model-menu'
-import { canUseOwnCreateModels, defaultCreateModel, offeredInCreateMenu } from '@/lib/createModelDefault'
+import { canUseOwnCreateModels, defaultCreateModel, offeredInCreateMenu } from '../../../shared/create-model-default'
 import { PREFERRED_SESSION_PROVIDERS } from '@/session/shared/core/sessions/new-session-defaults'
 
 /**
@@ -211,7 +211,7 @@ export function createPillLabel(
   return parts.length > 0 ? parts.join(metadataSeparator()) : null
 }
 
-export type CreateBlocker = 'no_usable_harness' | 'pick_harness'
+type CreateBlocker = 'no_usable_harness' | 'pick_harness'
 
 /**
  * 为什么现在还不能发。null = 能发。

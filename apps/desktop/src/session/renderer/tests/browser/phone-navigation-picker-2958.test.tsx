@@ -68,7 +68,7 @@ it('searches the actual Agent roster and opens the chosen profile without creati
 
 it('shows no agent search box in a room with no agents, only the empty state', async () => {
   await mount([]); await page.getByTestId('phone-room-agents').click()
-  await expect.element(page.getByText('群里暂无智能体', { exact: true })).toBeVisible()
+  await expect.element(page.getByText('群里暂无 Agent', { exact: true })).toBeVisible()
   expect(document.querySelector('[data-testid="phone-agents-search"]')).toBeNull()
   expect(document.querySelector('.gg-phone-navigation-search')).toBeNull()
 })

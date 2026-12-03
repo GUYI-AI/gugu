@@ -1,4 +1,4 @@
-import { lstat, mkdir, rename, unlink } from 'node:fs/promises';
+import { mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import lockfile from '../../lib/proper-lockfile';
@@ -40,16 +40,4 @@ export async function replaceManagedLauncher(temporary: string, destination: str
       await setTimeout(50 * 2 ** attempt);
     }
   }
-}
-
-/** Call under the publication lock. BigInt preserves Windows' 64-bit file IDs. */
-export async function rollbackManagedLauncher(source: string, destination: string): Promise<void> {
-  const [prepared, current] = await Promise.all([
-    lstat(source, { bigint: true }),
-    lstat(destination, { bigint: true }).catch(error => {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw error;
-    }),
-  ]);
-  if (current?.isFile() && prepared.dev === current.dev && prepared.ino === current.ino) await unlink(destination);
 }

@@ -38,6 +38,7 @@ it('applies a server coupon, opens one original intent and refreshes only after 
   await mount({ ...base, topupQuote, topupOrder: async (teamId, id) => ({ id, teamId, credits: 500, amountCny: '425.00', status }) }, open, settled)
   await until('the undiscounted coupon-free quote loads', () => /[¥￥]475/.test(document.body.textContent ?? ''))
   const count = topupQuote.mock.calls.length
+  await click('有优惠码？')
   await act(async () => { await userEvent.fill(page.getByRole('textbox', { name: '优惠码' }), 'NEWTEAM') })
   expect(topupQuote.mock.calls.length).toBe(count)
   expect(page.getByRole('button', { name: '支付' }).element()).toBeDisabled()
@@ -53,9 +54,10 @@ it('applies a server coupon, opens one original intent and refreshes only after 
   status = 'paid'
   await until('only an authorized paid order confirms the credit', () => document.body.textContent?.includes('充值已到账') === true)
   expect(settled).toHaveBeenCalledTimes(1); expect(localStorage.getItem(storageKey)).toBeNull()
+  expect(open.mock.calls[1]?.[1]).toBe('settled')
   if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/team-topup-paid.png' })
 })
-it('recovers the same key, quote and payment method after response loss and quote expiry', async () => {
+it('checks the same key after response loss, then replaces an expired entry only after reviewing a fresh quote', async () => {
   const base = mockTeamApi('admin'), topupQuote = vi.fn(base.topupQuote)
   const open = vi.fn<OpenTeamPayment>().mockRejectedValueOnce(new TeamCheckoutError('dependency_unavailable'))
     .mockImplementation(async intent => ({ ok: true, order: { id: 'gtt-recovered-ui', teamId: intent.teamId,
@@ -69,18 +71,22 @@ it('recovers the same key, quote and payment method after response loss and quot
   original.quote.expiresAt = Date.now() - 1; localStorage.setItem(storageKey, JSON.stringify(original))
   const quoteCalls = topupQuote.mock.calls.length
   harness.cleanup(); await mount(api, open)
-  await until('the expired original intent is restored', () => document.body.textContent?.includes('继续原订单支付') === true)
+  await until('the expired original intent is restored', () => document.body.textContent?.includes('本次付款入口已过期') === true)
   expect(topupQuote.mock.calls.length).toBe(quoteCalls)
-  await click('继续原订单支付')
-  await until('the original order is read after retry', () => JSON.parse(localStorage.getItem(storageKey)!).orderId === 'gtt-recovered-ui')
+  expect(page.getByRole('button', { name: '继续原订单支付' }).query()).toBeNull()
+  await click('重新下单')
+  await until('a new quote is displayed without automatically paying', () => /[¥￥]475/.test(document.body.textContent ?? '') && localStorage.getItem(storageKey) === null)
   expect(open.mock.calls[1][0]).toEqual(original)
+  expect(open.mock.calls[1][1]).toBe('replace')
   expect(open.mock.calls[1][0].key).toBe(open.mock.calls[0][0].key)
+  expect(open).toHaveBeenCalledTimes(2)
+  expect(topupQuote.mock.calls.length).toBeGreaterThan(quoteCalls)
   expect(document.body.textContent).not.toContain('充值已到账')
 })
 it('does not offer recharge to an ordinary member', async () => {
   const api = mockTeamApi('member'), topupQuote = vi.fn(api.topupQuote)
   harness = createReactHarness(); teamApiDouble.current = { ...api, topupQuote }
   await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate><TeamPage /></TeamAccessGate></TeamProvider>, { auth: teamUser })
-  await until('the ordinary team page loads', () => harness.container.querySelectorAll('.gg-team-settings-member').length > 0)
+  await until('the ordinary team page loads', () => harness.container.querySelectorAll('.gg-team-member').length > 0)
   expect(harness.container.textContent).not.toContain('充值'); expect(topupQuote).not.toHaveBeenCalled()
 })

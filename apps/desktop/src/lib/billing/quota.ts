@@ -2,31 +2,16 @@
 // @gugu/core/billing —— 这里不重算,只把领域结果加上进度条需要的比例。
 import { quotaSpendWindows, type QuotaWindows, type SpendWindow } from '@gugu/core/billing'
 import { creditRatio } from './creditGeometry'
-import { activeCreditV2, creditV2, creditV2Read } from './v2/runtime'
-import { CreditV2StateError, quotaProjection } from './v2/active'
 import { getLocaleSnapshot, i18n, type SupportedLocale } from '@/i18n'
 
 export type { QuotaWindows }
-
-/**
- * 额度是只读投影,走 billing 自读 RPC(#2675)。签发与结算仍在 model-access —— 但"看一眼
- * 还剩多少"不该耦合到 relay 供给凭据,缺任一就 503。零参 current_quota_windows() 在函数体内
- * 用 auth.uid 自读,取代了那个带任意 UUID 参数、无 fence 的 SECURITY DEFINER 版本。
- */
-export async function getQuotaWindows(): Promise<QuotaWindows> {
-  return creditV2Read(async () => {
-    const { rows } = await activeCreditV2.rows(() => creditV2.quota())
-    if (!rows[0]) throw new CreditV2StateError('unknown')
-    return quotaProjection(rows[0])
-  })
-}
 
 /**
  * 一个窗口在 UI 上要显示的全部内容:领域量(已用/预留/上限/余量/时长/恢复时刻)之外,
  * 多两条只有进度条才用得上的比例。比例在这里而不在 core —— 「不超过轨道长度」是画条的规矩,
  * 不是额度的规矩。
  */
-export interface QuotaWindowView extends SpendWindow {
+interface QuotaWindowView extends SpendWindow {
   /** 0..1,已用占比;已用+预留超出上限时截到 1。 */
   usedRatio: number
   heldRatio: number

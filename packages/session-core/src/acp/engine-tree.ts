@@ -1,5 +1,5 @@
 import { execFileSync, windowsSystemProgram } from '@gugu/core/local/childProcess';
-import type { OwnedChild } from '../exec/owned-child';
+import { taskkillFailure, type OwnedChild } from '../exec/owned-child';
 import {
   collectDescendantProcesses,
   collectLocalProcessSnapshotAsync,
@@ -74,10 +74,12 @@ const TASKKILL_NOT_FOUND = 128;
 function taskkillTreeSync(pid: number): void {
   const taskkill = windowsSystemProgram('taskkill.exe');
   try {
-    execFileSync(taskkill, ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', timeout: 5_000 });
+    execFileSync(taskkill, ['/PID', String(pid), '/T', '/F'], { stdio: 'pipe', timeout: 5_000 });
   } catch (error) {
-    if ((error as { status?: number }).status === TASKKILL_NOT_FOUND) return;
-    throw new Error(`taskkill /T /F ${pid} failed: ${error instanceof Error ? error.message : String(error)}`);
+    const failure = error as { status?: number | null; signal?: unknown; code?: unknown; stdout?: unknown; stderr?: unknown };
+    if (failure.status === TASKKILL_NOT_FOUND) return;
+    const timedOut = failure.code === 'ETIMEDOUT';
+    throw new Error(`taskkill /T /F ${pid} failed: ${taskkillFailure({ ...failure, killed: timedOut, code: failure.status }, failure.stdout, failure.stderr)}`);
   }
 }
 

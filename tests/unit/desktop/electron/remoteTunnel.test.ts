@@ -42,8 +42,8 @@ import { sshLinkArgs } from '../../../../apps/desktop/electron/server/ssh-link'
 import { asBroadcast, createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
 import { sshBatchArgs } from '../../../../apps/desktop/electron/server/ssh-batch'
 import { buildForwardSshArgs } from '../../../../apps/desktop/electron/server/ssh-install/logic'
-import { tunnelFacts, wantsTunnel, type TunnelState } from '../../../../apps/desktop/src/lib/tunnelMachines'
-import { sshPathFailed } from '../../../../apps/desktop/src/lib/sshLink'
+import { tunnelFacts, wantsTunnel, type TunnelState } from '../../../../apps/desktop/shared/tunnel-machines'
+import { sshPathFailed } from '../../../../apps/desktop/shared/ssh-link'
 
 const RELAY = { serverAddr: 'relay.example.com', serverPort: 30019, token: 'tok_EN-1' }
 
@@ -321,13 +321,17 @@ describe('内嵌 SSH 服务端(只认登记过的咕咕钥匙、只转发本机�
     expect(ensureHostKey(path.join(dir, 'host')).publicKey).toBe(hostKey.publicKey)
     const keys = createAuthorizedKeys()
     const log = { info: () => undefined, warn: () => undefined }
-    const { server, port } = await listenTunnelSsh({
+    const userInfo = vi.spyOn(os, 'userInfo').mockReturnValue({
+      username: 'gugu', homedir: dir, shell: '/bin/sh', uid: 1000, gid: 1000,
+    })
+    const listening = listenTunnelSsh({
       hostPrivateKey: hostKey.privateKey,
       keys,
       log,
-      env: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir() }),
+      env: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir }),
     })
-    cleanups.push(() => server.close())
+    const { server, port } = await listening.finally(() => userInfo.mockRestore())
+    cleanups.push(() => server.close(), () => fs.rmSync(dir, { recursive: true, force: true }))
     const keyPath = path.join(dir, 'id')
     const publicKey = normalizeOpenSshPublicKey(await keygen(keyPath))!
     const knownHostsFile = path.join(dir, 'known hosts with space')

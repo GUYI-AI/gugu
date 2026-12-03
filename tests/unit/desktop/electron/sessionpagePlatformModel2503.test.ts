@@ -110,6 +110,7 @@ const {
   renewedLifetimeMs,
   resetPlatformIssueBackoffsForTest,
   clearPlatformIssueBackoff,
+  credentialForRuntimeRequest,
 } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model')
 const { HostLocaleStore, installHostLocaleStore } = await import('../../../../apps/desktop/electron/host-locale-store')
 // The refusal sentences are host copy; these cases read the Chinese host's.
@@ -204,7 +205,8 @@ describe('#2503 session-page sessions carry the designated model', () => {
     try {
       agentOnThisSession()
       loadEngine.mockResolvedValue({ id: 'claude', modelConfigInjection: 'provider-env' })
-      platformLaunch('glm-5.2-claude', 60_000, undefined, [], 'old-session', relayUrl, 'raw-old-platform-token')
+      // A rejected ticket must still have more than the relay's expiry margin left, or it is replaced before the send.
+      platformLaunch('glm-5.2-claude', recovery === 'expired' ? 60_000 : 900_000, undefined, [], 'old-session', relayUrl, 'raw-old-platform-token')
       const platform = await platformModelForSession({ surface, sessionId: SESSION, providerId: 'claude', authProvider, env: CLAUDE_TEST_ENV })
       const local = platform.platformProvider!
       expect(platformRequestsUseCredentialProxy(SESSION)).toBe(true)
@@ -226,7 +228,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
       const result = fetch(`${local.baseUrl}/messages`, { method: 'POST', headers: { authorization: `Bearer ${local.apiKey}`, 'x-api-key': local.apiKey }, body: '{"stream":true} \n' })
       await issuing.promise
       expect(forwarded).toHaveLength(recovery === 'expired' ? 0 : 1)
-      replacement.resolve({ accessSessionId: 'fresh-session', relayUrl, token: 'raw-fresh-platform-token', model: 'glm-5.2-claude', modelId: 'glm-5.2', protocol: 'anthropic-messages', expiresAt: new Date(Date.now() + 60_000).toISOString(), contextWindow: null, switchableModels: [], membershipLocked: [] })
+      replacement.resolve({ accessSessionId: 'fresh-session', relayUrl, token: 'raw-fresh-platform-token', model: 'glm-5.2-claude', modelId: 'glm-5.2', protocol: 'anthropic-messages', expiresAt: new Date(Date.now() + 900_000).toISOString(), contextWindow: null, switchableModels: [], membershipLocked: [] })
       await expect(resumed).resolves.toBe(true)
       expect(await (await result).text()).toBe('accepted')
       const accepted = { authorization: 'Bearer raw-fresh-platform-token', apiKey: 'raw-fresh-platform-token', body: '{"stream":true} \n' }
@@ -239,6 +241,47 @@ describe('#2503 session-page sessions carry the designated model', () => {
       vi.useRealTimers()
       await releasePlatformModelForSession(SESSION)
       expect(platformRequestsUseCredentialProxy(SESSION)).toBe(false)
+      upstream.closeAllConnections()
+      await new Promise<void>(resolve => upstream.close(() => resolve()))
+    }
+  })
+  it('issues one ticket when two starts of the same session ask at once', async () => {
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'claude', modelConfigInjection: 'provider-env' })
+    platformLaunch('glm-5.2-claude', 900_000, undefined, [], 'only-session')
+    try {
+      const ask = () => platformModelForSession({ surface: 'cui', sessionId: SESSION, providerId: 'claude', authProvider, env: CLAUDE_TEST_ENV, platformModel: { modelId: 'glm-5.2' } })
+      const [early, injector] = await Promise.all([ask(), ask()])
+      expect(resolveAgentModelLaunch).toHaveBeenCalledTimes(1)
+      expect(early.accessSessionId).toBe('only-session')
+      expect(injector.accessSessionId).toBe('only-session')
+      expect(heldPlatformModelForSession(SESSION)?.accessSessionId).toBe('only-session')
+    } finally {
+      await releasePlatformModelForSession(SESSION)
+    }
+  })
+  it('replaces a ticket with under a minute left before the relay sends, without a 401 round trip', async () => {
+    const forwarded: unknown[] = []
+    const upstream = createServer((request, response) => {
+      forwarded.push(request.headers.authorization)
+      request.resume()
+      request.on('end', () => { response.writeHead(200); response.end('accepted') })
+    })
+    await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+    const relayUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}`
+    try {
+      agentOnThisSession()
+      loadEngine.mockResolvedValue({ id: 'claude', modelConfigInjection: 'provider-env' })
+      platformLaunch('glm-5.2-claude', 45_000, undefined, [], 'old-session', relayUrl, 'raw-old-platform-token')
+      const local = (await platformModelForSession({ surface: 'cui', sessionId: SESSION, providerId: 'claude', authProvider, env: CLAUDE_TEST_ENV })).platformProvider!
+      issuePlatformModelAccess.mockResolvedValueOnce({ accessSessionId: 'fresh-session', relayUrl, token: 'raw-fresh-platform-token', model: 'glm-5.2-claude', modelId: 'glm-5.2', protocol: 'anthropic-messages', expiresAt: new Date(Date.now() + 900_000).toISOString(), contextWindow: null, switchableModels: [], membershipLocked: [] })
+      const response = await fetch(`${local.baseUrl}/messages`, { method: 'POST', headers: { authorization: `Bearer ${local.apiKey}` }, body: '{}' })
+      expect(await response.text()).toBe('accepted')
+      expect(forwarded).toEqual(['Bearer raw-fresh-platform-token'])
+      expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
+      expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'old-session')
+    } finally {
+      await releasePlatformModelForSession(SESSION)
       upstream.closeAllConnections()
       await new Promise<void>(resolve => upstream.close(() => resolve()))
     }
@@ -284,6 +327,42 @@ describe('#2503 session-page sessions carry the designated model', () => {
     expect(platform.spawnEnv).toEqual({})
     expect(platform.platformProvider?.baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/gugu-platform-relay\/[a-f0-9-]+\/v1$/)
   })
+  it('returns the current runtime lease and rejects requests after its session is released', async () => {
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    platformLaunch('glm-5.2-codex', 900_000)
+    try {
+      await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      await expect(credentialForRuntimeRequest(SESSION)).resolves.toBe('sk-session')
+      expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+      expect(renewPlatformModelAccess).not.toHaveBeenCalled()
+    } finally {
+      await releasePlatformModelForSession(SESSION)
+    }
+    await expect(credentialForRuntimeRequest(SESSION)).rejects.toThrow('platform runtime credential session is not active')
+    expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+  })
+
+  it('reuses a still-valid lease during issue backoff after request-time rotation fails', async () => {
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    platformLaunch('glm-5.2-codex', 45_000)
+    issuePlatformModelAccess.mockRejectedValueOnce(new ModelAccessHttpError('temporarily unavailable', 503))
+    const observation = vi.fn()
+    try {
+      await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider,
+        onCredentialObservation: observation,
+      })
+      await expect(credentialForRuntimeRequest(SESSION)).resolves.toBe('sk-session')
+      await expect(credentialForRuntimeRequest(SESSION)).resolves.toBe('sk-session')
+      expect(issuePlatformModelAccess).toHaveBeenCalledOnce()
+      const failures = observation.mock.calls.filter(([event]) => event.operation === 'issue' && event.outcome === 'failure')
+      expect(failures).toEqual([[expect.objectContaining({ generation: 'sess-1', classification: 'serviceUnavailable' })]])
+    } finally {
+      await releasePlatformModelForSession(SESSION)
+    }
+  })
+
   it('rotates an expired config-backed credential before proxying the real request', async () => {
     let authorization: string | undefined
     let requestBody = ''
@@ -365,7 +444,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
       env: { OPENAI_BASE_URL: `${relayUrl}/v1`, OPENAI_API_KEY: 'sk-free' },
       access: {
         accessSessionId: 'sess-locked', relayUrl, token: 'sk-free', model: 'glm-5.3', modelId: 'glm-5.3',
-        protocol: 'openai-responses', expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        protocol: 'openai-responses', expiresAt: new Date(Date.now() + 900_000).toISOString(),
         contextWindow: 1_000_000, reasoningEfforts: null, membershipLocked: ['glm-5.3'],
         switchableModels: [
           { id: 'glm-5.3', alias: 'glm-5.3', displayName: 'GLM-5.3', contextWindow: 1_000_000, reasoningEfforts: null },
@@ -1517,6 +1596,13 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     vi.setSystemTime(Date.now() + TTL_MS + 1)
     await expect(reissueExpiredPlatformModelForSession(SESSION)).resolves.toBe(true)
     await releasePlatformModelForSession(SESSION)
+    await expect(releasePlatformModelForClosure(SESSION, 'sess-1')).rejects.toThrow('unconfirmed')
+  })
+  it('a stop whose revoke fails still releases the session; only closure reports the ticket unconfirmed', async () => {
+    await startClaudeHelperSession()
+    revokePlatformModelAccess.mockRejectedValue(new Error('controlled egress outage'))
+    await expect(releasePlatformModelForSession(SESSION)).resolves.toBeUndefined()
+    expect(heldPlatformModelForSession(SESSION)).toBeNull()
     await expect(releasePlatformModelForClosure(SESSION, 'sess-1')).rejects.toThrow('unconfirmed')
   })
   it('closure for old G1 cannot release the next native lifetime on the same session', async () => {

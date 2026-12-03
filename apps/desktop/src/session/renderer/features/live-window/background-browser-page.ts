@@ -8,7 +8,7 @@ type BackingPage = { state: BrowserState; resource: BrowserTabResource; preparin
 const pages = new WeakMap<WorkspaceViewModel, BackingPage>();
 
 /** Browser Use's real page can live behind its mapped picture without creating a second visible pane. */
-export function acquireBackgroundBrowserPage(view: WorkspaceViewModel, url: string): BackingPage {
+function acquireBackgroundBrowserPage(view: WorkspaceViewModel, url: string): BackingPage {
   const existing = pages.get(view); if (existing) return existing;
   const state = browserTabProvider.onBeforeOpen!({ initialUrl: url }, view.activePane.ctx);
   if (!state) throw new Error('The task browser page could not be created');
@@ -20,7 +20,7 @@ export function acquireBackgroundBrowserPage(view: WorkspaceViewModel, url: stri
   }, view.activePane.ctx);
   const page = { state, resource, preparing: 0, prepared: false }; pages.set(view, page); return page;
 }
-export function backgroundBrowserPage(view: WorkspaceViewModel) { return pages.get(view); }
+function backgroundBrowserPage(view: WorkspaceViewModel) { return pages.get(view); }
 export function releaseBackgroundBrowserPage(view: WorkspaceViewModel): void {
   const page = pages.get(view); if (!page) return;
   pages.delete(view); page.resource.dispose();

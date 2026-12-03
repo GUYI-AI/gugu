@@ -87,7 +87,7 @@ public class GuguAgentService extends Service {
     @Override public void onCreate() { super.onCreate(); active = this; }
     static void clearState(Context context, String ownerId) throws Exception {
         synchronized (LOCK) {
-            if (running) throw new IllegalStateException("请先取消正在运行的任务");
+            if (running) throw new IllegalStateException("请先停止正在运行的 Agent");
             Files.deleteIfExists(stateFile(context, ownerId).toPath());
             if (ownerId.equals(snapshot.optString("ownerId"))) snapshot = new JSObject();
         }
@@ -99,10 +99,10 @@ public class GuguAgentService extends Service {
         if ("cancel".equals(intent.getAction())) { cancelled = true; send(new JSObject().put("type", "cancel")); return START_NOT_STICKY; }
         cancelled = false;
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel("phone-agent", "手机任务", NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(new NotificationChannel("phone-agent", "手机上的 Agent", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         startForeground(7561, new Notification.Builder(this, "phone-agent").setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("咕咕正在这台手机上处理任务").setContentText("点此查看进度或取消").setContentIntent(open).build());
+            .setContentTitle("咕咕 Agent 正在这台手机上运行").setContentText("点此查看进度或取消").setContentIntent(open).build());
         String body = intent.getStringExtra("command");
         work.execute(() -> run(body, startId));
         return START_NOT_STICKY;

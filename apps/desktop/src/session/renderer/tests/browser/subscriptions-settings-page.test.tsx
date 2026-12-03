@@ -49,7 +49,7 @@ vi.mock('@renderer/lib/ipc', async (importOriginal) => {
       ...(control.detectedPlan ? [{ id: 'copilot', name: 'Copilot', reading: 'installed', status: 'available', capabilities: { ...CLAUDE.capabilities, subscription: true } }] : []),
       ...(control.keyed ? [QWEN, KIRO, MIMO] : []),
       ...(control.antigravity ? [{ id: 'antigravity', name: 'Antigravity', reading: 'installed', status: 'available', capabilities: {
-        subscription: true, auth: { kind: 'supported', connections: { kind: 'managed' }, methods: [{ kind: 'acp-authenticate', id: 'google', name: 'Google', methodId: 'oauth-personal' }],
+        subscription: true, subscriptionProgram: 'antigravity-cli', auth: { kind: 'supported', connections: { kind: 'managed' }, methods: [{ kind: 'acp-authenticate', id: 'google', name: 'Google', methodId: 'oauth-personal' }],
           programs: { 'antigravity-cli': { methods: [{ kind: 'cli-login', id: 'google', name: 'Google', args: ['acp', '--login'], headlessArgs: ['acp', '--login'] }] } } },
       } }] : []),
     ].map(agent => ({
@@ -122,6 +122,8 @@ const control = vi.hoisted(() => ({
   detectedPlan: false,
   antigravity: false,
   nativePayer: undefined as 'api-key' | 'custom-endpoint' | undefined,
+  /** Signed in with no account name and no plan reader (CodeBuddy, Kimi): the plan reading is a bare `unknown`. */
+  bareLogin: false,
 }));
 
 function connectionsOf(providerId: string | undefined): HarnessConnection[] {
@@ -139,8 +141,8 @@ vi.mock('@/lib/billing', async importOriginal => ({
   refreshSpendingPower: () => {},
 }));
 vi.mock('@renderer/lib/stores/use-agent-auth-status', () => ({
-  useAgentAuthStatus: () => ({ auth: { status: control.signedOut ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test' }, login: null }, refresh: async () => {} }),
-  useAgentAuthStatuses: () => ({ auths: [], refresh: async () => {} }),
+  useAgentAuthStatus: () => ({ auth: { status: control.signedOut ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : control.bareLogin ? { kind: 'authenticated' } : { kind: 'authenticated', account: 'me@example.test' }, login: null }, refresh: async () => {} }),
+  useAgentAuthStatuses: (_id: string | null, programs: unknown[]) => ({ auths: control.bareLogin ? programs.map(() => ({ status: { kind: 'authenticated' }, login: null })) : [], refresh: async () => {} }),
   useExpiredAgentIds: () => new Set(),
 }));
 
@@ -198,6 +200,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
       if (providerId === 'copilot') return { success: true, data: { payer: 'subscription', plan: 'Copilot Pro' } };
       if (connectionId === 'native' && control.nativePayer) return { success: true, data: { payer: control.nativePayer } };
       if (control.hold) await control.hold;
+      if (control.bareLogin) return { success: true, data: { payer: 'unknown' } };
       return { success: true, data: control.signedOut ? { payer: 'not-signed-in' } : { payer: 'subscription', plan: providerId === 'antigravity' ? 'Google AI Pro' : 'Claude Max 20x' } };
     },
     readSubscriptionUsage: async ({ connectionId, force }: { connectionId?: string; force?: boolean }) => {
@@ -259,6 +262,7 @@ beforeEach(() => {
   control.agentHomes = [];
   control.others = false;
   control.signedOut = false;
+  control.bareLogin = false;
   control.expired = false;
   control.rejectSelect = false;
   control.selectMessage = 'Switch failed';
@@ -386,31 +390,43 @@ it.each(['claude', 'codex'])('an unsigned native %s connection is not listed; Ad
   expect(row.querySelector('form button[type="submit"]')?.textContent).toBe('Add and sign in');
   expect(row.querySelector('form input[type="password"], form input[type="url"]')).toBeNull();
   expect(row.querySelector('form')?.closest('[aria-hidden="true"], [inert]')).toBeNull();
+  expect(addButton(provider)).toBeNull();
+  expect(noConnection(provider)?.textContent).toBe('None');
+  await userEvent.click(page.getByTestId(`subscription-row-${provider}`).getByRole('button', { name: 'Cancel', exact: true }));
+  await until('cancel restores Add connection', () => !!addButton(provider) && !row.querySelector('form'));
   expect(layer.querySelector('[role="menu"]')).toBeNull();
   expect(control.created).toBeNull();
   expect(thrown).toEqual([]);
 });
 
-// #2507 owner 2026-11-12:「订阅里面说去资源库智能体里登录，但我去看现在根本没有登录选项……本来这里应该点击直接跳转的」。
-// 之后:「所以订阅页那颗单独的『登录』也收进『添加连接』,统一一个入口」——「账号」= 登它 CLI 自己那一份,同一个登录窗口。
-it('another agent that is not signed in signs in through Add connection → Account, opening the same sign-in window; one without any way in gets nothing', async () => {
+// #2507 owner 2026-11-12:「订阅里面说去资源库智能体里登录，但我去看现在根本没有登录选项……本来这里应该点击直接跳转的」,
+// 统一一个入口。owner 2026-11-30 批的简化稿:只能登 CLI 自己那一个号的家,那个入口就是行上的「登录」,点了直接是它的登录窗口。
+it('another agent that is not signed in signs in from its one Sign in button, opening the same sign-in window', async () => {
   control.others = true;
   control.signedOut = true;
   root.render(<ConnectionDetailsFixture />);
-  await until('the Kimi row offers Add connection', () => !!addButton('kimi') && !!noConnection('kimi'));
-  // 一个入口:❌ 行上另一颗「登录」。
-  expect(host.querySelector('[data-testid="subscription-sign-in-kimi"]')).toBeNull();
+  await until('the Kimi row offers Sign in', () => !!host.querySelector('[data-testid="subscription-sign-in-kimi"]'));
+  // 一个入口:❌「当前账号 / 添加账号」那两行。
+  expect(addButton('kimi')).toBeNull();
+  expect(noConnection('kimi')).toBeNull();
   expect(host.textContent).not.toContain('Library');
-  addButton('kimi')!.click();
-  await until('the Kimi form opens', () => !!host.querySelector('[data-testid="subscription-row-kimi"] .subscription-connection-form'));
-  // 只有账号一种方式:不画分段,直接是登录那一种。
-  expect(methodButtons()).toEqual([]);
-  const submit = host.querySelector<HTMLButtonElement>('.subscription-connection-form button[type="submit"]')!;
-  expect(submit.textContent).toBe('Sign in');
-  submit.click();
-  expect(modalStore.activeModalId).toBe('agentSignInModal');
+  const signIn = host.querySelector<HTMLButtonElement>('[data-testid="subscription-sign-in-kimi"]')!;
+  expect(signIn.textContent).toBe('Sign in');
+  signIn.click();
+  await until('the sign-in window opens', () => modalStore.activeModalId === 'agentSignInModal');
   expect(modalStore.activeModalArgs).toMatchObject({ providerId: 'kimi', steps: [{ methodId: 'kimi-login', transport: 'terminal' }] });
   expect(control.created).toBeNull();
+  expect(thrown).toEqual([]);
+});
+
+// A signed-in login with nothing more to read says so; ❌ "Could not read" beside a working login.
+it('a signed-in agent with no plan reader reads Signed in and offers Sign in again', async () => {
+  control.others = true;
+  control.bareLogin = true;
+  root.render(<ConnectionDetailsFixture />);
+  await until('the Kimi row offers Sign in again', () => host.querySelector('[data-testid="subscription-sign-in-kimi"]')?.textContent === 'Sign in again');
+  await until('the Kimi row says it is signed in', () => host.querySelector('[data-testid="connection-status-kimi"]')?.textContent === 'Signed in');
+  expect(host.textContent).not.toContain('Could not read');
   expect(thrown).toEqual([]);
 });
 
@@ -498,6 +514,8 @@ it('a failed connection read shows its failure instead of staying in the loading
   root.render(<ConnectionDetailsFixture />);
   await until('the row shows the connection error', () => host.querySelector('[data-testid="subscription-row-claude"]')?.textContent?.includes('Connections offline') === true);
   expect(host.querySelector('[data-testid="subscription-row-claude"]')?.textContent).not.toMatch(/正在读|Reading[.…]|Checking/);
+  expect(switchTrigger('claude')).toBeNull();
+  expect(noConnection('claude')).toBeNull();
 });
 
 it('a failed dropdown switch keeps the previous current connection', async () => {

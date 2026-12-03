@@ -54,16 +54,16 @@ export type MarketCompat =
 /** Every market surface uses the same reason and interpolation values, including log-only hosts. */
 export function marketCompatText(
   compat: NonNullable<MarketCompat>,
-  translate?: (key: 'extensions.needsNewerApp' | 'extensions.needsAppApi' | 'extensions.needsAuthorUpdate' | 'extensions.tileNeedsApp', values?: Readonly<Record<string, string | number>>) => string,
+  translate?: (key: 'apps.needsNewerApp' | 'apps.needsAppApi' | 'apps.needsAuthorUpdate' | 'apps.tileNeedsApp', values?: Readonly<Record<string, string | number>>) => string,
   short = false
 ): string {
-  if (compat.reason === 'needs-author-update') return translate ? translate('extensions.needsAuthorUpdate') : `targets apiVersion ${compat.apiVersion}, which this gugu no longer runs; its author has to update it`;
-  if (short) return translate ? translate('extensions.tileNeedsApp') : 'needs a newer gugu';
+  if (compat.reason === 'needs-author-update') return translate ? translate('apps.needsAuthorUpdate') : `targets apiVersion ${compat.apiVersion}, which this gugu no longer runs; its author has to update it`;
+  if (short) return translate ? translate('apps.tileNeedsApp') : 'needs a newer gugu';
   if (compat.gate === 'api' && compat.firstRelease === null) {
-    return translate ? translate('extensions.needsAppApi', { apiVersion: compat.apiVersion }) : `needs a gugu version that supports App API ${compat.apiVersion}`;
+    return translate ? translate('apps.needsAppApi', { apiVersion: compat.apiVersion }) : `needs a gugu version that supports App API ${compat.apiVersion}`;
   }
   const version = compat.gate === 'api' ? compat.firstRelease! : compat.minAppVersion;
-  return translate ? translate('extensions.needsNewerApp', { version }) : `needs gugu ${version} or newer`;
+  return translate ? translate('apps.needsNewerApp', { version }) : `needs gugu ${version} or newer`;
 }
 
 /** Optional release metadata: an absent or damaged table changes copy, never list/install eligibility. */
@@ -134,7 +134,6 @@ const marketPath = z.string().regex(/^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/-]*$/);
 
 /** A version's signed release on the download site (`market/releases/<id>/<version>-<sha>/`), as the index names it. */
 const marketReleaseRefSchema = z.object({ keyId: z.string(), manifest: marketPath, signature: marketPath });
-export type MarketReleaseRef = z.infer<typeof marketReleaseRefSchema>;
 
 /**
  * 下载站上的 `market/index.json`:市场的全部内容,一个文件(App 市场 10-08,owner:市场不放数据库)。

@@ -23,35 +23,12 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
   }
   const exitConfig = (message: string): never => {
     warn(message)
-    // The deployed guard must still be able to restore the old multi-account server.
+    // A deployed rollback guard can still hand control back to the old multi-account server.
     if (legacyGuardActive(home)) exitServer(1)
     if (process.env.GUGU_SERVER_SUPERVISED !== 'systemd') markStopped(home)
     return exitServer(EXIT_CONFIG)
   }
-  const release = claimHomeLock(home)
-  if (!release) {
-    let holder: number | null = null
-    try { holder = Number(fs.readFileSync(path.join(home, 'data/server.lock'), 'utf8')) } catch { /* The holder may have just exited. */ }
-    warn(`Another server already holds this installation’s lock (pid ${holder && Number.isInteger(holder) ? holder : 'unknown'})`)
-    return exitServer(EXIT_CONFIG)
-  }
-  process.on('exit', release)
-  prepare()
-  const layout = managedLayout()
-  if (layout) {
-    try { fs.rmSync(path.join(home, 'versions/.prepared', path.basename(layout.running)), { force: true }) }
-    catch (error) { warn(`Could not release the installation lease: ${String(error)}`) }
-  }
-  repairServiceDefinition(warn)
-  try { repairLegacyServerLaunchers(home) } catch (error) { warn(`Could not repair the legacy command: ${String(error)}`) }
-  clearStopped(home)
-  // Native Linux services use journald. Keep the existing append-safe rotation for launchd and keeper stdout.
-  if (process.env.GUGU_SERVER_SUPERVISED !== 'systemd') {
-    const rotateLog = () => { rotateByCopyTruncate(path.join(home, 'data/logs/service.log')) }
-    rotateLog()
-    setInterval(rotateLog, SERVICE_LOG_CHECK_MS).unref()
-  }
-  applyLoginShell(home)
+  const layout = prepareInstallation()
   const startedAt = Date.now()
   const health = () => {
     if (ownsHomeLock(home) === false) {
@@ -78,14 +55,11 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
     exitServer(1)
   }
   process.once('uncaughtException', crashWhileWaiting)
-  process.on('SIGTERM', stopWhileWaiting)
-  process.on('SIGINT', stopWhileWaiting)
+  process.on('SIGTERM', stopWhileWaiting).on('SIGINT', stopWhileWaiting)
   const restartWhileWaiting = (): void => { exitServer(75) }
   process.on('SIGUSR2', restartWhileWaiting)
   const signedInAccount = () => { const current = readCurrent(); return current?.signedIn ? current : null }
-  let account
-  try { account = signedInAccount() }
-  catch (error) { return exitConfig(error instanceof Error ? error.message : String(error)) }
+  let account = signedInAccount()
   if (!process.env.GUGU_SERVER_SUPERVISED && layout && liveKeeperPid(home) === null) {
     startKeeper({ home, logFile: path.join(supervisorDataDir(), 'logs/service.log'), adoptPid: process.pid })
   }
@@ -94,22 +68,45 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
     process.stdout.write('[server] Not signed in; waiting for login.\n')
   }
   let bootingAccount = Boolean(account)
-  const updater = startServerUpdater({ isBusy: () => bootingAccount,
-    shutdown: restartWhileWaiting,
-    log: { info: (message, fields) => warn(`${message}${fields ? ` ${JSON.stringify(fields)}` : ''}`),
-      warn: (message, fields) => warn(`${message}${fields ? ` ${JSON.stringify(fields)}` : ''}`) } })
+  const logUpdate = (message: string, fields?: Record<string, unknown>) => warn(`${message}${fields ? ` ${JSON.stringify(fields)}` : ''}`)
+  const updater = startServerUpdater({ isBusy: () => bootingAccount, shutdown: restartWhileWaiting, log: { info: logUpdate, warn: logUpdate } })
   process.on('exit', () => updater.dispose())
-  if (!account) {
-    while (!account) {
-      await new Promise(resolve => setTimeout(resolve, 3_000))
-      try { account = signedInAccount() }
-      catch (error) { return exitConfig(error instanceof Error ? error.message : String(error)) }
-    }
+  while (!account) {
+    await new Promise(resolve => setTimeout(resolve, 3_000))
+    account = signedInAccount()
   }
-  process.removeListener('SIGTERM', stopWhileWaiting)
-  process.removeListener('SIGINT', stopWhileWaiting)
-  process.removeListener('SIGUSR2', restartWhileWaiting)
-  process.removeListener('uncaughtException', crashWhileWaiting)
+  process.removeListener('SIGTERM', stopWhileWaiting).removeListener('SIGINT', stopWhileWaiting)
+    .removeListener('SIGUSR2', restartWhileWaiting)
+    .removeListener('uncaughtException', crashWhileWaiting)
   bootingAccount = true
   await runAccount(account.userId, account.dir)
+
+  function prepareInstallation() {
+    const release = claimHomeLock(home)
+    if (!release) {
+      let holder: number | null = null
+      try { holder = Number(fs.readFileSync(path.join(home, 'data/server.lock'), 'utf8')) } catch { /* The holder may have just exited. */ }
+      warn(`Another server already holds this installation’s lock (pid ${holder && Number.isInteger(holder) ? holder : 'unknown'})`)
+      return exitServer(EXIT_CONFIG)
+    }
+    process.on('exit', release)
+    prepare()
+    const layout = managedLayout()
+    if (layout) {
+      try { fs.rmSync(path.join(home, 'versions/.prepared', path.basename(layout.running)), { force: true }) }
+      catch (error) { warn(`Could not release the installation lease: ${String(error)}`) }
+    }
+    repairServiceDefinition(warn)
+    try { repairLegacyServerLaunchers(home) } catch (error) { warn(`Could not repair the legacy command: ${String(error)}`) }
+    clearStopped(home)
+    // Systemd uses journald; launchd and keeper need append-safe stdout rotation.
+    // systemd uses journald; launchd and the keeper still need append-safe stdout rotation.
+    if (process.env.GUGU_SERVER_SUPERVISED !== 'systemd') {
+      const rotateLog = () => { rotateByCopyTruncate(path.join(home, 'data/logs/service.log')) }
+      rotateLog()
+      setInterval(rotateLog, SERVICE_LOG_CHECK_MS).unref()
+    }
+    applyLoginShell(home)
+    return layout
+  }
 }

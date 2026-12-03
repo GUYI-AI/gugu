@@ -6,7 +6,6 @@ import { usePhoneImeDismiss } from '../../../apps/desktop/src/mobile/usePhoneIme
 import { ContactSearch } from '../../../apps/desktop/src/components/contacts/ContactSearch'
 import { CreateGroupChatForm } from '../../../apps/desktop/src/components/CreateGroupChatModal'
 import { InlineNameInput } from '../../../apps/desktop/src/components/ui/InlineNameInput'
-import { AssistantNameInline } from '../../../apps/desktop/src/components/assistant/AssistantNameInline'
 import { LoginPage } from '../../../apps/desktop/src/pages/LoginPage'
 import { authService } from '../../../apps/desktop/src/lib/auth'
 import { clickElement, contact, createReactHarness, renderWithAppProviders, typeInto } from '../../support/testHarness'
@@ -85,25 +84,11 @@ it('a refused rename is attempted once, without the IME blur silently retrying i
   expect(commit).toHaveBeenCalledOnce()
   expect(input.getAttribute('data-rename-failed')).toBe('true')
 })
-it('the assistant name also keeps one failed save when Enter dismisses its editor', async () => {
-  const commit = vi.fn().mockRejectedValue(new Error('Rename refused'))
-  await h.render(<Owner><AssistantNameInline name="Old" onCommit={commit} /></Owner>)
-  await clickElement(h.container.querySelector('button')!)
-  const input = h.container.querySelector('input')!
-  await typeInto(input, 'New'); await enter(input)
-  expect(commit).toHaveBeenCalledOnce()
-  expect(input.getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(document.body)
-})
 it.each([
   ['group', { isComposing: true }], ['group', { keyCode: 229 }],
-  ['assistant', { isComposing: true }], ['assistant', { keyCode: 229 }],
 ] as const)('%s rename leaves composition Enter alone (%j)', async (editor, init) => {
   const commit = vi.fn().mockResolvedValue(undefined)
-  await h.render(<Owner>{editor === 'group'
-    ? <InlineNameInput name="Old" onCommit={commit} onClose={vi.fn()} />
-    : <AssistantNameInline name="Old" onCommit={commit} />}</Owner>)
-  if (editor === 'assistant') await clickElement(h.container.querySelector('button')!)
+  await h.render(<Owner><InlineNameInput name="Old" onCommit={commit} onClose={vi.fn()} /></Owner>)
   const input = h.container.querySelector('input')!
   await typeInto(input, 'New')
   await act(async () => {

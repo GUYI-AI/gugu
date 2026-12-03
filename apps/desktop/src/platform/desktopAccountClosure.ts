@@ -1,4 +1,4 @@
-import type { AccountClosureErrorCode, AccountClosureNative, AccountClosureResult, AccountClosureScope } from './accountClosure'
+import type { AccountClosureErrorCode, AccountClosureNative, AccountClosureResult, AccountClosureScope } from '../../shared/account-closure'
 
 const failure = (code: AccountClosureErrorCode): never => { throw Object.assign(new Error(code), { code }) }
 async function invoke(type: string, scope: AccountClosureScope, receipt?: string): Promise<unknown> {
@@ -31,16 +31,5 @@ export const nativeDesktopAccountClosure: AccountClosureNative = {
     if (!result || (result.status !== 'complete' && result.status !== 'pending') || !Array.isArray(result.retainedUnattributed)
       || !result.retainedUnattributed.every(name => typeof name === 'string' && /^[a-z][a-z0-9-]{0,127}$/.test(name))) return failure('closure_storage_unavailable')
     return result as AccountClosureResult
-  },
-}
-/** Private composition hooks; no preparation assertion from renderer data. */
-export const desktopClosurePreparation = {
-  async prepare(scope: AccountClosureScope) {
-    const result = await invoke('prepare', scope) as { prepared?: unknown } | null
-    if (result?.prepared !== true) return failure('closure_not_prepared')
-  },
-  async cancel(scope: AccountClosureScope) {
-    const result = await invoke('cancel', scope) as { cancelled?: unknown } | null
-    if (result?.cancelled !== true) return failure('closure_not_prepared')
   },
 }

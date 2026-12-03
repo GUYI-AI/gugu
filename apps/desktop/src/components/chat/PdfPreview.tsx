@@ -1,6 +1,6 @@
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ListTree, Maximize2, Minimize2, Search, X } from '@/lib/icons'
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { EventBus, PDFLinkService, PDFViewer } from 'pdfjs-dist/legacy/web/pdf_viewer.mjs'
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
@@ -45,7 +45,7 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
     const pages = pagesRef.current
     if (!container || !pages) return
     let active = true
-    let loadingTask: ReturnType<(typeof import('pdfjs-dist'))['getDocument']> | undefined
+    let loadingSession: ReturnType<(typeof import('pdfjs-dist'))['getDocument']> | undefined
     let shown: Pick<Loaded, 'viewer' | 'linkService'> | undefined
     // Another document (the file changed, or another file): nothing of the last one's reading carries over.
     setLoaded(undefined)
@@ -63,7 +63,7 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
       // pdf.js fetches CMaps, standard fonts, its decoders and the CMYK profile by these base URLs;
       // the build ships them under `pdfjs/` (scripts/build/pdfjs-resources.mts).
       const resources = (directory: string) => new URL(`${import.meta.env.BASE_URL}pdfjs/${directory}/`, window.document.baseURI).href
-      loadingTask = pdfjs.getDocument({
+      loadingSession = pdfjs.getDocument({
         data: new Uint8Array(data.slice(0)),
         isEvalSupported: false,
         cMapUrl: resources('cmaps'),
@@ -72,7 +72,7 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
         wasmUrl: resources('wasm'),
         iccUrl: resources('iccs'),
       })
-      const document = await loadingTask.promise
+      const document = await loadingSession.promise
       const { EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer } = await import('pdfjs-dist/legacy/web/pdf_viewer.mjs')
       if (!active) return
       const eventBus = new EventBus()
@@ -97,30 +97,29 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
       // The viewer lets go of its pages first; destroying the task then ends the document and its worker.
       shown?.viewer.setDocument(null as unknown as PDFDocumentProxy)
       shown?.linkService.setDocument(null)
-      void loadingTask?.destroy()
+      void loadingSession?.destroy()
     }
   }, [data])
 
-  // The fit names the scale at 100%; the reading zoom multiplies it. Again whenever the viewer's width changes.
-  const applyScale = useCallback(() => {
-    if (!loaded) return
-    loaded.viewer.currentScaleValue = fit
-    loaded.viewer.currentScale = loaded.viewer.currentScale * zoom
-  }, [loaded, fit, zoom])
+  // The reading zoom multiplies the fit scale. Only page-fit depends on the container's height.
   useEffect(() => {
+    if (!loaded) return
+    const { viewer } = loaded
+    const applyScale = () => {
+      viewer.currentScaleValue = fit
+      viewer.currentScale *= zoom
+    }
     applyScale()
-    const container = containerRef.current
-    if (!container) return
-    // The width always sets the scale; the height only when the whole page has to fit.
-    let size = [container.clientWidth, container.clientHeight]
+    const container = containerRef.current!
+    let width = container.clientWidth, height = container.clientHeight
     const observer = new ResizeObserver(() => {
-      const next = [container.clientWidth, container.clientHeight]
-      if (next[0] !== size[0] || (fit === 'page-fit' && next[1] !== size[1])) applyScale()
-      size = next
+      const nextWidth = container.clientWidth, nextHeight = container.clientHeight
+      if (nextWidth !== width || (fit === 'page-fit' && nextHeight !== height)) applyScale()
+      width = nextWidth; height = nextHeight
     })
     observer.observe(container)
     return () => observer.disconnect()
-  }, [applyScale, fit])
+  }, [loaded, fit, zoom])
 
   // A link's `page=N`: that page once the document is read, the last one past its end.
   useEffect(() => {
@@ -132,9 +131,8 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
   const pageInputRef = useRef<HTMLInputElement>(null)
   useEffect(() => { if (window.document.activeElement !== pageInputRef.current) setPageInput(String(pageNumber)) }, [pageNumber])
 
-  const find = useCallback((type: '' | 'again', findPrevious = false, text = query) => {
+  const find = (type: '' | 'again', findPrevious = false, text = query) =>
     loaded?.eventBus.dispatch('find', { source: null, type, query: text, caseSensitive: false, entireWord: false, highlightAll: true, findPrevious, matchDiacritics: false })
-  }, [loaded, query])
   const closeFind = () => {
     setFindOpen(false)
     setQuery('')
@@ -168,6 +166,7 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
   }
 
   const pageCount = loaded?.document.numPages ?? 0
+  const fitLabel = t(fit === 'page-width' ? 'chatArea.filePreview.fitPage' : 'chatArea.filePreview.fitWidth')
   return (
     <div ref={rootRef} className="document-preview-pdf" onKeyDownCapture={onRootKey}>
       {error ? null : <div className="document-preview-toolbar document-preview-pdf-toolbar" role="toolbar" aria-label={t('chatArea.filePreview.pdfControls')}>
@@ -191,7 +190,7 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
           <Button variant="ghost" size="icon" aria-label={t('chatArea.filePreview.nextPage')} title={t('chatArea.filePreview.nextPage')} disabled={!pageCount || pageNumber >= pageCount} onClick={() => loaded?.viewer.nextPage()}><ChevronRight size={17} /></Button>
         </div>
         <div className="document-preview-pdf-toolbar-side document-preview-pdf-toolbar-end">
-          <Button variant="ghost" size="icon" aria-label={fit === 'page-width' ? t('chatArea.filePreview.fitPage') : t('chatArea.filePreview.fitWidth')} title={fit === 'page-width' ? t('chatArea.filePreview.fitPage') : t('chatArea.filePreview.fitWidth')} disabled={!pageCount} onClick={() => setFit((value) => value === 'page-width' ? 'page-fit' : 'page-width')}>{fit === 'page-width' ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</Button>
+          <Button variant="ghost" size="icon" aria-label={fitLabel} title={fitLabel} disabled={!pageCount} onClick={() => setFit((value) => value === 'page-width' ? 'page-fit' : 'page-width')}>{fit === 'page-width' ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</Button>
           <Button variant="ghost" size="icon" aria-pressed={findOpen} aria-label={t('chatArea.filePreview.find')} title={t('chatArea.filePreview.find')} disabled={!pageCount} onClick={() => findOpen ? closeFind() : openFind()}><Search size={16} /></Button>
         </div>
       </div>}

@@ -27,11 +27,13 @@ vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await origin
 vi.mock('@/components/AddFriendSearch', () => ({ AddFriendSearch: () => null }));
 
 const { ChatListPanel } = await import('@/components/ChatListPanel');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 
 /** The task page's side, as sidebar-one-list draws it: a row in each place the chat list left. */
 installShellSlots();
 const slots = readShellSlots()!;
-function TaskPageRows() {
+function SessionAppPageRows() {
   const all = useSyncExternalStore(slots.subscribeSlots, slots.getSlots);
   const places = [...all].flatMap(([key, element]) => (key.startsWith(ONE_LIST_PROJECT_SLOT_PREFIX) ? [[key.slice(ONE_LIST_PROJECT_SLOT_PREFIX.length), element] as const] : []));
   // Not the list's 58px first guess for a line: the line must be measured once the row is drawn, not guessed.
@@ -46,12 +48,12 @@ const chats = [
 const created = at(40);
 
 let harness: ReturnType<typeof createReactHarness>;
-let taskPage: Root | null = null;
-let taskPageHost: HTMLDivElement | null = null;
+let sessionAppPage: Root | null = null;
+let sessionAppPageHost: HTMLDivElement | null = null;
 beforeAll(async () => { await i18n.changeLanguage('en-US'); });
 afterEach(() => {
-  act(() => taskPage?.unmount());
-  taskPageHost?.remove();
+  act(() => sessionAppPage?.unmount());
+  sessionAppPageHost?.remove();
   harness?.cleanup();
   accountProjectsStore.clear();
   publishSidebarChatView({ focusedChatId: null, groups: [] });
@@ -78,10 +80,10 @@ it('the new project\'s row is in its place before the next frame, and its conver
   runInAction(() => { accountProjectsStore.status = 'ready'; });
   await render(chats);
   await until('the conversation rows rendered', () => lines().join() === 'room,older');
-  taskPageHost = document.createElement('div');
-  document.body.append(taskPageHost);
-  taskPage = createRoot(taskPageHost);
-  act(() => taskPage!.render(<TaskPageRows />));
+  sessionAppPageHost = document.createElement('div');
+  document.body.append(sessionAppPageHost);
+  sessionAppPage = createRoot(sessionAppPageHost);
+  act(() => sessionAppPage!.render(<SessionAppPageRows />));
 
   // The account project list learns of the new project (its group's conversation is not in the chat list yet). Outside
   // act, as in the app: React schedules both roots' renders itself, and what the next frame shows is what a person sees.

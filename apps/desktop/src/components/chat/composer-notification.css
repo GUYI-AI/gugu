@@ -1,0 +1,59 @@
+[data-chat-composer-host] { container-type: inline-size; }
+.composer-notification { display: flex; align-items: center; min-width: 0; max-width: 100%; gap: 2px; color: var(--text-secondary); }
+.composer-notification-stack { display: flex; align-items: center; height: 32px; flex-shrink: 0; }
+.composer-notification .composer-notification-avatar { padding: 0; width: 24px; height: 32px; min-height: 32px; border-radius: var(--radius-capsule); background: transparent; position: relative; }
+.composer-notification-avatar + .composer-notification-avatar { margin-left: -11px; }
+.composer-notification-avatar [data-face], .composer-notification-avatar img { box-shadow: 0 0 0 2px var(--bg); border-radius: var(--radius-capsule); }
+.composer-notification-avatar[data-order="0"] { z-index: 5; }
+.composer-notification-avatar[data-order="1"] { z-index: 4; }
+.composer-notification-avatar[data-order="2"] { z-index: 3; }
+.composer-notification-avatar[data-order="3"] { z-index: 2; }
+.composer-notification-avatar[data-order="4"] { z-index: 1; }
+.composer-notification .composer-notification-more { border: 0; padding: 0 5px; min-height: 20px; height: 20px; margin-left: 2px; background: var(--muted); color: var(--text-secondary); border-radius: var(--radius-capsule); font-size: var(--font-caption); line-height: 20px; font-weight: 500; cursor: pointer; }
+.composer-notification-more[data-limit="3"] { display: none; }
+.composer-notification .composer-notification-label { min-width: 0; min-height: 28px; height: 28px; padding: 0 8px; font-size: var(--font-caption); color: var(--text-secondary); font-weight: 400; overflow: hidden; text-overflow: ellipsis; display: block; border-radius: var(--radius-control); }
+.composer-notification-label[data-popup-open] { background: var(--hover); color: var(--text-primary); }
+.composer-notification-popup, .composer-notification-intro { width: min(280px, calc(100vw - 24px)); background: var(--popover); color: var(--text-primary); border-radius: var(--radius-surface); box-shadow: var(--shadow-lift); padding: 6px; }
+.composer-notification-heading { margin: 0; padding: 6px 8px 4px; color: var(--text-secondary); font-size: var(--font-caption); font-weight: 400; line-height: var(--lh-caption); }
+.composer-notification-list { max-height: 252px; overflow-y: auto; overscroll-behavior: contain; }
+.composer-notification-list .composer-notification-row { width: 100%; justify-content: flex-start; gap: 10px; height: 36px; min-height: 36px; padding: 0 8px; border-radius: var(--radius-control); }
+.composer-notification-name { min-width: 0; flex: 1; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; text-align: left; font-size: var(--font-body); font-weight: 400; }
+.composer-notification-role { flex-shrink: 0; font-size: var(--font-caption); color: var(--text-secondary); font-weight: 400; }
+.composer-notification-at { display: none; font-size: var(--font-body); font-weight: 500; }
+.composer-notification-row:focus-visible:not([data-pointer-focus]) .composer-notification-role { display: none; }
+.composer-notification-row:focus-visible:not([data-pointer-focus]) .composer-notification-at { display: block; }
+.composer-notification-footer { margin: 4px 0 0; padding: 6px 8px 4px; border-top: 1px solid var(--border); color: var(--text-tertiary); font-size: var(--font-caption); line-height: var(--lh-caption); }
+.composer-notification-tooltip { max-width: min(300px, calc(100vw - 24px)); max-height: 280px; overflow-y: auto; }
+.composer-notification-tooltip strong, .composer-notification-tooltip > span, .composer-notification-tooltip small { display: block; }
+.composer-notification-tooltip strong { font-size: var(--font-body); font-weight: 500; }
+.composer-notification-tooltip > span { color: var(--text-secondary); }
+.composer-notification-tooltip small { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); color: var(--text-tertiary); font-size: var(--font-caption); }
+.composer-notification-tooltip .composer-notification-overflow-name { display: flex; align-items: center; gap: 6px; padding: 2px 0; color: var(--text-primary); }
+.composer-notification-intro { width: min(300px, calc(100vw - 24px)); padding: 12px 14px; }
+.composer-notification-intro-title { margin: 0; font-size: var(--font-body); font-weight: 500; line-height: var(--lh-body); }
+.composer-notification-description { margin: 0; font-size: var(--font-caption); line-height: var(--lh-body); color: var(--text-secondary); }
+.composer-notification-intro-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+/* @@@diagram-grid - the connector column stretches between the message and the two equal-height target rows, so its
+   path ends (25% / 75%) stay on the row centres whatever length each locale's labels have. */
+.composer-notification-diagram { display: grid; grid-template-columns: fit-content(46%) 24px minmax(0, 1fr); grid-template-rows: 1fr 1fr; padding: 4px 8px; margin: 10px 0 8px; border-radius: var(--radius-control); background: var(--muted); font-size: var(--font-caption); line-height: var(--lh-caption); }
+.composer-notification-diagram svg { grid-column: 2; grid-row: 1 / 3; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--text-secondary); stroke-width: 1.5px; }
+.composer-notification-diagram path { vector-effect: non-scaling-stroke; }
+.composer-notification-diagram-dashed { stroke-dasharray: 3 3; }
+.composer-notification-diagram-message { grid-column: 1; grid-row: 1 / 3; align-self: center; min-width: 0; overflow-wrap: anywhere; padding: 2px 6px; background: var(--bg); border-radius: var(--radius-control); }
+.composer-notification-diagram-active, .composer-notification-diagram-other { grid-column: 3; align-self: center; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 3px; padding: 4px 0; }
+.composer-notification-diagram-active > div, .composer-notification-diagram-other > div { display: flex; }
+.composer-notification-diagram-active { grid-row: 1; }
+.composer-notification-diagram-other { grid-row: 2; color: var(--text-secondary); }
+.composer-notification-diagram-other > div { opacity: 0.4; }
+@container (max-width: 600px) {
+  .composer-notification-avatar[data-order="3"], .composer-notification-avatar[data-order="4"], .composer-notification-more[data-limit="5"] { display: none; }
+  .composer-notification-more[data-limit="3"] { display: inline-flex; align-items: center; }
+  .composer-notification .composer-notification-label { max-width: 200px; padding: 0 6px; }
+}
+@media (hover: hover) {
+  .composer-notification-stack:hover .composer-notification-avatar + .composer-notification-avatar { margin-left: -2px; }
+  .composer-notification-avatar:hover, .composer-notification-avatar:focus-visible:not([data-pointer-focus]) { transform: translateY(-3px); }
+  .composer-notification-row:hover:not([data-disabled]) .composer-notification-role { display: none; }
+  .composer-notification-row:hover:not([data-disabled]) .composer-notification-at { display: block; }
+}
+@media (prefers-reduced-motion: reduce) { .composer-notification-avatar { transform: none; } }

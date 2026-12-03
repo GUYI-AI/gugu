@@ -5,7 +5,7 @@ import { execFile, windowsSystemProgram } from '@gugu/core/local/childProcess'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { assertSameTeamFunding, assertTeamTaskActor, assertTeamTaskSession, teamAuthSessionId, parseTeamTaskFunding, teamIssueContext, teamModelStopReason, TeamFundingError, type TeamTaskIdentity } from './team-model-funding'
+import { identityFundingTaskId, assertSameTeamFunding, assertTeamTaskActor, assertTeamTaskSession, teamAuthSessionId, parseTeamTaskFunding, teamIssueContext, teamModelStopReason, TeamFundingError, type TeamTaskIdentity } from './team-model-funding'
 import { teamAccountTokenHint } from '../shared/team-account-claims'
 import { teamCreditStopReason, type TeamCreditStopReason } from '@gugu/session-core/session-record/team-credits'
 import { createTaskPayerStore } from './task-payer-store'
@@ -176,7 +176,7 @@ export function modelAccessFailureReason(error: unknown): ModelAccessFailureReas
 }
 
 /** 请求根本没到 model-access(断网、DNS、TLS):与「到了但被拒」分开,界面要说的下一步不同。 */
-export class ModelAccessUnreachableError extends Error {
+class ModelAccessUnreachableError extends Error {
   constructor(cause: unknown) {
     super(`model access unreachable: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
     this.name = 'ModelAccessUnreachableError'
@@ -319,7 +319,7 @@ export async function issuePlatformModelAccess(input: {
   const prior = input.keepFromAccessSessionId ? await readAccessLedgerEntry(accessLedgerPath(input.keepFromAccessSessionId)) : null
   assertTeamTaskSession(auth, prior?.teamTask)
   if (input.keepFromAccessSessionId && teamAccountTokenHint(auth.accessToken) === 'team' && !prior?.teamTask) throw new TeamFundingError('team_identity_required')
-  const localTaskId = prior?.teamTask?.funding.task_id ?? input.sessionId ?? null
+  const localTaskId = prior?.teamTask?.funding.task_id ?? (input.sessionId ? identityFundingTaskId(auth, input.sessionId) : null)
   const issueSlot: TeamIssueSlot = { actorUserId: auth.userId, localTaskId, agentUserId: input.agentUserId,
     engineId: input.engineId, modelId: input.modelId, protocol: input.protocol, providerSessionId: input.providerSessionId ?? null,
     keepFromAccessSessionId: input.keepFromAccessSessionId ?? null }
@@ -328,7 +328,7 @@ export async function issuePlatformModelAccess(input: {
   const authSessionId = teamAccountTokenHint(auth.accessToken) === 'team' ? teamAuthSessionId(auth) : null
   if (pending && pending.auth_session_id !== authSessionId) throw new TeamFundingError('team_task_auth_session_changed')
   let taskId = pending?.body.task_id ?? localTaskId ?? randomUUID()
-  if (prior?.teamTask && input.sessionId && input.sessionId !== taskId) throw new Error('A replacement cannot change the team task')
+  if (prior?.teamTask && input.sessionId && identityFundingTaskId(auth, input.sessionId) !== taskId) throw new Error('A replacement cannot change the team task')
   const payers = createTaskPayerStore(resolveGuguHome(process.env)), existing = await payers.read(taskId)
   if (existing && existing.actorUserId !== auth.userId) throw new Error('The task belongs to another account')
   let expected = prior?.teamTask ?? existing?.teamTask
@@ -661,7 +661,7 @@ export async function claimPlatformAccessForThisProcess(accessSessionId: string)
   })}\n`)
 }
 
-export type ResidualAccessSettlement = {
+type ResidualAccessSettlement = {
   /** 本次撤销成功的票。 */
   settled: string[]
   /** detached 且其会话仍在运行、由本宿主接回续期的票。 */

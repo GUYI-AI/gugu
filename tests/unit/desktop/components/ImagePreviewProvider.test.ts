@@ -381,13 +381,16 @@ describe('ImagePreviewProvider', () => {
     expect(byTestId(AUTOMATION_TEST_IDS.imagePreviewOverlay)).toBeNull()
   })
 
-  it('uses the existing offline-holder message when a file thumbnail fails', async () => {
-    vi.spyOn(fileHost, 'offlineHolder').mockResolvedValue({ machine: 'Studio Mac', deviceId: 'device', itemId: 'photo', version: 2 })
+  it.each([
+    [{}, 'Studio Mac 离线，上线后才能打开这个文件。'],
+    [{ outdated: true as const }, 'Studio Mac · 请更新该设备上的咕咕，以使用这些功能。'],
+  ])('says beside "Read again" why the machine that keeps the file cannot hand it over', async (reason, text) => {
+    vi.spyOn(fileHost, 'unreadableHolder').mockResolvedValue({ machine: 'Studio Mac', deviceId: 'device', itemId: 'photo', ...reason })
     const toast = vi.fn()
-    await openViewer({ toast, images: [{ url: '', alt: 'offline', preview: async () => { throw new Error('unavailable') }, resource: { kind: 'file', target: { kind: 'file', itemId: 'photo', version: 2 } } }] })
-    await waitForCondition(() => toast.mock.calls.length > 0, 'offline-holder notice was not shown')
-    expect(fileHost.offlineHolder).toHaveBeenCalledWith('photo', 2)
-    expect(toast).toHaveBeenCalledWith('Studio Mac 离线，上线后才能打开这个文件。', 'error', undefined)
+    await openViewer({ toast, images: [{ url: '', alt: 'unreadable', preview: async () => { throw new Error('unavailable') }, resource: { kind: 'file', target: { kind: 'file', itemId: 'photo' } } }] })
+    await waitForCondition(() => byTestId(AUTOMATION_TEST_IDS.imagePreviewOverlay)?.textContent?.includes(text) === true, 'holder notice was not shown in the viewer')
+    expect(fileHost.unreadableHolder).toHaveBeenCalledWith('photo')
+    expect(toast).not.toHaveBeenCalled()
   })
   it('打开后是一个 aria-modal 的对话层,带计数;左右键翻页', async () => {
     await openViewer()
@@ -469,6 +472,45 @@ describe('ImagePreviewProvider', () => {
     })
     await waitForCondition(() => inPopOut(AUTOMATION_TEST_IDS.imagePreviewOverlay) === null, 'Escape in the pop-out did not close the viewer')
     frame.remove()
+  })
+
+  it('replaces a picture in the same window without closing the new handle', async () => {
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    const imageWindow = frame.contentWindow!
+    Object.assign(imageWindow, { matchMedia: window.matchMedia })
+    const closeFirst = vi.fn(async () => {})
+    const closeSecond = vi.fn(async () => {})
+    const openImageWindow = vi.fn()
+      .mockResolvedValueOnce({ win: imageWindow, drawn: vi.fn(), close: closeFirst })
+      .mockResolvedValueOnce({ win: imageWindow, drawn: vi.fn(), close: closeSecond })
+    vi.stubGlobal('__GUGU_SESSIONPAGE_VIEW_REQUESTS__', { openChat: vi.fn(), openImageWindow })
+    const { default: PhotoSwipeCtor } = await import('photoswipe')
+    const init = PhotoSwipeCtor.prototype.init
+    const instances: PhotoSwipe[] = []
+    vi.spyOn(PhotoSwipeCtor.prototype, 'init').mockImplementation(function (this: PhotoSwipe) {
+      instances.push(this)
+      return init.call(this)
+    })
+    try {
+      await renderWithAppProviders(harness, createNode(ImagePreviewProvider, null))
+      const inWindow = () => imageWindow.document.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.imagePreviewClose}"]`)
+      await act(async () => openImageViewer([IMAGES[0]], 0))
+      await waitForCondition(() => inWindow() !== null && instances[0]?.opener.isOpen, 'first window did not open')
+      expect(openImageWindow).toHaveBeenCalledOnce()
+      expect(instances[0].currSlide?.data.src).toBe(IMAGES[0].url)
+      await act(async () => openImageViewer([IMAGES[1]], 0))
+      await waitForCondition(() => inWindow() !== null && instances[1]?.opener.isOpen, 'second picture did not replace the first')
+      expect(openImageWindow).toHaveBeenCalledTimes(2)
+      expect(instances[1].currSlide?.data.src).toBe(IMAGES[1].url)
+      expect(imageWindow.document.querySelectorAll('.pswp')).toHaveLength(1)
+      expect(closeFirst).not.toHaveBeenCalled()
+      await clickElement(inWindow()!)
+      await waitForCondition(() => inWindow() === null, 'picture did not close')
+      expect(closeSecond).toHaveBeenCalledOnce()
+    } finally {
+      frame.remove()
+    }
   })
 
   it('关闭后整层从 DOM 里拿掉', async () => {
@@ -681,4 +723,36 @@ describe('ImagePreviewProvider', () => {
       if (mobile) expect(document.querySelector('output[aria-live]')?.textContent).toBe('')
     }
   })
+
+  it.each([true, false])('releases the JPEG URL after PNG encoding (encoded=%s)', async encoded => {
+    const jpeg = new Blob(['jpeg'], { type: 'image/jpeg' })
+    const png = new Blob(['png'], { type: 'image/png' })
+    const toast = vi.fn()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: async () => jpeg }))
+    await openViewer({ toast })
+    const drawImage = vi.fn()
+    const context: Pick<CanvasRenderingContext2D, 'drawImage'> = { drawImage }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(receive => receive(encoded ? png : null))
+    const revokeObjectURL = vi.fn()
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:clipboard-jpeg'), revokeObjectURL })
+    vi.stubGlobal('Image', class {
+      naturalWidth = 320
+      naturalHeight = 200
+      onload?: () => void
+      set src(_url: string) { queueMicrotask(() => this.onload?.()) }
+    })
+    const clipboardItem = vi.fn()
+    vi.stubGlobal('ClipboardItem', class { constructor(items: Record<string, Blob>) { clipboardItem(items) } })
+    vi.stubGlobal('isSecureContext', true)
+    const write = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { write }, configurable: true })
+    await clickElement(byTestId(AUTOMATION_TEST_IDS.imagePreviewCopy)!)
+    await waitForCondition(() => toast.mock.calls.length > 0, 'clipboard outcome was never shown')
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:clipboard-jpeg')
+    expect(drawImage).toHaveBeenCalledOnce()
+    if (encoded) expect(clipboardItem).toHaveBeenCalledExactlyOnceWith({ 'image/png': png })
+    else expect(write).not.toHaveBeenCalled()
+  })
+
 })

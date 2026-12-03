@@ -5,10 +5,7 @@ import type { NormalizedEvent } from './normalized-event';
 
 type ToolEvent = Extract<NormalizedEvent, { kind: 'tool_call' | 'tool_update' }>;
 
-/**
- * The blocks an incoming chunk is appended to. Pictures are kept in `images`, not in the blocks (#980), so they go back
- * in here; a call folded before that still has them in its blocks and keeps them as they are.
- */
+/** Restore separately stored pictures before appending, preserving images already in legacy blocks. */
 function priorContent(item: ToolCallItem): EntityContent[] {
   const blocks = item.contentBlocks
     ?? (item.outputText !== undefined ? [{ type: 'content', content: { type: 'text', text: item.outputText } }] : []);
@@ -16,20 +13,25 @@ function priorContent(item: ToolCallItem): EntityContent[] {
   return [...blocks, ...item.images.map(image => ({ type: 'content', content: { type: 'image', ...image } }))];
 }
 
-/** Omission keeps state; null removes state, including every derived display field. */
-export function patchToolEntity(item: ToolCallItem, event: ToolEvent): ToolCallItem {
-  const next = { ...item };
+function patchFields(next: ToolCallItem, event: ToolEvent, keys: readonly (keyof ToolEvent)[]): void {
   const fields = next as unknown as Record<string, unknown>;
-  for (const key of ['toolName', 'toolKind', 'rawInput', 'rawOutput', 'inputSummary', 'terminalId', 'exitStatus', 'parentToolCallId', 'backgroundTaskId', 'backgroundTaskDone'] as const) {
-    const value = (event as unknown as Record<string, unknown>)[key];
+  for (const key of keys) {
+    const value = event[key];
     if (value === null) delete fields[key];
     else if (value !== undefined) fields[key] = value;
   }
+}
+
+/** Omission keeps state; null removes state, including every derived display field. */
+export function patchToolEntity(item: ToolCallItem, event: ToolEvent): ToolCallItem {
+  const next = { ...item };
+  patchFields(next, event, ['toolName', 'toolKind', 'rawInput', 'rawOutput', 'inputSummary', 'terminalId', 'exitStatus', 'parentToolCallId', 'backgroundTaskId', 'backgroundTaskDone']);
   if (event.title !== undefined) next.title = event.title ?? '';
   if (event.locations !== undefined) {
     next.locations = event.locations ?? [];
     if (next.kind === 'read-tool-call') {
-      if (next.locations[0]) next.path = next.locations[0].path;
+      const location = next.locations.at(0);
+      if (location) next.path = location.path;
       else delete next.path;
     }
   }
@@ -38,31 +40,28 @@ export function patchToolEntity(item: ToolCallItem, event: ToolEvent): ToolCallI
   if (meta === undefined) delete next._meta;
   else next._meta = meta;
 
-  if (event.contentBlocks !== undefined) {
-    const mode = event.kind === 'tool_update' ? event.contentMode ?? 'replace' : 'replace';
-    const content = foldEntityContent(mode === 'append' ? priorContent(item) : [], event.contentBlocks, mode);
-    const projection = projectToolContent(content);
-    next.contentBlocks = projection.images.length ? withoutToolImages(content) : content;
-    delete next.outputText;
-    delete next.images;
-    delete fields.terminalId;
-    if (projection.terminalId !== undefined) fields.terminalId = projection.terminalId;
-    if (projection.outputText !== undefined) next.outputText = projection.outputText;
-    if (projection.images.length) next.images = projection.images;
-  } else {
-    for (const key of ['outputText', 'images'] as const) {
-      const value = event[key];
-      if (value === null) delete fields[key];
-      else if (value !== undefined) fields[key] = value;
-    }
-  }
-  // The provider's own copy of a picture (Claude's `source.data`, Codex's `data`) is the base64 `images` holds (#980);
-  // so is a native record's whole result disclosed as text (#6020).
-  const touched = event.rawOutput !== undefined || event.outputText !== undefined
-    || event.contentBlocks !== undefined || event.images !== undefined;
-  if (touched && next.images?.length) {
-    if (next.rawOutput) next.rawOutput = payloadWithoutImages(next.rawOutput, next.images);
-    if (next.outputText) next.outputText = payloadWithoutImages(next.outputText, next.images);
+  patchToolContent(next, item, event);
+  // #980/#6020 Provider result text can repeat the full base64 (Claude source.data, Codex data). A visible image already owns those bytes.
+  // Display images already carry the provider's base64. Strip any duplicate from its text payload.
+  const images = next.images;
+  if (images?.length && [event.rawOutput, event.outputText, event.contentBlocks, event.images].some(value => value !== undefined)) {
+    if (next.rawOutput) next.rawOutput = payloadWithoutImages(next.rawOutput, images);
+    if (next.outputText) next.outputText = payloadWithoutImages(next.outputText, images);
   }
   return next;
+}
+
+function patchToolContent(next: ToolCallItem, item: ToolCallItem, event: ToolEvent): void {
+  if (event.contentBlocks === undefined) return patchFields(next, event, ['outputText', 'images']);
+  const mode = event.kind === 'tool_update' ? event.contentMode ?? 'replace' : 'replace';
+  const content = foldEntityContent(mode === 'append' ? priorContent(item) : [], event.contentBlocks, mode);
+  const projection = projectToolContent(content);
+  next.contentBlocks = projection.images.length ? withoutToolImages(content) : content;
+  delete next.outputText;
+  delete next.images;
+  const fields = next as unknown as Record<string, unknown>;
+  delete fields.terminalId;
+  if (projection.terminalId !== undefined) fields.terminalId = projection.terminalId;
+  if (projection.outputText !== undefined) next.outputText = projection.outputText;
+  if (projection.images.length) next.images = projection.images;
 }

@@ -18,8 +18,6 @@ export interface CommandDef {
   defaultHotkey?: string | ((platform: ShortcutPlatform) => string);
   /** Aliases stay bound when the primary key changes. Clearing the command disables its aliases too. */
   aliases?: readonly CommandAlias[];
-  /** The operating system registers this shortcut through its own preference. */
-  systemShortcut?: boolean;
   hideFromSettings?: boolean;
   hideFromPalette?: boolean;
   ignoreInputs?: boolean;
@@ -48,11 +46,6 @@ function defineCommands<const T extends Record<string, Omit<CommandDef, 'id'>>>(
 }
 
 export const COMMANDS = defineCommands({
-  'app.quickChat': {
-    systemShortcut: true,
-    whenSessionPageHidden: 'run',
-    label: 'Quick Chat', description: 'Open the floating assistant chat', category: 'Create',
-  },
   'app.focusNextPane': {
     label: 'Focus Next Pane', description: 'Move focus forward between the sidebar, conversation and composer',
     category: 'View', defaultHotkey: 'F6', hideFromPalette: true, ignoreInputs: false,
@@ -74,7 +67,7 @@ export const COMMANDS = defineCommands({
   'app.library': {
     whenSessionPageHidden: 'reveal',
     label: 'Open Marketplace',
-    labelKey: 'extensions.tabMarket',
+    labelKey: 'apps.tabMarket',
     description: 'Open the Marketplace',
     iconKey: 'library',
     category: 'Apps',
@@ -89,18 +82,18 @@ export const COMMANDS = defineCommands({
   },
   'app.newSession': {
     whenSessionPageHidden: 'reveal',
-    label: 'New Task',
+    label: 'New Agent',
     labelKey: 'sidebar.newTask',
-    description: 'Create a new task in this project',
+    description: 'Create a new agent in this project',
     iconKey: 'bolt',
     defaultHotkey: 'Mod+N',
     category: 'Create',
   },
   'app.sessionHistory': {
     whenSessionPageHidden: 'reveal',
-    label: 'Task history',
+    label: 'Agent history',
     labelKey: 'sidebar.sessionHistory',
-    description: 'View Gugu tasks and local Claude Code / Codex sessions in one list: open them, restore archived ones, or import ones not yet imported',
+    description: 'View Gugu agents and local Claude Code / Codex sessions in one list: open them, restore archived ones, or import ones not yet imported',
     iconKey: 'history',
     category: 'Navigation',
   },
@@ -189,7 +182,7 @@ export const COMMANDS = defineCommands({
   },
   'session.sideSession': {
     label: 'Side Chat',
-    description: 'Fork the current task into a temporary side chat',
+    description: 'Fork the current agent into a temporary side chat',
     iconKey: 'message-square-plus',
     category: 'Current Conversation',
   },
@@ -222,7 +215,7 @@ export const COMMANDS = defineCommands({
   },
   'session.openBrowser': {
     label: 'Open Browser',
-    description: 'Open an in-app browser for this task',
+    description: 'Open an in-app browser for this agent',
     iconKey: 'globe',
     defaultHotkey: 'Mod+Shift+B',
     category: 'Browser',
@@ -285,14 +278,14 @@ export const COMMANDS = defineCommands({
   },
   'task.pin': {
     label: 'Pin',
-    description: 'Pin this task to keep it at the top',
+    description: 'Pin this agent to keep it at the top',
     iconKey: 'pin',
     category: 'Current Conversation',
   },
   'task.archive': {
-    label: 'Archive session',
-    labelKey: 'task.archiveTaskTitle',
-    description: 'Archive the current task',
+    label: 'Archive agent',
+    labelKey: 'session.archiveTaskTitle',
+    description: 'Archive the current agent',
     iconKey: 'archive',
     defaultHotkey: 'Mod+Shift+E',
     category: 'Current Conversation',
@@ -313,7 +306,7 @@ export const COMMANDS = defineCommands({
   },
   'session.addContext': {
     label: 'Add Context',
-    description: 'Open the context picker for the active task',
+    description: 'Open the context picker for the active agent',
     iconKey: 'list-plus',
     defaultHotkey: 'Mod+Shift+A',
     category: 'Current Conversation',
@@ -362,7 +355,7 @@ export const COMMANDS = defineCommands({
     capture: true,
     defaultHotkey: 'Mod+K',
     label: 'Quick Switcher',
-    description: 'Switch between tasks, groups, projects, and contacts',
+    description: 'Switch between agents, groups, projects, and contacts',
     category: 'Navigation',
   },
   'app.globalSearch': {
@@ -370,7 +363,7 @@ export const COMMANDS = defineCommands({
     capture: true,
     defaultHotkey: 'Mod+Shift+F',
     label: 'Search Messages',
-    description: 'Search what was said in every chat and task',
+    description: 'Search what was said in every chat and agent',
     category: 'Navigation',
   },
   'app.toggleLeftSidebar': {
@@ -458,8 +451,8 @@ export const COMMANDS = defineCommands({
   'session.next': {
     hideFromPalette: true,
     defaultHotkey: 'Mod+ArrowDown',
-    label: 'Next Task',
-    description: 'Move to the next task in the sidebar and show it',
+    label: 'Next in Sidebar',
+    description: 'Open the next row of the sidebar, in the order it shows them',
     category: 'Navigation',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
@@ -467,8 +460,8 @@ export const COMMANDS = defineCommands({
   'session.previous': {
     hideFromPalette: true,
     defaultHotkey: 'Mod+ArrowUp',
-    label: 'Previous Task',
-    description: 'Move to the previous task in the sidebar and show it',
+    label: 'Previous in Sidebar',
+    description: 'Open the previous row of the sidebar, in the order it shows them',
     category: 'Navigation',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
@@ -486,7 +479,7 @@ export const COMMANDS = defineCommands({
   'session.projectHome': {
     defaultHotkey: 'ArrowLeft',
     label: 'Project Home',
-    description: "Jump to the parent project's home, where a new task is started",
+    description: "Jump to the parent project's home, where a new agent is started",
     category: 'Navigation',
     conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
@@ -495,7 +488,7 @@ export const COMMANDS = defineCommands({
   'session.backToList': {
     hideFromPalette: true,
     defaultHotkey: 'ArrowLeft',
-    label: 'Back To Task List',
+    label: 'Back To Agent List',
     description: 'Leave the composer for the sidebar when the caret is at the start',
     category: 'Navigation',
     conflictBehavior: 'allow',
@@ -505,8 +498,8 @@ export const COMMANDS = defineCommands({
   'session.leaveTerminal': {
     hideFromPalette: true,
     defaultHotkey: 'Alt+ArrowLeft',
-    label: 'Leave Terminal For Task List',
-    description: 'Hand the keyboard from a terminal task back to the sidebar',
+    label: 'Leave Terminal For Agent List',
+    description: 'Hand the keyboard from a terminal agent back to the sidebar',
     category: 'Navigation',
     conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
@@ -525,8 +518,8 @@ export const COMMANDS = defineCommands({
   'session.rename': {
     defaultHotkey: (platform) => sessionActionDefault('R', platform),
     label: 'Rename',
-    labelKey: 'task.rename',
-    description: 'Rename the highlighted task in place',
+    labelKey: 'session.rename',
+    description: 'Rename the highlighted agent in place',
     category: 'Navigation',
     conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
@@ -534,8 +527,8 @@ export const COMMANDS = defineCommands({
   },
   'session.pinHighlighted': {
     defaultHotkey: (platform) => sessionActionDefault('P', platform),
-    label: 'Pin Task',
-    description: 'Pin or unpin the highlighted task',
+    label: 'Pin Agent',
+    description: 'Pin or unpin the highlighted agent',
     category: 'Navigation',
     conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
@@ -543,8 +536,8 @@ export const COMMANDS = defineCommands({
   },
   'session.archiveHighlighted': {
     defaultHotkey: (platform) => sessionActionDefault('X', platform),
-    label: 'Archive Highlighted Task',
-    description: 'Archive the highlighted task (press twice to confirm)',
+    label: 'Archive Highlighted Agent',
+    description: 'Archive the highlighted agent (press twice to confirm)',
     category: 'Navigation',
     conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
@@ -744,12 +737,12 @@ export type MenuNamedCommandId = {
   [K in CommandId]: (typeof COMMANDS)[K] extends { labelKey: string } ? K : never;
 }[CommandId];
 
-export const CONFIGURABLE_SHORTCUTS = (
+const CONFIGURABLE_SHORTCUTS = (
   Object.entries(COMMANDS) as [
     CommandId,
     (typeof COMMANDS)[CommandId],
   ][]
-).filter(([, def]) => !def.hideFromSettings && !def.systemShortcut);
+).filter(([, def]) => !def.hideFromSettings);
 
 export const SHORTCUTS_BY_CATEGORY = CONFIGURABLE_SHORTCUTS.reduce((acc, entry) => {
   const category = entry[1].category;

@@ -1,0 +1,137 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
+import { describe, expect, it, vi } from 'vitest'
+import type { createAttachmentUploadHost } from '../../../../apps/desktop/electron/attachmentUploadHost'
+
+type UploadOptions = Parameters<typeof createAttachmentUploadHost>[0]
+
+function loadFileWiring() {
+  const getAuth = vi.fn<() => Promise<{ userId: string; accessToken: string } | null>>().mockResolvedValue(null)
+  const attachmentUploads = { resume: vi.fn(async () => {}), dispose: vi.fn() }
+  const createUploads = vi.fn((_options: UploadOptions) => attachmentUploads)
+  const nativeFiles = { drop: vi.fn(async () => {}) }
+  const createNativeFiles = vi.fn((_options: { attachments: typeof attachmentUploads; publication?: unknown }) => nativeFiles)
+  const registerNativeFileIpc = vi.fn()
+  const ipcMain = {}
+  const subscribeBackendRecovered = vi.fn<(_recovered: () => void) => void>()
+  const quitHandlers: (() => void)[] = []
+  const publish = Object.assign(vi.fn(async () => null), { local: vi.fn(async () => false) })
+  const desktopFiles = { providers: {}, cloud: {}, publish }
+  const createDesktopFiles = vi.fn((_options: { settings(accessToken: string): unknown }) => desktopFiles)
+  const makeIdentityClient = vi.fn((accessToken: string) => ({ identityFor: accessToken }))
+  const liveWindow = { isDestroyed: () => false, webContents: { send: vi.fn() } }
+  const closedWindow = { isDestroyed: () => true, webContents: { send: vi.fn() } }
+  const globals = {
+    app: {
+      getPath: () => '/fixture/userData',
+      on: (event: string, handler: () => void) => {
+        expect(event).toBe('will-quit')
+        quitHandlers.push(handler)
+      },
+    },
+    BrowserWindow: { getAllWindows: () => [liveWindow, closedWindow] },
+    join,
+    createDesktopFileAccess: createDesktopFiles,
+    makeIdentityClient,
+    signedInFileRpc: vi.fn(),
+    makeChatClient: vi.fn(),
+    egress: { fetch: vi.fn() },
+    resolveGuguHome: () => '/fixture/home',
+    process: { env: {}, versions: { electron: '1' } },
+    setMachineFileStreams: vi.fn(),
+    remoteFileStreams: vi.fn(),
+    linkReaches: vi.fn(),
+    drawImagePreviews: vi.fn(),
+    rendererImagePreview: vi.fn(),
+    nodeImagePreview: vi.fn(),
+    createAttachmentUploadHost: createUploads,
+    accountAttachmentsEndpoint: async (config: { supabaseUrl: string; anonKey: string; getAccessToken(): Promise<string> }) => ({
+      supabaseUrl: config.supabaseUrl, anonKey: config.anonKey, token: await config.getAccessToken(),
+    }),
+    getSupabaseAnonKey: () => 'anon',
+    getSupabaseUrl: () => 'https://example.test',
+    subscribeBackendRecovered,
+    createNativeFileHost: createNativeFiles,
+    registerNativeFileIpc,
+    ipcMain,
+    sessionpageSurfaceKey: (id: string) => `taskpage:${id}`,
+  }
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-file-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const { sessionSocialBridge } = runInNewContext(`${outputText}\nexports.installDesktopFileHost(options)`, {
+    require: () => globals,
+    exports: {},
+    process: globals.process,
+    options: {
+      readAuth: getAuth,
+      requireAuth: vi.fn(),
+      links: () => null,
+      linkReaches: globals.linkReaches,
+      hasEmdashBridge: () => false,
+      appActionsFor: vi.fn(),
+    },
+  }) as {
+    sessionSocialBridge: (host: object, id: string, runAction: () => void, reads?: 'session' | 'terminal') => object
+  }
+  return {
+    publish, createDesktopFiles, makeIdentityClient, getAuth, uploads: createUploads.mock.calls[0]![0], attachmentUploads, nativeFiles, createNativeFiles,
+    registerNativeFileIpc, ipcMain, subscribeBackendRecovered, quitHandlers, liveWindow, closedWindow, sessionSocialBridge,
+  }
+}
+
+describe('desktop file host wiring', () => {
+  it('reads the current token for a pending upload and refuses to send under a different account', async () => {
+    const f = loadFileWiring()
+    await expect(f.uploads.account()).resolves.toBeNull()
+    f.getAuth.mockResolvedValue({ userId: 'owner-a', accessToken: 'token-old' })
+    const account = await f.uploads.account()
+    expect(account).toMatchObject({ id: 'owner-a', home: '/fixture/home' })
+    f.getAuth.mockResolvedValue({ userId: 'owner-a', accessToken: 'token-current' })
+    await expect(account!.endpoint()).resolves.toMatchObject({ token: 'token-current' })
+    f.getAuth.mockResolvedValue({ userId: 'owner-b', accessToken: 'token-other' })
+    await expect(account!.endpoint()).rejects.toThrow('Attachment upload account changed')
+  })
+
+  it('shares the upload host with native IPC and every session surface', () => {
+    const f = loadFileWiring()
+    const action = vi.fn()
+    expect(f.createNativeFiles.mock.calls[0]?.[0].attachments).toBe(f.attachmentUploads)
+    expect(f.registerNativeFileIpc).toHaveBeenCalledExactlyOnceWith(f.ipcMain, f.nativeFiles, expect.any(Function))
+    expect(f.sessionSocialBridge({}, 'record', action, 'session')).toMatchObject({
+      attachments: f.attachmentUploads, grantKey: 'taskpage:record', ownerReads: 'session', runHostAction: action,
+    })
+    expect(f.sessionSocialBridge({}, 'terminal', action, 'terminal')).toMatchObject({
+      attachments: f.attachmentUploads, grantKey: 'taskpage:terminal', ownerReads: 'terminal', runSessionAction: action,
+    })
+    expect(f.sessionSocialBridge({}, 'side', action)).not.toHaveProperty('ownerReads')
+  })
+
+  it('every way a file goes into a chat asks the one publisher, which reads this device\'s setting as the account', async () => {
+    const f = loadFileWiring()
+    expect(f.createNativeFiles.mock.calls[0]?.[0].publication).toBe(f.publish.local)
+    expect(f.createDesktopFiles.mock.calls[0]![0].settings('token-now')).toEqual({ identityFor: 'token-now' })
+    expect(f.makeIdentityClient).toHaveBeenCalledExactlyOnceWith('token-now')
+    const bridge = f.sessionSocialBridge({}, 'record', vi.fn(), 'session') as { publishFile(...args: unknown[]): Promise<unknown> }
+    const file = { name: 'a.bin', path: '/a.bin', size: 1, contentType: 'application/octet-stream' }, next = { itemId: 'item', expectedAt: 'stamp' }
+    await bridge.publishFile('chat', file, 'agent', { message_id: 'm' }, next, 'folder')
+    expect(f.publish).toHaveBeenCalledExactlyOnceWith('chat', file, 'folder', 'agent', { message: { message_id: 'm' }, next })
+  })
+
+  it('resumes pending uploads on recovery, broadcasts only to live windows and disposes on quit', () => {
+    const f = loadFileWiring()
+    f.subscribeBackendRecovered.mock.calls[0]![0]()
+    expect(f.attachmentUploads.resume).toHaveBeenCalledOnce()
+    const progress = { messageId: 'message-1', sha256: 'a'.repeat(64), loaded: 1, total: 2, attempt: 1 }
+    f.uploads.progress(progress)
+    expect(f.liveWindow.webContents.send).toHaveBeenCalledExactlyOnceWith('attachments:progress', progress)
+    expect(f.closedWindow.webContents.send).not.toHaveBeenCalled()
+    expect(f.quitHandlers).toHaveLength(1)
+    f.quitHandlers[0]!()
+    expect(f.attachmentUploads.dispose).toHaveBeenCalledOnce()
+    expect(f.nativeFiles.drop).toHaveBeenCalledOnce()
+  })
+})

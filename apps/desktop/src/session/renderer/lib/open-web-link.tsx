@@ -4,7 +4,7 @@ import { getSessionView } from '@renderer/features/sessions/stores/session-selec
 import type { PaneStore } from '@renderer/features/tabs/pane-store';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { normalizeExternalHttpUrl } from './external-url';
 import { activeRemoteLinkTarget } from './remote-link-target';
@@ -12,7 +12,7 @@ import { activeRemoteLinkTarget } from './remote-link-target';
 const HTTP_URL_PATTERN = /^https?:\/\//i;
 
 /** Where a person sends a web link: Gugu's own browser, or the system's. */
-export type WebLinkTarget = 'app' | 'system';
+type WebLinkTarget = 'app' | 'system';
 
 /** A plain click opens in Gugu's browser; Cmd/Ctrl-click opens in the system browser. */
 export function webLinkTarget(click?: { metaKey?: boolean; ctrlKey?: boolean }): WebLinkTarget {

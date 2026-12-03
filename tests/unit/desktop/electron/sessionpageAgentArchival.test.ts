@@ -74,10 +74,12 @@ describe('durable background session archival synchronization', () => {
       expect((await stored()).agents.agent.pending).toEqual(operation)
       uncertain.push(structuredClone(operation)); throw new Error('network unavailable')
     })
-    await expect(new SessionpageAgentArchivalSync(deps).flush()).rejects.toThrow('pending')
+    await expect(new SessionpageAgentArchivalSync(deps).flush(local)).rejects.toThrow('pending')
+    expect(vi.mocked(deps.synchronize!).mock.lastCall?.[4]).toEqual({ id: 'interval', edge: 'archived_at' })
     const pending = (await stored()).agents.agent.pending
     deps.synchronize = vi.fn(async (_id, _device, _token, operation) => { sent.push(operation); remoteRevision = operation.revision })
     await new SessionpageAgentArchivalSync(deps).flush()
+    expect(vi.mocked(deps.synchronize!).mock.lastCall?.[4]).toBeUndefined()
     expect(sent).toEqual([pending]); expect(uncertain).toEqual([pending])
     expect((await stored()).agents.agent.pending).toBeUndefined()
     expect(deps.readRevision).toHaveBeenCalledTimes(1)
@@ -107,6 +109,15 @@ describe('durable background session archival synchronization', () => {
     expect(sent[1].revision).toBeGreaterThan(sent[0].revision)
     expect(sent[1].intervals[0].id).toBe(sent[0].intervals[0].id)
     expect((await stored()).agents.agent.archivedAt).toBeNull()
+  })
+
+  it.each([true, false])('marks only a live restore in the existing interval payload (%s)', async live => {
+    await new SessionpageAgentArchivalSync(deps).flush()
+    restore()
+    const sync = new SessionpageAgentArchivalSync(deps)
+    await sync.flush(live ? local : undefined)
+    expect(vi.mocked(deps.synchronize!).mock.lastCall?.[4]).toEqual(live ? { id: 'interval', edge: 'restored_at' } : undefined)
+    expect(sync.confirmedRevision('agent', local)).toBe(2)
   })
 
   it('uploads long offline histories in bounded batches without losing intervals', async () => {

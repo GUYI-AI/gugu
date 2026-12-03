@@ -4,7 +4,7 @@ import type { GroupChatSettings, UpdateGroupChatSettingsInput } from '@gugu/core
 import { GroupSettingsManagePage } from './GroupSettingsManagePage'
 import { GroupWebhookDetail, GroupWebhookList } from './GroupWebhookPages'
 import { useGroupWebhooks } from './useGroupWebhooks'
-import type { WebhookMember } from '../../lib/groupWebhooks'
+import type { WebhookMember } from '../../lib/groups/groupWebhooks'
 import { webhookIdOf, webhookPage, type ManagePage } from './useSettingsPages'
 
 /**
@@ -27,9 +27,9 @@ export function GroupManagePages({ page, chatId, settings, members, totalMembers
 }) {
   const { t } = useTranslation('messaging')
   const webhooks = useGroupWebhooks(chatId)
-  if (page === 'webhooks') return <GroupWebhookList webhooks={webhooks} members={members} head={head} bodyStyle={bodyStyle} onOpen={(id) => push(webhookPage(id))} />
+  if (page === 'webhooks') return <GroupWebhookList webhooks={webhooks} destination={{ members }} head={head} bodyStyle={bodyStyle} onOpen={(id) => push(webhookPage(id))} />
   const webhookId = webhookIdOf(page)
-  if (webhookId) return <GroupWebhookDetail webhooks={webhooks} members={members} webhookId={webhookId} head={head} bodyStyle={bodyStyle} onDeleted={pop} />
+  if (webhookId) return <GroupWebhookDetail webhooks={webhooks} destination={{ members }} webhookId={webhookId} head={head} bodyStyle={bodyStyle} onDeleted={pop} />
   return (
     <>
       {head(t('group.settings.manage'))}

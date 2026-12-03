@@ -31,7 +31,7 @@ const ERROR_CODE_CONSTANTS: Record<number, string> = {
   [-501]: 'ERR_INSECURE_RESPONSE',
 };
 
-export function browserLoadErrorConstant(error: BrowserLoadError): string | null {
+function browserLoadErrorConstant(error: BrowserLoadError): string | null {
   const match = error.description.trim().match(ERROR_CONSTANT_PATTERN);
   if (match) return match[1].toUpperCase();
   if (error.code !== undefined && error.code in ERROR_CODE_CONSTANTS) {

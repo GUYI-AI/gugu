@@ -12,10 +12,11 @@ import {
   type PullRequest,
   type PullRequestMergeOptions,
 } from '@shared/core/pull-requests/pull-requests';
-import { isRegistered, type SessionPageStore } from './session-store';
+import { isRegistered } from './session-page-guards';
+import type { SessionPageStore } from './session-store';
 import { workspaceEvents, workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 
-export type MergeResult = { success: true } | { success: false; error: string };
+type MergeResult = { success: true } | { success: false; error: string };
 
 /** Extract the numeric PR number from the identifier field (e.g. "#123" → 123). */
 function prNumberFromIdentifier(identifier: string | null): number | null {
@@ -189,14 +190,5 @@ export class PrStore {
   }
 }
 
-/** 审阅页读 PR 的那几样(本机 = PrStore;别的机器上的会话没有 PR 这一层 = NO_PULL_REQUESTS)。 */
+/** 审阅页读 PR 的那几样(本机 = PrStore)。 */
 export type PullRequestSource = Pick<PrStore, 'pullRequests' | 'currentPr' | 'getFiles'>;
-
-/** 没有 PR 这一层的会话(别的机器上的):列表空着,PR 那几格不摆。 */
-export const NO_PULL_REQUESTS: PullRequestSource = {
-  pullRequests: [],
-  currentPr: undefined,
-  getFiles: () => {
-    throw new Error('no pull requests on this workspace');
-  },
-};

@@ -14,6 +14,7 @@ export {
   escapeCmdShimArgument,
   findWindowsCommandPaths,
   planDirectSpawn,
+  planShellLine,
   resolveWindowsHandoffLaunch,
   type DirectSpawnPlan,
   type WindowsHandoffLaunch,

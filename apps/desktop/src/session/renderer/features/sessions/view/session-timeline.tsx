@@ -9,7 +9,7 @@ import { SessionTimelineRail } from './session-timeline-rail';
 import type { TimelineTurn } from './session-timeline-turns';
 import { useOutline } from './session-timeline-outline';
 import { useTranscriptTimeline } from './use-transcript-timeline';
-import { askTaskReveal } from '@/hooks/useSourceMessageReveal';
+import { askSessionReveal } from '@/hooks/useSourceMessageReveal';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
 
@@ -70,7 +70,7 @@ function useSessionTimelineProjection<T>(
 const selectTurns = (turns: TimelineTurn[]) => turns;
 const selectHasTurns = (turns: TimelineTurn[]) => turns.length > 0;
 
-export function useSessionTimelineTurns(sessionId: string | undefined) {
+function useSessionTimelineTurns(sessionId: string | undefined) {
   return useSessionTimelineProjection(sessionId, selectTurns);
 }
 
@@ -143,7 +143,7 @@ export const SessionTimeline = observer(function SessionTimeline({
         // A turn that is not loaded is revealed the way a search hit is: the transcript loads back to it, then shows it.
         const reference = turns.find((turn) => turn.anchorItemId === anchorItemId)?.reference;
         if (!reference) { store?.scrollToItem(anchorItemId); return; }
-        askTaskReveal(sessionId, messageQuoteLink({ kind: 'session', sessionId, itemId: reference }));
+        askSessionReveal(sessionId, messageQuoteLink({ kind: 'session', sessionId, itemId: reference }));
         window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked));
       }}
       railRef={navRef}

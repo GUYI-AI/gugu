@@ -8,11 +8,10 @@ import type {
   SessionpageSessionSummary,
 } from '@gugu/session-core/session-record/contract'
 import { ProjectsPage } from '../../../apps/desktop/src/mobile/agent-watch/ProjectsPage'
-import { publishPhoneAssistant } from '../../../apps/desktop/src/mobile/assistant/phoneAssistantIdentity'
 import {
   retainDeviceSessions,
   updateDeviceSessions,
-} from '../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+} from '../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { createReactHarness } from '../../support/testHarness'
 import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
 import { readInterface, writeInterface } from '../../../apps/desktop/src/lib/viewStateTable'
@@ -41,7 +40,7 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
 /** 通讯录里自己的 agent(显示名只有 identity.users 那一份,手机上就在这里)。 */
 const contacts = vi.hoisted(() => ({ list: [{ id: 'agent-1', display_name: 'Codex 3' }, { id: 'agent-7', display_name: 'Claude 7' }] }))
 vi.mock('../../../apps/desktop/src/store/contactsContext', () => ({ useContactsStore: () => ({ contacts: contacts.list }) }))
-vi.mock('../../../apps/desktop/src/session/shared/remote-sessions/session-list-cache', () => ({
+vi.mock('@renderer/lib/remote-sessions/session-list-cache', () => ({
   readCachedSessionList: vi.fn(async () => null),
   writeCachedSessionList: vi.fn(),
 }))
@@ -88,7 +87,6 @@ beforeEach(() => {
 afterEach(() => {
   harness.cleanup()
   retainDeviceSessions([])
-  publishPhoneAssistant(null)
   delete (HTMLElement.prototype as Partial<HTMLElement>).getAnimations
 })
 
@@ -254,13 +252,11 @@ describe('ProjectsPage — 置顶分区与父子树(对齐桌面侧栏)', () => 
   })
 })
 
-// #7199 owner 10-16:手机底栏「项目」= 所有机器上的项目一页;机器是分区页头上的属性;个人助理派的会话是一组。
-describe('ProjectsPage — 所有机器一页、个人助理一组', () => {
-  const ASSISTANT = 'assistant-agent'
+// #7199 owner 10-16:手机底栏「项目」= 所有机器上的项目一页;机器是分区页头上的属性。
+describe('ProjectsPage — 所有机器一页', () => {
   const repo = { id: 'p1', name: 'Repo', path: '/repo' }
   const mac = device({ device_id: 'mac', label: 'Mac' })
   const thinkpad = device({ device_id: 'thinkpad', label: 'ThinkPad' })
-  const home = device({ device_id: 'home', label: '云电脑', capabilities: { terminals: [], runtimes: [], assistant_home: true } })
 
   const write = (deviceId: string, sessions: SessionpageSessionSummary[], projects = [repo]) =>
     updateDeviceSessions(deviceId, { projects, sessions, cached: false, loading: false, error: null })
@@ -385,37 +381,6 @@ describe('ProjectsPage — 所有机器一页、个人助理一组', () => {
     expect(harness.container.querySelector('[data-testid="agent-watch-projects"] .gg-pane-header button')).toBe(actions[0])
   })
 
-  it('个人助理派的会话收成一组(组名是它、每行标由它发起),不再列在项目下;它自己那条与它住的那台都不出现', async () => {
-    write('home', [
-      summary('assistant-own', 1, { projectId: 'hp', agent: { userId: ASSISTANT } }),
-      summary('on-home', 2, { projectId: 'hp', parentConversationId: 'assistant-own' }),
-      // 住在它那台上、却不是它派的:也归这一组(那台的项目名不对人露出)。
-      summary('home-loose', 5, { projectId: 'hp' }),
-    ], [{ id: 'hp', name: '云电脑项目', path: '/home' }])
-    write('mac', [summary('dispatched', 3, { spawnedByConversationId: 'assistant-own' }), summary('mine', 4)])
-    publishPhoneAssistant({ id: ASSISTANT, name: '小咕' })
-    await renderPage([mac, home])
-    expect(groups()).toHaveLength(2)
-    // 分区按最近动静排,助理那一组与项目分区一起比:这里各找各的。
-    const first = groups().find((g) => g.getAttribute('data-assistant') !== 'true')!
-    const second = groups().find((g) => g.getAttribute('data-assistant') === 'true')!
-    expect(heading(first)).toBe('Repo')
-    expect(heading(second)).toBe('小咕')
-    expect(row(first, 'mine')).not.toBeNull()
-    expect(row(first, 'dispatched')).toBeNull()
-    expect(row(second, 'dispatched')).not.toBeNull()
-    expect(row(second, 'on-home')).not.toBeNull()
-    expect(row(second, 'home-loose')).not.toBeNull()
-    expect(harness.container.querySelector('[data-session-id="assistant-own"]')).toBeNull()
-    expect(metaOf('dispatched')).toContain('小咕')
-    expect(harness.container.textContent).not.toContain('云电脑')
-    expect(groups()).toHaveLength(2)
-
-    // 阴控:认不出它是谁(身份没读到)时,「派的」就认不出来 —— 那条回到自己的项目里。
-    await act(async () => publishPhoneAssistant(null))
-    expect(row(groups().find((g) => heading(g) === 'Repo') ?? null, 'dispatched')).not.toBeNull()
-  })
-
   it('离线的机器:「设备离线」在它名下分区的页头上(❌ 页头下另起一行),别的分区没有;收起的分区不画', async () => {
     const offline = device({
       device_id: 'thinkpad',
@@ -481,46 +446,6 @@ describe('ProjectsPage — 所有机器一页、个人助理一组', () => {
       await renderPage([device({ device_id: 'thinkpad', label: 'ThinkPad' })])
       expect(red()?.textContent).toContain(unreachable)
     })
-  })
-
-  it('云端宿主收回着:助理那一组 ❌ 说休息 / 叫醒(owner 10-17),它上面的会话照常列出', async () => {
-    const asleep = device({
-      device_id: 'home',
-      label: '云电脑',
-      is_online: false,
-      status: 'offline',
-      cloud_computer: 'asleep',
-      session_digest: [{
-        conversationId: 'h1', projectId: 'hp', projectName: '云电脑项目', title: 'h1', harness: 'codex',
-        agentStatus: null, lastInteractedAt: '2026-09-27T10:09:00.000Z', supported: true,
-      }],
-    })
-    write('mac', [summary('m1', 1)])
-    publishPhoneAssistant({ id: ASSISTANT, name: '小咕' })
-    await renderPage([mac, asleep])
-    const group = groups().find((g) => g.getAttribute('data-assistant') === 'true')!
-    expect(heading(group)).toBe('小咕')
-    expect(machineState(group)).toBeNull()
-    expect(group.textContent).not.toMatch(/休息|叫醒/)
-  })
-
-  it('助理住的宿主真离线(不是收回着):照常说离线(阳控:上面那条不是因为整组没画出来)', async () => {
-    const offlineHome = device({
-      device_id: 'home',
-      label: '云电脑',
-      is_online: false,
-      status: 'offline',
-      capabilities: { terminals: [], runtimes: [], assistant_home: true },
-      session_digest: [{
-        conversationId: 'h1', projectId: 'hp', projectName: '云电脑项目', title: 'h1', harness: 'codex',
-        agentStatus: null, lastInteractedAt: '2026-09-27T10:09:00.000Z', supported: true,
-      }],
-    })
-    write('mac', [summary('m1', 1)])
-    publishPhoneAssistant({ id: ASSISTANT, name: '小咕' })
-    await renderPage([mac, offlineHome])
-    const group = groups().find((g) => g.getAttribute('data-assistant') === 'true')!
-    expect(machineState(group)?.getAttribute('data-state')).toBe('device_offline')
   })
 
   it('一台机器都没有 / 机器上还没有会话:各说各的空态,不画空分区', async () => {

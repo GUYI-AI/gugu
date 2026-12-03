@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/store/auth'
 import { Button } from '@/components/ui/Button'
@@ -6,10 +6,11 @@ import { Field } from '@/components/ui/Field'
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
 import { useTeamApi, useTeamSession } from './context'
 import { teamErrorCopy } from './copy'
+import { TeamApiError } from './errors'
 import { TeamDialog } from './TeamPrimitives'
-import { invitationFailure } from './invitation-receipt'
+import { invitationFailure, invitationSettled } from './invitation-receipt'
 import { createTeamInviteIntentStore, subscribeInviteIntents } from './inviteIntentStore'
-import type { TeamInvitation } from './types'
+import type { TeamInvitation, TeamInvitationReceipt, TeamMember } from './types'
 
 function subscribe(listener: () => void) {
   const stop = subscribeInviteIntents(listener); window.addEventListener('storage', listener)
@@ -22,53 +23,83 @@ function browserStorage() {
     return { getItem: denied, setItem: denied, removeItem: denied }
   }
 }
-export function TeamInviteDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => Promise<void> }) {
+/**
+ * What a settled invitation receipt says to the administrator. Sending again is a resend from Invited (a new link); only
+ * an unknown outcome repeats the original command (Continue), which never creates a second invitation.
+ */
+function inviteOutcome(receipt: TeamInvitationReceipt, hasLink: boolean) {
+  if (receipt.invitation_created === null) return 'inviteOutcomeUnknown' as const
+  if (receipt.invitation_created === false) return 'inviteNotCreated' as const
+  const { state, reason_code: reason } = receipt.delivery
+  if (state === 'pending') return reason === 'rate_limited' ? 'inviteMailRateLimited' as const : 'inviteMailPending' as const
+  if (state === 'sending') return 'inviteMailSending' as const
+  if (state === 'accepted') return 'inviteMailAccepted' as const
+  if (state === 'unknown') return hasLink ? 'inviteMailUnknownLink' as const : 'inviteMailUnknown' as const
+  return reason === 'recipient_not_allowed' ? 'inviteMailRecipientBlocked' as const : reason === 'identity_unavailable' ? 'inviteMailIdentityUnavailable' as const
+    : reason === 'smtp_rejected' && hasLink ? 'inviteMailRejected' as const : 'inviteMailFailed' as const
+}
+/** Adds a member, or with `resend` sends an invited seat a new invitation at once; both answer with the same receipt view. */
+export function TeamInviteDialog({ resend, onClose, onSaved }: { resend?: TeamMember; onClose: () => void; onSaved: () => Promise<void> }) {
   const { t } = useTranslation('team'), api = useTeamApi(), session = useTeamSession(), { user } = useAuth()
   const store = useMemo(() => createTeamInviteIntentStore(browserStorage(), session.context?.team_id ?? '', user?.id ?? ''), [session.context?.team_id, user?.id])
-  const initial = useMemo(() => { try { return { email: store.active()?.email ?? '', unavailable: false } } catch { return { email: '', unavailable: true } } }, [store])
+  const initial = useMemo(() => {
+    if (resend) return { email: resend.email, unavailable: false }
+    try { return { email: store.active()?.email ?? '', unavailable: false } } catch { return { email: '', unavailable: true } }
+  }, [store, resend])
   const [email, setEmail] = useState(initial.email), [result, setResult] = useState<TeamInvitation | null>(null)
+  const [settled, setSettled] = useState<TeamInvitationReceipt | null>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const raw = useSyncExternalStore(subscribe, () => store.raw(email))
   const stored = useMemo(() => { try { return { intent: store.decode(raw, email), unavailable: false } } catch { return { intent: null, unavailable: true } } }, [store, raw, email])
-  const unavailable = initial.unavailable || stored.unavailable, receipt = result ?? stored.intent?.receipt
-  const status = unavailable ? 'inviteStorageUnavailable' : stored.intent
-    ? receipt?.invitation_created === false ? 'inviteNotCreated' : !receipt || receipt.invitation_created === null ? 'inviteOutcomeUnknown'
-      : ({ pending: 'inviteMailPending', sending: 'inviteMailSending', accepted: 'inviteMailAccepted', failed: 'inviteMailFailed', unknown: 'inviteMailUnknown' } as const)[receipt.delivery.state]
-    : null
-  async function invite() {
+  const unavailable = initial.unavailable || stored.unavailable, created = settled?.invitation_created === true
+  // A stored command has an unknown outcome once its request stops. While the request runs it is pending.
+  const unsettled = busy ? null : stored.intent
+  // A version conflict already explains that the address has a seat.
+  const status = unavailable ? 'inviteStorageUnavailable' : settled?.delivery.reason_code === 'version_conflict' ? null
+    : settled ? inviteOutcome(settled, Boolean(result)) : unsettled ? 'inviteOutcomeUnknown' : null
+  async function send() {
     if (busy || unavailable) return
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError(t('emailRequired')); return }
-    setBusy(true); setError(''); setResult(null)
+    setBusy(true); setError(''); setResult(null); setSettled(null)
     let command: ReturnType<typeof store.prepare> | null = null
     try {
-      command = store.prepare(email)
-      const response = await api.invite(command.email, command.idempotency_key)
+      command = store.prepare(email, resend && { member_id: resend.id, expected_revision: resend.revision })
+      const response = command.resend
+        ? await api.resendInvitation(command.resend.member_id, command.resend.expected_revision, command.idempotency_key)
+        : await api.invite(command.email, command.idempotency_key)
       store.noteReceipt(command.email, command.idempotency_key, response)
-      setResult(response); await onSaved()
+      setSettled(response); setResult(response); await onSaved()
     } catch (cause) {
       const failure = invitationFailure(cause)
-      if (command && failure) {
-        try { store.noteReceipt(command.email, command.idempotency_key, failure.receipt); setResult(failure.invitation) }
-        catch { setError(t('inviteStorageUnavailable')); return }
+      if (command) {
+        try {
+          if (failure) store.noteReceipt(command.email, command.idempotency_key, failure.receipt)
+          else store.noteRefusal(command.email, command.idempotency_key, cause)
+        } catch { setError(t('inviteStorageUnavailable')); return }
+        if (failure) {
+          if (invitationSettled(failure.receipt)) { setSettled(failure.receipt); setResult(failure.invitation) }
+          // The receipt says what happened. The refusal code only explains an invitation that was not created.
+          if (failure.receipt.invitation_created === true) { await onSaved(); return }
+          if (failure.receipt.invitation_created === null) return
+        }
       }
-      setError(teamErrorCopy(cause, t))
+      setError(!resend && cause instanceof TeamApiError && cause.code === 'version_conflict' ? t('inviteAlreadyInvited') : teamErrorCopy(cause, t))
     } finally { setBusy(false) }
   }
-  function close() {
-    if (busy) return
-    try { if (stored.intent) store.acknowledge(stored.intent.email, stored.intent.idempotency_key) }
-    catch { setError(t('inviteStorageUnavailable')); return }
-    onClose()
-  }
-  const accepted = receipt?.delivery.state === 'accepted'
-  return <TeamDialog title={t('invite')} onClose={close} actions={<>
+  // A resend starts from the Invited menu itself; its dialog only shows the answer (or the unknown command it left).
+  const start = useRef(Boolean(resend) && !stored.intent)
+  useEffect(() => { if (start.current) { start.current = false; void send() } })
+  const close = () => { if (!busy) onClose() }
+  return <TeamDialog title={t(resend ? 'resendInvitation' : 'invite')} onClose={close} actions={<>
     <Button disabled={busy} onClick={close}>{t('close')}</Button>
-    {(!result || !accepted) && <Button variant="primary" disabled={busy || unavailable} onClick={() => { void invite() }}>{t(stored.intent ? 'checkOriginalInvite' : 'inviteAction')}</Button>}
-    {result && <Button variant={accepted ? 'primary' : 'secondary'} disabled={busy} onClick={() => { void copyTextWithFeedback(result.invitation_url) }}>{t(accepted ? 'copyInvitation' : 'copyInvitationCompact')}</Button>}
+    {!created && <Button variant="primary" disabled={busy || unavailable} onClick={() => { void send() }}>
+      {t(unsettled ? 'checkOriginalInvite' : resend ? 'resendInvitation' : 'inviteAction')}</Button>}
+    {result && <Button variant="primary" disabled={busy} onClick={() => { void copyTextWithFeedback(result.invitation_url) }}>{t('copyInvitation')}</Button>}
   </>}>
-    {!result && <Field.Root><Field.Label>{t('memberEmail')}</Field.Label><Field.Input type="email" autoComplete="off" value={email} disabled={busy || unavailable}
-      onChange={event => { setEmail(event.target.value); setResult(null); setError('') }} /></Field.Root>}
+    {resend ? <p>{resend.email}</p> : !result && <Field.Root><Field.Label>{t('memberEmail')}</Field.Label><Field.Input type="email" autoComplete="off" value={email} disabled={busy || unavailable}
+      onChange={event => { setEmail(event.target.value); setResult(null); setSettled(null); setError('') }} /></Field.Root>}
     {status && <p role="status">{t(status)}</p>}
+    {resend && created && <p>{t('inviteLinkReplaced')}</p>}
     {error && <p role="alert" className="gg-team-error">{error}</p>}
   </TeamDialog>
 }

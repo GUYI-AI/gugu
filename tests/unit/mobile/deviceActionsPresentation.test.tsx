@@ -1,4 +1,3 @@
-import { useAssistantPanelPage } from '../../../apps/desktop/src/lib/assistantPanelPage'
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useState } from 'react'
@@ -6,7 +5,7 @@ import { SettingsDetailNavigation, type SettingsDetailState } from '../../../app
 import type { Device } from '@gugu/core/shared/types/chat'
 import { DeviceActionsPage, ThisDeviceActions } from '../../../apps/desktop/src/components/settings/DeviceActionsPage'
 import { PermissionsSection } from '../../../apps/desktop/src/components/settings/PermissionsSection'
-import type { DeviceActionsState } from '../../../apps/desktop/src/lib/deviceActionsIpc'
+import type { DeviceActionsState } from '../../../apps/desktop/shared/device-actions-ipc'
 import { UI_EVENTS } from '../../../apps/desktop/src/lib/uiEvents'
 import { DevicesContext, type DevicesContextValue } from '../../../apps/desktop/src/store/devicesContext'
 import { clickElement, createReactHarness, typeInto } from '../../support/testHarness'
@@ -52,7 +51,7 @@ it('renames another machine (desktop or server alike) from its page header throu
 it('does not expose another phone as an assistant action list even when it reports grants', async () => {
   await h.render(<DeviceActionsPage device={device(true, true)} isThisDevice={false} />)
   expect(h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')).toBeNull()
-  expect(h.container.textContent).toContain('这台手机上的任务 Agent')
+  expect(h.container.textContent).toContain('这台手机上的 Agent')
   expect(h.container.textContent).not.toContain('可用')
 })
 
@@ -68,17 +67,10 @@ it('shows one failure for a failed permission write and does not emit a success 
   expect(mocks.reload).toHaveBeenCalledTimes(1)
 })
 
-it('uses the panel toolbar for desktop device navigation and keeps one current title', async () => {
-  const toolbar = createReactHarness(), back = vi.fn()
-  function Toolbar() { const page = useAssistantPanelPage(); return page ? <button onClick={page.back}>返回</button> : null }
-  try {
-    await toolbar.render(<Toolbar />)
-    await h.render(<ThisDeviceActions panelNavigation onBack={back} />)
-    expect(h.container.querySelectorAll('h1')).toHaveLength(1)
-    expect(h.container.querySelector('[data-testid="settings-device-actions-back"]')).toBeNull()
-    await clickElement(toolbar.container.querySelector('button')!)
-    expect(back).toHaveBeenCalledTimes(1)
-  } finally { toolbar.cleanup() }
+it('keeps one current title for desktop device navigation inside a panel', async () => {
+  await h.render(<ThisDeviceActions panelNavigation onBack={vi.fn()} />)
+  expect(h.container.querySelectorAll('h1')).toHaveLength(1)
+  expect(h.container.querySelector('[data-testid="settings-device-actions-back"]')).toBeNull()
 })
 
 it('shows only granted capabilities in device pages and points to the one permission manager', async () => {

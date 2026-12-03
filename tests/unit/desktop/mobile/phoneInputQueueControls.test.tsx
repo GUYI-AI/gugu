@@ -11,7 +11,7 @@ import { phoneQueueReady } from '@/components/session-watch/phone-input-queue'
 
 const { cancel, remote, snapshot } = vi.hoisted(() => ({ cancel: vi.fn(async () => ({ cancelled: true })), remote: vi.fn(async () => null), snapshot: vi.fn() }))
 const timeline = vi.hoisted(() => ({ changed: () => {}, unsubscribe: vi.fn(async () => {}) }))
-vi.mock('@/components/assistant/assistantTimelineClient', () => ({ assistantTimelineClient: () => ({ cancelSessionTurn: cancel, fetchSnapshot: snapshot,
+vi.mock('@/components/session-watch/sessionTimelineClient', () => ({ sessionTimelineClient: () => ({ cancelSessionTurn: cancel, fetchSnapshot: snapshot,
   subscribeSession: vi.fn(async () => {}), unsubscribeSession: timeline.unsubscribe,
   subscribeSessionEvents: (_d: string, _id: string, fn: () => void) => { timeline.changed = fn; return () => {} }, onLinkChange: () => () => {},
 }), changeConversationQueue: remote }))
@@ -54,7 +54,7 @@ afterEach(() => {
 })
 
 it('exposes all controls on the first local queue frame and edits in place without losing attachments', async () => {
-  await installed.outbox.edit('first', { ...held('first', 1), files: [{ itemId: 'file', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] })
+  await installed.outbox.edit('first', { ...held('first', 1), files: [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] })
   vi.useFakeTimers()
   await render()
   expect(queue.props.queuedPrompts.map(prompt => [prompt.id, prompt.locked])).toEqual([['first', undefined], ['second', undefined]])

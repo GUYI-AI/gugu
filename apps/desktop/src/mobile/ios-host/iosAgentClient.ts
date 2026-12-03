@@ -29,7 +29,7 @@ export type IOSHostChannel =
   | `sessionTimeline.${'sessionsList' | 'sessionOfAgent' | 'sessionCreateOptions' | 'sessionCreateModels'
     | 'sessionSnapshot' | 'sessionAfter' | 'sessionOlder' | 'sessionOptions'
     | 'sessionCreate' | 'sessionSend' | 'sessionRespond' | 'sessionQueue' | 'sessionCancel'
-    | 'sessionSetOption' | 'sessionReloadModel' | 'prefetchFiles'}`
+    | 'sessionSetOption' | 'sessionReloadModel'}`
   | 'sessions.markSessionSeen'
 export type IOSHostReply<T> = { result: T } | { error: { code: string; message: string; admission: 'rejected' | 'uncertain' } }
 export interface IOSAgentClient {
@@ -70,14 +70,14 @@ function stateReply(value: unknown, binding: IOSOwnerBinding): IOSHostState {
   if (reply.ownerId !== binding.ownerId || reply.deviceId !== binding.deviceId || !statuses.includes(reply.status)
     || typeof reply.ready !== 'boolean' || typeof reply.taskTimeline !== 'boolean' || reply.ready && reply.status !== 'ready'
     || reply.taskTimeline && !reply.ready || !Array.isArray(reply.sessions)
-    || reply.sessions.some(item => !item || typeof item !== 'object' || Array.isArray(item))
+    || reply.sessions.some((item: unknown) => !item || typeof item !== 'object' || Array.isArray(item))
     || reply.error !== null && typeof reply.error !== 'string' || reply.errorCode !== null && typeof reply.errorCode !== 'string') throw invalid()
   const project = reply.project == null ? null : object(reply.project)
   if (project && ['id', 'name', 'path'].some(key => typeof project[key] !== 'string')) throw invalid()
   const heartbeat = reply.lastHeartbeatAt ?? null
   if (heartbeat !== null && (typeof heartbeat !== 'number' || !Number.isFinite(heartbeat))) throw invalid()
   return { ownerId: binding.ownerId, deviceId: binding.deviceId, status: reply.status as IOSHostStatus,
-    ready: reply.ready, taskTimeline: reply.taskTimeline, sessions: reply.sessions.map(row => sessionReply(row, binding)),
+    ready: reply.ready, taskTimeline: reply.taskTimeline, sessions: reply.sessions.map((row: unknown) => sessionReply(row, binding)),
     project: project as IOSHostState['project'], lastHeartbeatAt: heartbeat as number | null,
     error: reply.error as string | null, errorCode: reply.errorCode as string | null }
 }

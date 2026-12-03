@@ -145,7 +145,7 @@ function ChildLeaf(props: { node: ItemNode; ctx: RenderCtx; vars: ToolGroupVars 
   if (!def) return null;
   // Assign to a PascalCase local so JSX treats it as a component call.
   // registry boundary
-  const Renderer = def.Render as (p: { data: ChatItem; ctx: RenderCtx; vars: any }) => JSX.Element;
+  const Renderer = def.Render as (p: { data: ChatItem; ctx: RenderCtx; vars: unknown }) => JSX.Element;
   return <Renderer data={props.node.item} ctx={props.ctx} vars={def.vars ?? {}} />;
 }
 

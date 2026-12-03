@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-chat-ui';
 import { mergeDeliveryEnvelopes, renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import type { TimelineRailOptions } from '@gugu/core/shared/timelineRail';
+import { messageQuoteText } from '@gugu/core/shared/ui/messageQuote';
 import { OUTLINE_PROMPT_CHARS, OUTLINE_REPLY_CHARS, outlineOfMessages, type OutlineMessageRow } from '../../../../apps/desktop/src/session/shared/core/sessions/session-outline';
 import { timelineTurnsFromOutline, timelineTurnsFromTranscript } from '../../../../apps/desktop/src/session/renderer/features/sessions/view/session-timeline-turns';
 
@@ -82,6 +83,13 @@ describe('the rail reads the same entries off an outline as off the turns', () =
     const [input] = outlineOfMessages(rowsOf([turn(0, 'user', [msg('u', 'user', long), msg('a', 'assistant', long)])]))[0]!.inputs;
     expect([...input!.candidates[0]!.text]).toHaveLength(OUTLINE_PROMPT_CHARS);
     expect([...input!.reply]).toHaveLength(OUTLINE_REPLY_CHARS);
+  });
+
+  it('previews a quoted prompt as the words typed, not its source block', () => {
+    const quoted = messageQuoteText({ kind: 'session', sessionId: 's', itemId: 'a' }, 'the quoted answer', 'Agent') + 'my follow-up';
+    const turns = [turn(0, 'user', [msg('s:turn:s0:u', 'user', quoted), msg('s:turn:s0:a', 'assistant', 'ok')])];
+    expect(timelineTurnsFromTranscript(turns, self).map(one => one.prompt)).toEqual(['my follow-up']);
+    expect(timelineTurnsFromOutline(outlineOfMessages(rowsOf(turns)), self).map(one => one.prompt)).toEqual(['my follow-up']);
   });
 
   it('lists no turn that has nothing a rail could show', () => {

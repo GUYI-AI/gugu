@@ -1,4 +1,4 @@
-import { SUPPORTED_LOCALES, type SupportedLocale } from '@/i18n/locale'
+import { SUPPORTED_LOCALES, type SupportedLocale } from './locale'
 
 // @@@host-system-languages — 宿主真实系统语言列表的同步取值通道(sendSync)。renderer 在首帧之前
 // (preload 加载时)就要拿到它,所以是同步的:异步 IPC 会让第一帧退回 navigator 语言、再闪换成宿主语言,
@@ -29,6 +29,7 @@ const HOST_CATALOG = {
     teamPaymentTitle: '团队积分充值',
     fatalBoot: {
       title: '咕咕无法启动：任务页启动失败',
+      appDirectoryInUse: 'App 目录正被别的程序占用，没能移动。请关闭占用它的程序，然后重启 Gugu。',
     },
     /** 主进程答给界面、界面原样显示的那一句(electron/main.ts、model-access.ts、macDmgUpdater.ts)。 */
     hostErrors: {
@@ -40,7 +41,7 @@ const HOST_CATALOG = {
       guguModelNotOpen: '这个咕咕模型尚未对当前 Agent 开放（{model} / {protocol}）。',
       membershipRequired: '咕咕 {model} 需要开通会员。',
       shareAgentUnavailable: '该任务暂无可分享的 Agent 身份。',
-      taskRuntimeUnavailable: '任务页运行时不可用。',
+      sessionRuntimeUnavailable: '任务页运行时不可用。',
       linkedSessionMissing: '映射的任务或会话已不存在。',
       updateFilesMissing: '没有可用的更新文件信息，请先检查更新。',
       updateOpenFailed: '无法打开安装包：{detail}',
@@ -64,9 +65,11 @@ const HOST_CATALOG = {
       settings: '设置…',
     },
     fileViewerMenu: {
-      copy: '复制', selectAll: '全选', quoteSelection: '引用选中文字', quoteFile: '引用整个文件',
+      copy: '复制', comment: '评论', selectAll: '全选', quoteFile: '引用整个文件',
       undo: '撤销', redo: '重做', cut: '剪切', paste: '粘贴',
     },
+    /** A resource's two links (resource-actions.ts), in every menu that offers them: the host's, the phone's and an App's file menu. */
+    resourceActions: { 'copy-resource-url': '复制咕咕 URL', 'send-resource-url': '复制 URL 并发给…' },
     notifications: {
       closeToTray: {
         title: '咕咕 仍在后台运行',
@@ -108,6 +111,7 @@ const HOST_CATALOG = {
      * 用设备的语言)。
      */
     sessionHost: {
+      timelineRecordTooLong: '记录太长，暂时折叠不了。',
       /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
       linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
@@ -144,7 +148,7 @@ const HOST_CATALOG = {
       },
     },
     /** #6387 点了一条 gugu://ext 链接却没打开时,告诉人为什么。{name} = 扩展名(没装时是它的 id)。 */
-    extensionLinks: {
+    appLinks: {
       title: '无法打开链接',
       notInstalled: '此链接需要打开 App「{name}」,但该 App 未安装。',
       disabled: '此链接需要打开「{name}」,但它已停用。请在左栏「App」中启用。',
@@ -212,6 +216,7 @@ const HOST_CATALOG = {
     teamPaymentTitle: 'Team credit payment',
     fatalBoot: {
       title: 'Gugu cannot start: the task page failed to start',
+      appDirectoryInUse: 'Gugu could not move the App directory because another program is using it. Close that program, then restart Gugu.',
     },
     hostErrors: {
       agentNotOnDevice: 'This agent does not run on this device.',
@@ -222,7 +227,7 @@ const HOST_CATALOG = {
       guguModelNotOpen: 'This Gugu model is not available to this agent ({model} / {protocol}).',
       membershipRequired: 'Gugu {model} requires a membership.',
       shareAgentUnavailable: 'This task has no agent identity to share yet.',
-      taskRuntimeUnavailable: 'The task runtime is not available.',
+      sessionRuntimeUnavailable: 'The task runtime is not available.',
       linkedSessionMissing: 'The linked task or session no longer exists.',
       updateFilesMissing: 'No update file information is available. Check for updates first.',
       updateOpenFailed: 'Could not open the installer: {detail}',
@@ -245,9 +250,10 @@ const HOST_CATALOG = {
       settings: 'Settings…',
     },
     fileViewerMenu: {
-      copy: 'Copy', selectAll: 'Select All', quoteSelection: 'Quote Selection', quoteFile: 'Quote File',
+      copy: 'Copy', comment: 'Comment', selectAll: 'Select All', quoteFile: 'Quote File',
       undo: 'Undo', redo: 'Redo', cut: 'Cut', paste: 'Paste',
     },
+    resourceActions: { 'copy-resource-url': 'Copy gugu URL', 'send-resource-url': 'Copy URL & send to…' },
     notifications: {
       closeToTray: {
         title: 'Gugu is still running in the background',
@@ -277,6 +283,7 @@ const HOST_CATALOG = {
       text: 'Notifies you when someone needs your reply',
     },
     sessionHost: {
+      timelineRecordTooLong: 'This record is too long to fold at the moment.',
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',
@@ -311,7 +318,7 @@ const HOST_CATALOG = {
         failedWithoutReason: 'The option could not be changed. The provider gave no reason.',
       },
     },
-    extensionLinks: {
+    appLinks: {
       title: 'Could not open the link',
       notInstalled: 'This link opens the App "{name}", which is not installed.',
       disabled: 'This link opens {name}, which is turned off. Turn it on in Apps, in the left rail.',

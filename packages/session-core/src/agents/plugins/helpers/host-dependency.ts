@@ -37,7 +37,8 @@ import {
 /**
  * `HostDependencyDescriptor.versionLine` 给「`--version` 只打一行裸版本号」的家:那一行就是版本号(行尾空白、Windows 的
  * `\r` 都容)。包装器的 banner 行不会是裸版本号,所以认得出。2026-10-28 Linux 2 实测(npm 装真包跑 `--version`)
- * 是这个样子的:cline、codebuddy、commandcode、continue、gemini、kilocode、kimi、mimocode、opencode、pi、qoder、qwen。
+ * 是这个样子的:cline、codebuddy、commandcode、continue、gemini、kilocode、kimi、mimocode、pi、qoder、qwen。
+ * (opencode 原在此列;@opencode/cli v2 打 `opencode v2.4.3`,改用它自己的 `OPENCODE_VERSION_LINE`。)
  */
 export const BARE_VERSION_LINE = /^v?\d+\.\d+\.\d+\s*$/;
 
@@ -45,6 +46,8 @@ export const MANAGED_NODE_VERSION = '24.21.0';
 
 /** 厂商把程序体作为 npm 平台包发布:归档里有一个可直接执行的文件。 */
 type MisePlatformArchive = {
+  /** The verified version to install instead of `latest` (see the mise target's `version`). */
+  version?: string;
   /** 发布这个 CLI 的 npm 包:平台包从它的 `optionalDependencies` 里取,版本也读它。 */
   package: string;
   /** `<process.platform>-<process.arch>` → 平台归档内可执行文件的相对路径(strip_components=1 之后)。
@@ -54,7 +57,7 @@ type MisePlatformArchive = {
    * `<process.platform>-<process.arch>` → 承载该平台构建的 npm 包名。
    * 省略即 `<package>-<platform>-<arch>`(claude / codex / amp / copilot 就是这个形状)。
    * 厂商换了名字才写这一格,每条都是关于厂商命名的事实:bun 编出来的那几家把 `win32` 叫
-   * `windows`,cline 的平台包在 `@cline/cli-*` 下,mimocode 的在 `@mimo-ai/mimocode-*` 下。
+   * `windows`,cline 的平台包在 `@cline/cli-*` 下。
    */
   platformPackages?: Record<string, string>;
   backend?: undefined;
@@ -62,6 +65,8 @@ type MisePlatformArchive = {
 
 /** 纯 JS 的 npm 包:mise 的 npm backend 用内置 aube 装,不需要机器上有 node/npm。 */
 type MiseNpmBackend = {
+  /** The verified version to install instead of `latest` (see the mise target's `version`). */
+  version?: string;
   backend: 'npm';
   /** 这个 CLI 的 npm 包名 —— 装的就是它,版本也读它。 */
   package: string;
@@ -105,9 +110,24 @@ type MiseVendorManifest = {
 };
 
 /**
+ * Per-platform archives published as assets of the vendor's latest GitHub release (MiMo since 0.1.16).
+ * Version = release tag; each asset's own `digest` (sha256) is the checksum mise verifies. Like
+ * `vendor-manifest`: one source, no mirror menu, `--version` checked after install.
+ */
+type MiseGithubRelease = {
+  backend: 'github-release';
+  /** `owner/name`. */
+  repo: `${string}/${string}`;
+  /** `<process.platform>-<process.arch>[-musl]` → asset file name. Only the cells the vendor publishes. */
+  assets: Record<string, string>;
+  /** Path of the executable inside an archive asset. */
+  archiveExecutable: string;
+};
+
+/**
  * 托管安装 —— 咕咕用打包进来的 mise 把这一家装进咕咕自己的目录,再发布一个启动器。
  *
- * 三种分发形态,按**厂商实际怎么发**选(#6098、#6335):
+ * 几种分发形态,按**厂商实际怎么发**选(#6098、#6335):
  *
  * · 平台归档(`executables`):厂商把程序体作为 npm 平台包发布,mise 的 http backend 拿那个
  *   tarball + 它的 sha512。归档里必须有一个**可直接执行**的文件。
@@ -149,10 +169,10 @@ export function miseDependency(
     skipVersionProbe?: boolean;
     /** 厂商的安装文档,界面上作为链接。 */
     installDocs?: string;
-  } & (MisePlatformArchive | MiseNpmBackend | MiseAcpRegistry | MiseVendorManifest),
+  } & (MisePlatformArchive | MiseNpmBackend | MiseAcpRegistry | MiseVendorManifest | MiseGithubRelease),
 ): HostDependencyDescriptor {
   if (opts.backend === 'acp-registry') return acpRegistryDependency(opts);
-  if (opts.backend === 'vendor-manifest') return vendorManifestDependency(opts);
+  if (opts.backend === 'vendor-manifest' || opts.backend === 'github-release') return singleSourceArchiveDependency(opts);
   const offeredMirrors = opts.mirrors ?? mirrorRegistryIds();
   const registryChoicesEnabled = offeredMirrors.length > 0;
   // 命令文本里的工具名与执行层用的是同一个(`mise-installer.ts` 的 `miseToolName`)——
@@ -179,10 +199,12 @@ export function miseDependency(
       command: `mise install ${tool}`,
       updateCommand: `mise install ${tool}`,
       uninstallCommand: `mise uninstall ${tool}`,
-      target: { kind: 'mise', package: opts.package, binary: opts.id, backend },
+      target: { kind: 'mise', package: opts.package, binary: opts.id, backend, ...(opts.version ? { version: opts.version } : {}) },
       // 历史上咕咕用 npm 装过同一家,那份副本归这条执行器接管(卸载时认得出来)。
       replaces: ['npm'],
-      ...(registryChoicesEnabled ? { registry: registryId, registryPackage: opts.package } : {}),
+      ...(registryChoicesEnabled
+        ? { registry: registryId, registryPackage: opts.package, ...(opts.version ? { registryVersion: opts.version } : {}) }
+        : {}),
       ...(registryId === DEFAULT_NPM_REGISTRY_ID ? { recommended: true } : {}),
     };
   };
@@ -200,7 +222,7 @@ export function miseDependency(
     installCommands: { macos: options, windows: options, linux: options },
     updates: {
       kind: 'supported',
-      releaseSource: { kind: 'npm', package: opts.package },
+      releaseSource: { kind: 'npm', package: opts.package, ...(opts.version ? { version: opts.version } : {}) },
       update: { kind: 'package-manager' },
     },
     uninstall: { kind: 'package-manager' },
@@ -244,13 +266,13 @@ function acpRegistryDependency(opts: {
   };
 }
 
-/** `miseDependency` 的厂商清单那一支:一个选项、无镜像、装完跑 `--version` 核版本。 */
-function vendorManifestDependency(opts: {
+/** `miseDependency` 的厂商清单与 GitHub release 两支:一个选项、无镜像、装完跑 `--version` 核版本。 */
+function singleSourceArchiveDependency(opts: {
   id: string;
   aliases?: string[];
   versionArgs?: string[];
   installDocs?: string;
-} & MiseVendorManifest): HostDependencyDescriptor {
+} & (MiseVendorManifest | MiseGithubRelease)): HostDependencyDescriptor {
   // 与 `mise-installer.ts` 的 `miseToolName` 同一个名字 —— 界面上的命令就是真去跑的那条。
   const tool = `http:gugu-${opts.id}`;
   const option: InstallOption = {
@@ -263,12 +285,9 @@ function vendorManifestDependency(opts: {
       kind: 'mise',
       package: opts.id,
       binary: opts.id,
-      backend: {
-        kind: 'vendor-manifest',
-        manifest: opts.manifest,
-        platforms: opts.platforms,
-        archiveExecutable: opts.archiveExecutable,
-      },
+      backend: opts.backend === 'vendor-manifest'
+        ? { kind: 'vendor-manifest', manifest: opts.manifest, platforms: opts.platforms, archiveExecutable: opts.archiveExecutable }
+        : { kind: 'github-release', repo: opts.repo, assets: opts.assets, archiveExecutable: opts.archiveExecutable },
     },
     recommended: true,
     // ❌ 不带 `registry` / `registryPackage`:那两格一出现,源菜单就会去 npm 上查一个不存在的包。
@@ -280,7 +299,10 @@ function vendorManifestDependency(opts: {
     installCommands: { macos: [option], windows: [option], linux: [option] },
     updates: {
       kind: 'supported',
-      releaseSource: { kind: 'vendor-manifest', manifest: opts.manifest, platforms: opts.platforms },
+      // The update check reads the same source the install resolves.
+      releaseSource: opts.backend === 'vendor-manifest'
+        ? { kind: 'vendor-manifest', manifest: opts.manifest, platforms: opts.platforms }
+        : { kind: 'github', repo: opts.repo },
       update: { kind: 'package-manager' },
     },
     uninstall: { kind: 'package-manager' },
@@ -308,10 +330,13 @@ export function recognisedDependency(opts: {
   skipVersionProbe?: boolean;
   /** 厂商安装位置(CLI 不上 PATH 的家),见 `HostDependencyDescriptor.knownPaths`。 */
   knownPaths?: HostDependencyDescriptor['knownPaths'];
+  /** See `HostDependencyDescriptor.programKind`. */
+  programKind?: HostDependencyDescriptor['programKind'];
 }): HostDependencyDescriptor {
   return {
     binaryNames: opts.binaryNames,
     ...(opts.knownPaths ? { knownPaths: opts.knownPaths } : {}),
+    ...(opts.programKind ? { programKind: opts.programKind } : {}),
     ...(opts.versionArgs ? { versionArgs: opts.versionArgs } : {}),
     ...(opts.skipVersionProbe ? { skipVersionProbe: true } : {}),
     ...(opts.installDocs ? { installDocs: opts.installDocs } : {}),

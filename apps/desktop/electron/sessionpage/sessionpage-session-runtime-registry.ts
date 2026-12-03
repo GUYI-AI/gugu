@@ -7,7 +7,7 @@
  * deliberately no-op for conversations they do not own.
  */
 
-export interface SessionpageSessionRuntime {
+interface SessionpageSessionRuntime {
   readonly name: string
   teardown(sessionId: string): Promise<void>
 }

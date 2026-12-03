@@ -186,7 +186,7 @@ test('v2 upgrade atomically normalizes account rows and removes every legacy sto
   })
 
   // Legacy message windows are a cache the message store rebuilds (v5): they are not carried.
-  expect(result.version).toBe(1)
+  expect(result.version).toBe(2)
   expect(result.stores.sort()).toEqual(CURRENT_STORES)
   // #3967: the copy verified, so the legacy database is gone.
   expect(result.migration).toEqual({ key: 'legacy', state: 'done' })
@@ -234,7 +234,7 @@ test('published v1 upgrades every legacy row directly into the current database'
   })
 
   expect(result.error).toBe('')
-  expect(result.version).toBe(1)
+  expect(result.version).toBe(2)
   expect(result.stores.sort()).toEqual(CURRENT_STORES)
   expect(result.counts).toMatchObject({ identity: 2, membership: 2, view: 0 })
 })
@@ -296,7 +296,7 @@ test('v3 upgrades into the current database by dropping the cached message table
     return { version, counts }
   })
 
-  expect(result.version).toBe(1)
+  expect(result.version).toBe(2)
   expect(result.counts).toEqual({ chat: 1, identity: 1, membership: 1, presence: 1, outbox: 1, view: 0, sync_state: 0, retired_accounts: 0, migration: 1 })
 })
 
@@ -305,7 +305,7 @@ for (const version of [1, 2] as const) {
   for (const maxSeq of [0, 99]) test(`published v${version} empty window (max seq ${maxSeq}) upgrades into the current database without it`, async ({ page }) => {
     await seedEmptyLegacy(page, version, maxSeq)
     const result = await openLegacyUpgrade(page)
-    expect(result).toMatchObject({ error: '', version: 1 })
+    expect(result).toMatchObject({ error: '', version: 2 })
     expect(result.view).toBeUndefined()
   })
 }
@@ -347,7 +347,7 @@ test('a confirmed send lands in the message store, main and thread streams apart
 test('a malformed v1 message window is dropped with the legacy cache, not carried or validated', async ({ page }) => {
   await seedVersionOne(page, 'envelope-mismatch')
   const result = await openLegacyUpgrade(page)
-  expect(result).toMatchObject({ error: '', version: 1 })
+  expect(result).toMatchObject({ error: '', version: 2 })
 })
 
 test('a synchronous DataCloneError aborts earlier requests in the same real IDB transaction', async ({ page }) => {
@@ -416,7 +416,7 @@ for (const store of ['identity', 'chat', 'membership', 'presence', 'view', 'sync
 for (const shape of ['envelope-mismatch', 'cursor-mismatch', 'duplicate-id'] as const) {
   test(`${shape} in a legacy message window upgrades into the current database without the window`, async ({ page }) => {
     await seedVersionTwo(page, shape)
-    expect(await openLegacyUpgrade(page)).toMatchObject({ error: '', version: 1 })
+    expect(await openLegacyUpgrade(page)).toMatchObject({ error: '', version: 2 })
   })
 }
 
@@ -701,7 +701,7 @@ function accountSnapshot() {
       next_message_seq: 2, pinned_message_id: null, source_chat_id: null, source_message_id: null,
     }],
     memberships: ['account-a', 'identity-1'].map((user_id) => ({
-      chat_id: 'chat-1', user_id, last_read_seq: 0, is_marked_unread: false, version: 1, notification_level: 'all',
+      chat_id: 'chat-1', user_id, last_read_seq: 0, version: 1, notification_level: 'all',
       is_pinned: false, updated_at: at, joined_at: at, inbox_published_at: at, role: user_id === 'account-a' ? 'owner' : 'member',
     })),
     identities: [identity('account-a'), identity('identity-1')],
@@ -709,7 +709,9 @@ function accountSnapshot() {
       chat_id: 'chat-1', id: 'message-rebuilt', created_at: at, preview: 'Rebuilt', seq: 1, content_type: 'text',
       sender_user_id: 'identity-1', client_message_id: null,
     }],
-    unread: [], overrides: [], presence: {},
+    // One attention row per conversation in my list (chat.list_attention): a chat without one is not listed.
+    attention: [{ chat_id: 'chat-1', first_unread: { message_id: 'message-rebuilt', seq: 1 }, calls: 0, first_call: null, latest_seq: 1, head_seq: 1 }],
+    overrides: [], presence: {},
   }
 }
 

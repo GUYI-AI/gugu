@@ -2,10 +2,6 @@ import type { GitBranchRef, GitObjectRef, GitRemote, MergeBaseRange } from '@gug
 import type { ProjectSettings } from '../project-settings/project-settings';
 import { DEFAULT_REMOTE_NAME, type ConfiguredRemotes, type GitRef } from './types';
 
-export function toRangeString(range: MergeBaseRange): string {
-  return `${toRefString(range.base)}...${toRefString(range.head)}`;
-}
-
 export function mergeBaseRange(base: GitObjectRef, head: GitObjectRef): MergeBaseRange {
   return { base, head };
 }
@@ -51,20 +47,11 @@ export function refsEqual(a: GitRef, b: GitRef): boolean {
   }
 }
 
-export function remoteRef(remote: GitRemote | string, branch: string): GitObjectRef {
-  const value: GitRemote = typeof remote === 'string' ? { name: remote, url: '' } : remote;
-  return { kind: 'branch', branch: { type: 'remote', branch, remote: value } };
-}
-
-export function localRef(branch: string): GitObjectRef {
-  return { kind: 'branch', branch: { type: 'local', branch } };
-}
-
 export function commitRef(sha: string): GitObjectRef {
   return { kind: 'commit', sha };
 }
 
-export function selectPreferredRemote(
+function selectPreferredRemote(
   configuredRemote: string | undefined,
   remotes: ReadonlyArray<GitRemote>
 ): GitRemote {
@@ -93,7 +80,7 @@ export function resolveConfiguredRemotes(
   };
 }
 
-export function bareRefName(ref: string): string {
+function bareRefName(ref: string): string {
   const slash = ref.indexOf('/');
   return slash !== -1 ? ref.slice(slash + 1) : ref;
 }

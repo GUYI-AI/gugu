@@ -7,7 +7,6 @@ import { useToast } from './toastContext'
 import { messageForUser } from '../lib/userFacingError'
 import { MemberPicker } from './member-picker/MemberPicker'
 import { Field } from './ui/Field'
-import { PaneEmptyState } from './ui/PaneEmptyState'
 
 interface CreateGroupChatModalProps {
   onClose: () => void
@@ -17,7 +16,7 @@ interface CreateGroupChatModalProps {
   initialSelectedIds?: string[]
 }
 
-// 新建群聊 = 选成员(member-picker,与「添加成员」同一个选择器)+ 可选的群名 + 建群,群名随建群那一次调用写进去。
+// 新建群聊 = 选成员(member-picker,与「添加成员」同一个选择器,可以一个都不选:先建只有自己的群,之后再加)+ 可选的群名 + 建群,群名随建群那一次调用写进去。
 // 群名留空:有模板名用模板名,没有就是所选成员的名字按选中先后连起来。
 export function CreateGroupChatForm({ onClose, onCreated, initialName, initialSelectedIds }: CreateGroupChatModalProps) {
   const { t } = useTranslation('contacts')
@@ -51,8 +50,7 @@ export function CreateGroupChatForm({ onClose, onCreated, initialName, initialSe
       underlineMobileSources
       actions={<Field.Input value={typedName} onChange={(event) => setTypedName(event.target.value)} disabled={creating}
         aria-label={t('createGroup.nameLabel')} placeholder={t('createGroup.namePlaceholder')} className={mobile ? undefined : 'w-64 max-w-full'} data-testid="create-group-name" />}
-      // 一个联系人都没有时不画空的选人器(列表里一句「No contacts」+ 灰掉的确认键),直接说清先要做什么。
-      empty={<PaneEmptyState caption={t('createGroup.noContactsTitle')} hint={t('createGroup.noContactsHint')} />}
+      allowNone
       onConfirm={create}
       onClose={onClose}
     />

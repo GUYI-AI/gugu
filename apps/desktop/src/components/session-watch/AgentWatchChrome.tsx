@@ -27,7 +27,6 @@ export function AgentWatchScreen({
   headerTestId,
   bodyFill,
   bodyRef,
-  panelLayer = false,
   centeredHeader = false,
 }: {
   title: ReactNode
@@ -50,16 +49,11 @@ export function AgentWatchScreen({
   bodyFill?: boolean
   /** 滚动体的节点:列表页要读 / 还原滚动位置、滚到某一行。 */
   bodyRef?: Ref<HTMLDivElement>
-  /**
-   * owner 11-12 Over an App's panel: the header is that panel's top row (assistant-task-chat.css), its back the panel's
-   * round back control (`ta-circle`, as the panel's own pages draw it).
-   */
-  panelLayer?: boolean
   centeredHeader?: boolean
 }) {
   const { t } = useTranslation('main')
   return (
-    <div className="gg-aw" data-testid={testId} data-panel-layer={panelLayer || undefined}>
+    <div className="gg-aw" data-testid={testId}>
       <PaneHeader
         mobile
         divider={Boolean(onBack)}
@@ -70,11 +64,7 @@ export function AgentWatchScreen({
         data-testid={headerTestId}
         centered={centeredHeader}
         actions={actions}
-        leading={onBack && panelLayer ? (
-          <IconButton className="ta-circle gg-aw-panel-back" aria-label={t('settings.back')} title={t('settings.back')} onClick={onBack}>
-            <ChevronLeft />
-          </IconButton>
-        ) : onBack ? (
+        leading={onBack ? (
           <IconButton
             size="md"
             aria-label={t('settings.back')}

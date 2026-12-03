@@ -1,7 +1,7 @@
 import { DndContext, type DragEndEvent, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { observer } from 'mobx-react-lite';
 import type { ReactNode } from 'react';
-import { auxLeadingReserve, PutBackButton } from '@renderer/app/aux-window-host';
+import { auxLeadingReserve } from '@renderer/app/aux-window-chrome';
 import { auxWindows } from '@renderer/app/aux-windows';
 import { PaneContent } from '@renderer/features/tabs/pane-content';
 import { PaneProvider } from '@renderer/features/tabs/pane-context';
@@ -18,7 +18,7 @@ import { SessionMachineStatus } from './session-machine-status';
 
 /**
  * 单独成窗的一枚页签(spec session-page「一屏几块」:拖到窗口外 = 单独成窗,一枚页签也行):窗里一条页签条只有它,
- * 右端「放回咕咕」,下面是它的内容 —— 和它在会话页一格里时是同一个东西(终端还是那个进程)。
+ * 下面是它的内容 —— 和它在会话页一格里时是同一个东西(终端还是那个进程)。
  * 页签条就是标题栏(mac 让开红绿灯)。✕ 掉它 = 关掉这枚页签,窗跟着关。
  * 会话没 ready(被闲置回收、正在重新准备)时窗里和会话页一样画那一档的屏,见 SessionContentGate。
  */
@@ -68,7 +68,6 @@ export const WindowTabPaneContent = observer(function WindowTabPaneContent({ win
             actionsSlot={
               <TabBarActionRow>
                 {status}
-                <PutBackButton windowId={windowId} />
               </TabBarActionRow>
             }
           />

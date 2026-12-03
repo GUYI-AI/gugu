@@ -1,5 +1,6 @@
 import type { CanonicalHookEvent, HookWaitKind } from '@gugu/session-core/agents/plugins';
 import { defaultHookEventParser, makeStdinHookCommand } from '@gugu/session-core/agents/plugins/helpers';
+import { stopFailureEvent } from '../../helpers/claude-shaped-hook-events';
 
 /** 停下来等人回答的工具。它们与批准走同一条确认路,靠 `PermissionRequest` 的 `tool_name` 分开;yolo 下照样要人答。 */
 const QUESTION_TOOL_WAIT_KINDS: Readonly<Record<string, HookWaitKind>> = {
@@ -27,12 +28,12 @@ function parseQwenPermissionRequest(body: Record<string, unknown>): CanonicalHoo
  * `crons` 是定时唤醒。字段缺席(旧版 qwen)= 不报,不当 0。
  */
 function readStopSelfDrivenWork(body: Record<string, unknown>): { backgroundTasks?: number; scheduledTasks?: number } {
-  const tasks = body.background_tasks;
+  const sessions = body.background_tasks;
   const crons = body.crons;
-  if (tasks !== undefined && !Array.isArray(tasks)) throw new Error('qwen Stop hook background_tasks is not an array');
+  if (sessions !== undefined && !Array.isArray(sessions)) throw new Error('qwen Stop hook background_tasks is not an array');
   if (crons !== undefined && !Array.isArray(crons)) throw new Error('qwen Stop hook crons is not an array');
-  const running = tasks?.filter((task) => {
-    const status = (task as { status?: unknown } | null)?.status;
+  const running = sessions?.filter((session) => {
+    const status = (session as { status?: unknown } | null)?.status;
     if (typeof status !== 'string') throw new Error('qwen Stop hook background task carries no status');
     return status === 'running';
   });
@@ -54,15 +55,7 @@ function parseQwenStop(body: Record<string, unknown>): CanonicalHookEvent {
 
 /** `StopFailure` 代替 Stop 到达(API 错误、循环检测):失败类别与细节进 `message`。 */
 function parseQwenStopFailure(body: Record<string, unknown>): CanonicalHookEvent {
-  const error = requireString(body, 'error', 'StopFailure');
-  const details = typeof body.error_details === 'string' && body.error_details ? body.error_details : undefined;
-  const lam = body.last_assistant_message;
-  return {
-    kind: 'status',
-    type: 'error',
-    message: details ? `${error}: ${details}` : error,
-    lastAssistantMessage: typeof lam === 'string' ? lam : undefined,
-  };
+  return stopFailureEvent(requireString(body, 'error', 'StopFailure'), body);
 }
 
 function parseQwenHookEvent(eventType: string, body: Record<string, unknown>): CanonicalHookEvent {

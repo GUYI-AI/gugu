@@ -1,3 +1,5 @@
+import { enUSDeviceActionGroups } from '../../../../shared/locale-subtables'
+
 export default {
   "accountDeletion": {
     "phoneRetryUnavailable": "The result of this step is unconfirmed. Retrying is not available.",
@@ -31,7 +33,7 @@ export default {
     "close": "Close",
   },
   "iosCalendar": {
-    "groupTitle": "Available to task Agents on this phone",
+    "groupTitle": "Available to agents on this phone",
     "calendar": "Calendar",
     "description": "Read and manage events",
     "unavailable": "Unavailable",
@@ -98,9 +100,6 @@ export default {
     "tagline": "Stay connected, wherever you are",
     "updateDownloaded": "The update is downloaded. Restart to install it."
   },
-  "payment": {
-    "windowTitle": "Gugu Pay"
-  },
   "loginMethods": {
     "title": "Sign-in methods",
     "intro": "Use email and Google for the same account, so you can recover access if one becomes unavailable.",
@@ -158,7 +157,6 @@ export default {
     "occupation": "Occupation",
     "occupationRequired": "If you choose Other, describe your occupation",
     "occupationReadFailed": "Could not read your occupation. Check your network and try again.",
-    "occupationUnreadable": "Could not read your occupation. Reopen Settings later.",
     "occupationUnset": "Not set",
     "intro": "Your avatar, name and bio are what others see of you in Gugu.",
     "avatar": "Avatar",
@@ -168,7 +166,6 @@ export default {
     "email": "Email",
     "loggingOut": "Signing out...",
     "logout": "Sign out",
-    "logoutFailed": "Could not sign out. Try again.",
     "name": "Name",
     "nameRequired": "Name is required",
     "save": "Save",
@@ -256,7 +253,7 @@ export default {
     "balanceError": "Could not load the credit balance: {{error}}",
     "billingExplanation": "How billing works",
     "close": "Close",
-    "heldTitle": "Credits reserved for running tasks and not yet settled",
+    "heldTitle": "Credits reserved for running agents and not yet settled",
     "invalidBalance": "The credit balance is not a valid number",
     "invalidUsageNumber": "The usage data is invalid. Refresh and try again.",
     "loading": "Loading...",
@@ -269,8 +266,8 @@ export default {
     "quotaError": "Could not load usage limits: {{error}}",
     "quotaInvalidNumber": "The usage limit data is invalid. Refresh and try again.",
     "quotaUnavailable": "Usage limits are unavailable",
-    "reservedCopy_one": "{{credits}} credit is reserved for running tasks. It settles against actual usage, and any unused part is returned.",
-    "reservedCopy_other": "{{credits}} credits are reserved for running tasks. They settle against actual usage, and unused credits are returned.",
+    "reservedCopy_one": "{{credits}} credit is reserved for running agents. It settles against actual usage, and any unused part is returned.",
+    "reservedCopy_other": "{{credits}} credits are reserved for running agents. They settle against actual usage, and unused credits are returned.",
     "spendable": "Available credits",
     "spending": {
       "anyTime": "any time",
@@ -281,9 +278,9 @@ export default {
       "daysLater_one": "in {{count}} day",
       "daysLater_other": "in {{count}} days",
       "exhausted": "Plan allowance and non-expiring credits are both used up; buy a top-up to resume now, or wait for the reset {{available}}",
-      "exhaustedHeld": "Plan allowance and non-expiring credits are both used up ({{credits}} reserved for running tasks); buy a top-up to resume now, or wait for the reset {{available}}",
+      "exhaustedHeld": "Plan allowance and non-expiring credits are both used up ({{credits}} reserved for running agents); buy a top-up to resume now, or wait for the reset {{available}}",
       "exhaustedReadonly": "Plan allowance and non-expiring credits are both used up; the allowance resets {{available}}",
-      "exhaustedHeldReadonly": "Plan allowance and non-expiring credits are both used up ({{credits}} reserved for running tasks); the allowance resets {{available}}",
+      "exhaustedHeldReadonly": "Plan allowance and non-expiring credits are both used up ({{credits}} reserved for running agents); the allowance resets {{available}}",
       "hoursLater": "in {{count}} hours",
       "hoursLater_one": "in {{count}} hour",
       "hoursLater_other": "in {{count}} hours",
@@ -303,7 +300,142 @@ export default {
     "usageWindows": "Usage windows"
   },
   "devices": {
-    "bootTaskFailed": "Task {{task}} could not resume ({{operation}}): {{message}}. Other tasks remain available.",
+    "facts": {
+      "attention": "Needs attention",
+      "connection": "Connection",
+      "lastOnline": "Last online",
+      "runsAs": "Runs as",
+      "notices": "Notices",
+      "actions": "What this device can do",
+      "trustRecord": "Previous trust record",
+      "manualTrust": "Verify the fingerprint independently, then follow the instructions below to update the trust record.",
+      "failed": "The device has not reconnected. Check its connection details below and retry."
+    },
+    "recovery": {
+      "notRunning": {
+        "status": "Service stopped",
+        "title": "Start Gugu",
+        "body": "SSH is connected. Start Gugu on this machine to reach your agents again.",
+        "action": "Start and reconnect"
+      },
+      "connected": {
+        "status": "Connected",
+        "title": "Device connected",
+        "body": "Your agents are available on this device."
+      },
+      "unreachable": {
+        "status": "Reconnecting",
+        "title": "Reconnecting to the workstation",
+        "body": "Your agent will sync here when the connection returns.",
+        "action": "Retry now"
+      },
+      "signInRequired": {
+        "status": "Sign-in needed",
+        "title": "Sign in to SSH",
+        "body": "The workstation needs you to sign in again before your agent can reconnect.",
+        "action": "Sign in"
+      },
+      "hostKeyChanged": {
+        "status": "Verify identity",
+        "title": "The device identity changed",
+        "body": "Connection is paused. Verify the new fingerprint independently with your administrator.",
+        "action": "View fingerprint"
+      },
+      "disconnected": {
+        "status": "Disconnected here",
+        "title": "Disconnected on this computer",
+        "body": "Connect again when you need this device.",
+        "action": "Connect"
+      },
+      "refused": {
+        "status": "Connection refused",
+        "title": "The service refused the connection",
+        "body": "SSH is connected. Check the remote service, then try again.",
+        "action": "Reconnect"
+      },
+      "notInstalled": {
+        "status": "Install required",
+        "title": "Install Gugu on this device",
+        "body": "The installer will show the target device and ask before starting.",
+        "action": "Open installer"
+      },
+      "unmapped": {
+        "status": "SSH not configured",
+        "title": "Set up SSH on this computer",
+        "body": "Choose a local SSH connection for this registered device.",
+        "action": "Set up connection"
+      },
+      "notSignedIn": {
+        "status": "Signed out of Gugu",
+        "title": "Sign the device in to Gugu",
+        "body": "SSH is available. The remote service needs a new account authorization.",
+        "action": "Authorize device"
+      },
+      "outdated": {
+        "status": "Update required",
+        "title": "Update the remote service",
+        "body": "Update the service on the device to reconnect.",
+        "action": "Update service"
+      },
+      "updating": {
+        "status": "Updating",
+        "title": "Updating the remote service",
+        "body": "The device will reconnect when its update finishes."
+      },
+      "updateFailed": {
+        "status": "Update failed",
+        "title": "The update did not finish",
+        "body": "You can retry this update.",
+        "action": "Retry update"
+      },
+      "waitingIdle": {
+        "status": "Waiting for agents",
+        "title": "The update is ready",
+        "body": "The device will switch versions once its running agents finish."
+      },
+      "confirmationRequired": {
+        "status": "Restart needed",
+        "title": "The update is ready",
+        "body": "Restarting will temporarily disconnect the device.",
+        "action": "Review restart"
+      },
+      "offline": {
+        "status": "Unreachable",
+        "title": "Cannot reach the workstation",
+        "body": "Check the network or power on the remote device. Your agent stays here.",
+        "action": "Reconnect"
+      },
+      "checking": {
+        "status": "Connecting",
+        "title": "Checking the connection",
+        "body": "Waiting for the device to respond."
+      },
+      "details": "Connection details",
+      "address": "SSH address",
+      "version": "Version",
+      "lastSync": "Agents last synced",
+      "manual": "Run on the device",
+      "verified": "I verified this fingerprint independently",
+      "trust": "Update trust and connect",
+      "promptTitle": "SSH sign-in · {{name}}",
+      "backToTask": "Back to agent",
+      "heartbeat": "Heartbeat",
+      "reportedUpdate": "Last reported update",
+      "manualTrust": "This record needs a manual update. Verify the fingerprint, then follow the instructions under Connection details.",
+      "busy": "Working…",
+      "failed": "The device has not reconnected. Try again or open Connection details.",
+      "startFailed": "The service has not started. Check the service on the device, then retry.",
+      "close": "Done",
+      "fingerprint": "New fingerprint",
+      "title": "Device connection",
+      "dismiss": "Close connection details",
+      "seeUpdate": "Review update",
+      "restartHint": "Restarting may interrupt running agents on this device.",
+      "noVersion": "Not reported",
+      "manualReconnect": "Reconnect after updating the record",
+      "pause": "Disconnect here"
+    },
+    "bootTaskFailed": "Agent {{task}} could not resume ({{operation}}): {{message}}. Other agents remain available.",
     "longOffline": "Offline for a long time",
     "configurations": "Versions",
     "configurationUnknown": "Version unavailable",
@@ -314,8 +446,8 @@ export default {
       "setupUnavailable": "Could not open phone settings",
       "host": {
         "title": "Phone Agent",
-        "purpose": "Handle tasks on this phone",
-        "tasks": "Phone tasks",
+        "purpose": "Run agents on this phone",
+        "tasks": "Agents on this phone",
         "changing": "Setting up",
         "restart": "Restart",
         "stop": "Stop running",
@@ -327,22 +459,22 @@ export default {
         "operationFailed": "Action could not be completed",
         "stopped": "Phone Agent stopped",
         "disabled": "Phone Agent not enabled",
-        "ready": "Ready for tasks",
+        "ready": "Ready for agents",
         "interrupted": "Phone Agent interrupted",
         "failed": "Phone Agent could not start",
         "waiting": "Verifying this phone",
         "retryHint": "Try restarting the phone Agent.",
-        "interruptedHint": "The last task was interrupted. Continue in the original task."
+        "interruptedHint": "The last run was interrupted. Continue in the original agent."
       },
       "notificationsAndDnd": "Notifications and Do Not Disturb",
       "readFailed": "Could not read system permissions",
       "statusUnknown": "Not read",
-      "localAgentOnly": "Only task Agents on this phone can use these tools.",
+      "localAgentOnly": "Only agents on this phone can use these tools.",
       "setupTitle": "Set up this phone",
       "setupBack": "Back to Gugu",
       "setupDone": "Done",
       "configure": "Settings",
-      "thisNote": "Permissions apply only to tasks on this phone.",
+      "thisNote": "Permissions apply only to agents on this phone.",
       "dataOldApp": "Update this phone’s Gugu app to read this data",
       "photosSelected": "Access is limited to selected photos and videos",
       "photosManage": "Change photo and video access",
@@ -384,18 +516,18 @@ export default {
       "healthBackgroundHint": "To read while Gugu is in the background, turn on \"Read in background\" in Health Connect",
       "restrictedHint": "If Gugu was installed from an APK and the system switch cannot be turned on, open the app's info page, tap the top-right menu and choose “Allow restricted settings”.",
       "settingsUnreachable": "Could not open system settings. Open system settings manually, find 咕咕, and turn on {{name}}.",
-      "noticeText": "Phone tasks can continue in the background",
-      "noticeReady": "Phone tasks are ready",
+      "noticeText": "Agents on this phone can continue in the background",
+      "noticeReady": "Agents on this phone are ready",
       "noticeCalling": "Running: {{action}}"
     },
     "deviceActions": {
       "entryTitle": "What this computer can do",
-      "entryHint": "Manage tool permissions for tasks on this computer",
+      "entryHint": "Manage tool permissions for agents on this computer",
       "menu": "What it can do",
       "back": "Devices",
       "managePermissions": "Manage permissions",
       "thisTitle": "What this computer can do",
-      "thisNote": "Only task Agents on this computer can use authorized tools.",
+      "thisNote": "Only agents on this computer can use authorized tools.",
       "connected": "Connected",
       "available": "Available",
       "connect": "Connect",
@@ -443,37 +575,7 @@ export default {
         "os_permission": "System permission missing",
         "unsupported": "Not supported"
       },
-      "group": {
-        "sms": "SMS",
-        "recordings": "Recordings",
-        "photos": "Photos",
-        "calendar": "Calendar",
-        "reminders": "Reminders",
-        "contacts": "Contacts",
-        "notes": "Notes",
-        "mail": "Mail",
-        "messages": "Messages",
-        "files_desktop": "Desktop",
-        "files_documents": "Documents",
-        "files_downloads": "Downloads",
-        "files_other": "Other files",
-        "files": "Files",
-        "screen": "Screen",
-        "clipboard": "Clipboard",
-        "location": "Location",
-        "device": "Device",
-        "system": "System",
-        "shell": "Terminal & automation",
-        "notification": "Notifications",
-        "url": "Open links",
-        "shortcuts": "Shortcuts",
-        "notifications": "Notifications",
-        "alarm": "Alarms",
-        "dnd": "Do Not Disturb",
-        "timer": "Timer",
-        "health": "Health",
-        "perf": "Performance readings"
-      },
+      "group": enUSDeviceActionGroups,
       "groupDesc": {
         "calendar": "Used to view and manage calendars and events on this computer.",
         "reminders": "Used to view and manage reminders on this computer.",
@@ -498,6 +600,7 @@ export default {
       }
     },
     "cloud": {
+      "upgradeIncomplete": "Upgrading Gugu in the cloud did not finish. Try again.",
       "open": "Set up your Gugu",
       "opening": "Opening…",
       "assistant": "Gugu",
@@ -529,7 +632,7 @@ export default {
         "menu": "Close Gugu",
         "label": "Close Gugu",
         "title": "Close your Gugu?",
-        "body": "Its memories, files and scheduled tasks, and the tasks and agents it started, are deleted with it. This cannot be undone.",
+        "body": "Its memories, files and scheduled tasks, and the agents it started, are deleted with it. This cannot be undone.",
         "agents_one": "Including this {{count}} agent:",
         "agents_other": "Including these {{count}} agents:",
         "confirm": "Close and delete",
@@ -539,6 +642,12 @@ export default {
       }
     },
     "link": {
+      "afterVerify": "After verifying the fingerprint independently, remove the old entry on this computer and reconnect.",
+      "startService": "Run gugu-server start on the device, then reconnect.",
+      "deviceGone": "This device is no longer in your devices list.",
+      "connectFailed": "Could not reconnect to this device.",
+      "disconnectFailed": "Could not disconnect the device.",
+      "outdated": "Gugu on {{name}} needs an update.",
       "connecting": "Connecting to {{name}} over SSH…",
       "signIn": "Sign in",
       "hostKeyChanged": "{{name}}’s SSH host key changed. Verify the new fingerprint with the device administrator, then update this device’s entry in your SSH known hosts file and retry.",
@@ -549,11 +658,12 @@ export default {
       "waitingIdle": "Agents are running on {{name}}. It will update once they are idle.",
       "updateNow": "Restart and update now",
       "later": "Later",
-      "updateNowConfirm": "Restart Gugu on {{name}} now? Tasks running there may be interrupted.",
+      "updateNowConfirm": "Restart Gugu on {{name}} now? Agents running there may be interrupted.",
       "confirmRestart": "Restart",
       "reinstall": "Gugu server on {{name}} is too old to update automatically. Run the install command on the device again:",
       "refused": "Gugu server on {{name}} refused the connection.",
       "notSignedIn": "{{name}} is not signed in. Re-add it in Settings → Devices.",
+      "notRunning": "SSH connected. The Gugu service is stopped; open Device settings to reconnect it.",
       "notInstalled": "Gugu server is not installed on {{name}}. Re-add it in Settings → Devices.",
     },
     "approveServer": {
@@ -647,7 +757,7 @@ export default {
       },
       "prompt": {
         "hostKeyTitle": "First connection to this machine",
-        "hostKeyHint": "Continue only if the fingerprint is correct.",
+        "hostKeyHint": "Compare this fingerprint with the one from your administrator or the machine’s console before trusting it.",
         "host": "Host",
         "keyType": "Key type",
         "fingerprint": "Fingerprint",
@@ -744,35 +854,22 @@ export default {
       },
       "doneAgain": "{{hostname}} reconnected to {{email}}.",
       "others": "Also signed in: {{names}}",
-      "newTask": "New task on this machine",
+      "newTask": "New agent on this machine",
       "back": "Change address",
       "close": "Done"
     },
-    "actions": "More actions",
+    "actions": "Device options",
     "appVersion": "Gugu {{version}}",
     "boundAgents_one": "Also deletes your {{count}} agent on this machine.",
     "boundAgents_other": "Also deletes your {{count}} agents on this machine.",
     "cancel": "Cancel",
-    "cascadeConfirm_one": "Permanently delete this {{count}} agent too",
-    "cascadeConfirm_other": "Permanently delete these {{count}} agents too",
+    "cascadeConfirm_one": "I understand this {{count}} agent will be permanently deleted",
+    "cascadeConfirm_other": "I understand these {{count}} agents will be permanently deleted",
     "checkingAgents": "Checking agents…",
     "copied": "Address copied",
-    "assistantPage": {
-      "title": "Devices",
-      "presence": {
-        "awake": "Online"
-      },
-      "allDay": "Available 24 hours",
-      "allDayHint": "Receives messages all day and can be called at any time",
-      "notAllDay": "Not always available",
-      "notAllDayHint": "Callable only while Gugu is running on the phone (including in the background); not after it is closed",
-      "granted": "Authorized: {{list}}",
+    "actionsPage": {
       "noneGranted": "Nothing authorized yet",
-      "readFailed": "Failed to read tool list",
-      "notCallable": "Cannot be called yet",
-      "reading": "Reading…",
-      "phoneTitle": "This phone",
-      "empty": "No devices yet."
+      "reading": "Reading…"
     },
     "connectors": {
       "back": "Connectors",
@@ -814,7 +911,7 @@ export default {
         "linux1": "Make it executable: right-click the file → Properties → turn on \"Allow executing file as program\", or run the command below in a terminal.",
         "linuxFuse": "If it says libfuse.so.2 is missing: install libfuse2 on Ubuntu 22.04, or libfuse2t64 on 24.04.",
         "android1": "Open the downloaded APK; allow installing unknown apps when asked.",
-        "android3": "Enable tasks on this phone and authorize the tools you need."
+        "android3": "Enable agents on this phone and authorize the tools you need."
       }
     },
     "current": "This device",
@@ -847,15 +944,12 @@ export default {
       "retryUpdate": "Retry",
       "matchFailed": "Update failed",
       "matchRetrying": "Updating…",
-      "sshSignIn": "Needs SSH sign-in",
       "sshHostKeyChanged": "SSH host key changed",
-      "sshSignInIncomplete": "SSH sign-in did not complete. Check your credentials and try again.",
       "sshOldEntry": "Old entry: {{location}}",
-      "sshSignInAction": "Sign in",
       "expired": "Sign-in expired (since {{time}})",
       "offlineHint": "Run gugu-server status on the device to see why.",
       "relogin": "Sign in again",
-      "reloginHint": "Signs in again over SSH; tasks and files are kept",
+      "reloginHint": "Signs in again over SSH; agents and files are kept",
       "signedOut": "Signed out"
     },
     "menu": {
@@ -921,11 +1015,11 @@ export default {
     "title": "Devices",
     "uninstall": {
       "accounts": "Signed in on this machine:",
-      "archiveFailed": "Could not finish archiving tasks. Check the server’s connection and try again.",
-      "archiving": "Archiving tasks on the server…",
+      "archiveFailed": "Could not finish archiving agents. Check the server’s connection and try again.",
+      "archiving": "Archiving agents on the server…",
       "boundAgents_one": "{{count}} agent still needs archiving. The agent will leave contacts and groups.",
       "boundAgents_other": "{{count}} agents still need archiving. Their identities will leave contacts and groups.",
-      "boundAgents_zero": "No agents still need archiving. Any remaining tasks will be archived.",
+      "boundAgents_zero": "No agents need to leave contacts. Any remaining agents will be archived.",
       "cleanupPending": "Gugu server has been uninstalled. Finish removing its old device entry.",
       "close": "Done",
       "confirm": "Uninstall",
@@ -933,14 +1027,14 @@ export default {
       "countFailed": "Could not check which agents still need archiving.",
       "deleteProgram": "Gugu server and its background service",
       "deleteProgramVersion": "Gugu server {{version}} and its background service",
-      "done": "Uninstalled from {{target}}. Sign-in was revoked and archived tasks remain on the machine.",
+      "done": "Uninstalled from {{target}}. Sign-in was revoked and archived agents remain on the machine.",
       "failed": "Could not uninstall: {{reason}}",
       "finishCleanup": "Finish removing",
-      "keep": "Task history, saved task data and project files stay on this machine. Reinstall and sign in with the same account to open your archived tasks.",
-      "keepAt": "Task history and saved task data stay in {{path}}. Project files stay in place. Reinstall and sign in with the same account to open your archived tasks.",
+      "keep": "Agent history, saved agent data and project files stay on this machine. Reinstall and sign in with the same account to open your archived agents.",
+      "keepAt": "Agent history and saved agent data stay in {{path}}. Project files stay in place. Reinstall and sign in with the same account to open your archived agents.",
       "label": "Uninstall Gugu server from \"{{name}}\"",
       "notInstalled": "Gugu server is no longer there. Remove it from the list.",
-      "otherAccount": "Another account is signed in on this installation. Switch to that account to archive its tasks before uninstalling.",
+      "otherAccount": "Another account is signed in on this installation. Switch to that account to archive its agents before uninstalling.",
       "registrationFailed": "Gugu server was uninstalled. Its old device entry could not be removed. Try again.",
       "registrationRetained": "This device has a newer sign-in. Its device entry and SSH connection details are still available.",
       "removeFromList": "Remove from list",
@@ -948,7 +1042,7 @@ export default {
       "revokeFailed": "Could not verify that your server sign-in was revoked. The server may already be offline. Check your network connection and try again.",
       "sshInterrupted": "The SSH connection ended before uninstall finished. Reconnect and try again.",
       "revokeLogin": "Gugu server sign-in for this installation",
-      "signInRequired": "Sign in on this server and start it so Gugu can archive its tasks.",
+      "signInRequired": "Sign in on this server and start it so Gugu can archive its agents.",
       "signedOut": " (signed out)",
       "title": "Uninstall Gugu server from \"{{name}}\"?",
       "uninstallFailed": "Could not stop or remove Gugu server. Check the server and try again.",
@@ -963,14 +1057,14 @@ export default {
       "downloading": "Downloading {{version}}",
       "downloadingHint": "Downloading {{version}}; switches when idle.",
       "ready": "New version ready",
-      "readyCount_one": "New version ready, {{count}} task running",
-      "readyCount_other": "New version ready, {{count}} tasks running",
+      "readyCount_one": "New version ready, {{count}} agent running",
+      "readyCount_other": "New version ready, {{count}} agents running",
       "supervisorReady": "Service process {{version}} is ready; switches automatically when idle",
-      "readyHint": "{{version}} downloaded. It will not restart on its own so no task is interrupted; choose Restart and update now to switch.",
+      "readyHint": "{{version}} downloaded. It will not restart on its own so no agent is interrupted; choose Restart and update now to switch.",
       "updateNow": "Restart and update now",
-      "updateNowConfirm": "Restart Gugu on {{name}} now? Tasks running there will be interrupted.",
-      "updateNowConfirmCount_one": "Restart Gugu on {{name}} now? {{count}} running task will be interrupted and will automatically continue after the update.",
-      "updateNowConfirmCount_other": "Restart Gugu on {{name}} now? {{count}} running tasks will be interrupted and will automatically continue after the update.",
+      "updateNowConfirm": "Restart Gugu on {{name}} now? Agents running there will be interrupted.",
+      "updateNowConfirmCount_one": "Restart Gugu on {{name}} now? {{count}} running agent will be interrupted and will automatically continue after the update.",
+      "updateNowConfirmCount_other": "Restart Gugu on {{name}} now? {{count}} running agents will be interrupted and will automatically continue after the update.",
       "confirmRestart": "Restart",
       "restarting": "Restarting…",
       "restartFailed": "Could not confirm the restart on {{name}}. Check its connection and try again.",
@@ -979,37 +1073,30 @@ export default {
     "versionUnknown": "Version unknown",
     "via": {
       "tunnel": "Remote tunnel",
-      "tunnelHint": "Connected via Gugu Cloud; Work tasks only.",
+      "tunnelHint": "Connected via Gugu Cloud; Work agents only.",
       "ssh": "Remote SSH: {{address}}",
-      "sshHint": "Installed over Remote SSH; Code tasks connect directly.",
+      "sshHint": "Installed over Remote SSH; Code agents connect directly.",
       "sshElsewhere": "Remote SSH",
-      "sshElsewhereHint": "Added over Remote SSH on another computer. Connected here via Gugu Cloud; Code tasks only on that computer."
+      "sshElsewhereHint": "Added over Remote SSH on another computer. Connected here via Gugu Cloud; Code agents only on that computer."
     }
   },
   "feedback": {
     "addScreenshot": "Add screenshot",
+    "attachments": {
+      "title": "Sent with your report (uploaded only when you submit)",
+      "journal": "This session's record (the reported turn, or the latest 3)",
+      "record": "The agent's own record (same time span)",
+      "logs": "Local logs (from 10 minutes before, secrets removed)",
+      "environment": "Version {{version}}",
+      "device": "Device and window info, recent errors",
+      "notSent": "Not sent",
+      "off": "Don't attach diagnostics",
+      "failed": "Could not gather diagnostics; this report will carry only your text and images"
+    },
     "cancel": "Cancel",
     "close": "Close",
     "description": "Problem description",
     "descriptionPlaceholder": "Describe what happened and how to reproduce it. You can paste screenshots with Ctrl/Cmd+V.",
-    "attachLog": {
-      "label": "Also attach local logs (last 2,000 lines, secrets removed)",
-      "attached_one": "Attaching {{count}} line of logs",
-      "attached_other": "Attaching {{count}} lines of logs",
-      "unavailable": "Could not read the local logs. They will not be attached."
-    },
-    "diagnostics": "Your report will include app version {{version}}, platform details, device environment, current page, and recent errors to help locate the problem.",
-    "module": "Area",
-    "modules": {
-      "account": "Account and sign-in",
-      "agent": "Agents",
-      "billing": "Credits and billing",
-      "chat": "Chat and messages",
-      "contacts": "Contacts",
-      "discover": "Discover and activity",
-      "other": "Other",
-      "ui": "Interface and visuals"
-    },
     "removeScreenshot": "Remove screenshot",
     "removeScreenshotLabel": "Remove screenshot {{name}}",
     "screenshotReadFailed": "Could not read the screenshot: {{error}}",
@@ -1030,64 +1117,37 @@ export default {
     "validation": {
       "contentRequired": "Describe the problem before submitting",
       "contentTooLong": "The description cannot exceed {{max}} characters",
-      "moduleRequired": "Select the affected area",
       "screenshotCount": "You can attach up to {{max}} screenshots",
       "screenshotSize": "Each screenshot must be 5 MB or smaller",
       "screenshotType": "Only image files are supported"
     }
   },
   "fileStorage": {
-    "temporaryRetentionHint": "Project files stay on the machine. When someone opens one, a copy is uploaded to the cloud for a while. This is how long that copy stays.",
     "settingsTitle": "Settings",
     "kept": "Files marked “Temporary”",
     "keptHint": "How long files marked “Temporary” stay in the cloud before they are deleted. Files marked “Keep” are not deleted on a schedule; when a large unopened one is removed is shown beside “Kept” above. Applies to files sent from now on.",
-    "dashboard": {"title": "Cloud usage", "total": "You uploaded {{count}} files to the cloud", "files_one": "{{count}} file", "files_other": "{{count}} files", "classes": {"temporary": "Temporary", "kept": "Kept"}, "keptRuleLabel": "How kept files are kept", "keptRule": "Kept files are not deleted on a schedule. A file over {{size}} that nobody has opened for {{days}} days is deleted from the cloud; copies on your machines are not affected, and an image keeps its preview. Files marked “Temporary” are deleted after the period set below.", "keptRuleNoExpiry": "Kept files are not deleted from the cloud. Files marked “Temporary” are deleted after the period set below.", "clean": "Delete from cloud…", "cleanTitle": "Delete these files from the cloud?", "cleanNote": "Only the cloud copy is deleted. Files on your machines stay. People in the group will no longer be able to open these files. This cannot be undone.", "confirmClean": "Delete {{size}}", "cancel": "Cancel", "soonTitle": "Expiring soon", "columns": {"name": "Name", "group": "Group", "size": "Size", "expires": "Deleted in"}, "daysLeft_one": "{{count}} day", "daysLeft_other": "{{count}} days", "today": "Today", "showAll": "Show all {{count}}", "showLess": "Show fewer", "machinesTitle": "On your machines", "machinesNote": "Stored on your machines, not in the cloud", "machineHint": "{{count}} project files totaling {{size}}; {{copies}} uploaded to the cloud while others open them.", "machineHintNone": "{{count}} project files totaling {{size}}, with none uploaded to the cloud."},
+    "dashboard": {"title": "Cloud usage", "total": "You uploaded {{count}} files to the cloud", "files_one": "{{count}} file", "files_other": "{{count}} files", "classes": {"temporary": "Temporary", "kept": "Kept"}, "keptRuleLabel": "How kept files are kept", "keptRule": "Kept files are not deleted on a schedule. A file over {{size}} that nobody has opened for {{days}} days is deleted from the cloud; copies on your machines are not affected, and an image keeps its preview. Files marked “Temporary” are deleted after the period set below.", "keptRuleNoExpiry": "Kept files are not deleted from the cloud. Files marked “Temporary” are deleted after the period set below.", "clean": "Delete from cloud…", "cleanTitle": "Delete these files from the cloud?", "cleanNote": "Only the cloud copy is deleted. Files on your machines stay. People in the group will no longer be able to open these files. This cannot be undone.", "confirmClean": "Delete {{size}}", "cancel": "Cancel", "soonTitle": "Expiring soon", "columns": {"name": "Name", "group": "Group", "size": "Size", "expires": "Deleted in"}, "daysLeft_one": "{{count}} day", "daysLeft_other": "{{count}} days", "today": "Today", "showAll": "Show all {{count}}", "showLess": "Show fewer", "machinesTitle": "On your machines", "machinesNote": "Stored on your machines, not in the cloud", "machineHint": "{{count}} files totaling {{size}}."},
     "title": "File storage",
-    "entryHint": "How project groups on your machines keep images and other files, and for how long; next to ordinary groups.",
-    "projectTitle": "Project groups",
-    "machines": "Applies to the files you send into project groups from your computers. Files others send follow their own settings.",
-    "files": "Where project group files are stored",
-    "filesMachine": "On the machine",
+    "files": "Files sent from this device",
+    "filesFrom": "Files sent from {{name}}",
+    "filesMachine": "Keep on this device",
     "filesCloud": "Upload to the cloud",
-    "filesMachineHint": "Files stay on the computer you sent them from. When someone opens one, a copy is uploaded to the cloud for a while. While that computer is offline, the file cannot be opened.",
-    "filesCloudHint": "Every file sent is stored in the cloud, as in ordinary groups.",
-    "temporaryRetention": "Cloud copy when others open a file",
-    "ordinaryTitle": "Ordinary groups",
-    "ordinary": "Files and images are uploaded to the cloud when sent and kept as shown beside “Kept” above. Nothing to adjust here.",
-    "noMachine": "You have no machine bound to a project yet, so only the ordinary group rules apply to you.",
+    "filesMachineHint": "Files stay on the device they were sent from. The first time someone who cannot reach that device opens one, the device uploads it to the cloud, where it then stays. While that device is offline, such a file cannot be opened.",
+    "filesCloudHint": "Every file sent from this device is stored in the cloud.",
     "retry": "Retry",
     "retentions": {
-      "read-once": "Delete after reading",
       "1d": "1 day",
       "7d": "7 days",
       "30d": "30 days"
     }
   },
   "giftCode": {
-    "alreadyRedeemed": "This code has already been redeemed.",
-    "codeExpired": "This code expired on {{date}}.",
-    "description": "Enter a gift code to activate its membership.",
-    "grantRefused": "This gift code cannot be activated right now. Contact the sender.",
-    "invalidResponse": "The redemption result could not be recognized.",
-    "notFound": "This gift code is invalid. Check it and try again.",
-    "ok": "{{tier}} is active through {{date}}.",
-    "placeholder": "Enter gift code",
-    "rateLimited": "Too many attempts. Try again in a few minutes.",
-    "redeem": "Redeem",
-    "redeemFailed": "Redemption failed: {{error}}",
-    "redeeming": "Redeeming…",
-    "tierConflict": "Your {{currentTier}} membership is active through {{currentDate}}. Redeem this {{tier}} code after that date and before {{codeDate}}.",
-    "tierConflictCodeExpiresFirst": "This {{tier}} code expires on {{codeDate}}, before your {{currentTier}} membership ends on {{currentDate}}. Request a replacement code.",
-    "title": "Gift code",
-    "unknownStatus": "Unknown redemption status: {{status}}"
+    "title": "Gift code"
   },
   "lowBalance": {
     "remaining_one": "{{credits}} credit left",
     "remaining_other": "{{credits}} credits left",
     "topUp": "Top up",
-    "description": "Add credits to avoid interrupting cloud agent conversations.",
-    "later": "Later",
-    "recharge": "Add credits",
     "title_one": "Low balance ({{credits}} credit left)",
     "title_other": "Low balance ({{credits}} credits left)"
   },
@@ -1149,21 +1209,6 @@ export default {
     "upgrade": "Upgrade",
     "upgradeHint": "Get a membership to unlock these models"
   },
-  "referral": {
-    "readFailed": "Could not load invitation information",
-    "retry": "Retry",
-    "amountCredits_one": "{{credits}} credit",
-    "amountCredits_other": "{{credits}} credits",
-    "copied": "Copied",
-    "copyInvite": "Copy invite link",
-    "earned": "{{credits}} earned",
-    "invited": "{{count}} invited",
-    "invited_one": "{{count}} invited",
-    "invited_other": "{{count}} invited",
-    "inviteDescription": "Share your invite link. You and your friend both receive a credit reward after registration.",
-    "inviteLoading": "Invite link is loading",
-    "inviteTitle": "Invite friends"
-  },
   "usage": {
     "activity": "Activity",
     "allDevices": "All devices",
@@ -1175,20 +1220,13 @@ export default {
       "threeBody": "the Three-Body trilogy",
       "warAndPeace": "War and Peace"
     },
-    "busiest_one": "Busiest day: {{date}}, {{count}} task",
-    "busiest_other": "Busiest day: {{date}}, {{count}} tasks",
+    "busiest_one": "Busiest day: {{date}}, {{count}} agent",
+    "busiest_other": "Busiest day: {{date}}, {{count}} agents",
     "changeDown": "↓ {{percent}}% vs previous",
     "changeUp": "↑ {{percent}}% vs previous",
     "compareUnavailable": "Could not load comparison data",
-    "credits": "Credits",
     "deviceFilter": "Device",
     "emptyHeat": "No data yet",
-    "engineCols": {
-      "engine": "Engine",
-      "runtime": "Run time",
-      "sessions": "Tasks",
-      "tokens": "Tokens"
-    },
     "engines": "By engine",
     "enginesEmpty": "No engine usage in this period.",
     "cacheHit": {
@@ -1202,13 +1240,11 @@ export default {
       "none": "no activity",
       "tip": "{{date}}: {{value}}"
     },
-    "hourTip_one": "{{hour}}:00 · {{count}} task",
-    "hourTip_other": "{{hour}}:00 · {{count}} tasks",
     "hours": "{{value}} h",
     "loadError": "Could not load. Try again later.",
     "metric": "Heatmap metric",
     "metrics": {
-      "sessions": "Tasks",
+      "sessions": "Agents",
       "tokens": "Tokens"
     },
     "minutes_one": "{{value}} min",
@@ -1223,7 +1259,7 @@ export default {
       "colEngine": "Engine",
       "colModel": "Model",
       "colRuntime": "Run time",
-      "colSessions": "Tasks",
+      "colSessions": "Agents",
       "colTime": "Time",
       "colTokens": "Tokens",
       "inputOutputTokens": "Input / Output tokens",
@@ -1248,40 +1284,23 @@ export default {
       "rhythm": "24-hour rhythm",
       "rowsPerPage": "Rows per page",
       "search": "Search",
-      "statCalls": "Total",
-      "statCredits": "Total credits",
-      "statRpm": "Avg RPM",
-      "statTokens": "Total tokens",
-      "statTpm": "Avg TPM",
       "tokenRank": "Usage ranking",
       "tokenShare": "Usage distribution",
       "tokenTrend": "Usage trend",
       "total": "Total: ",
       "typeConsume": "Consume",
-      "unitCalls": "calls",
-      "unitCredits": "credits",
-      "unitSessions": "tasks",
       "colGuguTokens": "Gugu models",
       "colByokTokens": "Own account",
       "source": "Token source",
       "sourceAll": "All",
       "sourceGugu": "Gugu models",
       "sourceByok": "Own account",
-      "membership": "My membership",
-      "membershipActive": "Active",
       "deviceFull": "5 accounts on this device have already claimed free credits",
-      "membershipFree": "Free plan",
-      "periodUsedPercent": "{{percent}}% used",
-      "balanceOk": "Healthy",
-      "balanceBlocked": "Used up",
-      "periodCredits": "Membership credits",
-      "walletCredits": "Non-expiring credits",
-      "openWebBilling": "Top up on the web",
-      "statTokensHint": "Gugu models, including cache reads/writes"
+      "openWebBilling": "Top up on the web"
     },
     "noCompare": "Nothing to compare with",
-    "parallelHint": "Time with two or more tasks running",
-    "peakHint": "Most tasks running at once",
+    "parallelHint": "Time with two or more agents running",
+    "peakHint": "Most agents running at once",
     "peakHour": "Most often starts at {{hour}}:00",
     "peakValue_one": "{{value}}",
     "peakValue_other": "{{value}}",
@@ -1295,7 +1314,7 @@ export default {
       "90d": "3 months"
     },
     "rhythm": "Rhythm",
-    "rhythmEmpty": "No tasks in this period yet.",
+    "rhythmEmpty": "No agents in this period yet.",
     "streaks_one": "{{current}}-day streak, longest {{longest}}, {{count}} active day",
     "streaks_other": "{{current}}-day streak, longest {{longest}}, {{count}} active days",
     "syncError": "Could not upload this device's latest data; showing the last upload.",
@@ -1303,21 +1322,19 @@ export default {
     "thisDevice": " (this device)",
     "tiles": {
       "runtime": "Run time",
-      "sessions": "Tasks",
+      "sessions": "Agents",
       "guguTokens": "Gugu model tokens",
       "byokTokens": "Own-account tokens",
-      "tokensUnknown_one": "Another {{value}} token has no known source (tasks from before sources were recorded)",
-      "tokensUnknown_other": "Another {{value}} tokens have no known source (tasks from before sources were recorded)"
+      "tokensUnknown_one": "Another {{value}} token has no known source (agents from before sources were recorded)",
+      "tokensUnknown_other": "Another {{value}} tokens have no known source (agents from before sources were recorded)"
     },
     "unavailable": "Unavailable right now",
     "units": {
-      "sessions_one": "{{value}} task",
-      "sessions_other": "{{value}} tasks",
+      "sessions_one": "{{value}} agent",
+      "sessions_other": "{{value}} agents",
       "tokens_one": "{{value}} token",
       "tokens_other": "{{value}} tokens"
     },
-    "usageScope": "Only Gugu-model credit usage. BYOK usage is under Activity.",
-    "notConfigured": "Official commercial services are not configured for this installation.",
     "unknownDevice": "Removed device"
   },
   "passwords": {
@@ -1376,7 +1393,7 @@ export default {
     "deleteLabel": "Delete the password for {{name}}",
     "deleteTitle": "Delete the password for {{name}}?",
     "deleteBody": "Agents can no longer sign in with it. The password on the website is not affected.",
-    "allProjectTasks": "All tasks in the project",
+    "allProjectTasks": "All agents in the project",
     "permission": "Permission",
     "revoke": "Revoke",
     "searchAgents": "Search Agents",

@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
 import { Copy, Plus } from '@/lib/icons'
 import { formatCalendarDay } from '@/i18n/format'
 import { Button } from '../ui/Button'
@@ -13,13 +14,14 @@ import { WebhookTargetChecklist, WebhookTargetsSummary } from './WebhookTargets'
 import { SettingsToggleRow } from './groupSettingsUi'
 import { settingsDangerRowStyle, settingsErrorStyle, settingsReadOnlyBoxStyle, settingsRowSubtitleStyle, settingsRowTitleStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { copyTextWithFeedback } from '../../lib/copyTextWithFeedback'
-import { GROUP_WEBHOOK_NAME_MAX, GROUP_WEBHOOK_TARGET_MAX, groupWebhookUrl, pickableTargets, type GroupWebhook, type WebhookMember } from '../../lib/groupWebhooks'
+import { GROUP_WEBHOOK_NAME_MAX, GROUP_WEBHOOK_TARGET_MAX, groupWebhookUrl, pickableTargets, type GroupWebhook, type WebhookMember } from '../../lib/groups/groupWebhooks'
 import type { GroupWebhooksState } from './useGroupWebhooks'
 
 // #3934 群管理 → 外部通知 → Webhook:列表一页、每个 Webhook 一页(设计 gugu-dev#1529 的界面稿)。
 // owner 11-26 定「随时复制」:详情页一直显示完整地址和「复制地址」;重置换新地址,旧地址立刻失效。
 // 指向(21:28)在建时和详情页里设,存在 Webhook 上;不指向就按收听规则。
 
+type Destination = { members: readonly WebhookMember[] } | { agentName: string }
 type Head = (title: ReactNode, action?: ReactNode) => ReactNode
 
 const firstSectionStyle: CSSProperties = { ...settingsSectionLabelStyle, marginTop: 0 }
@@ -44,9 +46,9 @@ const dialogPopupClass = 'pointer-events-auto flex w-full max-w-[440px] flex-col
 
 const when = (iso: string | null) => (iso ? formatCalendarDay(iso, { withTime: true }) : null)
 
-export function GroupWebhookList({ webhooks, members, head, bodyStyle, onOpen }: {
+export function GroupWebhookList({ webhooks, destination, head, bodyStyle, onOpen }: {
   webhooks: GroupWebhooksState
-  members: readonly WebhookMember[]
+  destination: Destination
   head: Head
   bodyStyle: CSSProperties
   onOpen: (webhookId: string) => void
@@ -61,12 +63,12 @@ export function GroupWebhookList({ webhooks, members, head, bodyStyle, onOpen }:
     <>
       {head(t('group.webhooks.title'))}
       <div style={bodyStyle} data-testid="group-webhook-list">
-        <p style={introStyle}>{t('group.webhooks.intro')}</p>
+        <p style={introStyle}>{'agentName' in destination ? t('group.webhooks.dmIntro', { name: destination.agentName }) : t('group.webhooks.intro')}</p>
         {hooks === null ? null : hooks.length === 0 ? (
           <div style={emptyStyle}>
             <WebhookAvatar size={44} />
             <div style={emptyTitleStyle}>{t('group.webhooks.emptyTitle')}</div>
-            <div>{t('group.webhooks.emptyBody')}</div>
+            <div>{t('agentName' in destination ? 'group.webhooks.dmEmpty' : 'group.webhooks.emptyBody')}</div>
             <div className="mt-4">{add('primary')}</div>
           </div>
         ) : (
@@ -90,14 +92,14 @@ export function GroupWebhookList({ webhooks, members, head, bodyStyle, onOpen }:
         )}
         {webhooks.error ? <div role="alert" style={settingsErrorStyle}>{webhooks.error}</div> : null}
       </div>
-      {adding ? <WebhookCreateDialog webhooks={webhooks} members={members} onClose={() => setAdding(false)} onCreated={(hook) => { setAdding(false); onOpen(hook.id) }} /> : null}
+      {adding ? <WebhookCreateDialog webhooks={webhooks} destination={destination} onClose={() => setAdding(false)} onCreated={(hook) => { setAdding(false); onOpen(hook.id) }} /> : null}
     </>
   )
 }
 
-export function GroupWebhookDetail({ webhooks, members, webhookId, head, bodyStyle, onDeleted }: {
+export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bodyStyle, onDeleted }: {
   webhooks: GroupWebhooksState
-  members: readonly WebhookMember[]
+  destination: Destination
   webhookId: string
   head: Head
   bodyStyle: CSSProperties
@@ -169,8 +171,9 @@ export function GroupWebhookDetail({ webhooks, members, webhookId, head, bodySty
           description={hook.disabledAt ? t('group.webhooks.enabledOff') : t('group.webhooks.enabledOn')}
           checked={!hook.disabledAt} onChange={(next) => { void webhooks.setDisabled(hook, !next) }} />
 
-        <div style={settingsSectionLabelStyle}>{t('group.webhooks.targets')}</div>
-        <WebhookTargetsSummary hook={hook} members={members} onEdit={() => setTargetDraft(pickableTargets(hook, members))} />
+        <div style={settingsSectionLabelStyle}>{t('agentName' in destination ? 'group.webhooks.destination' : 'group.webhooks.targets')}</div>
+        {'agentName' in destination ? <p>{t('group.webhooks.dmDestination', { name: destination.agentName })}</p>
+          : <WebhookTargetsSummary hook={hook} members={destination.members} onEdit={() => setTargetDraft(pickableTargets(hook, destination.members))} />}
 
         <div style={settingsSectionLabelStyle}>{t('group.webhooks.sectionRecord')}</div>
         <div style={recordStyle}>
@@ -181,7 +184,7 @@ export function GroupWebhookDetail({ webhooks, members, webhookId, head, bodySty
 
         <div style={settingsSectionLabelStyle}>{t('group.webhooks.sectionHow')}</div>
         <div style={exampleStyle}>{`curl -X POST '${url}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"text":"${t('group.webhooks.exampleText')}"}'`}</div>
-        <div style={hintStyle}>{t('group.webhooks.howHint')}</div>
+        <div style={hintStyle}>{t('agentName' in destination ? 'group.webhooks.dmHowHint' : 'group.webhooks.howHint')}</div>
 
         {webhooks.error ? <div role="alert" style={settingsErrorStyle}>{webhooks.error}</div> : null}
         <Button variant="ghost" data-testid="group-webhook-delete" className="gg-row w-full border-0 leading-[var(--lh-body)]" style={settingsDangerRowStyle} onClick={() => setConfirming('delete')}>{t('group.webhooks.delete')}</Button>
@@ -195,11 +198,11 @@ export function GroupWebhookDetail({ webhooks, members, webhookId, head, bodySty
             <Button variant="danger" disabled={busy} data-testid="group-webhook-confirm" onClick={() => { void confirm() }}>{t(confirming === 'reset' ? 'group.webhooks.resetConfirm' : 'group.webhooks.deleteConfirm')}</Button>
           </>} />
       ) : null}
-      {targetDraft ? (
+      {targetDraft && 'members' in destination ? (
         <WebhookDialog testId="group-webhook-targets-dialog" onClose={() => setTargetDraft(null)} title={t('group.webhooks.targetsTitle')}
           description={t('group.webhooks.targetsBody', { max: GROUP_WEBHOOK_TARGET_MAX })}
           body={<>
-            <WebhookTargetChecklist members={members} selected={targetDraft} onChange={setTargetDraft} />
+            <WebhookTargetChecklist members={destination.members} selected={targetDraft} onChange={setTargetDraft} />
             {webhooks.error ? <div role="alert" style={settingsErrorStyle}>{webhooks.error}</div> : null}
           </>}
           actions={<>
@@ -211,9 +214,9 @@ export function GroupWebhookDetail({ webhooks, members, webhookId, head, bodySty
   )
 }
 
-function WebhookCreateDialog({ webhooks, members, onClose, onCreated }: {
+function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
   webhooks: GroupWebhooksState
-  members: readonly WebhookMember[]
+  destination: Destination
   onClose: () => void
   onCreated: (hook: GroupWebhook) => void
 }) {
@@ -232,7 +235,7 @@ function WebhookCreateDialog({ webhooks, members, onClose, onCreated }: {
     onCreated(row)
   }
   return (
-    <WebhookDialog testId="group-webhook-create" onClose={onClose} title={t('group.webhooks.createTitle')} description={t('group.webhooks.createBody')}
+    <WebhookDialog testId="group-webhook-create" onClose={onClose} title={t('group.webhooks.createTitle')} description={'agentName' in destination ? t('group.webhooks.dmDestination', { name: destination.agentName }) : t('group.webhooks.createBody')}
       body={<>
         <Field.Root className="mt-1">
           <Field.Label>{t('group.webhooks.name')}</Field.Label>
@@ -240,9 +243,11 @@ function WebhookCreateDialog({ webhooks, members, onClose, onCreated }: {
             value={name} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void create() }} />
         </Field.Root>
         <div style={hintStyle}>{t('group.webhooks.createNameHint')}</div>
-        <div style={createTargetsLabelStyle}>{t('group.webhooks.targetsOptional')}</div>
-        <WebhookTargetChecklist members={members} selected={targets} onChange={setTargets} />
-        <div style={hintStyle}>{t('group.webhooks.targetsHint')}</div>
+        {'members' in destination ? <>
+          <div style={createTargetsLabelStyle}>{t('group.webhooks.targetsOptional')}</div>
+          <WebhookTargetChecklist members={destination.members} selected={targets} onChange={setTargets} />
+          <div style={hintStyle}>{t('group.webhooks.targetsHint')}</div>
+        </> : null}
         {webhooks.error ? <div role="alert" style={settingsErrorStyle}>{webhooks.error}</div> : null}
       </>}
       actions={<>
@@ -260,12 +265,13 @@ function WebhookDialog({ testId, title, description, body, actions, onClose }: {
   actions: ReactNode
   onClose: () => void
 }) {
+  const layerStyle = { zIndex: useUiPopupZIndex('var(--z-modal)') }
   useBackLayer(onClose, true)
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) onClose() }}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-[var(--z-modal)] bg-[var(--bg-overlay-soft)]" />
-        <Dialog.Viewport className="pointer-events-none fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-6">
+        <Dialog.Backdrop forceRender style={layerStyle} className="fixed inset-0 bg-[var(--bg-overlay-soft)]" />
+        <Dialog.Viewport style={layerStyle} className="pointer-events-none fixed inset-0 flex items-center justify-center p-6">
           <Dialog.Popup data-testid={testId} className={dialogPopupClass}>
             <div className="flex flex-col gap-3 p-6">
               <Dialog.Title className="text-[length:var(--font-title)] font-medium">{title}</Dialog.Title>

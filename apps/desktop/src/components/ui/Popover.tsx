@@ -5,7 +5,7 @@ import type { CSSProperties } from 'react'
 import { cn } from '@/lib/cn'
 import { popupMotion } from './variants'
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics'
-import { OpenLayer, useUiPopupZIndex, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
+import { OpenLayer, UiPortalContainerProvider, useUiPopupZIndex, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { useProbedRef } from '@/lib/overlayOcclusion'
 
 type ClassNameProp = { className?: string }
@@ -39,7 +39,11 @@ function Positioner({
       className={cn(popoverPositioner, className)}
       style={zIndex ? { zIndex, ...style } : style}
       {...props}
-    ><OpenLayer />{children}</PopoverPrimitive.Positioner>
+    >
+      <OpenLayer />
+      {/* The popover is a layer: what opens from it (a menu, a select) stacks above it, as from a sheet (Sheet.tsx). */}
+      <UiPortalContainerProvider zIndex={zIndex ?? 'var(--z-popover)'}>{children}</UiPortalContainerProvider>
+    </PopoverPrimitive.Positioner>
   )
 }
 

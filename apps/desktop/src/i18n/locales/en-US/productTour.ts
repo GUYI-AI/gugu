@@ -14,7 +14,6 @@ export default {
   "pause": "Pause",
   "replay": "Replay",
   "retry": "Retry",
-  "filmFailed": "The film cannot play right now. Try again.",
   "close": "Close",
   "steps": {
     "assistant": {
@@ -49,19 +48,18 @@ export default {
   "help": {
     "label": "Help & tour",
     "resume": "Continue the tour {{current}} / {{total}}",
-    "restart": "Start the tour over",
-    "films": "Watch feature films"
+    "restart": "Start the tour over"
   },
   "feature": {
     "split": {
-      "title": "Drag sessions into split panes",
-      "body": "Drag a session from the list or a tab to the edge of your workspace.",
+      "title": "Drag agents into split panes",
+      "body": "Drag an agent from the list or a tab to the edge of your workspace.",
       "captions": {
-        "0": "Hold a session in the left-hand list",
+        "0": "Hold an agent in the left-hand list",
         "1": "Drag it to the right edge of the workspace",
         "2": "Release to open a split pane",
-        "3": "Compare both sessions side by side",
-        "4": "You can also drag a session tab",
+        "3": "Compare both agents side by side",
+        "4": "You can also drag an agent tab",
         "5": "Release the tab to open another pane"
       }
     },

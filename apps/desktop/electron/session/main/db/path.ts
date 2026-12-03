@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { app } from 'electron';
 import { resolveDefaultDatabasePath } from './database-file';
 
-export interface ResolveDatabasePathOptions {
+interface ResolveDatabasePathOptions {
   userDataPath?: string;
 }
 

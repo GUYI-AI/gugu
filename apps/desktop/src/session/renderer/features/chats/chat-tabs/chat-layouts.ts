@@ -32,7 +32,7 @@ import {
  * A chat's strip, on the same engine as a task's (spec session-page「并排」): the chat is its first tab, as a task's
  * conversation is; what opens beside it pairs with it, left or right, above or below; separated, either fills the block.
  */
-export const chatTabView = createTabView([chatTabProvider, chatPanelTabProvider, chatInfoTabProvider, browserTabProvider] as const, {
+const chatTabView = createTabView([chatTabProvider, chatPanelTabProvider, chatInfoTabProvider, browserTabProvider] as const, {
   // Kept as a task's tabs are (`chat:<id>:tabs` in view-state).
   makePersistor: (ctx) => new TabViewPersistor(ctx.viewId),
 });
@@ -304,7 +304,7 @@ export const updateFileNames = action(function updateFileNames(
  * already said who opens it, or among which the person picks; `fromPage`: a page beside the chat asked).
  */
 export type ChatFileOpenReceipt = { resolve(): void; reject(error: unknown): void };
-export type ChatOpenAsk =
+type ChatOpenAsk =
   | { app: string; tab?: string; from?: string }
   | { itemId: string; at?: Record<string, string>; opener: AppOpenWithDetail; message?: MessageItem; restore?: () => void; from?: string; receipt?: ChatFileOpenReceipt }
   | { waiting: FileWait & { waitId: string } };

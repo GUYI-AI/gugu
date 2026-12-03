@@ -17,7 +17,7 @@ import { toolFailureReason } from '../tool-failure-reason';
 import { diffBodyVisible } from './diff-visibility';
 export { diffBodyVisible } from './diff-visibility';
 
-export type DiffVars = { headerH: number; maxLines: number; context: number; border: number };
+type DiffVars = { headerH: number; maxLines: number; context: number; border: number };
 const DIFF_VARS: DiffVars = { headerH: 32, maxLines: 8, context: 1, border: 0 };
 
 /** Only a projection: canonical blocks are never rewritten by a display caller. */
@@ -35,7 +35,7 @@ export type PatchLayout = {
 };
 export type DiffLayout = { kind: 'diff'; sections: PatchLayout[] };
 
-export function diffLayout(item: ChatDiff, ctx: MeasureCtx, vars: DiffVars): DiffLayout {
+function diffLayout(item: ChatDiff, ctx: MeasureCtx, vars: DiffVars): DiffLayout {
   return { kind: 'diff', sections: item.patches.map(patch => {
     const rows = ctx.caches.computeDiff(patch);
     const previewRows = selectPreview(rows, vars.maxLines, vars.context);

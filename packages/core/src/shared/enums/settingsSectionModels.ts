@@ -1,7 +1,7 @@
 export type ActiveSection =
-  // The assistant's own pages (资料 = who it is and its state; connectors = the apps connected to it): not in Settings — they
-  // live in its App, drawn over its panel (owner 11-06, 11-12「设置里面不应该有咕咕设置」). The keys stay for its own settings
-  // page's inner sections and for old routes, which the shell sends to the App (`isAssistantSettingsSection`).
+  // The assistant's own pages (资料 = who it is and its state; connectors = the apps connected to it): not in Settings
+  // (owner 11-12「设置里面不应该有咕咕设置」). The keys stay for its own settings page's inner sections and for old routes:
+  // the retired assistant's chat opens as any chat (`isAssistantSettingsSection`, lib/retiredAssistant.ts).
   | 'assistant'
   // Also the user's own connected apps in phone Settings.
   | 'connectors'
@@ -34,7 +34,7 @@ export type ActiveSection =
   | 'resource-monitor'
   | 'browser'
 
-/** The assistant's own pages (its 资料, its connected apps, its chat tools): a route to one opens its App, never Settings. */
+/** The assistant's own pages (its 资料, its connected apps, its chat tools): a route to one never opens Settings. */
 export const isAssistantSettingsSection = (section: ActiveSection): section is 'assistant' | 'connectors' | 'channels' =>
   section === 'assistant' || section === 'connectors' || section === 'channels'
 

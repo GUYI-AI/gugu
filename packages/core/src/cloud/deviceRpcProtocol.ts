@@ -32,7 +32,7 @@ export interface DeviceRpcRequestEnvelope {
   payload: unknown
 }
 
-export interface DeviceRpcReplyEnvelope {
+interface DeviceRpcReplyEnvelope {
   type: string
   requestId: string
   result?: unknown

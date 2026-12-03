@@ -18,7 +18,7 @@
  * 前置读取失败保持原有随包策略;一旦选定需下载的配对桥,下载失败沿现有错误边界报告,由用户重试。
  */
 import { join } from 'node:path';
-import { createLogger } from '../../../../../lib/logger';
+import { createLogger } from '../../../../../foundation/lib/logger';
 import {
   newerCompat,
   pickRelease,
@@ -52,7 +52,7 @@ export type ClaudeBridgeDeps = {
 };
 
 /** 缓存里某个桥接版本的入口。 */
-export function cachedBridgeEntry(cacheDir: string, packageName: string, version: string): string {
+function cachedBridgeEntry(cacheDir: string, packageName: string, version: string): string {
   return join(cacheDir, `${CLAUDE_BRIDGE_KEY}@${version}`, 'node_modules', ...packageName.split('/'), 'dist', 'index.js');
 }
 
@@ -148,7 +148,7 @@ function ensureInstalled(opts: {
   const { spec, entry, destDir, env, deps, facts } = opts;
   const running = installs.get(entry);
   if (running) return running;
-  const task = deps.installBridge(spec, destDir, env).then(
+  const session = deps.installBridge(spec, destDir, env).then(
     () => {
       if (deps.exists(entry)) return;
       throw new Error(`Claude 配对桥接 ${spec} 安装后找不到入口：${entry}`);
@@ -158,9 +158,9 @@ function ensureInstalled(opts: {
       throw new Error(`无法下载 Claude 配对桥接 ${spec}：${String(error)}`, { cause: error });
     },
   );
-  installs.set(entry, task);
-  void task.then(() => installs.delete(entry), () => installs.delete(entry));
-  return task;
+  installs.set(entry, session);
+  void session.then(() => installs.delete(entry), () => installs.delete(entry));
+  return session;
 }
 
 /** 后台取最新的配对表并记下这次查过;查不到也记,免得每开一次会话就查一次。 */
@@ -174,7 +174,7 @@ function refreshCompatInBackground(opts: {
   const { cliVersion, env, cacheDir, deps, cachedCompat } = opts;
   const key = `${cacheDir}\u0000${cliVersion}`;
   if (refreshes.has(key)) return;
-  const task = deps.fetchLatestCompat(env).then(
+  const session = deps.fetchLatestCompat(env).then(
     (fetched) => fetched,
     (error: unknown) => {
       log.warn({ cliVersion, err: String(error) }, 'could not fetch the latest compat table');
@@ -186,8 +186,8 @@ function refreshCompatInBackground(opts: {
       lastCheck: { cli: cliVersion, at: deps.now() },
     });
   });
-  refreshes.set(key, task);
-  void task.finally(() => refreshes.delete(key));
+  refreshes.set(key, session);
+  void session.finally(() => refreshes.delete(key));
 }
 
 function safeReadCache(deps: ClaudeBridgeDeps, cacheDir: string): ReturnType<ClaudeBridgeDeps['readCache']> {

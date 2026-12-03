@@ -41,7 +41,7 @@ function parseVersion(version: string | null): semver.SemVer | null {
  * The machine an install would land on, in npm's own `os`-`cpu` vocabulary — which is what
  * platform package names are built from (`…-darwin-arm64`, `…-linux-x64`).
  */
-export type InstallTarget = { platform: string; arch: string };
+type InstallTarget = { platform: string; arch: string };
 
 function isNewerVersion(installed: string, latest: string): boolean {
   const a = semver.coerce(installed);
@@ -156,23 +156,23 @@ export class AgentUpdateService {
     installOptions: InstallOption[],
     target?: InstallTarget,
   ): Promise<InstallSourceVersions> {
-    const sources = new Map<string, string>();
+    const sources = new Map<string, { packageName: string; pinned?: string }>();
     for (const option of installOptions) {
       if (option.registry && option.registryPackage) {
-        sources.set(option.registry, option.registryPackage);
+        sources.set(option.registry, { packageName: option.registryPackage, pinned: option.registryVersion });
       }
     }
 
     // Display metadata has no side effect on the next installation's source.
     const entries = await Promise.all([...sources.keys()].map(async (registry) => {
-      const packageName = sources.get(registry)!;
+      const { packageName, pinned } = sources.get(registry)!;
       const [version, platformBuild] = await Promise.all([
         this.latestVersionService.fetchLatestVersion(
-          { kind: 'npm', package: packageName },
+          { kind: 'npm', package: packageName, ...(pinned ? { version: pinned } : {}) },
           registry,
         ),
         target
-          ? this.latestVersionService.probePlatformBuild(packageName, registry, target)
+          ? this.latestVersionService.probePlatformBuild(packageName, registry, target, pinned)
           : Promise.resolve('unknown' as const),
       ]);
       return [registry, version, platformBuild] as const;
@@ -200,8 +200,10 @@ export class AgentUpdateService {
       descriptor?.updates?.kind === 'supported' ? descriptor.updates.releaseSource : undefined;
     if (releaseSource?.kind === 'npm') {
       for (const [registry, version] of entries) {
-        // An unreachable install source has no new version to display.
-        if (version !== null && sources.get(registry) === releaseSource.package) {
+        const source = sources.get(registry);
+        // A failed request or a different install pin cannot supply this update source.
+        if (version !== null && source?.packageName === releaseSource.package
+          && (source.pinned ?? 'latest') === (releaseSource.version ?? 'latest')) {
           this.latestVersionCache.set(this.cacheKey(id, descriptor, registry), version);
         }
       }

@@ -1,5 +1,5 @@
-import { BrowserWindow, shell, type BrowserWindowConstructorOptions } from 'electron'
-import { BUILD_TAG_WINDOW_NAME, HOST_LAYER_WINDOW_NAME, isAuxWindowRequest, isBuildTagWindowName, isHostLayerWindowName } from '@shared/aux-window'
+import { BrowserWindow, shell, type BrowserWindowConstructorOptions, type IpcMain, type WebContents } from 'electron'
+import { AUX_WINDOW_HIDE, AUX_WINDOW_SHOW, BUILD_TAG_WINDOW_NAME, HOST_LAYER_WINDOW_NAME, isAuxWindowRequest, isBuildTagWindowName, isHostLayerWindowName } from '@shared/aux-window'
 import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { hardenWebPreferences } from './devtools-lock'
 import { PAGE_FULLSCREEN_PREFERENCES } from './page-fullscreen'
@@ -34,7 +34,8 @@ function auxWindowOptions(backgroundColor: string): BrowserWindowConstructorOpti
     height: 760,
     minWidth: 480,
     minHeight: 360,
-    show: true,
+    // 藏着建:主窗界面把那块画进来、首帧有了内容才露出来(AUX_WINDOW_SHOW),❌ 先露一扇空白窗。
+    show: false,
     backgroundColor,
     ...(isMac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHT_POSITION } : {}),
     webPreferences: hardenWebPreferences({
@@ -51,7 +52,7 @@ function auxWindowOptions(backgroundColor: string): BrowserWindowConstructorOpti
 }
 
 /**
- * 有自己外观与显隐的那几扇子窗(快速聊天小窗:quick-chat-window.ts):按名字认,外观用它自己的,建好交给它管。
+ * 有自己外观与显隐的那几扇子窗(资源监视器):按名字认,外观用它自己的,建好交给它管。
  * 关它们的窗是「收起」,真关(主窗重载)用 destroy。
  */
 export type SpecialAuxWindow = {
@@ -64,6 +65,36 @@ export type SpecialAuxWindow = {
  * 主窗能换到的页面：应用自己的页面(同一协议、同一 host 和端口：重载)。❌ 比 origin:
  * `blob:gugu-app://app/…` 的源就是应用的源;主进程的 URL 对 gugu-app: 这种非特殊协议又只给 'null'。
  */
+/** 每扇主窗开出的普通子窗(不含有自己外观与显隐的那几扇),按窗口名记:露出来的请求只认开它的那扇主窗。 */
+const plainChildren = new WeakMap<WebContents, Map<string, BrowserWindow>>()
+
+/**
+ * 主窗界面请主进程露出它开的一扇子窗(界面画好了)。只认这扇主窗自己开的、还藏着的那扇;别的名字、别的主窗一律不动。
+ */
+export function registerAuxWindowShow(ipc: IpcMain): void {
+  ipc.handle(AUX_WINDOW_SHOW, (event, frameName: unknown) => {
+    if (typeof frameName !== 'string') throw new Error('aux-window:show takes the window name')
+    const child = plainChildren.get(event.sender)?.get(frameName)
+    if (!child || child.isDestroyed() || child.isVisible()) return
+    child.show()
+  })
+  ipc.handle(AUX_WINDOW_HIDE, (event, frameName: unknown) => {
+    if (typeof frameName !== 'string') throw new Error('aux-window:hide takes the window name')
+    const child = plainChildren.get(event.sender)?.get(frameName)
+    if (child) vanish(child)
+  })
+}
+
+/**
+ * A pop-out leaving the screen goes at once: clear, then hidden (no system close fade), before the page in it is torn down.
+ * Whoever closes it — the system (red light, Alt+F4) or the app — what is drawn in it is never seen half taken apart.
+ */
+function vanish(child: BrowserWindow): void {
+  if (child.isDestroyed() || !child.isVisible()) return
+  child.setOpacity(0)
+  child.hide()
+}
+
 export function isOwnPage(target: string, current: string): boolean {
   try {
     const to = new URL(target)
@@ -118,7 +149,16 @@ export function attachAuxWindows(main: BrowserWindow, backgroundColor: () => str
     if (own) {
       specialChildren.add(child)
       own.adopt(child)
-    } else attachTabHistorySwipe(child)
+    } else {
+      attachTabHistorySwipe(child)
+      let named = plainChildren.get(main.webContents)
+      if (!named) plainChildren.set(main.webContents, (named = new Map()))
+      const opened = named
+      opened.set(frameName, child)
+      child.on('closed', () => { if (opened.get(frameName) === child) opened.delete(frameName) })
+      // Closed by the system: gone from the screen before its page unloads (the page's teardown runs in pagehide).
+      child.on('close', () => vanish(child))
+    }
     // Windows / Linux 的应用菜单挂在每扇窗上:主窗无边框看不见它,子窗用系统标题栏,就在标题栏下面多出一排英文
     // 「File Edit View Window」(2026-10-10 win-dev 实拍)。这扇窗不要菜单(Electron 文档:win.removeMenu 去掉单扇窗的菜单);
     // 顺带去掉它的快捷键 —— 「重新加载」会把这扇窗换成空白页,画在里面的那块跟着没了。

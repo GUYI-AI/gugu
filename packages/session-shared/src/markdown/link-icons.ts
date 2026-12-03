@@ -35,11 +35,10 @@
  */
 
 import { parseGuguLink } from '@gugu/core/shared/ui/guguLink';
+import { isPublicHostName } from '@gugu/core/shared/publicWebHost';
 import type { Element, ElementContent, Root } from 'hast';
 
-export const LINK_ICON_CLASS = 'gg-md-link-icon';
-
-const PRIVATE_SUFFIXES = ['.alt', '.corp', '.example', '.home', '.internal', '.intranet', '.invalid', '.lan', '.local', '.localdomain', '.localhost', '.onion', '.private', '.test', '.home.arpa', '.ts.net'];
+const LINK_ICON_CLASS = 'gg-md-link-icon';
 
 /** Hosts whose mark markdown.css draws in the link's colour (`data-mark`), in place of a fetched icon. */
 const MARK_BY_HOSTNAME: Readonly<Record<string, string>> = { 'github.com': 'github' };
@@ -49,11 +48,8 @@ function hostName(host: string): string {
 }
 
 /** The site icon to ask for, or null when the host is not a public name (no request leaves for it). */
-export function faviconUrlForHost(host: string): string | null {
-  const name = hostName(host);
-  if (!name.includes('.') || /^[\d.]+$/.test(name) || name.includes(':') || name.startsWith('[')) return null;
-  if (PRIVATE_SUFFIXES.some((suffix) => name.endsWith(suffix))) return null;
-  return `https://${name}/favicon.ico`;
+function faviconUrlForHost(host: string): string | null {
+  return isPublicHostName(host) ? `https://${hostName(host)}/favicon.ico` : null;
 }
 
 function webHost(href: unknown): string | null {

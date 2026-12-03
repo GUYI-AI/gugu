@@ -112,12 +112,3 @@ async function rotateIfNeeded(
     console.error('FileTransport: log rotation rename failed:', error);
   });
 }
-
-export function trimToLineBoundary(value: string, maxBytes: number): string {
-  const encoded = Buffer.from(value, 'utf8');
-  if (encoded.byteLength <= maxBytes) return value;
-  const sliced = encoded.slice(-maxBytes).toString('utf8');
-  const newline = sliced.indexOf('\n');
-  if (newline === -1 || newline === sliced.length - 1) return sliced;
-  return sliced.slice(newline + 1);
-}

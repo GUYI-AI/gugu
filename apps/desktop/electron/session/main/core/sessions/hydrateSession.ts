@@ -1,7 +1,5 @@
-import { and, eq } from 'drizzle-orm';
 import { isProviderSessionMissingError } from '@gugu/session-core/acp';
-import { db } from '@main/db/client';
-import { sessions } from '@main/db/schema';
+import { sessionRowInProject } from './session-row-in-project';
 import { resolveSession } from '../projects/utils';
 import { mapSessionRowToSession } from './utils';
 import { markProviderSessionMissing } from './mark-provider-session-missing';
@@ -11,17 +9,7 @@ export async function hydrateSession(
   projectId: string,
   sessionId: string
 ): Promise<void> {
-  const [row] = await db
-    .select()
-    .from(sessions)
-    .where(
-      and(
-        eq(sessions.id, sessionId),
-        eq(sessions.projectId, projectId),
-      )
-    )
-    .limit(1);
-  if (!row) throw new Error('Session not found');
+  const row = await sessionRowInProject(projectId, sessionId);
 
   const session = mapSessionRowToSession(row);
 

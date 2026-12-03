@@ -10,10 +10,16 @@ const CHAT_DOCK_AVATAR_HEIGHT_VAR = '--chat-dock-avatar-h'
 // @@@dock-height-rule — both heights used to be inline vars on the column. Custom properties inherit, so every dock
 // resize (a reply chip, a wrapped line) restyled the whole conversation: 12.6k elements, ~100 ms per change.
 // They are registered non-inheriting (tokens.css) and set by one rule on the [data-chat-dock-reads] elements only.
-let dockSheet: CSSStyleSheet | undefined
-function dockRule(column: string): CSSStyleRule {
-  dockSheet ??= document.head.appendChild(document.createElement('style')).sheet!
-  return dockSheet.cssRules[dockSheet.insertRule(`[data-chat-dock-column="${column}"] [data-chat-dock-reads] {}`, dockSheet.cssRules.length)] as CSSStyleRule
+// One sheet per document: a conversation in a window of its own (aux-window-host) is drawn in that window's document,
+// where a rule in the main window's sheet never applies.
+const dockSheets = new WeakMap<Document, CSSStyleSheet>()
+function dockRule(doc: Document, column: string): { sheet: CSSStyleSheet; rule: CSSStyleRule } {
+  let sheet = dockSheets.get(doc)
+  if (!sheet) {
+    sheet = doc.head.appendChild(doc.createElement('style')).sheet!
+    dockSheets.set(doc, sheet)
+  }
+  return { sheet, rule: sheet.cssRules[sheet.insertRule(`[data-chat-dock-column="${column}"] [data-chat-dock-reads] {}`, sheet.cssRules.length)] as CSSStyleRule }
 }
 
 /**
@@ -39,7 +45,7 @@ export function ChatBottomDock({ reserve, above, running = false, children }: { 
     const input = el.lastElementChild as HTMLElement
     const preview = hasAbove ? el.querySelector<HTMLElement>('[data-running-bar-content]') : null
     column.setAttribute('data-chat-dock-column', columnId)
-    const rule = dockRule(columnId)
+    const { sheet, rule } = dockRule(el.ownerDocument, columnId)
     // @@@dock-rule-writes - a write to the rule re-matches it against the whole document (a stylesheet change), even with the
     // same value. The dock's width changes in every frame of a sidebar fold and its observer fires each time: write only a
     // changed height, so a fold costs no document-wide pass per frame.
@@ -61,7 +67,7 @@ export function ChatBottomDock({ reserve, above, running = false, children }: { 
     const observer = new ResizeObserver(report)
     observer.observe(el)
     if (preview) observer.observe(preview)
-    return () => { observer.disconnect(); dockSheet!.deleteRule([...dockSheet!.cssRules].indexOf(rule)); column.removeAttribute('data-chat-dock-column') }
+    return () => { observer.disconnect(); sheet.deleteRule([...sheet.cssRules].indexOf(rule)); column.removeAttribute('data-chat-dock-column') }
   }, [hasAbove, columnId])
   return (
     <>

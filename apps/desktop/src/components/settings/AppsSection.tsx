@@ -1,15 +1,14 @@
 import { metadataSeparator } from '@/i18n/format'
-import { ExtensionMonogram } from '@/session/renderer/features/extensions/panel/extension-monogram'
+import { AppMonogram } from '@/session/renderer/features/apps/panel/app-monogram'
 import { Unknown } from '../ui/Unknown'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { ResourceMenu } from '../ResourceMenu'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronRight } from '@/lib/icons'
-import type { InstalledApps, MarketUpdates } from '../../session/renderer/features/extensions/installed-extensions'
+import type { InstalledApps, MarketUpdates } from '../../session/renderer/features/apps/installed-apps'
 import type { Reading } from '../../lib/replica'
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
-import { isPromotedAssistantApp } from '@shared/extensions/assistant-entry'
 import { localizedManifestText } from '../../session/shared/extensions/catalog'
 import type { ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { phoneApps } from '../appSlot/phoneApps'
@@ -22,25 +21,22 @@ import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './Settin
  * stands; everything about one is on its settings page (`onManage`). The ones gugu ships are not listed. One this build
  * cannot run has no such page: its refusal is said as it is, and it can still be removed, as any App the phone cannot read must be.
  */
-const installedApps = (installed: InstalledApps, assistant: boolean): { manifest: ExtensionManifest; from: string | null; enabled: boolean }[] =>
+const installedApps = (installed: InstalledApps): { manifest: ExtensionManifest; from: string | null; enabled: boolean }[] =>
   installed.manifests
-    .filter((manifest) => !installed.isPreinstalled(manifest.id) && isPromotedAssistantApp(manifest.id) === assistant)
+    .filter((manifest) => !installed.isPreinstalled(manifest.id))
     .map((manifest) => ({
       manifest,
       from: installed.publishers[manifest.id]?.name ?? null,
       enabled: installed.isEnabled(manifest.id),
     }))
-const unusableApps = (installed: InstalledApps, assistant: boolean): { id: string; reason: string }[] =>
-  assistant ? [] : installed.invalid.map((entry) => ({ id: entry.dirName, reason: entry.reason }))
+const unusableApps = (installed: InstalledApps): { id: string; reason: string }[] =>
+  installed.invalid.map((entry) => ({ id: entry.dirName, reason: entry.reason }))
 
 /** `installed`: the phone's list, read (its three states are the page's, MobileAppsSection). `offered` (`marketUpdates('phone')`): while unknown a row says nothing about versions. */
-export function AppsSection({ installed, offered, onManage, assistant = false, hideEmpty = false }: {
+export function AppsSection({ installed, offered, onManage }: {
   installed: InstalledApps
   offered: Reading<MarketUpdates>
   onManage: (id: string) => void
-  /** The assistant's own row only (the assistant page), or every other App. */
-  assistant?: boolean
-  hideEmpty?: boolean
 }) {
   const { t, i18n } = useTranslation('main')
   const { t: tm } = useTranslation('messaging')
@@ -57,16 +53,15 @@ export function AppsSection({ installed, offered, onManage, assistant = false, h
     setFailed(result.success ? null : result.error)
   }
 
-  const apps = installedApps(installed, assistant)
-  const unusable = unusableApps(installed, assistant)
-  if (hideEmpty && !apps.length && !unusable.length) return null
+  const apps = installedApps(installed)
+  const unusable = unusableApps(installed)
 
   return (
     <SettingsPage data-testid="settings-apps">
       {/* The offers read before, their read again failing: the 「更新到 vX」 read stay, the failure said with a retry (❌ drawn as
           current). Unreachable with none read offers nothing, the version each row has is still true. The installed list's own
           failure is said by MobileAppsSection's banner. */}
-      <SettingsGroup note={!assistant ? t('settings.apps.intro') : undefined}
+      <SettingsGroup note={t('settings.apps.intro')}
         footer={offered.state === 'value' ? <RefreshFailed reading={offered} /> : undefined}>
         {apps.length === 0 && unusable.length === 0 ? (
           <SettingsRow description={t('settings.apps.empty')} data-testid="settings-apps-empty" />
@@ -77,7 +72,7 @@ export function AppsSection({ installed, offered, onManage, assistant = false, h
                 <SettingsRow
                   data-app-id={manifest.id}
                   data-testid="settings-apps-row"
-                  leading={<span className="mk-icon"><ExtensionMonogram name={localizedManifestText(manifest, i18n.language).name} iconDataUrl={installed.appIcons[manifest.id]} /></span>}
+                  leading={<span className="mk-icon"><AppMonogram name={localizedManifestText(manifest, i18n.language).name} iconDataUrl={installed.appIcons[manifest.id]} /></span>}
                   onClick={() => onManage(manifest.id)}
                   // 名字跟界面语言走,和电脑上 App 页同一个挑法(manifest 的 localized)。
                   title={localizedManifestText(manifest, i18n.language).name}
@@ -89,8 +84,8 @@ export function AppsSection({ installed, offered, onManage, assistant = false, h
                       : phoneApps.originOf(manifest.id) === 'market'
                         ? t('settings.apps.fromMarket', { version: manifest.version })
                         : t('settings.apps.from', { version: manifest.version, name: from ?? '—' }),
-                    ...(enabled ? [] : [translateSessionMessage('extensions.switchedOff')]),
-                    ...(offered.state === 'value' && offered.value.gone.includes(manifest.id) ? [translateSessionMessage('extensions.rowGone')] : []),
+                    ...(enabled ? [] : [translateSessionMessage('apps.switchedOff')]),
+                    ...(offered.state === 'value' && offered.value.gone.includes(manifest.id) ? [translateSessionMessage('apps.rowGone')] : []),
                   ].join(metadataSeparator())}
                   control={<ChevronRight className="size-4 text-[var(--text-secondary)]" />}
                 />
@@ -105,7 +100,7 @@ export function AppsSection({ installed, offered, onManage, assistant = false, h
                 description={reason}
                 control={
                   <Button size="sm" variant="ghost" data-testid="settings-apps-uninstall" onClick={() => setAsking(id)}>
-                    {translateSessionMessage('extensions.uninstallAction')}
+                    {translateSessionMessage('apps.uninstallAction')}
                   </Button>
                 }
               />
@@ -115,24 +110,24 @@ export function AppsSection({ installed, offered, onManage, assistant = false, h
       </SettingsGroup>
       {failed ? (
         <SettingsNote tone="danger" data-testid="settings-apps-failed">
-          {translateSessionMessage('extensions.uninstallFailed')}: {failed}
+          {translateSessionMessage('apps.uninstallFailed')}: {failed}
         </SettingsNote>
       ) : null}
       {asking ? (
         <Sheet onClose={() => setAsking(null)} testId="settings-apps-uninstall-sheet" titleId={titleId}>
           <div className="flex min-h-0 flex-1 flex-col gap-3 !p-5">
             <div id={titleId} className="text-[length:var(--font-title)] font-semibold text-[var(--text-primary)]">
-              {translateSessionMessage('extensions.uninstallConfirmTitle', { name: asking })}
+              {translateSessionMessage('apps.uninstallConfirmTitle', { name: asking })}
             </div>
             <div className="text-[length:var(--font-body)] text-[var(--text-secondary)]">
-              {translateSessionMessage('extensions.uninstallConfirmDescription', { name: asking })}
+              {translateSessionMessage('apps.uninstallConfirmDescription', { name: asking })}
             </div>
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setAsking(null)}>
                 {tm('common.cancel')}
               </Button>
               <Button data-testid="settings-apps-uninstall-confirm" disabled={busy} onClick={() => void uninstall(asking)}>
-                {translateSessionMessage('extensions.uninstallAction')}
+                {translateSessionMessage('apps.uninstallAction')}
               </Button>
             </div>
           </div>

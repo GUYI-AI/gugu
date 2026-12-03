@@ -20,7 +20,7 @@ export type ThreadSuggestion = {
   prompt: string;
 };
 
-export type ThreadWelcomeProps = {
+type ThreadWelcomeProps = {
   title: ReactNode;
   /** 标题下一行弱化的说明(页头 PageHeader 的 description 同一个字样);没有就不画。 */
   description?: ReactNode;

@@ -49,10 +49,10 @@ export function SubagentHeader(props: {
       </span>
       {/* 这个子任务被要求做什么(#4981)。与 tool / execute 行戴同一颗片。
           没有它时并行派出去的几个子任务是几行一模一样的「Agent 已完成」。 */}
-      <Show when={props.item.task}>
-        {(task) => (
-          <span class={summaryChip} data-slot="tool-call-query" title={task()}>
-            {task()}
+      <Show when={props.item.session}>
+        {(session) => (
+          <span class={summaryChip} data-slot="tool-call-query" title={session()}>
+            {session()}
           </span>
         )}
       </Show>

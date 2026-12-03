@@ -6,7 +6,7 @@ import { claudeTranscriptDirFor } from './fork-lineage';
 
 const INTENT_DIRECTORY = '.gugu-continuations';
 
-export type ProviderContinuationIntent = {
+type ProviderContinuationIntent = {
   version: 1;
   kind: 'provider-continuation';
   sessionId: string;

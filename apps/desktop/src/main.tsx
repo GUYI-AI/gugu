@@ -2,12 +2,12 @@
 // 所以写成函数调用永远晚于 `import App` 那条链 —— 而"启动期模块求值就抛"(白屏)正是最要命、最该留证据的
 import { detectHostOs } from '@shared/host-os'
 // 那一类失败。这个模块 import 即装钩。❌ 别把它挪到下面,也别改成函数调用。
-import './lib/errorCaptureBootstrap'
+import './lib/diagnostics/errorCaptureBootstrap'
 // 网页形态按 http://<ip> 直开时浏览器不给 crypto.randomUUID,全仓裸用 → 会话页启动即白;import 即装垫片。
 import './lib/insecure-context-shims'
 // 没更新过的老 Android WebView(Chrome 91)没有 structuredClone,首屏渲染即抛;同样 import 即装。
-import './lib/legacy-webview-shims'
-import { installPasswordSaveCards } from './lib/passwordSaveCards'
+import './lib/platform/legacy-webview-shims'
+import { installPasswordSaveCards } from './lib/diagnostics/passwordSaveCards'
 import React from 'react'
 import { MotionConfig } from 'framer-motion'
 import App from './App'
@@ -31,7 +31,11 @@ import './i18n/registerSettingsCatalog'
 import './i18n/registerMessagingCatalog'
 import './i18n/registerContactsCatalog'
 import './i18n/registerAgentsCatalog'
-import './i18n/registerAssistantCatalog'
+import './i18n/registerQuestionsCatalog'
+import './i18n/registerLinksCatalog'
+import './i18n/registerAppsCatalog'
+import './i18n/registerRetiredAssistantCatalog'
+import './lib/connection-copy'
 import './styles/sora.css'
 import './styles/tokens.css'
 import { StartupMotionBoundary } from './components/StartupMotionBoundary'
@@ -39,9 +43,13 @@ import { AndroidStartupFrame } from './platform/AndroidStartupFrame'
 import '@gugu/session-shared/animation-visibility.css'
 import '@gugu/session-shared/running-glyph.css'
 import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibility'
-import { installPerfCounterResponder } from './lib/perfCounterResponder'
-import { installErrorSummaryConsent } from './lib/errorSummaryConsent'
+import { installPerfCounterResponder } from './lib/platform/perfCounterResponder'
+import { installErrorSummaryConsent } from './lib/diagnostics/errorSummaryConsent'
 import { installReadOnReturn } from './lib/foregroundReturn'
+import { wireMainRendererViews } from './components/wire-shared-preview-views'
+
+// The shell supplies its previews and the phone's on-demand App host before rendering.
+wireMainRendererViews()
 
 // Before the first render: the phone's system font size decides how large text is drawn (textScale.ts).
 installTextScale()

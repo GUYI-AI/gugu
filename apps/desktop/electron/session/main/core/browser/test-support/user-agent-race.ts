@@ -1,6 +1,6 @@
 import '../../test-support/headless-electron';
 import { app, BrowserWindow, WebContentsView, session } from 'electron';
-import '../../../../../page-navigation-bootstrap';
+import '../page-navigation-bootstrap';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import { pageProtocolCdpTransport } from './page-protocol-cdp';
 
 async function run(): Promise<void> {
   if (process.env.UA_PROBE_BOOTSTRAP === '1') {
-    await import('../../../../../browser-user-agent-bootstrap');
+    await import('../browser-user-agent-bootstrap');
   }
   app.setPath('userData', process.env.GUGU_USER_DATA_DIR!);
   await app.whenReady();

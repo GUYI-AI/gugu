@@ -1,0 +1,51 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
+const { openedBatch, readEventsSince } = await import('../../../../apps/desktop/src/lib/conversationReads')
+
+// The backend's answers at aa5b596 (fake ids): b opens the group after a whisper to them (seq 3) and a deletion (seq 2).
+const samples = JSON.parse(readFileSync(new URL('../../../fixtures/delivery/conversation-reads.json', import.meta.url), 'utf8'))
+const CHAT = '99999999-0000-4000-8000-0000000000a1'
+const A = 'aaaaaaaa-0000-4000-8000-000000000001'
+const B = 'bbbbbbbb-0000-4000-8000-000000000002'
+
+describe('open_chat\'s answer as the store writes it', () => {
+  it('lands every row it gave, confirms the ranges it was sent, and covers the tail it read through the latest seq', () => {
+    const sent = [{ chatId: CHAT, threadRootId: null, fromSeq: 1, toSeq: 2, ev: 2 }]
+    const { batch, opened } = openedBatch(CHAT, B, samples.open_chat, sent)
+    expect(opened).toEqual({ ev: 5, latestSeq: 3, viewV: 0, room: { roster: 3, settings: 1, tasks: 1, announcements: 0 }, reads: { [A]: 0, [B]: 2 } })
+    // changed: seq 2 was deleted after ev 2; latest: the whisper to b (seq 3).
+    expect(batch.writes).toEqual([
+      { type: 'chatAccess', access: { chatId: CHAT, viewV: 0 } },
+      { type: 'delete', chatId: CHAT, id: expect.any(String) },
+      { type: 'put', message: expect.objectContaining({ seq: 3, is_whisper: true, content: 'just between us' }) },
+    ])
+    expect(batch.verified).toEqual([{ ...sent[0], ev: 5 }])
+    // Fewer than a page of newest messages: the tail reaches back to the start.
+    expect(batch.ranges).toEqual([{ chatId: CHAT, threadRootId: null, fromSeq: 1, toSeq: 3, ev: 5 }])
+  })
+
+  it('a tail already current gives no newest page and no new range', () => {
+    const { batch } = openedBatch(CHAT, B, { ...samples.open_chat, latest: null }, [])
+    expect(batch.ranges).toEqual([])
+  })
+
+  it('an answer outside the contract fails loudly', () => {
+    expect(() => openedBatch(CHAT, B, { ...samples.open_chat, room: { roster: { v: 1 } } }, [])).toThrow('room settings')
+    expect(() => openedBatch('another-chat', B, samples.open_chat, [])).toThrow('another conversation')
+  })
+})
+
+describe('events_since\'s answer', () => {
+  it('is the channel\'s own events, in number order; past its limit it says so', () => {
+    const [full, cut] = samples.events_since
+    expect(readEventsSince(CHAT, B, full)).toEqual({ truncated: false, events: [
+      { kind: 'hidden', ev: 3, seq: 1 },
+      expect.objectContaining({ kind: 'message', ev: 4, message: expect.objectContaining({ seq: 3 }) }),
+      expect.objectContaining({ kind: 'message', ev: 5, message: expect.objectContaining({ seq: 2, message: null }) }),
+    ] })
+    expect(readEventsSince(CHAT, B, cut).truncated).toBe(true)
+  })
+})

@@ -15,7 +15,7 @@ import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 
 const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined, nativePath: '' }));
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
-vi.mock('../session-timeline/service', () => ({
+vi.mock('../session-timeline/session-rows', () => ({
   readSessionRow: () => fixture.sqlite.prepare('SELECT provider, provider_session_id AS providerSessionId, runtime FROM sessions WHERE id = ?').get('s'),
   locateRow: (row: { providerSessionId: string }) => ({ supported: true, locator: { harness: 'codex', providerSessionId: row.providerSessionId, roots: [] } }),
 }));
@@ -34,21 +34,21 @@ beforeEach(async () => {
 afterEach(() => { blocker.close(); fixture.close(); mocks.db = undefined; });
 
 function lock() { blocker.exec("BEGIN IMMEDIATE; UPDATE projects SET name='locked' WHERE id='p'"); }
-function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup) {
+function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup, fork = false) {
   let exit: Parameters<LegAdapter['onExit']>[1] | undefined;
   const run = vi.fn<(at: StageName) => void>();
   const dispatch = vi.fn<LegAdapter['dispatch']>(async () => ({ result: 'accepted', nativeReceiptId: 'native' }));
   const teardown = vi.fn<LegAdapter['teardown']>(async () => {});
   const failed = vi.fn();
   const store = { ...lifeStore, commit: vi.fn(lifeStore.commit) };
-  const owner = new SessionLife({ logger: noopLogger, sessions: () => ['s'], store: () => store,
+  const owner = new SessionLife({ logger: noopLogger, sessions: () => fork ? [] : ['s'], store: () => store,
     adapter: () => ({ leg: 'acp', timing: 'next-tool-call',
       async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
         run(at);
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as StageOut[K];
       }, dispatch, teardown,
       onExit: (_have, cb) => { exit = cb; return () => {}; } }),
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy,
+    forks: () => [], allForks: () => fork ? ['s'] : [], parentOf: () => fork ? 'parent' : null, ownedBy,
     ...(nativeInputs ? { nativeInputs: () => nativeInputs } : {}),
     markRead: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed, now: Date.now });
   return { owner, store, failed, run, dispatch, teardown, exit: () => exit!({ cause: { name: 'Exit', message: 'gone' }, code: 1, signal: null }),
@@ -335,6 +335,77 @@ it('persists incomplete evidence and refuses even an explicit replay until histo
   expect(r.dispatch).not.toHaveBeenCalled();
 });
 
+it('keeps the first observation when the same unresolved reason is checked again', async () => {
+  const { seq } = interrupted();
+  const r = rig();
+  await r.owner.signIn('A');
+  await r.owner.reconcileUnknownRows('s', async () => ({
+    state: 'incomplete', reason: 'native_source_changed', detail: 'first observation',
+  }));
+  r.store.commit.mockClear();
+  await r.owner.reconcileUnknownRows('s', async () => ({
+    state: 'incomplete', reason: 'native_source_changed', detail: 'later observation',
+  }));
+
+  expect(r.store.commit).not.toHaveBeenCalled();
+  expect(lifeStore.row('s', seq)).toMatchObject({
+    state: 'unknown', failure: { code: 'native_source_changed', message: 'first observation' },
+  });
+  expect(r.dispatch).not.toHaveBeenCalled();
+  await r.owner.signOut();
+});
+
+it('preserves the original error when checking the native binding throws', async () => {
+  const { seq } = interrupted();
+  const r = rig();
+  await r.owner.signIn('A');
+  const fault = new Error('fixture binding lookup failed');
+  const lookup: NativeInputLookup = Object.assign(
+    async () => ({ state: 'received' as const, nativeReceiptId: 'fixture-receipt' }),
+    { isCurrent: () => { throw fault; } },
+  );
+
+  await expect(r.owner.retryUnknownRow('s', 'interrupted', lookup, { allowConfirmation: true })).rejects.toBe(fault);
+  expect(lifeStore.row('s', seq)).toMatchObject({
+    state: 'unknown', failure: { code: 'native_lookup_failed', message: 'Error: fixture binding lookup failed' },
+  });
+  expect(r.dispatch).not.toHaveBeenCalled();
+  await r.owner.signOut();
+});
+
+it('holds a failed stage that awaits a person and reports the original failure', async () => {
+  const r = rig();
+  await r.owner.signIn('A');
+  r.run.mockImplementationOnce(() => {
+    throw Object.assign(new Error('fixture input required'), { awaitsPerson: true });
+  });
+  const first = r.send('first');
+  await r.owner.quiescent('s');
+  const second = r.send('second');
+  await r.owner.quiescent('s');
+
+  expect(r.owner.read('s')).toMatchObject({ kind: 'failed', hold: 'start-failed', failure: { at: 'identity', message: 'fixture input required' } });
+  expect(r.failed.mock.calls[0]?.[1]).toMatchObject({ message: "Start stage 'identity' failed: fixture input required" });
+  expect(r.run).toHaveBeenCalledTimes(1);
+  expect(r.dispatch).not.toHaveBeenCalled();
+  expect([first, second].map(row => lifeStore.row('s', row.seq).state)).toEqual(['queued', 'queued']);
+  await r.owner.signOut();
+});
+
+it('retries one channel loss and records a rejection on the next loss of the same row', async () => {
+  const r = rig();
+  await r.owner.signIn('A');
+  const cause = { name: 'FixtureLoss', message: 'fixture channel lost' };
+  r.dispatch.mockResolvedValue({ result: 'channel-lost', cause });
+  const { seq } = r.send('lost-input');
+  await r.owner.quiescent('s');
+
+  expect(r.dispatch.mock.calls.map(call => call[1].seq)).toEqual([seq, seq]);
+  expect(r.teardown).toHaveBeenCalledTimes(1);
+  expect(lifeStore.row('s', seq)).toMatchObject({ state: 'failed', failure: cause });
+  await r.owner.signOut();
+});
+
 const uncovered: NativeInputLookup = async () => ({ state: 'incomplete', reason: 'native_tail_does_not_cover_history' });
 async function consent(r: ReturnType<typeof rig>, lookup = uncovered) {
   const result = await r.owner.retryUnknownRow('s', 'interrupted', lookup, { allowConfirmation: true });
@@ -505,4 +576,22 @@ it.each([2, 3])('native binding change at ownership check %i cannot settle stale
     expect(lifeStore.row('s', seqs[1]!)).toMatchObject({ state: 'unknown', failure: { code: 'native_session_changed' } });
     expect(r.dispatch).not.toHaveBeenCalled();
   } finally { await r.owner.signOut(); await rm(directory, { recursive: true, force: true }); }
+});
+
+it('identity migration preserves an open side chat and its accepted input, then continues with the new credentials', async () => {
+  const r = rig(undefined, undefined, true); await r.owner.signIn('A');
+  const first = r.send('before'); await r.owner.quiescent('s');
+  expect(r.dispatch).toHaveBeenCalledTimes(1);
+  await r.owner.pauseForIdentityMigration('A');
+  expect(r.owner.read('s')).toMatchObject({ kind: 'dormant', hold: 'sign-out' });
+  expect(lifeStore.row('s', first.seq).state).toBe('accepted');
+  expect(fixture.sqlite.prepare("SELECT id FROM sessions WHERE id='s'").get()).toBeTruthy();
+  // Publishing the fresh same-human Auth mirror does not resume old credentials.
+  await r.owner.signIn('A');
+  expect(r.dispatch).toHaveBeenCalledTimes(1);
+  await r.owner.resumeAfterIdentityMigration('A');
+  r.send('after'); await r.owner.quiescent('s');
+  expect(r.dispatch.mock.calls.map(call => call[1].message.id)).toEqual(['before','after']);
+  expect(lifeStore.row('s', first.seq).state).toBe('accepted');
+  await r.owner.signOut();
 });

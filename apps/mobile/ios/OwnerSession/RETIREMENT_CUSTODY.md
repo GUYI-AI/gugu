@@ -32,14 +32,50 @@ the exact commit can recover that completed write without a new remote mutation.
 Unknown cleanup, lost original credentials, corruption, or another same-owner
 token cannot take this recovery path.
 
-Explicit iOS sign-out prepares credential-write cleanup before the SDK revokes
-its Auth session. Preparation checks the expected current owner and leaves the
-saved SDK envelope unchanged. The later empty-envelope write can reuse completed
-cleanup only when its captured original owner, installation, Auth session and
-access digest still match. This also survives a restart between revocation and
-local persistence. Pending or failed cleanup still requires online verification;
-a different original token or installation cannot consume the completed proof.
-The ordinary commit target, generation and exact readback checks still apply.
+Account-closure preparation still requires verified original-session cleanup.
+It checks the expected current owner and leaves the saved SDK envelope unchanged.
+Its completed proof remains bound to the original owner, installation, Auth
+session, access digest and transaction. A different token or installation cannot
+consume that proof. Closure retries, opaque receipt capture and cancellation keep
+their existing online verification and exact-scope checks.
+
+Ordinary Auth storage uses `prepareLocalMainWrite` instead. Local exit never waits
+for an expired token's verification, a network SDK logout or an older refresh
+request. The coordinator remains the only session writer and refresh authority;
+it commits `RETIRED_EMPTY` before publishing anonymous/expired. A late refresh
+cannot cache or republish the retired login. Local success alone does not assert
+remote logout.
+
+Local retirement also withdraws APNs registration and delivered notifications
+before admitting the credential write. After a successful empty-envelope commit,
+one best-effort native attempt uses only the captured original, unexpired access
+token: close its exact push installation/Auth-session scope, then revoke that Auth
+session with `scope=local`. Each request has a five-second resource limit, rejects
+redirects and does not retry or refresh. It never reads or modifies current Auth.
+The UI does not wait for it. Both confirmed operations remove only that original
+transaction's deferred metadata; any failure retains metadata without asserting
+success. A later login cannot supply credentials or acquire its cleanup result.
+
+Local writes persist `localStopComplete: false`, stop native execution, and only
+then persist `true`. This phase is separate from verified `cleanupComplete` and
+cannot authorize closure preparation or cancellation. The commit lock checks the
+exact transaction, target and current original scope, then persists and reads back
+the envelope before releasing its local barrier. Cold recovery of an exact already
+committed local write uses the same readback check.
+
+An upgrade can recover a legacy unfinished write after automatic credential
+rejection or manual logout without deleting App data. Its captured original scope
+must exactly match the saved login and installation; only local exit or a refresh
+of that same Auth session can convert it. Completed verified preparations,
+uncaptured/unattributed records, another session/installation and malformed custody
+stay sealed. Existing background publication-stop recovery remains available.
+
+Unverified remote cleanup is not marked successful. Its original transaction and
+scope metadata (no credential bytes) are retained in the existing owner-scoped
+`host/<owner>/retirement-<transaction>.json` directory, independently of active Auth
+storage. These records grant no cleanup authority and are not automatically
+replayed with another token. They remain attributable to the original owner and
+are covered by the existing confirmed-closure cleanup of that owner's host files.
 
 An explicit `cancelSignOut` may abandon completed sign-out preparation while the
 saved login remains unchanged. Under the same custody lock used by auth commits,
@@ -83,6 +119,15 @@ push session. The App currently assembles this persisted write barrier with the
 push close and existing local lifecycle stop. The additional dedicated Host
 retirement runner and its four-operation authorization are a separate integration
 step; this change does not register GuguAgent/Push or claim cloud-host withdrawal.
+
+An ordinary publication stop is settled before the next credential write. Its cleanup
+verifies and authorizes with the stored token, so once that token has expired it can
+never succeed. When the next write is the same owner's same Auth session (a refresh)
+and the stored token has expired, the stop is local only: native execution stops and
+the publication-only record is released without remote cleanup, because the owner
+stays on this device and will verify the refreshed token on publication. A different
+Auth session, another owner, sign-out, or a still-valid stored token keeps the verified
+cleanup. `OwnerRefreshAfterStopTests` covers the expired refresh and the other session.
 
 Validation: `OwnerColdRetirementTests` uses private APFS files, an actual fresh
 exec, and an injected identity verifier. It covers persisted blocking, cold

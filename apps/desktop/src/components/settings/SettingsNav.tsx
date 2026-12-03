@@ -169,6 +169,7 @@ function warmSettingsSection(key: string): void {
 export function SettingsNav({ activeSection, sections: availableSections, mobile = false, user, onSelect, onBack }: SettingsNavProps) {
   const { t } = useTranslation('main')
   const sections = settingsSectionsForAccount(availableSections, user)
+  const navTitle = t(mobile ? 'settings.my' : 'settings.title')
   if (!mobile && import.meta.env.DEV) {
     const missing = sections.filter((section) => !DESKTOP_NAV_GROUPS.some((group) => group.sections.includes(section)))
     if (missing.length > 0) throw new Error(`SettingsNav: desktop sections missing a group: ${missing.join(', ')}`)
@@ -180,20 +181,15 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
   // 组名:「关于」组只有一格、名字与那一格同名,不画;其余都画。
   const captionFor = (id: NavGroupId): string | null => {
     if (id === 'about') return null
-    if (id === 'account' && !mobile) return t('settings.nav.account')
-    return t(`settings.group.${id}`)
+    return t(id === 'account' && !mobile ? 'settings.nav.account' : `settings.group.${id}`)
   }
 
   return (
     // @@@ui-ruler 设置导航比会话列表窄是合理的(216 vs 240 --nav-col-w,#7333 视觉规范),但仍是同一把尺子的产物 —— 用
     // calc() 从 token 派生而不是裸写,窄多少一目了然,--nav-col-w 变了这里跟着变。
-    <Pane
-      paneRole="nav"
-      mobile={mobile}
-      className="gg-settings-nav-pane"
-    >
+    <Pane paneRole="nav" mobile={mobile} className="gg-settings-nav-pane">
       <PaneHeader
-        title={mobile ? t('settings.my') : t('settings.title')}
+        title={navTitle}
         mobile={mobile}
         className="gg-settings-nav-header"
         leading={mobile && onBack ? (
@@ -225,7 +221,7 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
           </div>
         )}
 
-        <div className="gg-settings-nav-scroll" role="navigation" aria-label={mobile ? t('settings.my') : t('settings.title')}>
+        <div className="gg-settings-nav-scroll" role="navigation" aria-label={navTitle}>
           {navGroups.map((group) => {
             const caption = captionFor(group.id)
             return (

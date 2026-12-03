@@ -11,7 +11,7 @@ export const GITHUB_PROVIDER_ID = 'github';
 
 export type GitHubAccountCredentialSource = Exclude<GitHubTokenSource, null>;
 
-export type GitHubProviderAccount = {
+type GitHubProviderAccount = {
   providerId: 'github';
   providerAccountId: string;
   host: string;
@@ -31,7 +31,7 @@ export type GitHubAccount = {
   updatedAt: number;
 };
 
-export type GitHubAccountUpsert = {
+type GitHubAccountUpsert = {
   /**
    * Omit when another holder owns the token (gh CLI): only identity metadata is
    * written and no secret is stored. Sources with no other holder — device flow,
@@ -42,7 +42,7 @@ export type GitHubAccountUpsert = {
   providerAccount: GitHubProviderAccount;
 };
 
-export type GitHubAccountUpsertResult = {
+type GitHubAccountUpsertResult = {
   account: GitHubAccount;
   status: 'created' | 'updated';
 };

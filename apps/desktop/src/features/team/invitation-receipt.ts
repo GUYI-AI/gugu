@@ -36,6 +36,17 @@ export function readInvitation(value: unknown): TeamInvitation {
     invitation_url: invitationUrl, app_deep_links: { stable: links.stable as string, beta: links.beta as string, dev: links.dev as string } }
 }
 
+/**
+ * Whether an invite or resend answer settles its command, so the next send is a new one (@@@invite-outcome).
+ * A receipt settles it unless creation is unknown. Without a receipt, only a refusal in the team envelope settles it:
+ * the server answers every invitation it began with a receipt, so a 4xx without one was refused before anything was created.
+ * A lost answer, 408 or a 5xx without a receipt stays unknown, and the command is kept to repeat with the same key.
+ */
+export function invitationSettled(receipt: TeamInvitationReceipt | null, error?: unknown): boolean {
+  if (receipt) return receipt.invitation_created !== null
+  return error instanceof TeamApiError && error.status !== undefined && error.status >= 400 && error.status < 500 && error.status !== 408
+}
+
 // Capabilities must never become enumerable Error fields or diagnostics. Only this feature can read them.
 const failures = new WeakMap<object, { receipt: TeamInvitationReceipt; invitation: TeamInvitation | null }>()
 export function captureInvitationFailure(error: TeamApiError, value: unknown) {

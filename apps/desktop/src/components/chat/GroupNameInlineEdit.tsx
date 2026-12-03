@@ -18,6 +18,7 @@ export function GroupNameInlineEdit({
   labels,
   wrap = false,
   hero = false,
+  card = false,
 }: {
   name: string | null
   canEdit: boolean
@@ -28,56 +29,56 @@ export function GroupNameInlineEdit({
   wrap?: boolean
   /** 详情页头部(第 16 版设计稿 .hero .nm):19px、点名字直接改、后面一支小铅笔。 */
   hero?: boolean
+  /** Folder fronts reserve one line for the name, pencil and alias. */
+  card?: boolean
 }) {
   const { t } = useTranslation('messaging')
   const [editing, setEditing] = useState(false)
 
-  const renameCommand = useContext(GroupRenameContext)
+  const request = useContext(GroupRenameContext)?.request
   const handledRequest = useRef(0)
   useEffect(() => {
-    if (renameCommand?.request && renameCommand.request !== handledRequest.current && canEdit && name !== null) {
-      handledRequest.current = renameCommand.request
+    if (request && request !== handledRequest.current && canEdit && name !== null) {
+      handledRequest.current = request
       setEditing(true)
     }
-  }, [renameCommand?.request, canEdit, name])
+  }, [request, canEdit, name])
 
-  if (name === null) {
-    return (
-      <div
-        data-testid="group-name-display"
-        aria-busy="true"
-        style={{
-          fontSize: 'var(--font-heading)',
-          fontWeight: 600,
-          color: 'var(--text-secondary)',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-          cursor: 'default',
-          userSelect: 'none',
-        }}
-      >
-        {t('group.nameLoading')}
-      </div>
-    )
-  }
+  if (name === null) return (
+    <div
+      data-testid="group-name-display"
+      aria-busy="true"
+      style={{
+        fontSize: 'var(--font-heading)',
+        fontWeight: 600,
+        color: 'var(--text-secondary)',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        cursor: 'default',
+        userSelect: 'none',
+      }}
+    >
+      {t('group.nameLoading')}
+    </div>
+  )
 
   const editor = canEdit && editing ? (
     <InlineNameInput name={name} onCommit={onCommit} onClose={() => setEditing(false)}
       placeholder={labels?.placeholder ?? t('group.namePlaceholder')}
-      className={hero ? 'col-start-1 row-start-1 min-w-0 justify-self-stretch text-center leading-[22px]' : undefined} />
+      className={hero || card ? `col-start-1 row-start-1 min-w-0 justify-self-stretch leading-[22px] ${card ? 'text-left' : 'text-center'}` : undefined} />
   ) : null
   const startEditing = () => setEditing(true)
   const canStartEditing = canEdit && !editor
-  if (hero) return (
-    <div className="flex min-w-0 items-center justify-center">
+  const renderHero = () => (
+    <div className={`flex min-w-0 items-center ${card ? 'max-w-full' : 'justify-center'}`}>
       <div data-testid={editor ? undefined : 'group-name-display'} role={canStartEditing ? 'button' : undefined} tabIndex={canStartEditing ? 0 : undefined}
         onClick={canStartEditing ? startEditing : undefined}
         onKeyDown={canStartEditing ? (event) => { if (event.key === 'Enter') startEditing() } : undefined}
-        className={`flex min-w-0 items-center [overflow-wrap:anywhere] gap-[6px] rounded-[var(--radius-document)] px-1 text-center text-[length:var(--font-heading)] leading-[22px] font-semibold ${canStartEditing ? 'cursor-text hover:bg-row-hover' : ''}`}>
-        <div className="grid min-w-0">
+        className={`flex min-w-0 items-center [overflow-wrap:anywhere] gap-[6px] rounded-[var(--radius-document)] px-1 ${card ? 'text-left' : 'text-center'} text-[length:var(--font-heading)] leading-[22px] font-semibold ${canStartEditing ? 'cursor-text hover:bg-row-hover' : ''}`}>
+        <div className={`grid min-w-0 ${card ? 'flex-1' : ''}`}>
           {/* Keep the wrapped name and pencil in the layout so the editor shares the same text center. */}
-          <span className={`col-start-1 row-start-1 min-w-0 ${editor ? 'invisible' : ''}`}>{resolveOrLoud(name, 'group details title')}</span>
+          <span className={`col-start-1 row-start-1 min-w-0 ${card ? 'truncate' : ''} ${editor ? 'invisible' : ''}`} title={card ? name : undefined}>{resolveOrLoud(name, 'group details title')}</span>
           {editor}
         </div>
         {canEdit ? <ButtonPrimitive data-testid="group-name-edit" aria-label={labels?.editHint ?? t('group.editName')}
@@ -85,6 +86,7 @@ export function GroupNameInlineEdit({
       </div>
     </div>
   )
+  if (hero || card) return renderHero()
   if (editor) return editor
   return (
     <div className="flex min-w-0 items-center gap-1">

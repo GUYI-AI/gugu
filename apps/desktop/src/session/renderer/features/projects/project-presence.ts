@@ -14,7 +14,7 @@ import { machineOfAlias, machineRegistry } from '@renderer/lib/machine-routing';
  * 它自己的清单还没读到 ⇒ 账号上那份里没有它什么也说明不了,是 unknown;只有那台机器自己的清单读到了仍没有它(或名册里已没有那台
  * 机器)才是 deleted。
  */
-export type ProjectPresence = 'present' | 'unknown' | 'deleted';
+type ProjectPresence = 'present' | 'unknown' | 'deleted';
 
 export function projectPresence(projectId: string): ProjectPresence {
   if (appState.projects.projects.has(projectId) || appState.projects.pendingCreationIds.has(projectId)) return 'present';

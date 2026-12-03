@@ -14,6 +14,13 @@ export const invalid = (error: string): FillInvalid => ({ status: 'invalid_reque
 /** The person's name for a value: 账号 and 密码 for the login pair, else what the Agent called it. */
 export const fillName = (field: string) => { const key = field.trim().toLowerCase(); return ACCOUNT.includes(key) ? '账号' : PASSWORD.includes(key) ? '密码' : field.trim() }
 
+function savedFillValue(item: PasswordItem | undefined, field: PasswordItem['fields'][number] | undefined,
+  entry: FillEntry, key: string, password: boolean): VaultFillValue | undefined {
+  return field ? (entry.code ? { kind: 'code', id: field.id } as const : { kind: 'field', id: field.id } as const)
+    : !entry.code && ACCOUNT.includes(key) && (item?.account || item?.maskedAccount) ? { kind: 'account' } as const
+      : !entry.code && password && item?.hasPassword ? { kind: 'password' } as const : undefined
+}
+
 /**
  * The values named by an Agent as the vault's plan, or what was wrong (names only, never a value). Without a credential
  * (nothing saved for the website) every value is given or asked; with one, what it lacks is.
@@ -26,9 +33,7 @@ export function resolveFill(item: PasswordItem | undefined, fill: readonly FillE
     const name = entry.field.trim(), key = name.toLowerCase(), password = PASSWORD.includes(key)
     if (password && entry.value !== undefined) return invalid('Never pass a password as value: leave it out, and the person fills it in.')
     const field = item?.fields.find(value => value.name.trim().toLowerCase() === key)
-    const stored = field ? (entry.code ? { kind: 'code', id: field.id } as const : { kind: 'field', id: field.id } as const)
-      : !entry.code && ACCOUNT.includes(key) && (item?.account || item?.maskedAccount) ? { kind: 'account' } as const
-        : !entry.code && password && item?.hasPassword ? { kind: 'password' } as const : undefined
+    const stored = savedFillValue(item, field, entry, key, password)
     if (entry.code && !field) return invalid(`Nothing saved holds a TOTP seed named "${name}".`)
     // What is saved is what gets filled; a value the Agent passes only stands in for one that is not saved.
     const storedSecret = stored?.kind === 'field' ? field!.secret : stored?.kind === 'account' ? !!item?.accountSecret : stored?.kind === 'password'

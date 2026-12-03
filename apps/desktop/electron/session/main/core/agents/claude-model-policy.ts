@@ -15,7 +15,7 @@ import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { ClaudeModelPolicy } from '@gugu/session-core/models/claude-model-policy';
 import { managedClaudeModelPolicy } from './claude-managed-settings';
 
-export type UserModelAllowlist = { file: string; pointer: string; models: string[] };
+type UserModelAllowlist = { file: string; pointer: string; models: string[] };
 
 function userAllowlistSpec(providerId: string) {
   const models = pluginRegistry.get(providerId)?.capabilities.models;
@@ -52,7 +52,7 @@ export async function readUserModelAllowlist(env: NodeJS.ProcessEnv, providerId:
   return {
     file: allowlist.file,
     pointer: allowlist.pointer.slice(1).split('/').filter(Boolean).join('.'),
-    models: current.filter((entry): entry is string => typeof entry === 'string').map(entry => entry.trim()),
+    models: current.filter((entry: unknown): entry is string => typeof entry === 'string').map(entry => entry.trim()),
   };
 }
 
@@ -65,7 +65,7 @@ async function settingsFileAllowlist(file: string): Promise<string[] | null> {
     return null;
   }
   const list = document && typeof document === 'object' ? (document as Record<string, unknown>).availableModels : undefined;
-  return Array.isArray(list) ? list.filter((entry): entry is string => typeof entry === 'string') : null;
+  return Array.isArray(list) ? list.filter((entry: unknown): entry is string => typeof entry === 'string') : null;
 }
 
 /** The user's, the project's and the local `availableModels`, concatenated; null when none of them sets one. */

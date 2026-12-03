@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useInterface } from '@/lib/viewStateTable';
 import { SidebarMenu } from './sidebar-primitives';
 
-export const DEFAULT_TOPIC_ROWS = 6;
+const DEFAULT_TOPIC_ROWS = 6;
 
 export function TopicViewport({ children, all, total, label }: { children: ReactNode; all: boolean; total: number; label: string }) {
   const viewport = useRef<HTMLDivElement>(null);

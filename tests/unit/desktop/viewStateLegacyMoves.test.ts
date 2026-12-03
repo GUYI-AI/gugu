@@ -39,12 +39,11 @@ it('a preview\'s zoom, the automation templates fold', async () => {
   expect(left('gugu.file-content-zoom.pdf', 'emdash-automation-template-section-collapsed')).toEqual([])
 })
 
-it('an App\'s side panel, the built-in assistant page\'s panel and last tab', async () => {
-  await start({ 'gugu.app.notes.panel': 'closed', 'gugu.assistant.panel': 'open', 'gugu.assistant.lastTab': 'memory' }, () => Promise.resolve())
+it('an App\'s side panel', async () => {
+  await start({ 'gugu.app.notes.panel': 'closed' }, () => Promise.resolve())
   const panel = await import('../../../apps/desktop/src/session/renderer/features/apps/app-conversation-panel')
   expect(panel.appConversationPanelCollapsed('notes')).toBe(true)
-  expect(panel.keptBuiltInAssistantLastTab()).toBe('memory')
-  expect(left('gugu.app.notes.panel', 'gugu.assistant.panel', 'gugu.assistant.lastTab')).toEqual([])
+  expect(left('gugu.app.notes.panel')).toEqual([])
 })
 
 it('the screen layout and where Apps are placed move into the last signed-in account', async () => {
@@ -69,7 +68,7 @@ it('per-account memories: tab placement, participant panes, recent tasks, recent
   }, async () => {
     await import('../../../apps/desktop/src/session/renderer/features/tabs/tab-placement-memory')
     await import('../../../apps/desktop/src/session/renderer/features/chats/group-participant-panes')
-    await import('../../../apps/desktop/src/session/renderer/features/command-palette/recent-tasks')
+    await import('../../../apps/desktop/src/session/renderer/features/command-palette/recent-sessions')
     await import('../../../apps/desktop/src/session/renderer/features/global-search/search-session')
     await import('../../../apps/desktop/src/lib/groupMentionRecall')
     await import('../../../apps/desktop/src/components/referralPreview/ReferralPreview')
@@ -115,4 +114,12 @@ it('with no account known at the start (signed out, or a version that kept no la
   expect(readViewState({ conversation: '', panel: 'screen', account: 'first-account' })).toEqual({ snapshot: screen })
   expect(readViewState({ conversation: 'c1', panel: 'search-recent', account: 'first-account' })).toEqual({ words: ['alpha'] })
   expect(left('gugu.screen-layout.v1', 'gugu.globalSearch.recent')).toEqual([])
+})
+
+it('the server hide, its undo and clear-history of older versions: their pending operations and notices just go', async () => {
+  const keys = ['conversation-hide', 'conversation-clear', 'conversation-hide:acc:c1', 'conversation-hide-undo:op-1', 'conversation-hides:acc']
+  await start({ ...Object.fromEntries(keys.map((key) => [key, '{}'])), 'conversation-hidden-elsewhere': 'kept' },
+    () => import('../../../apps/desktop/src/store/useLocalConversationHiding'))
+  expect(left(...keys)).toEqual([])
+  expect(left('conversation-hidden-elsewhere')).toEqual(['conversation-hidden-elsewhere'])
 })

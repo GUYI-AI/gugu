@@ -35,7 +35,7 @@ export interface DeviceProjectsTableClient {
 }
 
 /** What the account made of a publish: whether its copy changed, and the local projects whose group it refused. */
-export type DeviceProjectsPublished = { changed: boolean; rejected: string[] }
+type DeviceProjectsPublished = { changed: boolean; rejected: string[] }
 
 /** 这台机器的项目整份记到账号上(没列进来的那台机器上的项目从账号上删掉)。 */
 export async function publishDeviceProjects(
@@ -64,7 +64,7 @@ export async function publishDeviceProjects(
   const { data, error } = await (signal && request.abortSignal ? request.abortSignal(signal) : request)
   if (error) throw new Error(error.message)
   const reply = data as { changed?: unknown; rejected?: unknown } | null
-  if (typeof reply?.changed !== 'boolean' || !Array.isArray(reply.rejected) || !reply.rejected.every((id) => typeof id === 'string' && id)) {
+  if (typeof reply?.changed !== 'boolean' || !Array.isArray(reply.rejected) || !reply.rejected.every((id: unknown) => typeof id === 'string' && id)) {
     throw new Error('Device project publish response must be {changed, rejected}')
   }
   return { changed: reply.changed, rejected: reply.rejected as string[] }
@@ -195,7 +195,7 @@ export type AccountProject = {
    * 头一台机器记上它的时刻)。ISO 时间。null = 还不知道:只在上一版客户端存下的那份缓存里(它那时不读这一项),下次读到即有。
    */
   activeAt: string | null
-  bindings: Array<{ deviceId: string; localProjectId: string }>
+  bindings: Array<{ deviceId: string; localProjectId: string; folderCount?: number }>
 }
 
 export interface AccountProjectsRpcClient {
@@ -207,7 +207,7 @@ export async function listAccountProjects(client: AccountProjectsRpcClient): Pro
   const { data, error } = await client.rpc('list_my_projects')
   if (error) throw new Error(error.message)
   if (!Array.isArray(data)) throw new Error('Account project list response must be an array')
-  return data.map((row) => {
+  return data.map((row: unknown) => {
     const value = row as { chat_id?: unknown; name?: unknown; status?: unknown; created_at?: unknown; last_message_at?: unknown; bindings?: unknown }
     if (typeof value.chat_id !== 'string') throw new Error('Account project row has no chat_id')
     const active = value.last_message_at ?? value.created_at
@@ -219,10 +219,10 @@ export async function listAccountProjects(client: AccountProjectsRpcClient): Pro
       name: typeof value.name === 'string' ? value.name : '',
       archived: value.status === 'archived',
       activeAt: new Date(activeAt).toISOString(),
-      bindings: bindings.flatMap((binding) => {
-        const b = binding as { device_id?: unknown; local_project_id?: unknown }
+      bindings: bindings.flatMap((binding: unknown) => {
+        const b = binding as { device_id?: unknown; local_project_id?: unknown; folders?: unknown }
         return typeof b.device_id === 'string' && typeof b.local_project_id === 'string'
-          ? [{ deviceId: b.device_id, localProjectId: b.local_project_id }] : []
+          ? [{ deviceId: b.device_id, localProjectId: b.local_project_id, ...(Array.isArray(b.folders) ? { folderCount: b.folders.length } : {}) }] : []
       }),
     }
   })

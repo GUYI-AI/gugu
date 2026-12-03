@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { MessageActionItem } from '@/components/chat/messageActionItems'
 import type { PreviewFile } from '@/components/chat/useMessageFilePreview'
+import { FilePreviewHost } from '@/components/chat/filePreviewHost'
 
 // 字节、链接、交给系统应用都经 lib/attachmentBytes(一个入口);这里把它换掉,判的是预览自己的状态机。
 const bytesMocks = vi.hoisted(() => ({
@@ -23,8 +24,8 @@ vi.mock('framer-motion', () => ({
   AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
 }))
 // Every group item uses the same opener; the message does not decide who claims it again.
-const appMocks = vi.hoisted(() => ({ openResource: vi.fn() }))
-vi.mock('@/lib/guguLinks', () => ({ openLinkTarget: appMocks.openResource }))
+const appMocks = vi.hoisted(() => ({ openResource: vi.fn(), OpenSuperseded: class extends Error {} }))
+vi.mock('@/lib/guguLinks', () => ({ openLinkTarget: appMocks.openResource, OpenSuperseded: appMocks.OpenSuperseded }))
 vi.mock('@/lib/attachmentBytes', () => bytesMocks)
 vi.mock('@/platform', () => ({ platform: { kind: 'electron' } }))
 const downloadMocks = vi.hoisted(() => ({ downloadBlob: vi.fn() }))
@@ -60,18 +61,20 @@ const file: PreviewFile = {
 describe('useMessageFilePreview', () => {
   let container: HTMLDivElement
   let root: Root
+  let portalTarget: HTMLElement | null = null
   let openPreview: ((file: PreviewFile, message?: MessageItem, restore?: () => void) => void) | undefined
   let closePreview: (() => void) | undefined
-  const closeRightSurfaces = vi.fn(), onForward = vi.fn()
+  const closeRightSurfaces = vi.fn(), onForward = vi.fn(), toast = vi.fn()
   let mobile = false
   let visible = true
+  let readOnly = false
 
   function Probe() {
     const preview = useMessageFilePreview({
-      mobile,
+      mobile, readOnly,
       visible,
       closeRightSurfaces, onForward,
-      toast: vi.fn(),
+      toast,
     })
     openPreview = preview.open
     closePreview = preview.close
@@ -90,8 +93,11 @@ describe('useMessageFilePreview', () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    portalTarget?.remove()
+    portalTarget = null
     mobile = false
     visible = true
+    readOnly = false
     vi.unstubAllGlobals()
     vi.clearAllMocks()
   })
@@ -99,7 +105,7 @@ describe('useMessageFilePreview', () => {
   it.each([false, true])('opens images without creating or closing a file panel (mobile=%s)', async (phone) => {
     mobile = phone
     await act(async () => { root.render(React.createElement(Probe)) })
-    const image: PreviewFile = { ...file, fileName: 'photo.png', mimeType: 'image/png', source: { kind: 'item', itemId: 'image', version: 2 } }
+    const image: PreviewFile = { ...file, fileName: 'photo.png', mimeType: 'image/png', source: { kind: 'item', itemId: 'image' } }
     const message = { id: 'message', chat_id: 'chat' } as MessageItem
     act(() => openPreview?.(image, message))
     expect(bytesMocks.openAttachmentImage).toHaveBeenCalledWith(image.source, image.fileName, { chatId: 'chat', messageId: 'message' })
@@ -109,7 +115,7 @@ describe('useMessageFilePreview', () => {
   })
 
   it.each([
-    ['a group item', { kind: 'item', itemId: 'item-1', version: 2 }, true],
+    ['a group item', { kind: 'item', itemId: 'item-1' }, true],
     ['an old URL attachment', { kind: 'url', url: 'https://files.test/deck.pptx' }, false],
   ] as const)('%s: uses the shared group opener = %s', async (_label, source, toApp) => {
     appMocks.openResource.mockResolvedValue(undefined)
@@ -126,13 +132,69 @@ describe('useMessageFilePreview', () => {
   it('passes the originating message into the shared group-file route', async () => {
     appMocks.openResource.mockResolvedValue(undefined)
     const message = { id: 'origin', content: 'attachment' } as MessageItem
-    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file', version: 1 } }
+    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file' } }
     await act(async () => { root.render(React.createElement(Probe)) })
     const restore = vi.fn()
     await act(async () => { openPreview?.(attachment, message, restore) })
     expect(appMocks.openResource).toHaveBeenCalledWith({ kind: 'file', itemId: 'group-file' }, { message, restore, fileName: attachment.fileName })
     expect(restore).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="preview-content"]')).toBeNull()
+  })
+
+  it('uses the built-in preview for a read-only group file and leaves out forwarding', async () => {
+    bytesMocks.attachmentBytes.mockResolvedValue(bytesOf(async () => 'body'))
+    const message = { id: 'origin', content: 'attachment', retracted_at: null } as MessageItem
+    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file' } }
+    readOnly = true
+    await act(async () => { root.render(React.createElement(Probe)) })
+
+    await act(async () => { openPreview?.(attachment, message) })
+    expect(appMocks.openResource).not.toHaveBeenCalled()
+    expect(closeRightSurfaces).toHaveBeenCalledOnce()
+    expect(container.querySelector('[data-testid="preview-content"]')?.textContent).toBe('body')
+    expect(container.querySelector('[data-testid="preview-forward"]')).toBeNull()
+  })
+
+  it('reports a group opener failure while ignoring a superseded opening', async () => {
+    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file' } }
+    appMocks.openResource
+      .mockRejectedValueOnce(new appMocks.OpenSuperseded())
+      .mockRejectedValueOnce(new Error('Group file unavailable'))
+    await act(async () => { root.render(React.createElement(Probe)) })
+
+    await act(async () => { openPreview?.(attachment) })
+    expect(appMocks.openResource).toHaveBeenCalledOnce()
+    expect(toast).not.toHaveBeenCalled()
+    await act(async () => { openPreview?.(attachment) })
+    expect(toast).toHaveBeenCalledExactlyOnceWith('无法下载文件', 'error', 'Group file unavailable')
+    expect(closeRightSurfaces).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-testid="preview-content"]')).toBeNull()
+  })
+
+  it('shows a hosted file in its portal and restores the chat only for a handled Escape', async () => {
+    const target = document.body.appendChild(document.createElement('aside'))
+    portalTarget = target
+    const restore = vi.fn(), onOpenChange = vi.fn()
+    bytesMocks.attachmentBytes.mockResolvedValue(bytesOf(async () => 'portal body'))
+    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file' } }
+    const host = { target, onOpenChange, chatNavigation: true }
+    await act(async () => { root.render(React.createElement(FilePreviewHost.Provider, { value: host }, React.createElement(Probe))) })
+    await act(async () => { openPreview?.(attachment, undefined, restore) })
+
+    expect(appMocks.openResource).not.toHaveBeenCalled()
+    expect(target.querySelector('[data-testid="preview-content"]')?.textContent).toBe('portal body')
+    expect(onOpenChange).toHaveBeenLastCalledWith(true)
+    const composing = new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, cancelable: true })
+    await act(async () => { window.dispatchEvent(composing) })
+    expect(composing.defaultPrevented).toBe(false)
+    expect(restore).not.toHaveBeenCalled()
+
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
+    await act(async () => { window.dispatchEvent(escape) })
+    expect(escape.defaultPrevented).toBe(true)
+    expect(restore).toHaveBeenCalledOnce()
+    expect(onOpenChange).toHaveBeenLastCalledWith(false)
+    expect(target.querySelector('[data-testid="preview-content"]')).toBeNull()
   })
 
   it('forwards the originating message without downloading or closing the preview; originless previews offer download only', async () => {
@@ -210,7 +272,8 @@ describe('useMessageFilePreview', () => {
     expect(container.querySelector('[data-testid="preview-content"]')?.textContent).toBe('fresh content')
   })
 
-  it('shows unsupported file details without executing it or fetching its bytes', async () => {
+  // Its bytes may be read once to see whether they are text (messageFilePreviewUnknownText.test.tsx); it is never run.
+  it('shows unsupported file details without executing it', async () => {
     bytesMocks.openAttachmentInSystemApp.mockResolvedValue(undefined)
     const unsupported: PreviewFile = {
       kind: 'file',
@@ -227,7 +290,6 @@ describe('useMessageFilePreview', () => {
     })
 
     expect(bytesMocks.openAttachmentInSystemApp).not.toHaveBeenCalled()
-    expect(bytesMocks.attachmentBytes).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="preview-content"]')).not.toBeNull()
     expect(closeRightSurfaces).toHaveBeenCalledTimes(1)
   })

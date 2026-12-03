@@ -2,12 +2,12 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { IExecutionContext } from '@gugu/session-core/exec';
 import { log } from '@main/lib/logger';
-import { quoteShellArg } from '@main/utils/shellEscape';
+import { quoteShellArg } from '../../../../foundation/shell-escape';
 
 export const TMUX_SESSION_PREFIX = 'gugu-';
 const TMUX_HISTORY_LIMIT = 100_000;
 
-export type TmuxShellOptions = {
+type TmuxShellOptions = {
   /** Absolute binary path for local spawns; remote commands should leave this unset. */
   binary?: string;
   /** Socket label used to isolate local app sessions from the user's default server. */
@@ -15,7 +15,7 @@ export type TmuxShellOptions = {
 };
 
 /** tmux 自己管的、按终端算的变量:❌ 从客户端拷(`update-environment` 里不列它们)。 */
-export const TMUX_OWN_ENV = ['TMUX', 'TMUX_PANE', 'TERM', 'COLUMNS', 'LINES', 'SHLVL', 'PWD', 'OLDPWD', '_'] as const;
+const TMUX_OWN_ENV = ['TMUX', 'TMUX_PANE', 'TERM', 'COLUMNS', 'LINES', 'SHLVL', 'PWD', 'OLDPWD', '_'] as const;
 
 /**
  * 新建会话之前,让这个 tmux 服务器按名字从**这次的客户端**拷环境(`update-environment`)。
@@ -29,7 +29,7 @@ export const TMUX_OWN_ENV = ['TMUX', 'TMUX_PANE', 'TERM', 'COLUMNS', 'LINES', 'S
  * 命令行谁都看得见;名字不是秘密)。服务器还没起时这一句失败无妨:那时 new-session 起的服务器全局环境就是这次的。
  * 只在咕咕自己的服务器(有 socketLabel)上改这个选项,❌ 动用户自己的 tmux。
  */
-export function tmuxTakeClientEnvironment(tmux: string): string {
+function tmuxTakeClientEnvironment(tmux: string): string {
   const own = TMUX_OWN_ENV.join('|');
   const names = `$(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | grep -Ev '^(${own})$' | sort -u | tr '\\n' ' ')`;
   return `${tmux} set-option -g update-environment "${names}" 2>/dev/null; `;

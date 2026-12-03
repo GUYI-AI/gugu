@@ -1,9 +1,5 @@
-// #1931 The page's copy of the market's release contract. release-contract.mjs is gugu-apps' file byte for byte (pinned in
-// release-contract.pin.json) and imports `node:crypto`, which the page (the desktop renderer, the phone) does not have: in
-// the desktop renderer that import becomes a shim that calls `require`, and the window never starts. So the page never
-// imports it. It imports release-contract-web.mjs, the same file with only its crypto import changed, to
-// release-crypto-web.ts. Nothing else may differ: the drift test compares the committed copy with `webContractFrom`.
-// After moving the pin, refresh it with: node scripts/build/release-contract-web.mts --write
+// The native contract is pinned byte for byte. The page replaces only its Node crypto import with the web adapter.
+// The desktop renderer's Node shim calls require at startup. Refresh the web copy with this script's --write flag.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 

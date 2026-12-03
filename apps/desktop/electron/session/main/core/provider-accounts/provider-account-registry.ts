@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { AppDb, DrizzleTx } from '@main/db/client';
 import { providerAccounts, type ProviderAccountRow } from '@main/db/schema';
-import type { ProviderAccountMeta } from '@shared/core/provider-accounts/provider-account-meta';
+import type { ProviderAccountMeta } from './provider-account-meta';
 import { log } from '@main/lib/logger';
 import { compareAndSwapProviderSecret, nextProviderAccountUpdate, readProviderSecretGeneration } from './provider-secret-cas';
 
@@ -19,7 +19,7 @@ export type ProviderAccount = {
   updatedAt: number;
 };
 
-export type ProviderAccountUpsert = {
+type ProviderAccountUpsert = {
   providerId: string;
   accountId: string;
   /**
@@ -40,7 +40,7 @@ export type ProviderAccountUpsert = {
   credentialRef?: string;
 };
 
-export type ProviderAccountUpsertResult = {
+type ProviderAccountUpsertResult = {
   account: ProviderAccount;
   status: 'created' | 'updated';
 };

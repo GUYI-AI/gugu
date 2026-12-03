@@ -65,11 +65,11 @@ function reportedIdFor(
  */
 /** 咕咕四档的显示名(下拉、确认框共用这一份)。 */
 export const PERMISSION_TIER_LABEL_KEYS = {
-  plan: 'taskConfig.permissionPlan',
-  'read-only': 'taskConfig.permissionReadOnly',
-  edit: 'taskConfig.permissionEdit',
-  'ai-review': 'taskConfig.permissionAiReview',
-  'full-access': 'taskConfig.permissionFullAccess',
+  plan: 'sessionSettings.permissionPlan',
+  'read-only': 'sessionSettings.permissionReadOnly',
+  edit: 'sessionSettings.permissionEdit',
+  'ai-review': 'sessionSettings.permissionAiReview',
+  'full-access': 'sessionSettings.permissionFullAccess',
 } as const satisfies Record<GuguPermissionMode, SessionMessageLookupKey>;
 
 export function localizePermissionModeOptions(
@@ -88,23 +88,23 @@ export function localizePermissionModeOptions(
   const labels: Record<GuguPermissionMode, { name: string; description: string }> = {
     plan: {
       name: translate(PERMISSION_TIER_LABEL_KEYS.plan),
-      description: translate('taskConfig.permissionPlanHint'),
+      description: translate('sessionSettings.permissionPlanHint'),
     },
     'read-only': {
       name: translate(PERMISSION_TIER_LABEL_KEYS['read-only']),
-      description: translate('taskConfig.permissionReadOnlyHint', { agent: agentName }),
+      description: translate('sessionSettings.permissionReadOnlyHint', { agent: agentName }),
     },
     edit: {
       name: translate(PERMISSION_TIER_LABEL_KEYS.edit),
-      description: translate('taskConfig.permissionEditHint'),
+      description: translate('sessionSettings.permissionEditHint'),
     },
     'ai-review': {
-      name: translate('taskConfig.permissionAiReview'),
-      description: translate('taskConfig.permissionAiReviewHint'),
+      name: translate('sessionSettings.permissionAiReview'),
+      description: translate('sessionSettings.permissionAiReviewHint'),
     },
     'full-access': {
       name: translate(PERMISSION_TIER_LABEL_KEYS['full-access']),
-      description: translate('taskConfig.permissionFullAccessHint'),
+      description: translate('sessionSettings.permissionFullAccessHint'),
     },
   };
 

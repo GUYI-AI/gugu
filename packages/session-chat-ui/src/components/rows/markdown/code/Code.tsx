@@ -32,7 +32,7 @@ import { For, createEffect, createMemo, onCleanup } from 'solid-js';
 import { codeLine, codeWrapper } from './code.css';
 import { codeGroup } from '@session-chat/components/primitives/copy-button.css';
 
-export type CodeProps = {
+type CodeProps = {
   block: CodeLaidOut;
   rawBlock: CodeBlock;
 };

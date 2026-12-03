@@ -38,7 +38,7 @@ import { prepareWithSegments, walkLineRanges, type LayoutCursor } from '@chenglo
  */
 export const MEASURED_SCROLLBAR_GUTTER_X = 8;
 
-export type SoftWrapped = {
+type SoftWrapped = {
   /** Visual lines this source line occupies once wrapped at the target width. */
   visualLineCount: number;
   /** Source offsets the measured breaks landed on. */

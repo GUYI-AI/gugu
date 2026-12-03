@@ -1,4 +1,3 @@
-import { reimportTerminalAgentHome } from './agent-home-cli-import';
 import { prepareManagedCodexHistory as prepareCodexHistoryAtHome } from './managed-codex-history';
 import { access, readdir } from 'node:fs/promises';
 import { startNativeCodexHistoryRelocation, nativeCodexHistoryCounts, nativeCodexHistoryPreparation } from './codex-native-history';
@@ -8,9 +7,9 @@ import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
   AGENT_HISTORY_LIMIT, AgentHomeMigrationFailure, AgentHomeSpaceError, planAgentHomeHistory, readAgentHomePending, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, readAgentHomeMarker, reimportAgentHome, resolveAgentHome,
-  scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue, type AgentHomeMarker,
+  scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue,
 } from '@gugu/session-core/agents/plugins/helpers';
-import { agentHomeOperationSchema, type AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
+import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
 import { db } from '@main/db/client';
 import { KV } from '@main/db/kv';
 import { sessions } from '@main/db/schema';
@@ -22,7 +21,7 @@ import { migrateOwnedHarnessAccounts } from './harness-connections';
 import { setAgentHomeUpgradePreparation } from './agent-home';
 import { appScope } from '@main/app/app-scope';
 import { migrateQwenUpgradeSignIn } from './qwen-upgrade-sign-in';
-import { reportAgentHomeMigrationFailure } from '../../../../error-summary-reporting-host';
+import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 
 /** Declarations own paths; this service adds desktop account migration and IPC-safe metadata. */
 function homeFor(providerId: string) {
@@ -38,7 +37,7 @@ function homeFor(providerId: string) {
 export function managedAgentHome(providerId: string) {
   return homeFor(providerId);
 }
-function hasOldTasks(providerId: string): boolean {
+function hasOldSessions(providerId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.provider, providerId)).limit(1).all().length > 0;
 }
 
@@ -99,7 +98,7 @@ async function planUpgrade(priorProfile: boolean): Promise<ReadonlySet<string>> 
   const changed: Record<string, boolean> = {};
   for (const { metadata: { id } } of unknown) {
     const status = localDependencyManager.get(id as DependencyId)?.status;
-    if (hasOldTasks(id) || (existingProfile && status === 'available')) changed[id] = true;
+    if (hasOldSessions(id) || (existingProfile && status === 'available')) changed[id] = true;
     else if (!existingProfile || observed && status === 'missing') changed[id] = false;
   }
   if (Object.keys(changed).length) await upgradeState.setOrThrow('inventory', { ...inventory, ...changed });
@@ -153,7 +152,17 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
         spaceAdmission = undefined;
         await admitAutomaticImports(providers).catch(() => undefined);
       }
-      log.error('Automatic harness configuration import failed', { providerId, error: error instanceof Error ? error.name : typeof error });
+      // Stage plus the reason: a system error by errno and syscall (its message names absolute user paths), the
+      // importer's own errors by message (it names paths relative to the configuration root).
+      const { code, syscall } = (cause ?? {}) as NodeJS.ErrnoException;
+      log.error('Automatic harness configuration import failed', {
+        providerId,
+        stage: error instanceof AgentHomeMigrationFailure ? error.stage : 'marker',
+        error: cause instanceof Error ? cause.name : typeof cause,
+        code: code ?? null,
+        syscall: code ? syscall ?? null : null,
+        message: !code && cause instanceof Error ? cause.message : null,
+      });
       reportAgentHomeMigrationFailure(error instanceof AgentHomeMigrationFailure ? error.cause : error,
         error instanceof AgentHomeMigrationFailure ? error.stage : 'marker');
     }).finally(() => migrationPreparation.delete(providerId));
@@ -166,78 +175,95 @@ export function defaultAgentHomeGroups(groups: readonly { id: AgentHomeGroupId }
   return groups.filter((group) => group.id !== 'hooks').map((group) => group.id);
 }
 
+type AgentHome = NonNullable<ReturnType<typeof homeFor>>;
+
+async function hasFirstInstallSource(home: AgentHome): Promise<boolean> {
+  if (await readAgentHomeMarker(home)) return false;
+  // Detection is read-only and does not require the original CLI to remain
+  // installed. An absent or empty native directory is not an import offer.
+  const entries = await readdir(home.userConfigRoot).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  return entries.some((name) => name !== '.DS_Store');
+}
+
+async function scanResolvedAgentHome(home: AgentHome, providerId: string, name: string, upgradedOnly: boolean): Promise<AgentHomeScan | undefined> {
+  // Reads observe migration state without starting or waiting for the copy/index job.
+  const planned = upgradedOnly && upgradeProfile !== undefined ? (await upgradeProviders())?.has(providerId) : false;
+  const preparation = migrationPreparation.get(providerId) ?? (planned && !automaticAttempts.has(providerId)
+    ? { phase: 'preparing' as const, startedAt: upgradeStartedAt, attempt: 1 } : undefined);
+  if (preparation && !await readAgentHomeMarker(home)) {
+    return { providerId, name, userRoot: home.userConfigRoot, sourceReadable: await access(home.userConfigRoot).then(() => true, () => false),
+      importedAt: null, needsImport: true, sourceUpdated: false, migration: true, migrationPreparation: preparation,
+      groups: [], issues: [], mcpSecrets: [], projectMcpCount: 0 };
+  }
+  const deferred = migrationSpace && (await upgradeProviders())?.has(providerId) && !await readAgentHomeMarker(home);
+  if (deferred) {
+    return { providerId, name, userRoot: home.userConfigRoot,
+      sourceReadable: await access(home.userConfigRoot).then(() => true, () => false), importedAt: null, needsImport: true, sourceUpdated: false, migration: true,
+      migrationSpace, groups: home.importGroups.map(({ id }) => ({ id, count: 0 })), issues: [], mcpSecrets: [], projectMcpCount: 0 };
+  }
+  return scanImportedAgentHome(home, providerId, name, upgradedOnly);
+}
+
+function sharedImportFields(marker: Awaited<ReturnType<typeof scanAgentHome>>['marker']) {
+  if (marker?.migratedFrom !== 'shared') return {};
+  return {
+    upgraded: true, upgradeSignIn: marker.upgradeSignIn, terminalNeedsSignIn: marker.terminalNeedsSignIn,
+    oldSessionsSkipped: marker.oldSessionsSkipped, upgradeIssues: marker.upgradeIssues, historyImport: marker.historyImport,
+  };
+}
+
+async function scanImportedAgentHome(home: AgentHome, providerId: string, name: string, upgradedOnly: boolean): Promise<AgentHomeScan | undefined> {
+  const nativeHistory = providerId === 'codex' ? await nativeCodexHistoryCounts(home) : undefined;
+  const nativePreparation = providerId === 'codex' ? nativeCodexHistoryPreparation(home) : undefined;
+  if (upgradedOnly) {
+    // A provider with a failed or invalid import record cannot hide the other results.
+    const marker = await readAgentHomeMarker(home).catch(() => null);
+    if (marker?.migratedFrom !== 'shared' && !nativeHistory && !nativePreparation) return undefined;
+  }
+  const scan = await scanAgentHome(home);
+  // The former copied-OAuth reminder is obsolete once the same account is a native reference.
+  if (providerId === 'codex' && scan.marker?.upgradeSignIn) {
+    const result = await migrateOwnedHarnessAccounts('codex', { ...process.env, ...loginShellEnv() });
+    if (result.upgradeSignIn === 'reference') scan.marker.upgradeSignIn = 'reference';
+  }
+  const migration = !scan.marker && !!(await upgradeProviders())?.has(providerId);
+  const sourceReadable = await access(home.userConfigRoot).then(() => true, () => scan.groups.some((group) => group.count > 0));
+  return {
+    providerId, name, userRoot: home.userConfigRoot, sourceReadable,
+    importedAt: scan.marker?.importedAt ?? null, needsImport: !scan.marker,
+    sourceUpdated: scan.sourceUpdated,
+    migration,
+    ...(nativeHistory ? { nativeHistory } : {}),
+    ...(nativePreparation ? { migrationPreparation: nativePreparation } : {}),
+    ...sharedImportFields(scan.marker),
+    groups: scan.groups, issues: scan.issues, mcpSecrets: scan.mcpSecrets, projectMcpCount: scan.projectMcpCount,
+    ...(migration ? { unmarkedMcp: scan.mcpNames } : {}),
+  };
+}
+
 export async function scanAgentHomes(providerIds?: readonly string[], upgradedOnly = false, firstInstallOnly = false): Promise<AgentHomeScan[]> {
   const rows: AgentHomeScan[] = [];
   if (firstInstallOnly) {
     await upgradeProviders();
     if (!firstInstallProfile) return rows;
   }
-  if (!providerIds && !upgradedOnly && !firstInstallOnly) await ensureAgentDependenciesProbed(localDependencyManager);
+  const availableOnly = !providerIds && !upgradedOnly && !firstInstallOnly;
+  if (availableOnly) await ensureAgentDependenciesProbed(localDependencyManager);
   for (const plugin of pluginRegistry.getAll()) {
     const providerId = plugin.metadata.id;
     if (providerIds && !providerIds.includes(providerId)) continue;
-    if (!providerIds && !upgradedOnly && !firstInstallOnly && localDependencyManager.get(providerId as DependencyId)?.status !== 'available') continue;
+    if (availableOnly && localDependencyManager.get(providerId as DependencyId)?.status !== 'available') continue;
     const home = homeFor(providerId);
-    if (!home) continue;
-    if (firstInstallOnly) {
-      if (await readAgentHomeMarker(home)) continue;
-      // Detection is read-only and does not require the original CLI to remain
-      // installed. An absent or empty native directory is not an import offer.
-      const entries = await readdir(home.userConfigRoot).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return [];
-        throw error;
-      });
-      if (!entries.some((name) => name !== '.DS_Store')) continue;
-    }
-    // Reads observe migration state without starting or waiting for the copy/index job.
-    const planned = upgradedOnly && upgradeProfile !== undefined ? (await upgradeProviders())?.has(providerId) : false;
-    const preparation = migrationPreparation.get(providerId) ?? (planned && !automaticAttempts.has(providerId)
-      ? { phase: 'preparing' as const, startedAt: upgradeStartedAt, attempt: 1 } : undefined);
-    if (preparation && !await readAgentHomeMarker(home)) {
-      rows.push({ providerId, name: plugin.metadata.name, userRoot: home.userConfigRoot, sourceReadable: await access(home.userConfigRoot).then(() => true, () => false),
-        importedAt: null, needsImport: true, sourceUpdated: false, migration: true, migrationPreparation: preparation,
-        groups: [], issues: [], mcpSecrets: [], projectMcpCount: 0 });
-      continue;
-    }
-    const deferred = migrationSpace && (await upgradeProviders())?.has(providerId) && !await readAgentHomeMarker(home);
-    if (deferred) {
-      rows.push({ providerId, name: plugin.metadata.name, userRoot: home.userConfigRoot,
-        sourceReadable: await access(home.userConfigRoot).then(() => true, () => false), importedAt: null, needsImport: true, sourceUpdated: false, migration: true,
-        migrationSpace, groups: home.importGroups.map(({ id }) => ({ id, count: 0 })), issues: [], mcpSecrets: [], projectMcpCount: 0 });
-      continue;
-    }
-    const nativeHistory = providerId === 'codex' ? await nativeCodexHistoryCounts(home) : undefined;
-    const nativePreparation = providerId === 'codex' ? nativeCodexHistoryPreparation(home) : undefined;
-    if (upgradedOnly) {
-      // A provider with a failed or invalid import record cannot hide the other results.
-      const marker = await readAgentHomeMarker(home).catch(() => null);
-      if (marker?.migratedFrom !== 'shared' && !nativeHistory && !nativePreparation) continue;
-    }
-    const scan = await scanAgentHome(home);
-    // The former copied-OAuth reminder is obsolete once the same account is a native reference.
-    if (providerId === 'codex' && scan.marker?.upgradeSignIn) {
-      const result = await migrateOwnedHarnessAccounts('codex', { ...process.env, ...loginShellEnv() });
-      if (result.upgradeSignIn === 'reference') scan.marker.upgradeSignIn = 'reference';
-    }
-    const migration = !scan.marker && !!(await upgradeProviders())?.has(providerId);
-    const sourceReadable = await access(home.userConfigRoot).then(() => true, () => scan.groups.some((group) => group.count > 0));
-    rows.push({
-      providerId, name: plugin.metadata.name, userRoot: home.userConfigRoot, sourceReadable,
-      importedAt: scan.marker?.importedAt ?? null, needsImport: !scan.marker,
-      sourceUpdated: scan.sourceUpdated,
-      migration,
-      ...(nativeHistory ? { nativeHistory } : {}),
-      ...(nativePreparation ? { migrationPreparation: nativePreparation } : {}),
-      ...(scan.marker?.migratedFrom === 'shared' ? {
-        upgraded: true, upgradeSignIn: scan.marker.upgradeSignIn, terminalNeedsSignIn: scan.marker.terminalNeedsSignIn,
-        oldSessionsSkipped: scan.marker.oldSessionsSkipped, upgradeIssues: scan.marker.upgradeIssues, historyImport: scan.marker.historyImport,
-      } : {}),
-      groups: scan.groups, issues: scan.issues, mcpSecrets: scan.mcpSecrets, projectMcpCount: scan.projectMcpCount,
-      ...(migration ? { unmarkedMcp: scan.mcpNames } : {}),
-    });
+    if (!home || (firstInstallOnly && !await hasFirstInstallSource(home))) continue;
+    const row = await scanResolvedAgentHome(home, providerId, plugin.metadata.name, upgradedOnly);
+    if (row) rows.push(row);
   }
   return rows;
 }
+
 const imports = new Map<string, ReturnType<typeof importHarnessHomeOnce>>();
 
 export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false) {
@@ -251,10 +277,11 @@ export async function importHarnessHome(providerId: string, groups: readonly Age
   finally { imports.delete(home.configRoot); }
 }
 
-async function importHarnessHomeOnce(home: NonNullable<ReturnType<typeof homeFor>>, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean) {
-  const migration = !skip && !!(await upgradeProviders())?.has(providerId);
-  const pending = migration && providerId === 'codex' ? await readAgentHomePending(home) : null;
-  const plan = migration && groups.length && !pending ? await historyPlan(home) : undefined;
+type HistoryPlan = Awaited<ReturnType<typeof historyPlan>>;
+type PendingAgentHome = Awaited<ReturnType<typeof readAgentHomePending>>;
+type SignInNotice = Awaited<ReturnType<typeof migrateOwnedHarnessAccounts>>;
+
+function importHistorySelection(home: AgentHome, plan: HistoryPlan | undefined) {
   const historyPaths = plan?.paths ?? [];
   const selectedSessionIds = new Set(historyPaths.flatMap((path) => {
     const session = home.historySession?.(path); return session?.primary ? [session.id] : [];
@@ -264,41 +291,74 @@ async function importHarnessHomeOnce(home: NonNullable<ReturnType<typeof homeFor
     return id && historyPaths.includes(issue.path) && selectedSessionIds.has(id) ? [id] : [];
   })).size;
   const historyIssues: AgentHomeImportIssue[] = plan ? [...plan.issues, ...plan.skipped.map(({ path }) => ({ path, reason: 'historyLimit' as const }))] : [];
-  let notice: { terminalNeedsSignIn: boolean; relogin: { connectionId: string; name: string; methodId: string }[];
-    upgradeSignIn?: AgentHomeMarker['upgradeSignIn'] } | undefined;
-  const cleanupIssues: AgentHomeImportIssue[] = [];
-  if (migration && !pending && !(await readAgentHomeMarker(home))) {
-    await checkAgentHomeImportSpace([{ home, groups: new Set(groups), historyPaths }]);
-    for (const { path, update } of home.legacyCleanup ?? []) {
-      const issue = await updateAgentHomeSource(home, path, update);
-      if (issue) cleanupIssues.push(issue);
-    }
+  return { historyPaths, historyIssues, failedSessions };
+}
+
+function oldSessionsSkipped(issues: readonly AgentHomeImportIssue[]) {
+  return issues.filter((issue) => issue.reason === 'historyLimit').length;
+}
+
+function upgradeImportSummary(
+  plan: HistoryPlan | undefined,
+  pending: PendingAgentHome,
+  cleanupIssues: readonly AgentHomeImportIssue[],
+  failedSessions: ReturnType<typeof importHistorySelection>['failedSessions'],
+) {
+  return (issues: readonly AgentHomeImportIssue[]) => ({
+    oldSessionsSkipped: oldSessionsSkipped(issues),
+    ...(plan ? { historyImport: { imported: plan.sessions - failedSessions(issues), skipped: plan.skipped.length + failedSessions(issues), sessionBytes: plan.sessionBytes, limitBytes: AGENT_HISTORY_LIMIT } } : pending?.historyImport ? { historyImport: pending.historyImport } : {}),
+    upgradeIssues: [...issues, ...cleanupIssues],
+  });
+}
+
+async function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
+  if (providerId === 'qwen') {
+    const upgradeSignIn = await migrateQwenUpgradeSignIn(home.userConfigRoot, home.configRoot)
+      .catch((error: unknown) => {
+        log.warn('Could not transfer the previous Qwen sign-in during upgrade', { providerId });
+        reportAgentHomeMigrationFailure(error, 'sign-in');
+        return 'relogin' as const;
+      });
+    return upgradeSignIn ? { upgradeSignIn } : undefined;
   }
-  const oldSessionsSkipped = (issues: readonly AgentHomeImportIssue[]) =>
-    issues.filter((issue) => issue.reason === 'historyLimit').length;
+  if (providerId !== 'claude' && providerId !== 'codex') return;
+  const notice = await migrateOwnedHarnessAccounts(providerId, { ...process.env, ...loginShellEnv() }, true);
+  reportNotice(notice);
+  return { upgradeSignIn: notice.upgradeSignIn, terminalNeedsSignIn: notice.terminalNeedsSignIn };
+}
+
+async function cleanLegacyAgentHome(
+  home: AgentHome, groups: readonly AgentHomeGroupId[], historyPaths: readonly string[],
+): Promise<AgentHomeImportIssue[]> {
+  const cleanupIssues: AgentHomeImportIssue[] = [];
+  await checkAgentHomeImportSpace([{ home, groups: new Set(groups), historyPaths }]);
+  for (const { path, update } of home.legacyCleanup ?? []) {
+    const issue = await updateAgentHomeSource(home, path, update);
+    if (issue) cleanupIssues.push(issue);
+  }
+  return cleanupIssues;
+}
+
+function combineImportIssues(issues: readonly AgentHomeImportIssue[], cleanupIssues: readonly AgentHomeImportIssue[]) {
+  return [...issues, ...cleanupIssues.filter((issue) =>
+    !issues.some((item) => item.path === issue.path && item.reason === issue.reason))];
+}
+
+async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean) {
+  const migration = !skip && !!(await upgradeProviders())?.has(providerId);
+  const pending = migration && providerId === 'codex' ? await readAgentHomePending(home) : null;
+  const plan = migration && groups.length && !pending ? await historyPlan(home) : undefined;
+  const { historyPaths, historyIssues, failedSessions } = importHistorySelection(home, plan);
+  let notice: SignInNotice | undefined;
+  const cleanupIssues = migration && !pending && !(await readAgentHomeMarker(home))
+    ? await cleanLegacyAgentHome(home, groups, historyPaths)
+    : [];
   const result = await importAgentHome(home, {
     skip, groups: new Set(groups), ...(migration ? { migratedFrom: 'shared' as const, historyPaths, historyIssues } : {}),
     ...(migration && providerId === 'codex' && groups.length ? { prepareAfterPublish: () => prepareManagedCodexHistory(home) } : {}),
     ...(migration ? {
-      upgradeSummary: (issues: readonly AgentHomeImportIssue[]) => ({
-        oldSessionsSkipped: oldSessionsSkipped(issues),
-        ...(plan ? { historyImport: { imported: plan.sessions - failedSessions(issues), skipped: plan.skipped.length + failedSessions(issues), sessionBytes: plan.sessionBytes, limitBytes: AGENT_HISTORY_LIMIT } } : pending?.historyImport ? { historyImport: pending.historyImport } : {}),
-        upgradeIssues: [...issues, ...cleanupIssues],
-      }),
-      afterCommit: async () => {
-        if (providerId === 'qwen') {
-          const upgradeSignIn = await migrateQwenUpgradeSignIn(home.userConfigRoot, home.configRoot)
-            .catch((error: unknown) => {
-              log.warn('Could not transfer the previous Qwen sign-in during upgrade', { providerId });
-              reportAgentHomeMigrationFailure(error, 'sign-in');
-              return 'relogin' as const;
-            });
-          return upgradeSignIn ? { upgradeSignIn } : undefined;
-        }
-        if (providerId !== 'claude' && providerId !== 'codex') return;
-        notice = await migrateOwnedHarnessAccounts(providerId, { ...process.env, ...loginShellEnv() }, true);
-        return { upgradeSignIn: notice.upgradeSignIn, terminalNeedsSignIn: notice.terminalNeedsSignIn };
-      },
+      upgradeSummary: upgradeImportSummary(plan, pending, cleanupIssues, failedSessions),
+      afterCommit: () => migrateUpgradeSignIn(home, providerId, (nextNotice) => { notice = nextNotice; }),
     } : {}),
   });
   if (migration && result.marker.migratedFrom === 'shared') log.info('Imported previous harness configuration', {
@@ -306,8 +366,7 @@ async function importHarnessHomeOnce(home: NonNullable<ReturnType<typeof homeFor
     files: Object.keys(result.marker.files).length, skipped: result.issues.length,
   });
   if (providerId === 'codex') startNativeCodexHistoryRelocation(home, migrationAbort.signal);
-  const issues = [...result.issues, ...cleanupIssues.filter((issue) =>
-    !result.issues.some((item) => item.path === issue.path && item.reason === issue.reason))];
+  const issues = combineImportIssues(result.issues, cleanupIssues);
   return { issues, ...notice, oldSessionsSkipped: oldSessionsSkipped(result.issues), historyImport: result.marker.historyImport };
 }
 export async function diffHarnessHome(providerId: string) {
@@ -319,30 +378,4 @@ export async function reimportHarnessHome(providerId: string, decisions: readonl
   const home = homeFor(providerId);
   if (!home) throw new Error('This harness has no managed configuration root');
   return reimportAgentHome(home, new Set(decisions.map((entry) => entry.id)), new Map(decisions.map((entry) => [entry.id, entry.revision])));
-}
-
-/** The local server CLI uses the same account process and importer as the client. */
-export async function answerAgentHomeCall(payload: unknown) {
-  const request = agentHomeOperationSchema.safeParse(payload);
-  if (!request.success) return { error: { code: 'invalid_agent_home_command', message: 'Invalid agent home command' } };
-  const operation = request.data;
-  if (operation.action === 'status') {
-    const { readAgentAuthStatus } = await import('@main/core/agent-config/runtime-process/host');
-    const homes = await scanAgentHomes(pluginRegistry.getAll().map((plugin) => plugin.metadata.id));
-    const result = await Promise.all(homes.map(async ({ providerId, userRoot, needsImport, importedAt, groups }) => {
-      const auth = needsImport ? null : await readAgentAuthStatus(providerId).catch(() => null);
-      return { providerId, userRoot, hasMarker: !needsImport, importedAt, groups,
-        signIn: auth?.kind === 'authenticated' ? 'signed-in' : auth?.kind === 'unauthenticated' ? 'signed-out' : 'unknown' };
-    }));
-    return { result };
-  }
-  const home = homeFor(operation.providerId);
-  if (!home) return { error: { code: 'unsupported_agent_home', message: 'This harness has no managed configuration root' } };
-  const groups = operation.action === 'skip' ? [] : operation.groups ?? defaultAgentHomeGroups(home.importGroups);
-  if (operation.action === 'import') {
-    const repeated = await reimportTerminalAgentHome(home, groups);
-    if (repeated) return repeated;
-  }
-  const result = await importHarnessHome(operation.providerId, groups, operation.action === 'skip');
-  return { result: { providerId: operation.providerId, hasMarker: true, issues: result.issues } };
 }

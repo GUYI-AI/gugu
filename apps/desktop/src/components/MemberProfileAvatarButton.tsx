@@ -6,6 +6,9 @@ import type { MemberProfileCardModel } from './MemberProfileCard'
 import type { ActiveMemberProfile, MemberProfileHandle } from './memberProfileModels'
 import { Popover } from './ui/Popover'
 import { useTranslation } from 'react-i18next'
+import { useAuth } from '../store/auth'
+import { hasOneToOneOfMine, openMessageSender } from '../lib/openMessageSender'
+import { useMessageSenderTarget } from './chat/MessageSenderContext'
 
 /** An avatar that opens its member's profile card: the card's Trigger (a second press closes it; its open state is lit). */
 export function MemberProfileAvatarButton({
@@ -28,6 +31,11 @@ export function MemberProfileAvatarButton({
   const { t } = useTranslation('contacts')
   const identity = useAvatarIdentity(isAgent ? member.id : '')
   const name = useShownAgentName({ name: member.displayName, createdAt: isAgent ? identity?.created_at ?? undefined : undefined })
+  // A message's avatar, Ctrl/Cmd-clicked: the sender's 1:1 opens beside (as a row's does) when there is one of mine
+  // (@@@one-to-one); otherwise its card opens, as on a plain click.
+  const sender = useMessageSenderTarget()
+  const { user } = useAuth()
+  const beside = sender?.kind === 'sender' && hasOneToOneOfMine(sender.userId, member, user?.id) ? sender : null
   return (
     <Popover.Trigger
       handle={profile.handle}
@@ -43,7 +51,10 @@ export function MemberProfileAvatarButton({
       data-profile-member-role={member.role}
       aria-label={t('profile.viewProfile', { name })}
       // 只开这张卡,❌ 再冒泡成点了这一行 / 这条消息。
-      onClick={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation()
+        if (beside && (event.metaKey || event.ctrlKey)) { event.preventBaseUIHandler(); openMessageSender(beside, true) }
+      }}
       style={{
         width: buttonSize,
         height: buttonSize,

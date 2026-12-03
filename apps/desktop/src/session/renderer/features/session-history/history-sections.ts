@@ -1,6 +1,6 @@
 import type { AccountProject } from '@gugu/core/cloud/deviceProjects';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
-import { rowOpens } from '@/session/shared/remote-sessions/session-directory';
+import { rowOpens } from '@/session/renderer/lib/remote-sessions/session-directory';
 import { LOCAL_IMPORT_DEVICE } from '@renderer/features/session-import/import-source';
 import {
   compareSessionHistoryRows,

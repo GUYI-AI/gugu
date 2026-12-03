@@ -15,8 +15,8 @@ import { useToast } from '@/components/toastContext'
 import { responderName } from './responder'
 import { appInstallAskOf } from '@/session/shared/extensions/host-actions'
 import { deviceCapabilityAskOf } from '@/session/shared/device-capability-ask'
-import { answerAppInstall, appInstallWords } from '@/session/renderer/features/extensions/app-install-approval'
-import { deviceCapabilityWords } from '@/session/renderer/features/extensions/device-capability-approval'
+import { answerAppInstall, appInstallWords } from '@/session/renderer/features/apps/app-install-approval'
+import { deviceCapabilityWords } from '@/session/renderer/features/apps/device-capability-approval'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 
 /** Settlement controls shared by the conversation adapters and Needs you. The host owns every answer. */
@@ -54,7 +54,7 @@ export function SettlementCard({
   const capability = deviceCapabilityAskOf(settlement.origin)
   const words = install ? appInstallWords(install, translateSessionMessage, machine)
     : capability ? deviceCapabilityWords(capability, translateSessionMessage, machine) : null
-  const answer = (optionId: string) => {
+  function answer(optionId: string) {
     if (!install) {
       onRespond({ itemId: settlement.itemId, optionId, kind })
       return
@@ -67,6 +67,49 @@ export function SettlementCard({
       respond: async ({ optionId: picked, digest }) =>
         onRespond({ itemId: settlement.itemId, optionId: picked, kind, ...(digest ? { digest } : {}) }),
     }).catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
+  }
+
+  function renderStatus() {
+    if (settlement.state === 'cancelled') return <div className="gg-aw-card-answered">{t('agentWatch.settlement.cancelled')}</div>
+    if (settlement.state === 'resolved') return <div className="gg-aw-card-answered" data-testid="agent-watch-settlement-answered">
+      {by ? t('agentWatch.settlement.answeredBy', { by }) : t('agentWatch.settlement.answeredByUnknown')}
+    </div>
+    // #6739 Explain where to answer. This runtime cannot honor a phone button, even if it has options.
+    return gap ? <div className="gg-aw-card-answered" data-testid="agent-watch-settlement-answer-elsewhere">
+      {t(runtime === 'pty' ? 'agentWatch.settlement.answerInTerminal' : 'agentWatch.settlement.answerOnDesktop')}
+    </div> : null
+  }
+
+  function renderControls() {
+    if (!pending || gap) return null
+    if (questions) return <QuestionForm
+      questions={questions} busy={busy}
+      onSubmit={answers => onRespond({ itemId: settlement.itemId, kind: 'question', answers })}
+      onDecline={() => onRespond({ itemId: settlement.itemId, kind: 'question', decline: true })}
+    />
+    // An option needs a provider ID. A missing list cannot supply actionable buttons.
+    if (options.length === 0) return <div className="gg-aw-card-answered">{t('agentWatch.settlement.noOptions')}</div>
+    return (
+      <div className="gg-aw-card-options">
+        {options.map((option) => (
+          <Button
+            key={option.optionId}
+            variant={option.kind?.startsWith('allow') ? 'primary' : 'secondary'}
+            size="option"
+            disabled={busy}
+            data-option-id={option.optionId}
+            onClick={() => answer(option.optionId)}
+            title={option.description}
+          >
+            <span className="gg-aw-option-name">{words?.label(option.optionId) ?? option.name}</span>
+            {/* 几个选项在小屏上常常只差一两个词,没有这句说明就只能靠猜 —— 猜错 = 替 agent 做了错决定。 */}
+            {option.description ? (
+              <span className="gg-aw-option-desc">{option.description}</span>
+            ) : null}
+          </Button>
+        ))}
+      </div>
+    )
   }
 
   return (
@@ -88,61 +131,9 @@ export function SettlementCard({
       </div>
       {settlement.detail && !multi ? <div className="gg-aw-card-detail">{settlement.detail}</div> : null}
 
-      {settlement.state === 'cancelled' ? (
-        <div className="gg-aw-card-answered">{t('agentWatch.settlement.cancelled')}</div>
-      ) : null}
+      {renderStatus()}
 
-      {/* 已了结:说清楚是哪一端答的。❌ 不留一排按下去必被拒的按钮。 */}
-      {settlement.state === 'resolved' ? (
-        <div className="gg-aw-card-answered" data-testid="agent-watch-settlement-answered">
-          {by
-            ? t('agentWatch.settlement.answeredBy', { by })
-            : t('agentWatch.settlement.answeredByUnknown')}
-        </div>
-      ) : null}
-
-      {/* 这条腿上手机答不了(#6739)—— 一开始就说去哪答,❌ 摆一排按下去必被拒的按钮。 */}
-      {gap ? (
-        <div className="gg-aw-card-answered" data-testid="agent-watch-settlement-answer-elsewhere">
-          {t(runtime === 'pty' ? 'agentWatch.settlement.answerInTerminal' : 'agentWatch.settlement.answerOnDesktop')}
-        </div>
-      ) : null}
-
-      {/* 还在等人答、但机器没把可选项发过来 —— 如实说去哪答,❌ 不造 optionId 摆按钮。 */}
-      {pending && !gap && questions ? (
-        <QuestionForm
-          questions={questions}
-          busy={busy}
-          onSubmit={(answers) => onRespond({ itemId: settlement.itemId, kind: 'question', answers })}
-          onDecline={() => onRespond({ itemId: settlement.itemId, kind: 'question', decline: true })}
-        />
-      ) : null}
-
-      {pending && !gap && !questions && options.length === 0 ? (
-        <div className="gg-aw-card-answered">{t('agentWatch.settlement.noOptions')}</div>
-      ) : null}
-
-      {pending && !gap && !questions && options.length > 0 ? (
-        <div className="gg-aw-card-options">
-          {options.map((option) => (
-            <Button
-              key={option.optionId}
-              variant={option.kind?.startsWith('allow') ? 'primary' : 'secondary'}
-              size="option"
-              disabled={busy}
-              data-option-id={option.optionId}
-              onClick={() => answer(option.optionId)}
-              title={option.description}
-            >
-              <span className="gg-aw-option-name">{words?.label(option.optionId) ?? option.name}</span>
-              {/* 几个选项在小屏上常常只差一两个词,没有这句说明就只能靠猜 —— 猜错 = 替 agent 做了错决定。 */}
-              {option.description ? (
-                <span className="gg-aw-option-desc">{option.description}</span>
-              ) : null}
-            </Button>
-          ))}
-        </div>
-      ) : null}
+      {renderControls()}
     </div>
   )
 }

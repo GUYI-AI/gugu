@@ -53,7 +53,7 @@ it('does not render the removed quote-to-composer footer action for a legacy hos
   } finally { view.dispose(); }
 });
 
-it.each([188, 220, 390, 600])('keeps collapse, source, time and copy in one measured footer at %spx without a quote-to-composer button', async width => {
+it.each([188, 220, 390, 600])('keeps collapse, time and copy in one measured footer and the source mark in the bubble corner at %spx', async width => {
   const item: ChatMessage = { kind: 'message', id: 'expanded-density', sourceItemId: 'source-expanded', role: 'assistant',
     text: 'A long Markdown paragraph with **emphasis**.\n\n'.repeat(35), at: 1700000000000,
     conversationTail: true, conversationPreviousSpeaker: '$agent', sentReplyTo: 'older',
@@ -64,12 +64,19 @@ it.each([188, 220, 390, 600])('keeps collapse, source, time and copy in one meas
   const view = await mount(item, width, commands, undefined, { expanded: id => id === key, latestConversationMessageId: 'later' });
   try {
     const footer = view.host.querySelector<HTMLElement>('[data-user-message-actions]')!;
-    const controls = [footer.querySelector<HTMLElement>('[data-collapse-id]')!, footer.querySelector<HTMLElement>('[data-slot="conversation-quote"]')!,
-      footer.querySelector<HTMLElement>('time')!, footer.querySelector<HTMLElement>('[data-slot="message-copy"]')!];
+    const controls = [footer.querySelector<HTMLElement>('[data-collapse-id]')!, footer.querySelector<HTMLElement>('time')!,
+      footer.querySelector<HTMLElement>('[data-slot="message-copy"]')!];
     expect(controls.every(Boolean)).toBe(true);
     const centers = controls.map(element => { const b = element.getBoundingClientRect(); return b.top + b.height / 2; });
     expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
-    expect(footer.querySelectorAll('button')).toHaveLength(3);
+    expect(footer.querySelectorAll('button')).toHaveLength(2);
+    // The source mark sits in the bubble's bottom-right corner, as a chat bubble's reply mark does.
+    const bubble = view.host.querySelector<HTMLElement>('[data-user-card]')!.getBoundingClientRect();
+    const mark = view.host.querySelector<HTMLElement>('[data-user-card] [data-bubble-reply-mark] [data-slot="conversation-quote"]')!.getBoundingClientRect();
+    expect(footer.querySelector('[data-slot="conversation-quote"]')).toBeNull();
+    expect(mark.right).toBeLessThanOrEqual(bubble.right);
+    expect(bubble.right - mark.right).toBeLessThanOrEqual(16);
+    expect(bubble.bottom - mark.bottom).toBeLessThanOrEqual(16);
     expect(legacyQuote).not.toHaveBeenCalled();
     expect(footer.scrollWidth).toBeLessThanOrEqual(footer.clientWidth);
     expect(controls[0].getAttribute('data-collapse-id')).toBe(key);
@@ -97,7 +104,7 @@ it('draws the reader\'s own delivered message with a file and words once each, a
   // The stored shape of a task started from a chat message: the words in a delivery envelope, the pasted text as a file.
   const view = await mount({ kind: 'message', id: 'own-delivery', role: 'user',
     text: '<gugu_delivery route="chat" msg="msg:own" from="Owner" from_id="user:owner" from_type="human" chat="1" chat_kind="group"><![CDATA[Are the results out?]]></gugu_delivery>',
-    files: [{ itemId: 'pasted', version: 1, name: 'pasted-text.txt', mimeType: 'text/plain', sizeBytes: 18407 }] });
+    files: [{ itemId: 'pasted', name: 'pasted-text.txt', mimeType: 'text/plain', sizeBytes: 18407 }] });
   try {
     const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
     expect(row.offsetHeight).toBe(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!));
@@ -167,7 +174,7 @@ describe('agent-centered conversation bubbles', () => {
         expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
         const bubble = row.querySelector<HTMLElement>('[data-user-card]')!;
         const name = row.querySelector<HTMLElement>('span[title]');
-        // Explicit native and IM quotes keep one place on either side: the header, or below the bubble when there is no name.
+        // Explicit native and IM quotes keep one place on either side: the header, or the bubble's corner when there is no name.
         expect(row.querySelectorAll('[data-slot="conversation-quote"]')).toHaveLength(1);
         expect(row.textContent).not.toContain('你好↵');
         const actions = row.querySelector<HTMLElement>('[data-user-message-actions]')!;
@@ -183,9 +190,11 @@ describe('agent-centered conversation bubbles', () => {
           expect(getComputedStyle(copy).opacity).toBe('0');
         } else {
           expect(Math.abs(bubble.getBoundingClientRect().right - row.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
-          // What the reader typed here carries no name row (owner 2026-11-07); its quote sits below the bubble.
+          // What the reader typed here carries no name row (owner 2026-11-07); its quote sits in the bubble's bottom-right
+          // corner, as a chat bubble's reply mark does (owner 2026-12-01).
           expect(name).toBeNull();
-          expect(actions.querySelector('[data-slot="conversation-quote"]')).not.toBeNull();
+          expect(actions.querySelector('[data-slot="conversation-quote"]')).toBeNull();
+          expect(bubble.querySelector('[data-bubble-reply-mark] [data-slot="conversation-quote"]')).not.toBeNull();
         }
       } finally { view.dispose(); }
     }
@@ -609,7 +618,7 @@ describe('conversation density', () => {
 it.each([320, 600])('paints a sent file as the existing left-side attachment card, opens its canonical link and measures it at width %s', async width => {
   const onOpenLink = vi.fn();
   const view = await mount({ kind: 'message', id: 'file:sent:receipt', role: 'assistant', text: 'proof.txt',
-    sentAttachment: { messageId: 'receipt', name: 'proof.txt', href: 'gugu-file://proof?v=2' } }, width, { onOpenLink });
+    sentAttachment: { messageId: 'receipt', name: 'proof.txt', href: 'gugu-file://proof' } }, width, { onOpenLink });
   try {
     const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
     const card = row.querySelector<HTMLButtonElement>('[data-attachment-chip]')!;
@@ -619,14 +628,14 @@ it.each([320, 600])('paints a sent file as the existing left-side attachment car
     expect(row.querySelector('[data-user-card]'), 'an attachment-only send has no empty text bubble').toBeNull();
     expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     card.click();
-    expect(onOpenLink).toHaveBeenCalledWith('gugu-file://proof?v=2');
+    expect(onOpenLink).toHaveBeenCalledWith('gugu-file://proof');
   } finally { view.dispose(); }
 });
 
 it.each([320, 600])('renders an injected original image instead of local-path instructions at width %s', async width => {
   const messageId = '11111111-2222-4333-8444-555555555555';
-  const raw: ChatMessage = { kind: 'message', id: 'original-image', role: 'user', text: `<gugu_delivery route="chat" from="Owner" from_id="user:owner" msg="msg:${messageId}" chat="chat" chat_kind="dm"><![CDATA[Look at this\n[Folder file gugu-file://proof?v=2 — instructions]\n[Image attached at local path: /private/agent/image.png]]]></gugu_delivery>` };
-  const original = { text: 'Look at this', attachments: [{ id: `gugu-message-file://${messageId}`, name: 'original.png', kind: 'image' as const, href: 'gugu-file://proof?v=2' }] };
+  const raw: ChatMessage = { kind: 'message', id: 'original-image', role: 'user', text: `<gugu_delivery route="chat" from="Owner" from_id="user:owner" msg="msg:${messageId}" chat="chat" chat_kind="dm"><![CDATA[Look at this\n[Folder file gugu-file://proof — instructions]\n[Image attached at local path: /private/agent/image.png]]]></gugu_delivery>` };
+  const original = { text: 'Look at this', attachments: [{ id: `gugu-message-file://${messageId}`, name: 'original.png', kind: 'image' as const, href: 'gugu-file://proof' }] };
   const resolveAttachment = vi.fn(async () => 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=');
   const onOpenLink = vi.fn(), onViewAttachment = vi.fn();
   const view = await mount(normalizeMessage(raw, () => original), width, { resolveAttachment, onOpenLink, onViewAttachment });
@@ -665,7 +674,7 @@ it('reviewer: a collapsed adjacent quote does not leave an empty repeated-speake
 
 it('reviewer: a sent file without a caption retains exactly one destination', async () => {
   const view = await mount({ kind: 'message', id: 'file:sent:receipt', role: 'assistant', text: 'proof.txt', conversationPart: 'body',
-    sentAttachment: { messageId: 'receipt', name: 'proof.txt', href: 'gugu-file://proof?v=2' },
+    sentAttachment: { messageId: 'receipt', name: 'proof.txt', href: 'gugu-file://proof' },
     sentTo: { kind: 'chat', conversationId: null, threadRootId: null, whisper: false, peer: '验收群' } });
   try {
     expect(view.host.querySelector('[data-attachment-chip]')).not.toBeNull();
@@ -696,7 +705,7 @@ it.each([
   ['file', undefined], ['image', undefined], ['file', '文件说明'], ['image', '图片说明'],
 ] as const)('keeps one destination and measured geometry for a sent %s with caption %s', async (kind, caption) => {
   const view = await mount({ kind: 'message', id: `attachment:sent:${kind}`, role: 'assistant', text: 'proof', conversationPart: 'body',
-    sentAttachment: { messageId: 'receipt', kind, name: kind === 'image' ? 'proof.png' : 'proof.txt', href: 'gugu-file://proof?v=2', caption },
+    sentAttachment: { messageId: 'receipt', kind, name: kind === 'image' ? 'proof.png' : 'proof.txt', href: 'gugu-file://proof', caption },
     sentTo: { kind: 'chat', conversationId: null, threadRootId: null, whisper: false, peer: '很长的目标群名'.repeat(20) } }, 220);
   try {
     expect(view.host.querySelectorAll('[data-attachment-chip]')).toHaveLength(1);
@@ -759,7 +768,7 @@ it.each([188, 220, 320, 390, 600])('destination prefix stays visible and capped 
   } finally { view.dispose(); }
 });
 
-it.each([188, 220, 320, 600])('keeps a repeated speaker reference in the existing time footer at width %s', async width => {
+it.each([188, 220, 320, 600])('keeps a repeated speaker reference in the bubble corner at width %s', async width => {
   for (const source of ['delivery', 'tool', 'native-input'] as const) {
     const reveal = vi.fn(), target = source === 'native-input' ? 'gugu-session://11111111-1111-4111-8111-111111111111?message=original' : 'original';
     const raw: ChatMessage = { kind: 'message', id: `repeat-${source}`, role: source === 'tool' ? 'assistant' : 'user', at: 1700000000000,
@@ -769,15 +778,15 @@ it.each([188, 220, 320, 600])('keeps a repeated speaker reference in the existin
     const view = await mount(raw, width, { onConversationReply: reveal });
     const plain = await mount({ ...raw, conversationReply: undefined, sentReplyTo: undefined }, width);
     try {
-      const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!, footer = row.querySelector<HTMLElement>('[data-user-message-actions]')!;
-      const reference = footer.querySelector<HTMLElement>('[data-slot="conversation-reference"]')!, arrow = reference.querySelector<HTMLButtonElement>('button')!;
+      const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!, bubble = row.querySelector<HTMLElement>('[data-user-card]')!;
+      const reference = bubble.querySelector<HTMLElement>('[data-bubble-reply-mark] [data-slot="conversation-reference"]')!, arrow = reference.querySelector<HTMLButtonElement>('button')!;
       expect(row.querySelectorAll('[data-slot="conversation-reference"]')).toHaveLength(1);
       expect(reference).not.toBeNull(); expect(arrow.textContent).toBe('');
       expect(getComputedStyle(reference).opacity).toBe('1'); expect(getComputedStyle(reference).pointerEvents).toBe('auto');
-      const box = arrow.getBoundingClientRect(), time = footer.querySelector('time')!.getBoundingClientRect();
-      expect(box.top).toBeGreaterThanOrEqual(footer.getBoundingClientRect().top - 1);
-      expect(box.bottom).toBeLessThanOrEqual(footer.getBoundingClientRect().bottom + 1);
-      expect(Math.abs((box.top + box.bottom) / 2 - (time.top + time.bottom) / 2)).toBeLessThanOrEqual(1);
+      // In the bubble's bottom-right corner, on the last line's free end: a short message keeps its height.
+      const box = arrow.getBoundingClientRect(), card = bubble.getBoundingClientRect();
+      expect(box.right).toBeLessThanOrEqual(card.right); expect(card.right - box.right).toBeLessThanOrEqual(16);
+      expect(box.bottom).toBeLessThanOrEqual(card.bottom); expect(card.bottom - box.bottom).toBeLessThanOrEqual(16);
       expect(row.getBoundingClientRect().height).toBe(plain.host.firstElementChild!.getBoundingClientRect().height);
       expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
       expect(row.textContent).not.toContain('Exact original');
@@ -794,7 +803,61 @@ it.each([188, 220, 320, 600])('keeps a repeated speaker reference in the existin
     } finally { view.dispose(); plain.dispose(); }
   }
 });
-it('mounts one host source control and cleans it when the reference moves from name to footer', async () => {
+it.each([188, 220, 320, 600])('keeps the bubble reply mark clear of the words and the measured height at width %s', async width => {
+  const texts = ['ok', '一二三四五六七八九十'.repeat(3), 'a line that runs long enough to reach the end of the bubble '.repeat(3), 'first\n\nsecond paragraph', 'see:\n\n```\ncode()\n```'];
+  for (const [index, text] of texts.entries()) {
+    const target = 'gugu-session://11111111-1111-4111-8111-111111111111?message=original';
+    const view = await mount({ kind: 'message', id: `mark-${index}`, role: 'user', at: 1700000000000, text, conversationPreviousSpeaker: '$owner',
+      conversationReply: { itemId: target, text: 'Original', from: 'Other' } }, width, { onConversationReply: () => {} });
+    try {
+      const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
+      expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
+      const mark = row.querySelector<HTMLElement>('[data-bubble-reply-mark] [data-slot="conversation-quote"]')!.getBoundingClientRect();
+      // Short of the fold threshold (a folded bubble keeps the mark in its corner, over the fade).
+      expect(row.querySelector('[data-user-card-expandable]')).toBeNull();
+      // The words' own line boxes (text nodes), not the blocks around them, which span the bubble's width.
+      const walker = document.createTreeWalker(row.querySelector<HTMLElement>('[data-conversation-text]')!, NodeFilter.SHOW_TEXT);
+      const lines: DOMRect[] = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const range = document.createRange(); range.selectNodeContents(node);
+        lines.push(...Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0));
+      }
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
+        const apart = line.right <= mark.left + 0.5 || line.left >= mark.right - 0.5 || line.bottom <= mark.top + 0.5 || line.top >= mark.bottom - 0.5;
+        expect(apart, `${JSON.stringify(text)}: the mark overlaps the words`).toBe(true);
+      }
+    } finally { view.dispose(); }
+  }
+});
+it('keeps the reply mark in a folded bubble\'s corner, above its fade', async () => {
+  const target = 'gugu-session://11111111-1111-4111-8111-111111111111?message=original';
+  const view = await mount({ kind: 'message', id: 'mark-folded', role: 'user', at: 1700000000000, text: '这是一条很长的消息，用来验证折叠。\n\n'.repeat(30),
+    conversationPreviousSpeaker: '$owner', conversationReply: { itemId: target, text: 'Original', from: 'Other' } }, 320, { onConversationReply: () => {} });
+  try {
+    const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
+    expect(row.querySelector('[data-user-card-expandable]')).not.toBeNull();
+    expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
+    const card = row.querySelector<HTMLElement>('[data-user-card]')!.getBoundingClientRect();
+    const arrow = row.querySelector<HTMLElement>('[data-bubble-reply-mark] [data-slot="conversation-quote"]')!, mark = arrow.getBoundingClientRect();
+    expect(mark.right).toBeLessThanOrEqual(card.right); expect(mark.bottom).toBeLessThanOrEqual(card.bottom);
+    expect(card.bottom - mark.bottom).toBeLessThanOrEqual(16);
+    expect(document.elementFromPoint(mark.left + mark.width / 2, mark.top + mark.height / 2)?.closest('[data-slot="conversation-quote"]')).toBe(arrow);
+  } finally { view.dispose(); }
+});
+it('binds the message menu to the file strip of a message of files alone', async () => {
+  const mountMenu = vi.fn(() => undefined);
+  const view = await mount({ kind: 'message', id: 'files-alone', role: 'user', text: '', at: 1700000000000, conversationPreviousSpeaker: '$owner',
+    attachments: [{ id: 'a', name: 'picture.png', kind: 'image' }] }, 600, { onMessageTextMount: mountMenu });
+  try {
+    expect(view.host.querySelector('[data-user-card]')).toBeNull();
+    const strip = view.host.querySelector<HTMLElement>('.gg-file-rows')!;
+    expect(mountMenu).toHaveBeenCalled();
+    const target = (mountMenu.mock.calls.at(-1) as unknown as [{ root: HTMLElement; menuRoot?: HTMLElement }])[0];
+    expect(target.root).toBe(strip); expect(target.menuRoot).toBe(strip); expect(target.root.isConnected).toBe(true);
+  } finally { view.dispose(); }
+});
+it('mounts one host source control and cleans it when the reference moves from name to bubble', async () => {
   const cleanup = vi.fn(), mountSource = vi.fn(() => cleanup);
   const raw: ChatMessage = { kind: 'message', id: 'host-reference', role: 'assistant', text: 'follow-up', at: 1700000000000,
     sentReplyTo: 'original', conversationReply: { itemId: 'original', text: 'Original', from: 'Other' } };
@@ -805,7 +868,7 @@ it('mounts one host source control and cleans it when the reference moves from n
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     expect(cleanup).toHaveBeenCalledTimes(1); expect(mountSource).toHaveBeenCalledTimes(2);
     expect(view.host.querySelectorAll('[data-slot="conversation-reference"]')).toHaveLength(1);
-    expect(view.host.querySelector('[data-user-message-actions] [data-slot="conversation-reference"]')).not.toBeNull();
+    expect(view.host.querySelector('[data-user-card] [data-bubble-reply-mark] [data-slot="conversation-reference"]')).not.toBeNull();
   } finally { view.dispose(); }
   expect(cleanup).toHaveBeenCalledTimes(2);
 });

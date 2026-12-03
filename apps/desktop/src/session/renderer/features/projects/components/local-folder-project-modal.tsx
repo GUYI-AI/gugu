@@ -18,7 +18,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { cn } from '@renderer/utils/utils';
 import { basenameFromAnyPath } from '@shared/path-name';
 
-export type LocalFolderProjectModalProps = BaseModalProps<string>;
+type LocalFolderProjectModalProps = BaseModalProps<string>;
 
 export function LocalFolderProjectModal({ onClose, onSuccess }: LocalFolderProjectModalProps) {
   const { translate } = useSessionMessages();

@@ -3,14 +3,12 @@ import { confirmOwnedAgentArchive } from '@/lib/archiveOwnedAgent'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { rendererLogger } from '../../lib/log'
-import { Image, Palette } from '@/lib/icons'
+import { Image } from '@/lib/icons'
 import type { AgentSettingsPaneProps } from './types'
 import { useContactsStore } from '../../store/contactsContext'
 import { useAuth } from '../../store/auth'
-import { closeIfMyAssistant } from '../../lib/assistantClose'
 import { useToast } from '../toastContext'
 import { asClass, profileInputClass } from './agentSettingsStyles'
-import { useIsAssistantAvatar } from '../../lib/avatarIdentity'
 import { Avatar } from '../Avatar'
 import { validateAgentAvatarFileCode, type AgentAvatarValidationCode } from '../../lib/agentAvatar'
 import { Button } from '../ui/Button'
@@ -25,9 +23,8 @@ const AVATAR_VALIDATION_KEYS = {
 
 const profileLog = rendererLogger('agents/profile')
 
-export function AgentProfilePane({ agent, onClose, onOpenTab }: AgentSettingsPaneProps) {
+export function AgentProfilePane({ agent, onClose }: AgentSettingsPaneProps) {
   const { t } = useTranslation('agents')
-  const assistant = useIsAssistantAvatar(agent.id)
   const { updateAgentProfile, uploadAgentAvatar, removeOwnedAgent } = useContactsStore()
   const { user } = useAuth()
   const { toast } = useToast()
@@ -94,8 +91,6 @@ export function AgentProfilePane({ agent, onClose, onOpenTab }: AgentSettingsPan
 
   async function handleDelete() {
     if (!isOwnedAgent) return
-    // #7350 删的是咕咕:换成关闭咕咕那一份确认(写清记忆、性格、它开过的会话),这个设置窗让给它。
-    if (closeIfMyAssistant(user?.id, agent.id)) return onClose?.()
     setRemoving(true)
     try {
       if (!(await confirmOwnedAgentArchive(agent.id, agent.display_name, removeOwnedAgent))) { setRemoving(false); return }
@@ -168,18 +163,6 @@ export function AgentProfilePane({ agent, onClose, onOpenTab }: AgentSettingsPan
             但其实是从小图库里发的」这一档。 */}
         <div className={asClass.profileLabel}>{t('settings.profile.avatar')}</div>
         <div className="flex flex-wrap items-center gap-2">
-          {assistant && onOpenTab ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="gg-as-profile-look"
-              onClick={() => onOpenTab('look')}
-            >
-              <Palette aria-hidden="true" className="h-4 w-4" />
-              {t('settings.profile.openStudio')}
-            </Button>
-          ) : null}
           <Button
             type="button"
             variant="secondary"

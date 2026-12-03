@@ -1,6 +1,6 @@
 import { appStateOf, type ReportedAppView } from '../../session/shared/extensions/app-state'
 import type { ExtensionCapability } from '../../session/shared/extensions/manifest'
-import { liveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
+import { liveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { platform } from '../../platform'
 
 const EMPTY: ReportedAppView = { activeSessionId: null, activeProjectId: null, panes: [] }
@@ -17,7 +17,7 @@ export function showPhoneAppView(next: ReportedAppView): () => void {
   return () => { const index = views.indexOf(next); if (index !== -1) { views.splice(index, 1); changed() } }
 }
 
-export function readPhoneAppView(): ReportedAppView { return views.at(-1) ?? EMPTY }
+function readPhoneAppView(): ReportedAppView { return views.at(-1) ?? EMPTY }
 
 export function phoneAppState(capabilities: readonly ExtensionCapability[]) {
   const ids = new Map(Object.values(liveDeviceSessions()).flatMap(({ sessions }) => sessions.flatMap((session) => session.agent ? [[session.conversationId, `user:${session.agent.userId}`] as const] : [])))

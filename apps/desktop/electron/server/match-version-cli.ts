@@ -10,8 +10,7 @@ import { readServerAccount, type ServerAccount } from './server-layout'
 import { readUpdateRecord } from './server-update-state'
 
 const ID = /^[A-Za-z0-9:_-]{1,128}$/
-
-export type MatchArgs =
+type MatchArgs =
   | { mode: 'report'; account: string | null; desktop: string; version: string; protocol: number | null }
   | { mode: 'apply'; account: string | null; version: string; now: boolean }
 
@@ -20,8 +19,8 @@ export function parseMatchArgs(args: readonly string[]): MatchArgs | { error: st
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
     if (!arg.startsWith('--')) return { error: `不认识的参数:${arg}` }
-    const [key, inline] = arg.slice(2).split(/=(.*)/s)
-    values.set(key!, inline ?? (key === 'now' ? '1' : (args[++i] ?? '')))
+    const [key, ...provided] = arg.slice(2).split(/=(.*)/s)
+    values.set(key!, provided.at(0) ?? (key === 'now' ? '1' : (args[++i] ?? '')))
   }
   const account = values.get('account') ?? null
   if (account !== null && !ID.test(account)) return { error: '--account 后面要写账号 id' }
@@ -32,12 +31,6 @@ export function parseMatchArgs(args: readonly string[]): MatchArgs | { error: st
   if (!ID.test(desktop) || !isServerVersion(version)) return { error: '用法:gugu-server match-version --desktop <桌面 id> --version <版本> [--protocol <n>]' }
   const protocol = Number(values.get('protocol'))
   return { mode: 'report', account, desktop, version, protocol: Number.isInteger(protocol) && protocol > 0 ? protocol : null }
-}
-
-export function formatMatchLine(fields: Record<string, string | number | boolean | null>): string {
-  return `${MATCH_MARK} ${Object.entries(fields)
-    .map(([key, value]) => `${key}=${value === null ? '' : typeof value === 'boolean' ? (value ? 1 : 0) : value}`)
-    .join(' ')}`
 }
 
 export type MatchDeps = {
@@ -57,22 +50,46 @@ async function callUpdate(account: ServerAccount, type: string, payload: unknown
   return JSON.parse(answer.reply.toString('utf8')) as DeviceRpcResponse<unknown>
 }
 
+function matchVersions(home: string) {
+  const versions = path.join(home, 'versions')
+  let current: string | null = null
+  try {
+    const directory = fs.realpathSync(path.join(home, 'current'))
+    const version = path.basename(directory)
+    if (path.dirname(directory) === fs.realpathSync(versions) && isServerVersion(version)) current = version
+  } catch { /* An unresolved current is not an installed version. */ }
+  const record = readUpdateRecord(home)
+  return { current, ready: record?.state === 'ready' && fs.existsSync(versionBinary(versions, record.version)) ? record.version : null }
+}
+
+async function awaitRestartOutcome(ready: string, request: number, out: (line: string) => void, err: (line: string) => void, deps: MatchDeps): Promise<number> {
+  const { now = Date.now, waitMs = 10 * 60_000,
+    sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)) } = deps
+  for (const deadline = now() + waitMs; now() < deadline;) {
+    const outcome = readUpdateRecord(deps.home)?.lastOutcome
+    if (outcome?.request === request && outcome.kind !== 'waiting') {
+      if (outcome.kind === 'switched' && outcome.target === ready) { out(`${MATCH_MARK} switched=${ready}`); return 0 }
+      err(outcome.kind === 'rolledBack' ? `${outcome.bad} 启动失败，已回滚到 ${outcome.back ?? 'previous version'}`
+        : `换版请求 ${ready} 未完成: ${outcome.kind}`)
+      return 6
+    }
+    await sleep(500)
+  }
+  err(`等了 ${Math.round(waitMs / 1000)} 秒，未收到这次安装级换版请求的结论。`)
+  return 4
+}
+
 export async function runMatchVersion(args: readonly string[], out: (line: string) => void, err: (line: string) => void, deps: MatchDeps): Promise<number> {
   const parsed = parseMatchArgs(args)
   if ('error' in parsed) { err(parsed.error); return 2 }
   const account = (deps.account ?? readServerAccount)()
   const accountError = accountRequestError(account, parsed.account)
   if (accountError || !account) { err(accountError ?? 'No current account'); return 5 }
-  let current: string | null = null
-  try {
-    const directory = fs.realpathSync(path.join(deps.home, 'current'))
-    if (path.dirname(directory) === fs.realpathSync(path.join(deps.home, 'versions')) && isServerVersion(path.basename(directory))) current = path.basename(directory)
-  } catch { /* An unresolved current is not an installed version. */ }
-  const record = readUpdateRecord(deps.home)
-  const ready = record?.state === 'ready' && fs.existsSync(versionBinary(path.join(deps.home, 'versions'), record.version)) ? record.version : null
+  const { current, ready } = matchVersions(deps.home)
   if (parsed.mode === 'report') {
     const target = ready ?? current
-    out(formatMatchLine({ target, running: deps.runningVersion(account), installed: target !== null, supervisor: deps.supervisorRunning() }))
+    out(`${MATCH_MARK} target=${target ?? ''} running=${deps.runningVersion(account) ?? ''}`
+      + ` installed=${Number(target !== null)} supervisor=${Number(deps.supervisorRunning())}`)
     return 0
   }
   if (!deps.supervisorRunning()) { err('咕咕 server 没在运行:执行 gugu-server start'); return 3 }
@@ -86,23 +103,5 @@ export async function runMatchVersion(args: readonly string[], out: (line: strin
     err(answer.error?.message ?? 'Server did not acknowledge this restart request')
     return 6
   }
-  const now = deps.now ?? Date.now
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)))
-  const waitMs = deps.waitMs ?? 10 * 60_000
-  const deadline = now() + waitMs
-  while (now() < deadline) {
-    const outcome = readUpdateRecord(deps.home)?.lastOutcome
-    if (outcome?.request === receipt.at && outcome.kind !== 'waiting') {
-      if (outcome.kind === 'switched' && outcome.target === ready) {
-        out(formatMatchLine({ switched: ready }))
-        return 0
-      }
-      err(outcome.kind === 'rolledBack' ? `${outcome.bad} 启动失败，已回滚到 ${outcome.back ?? 'previous version'}`
-        : `换版请求 ${ready} 未完成: ${outcome.kind}`)
-      return 6
-    }
-    await sleep(500)
-  }
-  err(`等了 ${Math.round(waitMs / 1000)} 秒，未收到这次安装级换版请求的结论。`)
-  return 4
+  return await awaitRestartOutcome(ready, receipt.at, out, err, deps)
 }

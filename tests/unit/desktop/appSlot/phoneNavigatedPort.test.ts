@@ -2,7 +2,7 @@
 import { rpcQuery } from '../../../support/rpcQuery'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hostAppFrame } from '../../../../apps/desktop/src/components/appSlot/phoneAppHost'
-import { installedExtensions } from '../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions'
+import { installedApps } from '../../../../apps/desktop/src/session/renderer/features/apps/installed-apps'
 import { APP_FRAME_MARKER, SYNC_PORT_WINDOW_MESSAGE } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 
 /**
@@ -28,7 +28,7 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
       rpc: rpcQuery(async (name: string, args: Record<string, unknown>) =>
         name === 'workspace_deletable_as'
           ? { data: args.p_item_ids, error: null }
-          : { data: [{ id: NOTES, chat_id: CHAT, kind: 'document', filename: 'notes.json', version: 1, epoch: 1, parent_id: null, system_role: null, path: 'notes.json' }], error: null }),
+          : { data: [{ id: NOTES, chat_id: CHAT, kind: 'document', filename: 'notes.json', read_only: false, epoch: 1, parent_id: null, system_role: null, path: 'notes.json' }], error: null }),
     }
   },
 }))
@@ -38,7 +38,7 @@ let posted: ReturnType<typeof vi.fn>
 let host: ReturnType<typeof hostAppFrame>
 beforeEach(() => {
   // What the phone has installed is read (nothing): an App's calls are answered against it.
-  installedExtensions.set(['phone'], { extensions: [], invalid: [] } as never)
+  installedApps.set(['phone'], { extensions: [], invalid: [] } as never)
   frame = document.createElement('iframe')
   frame.src = `${ORIGIN}/shelf.html`
   document.body.appendChild(frame)

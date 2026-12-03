@@ -49,6 +49,8 @@ Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
   eventSend() {}, getPathForFile: () => '',
 } });
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 const { hostTimeline } = await import('@renderer/features/sessions/acp/acp-chat-store.test-host');
 
 function replica<T>(initial: T) {
@@ -120,6 +122,15 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
     }),
     getHistory: async () => ({ success: true, data: { turns: historyTurns, count: historyTurns.length,
       nextCursor: null, cursor: { epoch: 'fixture', seq: 0 }, reset: false } }), dispose() {},
+  };
+  // The host shows its runtime's running turn on the timeline, with the runtime's word on which turn runs
+  // (`TimelineRuntime`), as it does on its own replica: the page draws only the timeline.
+  const running = (active: TranscriptTurn | null) => {
+    session.activeTurn.set(active);
+    timeline.show([...historyTurns, ...(active ? [active] : [])], {
+      lifecycle: active ? 'working' : 'ready', activeTurnId: active?.id ?? null, generating: active !== null,
+      backgroundCommandTaskIds: [], backgroundAgentCount: 0,
+    });
   };
   const store = new AcpChatStore(sessionId, 'frames-project');
   cleanup.push(() => store.dispose());
@@ -284,7 +295,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
       queuedPrompts: [{ id: runtimeQueueId, clientMessageId: q!.id, text: q!.text, origin: 'manual', createdAt: Date.now(), updatedAt: Date.now(), attachments: [] }] } as never);
     await paint('runtime-queue-Q');
   }
-  async function activeA() { eventLabel = 'active-A-inject'; session.activeTurn.set(foreground); await paint('active-A'); }
+  async function activeA() { eventLabel = 'active-A-inject'; running(foreground); await paint('active-A'); }
   async function nativeQ(turnId = 'native-Q-turn', itemId = 'native-Q-user') {
     eventLabel = 'native-Q-inject';
     qStarted = true; nativeUserId = itemId;
@@ -293,7 +304,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
     const user = native.items[0];
     if (user?.kind !== 'message' || user.role !== 'user') throw new Error('Fixture user message is missing');
     native.items[0] = { ...user, _meta: { guguClientMessageId: q!.id } };
-    session.activeTurn.set({ ...native, seq: turnId === 'previous-same' ? 0 : 1, startedAt: q!.createdAt - 5_000 });
+    running({ ...native, seq: turnId === 'previous-same' ? 0 : 1, startedAt: q!.createdAt - 5_000 });
     session.sessionState.set({ ...session.sessionState.current(), lifecycle: 'working', activeTurnId: turnId, isGenerating: true, queuedPrompts: [] });
     await paint('native-Q-started');
   }
@@ -303,9 +314,8 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
     await send(); await lifeRow('accepted'); await accept();
     await nativeQ('previous-same', 'previous-same:user');
     historyTurns = [{ ...session.activeTurn.current()!, endedAt: Date.now(), outcome: { kind: 'done' } }];
-    timeline.show(historyTurns);
     eventLabel = 'first-turn-commit-inject';
-    session.activeTurn.set(null); session.sessionState.set(readyState);
+    running(null); session.sessionState.set(readyState);
     await until('first real input is committed history', () => store.chatState.transcript.state.committedTurns.some(turn => turn.id === firstSame.id));
     await paint('first-turn-committed');
     life = { ...life, version: life.version + 1, pending: { count: 0, items: [] } };
@@ -417,8 +427,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
       sentNow = true;
     }
     historyTurns = [{ ...foreground, outcome: { kind: 'done' }, endedAt: Date.now() }];
-    timeline.show(historyTurns);
-    session.activeTurn.set(null); session.sessionState.set(readyState);
+    running(null); session.sessionState.set(readyState);
     await until('foreground completion is in real history', () => store.chatState.transcript.state.committedTurns.some(turn => turn.id === foreground.id));
     if (!sentNow) await releaseQueuedSessionInput(sessionId, historyTurns);
     await until('the idle boundary sends exactly this input', () => received.length === 1);

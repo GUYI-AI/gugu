@@ -1,7 +1,7 @@
 // #6264 别的机器上的会话里点链接(终端、聊天记录):`http://localhost:5173` 指的是**那台机器**上的服务,
 // 要开进这条会话的浏览器格(经 SSH 转端口),❌ 开到这台电脑自己的 5173(照 VS Code 远端终端链接 + 自动转发、Zed #36130)。
 // 这里只是一个口:此刻在看的是别的机器上的会话时,remote-hosts 那边给出怎么开(lib ❌ 反向依赖 features)。
-export type RemoteLinkTarget = {
+type RemoteLinkTarget = {
   /** 这条会话有浏览器格(只有用 SSH 装上的机器有)。 */
   canOpenInBrowserTab: boolean;
   openInBrowserTab(url: string): void;

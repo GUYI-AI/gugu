@@ -48,6 +48,8 @@ export interface ComboboxPopoverProps<T> {
   className?: string;
   contentClassName?: string;
   contentStyle?: React.CSSProperties;
+  /** The host asks to open the list: each change opens it once (same contract as `ComposerModelMenu.openRequest`). */
+  openRequest?: number;
   /** Side for the detail hover card relative to the list popup. Defaults to 'right'. */
   detailSide?: 'top' | 'bottom' | 'left' | 'right';
   /** Align for the detail hover card. Defaults to 'start'. */
@@ -105,6 +107,7 @@ export function ComboboxPopover<T>({
   className,
   contentClassName,
   contentStyle,
+  openRequest,
   detailSide = 'right',
   detailAlign = 'start',
   appearance = 'control',
@@ -113,6 +116,9 @@ export function ComboboxPopover<T>({
   searchLeftAddon,
 }: ComboboxPopoverProps<T>) {
   const [open, setOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (openRequest && !disabled) setOpen(true);
+  }, [openRequest, disabled]);
   const [anchorEl, setAnchorEl] = React.useState<HTMLElement | null>(null);
   const hoverCard = useHoverCard();
 

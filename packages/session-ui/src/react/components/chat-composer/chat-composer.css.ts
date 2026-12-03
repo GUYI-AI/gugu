@@ -804,7 +804,7 @@ export const modelDetailFastThumb = style({
     [`${modelDetailFastSwitch}[aria-checked="true"] &`]: { transform: 'translateX(10px)', backgroundColor: vars.background },
   },
 });
-export const contextThresholdContent = style({ width: '11rem', padding: '0.25rem' });
+const contextThresholdContent = style({ width: '11rem', padding: '0.25rem' });
 export const modelDetailSubmenu = style([contextThresholdContent, { width: '11.5rem', gap: 0 }]);
 export const contextThresholdInput = style({
   width: '100%', minHeight: '2rem', borderRadius: tokenVars.radiusMd, background: 'transparent',
@@ -883,38 +883,6 @@ export const usageBarFill = style({
 
 export const usageBarFillWarn = style({
   backgroundColor: vars.surfaceWarningForeground,
-});
-
-// ── Effort row (footer inside the model popover) ───────────────────────────────
-
-/**
- * 设置面板里的一行(模型 / 推理强度):左标签、右当前值 + ›,点开向右飞出二级。
- * 两行共用这一套样式 —— Codex 里它们是并列且同构的,不是「列表 + 页脚」的主次关系。
- */
-export const settingRow = style({
-  display: 'flex',
-  width: '100%',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  paddingLeft: '0.5rem',
-  paddingRight: '0.5rem',
-  paddingTop: '0.375rem',
-  paddingBottom: '0.375rem',
-  borderRadius: tokenVars.radiusMd,
-  fontSize: fallbackVar(tokenVars.textSm, '13px'),
-  color: vars.foreground,
-  background: 'transparent',
-  border: 'none',
-  cursor: 'default',
-  outline: 'none',
-  selectors: {
-    '&:hover': { backgroundColor: vars.surfaceHover },
-    // @@@state-ladder-mix 开着的下拉是「持久选中」语义,必须比悬浮深一档,否则开没开看不出来。
-    '&[data-popup-open]': { backgroundColor: vars.surfaceSelected },
-    '&:active:not(:disabled)': {
-      backgroundColor: `var(--em-surface-press, ${vars.surfaceSelected})`,
-    },
-  },
 });
 
 /**
@@ -1674,16 +1642,6 @@ export const composerPanelItemName = style({
   color: vars.foreground,
 });
 
-/** 上游 `text-muted-foreground truncate text-xs` —— 第二行,它才是这一行与别行的差别。 */
-export const composerPanelItemDesc = style({
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-  fontSize: tokenVars.textTiny,
-  lineHeight: 1.4,
-  color: vars.foregroundMuted,
-});
-
 // ── 行内厂商图标 ─────────────────────────────────────────────────────────────
 //
 // 厂商是**二级**(owner 2026-09-06:一级是「谁的」)。它不做组头,只出现在两处:
@@ -1716,7 +1674,7 @@ export const composerPanelItemIcon = style({
  * 左右内距相等(owner 11-25「entry 离右边太远、左边太近」):logo 离面板左边 = 勾离面板右边;
  * 勾那一列只有 14px,没选中的行不再空出 `composerPanelItem` 那 2.25rem 的勾位。
  */
-export const MODEL_ROW_INLINE_PADDING = '1rem';
+const MODEL_ROW_INLINE_PADDING = '1rem';
 export const modelPanelItemCompact = style({
   alignItems: 'center',
   paddingTop: '0.375rem',
@@ -1819,36 +1777,6 @@ export const modelDetailSummary = style({
   color: vars.foreground,
 });
 
-/** 事实两列:标签灰、值正文色。 */
-export const modelDetailFacts = style({
-  margin: 0,
-  display: 'grid',
-  gridTemplateColumns: 'auto 1fr',
-  columnGap: '0.75rem',
-  rowGap: '0.125rem',
-  fontSize: tokenVars.textTiny,
-  lineHeight: tokenVars.textTinyLineHeight,
-});
-
-export const modelDetailFactLabel = style({ color: vars.foregroundMuted });
-
-/** 「开通会员后可用」那张卡里的模型名:一行一个,好扫。 */
-export const modelDetailList = style({
-  margin: 0,
-  padding: 0,
-  listStyle: 'none',
-  display: 'grid',
-  rowGap: '0.125rem',
-  fontSize: tokenVars.textTiny,
-  lineHeight: tokenVars.textTinyLineHeight,
-});
-
-export const modelDetailFactValue = style({
-  margin: 0,
-  minWidth: 0,
-  overflowWrap: 'anywhere',
-});
-
 /** The custom-model action scrolls with the list, following its divider. */
 export const modelPanelActions = style({
   marginTop: '0.25rem',
@@ -1901,16 +1829,8 @@ export const modelPanelActionRow = style({
   },
 });
 
-/**
- * 「升级解锁更多模型」用 info 前景,与「去登录」同一色:一眼看得出是去路。整行宽,长文案折行不裁(#7123)。
- */
 // 图标位与模型行同一列、同一条中线(`composerPanelItemIcon` 那 3px 下压只属于两段式的行)。
 globalStyle(`${modelPanelActionRow} > ${composerPanelItemIcon}`, { marginTop: 0 });
-
-export const modelPanelUpgrade = style([
-  modelPanelActionRow,
-  { color: vars.surfaceInfoForeground },
-]);
 
 /** 触发器上那枚,不需要 `mt` —— 触发器是单行、垂直居中。 */
 export const modelTriggerIcon = style({

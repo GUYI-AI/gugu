@@ -8,7 +8,7 @@ import { icon } from './icon';
  * ⚠️ 它的授权服务只声明 `authorization_code`,不发续期令牌 ⇒ 令牌到期后咕咕续不上,
  * 集成页如实显示「授权已失效,请重新连接」(product spec「续不上时」),❌ 显示成还连着。
  */
-export const DIDA_MCP_URL = 'https://mcp.dida365.com';
+const DIDA_MCP_URL = 'https://mcp.dida365.com';
 
 const plugin = defineIntegrationPlugin(
   {

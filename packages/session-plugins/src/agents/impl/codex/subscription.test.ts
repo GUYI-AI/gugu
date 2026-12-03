@@ -1,9 +1,45 @@
+import { ChildProcess } from 'node:child_process';
+import { PassThrough, Writable } from 'node:stream';
 import type { AgentAuthContext } from '@gugu/session-core/agents/plugins';
+import { spawnOwnedChild } from '@gugu/session-core/exec';
 import { describe, expect, it, vi } from 'vitest';
-import { customProviderOf, planFromAuthJson, readCodexPlan, readCodexUsage, windowsFromUsage } from './subscription';
+import { customProviderOf, planFromAuthJson, readCodexPlan, readCodexUsage, windowsFromUsage, withCodexAppServer } from './subscription';
 
 const requestUsage = vi.hoisted(() => vi.fn());
 vi.mock('../../helpers/subscription-http', () => ({ requestSubscriptionJson: requestUsage }));
+vi.mock('@gugu/session-core/exec', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gugu/session-core/exec')>()),
+  spawnOwnedChild: vi.fn(),
+}));
+
+it('acknowledges initialization in the turn that consumes the winning response', async () => {
+  const controller = new AbortController();
+  const cancelled = new Error('cancelled');
+  const stdout = new PassThrough();
+  const acknowledged = vi.fn();
+  const child = Object.assign(new ChildProcess(), {
+    stdout,
+    stdin: new Writable({ write(chunk, _encoding, done) {
+      const request: { id: number; method: string } = JSON.parse(chunk.toString());
+      if (request.method === 'initialize') {
+        queueMicrotask(() => {
+          stdout.write(JSON.stringify({ id: request.id, result: {} }) + '\n');
+          // Cancel after the response race settles, before another async wrapper could resume.
+          queueMicrotask(() => queueMicrotask(() => controller.abort(cancelled)));
+        });
+      }
+      if (request.method === 'initialized') acknowledged(controller.signal.aborted);
+      done();
+    } }),
+  });
+  const stop = vi.fn(async () => {});
+  vi.mocked(spawnOwnedChild).mockReturnValueOnce({ child, stop, kill: vi.fn() });
+
+  await expect(withCodexAppServer({ cli: 'fixture', env: {} }, async () => {}, { signal: controller.signal }))
+    .rejects.toBe(cancelled);
+  expect(acknowledged).toHaveBeenCalledExactlyOnceWith(false);
+  expect(stop).toHaveBeenCalledTimes(1);
+});
 
 function jwt(payload: Record<string, unknown>): string {
   const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');

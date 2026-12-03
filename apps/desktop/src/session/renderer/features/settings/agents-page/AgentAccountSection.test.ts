@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentCapabilities, AgentPayload } from '@shared/core/agents/agent-payload';
 import { AgentAccountSection } from './AgentAccountSection';
 import { LibraryHostProvider, type LibraryHost } from '@renderer/features/library/library-host';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 const mocks = vi.hoisted(() => ({
   auth: null as AuthStatusModelState | null,
@@ -180,8 +183,9 @@ describe('AgentAccountSection', () => {
   };
 
   /**
-   * #2507 owner 2026-11-12:「任意 agent 都能有登录选项」「你非得每个都不一样干嘛」—— 每一家都是同一块「连接」:
-   * 当前连接 + 添加连接(与订阅页那一行同一块)。从前 Claude / Codex 一种、其余家一行「账号 · 登录」,现在只有一种。
+   * #2507 owner 2026-11-12:「任意 agent 都能有登录选项」「你非得每个都不一样干嘛」—— 每一家都由同一块渲染,读同一份数据。
+   * owner 2026-11-30 批的简化稿:能存多个号的家(Claude / Codex / Antigravity)和能接 Key 的家照旧是「当前账号 + 添加账号」;
+   * 只能登 CLI 自己那一个号的家,那一块只有一行:状态 + 「登录」,点了直接进登录(`agentSignsInOnly`)。
    */
   it.each([{ provider: 'claude', declared: false }, { provider: 'claude', declared: true }, { provider: 'codex', declared: false }, { provider: 'codex', declared: true }])('$provider declared=$declared: native 未登录时不列、写「没有」,添加连接就地给;❌ 把用户送进会被拒绝的 native 登录', async ({ provider, declared }) => {
     mocks.auth = { status: { kind: 'unauthenticated' }, login: null };
@@ -193,16 +197,17 @@ describe('AgentAccountSection', () => {
     expect(mocks.signIn).not.toHaveBeenCalled();
   });
 
-  it.each([['cli-login', CLI_LOGIN], ['acp-authenticate', ACP_AUTH]] as const)('声明了 %s 的家:同一块「连接」,❌ 另一行「账号 · 登录」', async (_kind, auth) => {
+  it.each([['cli-login', CLI_LOGIN], ['acp-authenticate', ACP_AUTH]] as const)('只能登一个号(%s)的家:一行状态加「登录」,❌「当前账号 / 添加账号」', async (_kind, auth) => {
     mocks.auth = { status: { kind: 'unauthenticated' }, login: null };
     await render(agent(auth));
-    await connectionBlock('test-cli');
+    await act(async () => {
+      await vi.waitFor(() => expect(container.querySelector('[data-testid="subscription-sign-in-test-cli"]')).not.toBeNull());
+    });
     expect(container.querySelectorAll('[data-testid="connection-block-test-cli"]')).toHaveLength(1);
-    expect(container.querySelector('[data-testid="subscription-add-test-cli"]')).not.toBeNull();
-    // 只有账号登录(没接 Key):添加连接下面那行照实写。
-    expect(container.textContent).toContain('agentsPage.connectionAddHintAccount');
-    expect(container.querySelector('[data-testid="agent-account-status"]')).toBeNull();
-    expect(container.querySelector('[data-testid="agent-account-sign-in"]')).toBeNull();
+    expect(container.textContent).toContain('agentsPage.accountRow:Test CLI');
+    expect(container.textContent).toContain('subscriptions.connections.signIn');
+    expect(container.querySelector('[data-testid="subscription-add-test-cli"]')).toBeNull();
+    expect(container.querySelector('[data-testid="subscription-no-connection-test-cli"]')).toBeNull();
   });
 
   it('vendor-key accounts share the connection section without custom model fields', async () => {

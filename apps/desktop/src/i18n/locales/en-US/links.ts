@@ -1,0 +1,8 @@
+export default {
+  "task": "View work: {{title}}",
+  "unavailable": "This reference was removed or is not accessible",
+  "fileOnSenderMachine": "This path is on the sender's device and cannot be opened here.",
+  "fileHostOffline": "The device storing this file is offline. Try again when it is online.",
+  "fileMissing": "This file was deleted or is not accessible.",
+  "fileOpenFailed": "This file could not be opened. Please try again later."
+} as const;

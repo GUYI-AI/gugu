@@ -144,7 +144,7 @@ export async function listAgents(
  */
 export type AgentSelector = { guguUserId: string } | { providerSessionId: string }
 
-export function agentMatchesSelector(agent: LocalAgentRecord, selector: AgentSelector): boolean {
+function agentMatchesSelector(agent: LocalAgentRecord, selector: AgentSelector): boolean {
   if ('guguUserId' in selector) {
     return Boolean(selector.guguUserId) && agent.gugu_user_id === selector.guguUserId
   }

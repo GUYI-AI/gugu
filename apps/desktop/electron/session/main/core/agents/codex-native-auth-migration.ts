@@ -109,26 +109,22 @@ export async function reconcileCodexNativeReference(options: {
       if (value.identity === native.identity) {
         if (candidate.id !== 'native' && candidate.id !== 'managed-live') aliases.add(candidate.id);
         if (selected === candidate.id) defaultId = 'native';
-        moves.push({ path: candidate.path, destination: join(stateRoot, 'native-oauth-removed', op, `${moves.length}.json`), hash: digest(value.text), discard: true });
-      } else if (candidate.id === 'native') {
-        // An independent Gugu sign-in must survive when the terminal uses another account.
-        if (known.has(value.identity)) {
-          moves.push({ path: candidate.path, destination: join(stateRoot, 'native-oauth-removed', op, `${moves.length}.json`), hash: digest(value.text), discard: true });
-          continue;
-        }
+      } else if (candidate.id !== 'native') {
+        continue;
+      } else if (!known.has(value.identity)) {
+        // Keep an independent Gugu sign-in once, preferring the live managed generation.
         const id = `local-${digest(value.identity).slice(0, 32)}`;
         const destination = join(options.vaultRoot(id), 'auth.json');
-        if (moves.some(move => move.destination === destination && !move.discard)) {
-          // The live managed generation comes first; a leftover inactive copy is not a second account.
-          moves.push({ path: candidate.path, destination: join(stateRoot, 'native-oauth-removed', op, `${moves.length}.json`), hash: digest(value.text), discard: true });
+        if (!moves.some(move => move.destination === destination && !move.discard)) {
+          const existing = await document(destination);
+          if (existing && digest(existing.text) !== digest(value.text)) throw new Error('Independent Codex sign-in already has different credentials; retry after selecting its account');
+          retained.set(id, { id, name: 'Codex account' });
+          if (candidate.path === join(options.managedRoot, 'auth.json') && selected === 'native') defaultId = id;
+          moves.push({ path: candidate.path, destination, hash: digest(value.text), discard: false });
           continue;
         }
-        const existing = await document(destination);
-        if (existing && digest(existing.text) !== digest(value.text)) throw new Error('Independent Codex sign-in already has different credentials; retry after selecting its account');
-        retained.set(id, { id, name: 'Codex account' });
-        if (candidate.path === join(options.managedRoot, 'auth.json') && selected === 'native') defaultId = id;
-        moves.push({ path: candidate.path, destination, hash: digest(value.text), discard: false });
       }
+      moves.push({ path: candidate.path, destination: join(stateRoot, 'native-oauth-removed', op, `${moves.length}.json`), hash: digest(value.text), discard: true });
     }
     if (aliases.has(defaultId)) defaultId = 'native';
     const current = rows.find(row => row.accountId === 'native')?.meta?.harnessConnection?.nativeOAuth;
@@ -152,7 +148,7 @@ export async function reconcileCodexNativeReference(options: {
     if ((await sourceDocument(join(source, 'auth.json')))?.identity !== journal.commit.identity) throw new Error('Native Codex account changed during migration');
     const current = await document(move.path);
     const moved = await document(move.destination);
-    if (current && digest(current.text) !== move.hash || moved && digest(moved.text) !== move.hash) throw new Error('Gugu Codex credentials changed during migration; nothing further was removed');
+    if ([current, moved].some(file => file && digest(file.text) !== move.hash)) throw new Error('Gugu Codex credentials changed during migration; nothing further was removed');
     if (current) {
       if (moved) throw new Error('Credential migration destination already exists');
       await rename(move.path, move.destination);

@@ -2,7 +2,7 @@ import { observer } from 'mobx-react-lite';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow';
 import { copySessionId } from '@renderer/features/sessions/copy-session-id';
-import { forkTask } from '@renderer/features/sessions/fork-task';
+import { startSessionFork } from '@renderer/features/sessions/fork-session';
 import { sidebarPinMenuAction } from '@renderer/features/sidebar/sidebar-pin';
 import { setPinnedToSidebar } from '@renderer/features/sidebar/sidebar-pin-actions';
 import { rowPinOf } from '@renderer/features/sidebar/row-pin';
@@ -10,7 +10,7 @@ import { useNavigate } from '@renderer/lib/layout/navigation-actions';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { valueOf } from '@/lib/replica';
 import { agentForksOn } from '@shared/core/agents/agent-payload';
-import { sessionMenu, type SessionMenuAction } from '@/session/shared/session-menu';
+import { sessionMenu, type SessionMenuAction } from '@renderer/lib/session-menu';
 import { menuTableIcon, menuTableLabel } from '@/components/menuTablePresentation';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { requestSessionReload } from '@renderer/features/sessions/request-session-reload';
@@ -27,7 +27,7 @@ import { LegacyDmHistoryDialog } from '@/components/legacy-dm-history/LegacyDmHi
 import { useLegacyDmHistoryEntry } from '@/components/legacy-dm-history/useLegacyDmHistoryEntry';
 
 /**
- * 一条会话的动作在页签右键里的那一份 —— 动作表是 session/shared/session-menu.ts 那一张(与侧栏行、聊天列表里我的
+ * 一条会话的动作在页签右键里的那一份 —— 动作表是 session/renderer/lib/session-menu.ts 那一张(与侧栏行、聊天列表里我的
  * agent 那一行、手机会话菜单同一张),这里只接上页签能跑的处理。
  *
  * 它们原来在聊天栏标题行的「⋯」里;会话的名字搬到它自己的页签上之后,这些动作跟着名字走:那枚页签的右键
@@ -77,7 +77,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
       const result = await requestSessionReload({ sessionId: pending.sessionId, reason: 'manual' });
       if (!result.ok) {
         showConfirm({
-          title: translate('task.manualReload'),
+          title: translate('session.manualReload'),
           description: result.error ?? '',
           confirmLabel: translate('common.close'),
           onSuccess: () => undefined,
@@ -98,14 +98,14 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
           pinned: session.data.isPinned === true,
           setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
         });
-        const sidebarPin = pin.row === 'chat' ? null : sidebarPinMenuAction({ parentSessionId: session.data.parentSessionId, isPinnedToSidebar: session.data.isPinnedToSidebar });
+        const sidebarPin = sidebarPinMenuAction({ isPinnedToSidebar: session.data.isPinnedToSidebar });
         const harness = agents?.find((agent) => agent.id === session.data.providerId);
         const run: Partial<Record<SessionMenuAction, () => void>> = {
           pin: () => pin.setPinned(!pin.pinned),
           'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin'),
           rename,
           archive: () => requestArchiveSession({ projectId, sessionId }),
-          fork: () => forkTask({ projectId, sessionId, navigate, translate }),
+          fork: () => startSessionFork({ projectId, sessionId, navigate, translate }),
           'copy-id': () => void copySessionId(sessionId),
           reload: () => setPendingReload({ sessionId }),
           'legacy-history': () => setLegacySessionId(sessionId),
@@ -143,7 +143,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
           if (!next && !reloading) setPendingReload(null);
         }}
         reason="manual"
-        target={translate('task.manualReload')}
+        target={translate('session.manualReload')}
         isReloading={reloading}
         onConfirm={confirmReload}
       />

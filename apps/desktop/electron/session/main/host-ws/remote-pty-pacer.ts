@@ -12,9 +12,9 @@ import type { HostWsServerMessage } from '@shared/lib/ipc/host-ws-protocol';
 import type { PtyScreenSnapshot } from '../core/pty/pty-screen';
 import { log } from '../lib/logger';
 
-export const REMOTE_PTY_FLUSH_MS = 100;
-export const REMOTE_PTY_BYTES_PER_SEC = 8 * 1024;
-export const REMOTE_PTY_BURST = 32 * 1024;
+const REMOTE_PTY_FLUSH_MS = 100;
+const REMOTE_PTY_BYTES_PER_SEC = 8 * 1024;
+const REMOTE_PTY_BURST = 32 * 1024;
 
 const PTY_DATA_PREFIX = 'pty:data.';
 /** RIS:终端整个复位,随后的快照从一块白屏画起(快照自己恢复各模式)。 */

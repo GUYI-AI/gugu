@@ -12,7 +12,7 @@ export type IdentityPlace = {
   folderDisplay: string | null;
 };
 
-export function shortenHome(path: string, home: string | null): string {
+function shortenHome(path: string, home: string | null): string {
   if (!home) return path;
   const base = home.replace(/[\\/]+$/, '');
   if (!base) return path;

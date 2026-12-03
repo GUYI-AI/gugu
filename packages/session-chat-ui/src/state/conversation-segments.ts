@@ -6,7 +6,7 @@ import { processHookNotice } from '@session-chat/lib/hook-notice';
 import type { ChatItem, ChatMessage, TranscriptTurn } from '@session-chat/model';
 import { turnProcessId } from './turn-fold';
 
-export type ConversationSegment = {
+type ConversationSegment = {
   kind: 'segment';
   id: string;
   items: ChatItem[];
@@ -25,7 +25,7 @@ export type ConversationSegment = {
   toggleId?: string;
   fullReply?: true;
 };
-export type ConversationBlock = { kind: 'input'; item: ChatItem } | ConversationSegment;
+type ConversationBlock = { kind: 'input'; item: ChatItem } | ConversationSegment;
 
 /**
  * A finished subagent, a finished background command and a context compaction are part of the agent's own work:
@@ -33,13 +33,13 @@ export type ConversationBlock = { kind: 'input'; item: ChatItem } | Conversation
  * 新的气泡段落，现在是接续之前气泡段落」). They fold into the process like any step. A failed compaction keeps its
  * own row: the user has to see that nothing was compacted.
  */
-export function continuesConversationSegment(item: ChatItem): boolean {
+function continuesConversationSegment(item: ChatItem): boolean {
   return item.kind === 'subagent-done-tool-call' || item.kind === 'background-command-done-tool-call'
     || (item.kind === 'compaction' && item.status !== 'failed');
 }
 
 /** A turn joined onto the one before it; `resumedAfterIdle` holds the idle stretch (maybe 0) keyed by the first joined item. */
-export type ContinuedTurn = TranscriptTurn & { resumedAfterIdle?: ReadonlyMap<string, number> };
+type ContinuedTurn = TranscriptTurn & { resumedAfterIdle?: ReadonlyMap<string, number> };
 
 /**
  * A turn the agent opened by itself because one of its tasks finished (or its context was compacted) carries on the
@@ -67,7 +67,7 @@ export function canBeContinued(turn: TranscriptTurn): boolean {
 }
 
 /** `turn` appended to `previous`: one turn under `previous`'s id, so its process line, fold state and anchors stay put. */
-export function joinContinuedTurn(previous: ContinuedTurn, turn: TranscriptTurn): ContinuedTurn {
+function joinContinuedTurn(previous: ContinuedTurn, turn: TranscriptTurn): ContinuedTurn {
   const first = turn.items[0];
   const idle = previous.endedAt !== undefined && turn.startedAt !== undefined ? Math.max(0, turn.startedAt - previous.endedAt) : 0;
   const resumedAfterIdle = new Map(previous.resumedAfterIdle);
@@ -110,13 +110,13 @@ export function joinContinuedTurns(turns: readonly TranscriptTurn[]): ContinuedT
   return out;
 }
 
-export function conversationSpoken(item: ChatItem): item is ChatMessage {
+function conversationSpoken(item: ChatItem): item is ChatMessage {
   return item.kind === 'message' && item.role === 'assistant' && !!item.text.trim()
     && !isGuguSilence(item.text) && !processHookNotice(item);
 }
 
 /** Authentic event clocks only. Older provider replays deliberately have no wall clock. */
-export function conversationEventAt(item: ChatItem): number | undefined {
+function conversationEventAt(item: ChatItem): number | undefined {
   if ('at' in item && typeof item.at === 'number') return item.at;
   if (item.kind === 'compaction') return item.startedAt;
   return undefined;
@@ -213,8 +213,7 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     }
     const question = 'toolCallId' in item && isQuestionOrPlanToolName(toolCallName(item));
     // Context and engine boundaries keep their chronological place outside process folds.
-    if (question || (item.kind === 'compaction' && !continuesConversationSegment(item)) || item.kind === 'context-reset'
-      || (item.kind === 'session-notice' && item.code !== 'provider-notice' && !hookSpeakerOfNotice(item))) {
+    if (question || boundaryItem || (item.kind === 'session-notice' && item.code !== 'provider-notice' && !hookSpeakerOfNotice(item))) {
       close(at, item.id);
       blocks.push({ kind: 'input', item });
       pendingInput = false;

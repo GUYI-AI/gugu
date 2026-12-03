@@ -57,41 +57,40 @@ export function pieceSender(piece: Extract<ForwardPiece, { kind: 'text' }>, name
   return (piece.senderId ? names.knownName(piece.senderId) : undefined) ?? piece.sender ?? nameOf(null, names)
 }
 
-/**
- * One forward into each picked chat. Words (text messages and plain text) go as one message: the note, then each piece
- * quoted under who said it, one piece too (a line forwarded alone is the one that most needs its speaker). Files, widgets
- * and cards go as themselves, after the words, then files from no chat; with nothing to quote, the note follows them.
- * The message carrying the note addresses whom the note @-ed, the way a message typed in that chat would.
- *
- * Chats are written to one after another; `sent` hears each one done, so a failure part-way (the outbox refusing a write)
- * can tell which chats already have their copy.
- */
-export async function forwardToChats(pieces: readonly ForwardPiece[], targetChatIds: readonly string[], note: ForwardNote, io: Send & Names,
-  sent: (chatId: string) => void = () => {}): Promise<void> {
-  const words: { quote: ForwardQuoteItem; message?: MessageItem }[] = []
+function prepareForwardPieces(pieces: readonly ForwardPiece[], names: Names) {
+  const words: ForwardQuoteItem[] = []
   const own: MessageItem[] = []
-  // Made before the first write: a failure to make them (an App that will not pack) sends nothing anywhere.
-  const uploads = (await Promise.all(pieces.flatMap((piece) => piece.kind === 'files' ? [piece.files()] : []))).flat()
+  let source: MessageItem | undefined
   for (const piece of pieces) {
     if (piece.kind === 'files' || piece.kind === 'folder') continue
     if (piece.kind === 'text') {
-      if (piece.text.trim()) words.push({ quote: { sender: pieceSender(piece, io), text: piece.text } })
+      if (piece.text.trim()) words.push({ sender: pieceSender(piece, names), text: piece.text })
       continue
     }
     const { message } = piece
     if (message.content_type !== 'text') { own.push(message); continue }
     if (message.retracted_at || !message.content?.trim()) continue
-    words.push({ message, quote: {
-      sender: piece.sender ?? nameOf(message.sender_user_id, io),
+    source ??= message
+    words.push({
+      sender: piece.sender ?? nameOf(message.sender_user_id, names),
       text: message.content,
-      replyTo: message.reply_to_content ? { sender: message.reply_to_sender_user_id ? nameOf(message.reply_to_sender_user_id, io) : io.unknownName, text: markdownPlainText(message.reply_to_content) } : null,
-    } })
+      replyTo: message.reply_to_content ? { sender: message.reply_to_sender_user_id ? nameOf(message.reply_to_sender_user_id, names) : names.unknownName, text: markdownPlainText(message.reply_to_content) } : null,
+    })
   }
-  const quoted = words.length > 0
-  const body = quoted ? forwardQuote(words.map(word => word.quote), note.text) : null
+  return { words, own, source }
+}
+
+/** Quote by speaker in one message. The note carries its @s and follows files when there are no quotes.
+ *  Report each completed chat so partial retries send only the remaining copies. */
+async function forwardToChats(pieces: readonly ForwardPiece[], targetChatIds: readonly string[], note: ForwardNote, io: Send & Names,
+  sent: (chatId: string) => void = () => {}): Promise<void> {
+  // Made before the first write: a failure to make them (an App that will not pack) sends nothing anywhere.
+  const uploads = (await Promise.all(pieces.flatMap((piece) => piece.kind === 'files' ? [piece.files()] : []))).flat()
+  // The first quoted chat message preserves source rights and the forwarded badge.
+  const { words, own, source } = prepareForwardPieces(pieces, io)
+  const body = words.length ? forwardQuote(words, note.text) : null
+  const noteText = note.text.trim()
   const addressed = { toUserIds: note.toUserIds }
-  // A chat message among the words keeps the link to where they came from (read rights, the forwarded badge).
-  const source = words.find(word => word.message)?.message
   const together = sendsForwardedTogether(own)
   for (const chatId of targetChatIds) {
     const landed = new Map([...together].map(([group, size]) => [group, { id: crypto.randomUUID(), size }]))
@@ -106,7 +105,7 @@ export async function forwardToChats(pieces: readonly ForwardPiece[], targetChat
     for (const piece of pieces) if (piece.kind === 'folder') await io.forwardMessage(piece.file, chatId)
     // The uploads are a row once this returns; the note after them is delivered after them.
     const uploaded = uploads.length ? await io.sendAttachmentsToChat(chatId, uploads) : undefined
-    if (!quoted && note.text.trim()) await io.sendMessageToChat(chatId, note.text.trim(), { ...addressed, ...(uploaded ? { dependsOn: uploaded } : {}) })
+    if (body === null && noteText) await io.sendMessageToChat(chatId, noteText, { ...addressed, ...(uploaded ? { dependsOn: uploaded } : {}) })
     sent(chatId)
   }
 }
@@ -122,7 +121,7 @@ export function useForwardToChats() {
 
 /** Names as this account's chat store knows them. */
 export function useForwardNames(): Names {
-  const { identitiesById } = useChatStore('identitiesById')
+  const { identitiesById }: { identitiesById: Partial<ChatContextValue['identitiesById']> } = useChatStore('identitiesById')
   const { user } = useAuth()
   useTranslation('messaging') // re-renders on a language change, so the label below is read again
   const unknownName = unknownMemberName()

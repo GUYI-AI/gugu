@@ -5,9 +5,63 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { chatForCapabilities } from './bridge-protocol';
 import { folderElsewhereRefusal, notOnSessionMachine } from './machine-call';
-import { APP_RUNTIME_ENTRY, chatListOptionsOf, FRAME_TYPE, encodeAuthFrame, encodeCloseFrame, encodeSyncUpdateFrame, fileRefOf, injectAppRuntime, isBareFrame, placeKey, placeOf, readAuthAnswer, readCloseFrame, readFrameHead, readSyncStatus, splitRoutingKey, workspaceSession, workspaceTarget, folderWorkspace, workspaceFolder } from './app-runtime-protocol';
+import { APP_RUNTIME_ENTRY, chatListOptionsOf, FRAME_TYPE, encodeAuthFrame, encodeCloseFrame, encodeSyncUpdateFrame, fileRefOf, injectAppRuntime, isBareFrame, OPEN_AMONG_MAX, openingViewOf, placeKey, placeOf, readAuthAnswer, readCloseFrame, readFrameHead, readSyncStatus, splitRoutingKey, workspaceSession, workspaceTarget, folderWorkspace, workspaceFolder } from './app-runtime-protocol';
 
 const TAG = `<script src="${APP_RUNTIME_ENTRY}"></script>`;
+
+describe('openingViewOf', () => {
+  const chat = '6f1c2b84-3d1e-4c3a-9f0e-0a1b2c3d4e5f';
+  const workspace = 'project:p-1';
+
+  it('keeps chat images in page order, including entries with no chat, and drops duplicates and other places', () => {
+    const clicked = { id: 'clicked', chat };
+    const among = [
+      null, { id: '' }, { id: 7 },
+      { id: 'workspace-image', workspace }, { id: 'elsewhere', chat: 'other-chat' },
+      { id: 'before' }, clicked, { id: 'before', chat }, { id: 'after', chat },
+    ];
+    expect(openingViewOf(clicked, { among })).toEqual({ among: ['before', 'clicked', 'after'] });
+    expect(openingViewOf({ id: 'clicked' }, { among })).toEqual({ among: ['elsewhere', 'before', 'clicked', 'after'] });
+  });
+
+  it('uses only the working copy named by the click', () => {
+    const clicked = { id: 'docs/clicked.jpg', workspace };
+    const among = [clicked, { id: 'other-copy.jpg', workspace: 'project:p-2' }, { id: 'chat.jpg', chat }, { id: 'docs/next.jpg', workspace }];
+    expect(openingViewOf(clicked, { among })).toEqual({ among: ['docs/clicked.jpg', 'docs/next.jpg'] });
+  });
+
+  it('omits the image list for a name, a missing click, a single distinct image, or a non-array list', () => {
+    const clicked = { chat, id: 'clicked' };
+    const neighbor = { chat, id: 'neighbor' };
+    expect(openingViewOf({ chat, name: 'clicked.jpg' }, { among: [clicked, neighbor] })).toEqual({});
+    expect(openingViewOf(clicked, { among: [neighbor, { id: 'other' }] })).toEqual({});
+    expect(openingViewOf(clicked, { among: [clicked, clicked] })).toEqual({});
+    expect(openingViewOf(clicked, { among: clicked })).toEqual({});
+  });
+
+  it.each([0, 275, 549])('keeps a full bounded slice around image %s', (index) => {
+    const among = Array.from({ length: 550 }, (_, i) => ({ id: String(i), chat }));
+    const start = index === 0 ? 0 : index === 275 ? 25 : 50;
+    expect(openingViewOf({ id: String(index), chat }, { among })).toEqual({
+      among: among.slice(start, start + OPEN_AMONG_MAX).map(({ id }) => id),
+    });
+  });
+
+  it('preserves page coordinates and size, independently of the image list', () => {
+    const origin = { x: -4, y: 3.5, width: 12, height: 6 };
+    expect(openingViewOf({ chat, name: 'clicked.jpg' }, { origin: { ...origin, extra: 1 } })).toEqual({ origin });
+  });
+
+  it.each([
+    { x: Number.POSITIVE_INFINITY, y: 2, width: 3, height: 4 },
+    { x: 1, y: '2', width: 3, height: 4 },
+    { x: 1, y: 2, width: 0, height: 4 },
+    { x: 1, y: 2, width: 3, height: -4 },
+  ])('omits the invalid box %j without omitting eligible images', (origin) => {
+    const clicked = { id: 'clicked', chat };
+    expect(openingViewOf(clicked, { among: [clicked, { id: 'other', chat }], origin })).toEqual({ among: ['clicked', 'other'] });
+  });
+});
 
 /** A frame the way the Hocuspocus provider writes one: key, type, then the payload. */
 function frame(key: string, type: number, write: (e: encoding.Encoder) => void = () => {}): Uint8Array {

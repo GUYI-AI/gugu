@@ -36,9 +36,9 @@ export type TokenScanStats = {
  */
 export function configRootsFor(
   nativeHome: NativeHome,
-  agentHome: { root: string; env: Record<string, string> },
-  processEnv: NodeJS.ProcessEnv = process.env
+  agentHome: { root: string; env: Record<string, string> }
 ): string[] {
+  const processEnv = process.env;
   const roots = [
     agentHome.env[nativeHome.envVar],
     ...nativeHomeRoots(nativeHome, processEnv, agentHome.root || homedir()),
@@ -62,7 +62,7 @@ async function mapWithConcurrency<T>(items: readonly T[], limit: number, run: (i
  * 解析结果的内存层。库缓存(`usage_token_file_cache`,单机实测约 11 MB JSON)只在它的生命期里灌入一次
  * ({@link hydrateParsedFileMemory}),之后每次扫描只 stat 文件、命中就直接用已解析的条目。
  */
-export type ParsedFileMemory = {
+type ParsedFileMemory = {
   files: Map<string, { size: number; mtimeMs: number; parsed: ParsedLogFile }>;
 };
 

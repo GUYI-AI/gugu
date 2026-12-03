@@ -10,8 +10,8 @@
  * 纯函数,好让「窗口内重试、窗口外报错、别的错误码不重试」三条各有一条会红的判据。
  * @returns 下一次重试要等多久;null = 不重试,按错误处理。
  */
-export const RECORD_WAIT_WINDOW_MS = 45_000
-export const RECORD_WAIT_RETRY_MS = 2_000
+const RECORD_WAIT_WINDOW_MS = 45_000
+const RECORD_WAIT_RETRY_MS = 2_000
 export function recordWaitDelay(code: string | null, elapsedMs: number): number | null {
   if (code !== 'record_not_found') return null
   if (elapsedMs >= RECORD_WAIT_WINDOW_MS) return null
@@ -40,7 +40,7 @@ export function recordWaitDelay(code: string | null, elapsedMs: number): number 
  * @param attempt 这是第几次失败(第一次失败传 1)。
  * @returns 下次重试等多久;null = 别重试了,按错误处理。
  */
-export const TRANSIENT_LOAD_CODES = new Set(['record_unreadable', 'timeline_failed', 'empty_reply', 'timeout'])
+const TRANSIENT_LOAD_CODES = new Set(['record_unreadable', 'timeline_failed', 'empty_reply', 'timeout'])
 export const LOAD_RETRY_DELAYS_MS = [600, 1_500, 3_000]
 
 export function loadRetryDelay(input: {

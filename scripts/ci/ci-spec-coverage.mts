@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util'
 import picomatch from 'picomatch'
 import ts from 'typescript'
 import { pinnedWorkflow } from './check-verdict.mts'
-import { hasVerifiedDocsClassifier } from './docs-filter-contract.mts'
+import { contractRunDue, dbRunDue, fullRunDue, hasVerifiedDocsClassifier, selfClassifies } from './docs-filter-contract.mts'
 
 /** Parsed workflow YAML / manifest / reporter JSON: untyped input, validated where each field is read. */
 type Parsed = ReturnType<typeof JSON.parse>
@@ -21,6 +21,9 @@ export interface CoverageManifestGroup {
   workflow?: string
   job?: string
   requiredGate?: string
+  /** "full": the job runs only when the classifier's `full` output is true. Must match the workflow. */
+  pullRequestScope?: string
+  event?: 'workflow_dispatch'
 }
 
 export interface CoverageManifest {
@@ -67,7 +70,7 @@ type ParsedSource = ts.SourceFile & { parseDiagnostics: ts.DiagnosticWithLocatio
 
 const TEST_ROOTS = ['tests/e2e', 'tests/integration']
 export const NO_NEW_E2E: string = '❌ 不再新增 e2e 用例;验收证据写成单元测试(必要时把被测逻辑重构成可注入依赖的纯函数)。'
-  + 'tests/e2e/ 只留 PR CI 的 ci-local 真跑的那几条,且不接受豁免(#6270)'
+  + 'tests/e2e/ 只留 workflow_dispatch 全套 CI 真跑的那几条,且不接受豁免(#6270)'
 const SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/
 const DECLARATION_PROPERTIES = new Set(['describe', 'each', 'fixme', 'only', 'skip'])
 // eslint-disable-next-line no-control-regex -- 这条正则的**用途**就是剥 ANSI 转义序列,\x1B 是它的本分
@@ -428,14 +431,35 @@ function resolvedEnvironment(assignment: Record<string, unknown>, label: string,
   return result
 }
 
-// A single reviewed exception to unconditional test execution: documentation-only PRs.
-// Changed/added test files can never qualify as docs-only. Arbitrary job/step conditions
-// remain rejected so a new spec cannot silently disappear from the required test graph.
-function docsTestGuard(workflow: Parsed, job: Parsed, condition = job.if): boolean {
+// The reviewed test conditions are decided by the verified classifier:
+// `tests` (false only for documentation-only PRs; a changed test file is never docs-only) and `full`
+// (true on workflow_dispatch and matching PRs), plus `browser` (workflow_dispatch only).
+// Arbitrary job/step conditions remain rejected so a new spec cannot silently disappear from the
+// required test graph. A job that runs the same classifier as its own second step (selfClassifies) may guard
+// its later steps on that step's outputs instead of waiting for `changes`.
+type UnitRoute = 'unit-hosted' | 'unit-mac'
+type ClassifierGuard = 'tests' | 'full' | 'browser' | UnitRoute | 'db' | 'contract'
+const MANUAL_BROWSER_STEP = "github.event_name == 'workflow_dispatch'"
+
+function classifierGuard(workflow: Parsed, job: Parsed, condition = job.if): ClassifierGuard | undefined {
   const needs = typeof job.needs === 'string' ? [job.needs] : (job.needs ?? [])
-  return condition === "needs.changes.outputs.tests == 'true'"
-    && needs.includes('changes')
-    && hasVerifiedDocsClassifier(workflow)
+  if (selfClassifies(workflow, job)) {
+    if (condition === "steps.classify.outputs.tests == 'true'") return 'tests'
+    if (condition === "steps.classify.outputs.full == 'true'") return 'full'
+  }
+  if (!needs.includes('changes') || !hasVerifiedDocsClassifier(workflow)) return undefined
+  if (condition === "needs.changes.outputs.tests == 'true'") return 'tests'
+  if (condition === "needs.changes.outputs.full == 'true'") return 'full'
+  if (condition === "needs.changes.outputs.db == 'true'") return 'db'
+  if (condition === "needs.changes.outputs.contract == 'true'") return 'contract'
+  if (condition === "needs.changes.outputs.browser == 'true'") return 'browser'
+  if (condition === "needs.changes.outputs.unit-hosted == 'true'") return 'unit-hosted'
+  if (condition === "needs.changes.outputs.unit-mac == 'true'") return 'unit-mac'
+  return undefined
+}
+
+function docsTestGuard(workflow: Parsed, job: Parsed, condition = job.if): boolean {
+  return classifierGuard(workflow, job, condition) !== undefined
 }
 
 export function collectAutomaticRunnerCommands({
@@ -443,21 +467,31 @@ export function collectAutomaticRunnerCommands({
   changedPaths,
   packageScripts,
   baseRef = 'dev',
-  eventAction = 'synchronize'
+  eventAction = 'synchronize',
+  event = 'pull_request',
+  unitRoute = 'unit-hosted',
 }: {
   workflows: WorkflowEntry[]
   changedPaths: string[]
   packageScripts: Record<string, string>
   baseRef?: string
   eventAction?: string
+  event?: 'pull_request' | 'workflow_dispatch'
+  unitRoute?: UnitRoute
 }): RunnerCommand[] {
   const commands: RunnerCommand[] = []
+  const dispatch = event === 'workflow_dispatch'
+  const fullDue = dispatch || fullRunDue(changedPaths)
+  // `db` and `contract` are lower bounds from the paths alone (the classifier may also set them from file content).
+  const dbDue = dispatch || dbRunDue(changedPaths)
+  const contractDue = dispatch || contractRunDue(changedPaths)
+  const alternateUnitRoute = unitRoute === 'unit-hosted' ? 'unit-mac' : 'unit-hosted'
   const visit = (
     entry: WorkflowEntry,
     prefix = '',
     ancestors: string[] = [],
     conditional = false,
-    docsInput = false
+    boundInput: ClassifierGuard | undefined = undefined,
   ): void => {
     for (const [id, job] of Object.entries<Parsed>(entry.workflow.jobs ?? {})) {
       const jobId = prefix + id
@@ -475,10 +509,11 @@ export function collectAutomaticRunnerCommands({
           (triggers && typeof triggers === 'object' && Object.hasOwn(triggers, 'workflow_call'))
         if (!callable) throw new Error(`${job.uses} is not callable`)
         const needs = typeof job.needs === 'string' ? [job.needs] : (job.needs ?? [])
-        const boundDocsInput = job.with?.['tests-required'] === '${{ needs.changes.outputs.tests }}'
-          && needs.includes('changes')
-          && hasVerifiedDocsClassifier(entry.workflow)
-        visit(child, `${jobId}/`, [...ancestors, job.uses], conditional || job.if !== undefined, boundDocsInput)
+        const binding = /^\$\{\{ needs\.changes\.outputs\.(tests|full|unit-hosted|unit-mac|db|contract) \}\}$/.exec(String(job.with?.['tests-required']))
+        const childInput = binding && needs.includes('changes') && hasVerifiedDocsClassifier(entry.workflow)
+          ? binding[1] as ClassifierGuard
+          : undefined
+        visit(child, `${jobId}/`, [...ancestors, job.uses], conditional || job.if !== undefined, childInput)
       }
       for (const [stepIndex, step] of (job.steps ?? []).entries() as IterableIterator<
         [number, Parsed]
@@ -487,12 +522,20 @@ export function collectAutomaticRunnerCommands({
         const rawCommands = extractRunnerCommands(step.run, packageScripts)
         if (rawCommands.length === 0) continue
         const label = `${entry.path} job ${jobId} step ${stepIndex + 1}`
-        const documentedGuard = docsTestGuard(entry.workflow, job)
-          || (docsInput && job.if === "${{ inputs.tests-required == 'true' }}")
-        if (conditional || (job.if !== undefined && !documentedGuard)
-          || (step.if !== undefined && !docsTestGuard(entry.workflow, job, step.if))) {
+        const jobGuard = classifierGuard(entry.workflow, job)
+          ?? (job.if === "${{ inputs.tests-required == 'true' }}" ? boundInput : undefined)
+        const stepGuard = step.if === MANUAL_BROWSER_STEP && entry.path === '.github/workflows/ci-mac-session.yml'
+          ? 'browser' : step.if === undefined ? undefined : classifierGuard(entry.workflow, job, step.if)
+        if (conditional || (job.if !== undefined && jobGuard === undefined)
+          || (step.if !== undefined && stepGuard === undefined)) {
           throw new Error(`${label} condition prevents reliable execution derivation`)
         }
+        // A `full`-guarded command runs on this pull request only if the classifier sets full=true for its paths.
+        if ((jobGuard === 'full' || stepGuard === 'full') && !fullDue) continue
+        if ((jobGuard === 'db' || stepGuard === 'db') && !dbDue) continue
+        if ((jobGuard === 'contract' || stepGuard === 'contract') && !contractDue) continue
+        if ((jobGuard === 'browser' || stepGuard === 'browser') && !dispatch) continue
+        if (jobGuard === alternateUnitRoute || stepGuard === alternateUnitRoute) continue
         const workingDirectory =
           step['working-directory'] ??
           job.defaults?.run?.['working-directory'] ??
@@ -502,17 +545,20 @@ export function collectAutomaticRunnerCommands({
         }
         for (const assignment of matrixAssignments(job, `${entry.path} job ${jobId}`)) {
           const expandedRun = applyMatrix(step.run, assignment, label)
+          const env = resolvedEnvironment(assignment, label, entry.workflow.env, job.env, step.env)
           for (const command of extractRunnerCommands(expandedRun, packageScripts)) {
-            if (command.args.some((argument) => /\$(?:\{?[A-Za-z_]|\()/.test(argument))) {
+            const { args } = command
+            if (args.some((argument) => /\$(?:\{?[A-Za-z_]|\()/.test(argument))) {
               throw new Error(
                 `${label} has dynamic runner arguments that cannot be collected reliably`
               )
             }
             commands.push({
               ...command,
+              args,
               workflow: entry.path,
               job: jobId,
-              env: resolvedEnvironment(assignment, label, entry.workflow.env, job.env, step.env)
+              env,
             })
           }
         }
@@ -520,7 +566,8 @@ export function collectAutomaticRunnerCommands({
     }
   }
   for (const entry of workflows) {
-    if (workflowRunsForPullRequest(entry.workflow, changedPaths, baseRef, eventAction)) visit(entry)
+    if (dispatch ? triggerConfig(entry.workflow, 'workflow_dispatch') !== undefined
+      : workflowRunsForPullRequest(entry.workflow, changedPaths, baseRef, eventAction)) visit(entry)
   }
   return commands.filter((command, index, all) => {
     const key = `${command.runner}\0${command.args.join('\0')}\0${JSON.stringify(command.env)}`
@@ -702,7 +749,7 @@ function internalCollectOne(): void {
   }
 }
 
-export function loadCoverageWorkflowInventory(root: string): WorkflowEntry[] {
+export function loadCoverageWorkflowInventory(root: string, fetchMissingPins = false): WorkflowEntry[] {
   const output = execFileSync(
     'git',
     ['ls-files', '-z', '--', '.github/workflows/*.yml', '.github/workflows/*.yaml'],
@@ -717,10 +764,18 @@ export function loadCoverageWorkflowInventory(root: string): WorkflowEntry[] {
       const pin = pinnedWorkflow(job.uses, `${workflowPath} job ${id}`)
       if (ancestors.includes(job.uses) || ancestors.length >= 8)
         throw new Error('cyclic or excessive reusable coverage inventory')
-      const bytes = execFileSync('git', ['show', `${pin.sha}:${pin.path}`], {
-        cwd: root,
-        encoding: 'utf8'
+      const show = () => execFileSync('git', ['show', `${pin.sha}:${pin.path}`], {
+        cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
       })
+      let bytes: string
+      try {
+        bytes = show()
+      } catch (error) {
+        // The pinned source-check runner may have checked out only the merge commit and its parents.
+        if (!fetchMissingPins || pin.sha === undefined) throw error
+        execFileSync('git', ['fetch', '--no-tags', '--no-write-fetch-head', '--depth=1', 'origin', pin.sha], { cwd: root })
+        bytes = show()
+      }
       reusableWorkflows[job.uses] = read(pin.path, bytes, [...ancestors, job.uses])
     }
     return {
@@ -759,14 +814,18 @@ export function auditChangedSpecExecution({
 }): ChangedSpecExecutionResult {
   const candidates = changedPaths.filter(isChangedExecutionCandidate).sort()
   if (candidates.length === 0) return { candidates, commands: [], executed: [], gaps: [] }
-  const commands = collectAutomaticRunnerCommands({ workflows, changedPaths, packageScripts, baseRef, eventAction })
-  const executed = new Set<string>()
+  const routes: UnitRoute[] = workflows.some((entry) => entry.path === '.github/workflows/ci.yml'
+    && entry.workflow.jobs?.['unit-mac'])
+    ? ['unit-hosted', 'unit-mac'] : ['unit-hosted']
+  const profiles = routes.map((unitRoute) =>
+    collectAutomaticRunnerCommands({ workflows, changedPaths, packageScripts, baseRef, eventAction, unitRoute }))
+  const commands = [...new Map(profiles.flat().map((command) => [JSON.stringify(command), command])).values()]
   const perCommand = collectFiles === collectRunnerFiles
     ? collectRunnerFilesMany(root, commands)
     : commands.map((command) => collectFiles(root, command))
-  for (const files of perCommand) {
-    for (const file of files) executed.add(file)
-  }
+  const filesByCommand = new Map(commands.map((cmd, index) => [JSON.stringify(cmd), perCommand[index]]))
+  const perRoute = profiles.map((profile) => new Set(profile.flatMap((cmd) => filesByCommand.get(JSON.stringify(cmd)) ?? [])))
+  const executed = new Set([...perRoute[0]].filter((file) => perRoute.every((route) => route.has(file))))
   const gaps = candidates.filter((file) => !executed.has(file))
   return { candidates, commands, executed: [...executed].sort(), gaps }
 }
@@ -811,9 +870,14 @@ function validateWorkflowExecutor(
     return []
   }
 
+  const dispatchOnly = executor.event === 'workflow_dispatch'
+  if (executor.event !== undefined && !dispatchOnly) errors.push(`${label} has an unsupported event`)
+  if (dispatchOnly && triggerConfig(workflow, 'workflow_dispatch') === undefined) {
+    errors.push(`${label} workflow is not triggered by workflow_dispatch`)
+  }
   const pullRequest = workflow?.on?.pull_request
-  if (pullRequest === undefined) errors.push(`${label} workflow is not triggered by pull_request`)
-  if (pullRequest && (pullRequest.paths || pullRequest['paths-ignore'])) {
+  if (!dispatchOnly && pullRequest === undefined) errors.push(`${label} workflow is not triggered by pull_request`)
+  if (!dispatchOnly && pullRequest && (pullRequest.paths || pullRequest['paths-ignore'])) {
     errors.push(`${label} workflow pull_request trigger is path-filtered`)
   }
 
@@ -832,6 +896,16 @@ function validateWorkflowExecutor(
   for (const step of runnerSteps) {
     if (step.if !== undefined && !docsTestGuard(workflow, job, step.if)) errors.push(`${label} runner step has an if condition`)
     if (step['continue-on-error'] !== undefined) errors.push(`${label} runner step uses continue-on-error`)
+  }
+  const jobGuard = classifierGuard(workflow, job)
+  const fullOnly = [job.if, ...runnerSteps.map((step: Parsed) => step.if)]
+    .some((condition) => condition !== undefined && classifierGuard(workflow, job, condition) === 'full')
+  if (dispatchOnly !== (jobGuard === 'browser') || (dispatchOnly && executor.pullRequestScope !== undefined)) {
+    errors.push(`${label} must declare event workflow_dispatch exactly when the job is guarded by needs.changes.outputs.browser`)
+  }
+  if (!dispatchOnly && (fullOnly !== (executor.pullRequestScope === 'full')
+    || (executor.pullRequestScope !== undefined && executor.pullRequestScope !== 'full'))) {
+    errors.push(`${label} must declare "pullRequestScope": "full" exactly when its job or runner steps are guarded by needs.changes.outputs.full`)
   }
 
   const requiredGate = workflow?.jobs?.[executor.requiredGate]
@@ -863,10 +937,11 @@ function validateWorkflowExecutor(
     const commands = collectAutomaticRunnerCommands({
       workflows: [{ path: executor.workflow, workflow: selectedWorkflow }],
       changedPaths: ['tests/e2e/ci/automatic-discovery.spec.ts'],
+      event: dispatchOnly ? 'workflow_dispatch' : 'pull_request',
       packageScripts,
     })
     if (commands.length === 0) {
-      errors.push(`${label} job produced no automatic pull_request runner commands`)
+      errors.push(`${label} job produced no runner commands for the declared event`)
       return []
     }
     return collectExecutorFiles(root, commands)
@@ -965,7 +1040,7 @@ export function auditCoverage({
   const discoveredSet = new Set(discovered)
   for (const spec of discovered) {
     if (!registrations.has(spec) && spec.startsWith('tests/e2e/')) {
-      errors.push(`e2e spec not run by any automatic PR executor: ${spec}; ${NO_NEW_E2E}`)
+      errors.push(`e2e spec not run by any declared CI executor: ${spec}; ${NO_NEW_E2E}`)
       continue
     }
     if (!registrations.has(spec)) {
@@ -1042,6 +1117,7 @@ function runCli(): void {
       head: values.head,
       baseRef: values['base-ref'] ?? process.env.GITHUB_BASE_REF ?? 'dev',
       eventAction: values['event-action'] ?? 'synchronize',
+      workflows: loadCoverageWorkflowInventory(root, process.env.GITHUB_ACTIONS === 'true'),
     })
     reportChangedSpecExecution(changedResult)
   }

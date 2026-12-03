@@ -18,6 +18,7 @@ import { programCall } from './program-call';
  *   when the gateway did not stamp it.
  * - `model` is the model gugu runs that session on (`gugu/model`, as `listAgents()` gives it), absent when it never chose one;
  *   `modelLabel` its name in the model menu (`gugu/modelLabel`), absent for an engine's own model.
+ * - `agentFace` (69) is the calling agent's face at a public image address (`gugu/agentFace`), absent on an older host.
  * - `run` runs inside its call (`_meta['gugu/call']`, minted by main for this one call): every `gugu.*` verb made from
  *   it, awaited or not, says that call, and is answered as its agent while the call runs (program-call.ts).
  * - What `run` returns is the answer: a string as it is, anything else as its JSON. A throw is an error answer with
@@ -32,7 +33,7 @@ import { programCall } from './program-call';
 
 /** Who called and from where: each field from its `_meta` key, as gugu's gateway stamped it; one it did not stamp is absent, never empty. */
 const STAMP = { agent: 'gugu/agent', session: 'gugu/sessionId', workspaceRoot: 'gugu/workspaceRoot', model: 'gugu/model', modelLabel: 'gugu/modelLabel',
-  agentName: 'gugu/agentName', taskTitle: 'gugu/taskTitle', callId: 'gugu/call' } as const;
+  agentName: 'gugu/agentName', taskTitle: 'gugu/taskTitle', agentFace: 'gugu/agentFace', callId: 'gugu/call' } as const;
 export type ToolCall = { [field in keyof typeof STAMP]?: string } & { signal: AbortSignal };
 
 function callOf(meta: Record<string, unknown> | undefined, signal: AbortSignal): ToolCall {

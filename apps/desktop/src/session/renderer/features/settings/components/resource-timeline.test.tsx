@@ -20,6 +20,8 @@ const rig = vi.hoisted(() => ({ charts: [] as ChartProps[], history: vi.fn(), po
 vi.mock('mobx-react-lite', () => ({ observer: (component: unknown) => component }));
 vi.mock('@visactor/react-vchart', () => ({ VChart: (props: ChartProps) => { rig.charts.push(props); return <div />; } }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { resourceMonitor: { get snapshot() { return rig.snapshot; }, get samplingFailure() { return rig.failure; } } } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/features/command-palette/resource-monitor-view', () => ({
   ResourceMonitorView: ({ live, header }: { live: boolean; header: ReactNode }) => <div data-testid="process-table" data-live={String(live)}>{header}</div>,
 }));

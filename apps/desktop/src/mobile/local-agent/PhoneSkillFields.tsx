@@ -3,9 +3,9 @@ import { Switch } from '@/components/ui/Switch'
 import { SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives'
 import { useTranslation } from 'react-i18next'
 import '@/components/session-watch/create-controls-catalog'
-import { phoneSkillCharacterCount, type PhoneSkillLimits, type PhoneTaskSkill } from './phoneTaskSkills'
+import { phoneSkillCharacterCount, type PhoneSkillLimits, type PhoneSessionSkill } from './phoneSessionSkills'
 
-export function PhoneSkillFields({ skill, limits, disabled, onChange }: { skill: PhoneTaskSkill; limits: PhoneSkillLimits; disabled: boolean; onChange: (skill: PhoneTaskSkill) => void }) {
+export function PhoneSkillFields({ skill, limits, disabled, onChange }: { skill: PhoneSessionSkill; limits: PhoneSkillLimits; disabled: boolean; onChange: (skill: PhoneSessionSkill) => void }) {
   const { t } = useTranslation('mobileCreateControls')
   return (
     <div className="gg-phone-skill-fields" data-testid="phone-skill-fields">

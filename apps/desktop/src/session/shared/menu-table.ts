@@ -14,16 +14,16 @@
  * 4. Irreversible, rare and felt by every member (dissolve a group, delete a topic): in no menu; at the bottom of that
  *    object's own settings page.
  * Archive is not destructive: it has undo and a restore in history, and it is how every task ends, so it is the last
- * top-level row. A menu of at most {@link SHORT_MENU} rows is not folded: it shows every row flat, in the same order;
- * a 更多 that would hold a single row shows it in place (ui/Menu MenuFold). The phone draws the same order flat
- * ({@link menuLayout}), so desktop and phone never differ in order.
+ * top-level row. A row that says `fold` is always under 更多, however short the menu (owner 11-29: one rule, every menu the
+ * same shape); a 更多 that would hold a single row shows it in place (ui/Menu MenuFold). The phone draws the same order
+ * flat ({@link menuLayout}), so desktop and phone never differ in order.
  */
 
 /** A label in the catalog it lives in: `session` = the task page's messages, the others = that i18next namespace. */
 export type MenuLabel = { ns: 'session' | 'messaging' | 'contacts'; key: string }
 
 export type MenuIcon =
-  | 'read' | 'unread' | 'pin' | 'unpin' | 'sidebar' | 'sidebar-off' | 'rename' | 'bell' | 'archive' | 'fork' | 'copy'
+  | 'read' | 'pin' | 'unpin' | 'sidebar' | 'sidebar-off' | 'rename' | 'bell' | 'archive' | 'fork' | 'copy'
   | 'reload' | 'history' | 'trash' | 'chat' | 'alias' | 'leave' | 'hide' | 'window'
 
 export type MenuTableItem<A extends string> = {
@@ -59,16 +59,12 @@ export function entryItems<E extends string, A extends string>(
   })
 }
 
-/** A menu this short shows every row flat: a 更多 would hide one or two rows behind a click for no room saved. */
-export const SHORT_MENU = 4
-
 /**
  * Where each row of a menu goes (@@@menu-order): top level, then 更多; destructive rows last of 更多. Every renderer —
  * the desktop menus and the phone's flat list, which draws `[...top, ...more]` — lays a menu out through this, so the
  * order cannot differ between them.
  */
 export function menuLayout<T extends { fold?: true; danger?: boolean }>(items: readonly T[]): { top: T[]; more: T[] } {
-  if (items.length <= SHORT_MENU) return { top: [...items.filter((item) => !item.danger), ...items.filter((item) => item.danger)], more: [] }
   const folded = items.filter((item) => item.fold || item.danger)
   return { top: items.filter((item) => !item.fold && !item.danger), more: [...folded.filter((item) => !item.danger), ...folded.filter((item) => item.danger)] }
 }

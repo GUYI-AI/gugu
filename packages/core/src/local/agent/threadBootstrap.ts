@@ -10,9 +10,11 @@ export interface ThreadMessageRow {
   senderUserId: string | null
   content: string
   createdAt: string
+  /** The message's seq in its chat (`#N` in tools); absent when the backend read did not return one. */
+  seq?: number
 }
 
-export interface ThreadBootstrapOptions {
+interface ThreadBootstrapOptions {
   // 本 agent 的 gugu_user_id —— 历史里自己说过的话标注成「你」，避免 agent 误以为是别人。
   selfAgentUserId: string
   // 可选：把 sender_user_id 解析成可读名（咕咕号/昵称）。缺省直接用 id。
@@ -43,7 +45,7 @@ export function buildThreadBootstrapBody(
     : id === opts.selfAgentUserId ? 'you (this agent)' : opts.labelFor?.(id) ?? id
   const lines = usable.map((r) => {
     const t = hhmm(r.createdAt)
-    return `${t ? `[${t}] ` : ''}${label(r.senderUserId)}: ${oneLine(r.content)}`
+    return `${t ? `[${t}] ` : ''}${r.seq === undefined ? '' : `#${r.seq} `}${label(r.senderUserId)}: ${oneLine(r.content)}`
   })
   // 超长时从**最新**端保留（丢最旧的几行），thread 前情近的更相关。
   let kept = lines

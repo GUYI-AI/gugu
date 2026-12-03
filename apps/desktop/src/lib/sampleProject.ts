@@ -15,7 +15,7 @@ const KEY = 'sampleProject'
 const log = rendererLogger('sample-project')
 const listeners = new Set<(userId: string) => void>()
 
-export function parseSampleProject(config: Record<string, unknown>): SampleProjectState | null {
+function parseSampleProject(config: Record<string, unknown>): SampleProjectState | null {
   const value = config[KEY]
   if (value === undefined) return null
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid sample project state')
@@ -31,11 +31,6 @@ export function parseSampleProject(config: Record<string, unknown>): SampleProje
 /** Read failures propagate: the caller shows no sample and logs, ❌ guesses either way. */
 export async function readSampleProject(userId: string): Promise<SampleProjectState | null> {
   return parseSampleProject(await readOwnSettings(userId, 'user'))
-}
-
-export async function readSampleProjectShown(userId: string): Promise<boolean> {
-  const state = await readSampleProject(userId)
-  return state !== null && !state.dismissed
 }
 
 /** The main window is already mounted under the intro, so whoever shows the sample re-reads on change. */

@@ -51,7 +51,7 @@ export function onBirthGroupJoinEvent(cb: (event: { conversationId: string; join
 }
 
 /** 按会话所在机器分流的壳口(本机那一份由 `local` 给)。 */
-export function machineAwareShellPort(local: SessionShellPort): SessionShellPort {
+function machineAwareShellPort(local: SessionShellPort): SessionShellPort {
   const machineOf = (sessionId: string | undefined) =>
     sessionId ? machineRegistry.machineOf(sessionId) : null
   return {
@@ -67,7 +67,7 @@ export function machineAwareShellPort(local: SessionShellPort): SessionShellPort
       const card = await machinePort(machine).agentCard(sessionId)
       return local.shareAgent(sessionId, card)
     },
-    openFeedback: () => local.openFeedback(),
+    openFeedback: (context) => local.openFeedback(context),
     ensureAgentAddress: (input) => {
       const machine = machineOf(input.sessionId)
       return machine ? machinePort(machine).ensureAgentAddress(input) : local.ensureAgentAddress(input)

@@ -2,7 +2,8 @@
 // 发送都是本机那一套,只是数据问那台机器(LibraryHost + rpc 按实体所在机器路由)。
 // 项目与机器解耦:这里不再按路径找 / 建项目。选了项目时,那台机器上它绑的本地项目由项目块的文件夹选择定好了(projectId);
 // 没选项目 = 那台机器的任务工作区(#609)。
-import { replica, useReplica } from '@/lib/replica';
+import { sshLinkNoticeReason } from '@/lib/sshLinkNotice';
+import { refreshFailure, replica, useReplica, valueOf } from '@/lib/replica';
 import { onMachineReconnected } from '@renderer/lib/machine-clients';
 import { cloudWakeFailureText, TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
 import { machineNotice, useMachineNotice } from '@renderer/features/remote-hosts/machine-notice';
@@ -21,18 +22,18 @@ export function describeImplicitProjectFailure(failure: unknown, translate: Tran
   if (failure instanceof ImplicitSessionHomeProjectError) {
     switch (failure.reason) {
       case 'unavailable':
-        return translate('task.homeProjectUnavailable');
+        return translate('session.homeProjectUnavailable');
       case 'pending':
-        return translate('task.homeProjectPending');
+        return translate('session.homeProjectPending');
       case 'create-failed':
-        return translate('task.homeProjectCreateFailed');
+        return translate('session.homeProjectCreateFailed');
       case 'open-failed':
         return failure.detail
-          ? translate('task.homeProjectOpenFailedDetail', { detail: failure.detail })
-          : translate('task.homeProjectOpenFailed');
+          ? translate('session.homeProjectOpenFailedDetail', { detail: failure.detail })
+          : translate('session.homeProjectOpenFailed');
     }
   }
-  return translate('task.homeProjectFailed', {
+  return translate('session.homeProjectFailed', {
     detail: failure instanceof Error ? failure.message : String(failure)
   });
 }
@@ -41,7 +42,7 @@ export function describeImplicitProjectFailure(failure: unknown, translate: Tran
  * 在别的机器上准备项目失败:线上的事(那台机器的咕咕 server 太旧 / 此刻问不到)说成人话,
  * ❌ 把传输层的原文(英文的「连接已断开」之类)摆给人;那台机器自己答的失败照旧走上面那条。
  */
-export function describeMachineProjectFailure(failure: unknown, device: string, translate: Translate): string {
+function describeMachineProjectFailure(failure: unknown, device: string, translate: Translate): string {
   if (failure instanceof ImplicitSessionHomeProjectError) return describeImplicitProjectFailure(failure, translate);
   const code = remoteErrorCode(failure);
   if (code && TOO_OLD_CODES.has(code)) return translate('deviceScope.serverTooOld', { device });
@@ -49,24 +50,24 @@ export function describeMachineProjectFailure(failure: unknown, device: string, 
   return describeImplicitProjectFailure(failure, translate);
 }
 
-export type MachineCreateTarget = {
+type MachineCreateTarget = {
   deviceId: string;
   /** 那台机器上这个项目的本地项目(项目块定好的);缺省 = 那台机器的任务工作区。 */
   projectId?: string;
 };
 
 /** That machine's task workspace (#609), ensured again on reconnect or a new composer (it may have come back without it). */
-const machineTaskWorkspace = replica({
+const machineSessionWorkspace = replica({
   name: 'machineTaskWorkspace',
   scope: 'account',
   networkMode: 'always',
   read: async (_owner, deviceId: string): Promise<string> => {
-    const id = await remoteHostsStore.ensureTaskWorkspace(deviceId);
+    const id = await remoteHostsStore.ensureSessionWorkspace(deviceId);
     if (!id) throw new ImplicitSessionHomeProjectError('unavailable');
     return id;
   },
   fresh: Infinity,
-  watch: { group: (deviceId) => deviceId, start: (_owner, deviceId) => onMachineReconnected(deviceId, () => { void machineTaskWorkspace.refresh(deviceId); }) },
+  watch: { group: (deviceId) => deviceId, start: (_owner, deviceId) => onMachineReconnected(deviceId, () => { void machineSessionWorkspace.refresh(deviceId); }) },
 });
 
 export type MachineCreateContext = {
@@ -91,34 +92,28 @@ export function useMachineCreateContext(target: MachineCreateTarget | null): Mac
   const connection = target ? remoteHostsStore.connectionState(target.deviceId) : null;
   const connected = connection === 'connected';
   // #7199 选了一台睡着的云电脑做目标 ❌ 当场叫醒:新建框里开始输入才叫(useWakeCloudOnInput,看一眼不该扣积分);
-  // 醒了线自己连上、项目照常解析、发送键自己亮;草稿一直留着。
   // Held while the machine is away (❌ "not known" every time the line drops); a failed read again is no project.
-  const workspace = useReplica(machineTaskWorkspace, target && !target.projectId ? [target.deviceId] : null, { read: connected });
-  const failure = workspace.state === 'error' || workspace.state === 'value' ? workspace.error : null;
+  const workspace = useReplica(machineSessionWorkspace, target && !target.projectId ? [target.deviceId] : null, { read: connected });
+  const failure = refreshFailure(workspace);
   const label = device?.label ?? target?.deviceId ?? '';
   // 选着的机器掉线了:右下角那条提示说(重连第几次 → 离线 / 失败,或 → 已连上),输入框照旧可写、写好的内容留着(不重挂)。
-  useMachineNotice(
-    target?.deviceId ?? null,
-    label,
-    target
-      ? machineNotice({
-          connection,
-          label: device?.label ?? null,
-          dials: remoteHostsStore.dialsSinceOpen(target.deviceId),
-          wakeFailure: wakeFailureLine(target.deviceId, label, translate),
-          signInExpiredAt: device?.signInExpiredAt,
-          notices: device?.notices,
-          serverUpdate: device?.serverUpdate,
-          signIn: () => void remoteHostsStore.signIn(target.deviceId),
-          translate,
-        })
-      : null,
-    translate
-  );
+  // Actionable SSH notices belong to the shared device card. A deliberate disconnect stays quiet.
+  const sharedNotice = sshLinkNoticeReason(device?.sshLink ?? null);
+  const notice = () => target && machineNotice({
+    connection, label: device?.label ?? null,
+    dials: remoteHostsStore.dialsSinceOpen(target.deviceId),
+    wakeFailure: wakeFailureLine(target.deviceId, label, translate),
+    signInExpiredAt: device?.signInExpiredAt,
+    notices: device?.notices,
+    serverUpdate: device?.sshLink ? undefined : device?.serverUpdate,
+    deviceId: target.deviceId,
+    signIn: () => void remoteHostsStore.signIn(target.deviceId),
+    translate,
+  });
+  useMachineNotice(sharedNotice || connection === 'disconnected' ? null : target?.deviceId ?? null, label, notice(), translate);
   if (!target) return null;
   return {
-    projectId: target.projectId ?? (workspace.state === 'value' && !failure ? workspace.value : undefined),
-    // 它一回来发送键自己亮。
+    projectId: target.projectId ?? (failure ? undefined : valueOf(workspace)),
     blockReason: failure ? describeMachineProjectFailure(failure, label, translate) : null,
     blocked: !connected,
     isContextPending: connected && !target.projectId && workspace.state === 'unknown',

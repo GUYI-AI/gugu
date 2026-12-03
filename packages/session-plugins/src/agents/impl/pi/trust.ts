@@ -7,7 +7,7 @@ import type { RuntimeArgvTrustBehavior } from '@gugu/session-core/agents/plugins
  * Evidence: @earendil-works/pi-coding-agent@0.85.1 `pi --help` (mac1, 2026-09-07):
  * `--approve, -a Trust project-local files for this run`.
  */
-export const PI_TRUST_ARGS = Object.freeze(['--approve'] as const);
+const PI_TRUST_ARGS = Object.freeze(['--approve'] as const);
 
 export function buildPiTrustBehavior(): RuntimeArgvTrustBehavior {
   return {

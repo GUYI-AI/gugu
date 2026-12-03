@@ -33,6 +33,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
   sidebarStore: { rowProjectIdOf: (id: string) => id, projectMembersOf: (id: string) => [id], placement: { entries: new Map() } },
   appState: { navigation: { currentViewId: 'home', viewParamsStore: {}, revalidate: () => {} } },
 }))
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state')
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} }
+})
 vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
   getGitRepositoryStore: () => undefined,
   getProjectStore: (projectId: string) => ({ id: projectId, name: projectId, data: { id: projectId, name: projectId, path: fixtures.folders[projectId]?.[0]?.path ?? '' } }),

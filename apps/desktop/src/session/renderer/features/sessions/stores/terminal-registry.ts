@@ -1,8 +1,9 @@
 import { observable } from 'mobx';
 import { TerminalManagerStore } from '@renderer/features/sessions/terminals/terminal-manager';
 import { bindLocalTerminals } from '../workspace-backend/local-workspace-backend';
+import { bindTerminalLookup } from './terminal-lookup';
 
-export class TerminalRegistry {
+class TerminalRegistry {
   private readonly entries = observable.map<string, TerminalManagerStore>();
 
   acquire(sessionId: string, projectId: string): TerminalManagerStore {
@@ -29,3 +30,5 @@ export const terminalRegistry = new TerminalRegistry();
 
 // 终端页签经工作区后端找这条会话的终端(本机这一份就是这里)。
 bindLocalTerminals((sessionId) => terminalRegistry.get(sessionId) ?? null);
+// session-selectors reads this table the same way (terminal-lookup.ts), so it need not import this module.
+bindTerminalLookup((sessionId) => terminalRegistry.get(sessionId));

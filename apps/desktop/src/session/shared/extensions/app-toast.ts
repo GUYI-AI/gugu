@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { APP_TOAST_INTERVAL_MS, APP_TOAST_MAX } from './bridge-protocol';
-import type { ExtensionHostAction } from './host-actions';
+import type { AppHostAction } from './host-actions';
 
 /**
  * #1925 (API 44) `gugu.toast(text)`, one rule for both hosts (the desktop's main; the phone's App host from API 49): a short
@@ -20,7 +20,7 @@ const last = new Map<string, number>();
 export async function appToast(
   page: { extensionId: string; person: boolean; onScreen: boolean; focused: () => boolean },
   input: unknown,
-  act: (action: ExtensionHostAction) => Promise<unknown>,
+  act: (action: AppHostAction) => Promise<unknown>,
   now: () => number = Date.now,
 ): Promise<void> {
   const parsed = textSchema.safeParse(input);
@@ -32,9 +32,4 @@ export async function appToast(
   if (before !== undefined && at - before < APP_TOAST_INTERVAL_MS) throw coded('rate-limited', `One toast every ${APP_TOAST_INTERVAL_MS / 1000} s`);
   last.set(page.extensionId, at);
   await act({ kind: 'toast', text: parsed.data.text });
-}
-
-/** Tests only. */
-export function forgetToastsForTest(): void {
-  last.clear();
 }

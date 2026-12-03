@@ -53,8 +53,9 @@ export function ConnectionSettingsRows({
 }) {
   const { translate } = useSessionMessages()
   const current = connections?.find((c) => c.current)
-  const name =
-    current?.kind === 'native' ? translate('subscriptions.connections.existing') : current?.name
+  const connectionName = ({ kind, name }: HarnessConnection) =>
+    kind === 'native' ? translate('subscriptions.connections.existing') : name
+  const name = current && connectionName(current)
   const rows = (
     <>
       <SettingsRow
@@ -73,11 +74,7 @@ export function ConnectionSettingsRows({
               </span>
             ) : (
               <Select
-                items={connections?.map((c) => ({
-                  value: c.id,
-                  label:
-                    c.kind === 'native' ? translate('subscriptions.connections.existing') : c.name
-                }))}
+                items={connections?.map((connection) => ({ value: connection.id, label: connectionName(connection) }))}
                 value={current?.id ?? null}
                 open={open}
                 onOpenChange={onOpenChange}
@@ -143,6 +140,41 @@ export function ConnectionSettingsRows({
       data-testid={`connection-block-${agentId}`}
     >
       {rows}
+    </SettingsGroup>
+  )
+}
+
+/**
+ * An engine whose only account is its CLI's own sign-in (`agentSignsInOnly`): one row, its status and one button.
+ * The button opens that engine's sign-in (where it asks which of its sign-ins, CodeBuddy's two for instance).
+ */
+export function AccountSignInRow({ agentId, name, description, signedIn, canSignIn, onSignIn, embedded = false }: {
+  agentId: string
+  name: string
+  /** The engine's status line: not signed in, the account, or why it could not be read. */
+  description: ReactNode
+  signedIn: boolean
+  /** Not installed (or not yet read): the button is there but cannot run. */
+  canSignIn: boolean
+  onSignIn: () => void
+  embedded?: boolean
+}) {
+  const { translate } = useSessionMessages()
+  const row = (
+    <SettingsRow
+      title={translate('agentsPage.accountRow', { name })}
+      description={description}
+      control={
+        <Button size="sm" variant="outline" disabled={!canSignIn} onClick={onSignIn} data-testid={`subscription-sign-in-${agentId}`}>
+          {translate(signedIn ? 'subscriptions.connections.signInAgain' : 'subscriptions.connections.signIn')}
+        </Button>
+      }
+    />
+  )
+  if (embedded) return <div className="agent-connection-rows" data-testid={`connection-block-${agentId}`}>{row}</div>
+  return (
+    <SettingsGroup title={translate('agentsPage.accountGroup')} className="agent-connection-settings" data-testid={`connection-block-${agentId}`}>
+      {row}
     </SettingsGroup>
   )
 }

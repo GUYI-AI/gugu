@@ -26,7 +26,7 @@ type WorkspaceEntry = {
   release: () => Promise<void>;
 };
 
-export class WorkspaceRegistry {
+class WorkspaceRegistry {
   private entries = new Map<string, WorkspaceEntry>();
   private acquiring = new Map<string, Promise<WorkspaceAcquireResult>>();
 

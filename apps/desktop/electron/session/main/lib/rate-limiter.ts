@@ -5,7 +5,7 @@
  * Each `acquire()` call consumes one token; if none are available the call
  * waits until one becomes available.
  */
-export class RateLimiter {
+class RateLimiter {
   private tokens: number;
   private lastRefill: number;
 

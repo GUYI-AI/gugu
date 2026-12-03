@@ -256,16 +256,26 @@ describe('session_message reaches your sessions on your other machines', () => {
     expect(deliver).not.toHaveBeenCalled()
   })
 
-  it('keeps what was delivered when the other machine fails afterwards, and marks its recipients failed with its code', async () => {
+  it.each(['delivered', 'accepted', 'queued', 'deferred'] as const)('keeps a %s receipt when the other machine fails afterwards', async (status) => {
     const failure = Object.assign(new Error('no answer'), { code: 'SESSION_DEVICE_NO_ANSWER' })
     const { deps } = withRemote({ deliver: async () => { throw failure } })
 
+    const local = { to: `session:${OTHER_SESSION}`, status, message_id: 'stable-id', recipient_note: 'Agent reported an error' }
+    deps.graphMessage = async () => ({ recipients: [local] })
     const result = await handleUnifiedSessionMessage({ to: [`session:${OTHER_SESSION}`, `session:${REMOTE_SESSION}`], text: 'x' }, deps)
 
     expect(result.recipients).toEqual([
-      expect.objectContaining({ to: `session:${OTHER_SESSION}`, status: 'delivered' }),
+      local,
       { to: `session:${REMOTE_SESSION}`, status: 'failed', error: { code: 'SESSION_DEVICE_NO_ANSWER', message: 'no answer' } },
     ])
+  })
+
+  it('surfaces the original remote error when no earlier recipient accepted the message', async () => {
+    const failure = new Error('remote delivery failed')
+    const { deps } = withRemote({ deliver: async () => { throw failure } })
+    deps.graphMessage = async () => ({ recipients: [{ to: `session:${OTHER_SESSION}`, status: 'failed' }] })
+    await expect(handleUnifiedSessionMessage({ to: [`session:${OTHER_SESSION}`, `session:${REMOTE_SESSION}`], text: 'x' }, deps))
+      .rejects.toBe(failure)
   })
 
   it('an agent that runs on this machine but is not on its roster is still "not here", not a remote hop', async () => {
@@ -279,50 +289,6 @@ describe('session_message reaches your sessions on your other machines', () => {
   })
 })
 
-
-it('preflights every recipient before uploading files, then passes only immutable references to delivery', async () => {
-  const prepareFiles = vi.fn(async () => [{ attachment_id: '11111111-1111-4111-8111-111111111111', file_name: 'original.bin', sha256: 'ab'.repeat(32), size_bytes: 4, content_type: 'application/octet-stream' }])
-  const { deps, graphMessage } = makeDeps({ prepareFiles })
-  await expect(handleUnifiedSessionMessage({to:[`session:${OTHER_SESSION}`,'bare-invalid'],text:'report',files:[{file_path:'/original'}]},deps)).rejects.toThrow()
-  expect(prepareFiles).not.toHaveBeenCalled()
-  await handleUnifiedSessionMessage({to:[`session:${OTHER_SESSION}`],text:'report',files:[{file_path:'/original'}]},deps)
-  expect(prepareFiles).toHaveBeenCalledWith([{file_path:'/original'}],[{sessionId:OTHER_SESSION}])
-  expect(graphMessage).toHaveBeenCalledWith([OTHER_SESSION],'report',expect.objectContaining({attachments:await prepareFiles.mock.results[0].value}))
-})
-
-
-describe('durable assistant work admission precedes reachability', () => {
-  it('reads the actual addressed task title before committing a new work', async () => {
-    const intent = { version: 1, assistant_id: SELF, work_id: OTHER, operation_id: SELF, message_id: OTHER, child_session_id: OTHER_SESSION, coordinator: { session_id: SELF_SESSION, device_id: 'here' }, title: '任务', continuation: false }
-    const enqueueWork = vi.fn(async () => ({ route: 'session-direct' as const, recipients: [] }))
-    const workTitle = vi.fn(async () => '复测回复「收到，测试正文」')
-    const f = makeDeps({ enqueueWork, workTitle, localDeviceId: async () => 'here' })
-    await handleUnifiedSessionMessage({ to: [`aid:${OTHER}`], text: '请回复', assistant_work: intent }, f.deps)
-    expect(workTitle).toHaveBeenCalledWith(intent, [{ sessionId: OTHER_AGENT_SESSION, deviceId: 'here', agentId: OTHER }])
-    expect(enqueueWork).toHaveBeenCalledWith({ ...intent, title: '复测回复「收到，测试正文」' }, '请回复', [], expect.any(Array))
-    workTitle.mockRejectedValueOnce(new Error('title unavailable'))
-    await expect(handleUnifiedSessionMessage({ to: [`aid:${OTHER}`], text: '请回复', assistant_work: intent }, f.deps)).rejects.toThrow('title unavailable')
-    expect(enqueueWork).toHaveBeenCalledOnce()
-  })
-
-  it('queues a work report without consulting a sleeping coordinator roster', async () => {
-    const enqueueReport = vi.fn(async () => ({ route: 'session-direct' as const, recipients: [{ to: `session:${OTHER_SESSION}`, status: 'accepted' as const, message_id: 'stable' }] }))
-    const f = makeDeps({ enqueueReport })
-    const result = await handleUnifiedSessionMessage({ to: [`session:${OTHER_SESSION}`], text: 'file ready', work_result: { work_id: SELF, status: 'completed' } }, f.deps)
-    expect(result.recipients[0]?.status).toBe('accepted')
-    expect(enqueueReport).toHaveBeenCalledOnce()
-    expect(f.graphMessage).not.toHaveBeenCalled()
-    expect(f.localSessionsOfAgents).not.toHaveBeenCalled()
-  })
-  it('keeps the host dispatch intent and commits before live delivery', async () => {
-    const intent = { version: 1, assistant_id: SELF, work_id: OTHER, operation_id: SELF, message_id: OTHER, child_session_id: OTHER_SESSION, coordinator: { session_id: SELF_SESSION, device_id: 'here' }, title: 'task', continuation: true }
-    const enqueueWork = vi.fn(async () => ({ route: 'session-direct' as const, recipients: [{ to: `session:${OTHER_AGENT_SESSION}`, status: 'accepted' as const }] }))
-    const f = makeDeps({ enqueueWork, localDeviceId: async () => 'here' })
-    await handleUnifiedSessionMessage({ to: [`aid:${OTHER}`], text: 'continue', assistant_work: intent }, f.deps)
-    expect(enqueueWork).toHaveBeenCalledWith(intent, 'continue', [], [{ sessionId: OTHER_AGENT_SESSION, deviceId: 'here', agentId: OTHER }])
-    expect(f.graphMessage).not.toHaveBeenCalled()
-  })
-})
 
 // Owner 2026-11-15: `session:` and `aid:` both resolve a written prefix through the one resolver before any routing.
 describe('ids written as a prefix', () => {
