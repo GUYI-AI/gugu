@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "4e4a5bb17478ef68338c8f03033631f4808af097",
-  "status": "gugu-supabase#500 is merged into dev: one file is one object (no versions), read_only fixed at creation, files kept on a device uploaded on demand. Merge this client into dev only after the backend is deployed to staging and verified."
+  "ref": "7d2751d86f16d22218aaa0a8e348e8e5dd9c5925",
+  "status": "gugu-supabase#493 is merged into dev: session attachments are retired (their routes answer 410 and attachment_id is no longer a file reference). Merge this client into dev only after the backend is deployed to staging and verified."
 }
