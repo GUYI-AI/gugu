@@ -39,7 +39,7 @@ import { buildThreadBootstrapBody, type ThreadMessageRow } from './threadBootstr
 import { encodeTypedId } from '../../shared/typedId.mjs'
 import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
-import { agentFailureIsQuota, agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '../../shared/agentQuotaReason'
+import { agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '../../shared/agentQuotaReason'
 import { isReplyFailure, replyFailureResetLine, REPLY_FAILURE_REASONS } from '../../shared/replyFailure'
 import { parseSystemNotice, turnFailureMarker, turnFailureReason } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
@@ -1309,7 +1309,7 @@ async function discloseBatchFailure(
   beforeAdmission = false,
 ): Promise<Disclosure> {
   const post = deps.postDisclosure ?? ((input: DisclosureRow) => postDeliveryDisclosureRow(input, deps.accessToken))
-  const quotaResetAt = agentFailureIsQuota(reason) ? agentQuotaResetAt(errorText(completionError)) : undefined
+  const quotaResetAt = agentQuotaResetAt(reason, errorText(completionError))
   const byChat = new Map<string, Pick<PreparedMessage, 'row'>[]>()
   const byApp = new Map<string, { source: string; key: string }>()
   for (const member of members) {
@@ -1362,8 +1362,7 @@ async function discloseBatchFailure(
     try {
       const publicRows = chatMembers.map(member => member.row).filter(row => !row.isWhisper)
       const groupFailure = isReplyFailure(reason) && publicRows.every(row => row.chatKind === 'group' || row.chatKind === 'topic')
-      await post({ agentUserId, chatId, threadRootId: chatMembers[0]!.row.threadRootId, key, reason,
-        ...(quotaResetAt === undefined ? {} : { quotaResetAt }),
+      await post({ agentUserId, chatId, threadRootId: chatMembers[0]!.row.threadRootId, key, reason, quotaResetAt,
         ...(groupFailure ? {
           sourceMessageIds: publicRows.map(row => row.id),
           notifyUserIds: [...new Set(publicRows.filter(row => row.senderType === 'human'

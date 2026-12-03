@@ -37,7 +37,8 @@ export function agentQuotaReason(raw: string | null | undefined): AgentQuotaReas
 }
 
 /** An explicit provider reset instant. Retry-After and unzoned wall-clock text are not account reset times. */
-export function agentQuotaResetAt(raw: string): number | undefined {
+export function agentQuotaResetAt(reason: AgentFailureReason, raw: string): number | undefined {
+  if (!agentFailureIsQuota(reason)) return undefined
   const value = /\b(?:resetsAt|resets_at|quotaResetTimeStamp)"?\s*[:=]\s*"?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})|\d{13}|\d{10})(?=$|["\s,}])/i.exec(raw)?.[1]
   if (!value) return undefined
   const timestamp = /^\d+$/.test(value) ? Number(value) * (value.length === 10 ? 1000 : 1) : Date.parse(value)
@@ -63,6 +64,6 @@ export function agentFailureNeedsModelChoice(reason: AgentFailureReason | null):
   return agentFailureIsQuota(reason) || reason === 'modelUnavailable'
 }
 
-export function agentFailureIsQuota(reason: AgentFailureReason | null): boolean {
+function agentFailureIsQuota(reason: AgentFailureReason | null): boolean {
   return reason === 'weeklyQuota' || reason === 'monthlyQuota' || reason === 'quota'
 }
