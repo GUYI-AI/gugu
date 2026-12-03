@@ -345,7 +345,7 @@ const realSend: RendezvousSend = (sockPath, text, wallMs, beforeAdmission) =>
           beforeAdmission?.()
           const payload = `${JSON.stringify({ type: 'reply', text })}\n${JSON.stringify({ type: 'repaint' })}\n`
           bytesWritten = Buffer.byteLength(payload, 'utf8')
-          conn?.write(payload)
+          conn.write(payload)
         } catch (error) {
           done({ ok: false, error: 'host admission revoked before rendezvous write' }, error)
         }

@@ -26,7 +26,7 @@ function features(integrationId: string): string[] {
 
 /** Lowercase the leading letter unless the label starts with an acronym. */
 function sentenceCase(label: string): string {
-  if (label.length >= 2 && label[1] === label[1]?.toUpperCase()) return label;
+  if (label.length >= 2 && label[1] === label[1].toUpperCase()) return label;
   return label.charAt(0).toLowerCase() + label.slice(1);
 }
 
@@ -97,7 +97,7 @@ function localizedAuth(auth: IntegrationAuthDescriptor, locale: string | undefin
  */
 function disconnectCredentialLabel(auth: IntegrationAuthDescriptor, locale: string | undefined): string | undefined {
   const form = auth.methods.find((method) => method.kind === 'form');
-  if (!form || form.kind !== 'form') return undefined;
+  if (!form) return undefined;
   const requiredFields = form.fields.filter((field) => field.required);
   if (requiredFields.length === 1 && requiredFields[0]) {
     const { label } = requiredFields[0];
