@@ -342,6 +342,7 @@ export default {
     "markAllReadPartial_other": "{{count}} chats could not be marked as read. Try again.",
     "muted": "Notifications muted",
     "newMessage": "New message",
+    "openLatestCall": "Open latest mention ({{count}} unread calls)",
     "newsNotCallingYou": "New messages, none mentioning you",
     "sendPreview": "[{{count}} attachments]",
     "noResults": "No chats found",
