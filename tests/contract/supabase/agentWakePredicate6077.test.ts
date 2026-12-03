@@ -195,9 +195,9 @@ describe('#6077 push 与 pull 对同一条消息给出同一个收件集', () =>
   it('回复的路由目标不随收件人的可读性变:读不到被回复那条的旁观者,不会把「回复」当成无点名广播', async () => rollback(async () => {
     const room = await seed()
     await joinAll(room, room.group)
-    const old = await post(room.group, room.owner, { createdAt: new Date(Date.now() - 3_600_000).toISOString() })
-    await db.query(`UPDATE chat.chat_members SET hide_history_before = now() - interval '1 minute'
-      WHERE chat_id=$1 AND user_id=$2`, [room.group, room.b])
+    // B 读不到 old:它是主人发给 peer 的 whisper(messages_select_member 的 whisper_visible_to)。
+    // 隐藏入群前历史的 hide_history_before 已退役,whisper 是成员间仍然生效的那种「读不到」。
+    const old = await post(room.group, room.owner, { to: [room.peer], whisper: true })
 
     const reply = await post(room.group, room.peer, { replyTo: old })
     expect(await pushed(reply)).toEqual([])
