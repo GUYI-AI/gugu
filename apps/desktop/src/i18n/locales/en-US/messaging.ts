@@ -622,7 +622,7 @@ export default {
       "memberCount_one": "{{count}} folder",
       "memberCount_other": "{{count}} folders",
       "asleep": "{{device}} did not wake up, so its folders cannot be picked",
-      "pickMessage": "Choose a folder to mount on this group"
+      "pickMessage": "Choose a folder to mount on this chat"
     },
     "header": {
       "agents": "{{agents}} Agents, {{running}} running"

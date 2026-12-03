@@ -618,7 +618,7 @@ export default {
       "memberCount_one": "{{count}} 个文件夹",
       "memberCount_other": "{{count}} 个文件夹",
       "asleep": "{{device}} 没有醒来，选不了它上面的文件夹",
-      "pickMessage": "选一个文件夹挂到这个群上"
+      "pickMessage": "选一个文件夹挂到这个聊天上"
     },
     "header": {
       "agents": "{{agents}} 个 Agent，{{running}} 个运行中"

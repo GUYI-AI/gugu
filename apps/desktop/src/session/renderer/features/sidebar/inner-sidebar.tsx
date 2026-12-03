@@ -194,7 +194,7 @@ const InnerHeadRow = observer(function InnerHeadRow({
   const name = summary?.name ?? '';
   const creating = useComposerVerb(chatId) === 'task';
   const newAgent = () => {
-    setComposerVerb(chatId, 'task', '', { name, joinable: true, inGroup: true });
+    setComposerVerb(chatId, 'task', '', { name, joinable: true });
     showGroupOnScreen(chatId);
   };
   // #2600 项目群和别的群一样戴群自己的头像(没设 = 成员拼图),❌ 文件夹封面。

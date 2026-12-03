@@ -201,8 +201,8 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
  */
 export const AgentDispatchTray = observer(function AgentDispatchTray({ chatId, groupId, draftKey, trailing, composer, onCreated }: {
   chatId: string;
-  /** The group this chat is (or is a topic of): its mounts are offered. null = not in a group. */
-  groupId: string | null;
+  /** The chat whose mounts are offered: this group or private chat, or the group a topic is of. */
+  groupId: string;
   draftKey: string;
   trailing: ReactNode;
   composer: ComposerExtras;

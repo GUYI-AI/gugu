@@ -12,7 +12,7 @@ import '@renderer/lib/stores/app-state';
 
 vi.mock('@/lib/replica', async (original) => ({ ...(await original<typeof import('@/lib/replica')>()), replicaAccount: () => ({ id: 'me', live: true }) }));
 
-const creating = { name: 'Planning', joinable: true, inGroup: true };
+const creating = { name: 'Planning', joinable: true };
 
 describe('the group itself is its timeline', () => {
   afterEach(() => {

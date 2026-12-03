@@ -17,7 +17,8 @@ import { Unknown } from '../ui/Unknown'
 /**
  * A group's folders, always shown (also with none): the folders I mounted on it (device + path, ✕ unmounts), 挂文件夹
  * (one of my computers → that computer's folder picker → mounted), and how many folders each other member mounted.
- * Mounting changes nothing else about the group. The phone only reads.
+ * Mounting changes nothing else about the group. A private chat shows the same section (a DM is a group with the same
+ * code). The phone only reads.
  */
 export const GroupFoldersSection = observer(function GroupFoldersSection({ chatId }: { chatId: string }) {
   const { t } = useTranslation('messaging')

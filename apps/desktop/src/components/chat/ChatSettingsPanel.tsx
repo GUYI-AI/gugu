@@ -14,6 +14,7 @@ import { GroupMembersSection } from './GroupMembersSection'
 import type { OpenablePage } from './useSettingsPages'
 import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { GroupAgentFloodSettings } from './GroupAgentFloodSettings'
+import { GroupFoldersSection } from './GroupFoldersSection'
 import { ChatManagementActions } from './ChatManagementActions'
 import { SettingsPageHead } from './groupSettingsUi'
 import { settingsDangerRowStyle } from './groupSettingsStyles'
@@ -95,7 +96,8 @@ interface ChatRightPanelBodyProps {
 }
 
 // @@@right-panel-body - One right-side surface for DM + group + mobile. Members section differs by chat
-// kind (group gets the rich role-switching list, DM keeps the simple peer card), then ChatManagementActions.
+// kind (group gets the rich role-switching list, DM keeps the simple peer card); both show the mounted folders
+// (GroupFoldersSection), then ChatManagementActions.
 function ChatRightPanelBody({ activeChat, details = false, initialPage, onClose, onSetNotificationLevel, onTogglePinned, memberProfiles, currentUserId, onOpenUserChat, onWhisper, groupSettings, groupCollabSnapshot, groupCollabError, onReloadGroupCollab, onLeaveGroup, onDissolveGroup }: ChatRightPanelBodyProps) {
   const { t } = useTranslation('messaging')
   const [profileCard] = useState(() => Popover.createHandle<ActiveMemberProfile>())
@@ -173,6 +175,8 @@ function ChatRightPanelBody({ activeChat, details = false, initialPage, onClose,
           </div>
           {details ? null : <div style={{ height: '1px', background: 'var(--border-color)', flexShrink: 0, margin: '4px 0' }} />}
           <div className={details ? 'px-1' : 'px-3'}><GroupAgentFloodSettings key={activeChat.id} chatId={activeChat.id} /></div>
+          {/* A private chat is a group with the same code: the same folders, mounted the same way. */}
+          <div className={details ? undefined : 'px-3'}><GroupFoldersSection chatId={activeChat.id} /></div>
           {details ? <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle> : null}
           <ChatManagementActions
             activeChat={activeChat}

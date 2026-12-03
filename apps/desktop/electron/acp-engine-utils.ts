@@ -227,7 +227,7 @@ function registerGuguSessionDomains(
       }, resolveChatId)
     : undefined
   registerGuguSessionTools(server, sessionDispatcher, trackRequest)
-  registerGuguGroupFolderTools(server, sessionDispatcher, trackRequest, resolveChatId.ownerGroup)
+  registerGuguGroupFolderTools(server, sessionDispatcher, trackRequest, resolveChatId.chat)
   registerGuguActivityTools(server, sessionDispatcher, trackRequest)
   // #7221 schedule_* 与 session_* 同一个分派器:给自己排的已安排只作用于这条会话。
   registerGuguScheduleTools(server, sessionDispatcher, trackRequest)

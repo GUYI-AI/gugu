@@ -976,11 +976,11 @@ function chatRead(chatId: string, includeMembers = true): Promise<void> {
 const unread = (chatId: string) => (error: unknown) =>
   log.warn('The chat could not be read', { chatId, message: error instanceof Error ? error.message : String(error) });
 
-/** The account's mounts moved (group_folder_add / _remove): a group's pages read its folders again and are told. */
+/** The account's mounts moved (group_folder_add / _remove): a group's or private chat's pages read its folders again and are told. */
 export function groupMountsChanged(): void {
   for (const chatId of chatsWithPages()) {
     const drawn = chatsDrawnIn.get(chatId);
-    if (drawn?.chat?.kind !== 'group') continue;
+    if (drawn?.chat?.kind !== 'group' && drawn?.chat?.kind !== 'dm') continue;
     void chatRead(chatId, drawn.members !== undefined).then(() => {
       for (const [id, binding] of bindings) if (binding.resourceChat === chatId) pushContext(id);
     }, unread(chatId));
