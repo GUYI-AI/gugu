@@ -753,10 +753,10 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       {renderModelKey()}
       {importKeyHint(connection, translate)}
       {renderModelSelection()}
-      <div className="gg-model-advanced" data-testid="custom-model-advanced">
+      {(connection || enabledModels.length > 0) && <div className="gg-model-advanced" data-testid="custom-model-advanced">
         <span className="gg-model-field-label">{translate('customModels.advancedConfig')}</span>
         {catalog ? renderCatalogFields() : renderSingleModelFields()}
-      </div>
+      </div>}
     </form>;
   }
   return <Dialog open onOpenChange={(open) => { if (!open && !busy && !accountCreating) onClose(); }}>
