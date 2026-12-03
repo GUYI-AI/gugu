@@ -20,7 +20,7 @@ vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ state: '
 vi.mock('@renderer/lib/stores/agent-replicas', () => ({ agentsMetadata: { name: 'agentsMetadata' } }));
 vi.mock('./custom-models', () => ({ customModels: { name: 'customModels' } }));
 vi.mock('@renderer/features/settings/subscriptions/subscription-queries', () => ({ subscriptionPlan: { name: 'subscriptionPlan' } }));
-vi.mock('@renderer/lib/stores/use-agent-auth-status', () => ({ useAgentAuthStatus: (...args: unknown[] | null) => { state.auth(...args); return { auth: null }; } }));
+vi.mock('@renderer/lib/stores/use-agent-auth-status', () => ({ useAgentAuthStatus: (...args: unknown[]) => { state.auth(...args); return { auth: null }; } }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 vi.mock('@renderer/localization/locale-store', () => ({ translateSessionMessage: (key: string) => key }));
 vi.mock('@/i18n/vendorName', () => ({ vendorName: (name: string) => name }));
