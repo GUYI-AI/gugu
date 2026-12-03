@@ -98,6 +98,19 @@ it('removes an unfinished Codex sign-in without registering an account', async (
   expect(await state.fixture!.registry.getAccount('harness:codex', attempt.id)).toBeNull();
 });
 
+it('keeps the existing Codex credentials when reauthentication returns a different account', async () => {
+  const account = await createHarnessConnection({ providerId: 'codex', kind: 'account' });
+  await writeAuthAt(vault(account.id), chatgptAuth('work'));
+  const attempt = await beginCodexAccountLogin({ providerId: 'codex', kind: 'account', reauthenticateConnectionId: account.id });
+  await resolveHarnessConnection('codex', { connectionId: attempt.id, forLogin: true });
+  await writeAuthAt(vault(attempt.id), chatgptAuth('another'));
+
+  await expect(completeCodexAccountLogin(attempt.id)).rejects.toThrow('account originally used');
+  expect(await cancelCodexAccountLogin(attempt.id)).toBeNull();
+  await expect(stat(vault(attempt.id))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await readFile(join(vault(account.id), 'auth.json'), 'utf8')).toBe(chatgptAuth('work'));
+});
+
 it('keeps one row after three sign-ins and isolates two accounts that advertise the same model', async () => {
   vi.stubEnv('HOME', state.home);
   const signIn = async (name: string, subject: string, token: string) => {
@@ -362,6 +375,25 @@ it('leaves a rotated legacy credential in its original root and switches by refe
   expect(await readFile(join(state.codexRoot, 'auth.json'), 'utf8')).toBe(chatgptAuth('a', 'rotated'));
   expect(await readFile(join(vault(first.id), 'auth.json'), 'utf8')).toBe(chatgptAuth('a', 'old'));
   expect(await readFile(liveState, 'utf8')).toBe(receipt);
+});
+
+it('clears the legacy login binding when a removed Codex account is added again', async () => {
+  vi.stubEnv('HOME', state.home);
+  const account = await createHarnessConnection({ providerId: 'codex', kind: 'account' });
+  await writeAuthAt(vault(account.id), chatgptAuth('work', 'old'));
+  await writeAuthAt(state.codexRoot, chatgptAuth('work', 'rotated'));
+  const login = await resolveHarnessConnection('codex', { connectionId: account.id, forLogin: true });
+  expect(login.configRootEnv?.CODEX_HOME).toBe(state.codexRoot);
+
+  await removeHarnessConnection('codex', account.id);
+  await expect(stat(join(state.codexRoot, 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(stat(join(vault(account.id), 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+  const attempt = await beginCodexAccountLogin({ providerId: 'codex', kind: 'account' });
+  await resolveHarnessConnection('codex', { connectionId: attempt.id, forLogin: true });
+  await writeAuthAt(vault(attempt.id), chatgptAuth('work', 'new'));
+  expect(await completeCodexAccountLogin(attempt.id)).toBe(account.id);
+  expect(await listSignedInCodexAccounts()).toEqual([expect.objectContaining({ id: account.id })]);
 });
 
 it('keeps a legacy connection on the same credential source when explicit re-login changes its identity', async () => {

@@ -154,6 +154,10 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
     refreshAuthStatus: async ({ providerId }: { providerId: string }) => ({ success: true, data: control.signedOut ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } }),
     createConnection: async (input: Record<string, unknown>) => {
       control.created = input;
+      if (input.reauthenticateConnectionId) {
+        const draft: HarnessConnection = { id: 'codex-reauth-attempt', kind: 'account', name: 'Saved plan', current: false };
+        return { success: true, data: draft };
+      }
       const connection: HarnessConnection = input.kind === 'account'
         ? { id: 'account-1', kind: 'account', name: 'Claude 1', current: false }
         : { id: 'api-1', kind: 'account', name: 'Saved API',
@@ -353,9 +357,16 @@ it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { 
   expect(row.querySelector('[data-testid="model-sign-in-expired-model-account"]')?.textContent).toContain(capture ? '重新登录' : 'Sign in again');
   if (capture) await page.screenshot({ element: host, path: '__screenshots__/design5-models/expired-subscription-fixture.png' });
   await userEvent.click(page.getByTestId('model-sign-in-expired-model-account'));
+  await until('the sign-in prompt opens', () => modalStore.activeModalId === 'agentSignInModal');
   expect(modalStore.activeModalId).toBe('agentSignInModal');
-  expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'expired-model-account' });
-  expect(control.created).toBeNull();
+  if (provider === 'codex') {
+    expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'codex-reauth-attempt' });
+    expect(control.created).toMatchObject({ providerId: provider, reauthenticateConnectionId: 'expired-model-account' });
+    expect(control.connectionsByProvider[provider]?.map(connection => connection.id)).toEqual(['expired-model-account']);
+  } else {
+    expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'expired-model-account' });
+    expect(control.created).toBeNull();
+  }
   expect(thrown).toEqual([]);
 });
 

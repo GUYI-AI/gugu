@@ -30,6 +30,7 @@ import {
   assertCodexFileCredentialStore,
   codexAccountUsesLegacyRoot,
   bindLegacyCodexRootForLogin,
+  clearCodexLegacyAccountBinding,
   ensureCodexVault,
   type CodexAuthSlotPaths,
 } from './codex-auth-slot';
@@ -136,7 +137,7 @@ export async function createHarnessConnection(input: CreateHarnessConnection): P
 }
 
 // A new OAuth attempt is private until the CLI has written a usable sign-in.
-const codexDrafts = new Map<string, HarnessConnection>();
+const codexDrafts = new Map<string, HarnessConnection & { expectedIdentity?: string; reauthenticateConnectionId?: string }>();
 const completedCodexDrafts = new Map<string, string>();
 let codexDraftOperations: Promise<unknown> = Promise.resolve();
 
@@ -153,16 +154,66 @@ function codexIdentityDigest(identity: string): string {
 export async function beginCodexAccountLogin(input: CreateHarnessConnection): Promise<HarnessConnection> {
   if (input.apiKey) throw new Error('Account sign-in cannot include API credentials');
   const scope = namespace('codex');
-  const count = (await registry.listAccounts(scope)).length;
+  const accounts = await registry.listAccounts(scope);
+  const expectedIdentity = input.reauthenticateConnectionId
+    ? await codexReauthenticationIdentity(input.reauthenticateConnectionId)
+    : undefined;
   const draft: HarnessConnection = {
-    id: randomUUID(), name: input.name || `Codex ${Math.max(1, count)}`, kind: 'account', current: false,
+    id: randomUUID(), name: input.name || `Codex ${Math.max(1, accounts.length)}`, kind: 'account', current: false,
   };
-  codexDrafts.set(draft.id, draft);
+  codexDrafts.set(draft.id, { ...draft, expectedIdentity, reauthenticateConnectionId: input.reauthenticateConnectionId });
   return draft;
+}
+
+async function codexReauthenticationIdentity(connectionId: string): Promise<string | undefined> {
+  const row = await registry.getAccount(namespace('codex'), connectionId);
+  const connection = row?.meta?.harnessConnection;
+  if (connection?.kind !== 'account' || connection.removed || connection.migratedTo) throw new Error('Connection no longer exists');
+  const identity = await savedCodexIdentity(await codexConnectionCredentialRoot(connectionId));
+  return identity ? codexIdentityDigest(identity) : connection.codexIdentity;
 }
 
 export function isCodexAccountDraft(providerId: string, connectionId: string | undefined): connectionId is string {
   return providerId === 'codex' && connectionId !== undefined && codexDrafts.has(connectionId);
+}
+
+async function discardCodexDraft(connectionId: string): Promise<null> {
+  await rm(connectionHome('codex', connectionId), { recursive: true, force: true });
+  codexDrafts.delete(connectionId);
+  return null;
+}
+
+async function reuseCodexAccount(root: string, identity: string, reauthenticateConnectionId: string | undefined): Promise<string | undefined> {
+  const scope = namespace('codex');
+  const codexIdentity = codexIdentityDigest(identity);
+  const accounts = (await registry.listAccounts(scope))
+    .filter(row => row.meta?.harnessConnection?.kind === 'account' && !row.meta.harnessConnection.migratedTo)
+    .sort((a, b) => Number(a.accountId === reauthenticateConnectionId) - Number(b.accountId === reauthenticateConnectionId) ||
+      Number(Boolean(a.meta?.harnessConnection?.removed)) - Number(Boolean(b.meta?.harnessConnection?.removed)) ||
+      Number(b.isDefault) - Number(a.isDefault) || b.updatedAt - a.updatedAt);
+  for (const row of accounts) {
+    const stored = row.meta?.harnessConnection;
+    const existing = stored?.removed ? vaultRoot('codex', row.accountId) : await codexConnectionCredentialRoot(row.accountId);
+    let saved: string | null;
+    try { saved = await savedCodexIdentity(existing); }
+    catch {
+      log.warn('Could not read a previous Codex sign-in while matching accounts', { connectionId: row.accountId });
+      continue;
+    }
+    const priorDigest = saved ? codexIdentityDigest(saved) : stored?.codexIdentity;
+    const unusedTarget = !priorDigest && row.accountId === reauthenticateConnectionId;
+    if (!unusedTarget && priorDigest !== codexIdentity) continue;
+    await ensureCodexVault(existing);
+    await withCodexAccountFile(existing, async (authFile) => {
+      const currentIdentity = await savedCodexIdentity(existing);
+      if (currentIdentity && currentIdentity !== identity) throw new Error('The Codex account changed during sign-in');
+      await rename(join(root, 'auth.json'), authFile);
+      await registry.upsertAccount({ providerId: scope, accountId: row.accountId,
+        meta: { ...row.meta, harnessConnection: { kind: 'account', codexIdentity, removed: false } } });
+    });
+    return row.accountId;
+  }
+  return undefined;
 }
 
 function settleCodexDraft(connectionId: string, cancelled: boolean): Promise<string | null> {
@@ -171,49 +222,23 @@ function settleCodexDraft(connectionId: string, cancelled: boolean): Promise<str
     if (!draft) return null;
     const root = vaultRoot('codex', connectionId);
     const identity = await savedCodexIdentity(root);
-    if (!identity) {
-      if (cancelled) {
-        await rm(connectionHome('codex', connectionId), { recursive: true, force: true });
-        codexDrafts.delete(connectionId);
-      }
-      return null;
-    }
+    if (!identity) return cancelled ? discardCodexDraft(connectionId) : null;
 
-    const scope = namespace('codex');
     const codexIdentity = codexIdentityDigest(identity);
-    const accounts = (await registry.listAccounts(scope))
-      .filter(row => row.meta?.harnessConnection?.kind === 'account' && !row.meta.harnessConnection.migratedTo)
-      .sort((a, b) => Number(Boolean(a.meta?.harnessConnection?.removed)) - Number(Boolean(b.meta?.harnessConnection?.removed)) ||
-        Number(b.isDefault) - Number(a.isDefault) || b.updatedAt - a.updatedAt);
-    let canonical = connectionId;
-    for (const row of accounts) {
-      const stored = row.meta?.harnessConnection;
-      const existing = stored?.removed ? vaultRoot('codex', row.accountId) : await codexConnectionCredentialRoot(row.accountId);
-      let saved: string | null;
-      try { saved = await savedCodexIdentity(existing); }
-      catch {
-        log.warn('Could not read a previous Codex sign-in while matching accounts', { connectionId: row.accountId });
-        continue;
-      }
-      if (saved ? saved !== identity : stored?.codexIdentity !== codexIdentity) continue;
-      await ensureCodexVault(existing);
-      await withCodexAccountFile(existing, async (authFile) => {
-        const currentIdentity = await savedCodexIdentity(existing);
-        if (currentIdentity && currentIdentity !== identity) throw new Error('The Codex account changed during sign-in');
-        await rename(join(root, 'auth.json'), authFile);
-        await registry.upsertAccount({ providerId: scope, accountId: row.accountId,
-          meta: { ...row.meta, harnessConnection: { kind: 'account', codexIdentity, removed: false } } });
-      });
-      canonical = row.accountId;
-      await rm(connectionHome('codex', connectionId), { recursive: true, force: true });
-      break;
+    if (draft.expectedIdentity && draft.expectedIdentity !== codexIdentity) {
+      if (cancelled) return discardCodexDraft(connectionId);
+      throw new Error('Sign in with the ChatGPT account originally used for this connection');
     }
-    if (canonical === connectionId) {
-      await registry.upsertAccount({ providerId: scope, accountId: canonical,
+    const existing = await reuseCodexAccount(root, identity, draft.reauthenticateConnectionId);
+    const canonical = existing ?? connectionId;
+    if (existing) {
+      await discardCodexDraft(connectionId);
+      completedCodexDrafts.set(connectionId, existing);
+    } else {
+      await registry.upsertAccount({ providerId: namespace('codex'), accountId: canonical,
         meta: { displayName: draft.name, harnessConnection: { kind: 'account', codexIdentity } } });
+      codexDrafts.delete(connectionId);
     }
-    codexDrafts.delete(connectionId);
-    if (canonical !== connectionId) completedCodexDrafts.set(connectionId, canonical);
     log.info('Codex subscription sign-in saved', { connectionId: canonical });
     return canonical;
   });
@@ -368,6 +393,7 @@ export async function removeHarnessConnection(
           if (error.code !== 'ENOENT') throw error;
         });
       }
+      await clearCodexLegacyAccountBinding(codexSlotPaths(), connectionId);
       await registry.retireAccount(scope, connectionId, { ...target.meta, harnessConnection: {
         ...connection, removed: true, codexIdentity: identity ? codexIdentityDigest(identity) : connection.codexIdentity,
       } });
@@ -465,7 +491,7 @@ function reconcileNativeCodex(nativeEnv?: Record<string, string | undefined>): P
   return work;
 }
 
-/** 能把凭据换进用户根的连接:`native` 与账号连接(含已从列表移除的 —— 它的凭据仍归它)。 */
+/** `native` 与账号连接，含可能仍拥有旧版保留凭据的已移除连接。 */
 async function accountConnectionIds(providerId: Provider): Promise<string[]> {
   return (await registry.listAccounts(namespace(providerId)))
     .filter((row) => (row.meta?.harnessConnection?.kind ?? 'native') !== 'api-key')

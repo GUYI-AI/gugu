@@ -328,8 +328,23 @@ export function SubscriptionConnections({
         }
       }
     )
+  const reauthenticateCodex = useMutation({
+    mutationFn: async (connectionId: string) => {
+      const client = await getAgentConfigRuntimeClient(machine)
+      const result = await client.createConnection({ providerId: agent.id, kind: 'account', reauthenticateConnectionId: connectionId })
+      if (!result.success) throw new ConnectionActionError(result.error)
+      return result.data.id
+    },
+  })
   const signIn = (connectionId: string, fresh = false, adoptWhenSignedIn = false) => {
     if (!method || !canSignIn) return
+    if (agent.id === 'codex' && !fresh && connectionId !== 'native') {
+      reauthenticateCodex.mutate(connectionId, {
+        onSuccess: (attempt) => signIn(attempt, true),
+        onError: (error) => onError?.({ tone: 'error', text: errorText(error) }),
+      })
+      return
+    }
     setOpen(false)
     const codexDraft = agent.id === 'codex' && fresh
     const finished = () => {
