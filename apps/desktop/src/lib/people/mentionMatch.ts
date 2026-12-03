@@ -9,9 +9,6 @@ import { match as matchPinyin } from 'pinyin-pro'
 import { hasDomainTail } from '@gugu/core/shared/mentionToken.mjs'
 import { foldNameKey, NAME_KEY_IGNORED, normalizeMentionKey } from '@shared/core/search'
 
-// The fold lives in shared search: the local search index keys names with it too.
-export { graphemes, normalizeMentionKey } from '@shared/core/search'
-
 interface MentionSearchable {
   name: string
   type?: 'all' | 'human' | 'agent'

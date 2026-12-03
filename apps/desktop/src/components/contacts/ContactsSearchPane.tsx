@@ -4,7 +4,7 @@ import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/cont
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { Search } from '@/lib/icons'
 import { recentChatActivity, searchContacts } from '@/lib/contactSearch'
-import { normalizeMentionKey } from '@/lib/mentionMatch'
+import { normalizeMentionKey } from '@shared/core/search'
 import { useShellTabIs } from '@/lib/shellTab'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
 import { useChatsWhile } from '../../store/chatContext'
