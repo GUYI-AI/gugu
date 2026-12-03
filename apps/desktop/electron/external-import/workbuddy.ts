@@ -58,4 +58,3 @@ export function workBuddyConversation(row: CursorSelection['rows'][number], mach
   if (!messages.length) return null
   return { sourceId: row.sourceId, title: redactSecretsInText(row.title?.trim() || messages[0]!.text).slice(0, 200), messages }
 }
-

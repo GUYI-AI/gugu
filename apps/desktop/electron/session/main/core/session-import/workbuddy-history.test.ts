@@ -39,4 +39,3 @@ it('imports visible turns of catalogued live sessions and leaves deleted session
     { role: 'user', text: 'Question', at: 123 }, { role: 'assistant', text: 'Answer', at: 123 },
   ] })
 })
-
