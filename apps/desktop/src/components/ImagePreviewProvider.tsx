@@ -443,11 +443,27 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
   const current = items[index]
   const [showGallery, setShowGallery] = useState(false)
   const ownWindow = viewer.root.hasAttribute('data-own-window')
+  const widthBeforeGallery = useRef<number | null>(null)
   useLayoutEffect(() => {
     if (viewer.root.hasAttribute('data-gallery') === showGallery) return
     viewer.root.toggleAttribute('data-gallery', showGallery)
+    const view = ownWindow ? viewer.root.ownerDocument.defaultView : null
+    if (view) {
+      if (showGallery) {
+        const width = view.outerWidth
+        const panel = viewer.root.querySelector('.gg-image-viewer__gallery')!
+        const expanded = Math.min(view.screen.availWidth, width + panel.getBoundingClientRect().width)
+        if (expanded > width) {
+          widthBeforeGallery.current = width
+          view.resizeTo(expanded, view.outerHeight)
+        }
+      } else if (widthBeforeGallery.current !== null) {
+        view.resizeTo(widthBeforeGallery.current, view.outerHeight)
+        widthBeforeGallery.current = null
+      }
+    }
     pswp.updateSize(true)
-  }, [viewer.root, pswp, showGallery])
+  }, [ownWindow, viewer.root, pswp, showGallery])
   const { copied, confirm } = useCopyConfirmation(current)
 
   const handleDownload = useCallback(async () => {

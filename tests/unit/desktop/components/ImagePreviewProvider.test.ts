@@ -489,6 +489,32 @@ describe('ImagePreviewProvider', () => {
     frame.remove()
   })
 
+  it('gives the thumbnail strip room in its own window and restores the previous width on close', async () => {
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    const view = frame.contentWindow as Window & typeof globalThis
+    Object.assign(view, { matchMedia: window.matchMedia, outerWidth: 1143, outerHeight: 896 })
+    Object.defineProperty(view.screen, 'availWidth', { configurable: true, value: 1300 })
+    const resize = vi.spyOn(view, 'resizeTo').mockImplementation((width) => { Object.assign(view, { outerWidth: width }) })
+    const bounds = view.HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(view.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.matches('.gg-image-viewer__gallery') ? new DOMRect(0, 0, 216, 855) : bounds.call(this)
+    })
+    vi.stubGlobal('__GUGU_SESSIONPAGE_VIEW_REQUESTS__', { openChat: vi.fn(), openImageWindow: async () => ({ win: view, drawn() {}, close: async () => {} }) })
+    try {
+      await renderWithAppProviders(harness, createNode(ImagePreviewProvider, null))
+      await act(async () => openImageViewer(IMAGES, 0))
+      const toggle = () => view.document.querySelector<HTMLButtonElement>('.gg-image-viewer__bar button[aria-expanded]')
+      await waitForCondition(() => toggle() !== null, 'thumbnail control did not open in the image window')
+      await clickElement(toggle()!)
+      expect(resize).toHaveBeenLastCalledWith(1300, 896)
+      await clickElement(toggle()!)
+      expect(resize).toHaveBeenLastCalledWith(1143, 896)
+    } finally {
+      frame.remove()
+    }
+  })
+
   it('replaces a picture in the same window without closing the new handle', async () => {
     const frame = document.createElement('iframe')
     document.body.append(frame)
