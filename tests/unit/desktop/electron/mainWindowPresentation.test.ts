@@ -37,7 +37,7 @@ function setup(options: { devUrl?: string; devTools?: boolean; testMode?: boolea
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({
     readWindowTone, syncWindowTone, loadMainWindowContents, askAfterRepeatedRendererCrashes, contentsRequested,
   })`, { compilerOptions })
-  const presentation = runInNewContext(outputText, { ...globals, createMainWindowPresentation }) as {
+  const presentation = runInNewContext(outputText, { ...globals, state: { mainWindow: window, hostThemeColors: globals.hostThemeColors }, createMainWindowPresentation }) as {
     readWindowTone: () => string
     syncWindowTone: (value: unknown) => void
     loadMainWindowContents: () => void

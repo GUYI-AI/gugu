@@ -18,21 +18,14 @@ type DesktopClosureV2Service = ReturnType<typeof createDesktopClosureV2Service>
 
 interface ClosureHostContext {
   loadEmdashBridge: () => EmdashBridgeModule | null
-  pushedHumanAuth: () => PushedRuntimeAuth
+  state: { pushedHumanAuth: PushedRuntimeAuth; humanAuthRevision: number; readonly sessionLifeBooted: boolean; readonly deviceRuntimeHost: DeviceRuntimeHost | null }
   humanAuthUserId: () => string | null
-  sessionLifeBooted: () => boolean
-  deviceRuntimeHost: () => DeviceRuntimeHost | null
   bootedSessionLife: () => ReturnType<EmdashBridgeModule['sessionLife']>
-  humanAuthRevision: () => number
-  setHumanAuthRevision: (revision: number) => void
 }
 
 export interface DesktopClosureHostDeps extends ClosureHostContext {
   serverMode: boolean
-  desktopClosureBootReady: () => boolean
-  desktopClosureService: () => DesktopClosureService | undefined
-  setDesktopClosureService: (service: DesktopClosureService) => DesktopClosureService
-  setPushedHumanAuth: (auth: PushedRuntimeAuth) => void
+  state: ClosureHostContext['state'] & { readonly desktopClosureBootReady: boolean; desktopClosureService: DesktopClosureService | undefined }
   errorSummaryConsent: () => ReturnType<typeof registerErrorSummaryConsent>
   projectionDeviceRuntime: ReturnType<typeof createProjectionDeviceRuntime>
   nativeFiles: ReturnType<typeof createNativeFileHost>
@@ -42,21 +35,20 @@ export interface DesktopClosureHostDeps extends ClosureHostContext {
 const profileBinding = () => JSON.stringify([app.getPath('userData'), resolveGuguHome(process.env)])
 
 export function getDesktopClosureHost({
-  serverMode, desktopClosureBootReady, loadEmdashBridge, desktopClosureService, setDesktopClosureService,
-  pushedHumanAuth, setPushedHumanAuth, humanAuthUserId, sessionLifeBooted, deviceRuntimeHost, bootedSessionLife,
-  humanAuthRevision, setHumanAuthRevision, errorSummaryConsent, projectionDeviceRuntime, nativeFiles,
+  serverMode, state, loadEmdashBridge, humanAuthUserId, bootedSessionLife,
+  errorSummaryConsent, projectionDeviceRuntime, nativeFiles,
   onHumanAuthSessionChanged,
 }: DesktopClosureHostDeps): DesktopClosureService {
-  if (serverMode || !desktopClosureBootReady()) throw new ClosureFailure('closure_storage_unavailable')
+  if (serverMode || !state.desktopClosureBootReady) throw new ClosureFailure('closure_storage_unavailable')
   const bridge = loadEmdashBridge()
   if (!bridge) throw new ClosureFailure('closure_storage_unavailable')
-  return desktopClosureService() ?? setDesktopClosureService(bridge.createDesktopAccountClosureHost({
+  return state.desktopClosureService ??= bridge.createDesktopAccountClosureHost({
     profileBinding: profileBinding(),
     // Undefined means the window has yet to report identity. Null means it confirmed sign-out.
-    currentOwner: async () => pushedHumanAuth() === undefined ? undefined : humanAuthUserId(),
+    currentOwner: async () => state.pushedHumanAuth === undefined ? undefined : humanAuthUserId(),
     async stopOwner(ownerId) {
-      if (!sessionLifeBooted()) throw new ClosureFailure('closure_not_prepared')
-      const host = deviceRuntimeHost()
+      if (!state.sessionLifeBooted) throw new ClosureFailure('closure_not_prepared')
+      const host = state.deviceRuntimeHost
       if (host && !host.quiesceOwnerForClosure) throw new ClosureFailure('closure_not_prepared')
       await Promise.all([bootedSessionLife().stopOwnerForClosure(ownerId), host?.quiesceOwnerForClosure?.(ownerId)])
     },
@@ -71,14 +63,14 @@ export function getDesktopClosureHost({
     async clearAuthMirror(ownerId) {
       const owner = humanAuthUserId()
       if (owner !== null && owner !== ownerId) throw new ClosureFailure('wrong_local_owner')
-      setPushedHumanAuth(null)
-      setHumanAuthRevision(humanAuthRevision() + 1)
+      state.pushedHumanAuth = null
+      state.humanAuthRevision += 1
       errorSummaryConsent().identityChanged()
       projectionDeviceRuntime.invalidate()
       await nativeFiles.ownerChanged(null)
       onHumanAuthSessionChanged()
     },
-  }))
+  })
 }
 
 export interface DesktopClosureV2HostDeps extends ClosureHostContext {
@@ -90,8 +82,8 @@ export interface DesktopClosureV2HostDeps extends ClosureHostContext {
 export function createDesktopClosureV2Host(readDeps: () => DesktopClosureV2HostDeps): () => Promise<DesktopClosureV2Service> {
   let service: DesktopClosureV2Service | undefined
   async function getHost({
-    desktopClosureReady, loadEmdashBridge, desktopClosureHost, pushedHumanAuth, localDeviceId, sessionLifeBooted,
-    bootedSessionLife, humanAuthUserId, humanAuthRevision, setHumanAuthRevision, deviceRuntimeHost,
+    state, desktopClosureReady, loadEmdashBridge, desktopClosureHost, localDeviceId,
+    bootedSessionLife, humanAuthUserId,
   }: DesktopClosureV2HostDeps): Promise<DesktopClosureV2Service> {
     await desktopClosureReady.promise
     const bridge = loadEmdashBridge()
@@ -99,17 +91,17 @@ export function createDesktopClosureV2Host(readDeps: () => DesktopClosureV2HostD
     return service ??= bridge.createDesktopAccountClosureV2Host({
       profileBinding: profileBinding(),
       local: desktopClosureHost(),
-      auth: async () => closureV2Auth(pushedHumanAuth()),
+      auth: async () => closureV2Auth(state.pushedHumanAuth),
       deviceId: async () => { const id = await localDeviceId(); if (!id) throw new ClosureFailure('closure_not_prepared'); return id },
       async resumeOwner(ownerId) {
-        if (!sessionLifeBooted()) throw new ClosureFailure('closure_not_prepared')
+        if (!state.sessionLifeBooted) throw new ClosureFailure('closure_not_prepared')
         await bootedSessionLife().signIn(ownerId, async () => desktopClosureHost().underAuth(async () => {
           if (humanAuthUserId() !== ownerId || await desktopClosureHost().isPaused(ownerId)) throw new ClosureFailure('wrong_local_owner')
           // Invalidate Auth permits which drained before this newly explicit start.
           // Later permits must queue their own lifecycle drain behind this start.
-          setHumanAuthRevision(humanAuthRevision() + 1)
+          state.humanAuthRevision += 1
         }))
-        deviceRuntimeHost()?.notifyAuthChanged()
+        state.deviceRuntimeHost?.notifyAuthChanged()
       },
       baseUrl: getSupabaseUrl(), anonKey: getSupabaseAnonKey(),
     })
@@ -117,24 +109,22 @@ export function createDesktopClosureV2Host(readDeps: () => DesktopClosureV2HostD
   return () => getHost(readDeps())
 }
 
-export function createAccountClosureV2Recovery({ serverMode, bootReady, authStateKnown, desktopClosureV2Host, mainWindow }: {
+export function createAccountClosureV2Recovery({ serverMode, state, desktopClosureV2Host }: {
   serverMode: boolean
-  bootReady: () => boolean
-  authStateKnown: () => boolean
+  state: Readonly<{ desktopClosureBootReady: boolean; pushedHumanAuth: PushedRuntimeAuth; mainWindow: BrowserWindow | null }>
   desktopClosureV2Host: () => Promise<DesktopClosureV2Service>
-  mainWindow: () => BrowserWindow | null
 }): () => void {
   let recoveryRunning = false
   return () => {
     // No new operation, policy admission, resend or confirm on startup/Auth loss.
     // A signed-in B discovers only B. Unknown native identity waits for its push.
-    if (serverMode || !bootReady() || !authStateKnown() || recoveryRunning) return
+    if (serverMode || !state.desktopClosureBootReady || state.pushedHumanAuth === undefined || recoveryRunning) return
     recoveryRunning = true
     void (async () => {
       const host = await desktopClosureV2Host(), pending = await host.discover()
       if (pending && pending.phase !== 'local-complete') {
         await host.recover(pending.handle)
-        const window = mainWindow()
+        const window = state.mainWindow
         if (window && !window.isDestroyed()) window.webContents.send('account-closure:v2-changed')
       }
     })().catch(() => {

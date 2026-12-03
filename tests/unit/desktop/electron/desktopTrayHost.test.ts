@@ -40,7 +40,7 @@ function loadTrayWiring(platform: NodeJS.Platform) {
     process: globals.process,
     exports: {},
     options: {
-      mainWindow: () => mainWindow,
+      state: { mainWindow },
       focusMainWindow,
       setDockBadge: app.setBadgeCount,
       setTaskbarBadge: (_window: typeof mainWindow, icon: unknown, label: string) => mainWindow.setOverlayIcon(icon, label),

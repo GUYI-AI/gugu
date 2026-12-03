@@ -52,7 +52,14 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     SERVER_MODE: options.serverMode ?? false, IS_TEST_MODE: true,
     getAppGatewayHost: noop, GUGU_LINK_SCHEME: 'gugu', stableMcpPersistence: noop,
     remoteFileTempRoot: '/scratch', recordDeviceSleep: noop, notifyRendererForeground: noop, resumeAccountMessaging: noop,
-    emdashBridgeModule: undefined as typeof importedBridge | undefined,
+    state: {
+      emdashBridgeModule: null as typeof importedBridge | null,
+      authProvider: null, isQuitting: false, deviceRuntimeHost: null, mainWindow: null, crossMachineRequester: null,
+      primaryGuguMcpHost: null, emdashBridge: null, desktopClosureBootReady: false, serverAuth: null,
+      notifyNativePublicationIdentityChanged: null as (() => void) | null, adoptCloudSessionNames: null,
+      reconcileSessionpagePlatformOnResume: null, sessionpageArchival: undefined, watchOwnerConnections: null,
+      sessionpageLocalSessionSource: null,
+    },
     loadFixtureBridge: async () => { record('import-bridge'); return importedBridge },
     loadEmdashBridge: () => options.bridge ? new Proxy(bridge, {
       get: (target, name) => Reflect.has(target, name) ? Reflect.get(target, name) : noop,
@@ -62,7 +69,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     ensureUtf8Locale: () => { record('server-locale'); return { lang: null } },
     sweepStaleRendezvousSocksNow: async () => 0,
     getSessionpageLocalDelivery: noop, onSessionpageSessionLive: noop, createBootOwnerReader: () => noop,
-    authProvider: null, readAuth: noop, invokeRendererAuth: noop, createSessionMessageRouter: noop,
+    readAuth: noop, invokeRendererAuth: noop, createSessionMessageRouter: noop,
     createSenderBinding: noop, createLocalSessionsOfAgents: noop, createRemoteCaller: noop, createResolvePrefixes: noop,
     createUnifiedSessionMessage: noop, setLocalSessionActionDispatcher: noop, createLocalSessionActionDispatcher: noop,
     crossMachine: noop, deviceActionCaller: noop, deviceActionsRuntime: noop, localSessionPeers: [],
@@ -77,12 +84,12 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     installSessionpagePlatformRecovery: () => ({ sessionpagePlatformHooks: {}, reconcile: noop }),
     createLandChatPageFirstTurn: noop, getLocalDeviceSelfSnapshot: noop, envelopeSenderIdentities: noop,
     SESSION_SHELL_CHANNELS: { ensureAgentAddress: 'ensure' }, ipcMain: { removeHandler: noop }, handleShellChannel: noop,
-    createRunSessionpageReap: noop, isQuitting: false, createHostLocalSessionSource: noop,
+    createRunSessionpageReap: noop, createHostLocalSessionSource: noop,
     createSessionMcpStartupHooks: () => ({}), createSessionpageMcpInjector: noop, appActionsFor: noop, currentAppGatewayHost: noop,
     runLocalSessionAction: noop, sessionSocialBridge: {}, createDesktopSessionTuiHostContext: () => ({ provisionDeps: {} }),
     createSessionpagePtyHook: noop, createEmdashPtySessionpageHook: noop, autonomyDebugLogger: {},
     createEmdashPtyChatStartupEnvelope: noop, createEmdashPtySessionpageTeardown: noop,
-    desktopClosureReady: { resolve: noop, reject: noop }, createDeviceSessionpageBridge: noop, startSessionpageAgentRehydration: noop, deviceRuntimeHost: null, resumeAccountClosureV2: noop,
+    desktopClosureReady: { resolve: noop, reject: noop }, createDeviceSessionpageBridge: noop, startSessionpageAgentRehydration: noop, resumeAccountClosureV2: noop,
     watchPlatformCredentialsBoot: noop, refreshPlatformCredentials: noop, syncResourceMonitorPermission: noop,
     watchSessionLifeBoot: noop, restorePlatformRelaySessions: noop, desktopAuthProvider: noop, liveTmuxSessionIds: noop,
     startSessionBootRoster: () => record('register-roster'), createSessionpageBootContinuation: () => () => record('session-continuation'),
@@ -90,9 +97,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     sshMachineStore: null, flushPendingGuguLinks: noop, appCallerSessionContext: noop, sessionpageActivityLogger: {},
     updateChecks: { startAutomatic: () => record('auto-update') }, signalExit: { stopping: noop }, killEnginesOnCrash: noop,
     trayHost: { startTray: () => record('start-tray') },
-    mainWindow: null, crossMachineRequester: null, primaryGuguMcpHost: null, integrationMcp: { ensureHost: noop },
-    emdashBridge: null, desktopClosureBootReady: false, notifyNativePublicationIdentityChanged: null as (() => void) | null, adoptCloudSessionNames: null, reconcileSessionpagePlatformOnResume: null,
-    sessionpageArchival: undefined, watchOwnerConnections: null, sessionpageLocalSessionSource: null, serverAuth: null,
+    integrationMcp: { ensureHost: noop },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const marker = 'app.whenReady().then(() => startDesktop('
@@ -152,7 +157,7 @@ describe('desktop main ready lifecycle', () => {
       'session-continuation', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads',
       'auto-update', 'sweepDesktopStartupSettings', 'start-tray', 'register:activate',
     ])
-    f.context.notifyNativePublicationIdentityChanged?.()
+    f.context.state.notifyNativePublicationIdentityChanged?.()
     expect(f.calls.filter(call => call === 'publication-identity-changed')).toHaveLength(1)
     const activate = f.handlers.get('activate')
     activate?.()

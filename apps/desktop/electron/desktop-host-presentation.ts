@@ -4,8 +4,10 @@ import type { createDesktopTrayHost } from './desktop-tray-host'
 import { hostCopy, hostLocaleStore } from './host-locale-store'
 import { applyNativeThemePreference } from './native-appearance'
 interface DesktopHostPresentationDeps {
-  readonly emdashBridge: Pick<typeof import('./sessionpage/emdash-main-bridge'), 'setSessionHostCopy' | 'setSessionHostLocale'> | null
-  readonly mainWindow: BrowserWindow | null
+  state: Readonly<{
+    emdashBridge: Pick<typeof import('./sessionpage/emdash-main-bridge'), 'setSessionHostCopy' | 'setSessionHostLocale'> | null
+    mainWindow: BrowserWindow | null
+  }>
   trayHost: Pick<ReturnType<typeof createDesktopTrayHost>, 'refreshTrayChrome' | 'setTrayBadgeEnabled'>
   refreshApplicationMenu: () => void
 }
@@ -17,7 +19,7 @@ export function createDesktopHostPresentation(deps: DesktopHostPresentationDeps)
     // @@@5301 The session page cannot read the host store across the boundary. Send the current locale and
     // notification copy at boot and on locale changes so the agent sees the right app name and wording.
     publishSessionHostLocale() {
-      const bridge = deps.emdashBridge
+      const bridge = deps.state.emdashBridge
       if (!bridge) return
       bridge.setSessionHostCopy(hostCopy().sessionHost)
       bridge.setSessionHostLocale(hostLocaleStore().current())
@@ -27,7 +29,7 @@ export function createDesktopHostPresentation(deps: DesktopHostPresentationDeps)
       trayHost.refreshTrayChrome()
       refreshApplicationMenu()
       host.publishSessionHostLocale()
-      deps.mainWindow?.webContents.send('window-chrome:labels-changed', hostCopy().windowChrome)
+      deps.state.mainWindow?.webContents.send('window-chrome:labels-changed', hostCopy().windowChrome)
       host.tellHostPresentationChanged()
     },
     // Startup and subsequent settings updates share the native preference source.

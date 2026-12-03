@@ -34,14 +34,18 @@ import {
   type SshMachineStore,
 } from './server/ssh-machines'
 
-/** What the block reads and writes in main.ts. The lets it writes stay declared there, so every reader sees them as before. */
 interface SshMachinesDeps {
   /** main.ts `SERVER_MODE`. */
   serverMode: boolean
   /** main.ts `const sshMachineStore`: null in server mode. */
   sshMachineStore: SshMachineStore | null
-  /** main.ts `let mainWindow`, created later. */
-  mainWindow: () => BrowserWindow | null
+  state: {
+    readonly mainWindow: BrowserWindow | null
+    readonly crossMachineRequester: ReturnType<typeof createDeviceRpcRequester> | null
+    sshLinks: ReturnType<typeof registerSshLinkIpc> | null
+    tunnelMachines: TunnelMachines | null
+    closeTunnelMachines: (() => void) | null
+  }
   /** Resolves when the renderer first reports a signed-in or signed-out account. */
   rendererAccountKnown: Promise<void>
   readAuth: () => Promise<RuntimeAuth | null>
@@ -49,22 +53,12 @@ interface SshMachinesDeps {
   deviceActionsRuntime: () => DeviceActionsRuntime
   /** Installs the shared cross-machine requester on first use. */
   crossMachine: () => unknown
-  /** main.ts `let crossMachineRequester`, set by crossMachine(). */
-  crossMachineRequester: () => ReturnType<typeof createDeviceRpcRequester> | null
-  /** main.ts `let sshLinks`, read across main.ts. */
-  setSshLinks: (links: ReturnType<typeof registerSshLinkIpc>) => void
-  /** main.ts `let tunnelMachines`, read across main.ts. */
-  tunnelMachines: () => TunnelMachines | null
-  setTunnelMachines: (machines: TunnelMachines) => void
-  /** main.ts `let closeTunnelMachines`, called by both shutdown paths. */
-  setCloseTunnelMachines: (close: () => void) => void
 }
 
 /** Called once, at module load of main.ts, right after the auto-updater's switches. */
 export function installSshMachines(deps: SshMachinesDeps): void {
   const {
-    serverMode, sshMachineStore, mainWindow, rendererAccountKnown, readAuth, requireAuth, deviceActionsRuntime,
-    crossMachine, crossMachineRequester, setSshLinks, tunnelMachines, setTunnelMachines, setCloseTunnelMachines,
+    serverMode, sshMachineStore, state, rendererAccountKnown, readAuth, requireAuth, deviceActionsRuntime, crossMachine,
   } = deps
   // #6264「从桌面用 SSH 一步装好」(设置 → 设备 → 添加一台机器)。server 模式没有窗口、也没人在界面上点,不挂。
   // 装哪条通道跟这台桌面连的库走:连生产库装正式版,别的库装 Beta(❌ 跟 tier 走:开发构建的 tier 也是 production)。
@@ -84,7 +78,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
       const auth = await readAuth().catch(() => null)
       return auth?.userId ?? null
     }
-    registerSshMachinesIpc({ ipcMain, getWindow: () => mainWindow(), store: sshMachineStore, currentUserId }) // #6264 远程 SSH 的机器:一切走设备连接(server/ssh-link.ts)
+    registerSshMachinesIpc({ ipcMain, getWindow: () => state.mainWindow, store: sshMachineStore, currentUserId }) // #6264 远程 SSH 的机器:一切走设备连接(server/ssh-link.ts)
     if (REMOTE_TUNNEL_OPEN) {
       const tunnelLog = createLogger('server/tunnel')
       // 问 tunnel.open 只走咕咕云(要建的正是另一条路);一台机器一条频道,与窗口那条各订各的。
@@ -109,7 +103,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         controlPath: terminalControlPath,
         log: (message, fields) => tunnelLog.info(fields ?? {}, message),
       })
-      setTunnelMachines(machines)
+      state.tunnelMachines = machines
       ipcMain.handle(TUNNEL_MACHINES_CHANNELS.want, (_event, list: unknown) => {
         const wants = Array.isArray(list)
           ? list.filter((w): w is TunnelWant => !!w && typeof (w as TunnelWant).deviceId === 'string' && typeof (w as TunnelWant).label === 'string')
@@ -118,20 +112,20 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         return machines.state()
       })
       ipcMain.handle(TUNNEL_MACHINES_CHANNELS.state, () => machines.state())
-      machines.onChange((state) => {
-        const window = mainWindow()
-        if (window && !window.isDestroyed()) window.webContents.send(TUNNEL_MACHINES_CHANNELS.changed, state)
+      machines.onChange((tunnelState) => {
+        const window = state.mainWindow
+        if (window && !window.isDestroyed()) window.webContents.send(TUNNEL_MACHINES_CHANNELS.changed, tunnelState)
       })
-      setCloseTunnelMachines(() => {
+      state.closeTunnelMachines = () => {
         machines.closeAll()
         cloud.closeAll()
-      })
+      }
     }
     // #7199 第二步:设置 → 设备 → 这台电脑能做的事。
     deviceActionsRuntime().registerIpc(ipcMain, () => BrowserWindow.getAllWindows())
     const links = registerSshLinkIpc({
       ipcMain,
-      getWindow: () => mainWindow(),
+      getWindow: () => state.mainWindow,
       store: sshMachineStore,
       currentUserId,
       installKey: createMachineKeyInstaller({
@@ -149,13 +143,13 @@ export function installSshMachines(deps: SshMachinesDeps): void {
       },
       callUpdate: (...args) => {
         crossMachine()
-        const requester = crossMachineRequester()
+        const requester = state.crossMachineRequester
         if (!requester) throw new Error('The shared device requester is unavailable')
         return requester.call(...args)
       },
-      ...(tunnelMachines() ? { tunnels: tunnelMachines()! } : {}),
+      ...(state.tunnelMachines ? { tunnels: state.tunnelMachines } : {}),
     })
-    setSshLinks(links)
+    state.sshLinks = links
     app.on('will-quit', () => links.closeAll())
     // @@@boot-links - wait for the renderer's account and for leftover SSH masters to close.
     // The window's own open() can reuse the link once it starts.
@@ -166,7 +160,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
     }).catch((error: unknown) => createLogger('server/ssh-link').warn({ error: String(error) }, 'ssh link: could not open the links at boot'))
     // 「设置 → 设备 → 从这台机器上卸载咕咕 server」:只对这台桌面用 SSH 装上的机器。
     registerServerSshUninstallIpc({
-      ipcMain, getWindow: () => mainWindow(), store: sshMachineStore, currentUserId,
+      ipcMain, getWindow: () => state.mainWindow, store: sshMachineStore, currentUserId,
       changeRegistration: async (action, deviceId, userId, sessionId, signal) => {
         const auth = await readAuth()
         if (auth?.userId !== userId || !auth.accessToken) throw new Error('The desktop account changed during uninstall')
@@ -185,7 +179,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
   }
   if (!serverMode && sshMachineStore) {
     registerServerSshInstallIpc({
-      getWindow: () => mainWindow(),
+      getWindow: () => state.mainWindow,
       getAuth: readAuth,
       channel: serverChannel,
       rememberMachine: (machine) => sshMachineStore.remember(machine),

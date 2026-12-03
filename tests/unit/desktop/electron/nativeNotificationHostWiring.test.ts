@@ -14,7 +14,7 @@ function setup(testMode = false) {
   let state: Record<string, unknown> = { existing: 'kept' }
   const mainWindow = { isFocused: vi.fn(() => false), isDestroyed: vi.fn(() => false), show: vi.fn(), focus: vi.fn() }
   const globals = {
-    IS_TEST_MODE: testMode, mainWindow, Notification: Notice,
+    IS_TEST_MODE: testMode, mainWindow, state: { mainWindow }, Notification: Notice,
     notificationGate: { usable: vi.fn(async () => true) },
     readAppState: () => state,
     writeAppState: vi.fn((value: Record<string, unknown>) => { state = value }),
