@@ -268,7 +268,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     const source = readingFile.source
     if (refusal) { void shownRelease.current?.(); shownRelease.current = undefined; setRead(previewFailure(refusal, t)) }
     // A read that lands after the preview closed is released below; a failure then is not read again.
-    if (!refusal && (readingKind !== 'unsupported' || readsUnknown)) void readOnce(async () => {
+    else if (readingKind !== 'unsupported' || readsUnknown) void readOnce(async () => {
       try { return await readPreview(readingFile, readingKind, (done, total, stuck) => { if (!live) return; setStalled(stuck === true); if (total > 0) setFraction(done / total) }) }
       catch (error) {
         if (!live) throw error

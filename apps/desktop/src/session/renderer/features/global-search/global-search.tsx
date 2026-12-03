@@ -73,21 +73,18 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
 
   const chatName = (chatId: string) => summaries.get(chatId)?.alias || summaries.get(chatId)?.name || translate('globalSearch.unknownChat')
   const chipLabel = (chip: SearchChip) => chip.kind === 'in' ? chatName(chip.chatId) : chip.kind === 'in-task' ? chip.title : chip.kind === 'type' ? translate(`globalSearch.kind.${chip.type}`) : chip.name
-  const groupHits = () => {
-    const groups = new Map<string, { key: string; label: string; session: boolean; scope: SearchChip; hits: SearchHit[] }>()
-    for (const hit of view.hits ?? []) {
-      let group = groups.get(hit.group)
-      if (!group) {
-        group = hit.kind === 'task'
-          ? { key: hit.group, label: hit.title, session: true, scope: { kind: 'in-task', taskId: hit.taskId, title: hit.title }, hits: [] }
-          : { key: hit.group, label: chatName(hit.chatId), session: false, scope: { kind: 'in', chatId: hit.chatId }, hits: [] }
-        groups.set(hit.group, group)
-      }
-      group.hits.push(hit)
+  const grouped = new Map<string, { key: string; label: string; session: boolean; scope: SearchChip; hits: SearchHit[] }>()
+  for (const hit of view.hits ?? []) {
+    let group = grouped.get(hit.group)
+    if (!group) {
+      group = hit.kind === 'task'
+        ? { key: hit.group, label: hit.title, session: true, scope: { kind: 'in-task', taskId: hit.taskId, title: hit.title }, hits: [] }
+        : { key: hit.group, label: chatName(hit.chatId), session: false, scope: { kind: 'in', chatId: hit.chatId }, hits: [] }
+      grouped.set(hit.group, group)
     }
-    return [...groups.values()]
+    group.hits.push(hit)
   }
-  const groups = groupHits()
+  const groups = [...grouped.values()]
   const ordered = groups.flatMap((group) => group.hits)
   // @@@growing-list — Hide the group headings inside a scope.
   const lines = groups.flatMap(group => [
@@ -164,6 +161,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
     else setCandidateAt(at => Math.min(candidates.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1))))
     return true
   }
+  const sessionIndex = hasQuery && (facet === 'all' || facet === 'task') ? view.sessionIndex : undefined
   const searchStatus = () => <>
     {picking && (
       <div data-testid="global-search-scope-candidates" className="pt-1">
@@ -179,12 +177,12 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
       </div>
     )}
     {view.error && <div role="alert" className="px-3 py-3 text-sm text-[var(--em-foreground-destructive)]">{messageForUser(view.error)}</div>}
-    {hasQuery && view.sessionIndex?.state === 'preparing' && (facet === 'all' || facet === 'task') && (
-      <div role="status" className="px-3 py-3 text-sm text-foreground/50">{view.sessionIndex.total
-        ? translate('globalSearch.indexingTasksProgress', { percent: Math.floor(100 * (view.sessionIndex.done ?? 0) / view.sessionIndex.total) })
+    {sessionIndex?.state === 'preparing' && (
+      <div role="status" className="px-3 py-3 text-sm text-foreground/50">{sessionIndex.total
+        ? translate('globalSearch.indexingTasksProgress', { percent: Math.floor(100 * (sessionIndex.done ?? 0) / sessionIndex.total) })
         : translate('globalSearch.indexingTasks')}</div>
     )}
-    {hasQuery && view.sessionIndex?.state === 'failed' && (facet === 'all' || facet === 'task') && (
+    {sessionIndex?.state === 'failed' && (
       <div role="alert" className="px-3 py-3 text-sm text-[var(--em-foreground-destructive)]">{translate('globalSearch.indexingTasksFailed')}</div>
     )}
   </>
@@ -262,7 +260,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
       {showNames && ordered.length > 0 && <SectionLabel>{translate('globalSearch.content')}</SectionLabel>}
     </>
   }
-  const elsewhere = (() => hasQuery && chips.some(chip => chip.kind === 'in') ? view.elsewhere : null)()
+  const elsewhere = hasQuery && chips.some(chip => chip.kind === 'in') ? view.elsewhere : null
   return (
     <div className={PANEL_CLASS} data-testid="global-search">
       <SearchFieldRow cancel={<button type="button" data-search-close="" onClick={onClose} className="-mr-2 min-h-11 shrink-0 px-2 text-[length:var(--font-title)] text-foreground sm:hidden">{translate('globalSearch.cancel')}</button>}>
