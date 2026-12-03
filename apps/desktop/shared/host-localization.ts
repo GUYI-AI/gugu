@@ -111,6 +111,7 @@ const HOST_CATALOG = {
      * 用设备的语言)。
      */
     sessionHost: {
+      timelineRecordTooLong: '记录太长，暂时折叠不了。',
       /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
       linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
@@ -282,6 +283,7 @@ const HOST_CATALOG = {
       text: 'Notifies you when someone needs your reply',
     },
     sessionHost: {
+      timelineRecordTooLong: 'This record is too long to fold at the moment.',
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',
