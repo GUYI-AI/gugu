@@ -39,6 +39,8 @@ export type FrameState = {
   lastTopUnitIndex: number;
   /** The last frame found the scroller skipped, not drawn (@@@skipped-scroller). */
   skipped: boolean;
+  /** Where the last scroll event since the previous read phase found the scroller; null: none came (@@@unannounced-scroll). */
+  announcedScrollTop: number | null;
   /**
    * Smooth-scroll suppression: when a smooth-scroll animation is in flight, intermediate scrollTop updates are
    * browser-driven and must not be treated as user input. While `smoothScrolling` is true, readPhase keeps
