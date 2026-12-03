@@ -51,12 +51,12 @@ export function summarizeTrace(events: readonly TraceEvent[], pids: ReadonlySet<
   const nodes = new Map<string, ProfileNode>();
   const clock = new Map<number, number>();
   for (const e of events.filter((x) => pids.has(x.pid ?? -1) && (x.name === 'Profile' || x.name === 'ProfileChunk')).sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0))) {
-    const data = e.args?.data;
-    if (e.name === 'Profile') { clock.set(e.pid!, data?.startTime ?? 0); continue; }
-    for (const node of data?.cpuProfile?.nodes ?? []) nodes.set(`${e.pid}:${node.id}`, node);
+    const { cpuProfile, startTime, timeDeltas } = e.args?.data ?? {};
+    if (e.name === 'Profile') { clock.set(e.pid!, startTime ?? 0); continue; }
+    for (const node of cpuProfile?.nodes ?? []) nodes.set(`${e.pid}:${node.id}`, node);
     let t = clock.get(e.pid!) ?? 0;
-    data?.cpuProfile?.samples?.forEach((id, i) => {
-      t += data?.timeDeltas?.[i] ?? 0;
+    cpuProfile?.samples?.forEach((id, i) => {
+      t += timeDeltas?.[i] ?? 0;
       const stack: CallFrame[] = [];
       for (let n = nodes.get(`${e.pid}:${id}`); n; n = n.parent === undefined ? undefined : nodes.get(`${e.pid}:${n.parent}`)) stack.push(n.callFrame);
       samples.push({ ts: t, stack });
