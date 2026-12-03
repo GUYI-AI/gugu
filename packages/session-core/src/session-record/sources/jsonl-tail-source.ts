@@ -295,11 +295,12 @@ class JsonlTailSource<S> {
   private async catchUp(source: SessionRecordSource) {
     while (this.reading) await this.readingDone;
     if (this.options?.readMode === 'snapshot') return;
-    if (this.adapter.continuesElsewhere && this.record.sink && (this.record.path || this.awaiting) && !this.reading) {
+    if (this.adapter.continuesElsewhere && this.record.sink && (this.record.path || this.awaiting)) {
       const events = this.record.sink;
       const found = await this.format.resolve().catch(() => null);
-      // `reading`, asked again: another catch-up may have started that read while this one looked.
-      if (found && found !== this.record.path && !this.record.stopped && !this.reading) {
+      // Another catch-up may have started a whole read while this one looked: wait, then locate again.
+      if (this.reading) return this.catchUp(source);
+      if (found && found !== this.record.path && !this.record.stopped) {
         this.record.reader?.stop();
         // A record awaited until now gave no entries: there is nothing to replace.
         if (this.record.path) events.onReset('source_replaced');
