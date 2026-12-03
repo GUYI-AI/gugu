@@ -193,9 +193,7 @@ export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
     }
     // Reuse the token baked into a live sidecar; replacing it would revoke the one still in use.
     // Platform and provider work run together. Observe early rejections until Promise.all joins them.
-    // Platform model quota applies to whatever session-page agent is starting, so it wraps the
-    // provider-specific hook rather than being repeated inside each branch. A provider that
-    // needs no divert still gets its argv back unchanged, plus the relay environment.
+    // Apply model quota around every provider hook; a plain launch keeps its own argv and gets the relay environment.
     const hookStartedAt = Date.now()
     let platformMs = 0
     const platformPromise = sessionpagePlatformHooks.ptyPlatform(info).then((it) => {
@@ -229,9 +227,7 @@ export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
       return { ...override, args: [...override.args, ...clientArgs], env: { ...platform.env, ...override.env } }
     }
     return {
-      // The plain case: no divert, so the session is pinned by environment on its own argv.
-      // A provider with no divert still gets its own argv back — the override contract requires
-      // a command, and reconstructing one here would drift from the session backend's buildCommand.
+      // Reuse the session backend's built command for a plain launch; rebuilding it here could drift.
       command: info.baseCommand,
       args: [...info.baseArgs, ...platform.clientArgs],
       env: { ...platform.env, ...platform.spawnEnv },
@@ -239,25 +235,19 @@ export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
   }
 }
 
-export interface EmdashPtySessionpageHookDeps {
-  sessionpagePtyHook: ReturnType<typeof createSessionpagePtyHook>
-}
-
-export function createEmdashPtySessionpageHook(deps: EmdashPtySessionpageHookDeps): EmdashPtySessionpageHook {
-  const { sessionpagePtyHook } = deps
+export function createEmdashPtySessionpageHook(
+  { sessionpagePtyHook }: { sessionpagePtyHook: ReturnType<typeof createSessionpagePtyHook> },
+): EmdashPtySessionpageHook {
   return async (info) => {
     const override = await sessionpagePtyHook(info)
     return override ? { ...override, env: override.env ? definedEnv(override.env) : undefined } : null
   }
 }
 
-export interface EmdashPtyChatStartupEnvelopeDeps {
+export function createEmdashPtyChatStartupEnvelope({ sessionpageProvisionDeps, landChatPageFirstTurn }: {
   sessionpageProvisionDeps: SessionpageProvisionDeps
   landChatPageFirstTurn: ReturnType<typeof createLandChatPageFirstTurn>
-}
-
-export function createEmdashPtyChatStartupEnvelope(deps: EmdashPtyChatStartupEnvelopeDeps): EmdashPtyChatStartupEnvelope {
-  const { sessionpageProvisionDeps, landChatPageFirstTurn } = deps
+}): EmdashPtyChatStartupEnvelope {
   return async (request) => {
     const provisioned = await provisionSessionpageAgentForSession(
       {
@@ -288,12 +278,9 @@ export function createEmdashPtyChatStartupEnvelope(deps: EmdashPtyChatStartupEnv
   }
 }
 
-export interface EmdashPtySessionpageTeardownDeps {
-  sessionpagePlatformHooks: SessionpagePlatformHooks
-}
-
-export function createEmdashPtySessionpageTeardown(deps: EmdashPtySessionpageTeardownDeps): EmdashPtySessionpageTeardown {
-  const { sessionpagePlatformHooks } = deps
+export function createEmdashPtySessionpageTeardown(
+  { sessionpagePlatformHooks }: { sessionpagePlatformHooks: SessionpagePlatformHooks },
+): EmdashPtySessionpageTeardown {
   return async (sessionId) => {
     // Do not revoke sender debt here: stopSession can reopen the same durable conversation/identity.
     // Revocation is permanent and belongs to the archive/delete reaper that removes that identity.
