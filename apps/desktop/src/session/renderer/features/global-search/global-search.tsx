@@ -1,10 +1,8 @@
 import { IdentityPlaceholder } from '@/components/IdentityPlaceholder'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { GrowingList, type GrowingListWindow } from '@gugu/session-ui/react/growing-list'
+import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { observer } from 'mobx-react-lite'
-import { Avatar } from '@/components/Avatar'
 import { SectionLabel } from '@/components/ui/SectionLabel'
-import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { AtSign, Clock, FileText, History, Image, Link, Users, X } from '@/lib/icons'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
@@ -15,41 +13,38 @@ import { askSessionReveal } from '@/hooks/useSourceMessageReveal'
 import { askFlashWords } from '@/lib/sourceMessageReveal'
 import { conversationLink } from '@gugu/core/shared/ui/guguLink'
 import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote'
-import { Shortcut } from '@renderer/lib/ui/shortcut'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { cn } from '@renderer/utils/utils'
 import { Unknown } from '@/components/ui/Unknown'
 import { EVERYWHERE, forgetSearches, recentSearches, rememberSearch, updateSearchSession, useSearchSession, type SearchChip, type SearchFacet, type SearchKind } from './search-session'
 import { firstMessageOn, instant, SEARCH_LIMIT, useGlobalSearch, type SearchHit } from './use-global-search'
 import { scopeTokenAt, useScopeCandidates, type ScopeCandidate } from './search-token-candidates'
-import { CANDIDATE_FACE_PX, ChatFace, FIELD_INPUT_CLASS, Highlighted, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow } from './search-panel-parts'
+import { CANDIDATE_FACE_PX, ChatFace, FIELD_INPUT_CLASS, Highlighted, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, useRevealSelected } from './search-panel-parts'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { openConversation, openIdentity, useNameMatches } from '../command-palette/palette-chats'
 import { isImeComposing } from '@/lib/ime'
+import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList'
 
+/** A hit wears its sender's face at the size every finder row wears (ResultRow): a file its mark, the system a placeholder. */
 const ResultAvatar = observer(function ResultAvatar({ hit, name }: { hit: SearchHit; name: string }) {
   const system = hit.kind === 'message' && hit.sender === null
   const file = hit.kind === 'message' && hit.file
   const senderId = hit.kind === 'message' ? (system || file ? '' : hit.senderId ?? '')
     : hit.role === 'assistant' ? sessionAgentBindings.bindingFor(hit.taskId)?.agentUserId ?? '' : ''
-  const identity = useAvatarIdentity(senderId)
-  return system ? <IdentityPlaceholder className="mt-1" /> : (
-    <span className="mt-1 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-foreground/[0.07] text-[length:var(--font-caption)] font-medium text-foreground/55">
-      {file ? <FileMark name={hit.fileName ?? ''} size={12} /> : senderId
-        ? <Avatar name={identity?.display_name ?? name} avatarUrl={identity?.avatar} seed={senderId} size={20} isAgent={identity?.type === 'agent'} />
-        : Array.from(name)[0]}
+  if (system) return <IdentityPlaceholder size={ONE_LIST_AVATAR_PX} />
+  if (senderId) return <PersonFace userId={senderId} name={name} />
+  return (
+    <span className="grid shrink-0 place-items-center rounded-full bg-foreground/[0.07] font-medium text-foreground/55" style={{ width: ONE_LIST_AVATAR_PX, height: ONE_LIST_AVATAR_PX }}>
+      {file ? <FileMark name={hit.fileName ?? ''} size={18} /> : Array.from(name)[0]}
     </span>
   )
 })
 
-// @@@search-line-height — estimate unmounted rows using glyph and text-column widths. Mounted rows are measured.
-function hitHeight(text: string, list: HTMLElement | null): number {
-  let width = 0
-  for (const char of text) width += char.codePointAt(0)! >= 0x2e80 ? 14 : 7
-  return list && width > list.clientWidth - 62 ? 78 : 58
-}
-
 const NAMED_LIMIT = 5
+/** A hit is a two-line ResultRow (title + subtitle beside a 40px face, 8px padding): measured once mounted. */
+const HIT_ROW_ESTIMATE = 58
+/** A chat's heading is a SectionLabel (.gg-section-label, 28px). */
+const SECTION_LABEL_PX = 28
 
 function formatWhen(iso: string): string {
   const date = new Date(instant(iso))
@@ -74,7 +69,6 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
   const view = useGlobalSearch(text, chips, facet, sessions)
   const [composition, setComposition] = useState<string | null>(null)
   const [list, setList] = useState<HTMLDivElement | null>(null)
-  const lineWindowRef = useRef<GrowingListWindow | null>(null)
   const facets: readonly SearchFacet[] = sessions ? ['all', 'message', 'task', 'file'] : ['all', 'message', 'file']
 
   const chatName = (chatId: string) => summaries.get(chatId)?.alias || summaries.get(chatId)?.name || translate('globalSearch.unknownChat')
@@ -124,11 +118,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
   const inputRef = useRef<HTMLInputElement>(null)
   const [dateNote, setDateNote] = useState<string | null>(null)
 
-  const selectedLine = lines.findIndex((line) => line.kind === 'hit' && line.hit.id === selected)
-  useEffect(() => {
-    if (selectedLine >= 0) lineWindowRef.current?.scrollToIndex(selectedLine, { align: 'auto' })
-    else if (selectedId) list?.querySelector('[data-testid=global-search-name][aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' })
-  }, [list, selectedId, selectedLine])
+  useRevealSelected(list, selected)
 
   const open = (hit: SearchHit, beside = false) => {
     if (hit.kind === 'message') updateSearchSession({ selectedId: hit.id })
@@ -336,39 +326,25 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
         {searchResults()}
         <GrowingList scroller={list} count={picking ? 0 : lines.length}
           getKey={(index) => { const line = lines[index]!; return line.kind === 'hit' ? line.hit.id : `scope:${line.group.key}` }}
-          estimateSize={(index) => { const line = lines[index]!; return line.kind === 'hit' ? hitHeight(line.hit.text, list) : 34 }}
-          windowRef={(lineWindow) => { lineWindowRef.current = lineWindow }}
+          estimateSize={(index) => { const line = lines[index]!; return line.kind === 'hit' ? HIT_ROW_ESTIMATE : SECTION_LABEL_PX }}
           renderLine={(index) => {
             const line = lines[index]!
             if (line.kind === 'scope') {
               const { group } = line
               return (
-                <button type="button" data-search-scope="" title={translate('globalSearch.scopeTo')}
-                  className="flex w-full items-center gap-2 px-2 pb-1 pt-3 text-left text-xs text-foreground/45 hover:text-foreground/70"
-                  onClick={() => setChips([...chips, group.scope])}>
-                  <span className="truncate font-medium">{group.label}</span>
-                  {group.session && <span className="shrink-0 text-foreground/35"> {translate('globalSearch.task')}</span>}
-                </button>
+                <SectionLabel data-search-scope="" interactive title={translate('globalSearch.scopeTo')} onClick={() => setChips([...chips, group.scope])}
+                  trailing={group.session ? <span className="shrink-0 text-foreground/35">{translate('globalSearch.task')}</span> : undefined}>
+                  {group.label}
+                </SectionLabel>
               )
             }
             const { hit } = line
             const isSelected = hit.id === selected
             const sender = hit.kind === 'message' ? hit.sender ?? translate('globalSearch.system') : translate(hit.role === 'assistant' || hit.activity ? 'globalSearch.agent' : 'globalSearch.you')
             return (
-              <button type="button" role="option" aria-selected={isSelected} data-selected={isSelected}
-                onMouseMove={() => { if (!isSelected) updateSearchSession({ selectedId: hit.id }) }}
-                onClick={(event) => open(hit, event.metaKey || event.ctrlKey)}
-                className={cn('flex w-full items-start gap-[var(--row-gap)] rounded-lg px-2 py-2 text-left outline-none', isSelected && 'bg-foreground/[0.06]')}>
-                <ResultAvatar hit={hit} name={sender} />
-                <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 text-sm leading-5 text-foreground/85"><Highlighted text={hit.text} query={view.query} /></span>
-                  <span className="mt-1 flex items-center gap-2 text-xs text-foreground/40">
-                    <span className="truncate">{sender}</span>
-                    <span className="shrink-0 tabular-nums">{formatWhen(hit.at)}</span>
-                  </span>
-                </span>
-                {isSelected && <span className="mt-1 shrink-0 text-foreground/35 max-sm:hidden"><Shortcut hotkey="Enter" variant="keycaps" /></span>}
-              </button>
+              <ResultRow id={hit.id} testId="global-search-hit" face={<ResultAvatar hit={hit} name={sender} />}
+                title={<Highlighted text={hit.text} query={view.query} />} meta={formatWhen(hit.at)} subtitle={sender}
+                selected={isSelected} onSelect={() => { if (!isSelected) updateSearchSession({ selectedId: hit.id }) }} onOpen={(beside) => open(hit, beside)} />
             )
           }}
         />

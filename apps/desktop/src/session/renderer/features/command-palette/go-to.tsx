@@ -1,5 +1,5 @@
 import { useObserver } from 'mobx-react-lite';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { followLink } from '@/lib/guguLinks';
 import { isImeComposing } from '@/lib/ime';
 import { refreshFailure, replica, retryOf, useReplica } from '@/lib/replica';
@@ -10,7 +10,7 @@ import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList';
 import type { SearchItem } from '@shared/core/search';
 import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant';
 import { openGlobalSearch } from '@renderer/features/global-search/search-session';
-import { ChatFace, FIELD_INPUT_CLASS, Highlighted, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, SessionFace } from '@renderer/features/global-search/search-panel-parts';
+import { ChatFace, FIELD_INPUT_CLASS, Highlighted, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, SessionFace, useRevealSelected } from '@renderer/features/global-search/search-panel-parts';
 import { asMounted, getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
@@ -110,8 +110,8 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
   ];
   const selectedIndex = Math.max(0, rows.findIndex((row) => row.id === selectedId));
   const selected = rows[selectedIndex];
-  const listRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { listRef.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' }); }, [selected?.id]);
+  const [list, setList] = useState<HTMLDivElement | null>(null);
+  useRevealSelected(list, selected?.id);
   const open = (row: Row, beside: boolean) => { onDone(); row.open(beside); };
   const change = (value: string) => {
     if (value.startsWith('>')) { onCommands(value); return; }
@@ -139,7 +139,7 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
             }
           }} />
       </SearchFieldRow>
-      <div ref={listRef} data-stale={stale || undefined} aria-busy={stale || undefined} role="listbox" aria-label={translate('palette.switchPlaceholder')}
+      <div ref={setList} data-stale={stale || undefined} aria-busy={stale || undefined} role="listbox" aria-label={translate('palette.switchPlaceholder')}
         className="min-h-0 flex-1 overflow-y-auto border-t border-foreground/[0.08] px-2 pb-2">
         {failed && <ReadFailedLine className="p-2" message={translate('palette.searchFailed')} onRetry={retryOf(reading)} />}
         {!sessions && !failed && (

@@ -2,7 +2,8 @@ import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 import { displayName } from '../contactsListSort'
-import { matchText, normalizeMentionKey } from '../mentionMatch'
+import { matchText } from '../mentionMatch'
+import { normalizeMentionKey } from '@shared/core/search'
 
 // 通讯录搜索:有关键词时,人 / Agent / 群三组各自排好序,桌面侧栏与手机首页的结果表共用。
 // 字段:标题(备注优先的显示名 / 群名)、原名(设了备注时)、完整咕咕号 / 群号 —— 号码只认全等。

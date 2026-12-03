@@ -1,6 +1,6 @@
 import type { Hotkey } from '@tanstack/react-hotkeys'
 import { observer } from 'mobx-react-lite'
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { Avatar, AVATAR_PX } from '@/components/Avatar'
 import { ListRowContent } from '@/components/ui/ListRow'
 import { SessionAvatar } from '@/components/session-watch/StatusGlyph'
@@ -65,17 +65,27 @@ export function Highlighted({ text, query }: { text: string; query: string }): R
   return parts
 }
 
-/** One result: its face, its name (and a second line when it has one); a Ctrl/Cmd click opens it beside. */
-export function ResultRow({ id, testId, face, title, subtitle, trailing, selected, onSelect, onOpen }: {
-  id: string; testId: string; face: ReactNode; title: ReactNode; subtitle?: ReactNode; trailing?: ReactNode
+/** One result in either finder (Go to's names, search's names and hits): its face, its name or found text, an optional
+ *  time and second line; a Ctrl/Cmd click opens it beside. */
+export function ResultRow({ id, testId, face, title, meta, subtitle, selected, onSelect, onOpen }: {
+  id: string; testId: string; face: ReactNode; title: ReactNode; meta?: ReactNode; subtitle?: ReactNode
   selected: boolean; onSelect: () => void; onOpen: (beside: boolean) => void
 }) {
   return (
     <button type="button" data-testid={testId} data-id={id} role="option" aria-selected={selected} data-selected={selected || undefined}
       onMouseMove={onSelect} onClick={(event) => onOpen(event.metaKey || event.ctrlKey)} className="gg-list-row gg-row max-sm:min-h-11">
-      <ListRowContent leading={face} title={title} subtitle={subtitle} trailing={trailing} />
+      <ListRowContent leading={face} title={title} meta={meta} subtitle={subtitle} />
     </button>
   )
+}
+
+/**
+ * Keep the selected row in view, in both finders: the browser's nearest scroll on the row as laid out. ❌ The list
+ * window's scrollToIndex: it computes from the viewport size and offset its ResizeObserver last reported, and the first
+ * results arrive in the commit that grows the list from the landing's height, so it jumped the first row under the tabs.
+ */
+export function useRevealSelected(list: HTMLElement | null, selected: string | undefined) {
+  useEffect(() => { list?.querySelector('[role=option][aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' }) }, [list, selected])
 }
 
 /** A conversation's face as its sidebar row draws it: a group's (initials or picture), a topic's mark, a 1:1's peer. */
