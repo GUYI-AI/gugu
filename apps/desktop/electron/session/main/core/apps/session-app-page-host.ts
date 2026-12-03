@@ -100,9 +100,9 @@ async function serverSessionAppPage(sessionId: string, url: string | undefined, 
   signal.throwIfAborted();
   if (!context) throw new Error('The task has no page on this computer');
   const contents = await (await accountSessionBrowser()).pageFor(sessionId, url, signal) as unknown as WebContents;
+  const [{ showSessionAppPageOnDesktop }, [{ leasePageProtocol }]] = await Promise.all([sessionActions(), appPageProtocol()]);
   signal.throwIfAborted();
   // The person sees it where they look at this task, and can take it over there.
-  const [{ showSessionAppPageOnDesktop }, [{ leasePageProtocol }]] = await Promise.all([sessionActions(), appPageProtocol()]);
   void showSessionAppPageOnDesktop(sessionId).catch((error: unknown) => log.warn('Task page could not be shown on the desktop', { error: String(error) }));
   const { protocol, cleanup } = leasePageProtocol(contents, {
     ready: Promise.resolve(),

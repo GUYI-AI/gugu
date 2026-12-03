@@ -58,8 +58,9 @@ export const liveWindowController = {
       const close = () => unwatch(args.watchId);
       lease.signal.addEventListener('abort', close, { once: true });
       entry.off = () => lease.signal.removeEventListener('abort', close);
+      const connect = await nativeSessionScreen();
       lease.signal.throwIfAborted();
-      return (await nativeSessionScreen())(args.sessionId, () => sessionAppPageForScreen(args.sessionId), packet, state, true);
+      return connect(args.sessionId, () => sessionAppPageForScreen(args.sessionId), packet, state, true);
     })();
     try { await entry.pending; }
     catch (error) { if (watches.get(args.watchId) === entry) unwatch(args.watchId); throw error; }
