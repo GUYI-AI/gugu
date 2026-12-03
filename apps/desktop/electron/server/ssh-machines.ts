@@ -410,15 +410,16 @@ export function registerSshMachinesIpc(options: {
   const signInAsked = new Map<string, { at: number; answer: Promise<SshSignInState> }>()
   options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.signInState, async (_event, deviceId: unknown): Promise<SshSignInState> => {
     if (typeof deviceId !== 'string' || !ID.test(deviceId)) return { state: 'unknown' }
-    const cached = signInAsked.get(deviceId)
-    if (cached && Date.now() - cached.at < 60_000) return cached.answer
     const answer = (async (): Promise<SshSignInState> => {
       const userId = await readOwnerId()
       const machine = userId ? findSshMachine(options.store.list(), deviceId, userId) : null
       if (!machine) return { state: 'unknown' }
-      return sshSignInState({ target: sshTargetOf(machine), controlPath: terminalControlPath(), userId: machine.ownerUserId })
+      const cached = signInAsked.get(`${machine.ownerUserId}:${deviceId}`)
+      if (cached && Date.now() - cached.at < 60_000) return cached.answer
+      const probe = sshSignInState({ target: sshTargetOf(machine), controlPath: terminalControlPath(), userId: machine.ownerUserId })
+      signInAsked.set(`${machine.ownerUserId}:${deviceId}`, { at: Date.now(), answer: probe })
+      return probe
     })()
-    signInAsked.set(deviceId, { at: Date.now(), answer })
     return answer
   })
   options.store.onChange(() => {

@@ -11,8 +11,6 @@ export const sessionTurnSettledChannel = defineEvent<TurnSettlement>('session:tu
 export const newSessionMemoryChangedChannel = defineEvent<Record<string, never>>('session:new-session-memory-changed');
 export const nativePersonalPublicationChannel = defineEvent<{ accountId: string; revision: string }>('session:native-personal-publication');
 
-export const nativePublicationStateChannel = defineEvent<{ sessionId: string; failures: string[] }>('session:native-publication-state');
-
 export type ProviderReviewGate = 'mcp';
 /** 阻塞的种类;它归哪一个活动态由 provider-review-gate.ts 的 PROVIDER_BLOCKER_STATUS 那张表决定。 */
 export type ProviderBlockerReason = 'workspace-trust' | 'hook-trust' | 'auth' | 'account' | 'config';
