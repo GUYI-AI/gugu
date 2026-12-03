@@ -449,7 +449,7 @@ describe('real session host boot entry', () => {
     expect(result.readFailures()).toEqual([])
   })
 
-  it('reads archived sidebar facts and omits workspace names', async () => {
+  it('reads archived sidebar facts', async () => {
     const getSessions = vi.fn(async () => [
       { id: 'pinned', projectId: 'project', title: 'Project task', agentStatus: 'idle', isPinned: true },
       { id: 'archived', projectId: 'workspace', title: 'Archived task', lastInteractedAt: '2026-12-01T00:00:00Z' },
@@ -463,10 +463,7 @@ describe('real session host boot entry', () => {
     ]))
     const result = await boot('', false, undefined, false, undefined, {
       getSessions,
-      getProjects: async () => [
-        { id: 'project', name: 'Project', kind: 'project' },
-        { id: 'workspace', name: 'Home folder', kind: 'workspace' },
-      ],
+      getProjects: async () => [],
       listSessionStates: () => ({ projects: [], sessions: [] }),
       agentIdsBySession: async () => new Map(),
       sessionPlatformModels,
@@ -474,9 +471,9 @@ describe('real session host boot entry', () => {
     })
     const facts = await result.readFacts()
     expect(facts).toEqual([
-      { sessionId: 'pinned', projectId: 'project', title: 'Project task', projectName: 'Project', status: { status: 'idle', detail: null }, isPinned: true, lastInteractedAt: null,
+      { sessionId: 'pinned', projectId: 'project', title: 'Project task', status: { status: 'idle', detail: null }, isPinned: true, lastInteractedAt: null,
         model: { source: 'harness', id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' } },
-      { sessionId: 'archived', projectId: 'workspace', title: 'Archived task', projectName: '', status: null, isPinned: false, lastInteractedAt: '2026-12-01T00:00:00Z',
+      { sessionId: 'archived', projectId: 'workspace', title: 'Archived task', status: null, isPinned: false, lastInteractedAt: '2026-12-01T00:00:00Z',
         model: { source: 'gugu', id: 'actual-platform', spawn_model_id: 'platform:actual-platform' } },
     ])
     expect(JSON.parse(JSON.stringify(facts))).toEqual(facts)

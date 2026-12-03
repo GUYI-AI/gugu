@@ -712,13 +712,12 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // 宿主回了不是名录的东西 ⇒ 具名报错,不是一个裸 TypeError
     await expect(peersAs({ agentId: SELF }, { peers: hostPeers })).rejects.toThrow(/non-directory result/)
   })
-  // spec im-mcp 列表约定:一台机器上可能有上百条会话,名录按窗口给、能按项目 / 名字 / 状态 / 置顶筛。
-  test('session_peers windows the host directory and filters by project, name, status and pinned', async () => {
+  // spec im-mcp 列表约定:一台机器上可能有上百条会话,名录按窗口给、能按名字 / 状态 / 置顶筛。
+  test('session_peers windows the host directory and filters by name, status and pinned', async () => {
     const peer = (n: number, extra: Record<string, unknown>) => ({
       identity: { users: { id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, gugu_number: null, display_name: `Codex ${n}` } },
       sessionId: `conversation-${n}`,
       title: `Session ${n}`,
-      project: 'gugu',
       status: 'idle',
       detail: 'done',
       pinned: false,
@@ -727,8 +726,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     })
     const host = [
       ...Array.from({ length: 45 }, (_, i) => peer(i + 1, {})),
-      peer(46, { project: 'gugu-website', title: 'Deploy dashboard', status: 'needs_user', detail: 'approval' }),
-      peer(47, { project: 'gugu-website', title: 'Dashboard copy', pinned: true }),
+      peer(46, { title: 'Deploy dashboard', status: 'needs_user', detail: 'approval' }),
+      peer(47, { title: 'Dashboard copy', pinned: true }),
     ]
     const peers = async (args: Record<string, unknown>) =>
       JSON.parse(await callToolImpl({ ...TEST_CONTEXT, runHostAction: async () => host }, 'session_peers', args)) as {
@@ -738,7 +737,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(first).toMatchObject({ total: 47, rows: '1-20', next: '21-40' })
     expect((await peers({ rows: '41-60' })).items.map((row) => row.title))
       .toEqual(['Session 41', 'Session 42', 'Session 43', 'Session 44', 'Session 45', 'Deploy dashboard', 'Dashboard copy'])
-    expect((await peers({ project: 'WEBSITE', name: 'dashboard' })).items.map((row) => row.title))
+    expect((await peers({ name: 'dashboard' })).items.map((row) => row.title))
       .toEqual(['Deploy dashboard', 'Dashboard copy'])
     expect((await peers({ status: 'approval' })).items.map((row) => row.title)).toEqual(['Deploy dashboard'])
     expect((await peers({ status: 'needs_user' })).total).toBe(1)
