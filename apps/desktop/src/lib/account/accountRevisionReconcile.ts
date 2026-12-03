@@ -1,5 +1,5 @@
 // R2 — 修订流在广播之外的拉取时机:回到前台 / 页面可见 / 联网 / 系统唤醒(重新订上频道时 runtime 自己拉)。
-// 每次触发都是一次 head 未知的 wake(runtime 照常合并并发、按游标增量拉),代价是一次有界的 sync_since。
+// 恢复信号让 runtime 从第一档重新退避；普通推送提示保留当前退避。
 // 没有定时拉:消息走会话频道,流水上只剩非消息事件,它们等下一次前台 / 联网 / 重订(delivery contract 6.1)。
 
 import { platform } from '../../platform'
@@ -35,11 +35,7 @@ function rendererReconcileSignals(): RevisionReconcileSignals {
     },
     onOnline: (listener) => {
       window.addEventListener('online', listener)
-      window.addEventListener('gugu:ios-push-reconcile', listener)
-      return () => {
-        window.removeEventListener('online', listener)
-        window.removeEventListener('gugu:ios-push-reconcile', listener)
-      }
+      return () => window.removeEventListener('online', listener)
     },
     onForeground: (listener) => platform.subscribeAppForeground(listener, (error) => {
       reconcileLog.error({ error }, 'app foreground subscription failed')
@@ -48,6 +44,8 @@ function rendererReconcileSignals(): RevisionReconcileSignals {
 }
 
 /** The renderer's reconcile beat (visible / online / foreground). */
-export function watchRendererRevisionReconcile(advance: () => void): Unsubscribe {
-  return watchRevisionReconcile(advance, rendererReconcileSignals())
+export function watchRendererRevisionReconcile(resume: () => void, wake: () => void): Unsubscribe {
+  const stop = watchRevisionReconcile(resume, rendererReconcileSignals())
+  window.addEventListener('gugu:ios-push-reconcile', wake)
+  return () => { stop(); window.removeEventListener('gugu:ios-push-reconcile', wake) }
 }
