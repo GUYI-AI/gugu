@@ -132,7 +132,7 @@ export default {
     "sectionsBack": "Back to Connectors",
     "connectorEditFailed": "Could not save the connector settings. Try again.",
     "manageConnections": "Manage connections",
-    "projects": "Projects",
+    "projects": "Folders",
     "readOnly": "Read only",
     "projectNote": "In {{project}}, {{section}} are read by each agent itself and stay out of the shared list on {{device}}.",
     "appSkills": "Skills from Apps · managed in each App",
