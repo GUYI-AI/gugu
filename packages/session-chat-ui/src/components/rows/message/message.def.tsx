@@ -42,6 +42,7 @@ import {
   effectiveMessageVars,
   type MessageVars,
 } from './metrics';
+import { InputSendStatus, inputSendStatusHeight } from './InputSendStatus';
 import { UserMessageCard } from './UserMessageCard';
 import { estimateUserMessage, measureUserMessage } from './user-message-metrics';
 import { DELIVERY_VARS, DeliveryCard, estimateDelivery, measureDelivery } from './DeliveryCard';
@@ -109,11 +110,18 @@ function messageAttachments(
     : (ownerFiles?.length ? ownerFiles : originalAttachments?.length ? originalAttachments : item.attachments)?.map(attachmentDisplayFields);
 }
 
-function restoreAttachmentDimensions(file: ChatAttachment, unmatched: NonNullable<ChatMessage['files']>): ChatAttachment {
+function sentFileAttachment(file: NonNullable<ChatMessage['files']>[number]): ChatAttachment {
+  const href = `gugu-file://${file.itemId}?v=${file.version}`;
+  return { id: href, href, name: file.name, kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }),
+    ...(file.imageDimensions ? { imageDimensions: file.imageDimensions } : {}) };
+}
+
+/** The agent's echo of a sent file is that file: drawn by the file's id and size, the way the row drew it before the echo. */
+function echoedSentFile(file: ChatAttachment, unmatched: NonNullable<ChatMessage['files']>): ChatAttachment {
   const at = unmatched.findIndex(each => each.name === file.name);
   if (at < 0) return file;
   const [match] = unmatched.splice(at, 1);
-  return (file.kind ?? 'image') === 'image' && match.imageDimensions ? { ...file, imageDimensions: match.imageDimensions } : file;
+  return sentFileAttachment(match);
 }
 
 function normalizeUserMessageAttachments(item: ChatMessage, normalized: ChatMessage): void {
@@ -125,12 +133,8 @@ function normalizeUserMessageAttachments(item: ChatMessage, normalized: ChatMess
   // An attachment the agent echoes back (a replayed turn) names no folder file, only the file's name: it is the first sent
   // file of that name not taken yet. Echoes come in the turn's order, so two pastes both called `image.png` keep their own.
   const unmatched = [...sent];
-  normalized.attachments = normalized.attachments?.map(file => restoreAttachmentDimensions(file, unmatched));
-  const files = unmatched.map(file => {
-    const href = `gugu-file://${file.itemId}?v=${file.version}`;
-    return { id: href, href, name: file.name, kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }),
-      ...(file.imageDimensions ? { imageDimensions: file.imageDimensions } : {}) };
-  });
+  normalized.attachments = normalized.attachments?.map(file => echoedSentFile(file, unmatched));
+  const files = unmatched.map(sentFileAttachment);
   // Each comment sent with the words is a row of its own: what it points at, and the comment.
   const annotations = (item.annotations ?? []).map(annotation => ({ id: `annotation:${annotation.number}`, kind: 'annotation' as const,
     name: `${annotation.number} · ${annotationTargetName(annotation.target)}`, title: annotation.target, detail: annotation.comment }));
@@ -168,6 +172,7 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
 export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage {
   return {
     ...normalizeMessage(item, ctx.deliveredMessage),
+    publicationFailed: !!ctx.nativePublicationFailures?.has(String(item._meta?.guguPublicationId ?? item._meta?.guguClientMessageId)),
     streaming: ctx.active && item.role === 'assistant' && !item.ownerNotification,
   };
 }
@@ -204,7 +209,7 @@ export function measureMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: Mes
   if (usesUserMessageMeasurement(item)) return measureUserMessage(item, ctx, baseVars);
 
   // assistant / thought
-  const footer = isFinalReply(item, ctx) ? vars.footerH : 0;
+  const footer = (isFinalReply(item, ctx) ? vars.footerH : 0) + inputSendStatusHeight(item);
   if (blocks.length === 0) {
     return ctx.theme.fonts.body.lineHeight + footer;
   }
@@ -288,6 +293,7 @@ function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Messa
       <StreamContext.Provider value={props.data.streaming ? streamAnimation : null}>
         <Show when={stack()}>{(s) => <BlockStackView node={s()} />}</Show>
       </StreamContext.Provider>
+      <Show when={props.data.publicationFailed}><InputSendStatus item={props.data} right={0} top={0} /></Show>
       <Show when={showFooter()}>
         <div class={footerRow} style={{ height: `${props.vars.footerH}px` }}>
           <CopyButton text={props.data.text} variant="inline" />
@@ -410,7 +416,7 @@ export const messageUnitDef = defineUnit<ChatMessage, MessageVars>({
     }
     if (item.role === 'user' || item.sentAttachment || item.sentAttachments || item.ownerNotification?.files?.length) return estimateUserMessage(item, ctx, baseVars);
     const lines = Math.max(1, Math.ceil(item.text.length / 60));
-    const footer = isFinalReply(item, ctx) ? vars.footerH : 0;
+    const footer = (isFinalReply(item, ctx) ? vars.footerH : 0) + inputSendStatusHeight(item);
     return proseLinesHeight(lines, ctx.theme) + footer;
   },
 

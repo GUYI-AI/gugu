@@ -1,10 +1,10 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { readCachedDevices } from '@/store/devicesCache';
 import { messageForUser } from '@/lib/userFacingError';
-import type { ExtensionsHost } from '@renderer/features/extensions/extensions-host';
-import { useInstalledApps } from '@renderer/features/extensions/installed-extensions';
-import { marketEntry } from '@renderer/features/extensions/market-replicas';
-import type { MarketSubject } from '@renderer/features/settings/components/ExtensionsSettingsCard';
+import type { AppsHost } from '@renderer/features/apps/apps-host';
+import { useInstalledApps } from '@renderer/features/apps/installed-apps';
+import { marketEntry } from '@renderer/features/apps/market-replicas';
+import type { MarketSubject } from '@renderer/features/settings/components/AppsSettingsCard';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import type { AppsLocation } from './apps-location';
 
@@ -14,8 +14,8 @@ import type { AppsLocation } from './apps-location';
  * already settled and drawn asks nothing, so background market refreshes do not reopen a page the person left.
  */
 export function useAppDetailRequest({ page, deviceId, ready, host, hasSubject, onPage, onSubject, rootRef }: {
-  page: AppsLocation['detail']; deviceId?: string; ready: boolean; host: ExtensionsHost;
-  hasSubject: (extensionId: string) => boolean;
+  page: AppsLocation['detail']; deviceId?: string; ready: boolean; host: AppsHost;
+  hasSubject: (appId: string) => boolean;
   onPage: (page: 'manage' | 'market') => void;
   onSubject: (subject: MarketSubject) => void;
   rootRef: RefObject<HTMLDivElement | null>;
@@ -26,8 +26,8 @@ export function useAppDetailRequest({ page, deviceId, ready, host, hasSubject, o
   const appsRef = useRef(apps);
   appsRef.current = apps;
   const known = apps !== null;
-  const extensionId = page?.extensionId;
-  const settled = page?.page === 'manage' || (page?.page === 'market' && !!extensionId && hasSubject(extensionId));
+  const appId = page?.extensionId;
+  const settled = page?.page === 'manage' || (page?.page === 'market' && !!appId && hasSubject(appId));
   useEffect(() => {
     const installedApps = appsRef.current;
     if (!page || !ready || settled || !installedApps) return;
@@ -54,8 +54,8 @@ export function useAppDetailRequest({ page, deviceId, ready, host, hasSubject, o
     void open().catch((error: unknown) => { if (!cancelled) toast({ title: messageForUser(error), variant: 'destructive' }); });
     return () => { cancelled = true; };
     // A new page (another App, or a link settled) is a new request; the callbacks are the card's, fresh each render.
-  }, [extensionId, page?.page, settled, ready, known, host, deviceId]);
-  const variants = extensionId && apps ? apps.variants[extensionId] : undefined;
+  }, [appId, page?.page, settled, ready, known, host, deviceId]);
+  const variants = appId && apps ? apps.variants[appId] : undefined;
   useEffect(() => {
     if (page?.variant && page.page === 'manage') {
       rootRef.current?.querySelector(`[data-testid="app-variant-${page.variant}"]`)?.scrollIntoView({ block: 'center' });

@@ -63,6 +63,7 @@ export const ENGINE_APIS: Record<string, EngineApi> = {
       { chunk: /\.js$/, reason: 'runtime color strings (theme packs, editor themes): an older engine keeps the default color' },
     ],
   },
+  'Map.groupBy': { pattern: /\bMap\.groupBy\b/g, chrome: 117, safari: 17.4, polyfill: 'core-js/modules/es.map.group-by.js' },
   'Promise.withResolvers': { pattern: /\bPromise\.withResolvers\b/g, chrome: 119, safari: 17.4, polyfill: 'core-js/modules/es.promise.with-resolvers.js' },
   'URL.canParse': { pattern: /\bURL\.canParse\b/g, chrome: 120, safari: 17, polyfill: 'core-js/modules/web.url.can-parse.js' },
   'light-dark()': {

@@ -77,7 +77,7 @@ describe('the page\'s copy of the release contract', () => {
     })
     expect(importers).toEqual([])
     // The check sees a value import of the mirror where there is one (main's binding).
-    const main = 'apps/desktop/electron/session/main/core/extensions/release/market-release.ts'
+    const main = 'apps/desktop/electron/session/main/core/apps/release/market-release.ts'
     expect(readFileSync(join(root, main), 'utf8')).toMatch(/^import \{ verifyReleaseSignature \} from '@shared\/extensions\/release\/release-contract\.mjs'/m)
   })
 })

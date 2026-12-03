@@ -19,7 +19,7 @@ import { rendererLogger } from '../../../../../lib/log';
 import { fileBaseName, isAbsolutePath, isPathInsideWorkspace, resolveWorkspacePath } from './workspace-path';
 import { workspaceRegistry } from './workspace-registry';
 import type { WorkspaceViewModel } from '@renderer/features/sessions/stores/workspace-view-model';
-import { pickSessionOpener } from '@renderer/features/extensions/open-with';
+import { pickSessionOpener } from '@renderer/features/apps/open-with';
 import { attachmentOpenTarget } from './attachment-open-target';
 import { fileTabTarget, hostFileTabTarget } from '../file-view/file-view-kinds';
 import { workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
@@ -125,8 +125,8 @@ async function openResolvedFileInPane(
   // opens, so a page still opening finds it waiting. The file preview takes no place. Only plain ids cross: the
   // candidate holds the App's manifest.
   if (claim?.candidate && options.place) {
-    const { extensionId, tabKind } = claim.candidate;
-    const told = await rpc.extensions.sessionFilePlace({ sessionId: options.place.sessionId, filePath: resolvedPath, extensionId, tabKind, at: { ...options.place.at } });
+    const { extensionId: appId, tabKind } = claim.candidate;
+    const told = await rpc.extensions.sessionFilePlace({ sessionId: options.place.sessionId, filePath: resolvedPath, extensionId: appId, tabKind, at: { ...options.place.at } });
     if (!told.success) throw new Error(`The place in ${resolvedPath} could not be handed to the App that opens it: ${told.error}`);
   }
   const config = { from: options.from, intent: options.intent ?? 'navigate', activate: options.activate };

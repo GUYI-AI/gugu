@@ -117,7 +117,7 @@ if (isWindowsOnlyBuild && fs.existsSync(path.join(__dirname, 'psmux-bundle', 'tm
   extraResources.push({ from: 'psmux-bundle', to: 'psmux-bundle', filter: ['**/*'] })
 }
 // L3 preinstalled Apps (工作区 first): apps/desktop/preinstalled-apps/<id>/ ships as Resources/preinstalled-apps/,
-// and gugu installs it from there at every start (electron/session/main/core/extensions/preinstalled-apps.ts).
+// and gugu installs it from there at every start (electron/session/main/core/apps/preinstalled-apps.ts).
 extraResources.push({ from: 'apps/desktop/preinstalled-apps', to: 'preinstalled-apps', filter: ['**/*', '!README.md'] })
 // The optional legacy full bundle contains only codex-acp. Claude's JavaScript bridge is a
 // production dependency; its CLI always comes from the host's harness installation.

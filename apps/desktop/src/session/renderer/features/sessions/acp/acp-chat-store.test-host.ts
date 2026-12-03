@@ -102,7 +102,7 @@ export function hostTimeline(initial: TranscriptTurn[] = []) {
           subscribers.get(`session-timeline:push.${input.subscriptionId}`)?.({ subscriptionId: input.subscriptionId,
             result: { ok: false, reset: 'epoch_changed', snapshot: snapshot() } });
         }).catch(error => subscribers.get(`session-record:status.${input.subscriptionId}`)?.({ subscriptionId: input.subscriptionId,
-          error: { code: 'record_unreadable', message: String(error) } }));
+          error: { code: (error as { code?: string })?.code ?? 'record_unreadable', message: String(error) } }));
       }
       if (channel === 'sessionTimeline.sessionUnsubscribe') return Promise.resolve(null);
       return answer(null);

@@ -43,7 +43,7 @@ import { type SessionMenuTarget, SessionActions, SessionMenuButton } from './Ses
 import { SessionAppMenu, SessionAppMenuItems } from './SessionAppMenu'
 import { useMachineLabel } from './useMachineLabel'
 import { SessionAppFrame } from '@/components/appSlot/SessionAppFrame'
-import { useInstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps } from '@/session/renderer/features/apps/installed-apps'
 import { HERE_HOST } from '@/components/appSlot/hereHost'
 import type { Reading } from '@/lib/replica'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'

@@ -1,6 +1,6 @@
 {
   "apps/desktop/src/lib/chat.ts": 287,
-  "apps/desktop/src/store/chat.tsx": 505,
+  "apps/desktop/src/store/chat.tsx": 502,
   "apps/desktop/src/components/ChatAreaPanel.tsx": 274,
   "apps/desktop/src/components/ContactsPanel.tsx": 414,
   "apps/desktop/src/components/chat/GroupMembersSection.tsx": 142,

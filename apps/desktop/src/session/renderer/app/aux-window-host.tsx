@@ -5,14 +5,14 @@ import { createPortal } from 'react-dom';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
 import { AUX_WINDOW_HIDE, AUX_WINDOW_SHOW } from '@shared/aux-window';
 import { desktopIpc } from '@/platform/desktopIpc';
-import { TabKindMark } from '@renderer/features/extensions/extension-mark';
-import { extensionSurfaceStore } from '@renderer/features/extensions/extension-surface-store';
-import { ExtensionSharedSlot } from '@renderer/features/extensions/extension-shared-slot';
-import { extensionViewStore } from '@renderer/features/extensions/extension-view-store';
-import { peekInstalledAppsTracked } from '@renderer/features/extensions/installed-extensions';
+import { TabKindMark } from '@renderer/features/apps/app-mark';
+import { appSurfaceStore } from '@renderer/features/apps/app-surface-store';
+import { AppSharedSlot } from '@renderer/features/apps/app-shared-slot';
+import { appViewStore } from '@renderer/features/apps/app-view-store';
+import { peekInstalledAppsTracked } from '@renderer/features/apps/installed-apps';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { messageForUser } from '@/lib/userFacingError';
-import { useAppPageTab } from '@renderer/features/extensions/extension-tab-provider';
+import { useAppPageTab } from '@renderer/features/apps/app-tab-provider';
 import { Unknown } from '@/components/ui/Unknown';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { sessionView } from '@renderer/features/sessions/view';
@@ -301,9 +301,9 @@ const AuxTabPage = observer(function AuxTabPage({ windowId, content }: { windowI
 /** 窗里的 App:顶上一条页签条(只有它一枚),下面是它的页。 */
 const AuxAppPage = observer(function AuxAppPage({ windowId, tabKind }: { windowId: string; tabKind: string }) {
   const tabId = `window:${windowId}`;
-  const { contribution, label, tooltip, unknown, failed, retry } = useAppPageTab(extensionSurfaceStore.said(null, tabId), tabKind);
+  const { contribution, label, tooltip, unknown, failed, retry } = useAppPageTab(appSurfaceStore.said(null, tabId), tabKind);
   // The window is this page's tab: closing it closes the page, as closing a tab does.
-  useEffect(() => () => extensionViewStore.closeSlot(null, tabId), [tabId]);
+  useEffect(() => () => appViewStore.closeSlot(null, tabId), [tabId]);
   useMarkDrawn(windowId);
   const focused = auxWindows.focusedWindowId === windowId;
   return (
@@ -324,13 +324,12 @@ const AuxAppPage = observer(function AuxAppPage({ windowId, tabKind }: { windowI
         </TabSlot>
       </TabStripShell>
       {contribution ? (
-        // A slot like any other: the App's page is drawn in this window's own layer (extension-view-layer @@@page-window).
+        // A slot like any other: the App's page is drawn in this window's own layer (app-view-layer @@@page-window).
         <div className="flex min-h-0 flex-1 flex-col">
-          <ExtensionSharedSlot tabKind={tabKind} tabId={tabId} />
+          <AppSharedSlot tabKind={tabKind} tabId={tabId} />
         </div>
       ) : failed ? <ReadFailedLine className="p-3" message={messageForUser(failed)} onRetry={retry} />
         : contribution === null ? <Unknown className="block h-auto w-full min-h-0 flex-1 rounded-none" /> : null}
     </div>
   );
 });
-

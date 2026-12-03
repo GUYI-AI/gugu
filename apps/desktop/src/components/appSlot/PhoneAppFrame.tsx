@@ -2,8 +2,8 @@ import { followLink, openLinkTarget } from '../../lib/guguLinks'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { readMemberRosterRevision, readRenamedMembers, readWorkspaceChanges } from '../../lib/accountRevisionCoordinator'
-import { extensionSurfaceStore } from '../../session/renderer/features/extensions/extension-surface-store'
-import { PHONE_HOST, useInstalledApps } from '../../session/renderer/features/extensions/installed-extensions'
+import { appSurfaceStore } from '../../session/renderer/features/apps/app-surface-store'
+import { PHONE_HOST, useInstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import {
   APP_SESSION_FRAME_NAME,
   APP_SHOW_SESSION_EVENT,
@@ -12,7 +12,7 @@ import {
   type AppShowSessionDetail,
 } from '../../session/shared/extensions/app-runtime-protocol'
 import type { ExtensionCapability } from '../../session/shared/extensions/manifest'
-import { extensionProgramNotifiedChannel } from '../../session/shared/extensions/marketEvents'
+import { appProgramNotifiedChannel } from '../../session/shared/extensions/marketEvents'
 import { listedSession, liveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
 import { useChatStore, type ChatContextValue } from '../../store/chatContext'
 import { useDevicesStore } from '../../store/devicesContext'
@@ -22,7 +22,7 @@ import { hostAppFrame, type PhoneAppBinding } from './phoneAppHost'
 import { phoneApps } from './phoneApps'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import type { SessionpageOpenedFileChunk, SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract'
-import { peekStore } from '../../session/renderer/features/extensions/peek-store'
+import { peekStore } from '../../session/renderer/features/apps/peek-store'
 import { Button } from '../ui/Button'
 import { PageLoading } from '../../lib/loading/PageLoading'
 import { useBackLayer } from '../ui/sheetStack'
@@ -86,8 +86,8 @@ export function PhoneAppFrame({
   missingTestId,
   placeholder = <PageLoading />,
 }: PhoneAppFrameProps) {
-  const extensionId = kind.split('.')[0] ?? kind
-  const tabName = kind.slice(extensionId.length + 1)
+  const appId = kind.split('.')[0] ?? kind
+  const tabName = kind.slice(appId.length + 1)
   const frameRef = useRef<HTMLIFrameElement | null>(null)
   const navigateRef = useRef(onNavigate)
   navigateRef.current = onNavigate
@@ -112,12 +112,12 @@ export function PhoneAppFrame({
   const { t } = useTranslation('messaging')
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
 
-  const { installed, app, missing } = usePhoneAppPage(extensionId, tabName)
+  const { installed, app, missing } = usePhoneAppPage(appId, tabName)
 
   // What the host is told about where it is; read when the host starts and on every change.
-  const bindingRef = useRef<PhoneFrameBinding>({ extensionId, tabId, tabName, chatId, locale: i18n.language, themeMode: 'light' })
+  const bindingRef = useRef<PhoneFrameBinding>({ extensionId: appId, tabId, tabName, chatId, locale: i18n.language, themeMode: 'light' })
   bindingRef.current = {
-    extensionId,
+    extensionId: appId,
     tabId,
     viewState,
     navigation,
@@ -133,7 +133,7 @@ export function PhoneAppFrame({
   const deviceId = session?.deviceId
 
   usePhoneAppHosting({
-    app, deviceId, extensionId, frameRef, hostRef, bindingRef, navigateRef, devicesRef, onOpenWithRef,
+    app, deviceId, extensionId: appId, frameRef, hostRef, bindingRef, navigateRef, devicesRef, onOpenWithRef,
     setBackClaimed, setWorkingCopy, setLoaded,
   })
 
@@ -152,7 +152,7 @@ export function PhoneAppFrame({
       <div hidden={hidden} className="min-h-0 flex-1" data-testid={missingTestId}>
         <p className="!p-4 text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('chatArea.openWith.unavailable')}</p>
         <div className="!px-4">
-          <Button variant="secondary" data-testid="phone-app-missing-apps" onClick={() => void followLink({ kind: 'app-detail', extensionId })}>{t('chatArea.openWith.goToApps')}</Button>
+          <Button variant="secondary" data-testid="phone-app-missing-apps" onClick={() => void followLink({ kind: 'app-detail', extensionId: appId })}>{t('chatArea.openWith.goToApps')}</Button>
         </div>
       </div>
     )
@@ -162,7 +162,7 @@ export function PhoneAppFrame({
   }
   if (!app) return <div hidden={hidden} className="relative min-h-0 flex-1">{placeholder}</div>
   return renderHostedPhoneApp({
-    app, extensionId, hidden, workingCopy, session, devicesRef, frameRef, itemId, testId, loaded, placeholder,
+    app, extensionId: appId, hidden, workingCopy, session, devicesRef, frameRef, itemId, testId, loaded, placeholder,
   })
 }
 
@@ -174,7 +174,7 @@ type WorkingCopyPreview = {
 }
 
 function renderHostedPhoneApp({
-  app, extensionId, hidden, workingCopy, session, devicesRef, frameRef, itemId, testId, loaded, placeholder,
+  app, extensionId: appId, hidden, workingCopy, session, devicesRef, frameRef, itemId, testId, loaded, placeholder,
 }: Pick<PhoneAppFrameProps, 'session' | 'itemId' | 'testId'> & {
   app: FramedPage
   extensionId: string
@@ -202,7 +202,7 @@ function renderHostedPhoneApp({
         // Another version or another account is another document: a new frame, and a new host for it.
         key={documentKey}
         ref={frameRef}
-        title={extensionId}
+        title={appId}
         // Tells the page's runtime it is in a session: its program calls go to that computer (framed-host.ts).
         {...(session ? { name: APP_SESSION_FRAME_NAME } : {})}
         // Its own origin (appOrigin.ts), never this page's: storage of its own, and still no way to this page or its
@@ -222,14 +222,14 @@ function renderHostedPhoneApp({
   )
 }
 
-function usePhoneAppPage(extensionId: string, tabName: string) {
+function usePhoneAppPage(appId: string, tabName: string) {
   // The App as installed here now, and where its page is (a new version is another page): a derivation of the reading.
   const installed = useInstalledApps(PHONE_HOST)
-  const manifest = installed.state === 'value' && installed.value.isEnabled(extensionId) ? installed.value.manifestFor(extensionId) : undefined
+  const manifest = installed.state === 'value' && installed.value.isEnabled(appId) ? installed.value.manifestFor(appId) : undefined
   const tab = manifest?.contributes.tabs.find((candidate) => candidate.name === tabName)
   // A tab with no page of its own (or one gugu draws itself) has nothing to put here.
   const entry = manifest && !tab?.hostPage ? tab?.entry ?? manifest.entry : undefined
-  const page: FramedPage | null = manifest && entry ? { src: phoneApps.pageUrl(extensionId, entry), version: manifest.version, capabilities: manifest.permissions?.capabilities ?? [] } : null
+  const page: FramedPage | null = manifest && entry ? { src: phoneApps.pageUrl(appId, entry), version: manifest.version, capabilities: manifest.permissions?.capabilities ?? [] } : null
   const pageKey = page ? JSON.stringify(page) : null
   // One page object per page (the frame is hosted again only when the page itself changes, ❌ at every list the store tells).
   // eslint-disable-next-line react-hooks/exhaustive-deps -- pageKey is the page's identity
@@ -255,7 +255,7 @@ type PhoneAppHostingInputs = {
 }
 
 function usePhoneAppHosting({
-  app, deviceId, extensionId, frameRef, hostRef, bindingRef, navigateRef, devicesRef, onOpenWithRef,
+  app, deviceId, extensionId: appId, frameRef, hostRef, bindingRef, navigateRef, devicesRef, onOpenWithRef,
   setBackClaimed, setWorkingCopy, setLoaded,
 }: PhoneAppHostingInputs) {
   useEffect(() => {
@@ -269,7 +269,7 @@ function usePhoneAppHosting({
       }),
     )
     hostRef.current = host
-    const stopProgramNotifications = subscribeToPhoneAppProgram(deviceId, extensionId, host)
+    const stopProgramNotifications = subscribeToPhoneAppProgram(deviceId, appId, host)
     return () => {
       stopProgramNotifications()
       hostRef.current = null
@@ -277,7 +277,7 @@ function usePhoneAppHosting({
       setBackClaimed(false)
     }
   }, [
-    app, deviceId, extensionId, frameRef, hostRef, bindingRef, navigateRef, devicesRef, onOpenWithRef,
+    app, deviceId, appId, frameRef, hostRef, bindingRef, navigateRef, devicesRef, onOpenWithRef,
     setBackClaimed, setWorkingCopy, setLoaded,
   ])
 }
@@ -305,13 +305,13 @@ function createPhoneFrameHooks(
     // The slot this frame is in draws it (AppPeekSlot), as main's peek on the desktop.
     peek: (target) => peekStore.open(null, bindingRef.current.tabId, target),
     // The phone's host is this page: what the App says about itself goes where main's relay puts it on the desktop.
-    chrome: (next) => extensionSurfaceStore.say(null, bindingRef.current.tabId, next),
+    chrome: (next) => appSurfaceStore.say(null, bindingRef.current.tabId, next),
     // Its first paint, not the frame's `load`: a preloaded page loads off screen and may not have drawn yet when it comes in.
     painted: () => setLoaded(`${app.version}:${app.src}`),
   }
 }
 
-function subscribeToPhoneAppProgram(deviceId: string | undefined, extensionId: string, host: PhoneFrameHost): () => void {
+function subscribeToPhoneAppProgram(deviceId: string | undefined, appId: string, host: PhoneFrameHost): () => void {
   // In a session, what the program on that computer sends comes through its window; only this App's. Imported only
   // then: the session page's connections are not a chat's panel's to load.
   let off: () => void = () => undefined
@@ -319,9 +319,9 @@ function subscribeToPhoneAppProgram(deviceId: string | undefined, extensionId: s
   if (deviceId) {
     void import('../session-watch/sessionpage-rpc').then(({ onMachineChannel }) => {
       if (gone) return
-      off = onMachineChannel(deviceId, extensionProgramNotifiedChannel.name, (data) => {
+      off = onMachineChannel(deviceId, appProgramNotifiedChannel.name, (data) => {
         const notification = data as { extensionId?: string; server?: string; method?: string; params?: unknown } | null
-        if (notification?.extensionId !== extensionId || typeof notification.server !== 'string' || typeof notification.method !== 'string') return
+        if (notification?.extensionId !== appId || typeof notification.server !== 'string' || typeof notification.method !== 'string') return
         host.programNotified({ server: notification.server, method: notification.method, ...(notification.params === undefined ? {} : { params: notification.params }) })
       })
     })
@@ -350,7 +350,7 @@ function usePhoneAppRevisions(
   subscribeAccountRevision: ChatContextValue['subscribeAccountRevision'],
 ) {
   // Chats' files changed (the account revision bus names them, #7257): the App hears about the ones it asked about
-  // (files.onChanged) — the host reads them; not awaited here, as on the desktop (useExtensionWorkspaceRevisions).
+  // (files.onChanged) — the host reads them; not awaited here, as on the desktop (useAppWorkspaceRevisions).
   useEffect(
     () =>
       subscribeAccountRevision('workspace_changed', (operations) => {

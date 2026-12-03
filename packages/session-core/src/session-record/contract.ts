@@ -83,6 +83,8 @@ export type SessionRecordLocator = {
    * ⚠️ 是**列表**:各家的环境变量是覆盖不是替换，只认一个 ⇒ 挪过家的机器上旧会话在手机上静默消失。
    */
   roots: string[];
+  /** A native file receipt identifying this thread's authoritative store. Never search another store for its tail. */
+  recordPath?: string;
   /**
    * opencode 族：只读这个 agent 的消息(`message.agent_id`)。mimocode 把子 agent(checkpoint-writer 之类)
    * 的消息存在父会话里、靠这一列区分，它自己的 ACP 也只取 `main`;opencode 没有这一列，不填。
@@ -395,6 +397,8 @@ export type TimelineRuntime = {
 };
 
 export type TimelineSnapshot = {
+  /** Process-local publication refusals: publication UUIDs and existing input aliases, never engine receipts. */
+  nativePublicationFailures?: string[];
   cursor: RecordCursor;
   turns: TranscriptTurn[];
   settlements: Settlement[];
@@ -441,6 +445,8 @@ export type TurnPatch = Omit<TranscriptTurn, 'items'> & {
  * `removedTurnIds` 给分叉/回滚用。
  */
 export type TimelineBatch = {
+  /** Whole current read-only publication-failure set, absent on older hosts. */
+  nativePublicationFailures?: string[];
   /**
    * 这一批是从哪个序号接上的（= 收批人应有的当前 seq）。
    *

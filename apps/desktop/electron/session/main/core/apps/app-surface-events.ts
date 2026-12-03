@@ -1,0 +1,155 @@
+import { webContents, type WebContents } from 'electron';
+import { EXTENSION_BRIDGE_EVENT_CHANNEL, type ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
+import { placeKey, sessionWorkspace, type AppPlace } from '@shared/extensions/app-runtime-protocol';
+import { appBackgroundWebContentsId, postAppBackground } from './app-background-registry';
+import { bindings } from './app-surface-bindings';
+import type { SurfaceBinding } from './app-bridge-types';
+
+export function sendEvent(contents: WebContents, event: ExtensionHostEvent): void {
+  contents.send(EXTENSION_BRIDGE_EVENT_CHANNEL, event);
+}
+
+/** Events to a page or the background page: their webContents, while it lives. */
+export function hearOn(webContentsId: number): (event: ExtensionHostEvent) => boolean {
+  return (event) => {
+    if (process.env.GUGU_SERVER_MODE === '1' && postAppBackground(webContentsId, event)) return true;
+    const contents = webContents.fromId(webContentsId);
+    if (!contents || contents.isDestroyed()) return false;
+    sendEvent(contents, event);
+    return true;
+  };
+}
+
+/**
+ * Where a click opened a page: a working copy, a conversation, or `own` — the App's own page, in neither (真源原则 13).
+ * What a link or a banner click opened is told to every page there: a session's tab is at its working copy and at its
+ * agent's private chat both — no place outranks the other.
+ */
+export type OpenedPlace = AppPlace | { session: string } | 'own';
+/** A gugu link or a banner names a session's tab as `{ session }`: it is at that session's working copy. */
+const whereKey = (opened: OpenedPlace) => (opened === 'own' ? 'own' : 'session' in opened ? sessionWorkspace(opened.session) : placeKey(opened));
+function isAt(binding: SurfaceBinding, where: string): boolean {
+  if (where === 'own') return !binding.workspace && !binding.resourceChat;
+  return where === binding.workspace || (binding.resourceChat !== null && where === placeKey({ chat: binding.resourceChat }));
+}
+
+/**
+ * #6387 Events meant for a page that is still opening — a link or a banner click just
+ * asked for it. Held until a page of that extension binds there, then handed
+ * over once; the preload keeps them until the page subscribes, so a slow page misses
+ * nothing. Bounded in time: a page that never came is not a debt to pay much later.
+ */
+interface QueuedSurfaceEvent {
+  extensionId: string;
+  where: string;
+  /**
+   * App 引用 pill: the file the event is for (a pill's place) — only a page bound to that file takes it: a chat file's id,
+   * or a working-copy file's path (`fileOf`). Null: any page there.
+   */
+  item: string | null;
+  event: ExtensionHostEvent;
+  expiresAt: number;
+}
+const queuedSurfaceEvents: QueuedSurfaceEvent[] = [];
+/** The file a page was opened for: a chat file's id, or a working-copy file's path. */
+export const fileOf = (binding: SurfaceBinding) => binding.itemId ?? binding.filePath;
+const QUEUED_SURFACE_EVENT_TTL_MS = 30_000;
+
+/**
+ * What waits for this page, handed over in the order it came — the page keeps the last (复核 71c15165 要改 1: newest first
+ * put an older pill's place over the one the person clicked last). A pill's place goes only to a page of its file;
+ * `itemsOnly`: the page was moved to another file (`retargetExtensionSurface`), not opened — what waits for any page is
+ * not its.
+ */
+export function flushQueuedSurfaceEvents(webContentsId: number, binding: SurfaceBinding, itemsOnly = false): void {
+  const now = Date.now();
+  const due: ExtensionHostEvent[] = [];
+  for (let i = 0; i < queuedSurfaceEvents.length; ) {
+    const queued = queuedSurfaceEvents[i]!;
+    const mine = queued.extensionId === binding.extensionId && isAt(binding, queued.where)
+      && (queued.event.type !== 'link' || queued.event.tab === binding.tabName)
+      && (queued.item === null ? !itemsOnly && (queued.event.type !== 'link' || queued.event.file !== null || fileOf(binding) === null) : queued.item === fileOf(binding));
+    if (queued.expiresAt < now || mine) {
+      queuedSurfaceEvents.splice(i, 1);
+      if (queued.expiresAt >= now) due.push(queued.event);
+    } else {
+      i += 1;
+    }
+  }
+  const contents = webContents.fromId(webContentsId);
+  if (contents && !contents.isDestroyed()) for (const event of due) sendEvent(contents, event);
+}
+
+/**
+ * #6387 Hand an event to one extension: its background page, and its pages where a click opened it (`opened`; null:
+ * the background page alone).
+ *
+ * A page of that extension already open there gets it now; otherwise it waits for
+ * the page being opened (see `queuedSurfaceEvents`). Returns what was reached, so the
+ * caller can say so instead of assuming.
+ */
+export function deliverToApp(
+  appId: string,
+  event: ExtensionHostEvent,
+  opened: OpenedPlace | null,
+): { background: boolean; views: number } {
+  let background = false;
+  const backgroundId = appBackgroundWebContentsId(appId);
+  if (backgroundId !== null) background = hearOn(backgroundId)(event);
+  let views = 0;
+  if (opened) {
+    const where = whereKey(opened);
+    for (const [webContentsId, binding] of bindings) {
+      if (binding.extensionId !== appId || !isAt(binding, where)) continue;
+      if (event.type === 'link' && (event.tab !== binding.tabName || (event.file === null && fileOf(binding) !== null))) continue;
+      const contents = webContents.fromId(webContentsId);
+      if (!contents || contents.isDestroyed()) continue;
+      sendEvent(contents, event);
+      views += 1;
+    }
+    if (views === 0) {
+      queuedSurfaceEvents.push({
+        extensionId: appId,
+        where,
+        item: null,
+        event,
+        expiresAt: Date.now() + QUEUED_SURFACE_EVENT_TTL_MS,
+      });
+    }
+  }
+  return { background, views };
+}
+
+/**
+ * App 引用 pill (148 17:21): the place a pill points at, for the page about to open that file (`item`) — never one bound
+ * there now (each open is a page of its own, 摩擦单 F28: an older one there is on its way out), nor a page of another file
+ * of that chat (复核 71c15165 要改 1). Held as a page still opening holds a gugu link's `link` event, handed over when a
+ * page of that file binds there (or is moved to it).
+ */
+export function deliverToOpeningPage(appId: string, event: ExtensionHostEvent, opened: AppPlace, item: string): void {
+  queuedSurfaceEvents.push({ extensionId: appId, where: whereKey(opened), item, event, expiresAt: Date.now() + QUEUED_SURFACE_EVENT_TTL_MS });
+}
+
+/**
+ * A pill's place in a chat file, for the App tab showing it: a page of that file in that chat already open is told now
+ * (a tab already open is brought forward, not opened again); else the page about to open it, as `deliverToOpeningPage`.
+ */
+export function deliverToChatFilePage(appId: string, event: ExtensionHostEvent, chatId: string, itemId: string): void {
+  let told = 0;
+  for (const [webContentsId, binding] of bindings) {
+    if (binding.extensionId !== appId || binding.resourceChat !== chatId || binding.itemId !== itemId) continue;
+    if (event.type === 'link' && event.tab !== binding.tabName) continue;
+    const contents = webContents.fromId(webContentsId);
+    if (contents && !contents.isDestroyed()) { sendEvent(contents, event); told += 1; }
+  }
+  if (told === 0) deliverToOpeningPage(appId, event, { chat: chatId }, itemId);
+}
+
+/**
+ * A session brought up the way a click on its row in the task list brings it, from any page of gugu — the way an agent's
+ * banner brings its session up (notificationFocusSessionChannel): `showSession`, and a session's `compose`.
+ */
+export async function bringSessionUp(session: { sessionId: string; projectId: string; beside?: true; groupParticipantRequestId?: string }): Promise<void> {
+  const [{ events }, { notificationFocusSessionChannel }] = await Promise.all([import('@main/lib/events'), import('@shared/events/appEvents')]);
+  events.emit(notificationFocusSessionChannel, session);
+}

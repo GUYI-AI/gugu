@@ -17,8 +17,8 @@ vi.mock('@/components/ui/Tooltip', () => ({
   Hint: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('@/components/chat/FailedSendStatus', () => ({
-  FailedSendStatus: ({ label, onRetry, onDiscard }: { label: string; onRetry?: () => void; onDiscard: () => void }) =>
-    <div aria-label={label}>{onRetry && <button onClick={onRetry}>Retry</button>}<button onClick={onDiscard}>Discard</button></div>,
+  FailedSendStatus: ({ label, onRetry, onDiscard }: { label: string; onRetry?: () => void; onDiscard?: () => void }) =>
+    <div aria-label={label}>{onRetry && <button onClick={onRetry}>Retry</button>}{onDiscard && <button onClick={onDiscard}>Discard</button>}</div>,
 }));
 
 const layoutContext: Pick<ChatContext, 'setLayout'> = { setLayout: vi.fn() };
@@ -148,4 +148,16 @@ it('removes the row portals and routes failure actions through the latest comman
   await act(async () => { for (const dispose of disposers) dispose?.(); });
   expect(tooltipRoot.childElementCount).toBe(0);
   expect(failureRoot.childElementCount).toBe(0);
+});
+
+it('shows publication refusal as a reason-only failure, leaving accepted input commands untouched', async () => {
+  const retry = vi.fn(), discard = vi.fn();
+  await act(async () => root.render(<ChatTranscript context={context} state={state('publication')}
+    commands={{ onRetrySend: retry, onDiscardSend: discard }} />));
+  const failureRoot = host.appendChild(document.createElement('div'));
+  await act(async () => { currentOptions().commands?.onInputSendFailureMount?.({ root: failureRoot,
+    itemId: 'accepted-input', error: 'native_conversation_publication_denied', retryable: false, discardable: false }); });
+  expect(failureRoot.textContent).not.toContain('native_conversation_publication_denied');
+  expect(failureRoot.querySelector('button')).toBeNull();
+  expect(retry).not.toHaveBeenCalled(); expect(discard).not.toHaveBeenCalled();
 });

@@ -146,6 +146,7 @@ export default {
     "loadFailedRetry": "重试",
     "loadFailedStale": "无法加载最新的聊天记录，以下为之前加载的内容。",
     "loadFailedTitle": "无法加载聊天记录",
+    "loadingMessages": "正在读取消息…",
     "management": {
       "actionFailed": "{{action}}失败：{{reason}}",
       "clear": "清空",

@@ -50,7 +50,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     isDevtoolsLocked: () => false, devtoolsLockLogger: {},
     hasSingleInstanceLock: options.ownsLock ?? true,
     SERVER_MODE: options.serverMode ?? false, IS_TEST_MODE: true,
-    getExtensionGatewayHost: noop, GUGU_LINK_SCHEME: 'gugu', stableMcpPersistence: noop,
+    getAppGatewayHost: noop, GUGU_LINK_SCHEME: 'gugu', stableMcpPersistence: noop,
     remoteFileTempRoot: '/scratch', recordDeviceSleep: noop, notifyRendererForeground: noop, resumeAccountMessaging: noop,
     emdashBridgeModule: undefined as typeof importedBridge | undefined,
     loadFixtureBridge: async () => { record('import-bridge'); return importedBridge },
@@ -71,14 +71,14 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     getSessionpageAuth: noop, localDeviceId: noop, appPresence: {}, notifyPasswordVault: noop,
     startSessionpageAgentArchivalSync: () => ({ stop: noop }), installDesktopSessionIdentity: () => ({ provisionDeps: {} }),
     tellRenamedAgentsSession: noop, accountId: () => 'owner',
-    startSessionIdentityPublication: () => { record('publish-identity'); return { adoptSessionNames: noop, nativeInbox: { dispose: noop } } },
+    startSessionIdentityPublication: () => { record('publish-identity'); return { adoptSessionNames: noop, nativeInbox: { dispose: noop, identityChanged: () => record('publication-identity-changed') } } },
     createDesktopOwnerConnectionRuntime: () => ({ watch: noop, dispose: noop }),
     createDesktopSessionAdmission: () => noop, desktopClosureHost: noop, revokeAgentCards: noop,
     installSessionpagePlatformRecovery: () => ({ sessionpagePlatformHooks: {}, reconcile: noop }),
     createLandChatPageFirstTurn: noop, getLocalDeviceSelfSnapshot: noop, envelopeSenderIdentities: noop,
     SESSION_SHELL_CHANNELS: { ensureAgentAddress: 'ensure' }, ipcMain: { removeHandler: noop }, handleShellChannel: noop,
     createRunSessionpageReap: noop, isQuitting: false, createHostLocalSessionSource: noop,
-    createSessionMcpStartupHooks: () => ({}), createSessionpageMcpInjector: noop, extensionActionsFor: noop, currentExtensionGatewayHost: noop,
+    createSessionMcpStartupHooks: () => ({}), createSessionpageMcpInjector: noop, appActionsFor: noop, currentAppGatewayHost: noop,
     runLocalSessionAction: noop, sessionSocialBridge: {}, createDesktopSessionTuiHostContext: () => ({ provisionDeps: {} }),
     createSessionpagePtyHook: noop, createEmdashPtySessionpageHook: noop, autonomyDebugLogger: {},
     createEmdashPtyChatStartupEnvelope: noop, createEmdashPtySessionpageTeardown: noop,
@@ -87,11 +87,11 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     watchSessionLifeBoot: noop, restorePlatformRelaySessions: noop, desktopAuthProvider: noop, liveTmuxSessionIds: noop,
     startSessionBootRoster: () => record('register-roster'), createSessionpageBootContinuation: () => () => record('session-continuation'),
     remoteShellHandlers: {}, desktopFiles: {}, createPrimaryDeviceRpcHandlers: noop, ensureServerTunnelEndpoint: noop,
-    sshMachineStore: null, flushPendingGuguLinks: noop, extensionCallerSessionContext: noop, sessionpageActivityLogger: {},
+    sshMachineStore: null, flushPendingGuguLinks: noop, appCallerSessionContext: noop, sessionpageActivityLogger: {},
     updateChecks: { startAutomatic: () => record('auto-update') }, signalExit: { stopping: noop }, killEnginesOnCrash: noop,
     trayHost: { startTray: () => record('start-tray') },
     mainWindow: null, crossMachineRequester: null, primaryGuguMcpHost: null, integrationMcp: { ensureHost: noop },
-    emdashBridge: null, desktopClosureBootReady: false, adoptCloudSessionNames: null, reconcileSessionpagePlatformOnResume: null,
+    emdashBridge: null, desktopClosureBootReady: false, notifyNativePublicationIdentityChanged: null as (() => void) | null, adoptCloudSessionNames: null, reconcileSessionpagePlatformOnResume: null,
     sessionpageArchival: undefined, watchOwnerConnections: null, sessionpageLocalSessionSource: null, serverAuth: null,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
@@ -152,6 +152,8 @@ describe('desktop main ready lifecycle', () => {
       'session-continuation', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads',
       'auto-update', 'sweepDesktopStartupSettings', 'start-tray', 'register:activate',
     ])
+    f.context.notifyNativePublicationIdentityChanged?.()
+    expect(f.calls.filter(call => call === 'publication-identity-changed')).toHaveLength(1)
     const activate = f.handlers.get('activate')
     activate?.()
     expect(f.calls.at(-1)).toBe('focusMainWindow')

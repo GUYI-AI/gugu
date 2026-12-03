@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  FAST_PROTOCOLS, customModelApiUrl, customModelMetaSchema, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
+  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
   type CustomModelConnection, type CustomModelEffortResult, type CustomModelEntry, type CustomModelMeta, type CustomModelRef, type ModelProtocol, type PiCustomModelProvider,
 } from '@gugu/session-core/models/custom-model';
 import { providerPresets } from '@gugu/session-core/models/provider-presets';
@@ -492,13 +492,13 @@ function sessionAsksFast(sessionId: string, connectionId: string, meta: CustomMo
 
 function matchForHarness(providerId: string, connection: CustomModelMeta & { keySaved: boolean }, modelId?: string) {
   const descriptor = pluginRegistry.get(providerId)?.capabilities.sessionBundle;
-  const platform = descriptor?.platform;
-  const nativeProtocol = providerId === 'antigravity' ? 'gemini-generate-content' : platform?.kind === 'supported' ? platform.wireProtocol : undefined;
+  const capabilities = descriptor ? customModelHarnessCapabilities(providerId, descriptor) : undefined;
+  const nativeProtocol = capabilities?.modelProtocols[0];
   return {
     nativeProtocol,
     matched: matchCustomModel({
-      harness: providerId, nativeProtocol, protocols: platform?.kind === 'supported' ? platform.protocols : undefined,
-      convertFrom: descriptor?.customModel?.convertFrom,
+      harness: providerId, nativeProtocol, protocols: capabilities?.modelProtocols,
+      convertFrom: capabilities?.customModel?.convertFrom,
       connection, modelId, hasModel: Boolean(modelId), allowDefaultModel: descriptor?.customModel?.modelOptional,
     }),
   };

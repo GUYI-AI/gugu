@@ -21,6 +21,7 @@
 //
 // fail-loud:任一步失败即抛 → 会话启动失败,而非拉起一个投不进消息的 codex。
 // 非 codex provider 立即返回 null(pty 行为原样不变)。
+import { observeSessionRecordLocation } from '@main/core/sessions/session-record-location'
 import type {
   Materialization,
   SessionAutonomyCapability,
@@ -471,6 +472,7 @@ function createCodexPtySession(
     {
       sessionId: info.sessionId,
       onThreadIdChanged: info.onProviderSessionId,
+      onThreadRecord: ({ providerSessionId, path }) => observeSessionRecordLocation(info.sessionId, 'codex', providerSessionId, path),
       ...(tmuxBackendName ? { tmuxBackendName } : {}),
       ...(tmuxBackendDepsForTest ? { tmuxBackendDeps: tmuxBackendDepsForTest } : {}),
       onThreadName: info.onHarnessTitle,

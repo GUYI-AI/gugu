@@ -12,7 +12,7 @@ import { attachmentState } from '../../lib/attachmentState'
 import { useReplica } from '../../lib/replica'
 import { sentFileCopy } from '../../lib/sentFileCopies'
 import { useAuth } from '../../store/auth'
-import { ExtensionBundleCard } from '../extensionBundle/ExtensionBundleCard'; import { isExtensionBundle } from '../extensionBundle/summarizeExtensionBundle'
+import { AppBundleCard } from '../appBundle/AppBundleCard'; import { isAppBundle } from '../appBundle/summarizeAppBundle'
 import { openImageFromThumb } from '../../lib/imageViewer'
 import { Button } from '../ui/Button'
 import { useToast } from '../toastContext'
@@ -69,7 +69,7 @@ export function MediaAttachmentBubble({ meta, messageId, isMine, onOpenFile, sen
   const fromLocalPreview = localPreviewCard({ meta, isMine, box, caption, renderable, onOpenFile, t })
   if (fromLocalPreview) return fromLocalPreview
   // App 包:按这条消息装(发布者就是发送者,装的时候由宿主读这条消息)。
-  if (isExtensionBundle(meta) && meta.source.kind !== 'gone' && meta.source.kind !== 'attachment' && meta.source.kind !== 'session-file') return <div ref={box} className={FIT_BUBBLE}><ExtensionBundleCard meta={meta} card={{ source: meta.source, messageId }} isMine={isMine} senderName={senderName} chatId={chatId} />{caption}</div>
+  if (isAppBundle(meta) && meta.source.kind !== 'gone' && meta.source.kind !== 'attachment' && meta.source.kind !== 'session-file') return <div ref={box} className={FIT_BUBBLE}><AppBundleCard meta={meta} card={{ source: meta.source, messageId }} isMine={isMine} senderName={senderName} chatId={chatId} />{caption}</div>
   if (meta.source.kind === 'gone') {
     return <div className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.fileGone')} onOpen={() => undefined} />{caption}</div>
   }

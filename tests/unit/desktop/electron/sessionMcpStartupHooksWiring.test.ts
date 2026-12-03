@@ -7,8 +7,8 @@ function setup() {
   const wait = vi.fn(async () => {})
   const hostedMcpToolsListedGate = vi.fn((_hosts: unknown[], _servers: unknown[], _session: string) => wait)
   const integrationMcp = { currentHost: vi.fn(() => 'integration') }
-  const currentExtensionGatewayHost = vi.fn(() => 'extension')
-  const globals = { hostedMcpToolsListedGate, primaryGuguMcpHost: 'primary', integrationMcp, currentExtensionGatewayHost }
+  const currentAppGatewayHost = vi.fn(() => 'extension')
+  const globals = { hostedMcpToolsListedGate, primaryGuguMcpHost: 'primary', integrationMcp, currentAppGatewayHost }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    const { openedProviderSession, sessionToolsListed } =')
   const end = source.indexOf('    emdash.setEmdashMcpInjector(', start)
@@ -43,12 +43,12 @@ describe('session MCP startup hooks', () => {
   it('reads the current hosted MCP sources in order while leaving the wait deferred', async () => {
     const f = setup()
     expect(f.integrationMcp.currentHost).not.toHaveBeenCalled()
-    expect(f.currentExtensionGatewayHost).not.toHaveBeenCalled()
+    expect(f.currentAppGatewayHost).not.toHaveBeenCalled()
     const servers = [{ url: 'test://mcp' }]
     const wait = f.sessionToolsListed(servers, 'session')
     expect(f.hostedMcpToolsListedGate).toHaveBeenCalledExactlyOnceWith(['primary', 'integration', 'extension'], servers, 'session')
     expect(f.integrationMcp.currentHost.mock.invocationCallOrder[0])
-      .toBeLessThan(f.currentExtensionGatewayHost.mock.invocationCallOrder[0])
+      .toBeLessThan(f.currentAppGatewayHost.mock.invocationCallOrder[0])
     expect(f.wait).not.toHaveBeenCalled()
     await wait()
     expect(f.wait).toHaveBeenCalledTimes(1)

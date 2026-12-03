@@ -39,6 +39,7 @@ export type AgentWatchTimeline = {
   recentActions: readonly string[]
   /** 最近一次已知动作的 provider 时间;没有动作时为 null。 */
   lastActionAt: number | null
+  nativePublicationFailures?: readonly string[]
   /** 已发出、还排着没被 agent 接走的输入:那台机器上的队列,与桌面「Queued prompts」同一份。只读投影。 */
   queuedPrompts: NonNullable<TimelineSnapshot['queuedPrompts']>
   liveReply: SessionLiveReply | null
@@ -121,6 +122,7 @@ export function applySnapshot(
     hasOlder: snapshot.hasOlder,
     recentActions: snapshot.recentActions ?? [],
     lastActionAt: snapshot.lastActionAt ?? null,
+    nativePublicationFailures: snapshot.nativePublicationFailures ?? [],
     queuedPrompts: snapshot.queuedPrompts ?? [],
     liveReply: snapshot.liveReply ?? null,
     terminals: snapshot.terminals ?? [],
@@ -227,7 +229,7 @@ export function applyBatch(state: AgentWatchTimeline, batch: TimelineBatch): Age
     turns,
     settlements: mergeSettlements(state.settlements, batch.settlements, !state.cursor || batch.cursor.seq > state.cursor.seq),
     hasOlder: state.hasOlder,
-    ...liveFieldsOf(state, batch),
+    ...liveBatchState(state, batch),
     terminals,
     // 一条正常增量到了 = 重载后的那份已经接上了,「时间线已整份重载」的横幅到此为止。
     // 以前这里原样保留 ⇒ 横幅一旦出现就挂到离开这一页(#3566 审计)。
@@ -236,11 +238,12 @@ export function applyBatch(state: AgentWatchTimeline, batch: TimelineBatch): Age
   }
 }
 
-/** A batch's side channels over the ones held: absent = unchanged, except the runtime's reading. */
-function liveFieldsOf(state: AgentWatchTimeline, batch: TimelineBatch) {
+/** Read-only runtime projections travel beside record deltas, including zero-change publication notifications. */
+function liveBatchState(state: AgentWatchTimeline, batch: TimelineBatch) {
   return {
     recentActions: batch.recentActions !== undefined ? batch.recentActions : state.recentActions,
     lastActionAt: batch.lastActionAt !== undefined ? batch.lastActionAt : state.lastActionAt,
+    nativePublicationFailures: batch.nativePublicationFailures ?? state.nativePublicationFailures,
     queuedPrompts: batch.queuedPrompts ?? state.queuedPrompts,
     liveReply: batch.liveReply !== undefined ? batch.liveReply : state.liveReply,
     subagents: batch.subagents !== undefined ? mergeSubagents(state.subagents, batch.subagents) : state.subagents,

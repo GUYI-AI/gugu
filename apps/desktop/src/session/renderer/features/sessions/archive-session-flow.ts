@@ -154,14 +154,14 @@ export function confirmArchive(args: {
   confirmLabel?: string;
   /** 说的是谁;缺省是通用的那一句。 */
   description?: string;
-  /** `'choice'`(默认):用户勾选;`'only'`:没有会话,只剩身份可归档 —— 勾选摆着、勾上、不可改。 */
-  identity?: 'choice' | 'only';
+  /** `'choice'`:用户勾选;`'only'`:孤儿身份只可移除;`'keep'`:退役助理保留身份,不显示移除选项。 */
+  identity?: 'choice' | 'only' | 'keep';
   proceed: (withChildren: boolean, removeSocialIdentity: boolean) => void;
   onCancel?: () => void;
 }): void {
   const { childCount, title, confirmLabel, description, identity = 'choice', proceed, onCancel } = args;
-  if (identity === 'choice' && !shouldConfirm()) {
-    proceed(false, true);
+  if (identity !== 'only' && !shouldConfirm()) {
+    proceed(false, identity !== 'keep');
     return;
   }
 
@@ -170,7 +170,7 @@ export function confirmArchive(args: {
     description: description ?? translateSessionMessage('session.archiveSessionDescription'),
     confirmLabel: confirmLabel ?? translateSessionMessage('session.archiveTaskConfirm'),
     variant: 'default',
-    option: { label: translateSessionMessage('session.archiveRemoveSocialIdentity'), defaultChecked: true, disabled: identity === 'only' },
+    option: identity === 'keep' ? undefined : { label: translateSessionMessage('session.archiveRemoveSocialIdentity'), defaultChecked: true, disabled: identity === 'only' },
     // 名下没有子会话时不摆这个勾选 —— 勾了也不改变结果的开关比没有更坏。
     scopeLabel:
       childCount > 1
@@ -178,14 +178,14 @@ export function confirmArchive(args: {
         : childCount === 1
           ? translateSessionMessage('session.archiveSessionWithChildrenOne')
           : undefined,
-    dontAskAgainLabel: identity === 'choice' && canOfferDontAskAgain()
+    dontAskAgainLabel: identity !== 'only' && canOfferDontAskAgain()
       ? translateSessionMessage('session.archiveDontAskAgain')
       : undefined,
     onSuccess: ({ dontAskAgain, scopeChecked, optionChecked }) => {
       // 先落偏好再归档:归档会把这一行从列表里收起、连带卸掉触发它的组件,顺序反过来就赌一个正在
       // 消失的调用栈还能把设置写完。
       if (dontAskAgain) stopAskingBeforeArchive();
-      proceed(childCount > 0 && scopeChecked, optionChecked);
+      proceed(childCount > 0 && scopeChecked, identity === 'keep' ? false : optionChecked);
     },
     onClose: onCancel,
   });

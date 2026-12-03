@@ -30,8 +30,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { runActivityAction, type ActivityAction } from './actions';
 import { projectEvents } from '../projects/project-events';
-import { scaffoldExtension } from '../extensions/extension-authoring';
-import { ExtensionsService } from '../extensions/extensions-service';
+import { scaffoldApp } from '../apps/app-authoring';
+import { AppsService } from '../apps/apps-service';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 
@@ -61,9 +61,9 @@ describe('boot-installed collector and real committed producers', () => {
     const manifest = { id: 'activity-demo', name: 'PRIVATE APP NAME', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en',
       platforms: ['desktop'],
       entry: 'index.html', contributes: { tabs: [{ name: 'main', title: 'PRIVATE TAB' }] } };
-    const make = (version: string, update = false) => scaffoldExtension({ targetDir, manifest: { ...manifest, version },
+    const make = (version: string, update = false) => scaffoldApp({ targetDir, manifest: { ...manifest, version },
       files: { 'index.html': '<p>PRIVATE APP SOURCE</p>' }, update });
-    const service = new ExtensionsService(join(home, 'installed'));
+    const service = new AppsService(join(home, 'installed'));
     make('1.0.0');
     const first = service.inspectDirectory(targetDir);
     expect(() => service.installFromDirectory(targetDir, 'wrong-digest', 'folder')).toThrow();
@@ -74,7 +74,7 @@ describe('boot-installed collector and real committed producers', () => {
     service.installFromDirectory(targetDir, service.inspectDirectory(targetDir).manifestDigest, 'folder');
     writeFileSync(join(targetDir, 'index.html'), 'PRIVATE UNSAVED-INSTALL EDIT');
     expect(() => make('3.0.0')).toThrow();
-    const internal = new ExtensionsService(join(home, 'internal'));
+    const internal = new AppsService(join(home, 'internal'));
     internal.installFromDirectory(targetDir, internal.inspectDirectory(targetDir).manifestDigest, 'preinstalled');
     expect(query().events.map(e => e.kind)).toEqual([
       'app.source_created', 'app.installed', 'app.source_updated', 'app.replaced', 'app.replaced',
