@@ -60,7 +60,10 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   const reading = useReplica(devicesModel, [], { read: userId !== null })
   const readError = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
   const error = readError?.message ?? null
-  const devices = useMemo(() => reading.state === 'value' ? sortDevices(reading.value) : [], [reading])
+  const devices = useMemo(() => {
+    if (reading.state !== 'value') return []
+    return sortDevices(reading.value)
+  }, [reading])
   const loading = userId !== null && reading.state === 'unknown'
 
   const refresh = useCallback(async () => {
