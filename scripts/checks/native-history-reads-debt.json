@@ -1,9 +1,5 @@
 [
   [
-    "packages/session-core/src/session-record/sources/claude-jsonl.ts:readFromStart:87b30b7359b8972763d0b0ab836319d91a0791487f61eff53f52aed9592788a8",
-    1
-  ],
-  [
     "packages/session-core/src/session-record/sources/jsonl-tail-source.ts:readSnapshot:3c9320f67785ac205a8e1096c6ce38a7294fa638755b43b31bcbfcb3e047d62a",
     1
   ],

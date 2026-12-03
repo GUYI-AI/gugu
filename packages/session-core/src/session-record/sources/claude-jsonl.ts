@@ -313,7 +313,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.lineageValid = true;
     this.inherited = 0;
     this.ownIncrement = false;
-    await this.reader!.readFromStart((lines, offsets) => this.emitLines(lines, offsets));
+    await this.reader!.readPrefix((await stat(path)).size, (lines, offsets) => this.emitLines(lines, offsets), { openTail: true });
     if (this.stopped) return;
     this.rememberConsumed(path, this.reader!.consumedBytes);
     // A storage snapshot belongs to this task's primary record, not a descendant's continuation.
@@ -530,7 +530,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
       visited.add(next.path);
       this.rememberConsumed(next.path, next.bytes);
       const reader = new TailReader(next.path, 0, { onLines: () => {}, onRestart: () => {} }, this.warn, this.options?.fill);
-      try { await reader.readFromStart(lines => this.emitLines(lines)); } finally { reader.stop(); }
+      try { await reader.readPrefix((await stat(next.path)).size, lines => this.emitLines(lines), { openTail: true }); }
+      finally { reader.stop(); }
       const newLeaf = this.lastUuid;
       if (newLeaf === leaf) return currentPath; // 没带来新记录，别在原地打转
       leaf = newLeaf;
