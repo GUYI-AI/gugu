@@ -6,7 +6,7 @@ import { AttachmentsError, commitAttachment, forwardAttachment, shareAttachment,
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import { attachmentsEndpoint, commitPreparedChatAttachment, prepareChatAttachment, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
-import { parseAttachmentContent, resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
+import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import { topicService, type CreateTopicInput, type CreatedTopic } from '../lib/topics'
 // @@@send-outbox (#1762 洞③/#1941) — outbox 与 chat store 的接线层(卫星,参照 chatRealtimeMutations
@@ -506,7 +506,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       io.appendMessage(outboxRecordToMessage(record, io.user()!))
       const card = !file && source.content_type === 'card' ? parseComposerCard(source.content) : null
       // A task's files are folder files linked after its words: each goes along as a copy, like a forwarded file.
-      const cardFiles = card?.type === 'task' ? readFileLinkLines(card.text).files.map(file => ({ ...file, mimeType: resolveFileMimeType({ name: file.name }) })) : []
+      const cardFiles = card?.type === 'task' ? readFileLinkLines(card.text).files : []
       if (!cardFiles.length) return
       const [{ resolveFile, fileReader, fileReadSignal }, { snapshotBlob }, { placeholderRow }] = await Promise.all([
         import('../lib/fileAccess'), import('@gugu/core/shared/fileResolver'), import('../components/chat/sendAttachmentBatch'),
@@ -516,9 +516,10 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         try {
           const resolved = await resolveFile({ item_id: ref.itemId }, fileReader(senderUserId), { signal: fileReadSignal() })
           if (resolved.status !== 'ready') throw new Error('File is no longer available')
+          const mimeType = resolved.revision.content_type
           let attachment: File
           try {
-            attachment = new File([await snapshotBlob({ ...resolved, size: resolved.revision.size_bytes }, ref.mimeType)], ref.name, { type: ref.mimeType })
+            attachment = new File([await snapshotBlob({ ...resolved, size: resolved.revision.size_bytes }, mimeType)], ref.name, { type: mimeType })
           } finally { await resolved.dispose() }
           row = await placeholderRow(attachment, undefined, { chatId: targetChatId, senderId: senderUserId, toUserIds: null })
           // Persist the file intent while forwarding, including its dependency. Replay
@@ -530,7 +531,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
           })
           await commitAttachment(row.message, prepared, {
             message_id: row.message.id, chat_id: targetChatId, sender_user_id: senderUserId,
-            file_name: ref.name, content_type: ref.mimeType, to_user_ids: [],
+            file_name: ref.name, content_type: mimeType, to_user_ids: [],
           }, undefined, message.id)
         } catch (error) {
           if (row) {

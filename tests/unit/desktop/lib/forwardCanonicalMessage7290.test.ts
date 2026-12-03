@@ -33,7 +33,7 @@ beforeEach(() => {
     static createObjectURL = vi.fn(() => 'blob:fixture')
     static revokeObjectURL = vi.fn()
   })
-  resolveFile.mockImplementation(async () => ({ status: 'ready', revision: { size_bytes: 3 }, dispose: disposeFile }))
+  resolveFile.mockImplementation(async () => ({ status: 'ready', revision: { size_bytes: 3, content_type: 'text/plain' }, dispose: disposeFile }))
   prepare.mockImplementation(async (_endpoint, _file, scope) => ({ staging_key: `staged-${scope.request_id}` }))
   commit.mockImplementation(async (_endpoint, args) => ({ ...source('attachment'), id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, seq: 11 }))
 })
@@ -66,20 +66,25 @@ it('queues the selected body and forwards text with one stable id, without a sou
   f.wiring.dispose()
 })
 
-const ref = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }
-function session(files = [ref]): MessageItem {
-  return { ...source('card'), content: JSON.stringify({ v: 1, type: 'task', text: 'read these', deviceId: 'device', machineLabel: 'Computer',
-    agentUserId: 'agent', agentName: 'Agent', sessionId: 'session', projectId: 'project', files }) }
+const deniedId = 'b42c859e-0422-4446-b219-b812edae541b'
+const lastId = '42006792-f8a6-4a13-9b41-b03d00a7f849'
+const ref = { itemId: '06654938-aaba-4518-864e-8fba02ecaaab', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }
+function session(files = [ref], format: 'stored' | 'linked' = 'stored'): MessageItem {
+  const card = { v: 1, type: 'task', text: 'read these', deviceId: 'device', machineLabel: 'Computer',
+    agentUserId: 'agent', agentName: 'Agent', sessionId: 'session', projectId: 'project' }
+  const content = format === 'stored' ? { ...card, files }
+    : { ...card, text: card.text + '\n\n' + files.map(file => `[${file.name}](gugu-file://${file.itemId})`).join('\n') }
+  return { ...source('card'), content: JSON.stringify(content) }
 }
 function acknowledgeCard() {
   return vi.spyOn(chatService, 'sendMessage').mockImplementation(async (chat, actor, content, id) => ({ ...source('card'), id, chat_id: chat, sender_user_id: actor, content, seq: 10 }))
 }
 
-it('persists prepared files and their card dependency before a queued card is sent, then replays in order after restart', async () => {
+it.each(['stored', 'linked'] as const)('persists the file dependency from a %s task card and replays it after restart', async format => {
   const f = fixture()
   const send = vi.spyOn(chatService, 'sendMessage').mockImplementation(() => new Promise(() => {}))
   const { forward } = f.wiring
-  await forward(session(), 'destination', 'me')
+  await forward(session([ref], format), 'destination', 'me')
   const stored = outboxRows()
   const card = stored.find(row => row.payload.contentType === 'card')!
   const attachment = stored.find(row => row.operation?.kind === 'attachment')!
@@ -105,20 +110,32 @@ it('persists prepared files and their card dependency before a queued card is se
   recovered.wiring.dispose()
 })
 
+it('forwards the original media type of an extensionless task attachment', async () => {
+  const f = fixture()
+  acknowledgeCard()
+  resolveFile.mockResolvedValue({ status: 'ready', revision: { size_bytes: 3, content_type: 'text/markdown' }, dispose: disposeFile })
+  await f.wiring.forward(session([{ ...ref, name: 'README', mimeType: 'text/markdown' }]), 'destination', 'me')
+  const forwarded = f.rows().find(row => row.content_type === 'attachment')!
+  await f.wiring.outbox.delivered(forwarded.id)
+  expect(prepare.mock.calls[0]![1]).toMatchObject({ name: 'README', type: 'text/markdown' })
+  expect(commit.mock.calls[0]![1]).toMatchObject({ file_name: 'README', content_type: 'text/markdown' })
+  f.wiring.dispose()
+})
+
 it('resolves as the forwarding person, skips unreadable files, warns by name and retains the card and readable files', async () => {
   const f = fixture()
   acknowledgeCard()
   resolveFile.mockImplementation(async (reference, reader) => {
     expect(reader).toEqual({ accountId: 'me', actorId: 'me' })
-    return reference.item_id === 'denied' ? { status: 'gone' } : { status: 'ready', revision: { size_bytes: 3 }, dispose: disposeFile }
+    return reference.item_id === deniedId ? { status: 'gone' } : { status: 'ready', revision: { size_bytes: 3, content_type: 'text/plain' }, dispose: disposeFile }
   })
-  await f.wiring.forward(session([ref, { ...ref, itemId: 'denied', name: 'private.txt' }, { ...ref, itemId: 'last' }]), 'destination', 'me')
+  await f.wiring.forward(session([ref, { ...ref, itemId: deniedId, name: 'private.txt' }, { ...ref, itemId: lastId }]), 'destination', 'me')
   await Promise.all(f.rows().filter(row => row.content_type === 'attachment').map(row => f.wiring.outbox.delivered(row.id)))
   expect(f.rows().filter(row => row.content_type === 'card')).toHaveLength(1)
   expect(prepare).toHaveBeenCalledTimes(2)
   expect(commit).toHaveBeenCalledTimes(2)
   expect(disposeFile).toHaveBeenCalledTimes(2)
-  expect(resolveFile).toHaveBeenNthCalledWith(2, { item_id: 'denied' }, { accountId: 'me', actorId: 'me' }, expect.anything())
+  expect(resolveFile).toHaveBeenNthCalledWith(2, { item_id: deniedId }, { accountId: 'me', actorId: 'me' }, expect.anything())
   expect(f.io.toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('private.txt'), 'warning')
   f.wiring.dispose()
 })
@@ -167,7 +184,7 @@ it('keeps a failed prepared-file intent visible and continues other files withou
   const f = fixture()
   acknowledgeCard()
   prepare.mockRejectedValueOnce(new Error('upload unavailable'))
-  await f.wiring.forward(session([ref, { ...ref, itemId: 'last' }]), 'destination', 'me')
+  await f.wiring.forward(session([ref, { ...ref, itemId: lastId }]), 'destination', 'me')
   await f.wiring.outbox.delivered(f.rows().filter(row => row.content_type === 'attachment')[1].id)
   const failed = outboxRows()
   expect(failed).toHaveLength(1)
