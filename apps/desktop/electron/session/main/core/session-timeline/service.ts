@@ -573,10 +573,8 @@ export async function readOpenedFile(
 
 /** Look up the requested image in this session before touching its record. */
 export async function readToolImage({ conversationId, itemId, index }: { conversationId: string; itemId: string; index: number }) {
-  return withTimeline(conversationId, async timeline => {
-    await timeline.catchUp();
-    return await timeline.readToolImage?.(itemId, index) ?? null;
-  });
+  // The visible tile already came from a loaded timeline. Reading it must not restart the record source.
+  return withTimeline(conversationId, timeline => timeline.readToolImage?.(itemId, index) ?? null, { cachedOnly: true });
 }
 
 /** 这条会话给人打开过的文件与网页,最近的在前(桌面「输出」、手机读的都是这一份)。 */
