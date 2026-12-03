@@ -90,7 +90,7 @@ export const AuxConversationPage = observer(function AuxConversationPage({ windo
           </div>
         </ScreenBlockContext.Provider>
       </SurfaceShownContext.Provider>
-      {home && folded ? <div className="absolute top-1 z-50 [-webkit-app-region:no-drag]" style={{ left: auxLeadingReserve() }}><InnerSidebarFoldButton open={false} onClick={() => setFolded(false)} /></div> : null}
+      {home && folded ? <div className="absolute top-1 z-[var(--z-overlay-local)] [-webkit-app-region:no-drag]" style={{ left: auxLeadingReserve() }}><InnerSidebarFoldButton open={false} onClick={() => setFolded(false)} /></div> : null}
     </div>
   );
 });
