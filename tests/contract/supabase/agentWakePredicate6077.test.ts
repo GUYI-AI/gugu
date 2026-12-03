@@ -78,13 +78,14 @@ async function joinAll(room: Room, chat: string): Promise<void> {
   }
 }
 async function post(chat: string, sender: string, options: {
-  to?: string[] | null; replyTo?: string | null; whisper?: boolean; createdAt?: string
+  to?: string[] | null; replyTo?: string | null; whisper?: boolean; createdAt?: string; clientMessageId?: string
 } = {}): Promise<string> {
   const id = randomUUID()
   await db.query(`INSERT INTO chat.messages
-      (id,chat_id,sender_user_id,content,content_type,to_user_ids,reply_to_message_id,is_whisper,created_at)
-    VALUES ($1,$2,$3,'6077 message','text',$4,$5,$6,COALESCE($7::timestamptz, now()))`,
-  [id, chat, sender, options.to ?? null, options.replyTo ?? null, options.whisper ?? false, options.createdAt ?? null])
+      (id,chat_id,sender_user_id,content,content_type,to_user_ids,reply_to_message_id,is_whisper,created_at,client_message_id)
+    VALUES ($1,$2,$3,'6077 message','text',$4,$5,$6,COALESCE($7::timestamptz, now()),$8)`,
+  [id, chat, sender, options.to ?? null, options.replyTo ?? null, options.whisper ?? false, options.createdAt ?? null,
+    options.clientMessageId ?? null])
   return id
 }
 /** push:这条消息给谁排了 nudge。 */
@@ -195,9 +196,9 @@ describe('#6077 push 与 pull 对同一条消息给出同一个收件集', () =>
   it('回复的路由目标不随收件人的可读性变:读不到被回复那条的旁观者,不会把「回复」当成无点名广播', async () => rollback(async () => {
     const room = await seed()
     await joinAll(room, room.group)
-    // B 读不到 old:它是主人发给 peer 的 whisper(messages_select_member 的 whisper_visible_to)。
-    // 隐藏入群前历史的 hide_history_before 已退役,whisper 是成员间仍然生效的那种「读不到」。
-    const old = await post(room.group, room.owner, { to: [room.peer], whisper: true })
+    // B 读不到 old:它是一条 turn-failure 行,只给人看,agent 读不到(chat.can_read_message)。
+    // hide_history_before 已退役;whisper 也不行 —— 回复 whisper 本来就没有路由目标(message_reply_routing_target)。
+    const old = await post(room.group, room.owner, { clientMessageId: `turn-failure:${randomUUID()}` })
 
     const reply = await post(room.group, room.peer, { replyTo: old })
     expect(await pushed(reply)).toEqual([])
