@@ -205,7 +205,7 @@ export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate): 
 }
 
 /** One App's permission switches in flight, from the `<extensionId>\u0000<permission>` keys. */
-export function pendingPermissionsIn(pendingPermissions: Record<string, true>, appId: string): string[] {
+export function pendingPermissionsIn(pendingPermissions: Partial<Record<string, true>>, appId: string): string[] {
   return Object.keys(pendingPermissions)
     .filter((key) => key.startsWith(`${appId}\u0000`))
     .map((key) => key.slice(appId.length + 1));
