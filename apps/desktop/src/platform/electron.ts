@@ -10,7 +10,6 @@ import type { AppPlatform, SystemPermission } from './types'
 import type { FeedbackAttachments } from '../../shared/feedback-attachments'
 import { writeBrowserClipboardText } from './browserClipboard'
 import { desktopIpc } from './desktopIpc'
-import { DEVICE_ACTIONS_CHANNELS } from '../../shared/device-actions-ipc'
 import { unavailableCapability } from './errors'
 import { systemSettingsUrl, type HostOs } from '../../shared/system-settings-urls'
 import { detectHostOs } from '@shared/host-os'
@@ -230,7 +229,7 @@ export const electronPlatform: AppPlatform = {
     if (permission !== 'notifications' && permission !== 'fileAccess') return false
     const url = systemSettingsUrl(permission, hostOs())
     if (!url) return false
-    return await desktopIpc()?.invoke(DEVICE_ACTIONS_CHANNELS.openSystemSettings, url) === true
+    return await desktopIpc()?.rpc['device-actions:open-system-settings'](url) === true
   },
   async setBackgroundWatch() {
     // 桌面上没有这个概念:窗口最小化了进程照样在跑,连接不会被系统掐。

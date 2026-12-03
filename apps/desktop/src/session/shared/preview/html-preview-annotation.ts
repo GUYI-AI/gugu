@@ -10,7 +10,6 @@ export type HtmlPreviewAnnotationRequest = {
   capture: boolean;
 };
 
-export const HTML_PREVIEW_ANNOTATION_CHANNEL = 'gugu:html-preview-annotation';
 export const PREVIEW_ANNOTATION_SPACE_RELEASE = 'gugu-preview-annotation-space-release';
 
 export function isAnnotationPreviewUrl(value: string): boolean {
