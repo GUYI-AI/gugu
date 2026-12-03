@@ -2,15 +2,12 @@ import { useState } from 'react'
 import type { IOSOwnerBinding } from '../ios-runtime/iosOwnerClient'
 import { useTranslation } from 'react-i18next'
 import { iosHostRuntime, useIOSHostRuntimeSnapshot } from '../ios-host/iosHostRuntime'
-import { iosHostFailure, sameIOSBinding, type IOSAgentError, type IOSHostState } from '../ios-host/iosAgentClient'
+import { iosHostFailure, sameIOSBinding, type IOSAgentError } from '../ios-host/iosAgentClient'
 import { usePhoneHostIdentity } from './usePhoneHostIdentity'
 import { PhoneAgentHostView } from './PhoneAgentHostView'
 
 type HostChange = 'stop' | 'restart'
 type HostOperation = { binding: IOSOwnerBinding; status: HostChange | 'failed'; error?: IOSAgentError }
-
-const runtimeFailure = (error: IOSAgentError | null, host: IOSHostState | null, fallback: string) => error
-  ?? (host?.errorCode ? iosHostFailure({ code: host.errorCode, message: host.error ?? fallback }) : null)
 
 /** UI projection only: owner publication and the App-root runtime retain custody. */
 export function IOSPhoneAgentHostControl({ ownerId, setup, summary }: { ownerId: string; setup?: boolean; summary?: boolean }) {
@@ -25,8 +22,8 @@ export function IOSPhoneAgentHostControl({ ownerId, setup, summary }: { ownerId:
   const identityFailed = publication.status === 'failed' || publication.status === 'unavailable'
   const ready = current && phase === 'configured' && host?.status === 'ready' && host.ready
   const failed = current && (phase === 'failed' || host?.status === 'failed' || host?.status === 'interrupted' || host?.status === 'stopped')
-  const failure = identityFailed ? publication.error : current
-    ? operationFailed ? operation?.error : runtimeFailure(runtimeError, host, t('devices.phoneActions.host.retryHint'))
+  const failure = () => identityFailed ? publication.error : current
+    ? operationFailed ? operation?.error : runtimeError ?? (host?.errorCode ? iosHostFailure({ code: host.errorCode, message: host.error ?? t('devices.phoneActions.host.retryHint') }) : null)
     : null
   const label = () => changing === 'stop' ? 'stopping' : changing === 'restart' ? 'starting' : !current ? identityFailed ? 'operationFailed' : 'waiting'
     : operationFailed ? 'operationFailed' : phase === 'stopped' ? 'stopped' : ready ? 'ready' : failed ? 'failed' : 'starting'
@@ -44,7 +41,7 @@ export function IOSPhoneAgentHostControl({ ownerId, setup, summary }: { ownerId:
   return <PhoneAgentHostView setup={setup} summary={summary} enabled={current && phase !== 'stopped'} ready={ready} failed={failed}
     changing={changing} error={current && operationFailed ? t('devices.phoneActions.host.operationFailed') : null}
     hostError={identityFailed ? t('devices.phoneActions.host.operationFailed') : failed ? t('devices.phoneActions.host.retryHint') : null}
-    failure={failure}
+    failure={failure()}
     statusText={t(`devices.phoneActions.host.${label()}`)} changeHost={changeHost} unavailable={!current}
     enable={() => { void changeHost('restart') }} />
 }
