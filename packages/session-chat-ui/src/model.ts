@@ -143,7 +143,7 @@ export type ChatMessage = {
   /** The `chat_id` that message_send went to — names the group when this row is itself quoted later. */
   sentChat?: string;
   /** View-only disclosure of the completed thinking/execution segment. */
-  conversationProcess?: { live?: boolean; starting?: 'starting' | 'restoring' | 'connecting'; id: string; startedAt?: number; endedAt?: number; idleMs?: number; steps?: number; empty?: boolean;
+  conversationProcess?: { live?: boolean; starting?: StartPhase; id: string; startedAt?: number; endedAt?: number; idleMs?: number; steps?: number; empty?: boolean;
     /** Opens and closes the line instead of `id` once a woken run has continued it (#2587): a key while it runs, a fresh one after. */
     toggleId?: string };
   /**
@@ -532,6 +532,11 @@ export type DaySeparatorItem = {
  * outcome 缺席实际只有这一个来源，按「不折」处理会让重开的会话一条都不折 ——
  * 所以缺席也折，判据见 `planTurnFold`。
  */
+/** A start step in the words a person reads (`transcript.startWord.*`). */
+export type StartWord = 'prepare' | 'engine-check' | 'engine' | 'session';
+/** A starting session's live label: `phase:word` keeps it one string, so equality and passthrough need nothing new. */
+export type StartPhase = 'starting' | 'restoring' | 'connecting' | `${'starting' | 'restoring'}:${StartWord}`;
+
 export type TurnProcessItem = {
   conversationPreviousSpeaker?: string;
   kind: 'turn-process';
@@ -563,8 +568,8 @@ export type TurnProcessItem = {
    * 下面没有可展开的东西,点了没反应的箭头比没有箭头更糟;过程一到,同一个 id 的头接手。
    */
   placeholder?: boolean;
-  /** The session is still starting (`PendingPrompt.starting`): the live label says that, and says when it waits on the model service. */
-  starting?: 'starting' | 'restoring' | 'connecting';
+  /** The session is still starting (`PendingPrompt.starting`): the live label says that, at which step, or that it waits on the model service. */
+  starting?: StartPhase;
   /**
    * 这一轮什么时候开始的（`TranscriptTurn.startedAt`）。缺席 = 不知道（回放来的），
    * 那就不写时间 —— 一个会少报的计时器比没有计时器更糟（`turn-process.def.tsx` 头注）。

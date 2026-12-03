@@ -5,7 +5,7 @@ import { readShellSlots } from '@/lib/shellSlots';
 import { ONE_LIST_PROJECT_SLOT_PREFIX, publishOneListEnds, type OneListEndRow } from '@/lib/sidebarChatsBridge';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge';
-import { oneListTail, pinsWithoutChat } from '@/lib/sidebarOneList';
+import { oneListTail, withoutAgentDm } from '@/lib/sidebarOneList';
 import { AccountProjectsError } from '@renderer/features/projects/components/account-projects-error';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
@@ -23,8 +23,8 @@ import { SidebarChatsSection } from './sidebar-chats-section';
  * project groups and people (lib/sidebarOneList). An account project whose project group is not in the chat list yet has
  * no conversation: it stands among the conversation rows at the time its group's row will have, in an element the chat
  * list leaves there (a shell slot, ONE_LIST_PROJECT_SLOT_PREFIX), and is drawn into it as the conversation row it stands for. A standalone
- * task whose session has no 咕咕 identity, and the sample project, come after every conversation row (oneListTail), so
- * none of them goes missing. The conversation rows are walked by the chat list itself (⌘↑/⌘↓). When the account project
+ * task whose agent has no conversation in the chat list (none yet, or no identity at all), and the sample project, come after every conversation row (oneListTail), so
+ * none of them goes missing: a new agent's task keeps its row there until its conversation reaches the chat list. The conversation rows are walked by the chat list itself (⌘↑/⌘↓). When the account project
  * list cannot be read, the list ends with that line and its retry (the projects it still shows are the last ones read);
  * collapsed, the rail has no room for it.
  */
@@ -38,9 +38,10 @@ export const SidebarOneList = observer(function SidebarOneList() {
     (listener) => slots?.subscribeSlots(listener) ?? (() => {}),
     () => slots?.getSlots() ?? NO_SLOTS
   );
-  const pinned = pinsWithoutChat(useSidebarPinnedAgents(), useChatSummaries().values());
+  const chats = useChatSummaries();
+  const pinned = withoutAgentDm(useSidebarPinnedAgents(), chats.values());
   const pinnedIds = new Set(pinned.map((pin) => pin.sessionId));
-  const tail = oneListTail(sidebarStore.sessionsWithoutAgent.filter((session) => !pinnedIds.has(session.sessionId)), sample.shown && sample.owner !== null);
+  const tail = oneListTail(withoutAgentDm(sidebarStore.standaloneSessions, chats.values()).filter((session) => !pinnedIds.has(session.sessionId)), sample.shown && sample.owner !== null);
   const readError = isLeftOpen && accountProjectsStore.status === 'error';
   // The rows above and after the chat list's, for the one order ⌘↑/⌘↓ walk (the chat list walks; sidebarChatsBridge).
   const sessionRow = (projectId: string, sessionId: string): OneListEndRow =>
