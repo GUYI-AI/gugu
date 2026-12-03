@@ -1,70 +1,106 @@
 import { parseAttachmentContent, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { PendingLease } from '@gugu/session-shared'
+import { createManagedSource } from '@gugu/session-wire/util'
 
-// The files this run sent, read from this device: a sending row's own preview while its bytes upload, and the same
-// file under its committed address once delivered (a video then plays from here, not from a fresh download).
-// Held for this account's run only; the page reloading or the account changing forgets them.
+/** An unused thumbnail stays available for the same interval whether sent here or read here. */
+export const THUMB_GC_MS = 30 * 60_000
 
-const byMessage = new Map<string, { file: Blob; previewUrl: string | null }>()
-const bySource = new Map<string, Blob>()
-const fileOf = new Map<string, Blob>()
+type SentFile = { file: Blob; messageId: string; previewUrl: string; size?: { width: number; height: number }; releasePreview: () => void; committedKey?: string }
+type LocalCopy = { file: Blob; messages: Map<string, SentFile> }
+const bySource = new Map<string, LocalCopy>()
+const sending = new Map<string, { sent: SentFile; lease: PendingLease<SentFile> }>()
 
 const keyOf = (source: AttachmentSource): string | null =>
   source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}` : source.kind === 'message' ? `msg:${source.messageId}` : null
 
-/** A sending row's file and the preview URL its row draws. */
-export function holdSentFile(messageId: string, file: Blob, previewUrl: string): void {
-  byMessage.set(messageId, { file, previewUrl })
-  fileOf.set(messageId, file)
-  bySource.set(`url:${previewUrl}`, file)
+function localCopy(key: string, file: Blob): LocalCopy {
+  let copy = bySource.get(key)
+  if (!copy) {
+    copy = { file, messages: new Map() }
+    bySource.set(key, copy)
+  }
+  return copy
 }
 
-/** This device's copy of what a row shows, when this run sent it. A sending row's preview with no copy is a dead URL (a row restored after a restart). */
+// The outbox and visible thumbnails hold the same display address. The receipt adds an alias for the
+// committed address. Releasing the last holder starts the usual idle retention, including on a chat switch.
+function createSentFiles() {
+  return createManagedSource<string, SentFile, SentFile>({
+    key: id => id,
+    graceMs: THUMB_GC_MS,
+    async create(_id, sent, scope) {
+      const previewKey = `url:${sent.previewUrl}`
+      localCopy(previewKey, sent.file).messages.set(sent.messageId, sent)
+      scope.add(() => {
+        for (const key of [previewKey, sent.committedKey]) {
+          if (!key) continue
+          const copy = bySource.get(key)
+          if (!copy || copy.messages.get(sent.messageId) !== sent) continue
+          copy.messages.delete(sent.messageId)
+          if (!copy.messages.size) bySource.delete(key)
+        }
+        sent.releasePreview()
+      })
+      return sent
+    },
+  })
+}
+let files = createSentFiles()
+
+export function holdSentFile(messageId: string, file: Blob, previewUrl: string, size?: { width: number; height: number }, releasePreview = () => URL.revokeObjectURL(previewUrl)): void {
+  const sent = { file, previewUrl, size, messageId, releasePreview }
+  sending.set(messageId, { sent, lease: files.acquire(messageId, sent) })
+}
+
 export function sentFileCopy(source: AttachmentSource): Blob | null {
   const key = keyOf(source)
-  return key ? bySource.get(key) ?? null : null
+  return key ? bySource.get(key)?.file ?? null : null
 }
 
-/** The file this run sent as message `messageId`, whatever address its committed row reads (the row can arrive before its send returns). */
 export function sentFileOf(messageId: string): Blob | null {
-  return fileOf.get(messageId) ?? null
+  return sending.get(messageId)?.sent.file ?? files.peek(messageId)?.file ?? null
 }
 
-function releasePreview(entry: { previewUrl: string | null }, forget: boolean): void {
-  const url = entry.previewUrl
-  if (!url) return
-  entry.previewUrl = null
-  // A delivered row keeps its preview's key until the committed row replaces it (a topic reads its thread back first):
-  // the bytes stay readable under it, only the URL string is revoked.
-  if (forget) bySource.delete(`url:${url}`)
-  // The committed row draws its own source from the next frame; the old <img> must not point at a revoked URL meanwhile.
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+/** A committed projection may reach the timeline before the outbox receives its receipt. */
+export function sentFilePreview(source: AttachmentSource, messageId?: string): SentFile | undefined {
+  const key = keyOf(source)
+  if (!key) return
+  const messages = bySource.get(key)?.messages
+  const sent = (messageId && messages?.get(messageId)) || messages?.values().next().value
+  if (sent) return sent
+  if (!messageId || !sending.has(messageId) || (source.kind !== 'item' && source.kind !== 'message')) return
+  return sending.get(messageId)?.sent
 }
 
-/** Delivered: the file stays readable under the committed row's address; the sending preview is released. */
+export function retainSentPreview(sent: SentFile): (() => void) | undefined {
+  if (sending.get(sent.messageId)?.sent !== sent && files.peek(sent.messageId) !== sent) return
+  const lease = files.acquire(sent.messageId, sent)
+  return () => { void lease.release() }
+}
+
 export function adoptSentFile(messageId: string, committed: MessageItem): void {
-  const entry = byMessage.get(messageId)
-  if (!entry) return
-  byMessage.delete(messageId)
+  const pending = sending.get(messageId)
+  if (!pending) return
+  const { sent, lease } = pending
   const source = parseAttachmentContent(committed.content, committed)?.source
-  const key = source ? keyOf(source) : null
-  if (key) bySource.set(key, entry.file)
-  releasePreview(entry, false)
+  const key = source && keyOf(source)
+  if (key) {
+    sent.committedKey = key
+    localCopy(key, sent.file).messages.set(messageId, sent)
+  }
+  sending.delete(messageId)
+  void lease.release()
 }
 
-/** The row is gone (discarded): nothing reads its file any more. */
 export function dropSentFile(messageId: string): void {
-  fileOf.delete(messageId)
-  const entry = byMessage.get(messageId)
-  if (!entry) return
-  byMessage.delete(messageId)
-  releasePreview(entry, true)
+  sending.delete(messageId)
+  void files.invalidate(messageId)
 }
 
-/** The account's run ended. */
 export function forgetSentFiles(): void {
-  for (const entry of byMessage.values()) releasePreview(entry, true)
-  byMessage.clear()
   bySource.clear()
-  fileOf.clear()
+  sending.clear()
+  void files.dispose()
+  files = createSentFiles()
 }

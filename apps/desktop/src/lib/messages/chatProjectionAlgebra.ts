@@ -132,6 +132,7 @@ export type IdentityValue = { id: string } & Record<string, unknown>
  */
 export type LineValue = {
   chat_id: string; preview: PreviewValue | null; latest_seq: number
+  latest_call?: ChatItem['latest_call']
   first_unread: ChatMessagePosition | null; calls: number; first_call: ChatMessagePosition | null
   order: number; seen_seq: number; origin: 'read' | 'event'
 }
@@ -247,6 +248,7 @@ function memberOperationKeys(chatId: string, entityId: string | null, own?: bool
 
 function relationOperationKeys(event: string, entityId: string | null): EntityKey[] {
   switch (event) {
+    // @@@legacy-shim - maps the journal's presence_changed row to that agent's presence key; agent_presence_changed (C1) is the replacement. Delete with S1c, once clients with C1 are covered (stable pin contains it and < 5% of 7-day active devices run an older release).
     case 'presence_changed':
       if (!entityId) throw new Error(`${event} revision requires entity_id`)
       return [entityKey('presence', entityId)]
@@ -532,6 +534,7 @@ function assembleChatRow(
     first_unread: line?.first_unread ?? null,
     calls: line?.calls ?? 0,
     first_call: line?.first_call ?? null,
+    latest_call: line?.latest_call ?? null,
     pinned_message_id: chat.pinned_message_id,
     last_read_seq: own.last_read_seq,
     read_state_version: own.version,

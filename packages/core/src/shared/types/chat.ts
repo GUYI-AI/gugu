@@ -21,6 +21,12 @@ export type NotificationLevel = 'all' | 'important' | 'none'
 /** A message position in a conversation's main line. */
 export type ChatMessagePosition = { message_id: string; seq: number }
 
+export type ChatCallPreview = ChatMessagePosition & {
+  chat_id: string
+  created_at: string
+  preview: string
+}
+
 export interface ChatItem {
   id: string
   native_personal_activity_at?: string | null
@@ -54,6 +60,8 @@ export interface ChatItem {
   calls: number
   /** The first unread message that names me, @all or replies to me (in any kind); opening lands here. */
   first_call: ChatMessagePosition | null
+  /** Latest unread explicit call in this stream. Older cached rows acquire it on refresh. */
+  latest_call?: ChatCallPreview | null
   pinned_message_id: string | null
   last_read_seq: number
   /** Monotonic version selecting the whole {cursor, unread projection} tuple. */

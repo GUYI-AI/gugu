@@ -46,6 +46,7 @@ const host = {
   update: vi.fn(),
   filesChanged: vi.fn(async () => undefined),
   membersChanged: vi.fn(),
+  revisionsSkipped: vi.fn(async () => undefined),
   programNotified: vi.fn(),
   command: vi.fn(),
   back: vi.fn(),

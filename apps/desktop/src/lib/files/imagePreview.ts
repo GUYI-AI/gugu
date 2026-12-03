@@ -26,6 +26,28 @@ export async function imageSize(file: Blob): Promise<{ width: number; height: nu
   try { return { width: bitmap.width, height: bitmap.height } } finally { bitmap.close() }
 }
 
+type LocalSource = { url: string; holders: number }
+const localSources = new WeakMap<Blob, LocalSource>()
+
+/** Drafts and sent attachments share the exact selected file's display address. Each holder releases once. */
+export function acquireFilePreview(file: Blob) {
+  let source = localSources.get(file)
+  if (!source) {
+    source = { url: URL.createObjectURL(file), holders: 0 }
+    localSources.set(file, source)
+  }
+  const current = source
+  current.holders++
+  let held = true
+  return { url: current.url, release() {
+    if (!held) return
+    held = false
+    if (--current.holders) return
+    localSources.delete(file)
+    URL.revokeObjectURL(current.url)
+  } }
+}
+
 export async function imagePreview(file: Blob): Promise<Blob> {
   return (await scaleImage(file, IMAGE_PREVIEW)).blob
 }

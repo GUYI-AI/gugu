@@ -67,9 +67,17 @@ export async function initializeAccountSync(repository: AccountImRepository): Pr
     await prefetchMessages(repository.accountId, repository.snapshot().chat.map(row => row.id))
     return
   }
+  await commitAccountSnapshot(repository, currentAuthSessionSignal())
+}
+
+/**
+ * The whole account at once: rebuild the local account from `sync_snapshot` and move the revision cursor to its revision.
+ * The cold start's read (no cursor yet), and the revision runtime's when its cursor is too far behind or gone from the
+ * server (@@@bounded-catch-up): one path for both.
+ */
+export async function commitAccountSnapshot(repository: AccountImRepository, signal: AbortSignal): Promise<void> {
   const startedAt = performance.now()
-  // Before the account has a cursor, this is the beat's pull, so it is the reading of backendReachability too.
-  const signal = currentAuthSessionSignal()
+  // This pull is also the reading of backendReachability (before the account has a cursor it is the beat's pull).
   // TRANSITIONAL — p_attention asks for `attention` instead of the old unread counts; the server keeps the old answer as
   // the default for clients before the forced upgrade. Removed when the server flips that default (end of the delivery
   // migration): then this call takes no argument.
@@ -79,7 +87,7 @@ export async function initializeAccountSync(repository: AccountImRepository): Pr
   if (error) throw error
   const snapshot = decodeAccountSnapshot(data, repository.accountId)
   const chats = assemble(snapshot.cells, repository.accountId)
-  await alignMessageStore(repository.accountId, snapshot.revision, createSupabaseAccountRevisionSource(), currentAuthSessionSignal())
+  await alignMessageStore(repository.accountId, snapshot.revision, createSupabaseAccountRevisionSource(), signal)
   await ingestMessages(repository.accountId, { writes: messageAccessWrites(snapshot.cells, repository.accountId, snapshot.cells.keys()), revisions: [] })
   await prefetchMessages(repository.accountId, chats.map(chat => chat.id))
   await repository.transaction((transaction) => {

@@ -12,6 +12,11 @@ const ACCOUNT_REVISION_SKIPPED_KEY = 'account-revision-skipped'
 const DEFAULT_PAGE_SIZE = 100
 // R1 — drain 失败(网络、服务端报错、页序号不连续)后从已提交游标整体重拉的退避节拍。
 const DRAIN_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
+// @@@bounded-catch-up — past this many rows behind, replaying costs more than reading the whole account once
+// (one sync_snapshot ≈ 1.9 s; one sync_since page of 100 ≈ 50–140 ms ⇒ break-even ≈ 2,000 rows). sync_since returns no
+// head, and the start / resubscribe wakes carry none, so a drain counts the rows it has replayed instead: after this many
+// with more still to come it stops and takes the snapshot. Worst case = this many rows + one snapshot.
+export const RESNAPSHOT_AFTER_ROWS = 2000
 const runtimeLog = rendererLogger('chat/account-revision-runtime')
 
 export type AccountRevisionPage = {
@@ -37,6 +42,17 @@ export type AccountRevisionSource = {
     onWake: (head?: string | null) => void,
     onSubscribed: () => void,
   ) => () => void
+  /**
+   * Replace this account's local state with the server's whole account (the cold start's snapshot) and move the cursor to
+   * its revision. Taken when the cursor is too far behind (RESNAPSHOT_AFTER_ROWS) or no longer on the server (revision gap).
+   */
+  resnapshot: (signal: AbortSignal) => Promise<void>
+}
+
+/** The server no longer holds the rows after this cursor (sync_since: `revision gap after <n>, first available <m>`). */
+export function isRevisionGap(error: unknown): boolean {
+  const message = error && typeof error === 'object' && 'message' in error ? error.message : null
+  return typeof message === 'string' && /^revision gap after \d+, first available (?:\d+|<NULL>)$/.test(message)
 }
 
 export type AccountRevisionScheduling = {
@@ -126,6 +142,11 @@ export function createAccountRevisionRuntime(
     cursor = String(BigInt(cursor) - 1n)
     const through = BigInt(readCursor())
     const signal = abortController!.signal
+    // Both ends are known here: a replay longer than the bound is the snapshot instead (it clears the skipped record).
+    if (through - BigInt(cursor) > BigInt(RESNAPSHOT_AFTER_ROWS)) {
+      await resnapshot(signal, { reason: 'skipped-replay', behindRows: String(through - BigInt(cursor)) })
+      return
+    }
     while (currentRun(runGeneration) && BigInt(cursor) < through) {
       if (scheduling) await scheduling.beforeRequest(signal)
       if (!currentRun(runGeneration)) return
@@ -150,6 +171,13 @@ export function createAccountRevisionRuntime(
       })
       cursor = lastRevision
     }
+  }
+
+  const resnapshot = async (signal: AbortSignal, facts: Record<string, unknown>): Promise<void> => {
+    const startedAt = performance.now()
+    await source.resnapshot(signal)
+    signal.throwIfAborted()
+    runtimeLog.info({ accountId, ...facts, revision: readCursor(), ms: Math.round(performance.now() - startedAt) }, 'account revision catch-up replaced by the account snapshot')
   }
 
   const applyPage = async (page: AccountRevisionPage, cursor: string, runGeneration: number): Promise<string> => {
@@ -207,19 +235,39 @@ export function createAccountRevisionRuntime(
       unknownHeadPending = false
       let cursor = readCursor()
       let hasMore = true
+      let replayed = 0
+      let gapResnapshotted = false
       while (currentRun(runGeneration) && hasMore) {
         const signal = abortController?.signal
         if (!signal) return
         if (scheduling) await scheduling.beforeRequest(signal)
         if (!currentRun(runGeneration)) return
-        const page = await source.syncSince(cursor, pageSize, signal)
+        // One snapshot per drain answers a gap; a gap right after it (snapshot revision behind the journal) is an error
+        // for the DRAIN_RETRY backoff, not a reason to pull the whole account again.
+        const page = await source.syncSince(cursor, pageSize, signal).catch((error: unknown) => {
+          if (isRevisionGap(error) && !gapResnapshotted) return null
+          throw error
+        })
         if (!currentRun(runGeneration)) return
+        if (page === null) {
+          gapResnapshotted = true
+          await resnapshot(signal, { reason: 'revision-gap', cursor })
+          cursor = readCursor()
+          replayed = 0
+          continue
+        }
         if (scheduling) await scheduling.beforeApply(signal)
         if (!currentRun(runGeneration)) return
         cursor = await applyPage(page, cursor, runGeneration)
         hasMore = page.hasMore
         if (hasMore && page.operations.length === 0) {
           throw new Error('account revision page claims more rows but is empty')
+        }
+        replayed += page.operations.length
+        if (hasMore && replayed >= RESNAPSHOT_AFTER_ROWS && currentRun(runGeneration)) {
+          await resnapshot(signal, { reason: 'far-behind', cursor, replayedRows: replayed })
+          cursor = readCursor()
+          replayed = 0
         }
       }
     } while (currentRun(runGeneration) && lateWakeNeedsDrain())

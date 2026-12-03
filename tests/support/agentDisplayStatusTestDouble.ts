@@ -61,7 +61,6 @@ const fakePresence = {
   source: 'snapshot' as const,
   lastUpdatedAt: 0,
   lastSnapshotAt: 0,
-  lastEventAt: null,
 }
 
 const statusOverrides = new Map<string, AgentDisplayStatus>()
