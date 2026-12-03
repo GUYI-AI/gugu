@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openFixture } from '@tooling/utils/db';
-import type { ActivityObservation } from '@shared/core/activity';
+import type { ActivityObservation } from '../../../../foundation/activity-contract';
 import { ActivityJournal } from './journal';
 import { createTeamActivityUpload, teamActivityEvent, teamActivityRpcError, TeamActivityUploadError, type TeamActivityTransport } from './team-upload';
 

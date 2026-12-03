@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { activityEventSchema, type ActivityEvent } from '@shared/core/activity';
+import { activityEventSchema, type ActivityEvent } from '../../../../foundation/activity-contract';
 import type { ActivityJournal } from './journal';
 
 const BATCH_DELAY = 5 * 60_000;
