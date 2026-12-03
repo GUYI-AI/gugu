@@ -196,11 +196,6 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
       return chatService.getMessageById(id, await getCurrentAuthUserId());
     }, (messageId, error) => rendererLogger('chat/delivery-presentation').warn({ messageId, error }, 'Could not load original attachment message'));
   }, [props.state]);
-  useEffect(() => {
-    if (!props.state?.session?.setFolderFileSizes) return;
-    return connectFolderFileSizes(props.state, async itemId => (await import('@/lib/fileAccess')).fileMetadata(itemId),
-      (itemId, error) => rendererLogger('chat/folder-file-size').warn({ itemId, error }, 'Could not read a linked picture\'s size'));
-  }, [props.state]);
   const hasComposerContent = !!composerContent;
   useEffect(() => {
     const host = root.current;

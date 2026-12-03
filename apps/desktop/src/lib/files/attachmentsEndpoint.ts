@@ -1,8 +1,10 @@
+import { rememberPictureSize } from './pictureSizes'
+import { filePictureKey } from '../../components/markdown/pictureBox'
 // 渲染层调 attachments 函数(core 的那一份客户端,packages/core/src/cloud/attachmentsApi.ts):这个构建的服务器,登录的人现在的令牌。
 import { commitAttachment, declareAttachment, drawImagePreviews, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
 import { attachmentsEndpoint } from '../attachmentServer'
 import { beginAttachmentUpload } from '../attachmentUploads'
-import { imagePreview } from '../imagePreview'
+import { imagePreview, imageSize } from '../imagePreview'
 import { resolveFileMimeType, sniffFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '@gugu/core/shared/workspaceUpload.mjs'
 import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
@@ -100,5 +102,7 @@ export async function placeFolderFile(file: File, to: FolderFileTarget, options:
       return placeAttachment(endpoint, { staging_key, chat_id: to.chatId, file_name: name, as_user_id: to.owner, content_type: mimeType })
     }, { signal, onProgress: onProgress && (progress => onProgress(progress.loaded, progress.total ?? file.size)) }) as { id: string; filename?: unknown }
   }
+  const size = mimeType.startsWith('image/') ? await imageSize(file) : undefined
+  if (size) rememberPictureSize(filePictureKey({ itemId: item.id }), size)
   return { itemId: item.id, name: typeof item.filename === 'string' ? item.filename : name }
 }

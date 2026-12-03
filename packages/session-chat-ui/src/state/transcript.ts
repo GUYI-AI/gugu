@@ -66,7 +66,10 @@ export type ActiveTurn = {
 
 // ── TranscriptApi ──────────────────────────────────────────────────────────────
 
+type PictureSize = { width: number; height: number };
+
 export type TranscriptApi = {
+  folderFileSize(itemId: string): PictureSize | undefined;
   /** Imperative history write surface (seed / prepend / append). */
   history: ChatHistory;
   /** Controlled active-turn write surface (set / commit). */
@@ -78,24 +81,6 @@ export type TranscriptApi = {
   /** Clear all state (e.g. at the start of a replay). */
   reset(): void;
 };
-
-// A stored turn of the older record format (a person's files beside their words, `files`) reads as a turn written
-// today, its files linked in the words (`upgradeStoredTurnFiles`): every host's stored turns (the runtime's, the
-// journal's, a renderer's cached rows, a phone's) come into the transcript here. The same upgraded turn for the same
-// stored turn, and the very array when none needed it, so identity-keyed readers see nothing change.
-const upgradedTurns = new WeakMap<TranscriptTurn, TranscriptTurn>();
-function upgradeStoredTurn(turn: TranscriptTurn): TranscriptTurn {
-  if (!turn.items.some(item => item.kind === 'message' && 'files' in item)) return turn;
-  const known = upgradedTurns.get(turn);
-  if (known) return known;
-  const upgraded = { ...turn, items: turn.items.map(item => item.kind === 'message' && 'files' in item ? upgradeStoredTurnFiles(item) : item) };
-  upgradedTurns.set(turn, upgraded);
-  return upgraded;
-}
-function upgradeStoredTurns(turns: readonly TranscriptTurn[]): readonly TranscriptTurn[] {
-  const upgraded = turns.map(upgradeStoredTurn);
-  return upgraded.some((turn, at) => turn !== turns[at]) ? upgraded : turns;
-}
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -171,7 +156,27 @@ function rebuildTranscriptItemMap(itemMap: Map<string, ChatItem>, turns: readonl
 
 // ── Factory ───────────────────────────────────────────────────────────────────
 
-export function createTranscript(): TranscriptApi {
+export function createTranscript(readSize?: (id: string) => PictureSize | undefined): TranscriptApi {
+  // A mounted transcript keeps the box it first gave each picture. Later reads warm the device cache for the next view.
+  const pictureSizes = new Map<string, PictureSize | undefined>();
+  // A stored turn of the older record format (a person's files beside their words, `files`) reads as a turn written
+  // today, its files linked in the words (`upgradeStoredTurnFiles`): every host's stored turns (the runtime's, the
+  // journal's, a renderer's cached rows, a phone's) come into the transcript here. The same upgraded turn for the same
+  // stored turn, and the very array when none needed it, so identity-keyed readers see nothing change.
+  const upgradedTurns = new WeakMap<TranscriptTurn, TranscriptTurn>();
+  function upgradeStoredTurn(turn: TranscriptTurn): TranscriptTurn {
+    if (!turn.items.some(item => item.kind === 'message' && 'files' in item)) return turn;
+    const known = upgradedTurns.get(turn);
+    if (known) return known;
+    const upgraded = { ...turn, items: turn.items.map(item => item.kind === 'message' && 'files' in item ? upgradeStoredTurnFiles(item, (id, size) => pictureSizes.set(id, size)) : item) };
+    upgradedTurns.set(turn, upgraded);
+    return upgraded;
+  }
+  function upgradeStoredTurns(turns: readonly TranscriptTurn[]): readonly TranscriptTurn[] {
+    const upgraded = turns.map(upgradeStoredTurn);
+    return upgraded.some((turn, at) => turn !== turns[at]) ? upgraded : turns;
+  }
+
   // Committed items are immutable after placement — only ever swapped as a whole
   // array identity (seed/prepend/append). A plain signal gives coarse tracking
   // with zero store-proxy overhead on the hot measure/render path.
@@ -282,6 +287,10 @@ export function createTranscript(): TranscriptApi {
   };
 
   return {
+    folderFileSize(id) {
+      if (!pictureSizes.has(id)) pictureSizes.set(id, readSize?.(id));
+      return pictureSizes.get(id);
+    },
     history,
     activeTurn: activeTurnApi,
     state,
@@ -299,6 +308,7 @@ export function createTranscript(): TranscriptApi {
     },
 
     reset() {
+      pictureSizes.clear();
       batch(() => {
         setCommitted([]);
         setLive({ activeTurn: null, turnStatus: 'done' });

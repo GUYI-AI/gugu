@@ -1,5 +1,5 @@
-import { markdownLiteral, readMarkdownLiteral } from '../markdownLiteral'
-import { groupFileLink, parseGroupFileLink } from './guguLink'
+import { markdownLiteral, readMarkdownLiteral } from '../markdownLiteral.ts'
+import { groupFileLink, parseGroupFileLink } from './guguLink.ts'
 
 /**
  * A folder file named in a person's words, one line each after them: `[name](gugu-file://<id>)`. This is how a file a
@@ -34,7 +34,8 @@ export function readFileLinkLines(text: string): { text: string; files: LinkedFo
   return files.length ? { text: lines.join('\n').trimEnd(), files } : { text, files }
 }
 
-type StoredTurnFile = { itemId: string; name: string };
+type PictureSize = { width: number; height: number };
+type StoredTurnFile = { itemId: string; name: string; imageDimensions?: PictureSize };
 
 /**
  * @@@record-format-upgrade - A record written before files were linked in the words (2026-12-03) keeps the files a person
@@ -46,11 +47,15 @@ type StoredTurnFile = { itemId: string; name: string };
  * own echo of a sent file (`attachments`: the copy the agent was sent, named as the file) is that file, now drawn from
  * its link, so it goes: the file is never drawn twice.
  */
-export function upgradeStoredTurnFiles<T extends { text: string }>(record: T): T {
+export function upgradeStoredTurnFiles<T extends { text: string }>(record: T, rememberSize?: (itemId: string, size: PictureSize) => void): T {
   if (!('files' in record)) return record;
   const { files, ...rest } = record as T & { files?: unknown };
   const stored = Array.isArray(files) ? files.filter((file): file is StoredTurnFile =>
     typeof file?.itemId === 'string' && file.itemId !== '' && typeof file.name === 'string') : [];
+  if (rememberSize) for (const file of stored) {
+    const size = file.imageDimensions;
+    if (size && Number.isFinite(size.width) && size.width > 0 && Number.isFinite(size.height) && size.height > 0) rememberSize(file.itemId, size);
+  }
   const text = withFileLinkLines(rest.text, stored.filter(file => !rest.text.includes(groupFileLink(file.itemId))));
   const echoes = (rest as { attachments?: unknown }).attachments;
   if (!Array.isArray(echoes) || !stored.length) return { ...rest, text } as unknown as T;

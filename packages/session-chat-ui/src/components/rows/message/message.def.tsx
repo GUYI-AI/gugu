@@ -115,10 +115,11 @@ type SentFile = { itemId: string; name: string; image?: true };
 type PictureSize = { width: number; height: number };
 
 /** A sent folder file as the strip draws it; a picture at its folder file's pixel size once the host has read it. */
-function sentFileAttachment(file: SentFile, size: PictureSize | undefined): ChatAttachment {
+function sentFileAttachment(file: SentFile, readSize?: (itemId: string) => PictureSize | undefined): ChatAttachment {
   const href = `gugu-file://${file.itemId}`;
   const kind = file.image ? 'image' : attachmentKind({ fileName: file.name, mimeType: '' });
-  return { id: href, href, name: file.name, kind, ...(kind === 'image' && size ? { imageDimensions: size } : {}) };
+  const size = kind === 'image' ? readSize?.(file.itemId) : undefined;
+  return { id: href, href, name: file.name, kind, ...(size ? { imageDimensions: size } : {}) };
 }
 
 function normalizeUserMessageAttachments(normalized: ChatMessage, folderFileSize?: (itemId: string) => PictureSize | undefined): void {
@@ -131,7 +132,7 @@ function normalizeUserMessageAttachments(normalized: ChatMessage, folderFileSize
   const sent: SentFile[] = [...fileImageLinks(linked.text).map(link => ({ itemId: link.itemId, name: link.label, image: true as const })), ...linked.files]
     .filter((file, at, all) => all.findIndex(each => each.itemId === file.itemId) === at);
   if (sent.length) normalized.text = withoutFileImages(linked.text, () => true);
-  const files = sent.map(file => sentFileAttachment(file, folderFileSize?.(file.itemId)));
+  const files = sent.map(file => sentFileAttachment(file, folderFileSize));
   // Each comment sent with the words is a row of its own: what it points at, and the comment.
   const annotations = (normalized.annotations ?? []).map(annotation => ({ id: `annotation:${annotation.number}`, kind: 'annotation' as const,
     name: `${annotation.number} · ${annotationTargetName(annotation.target)}`, title: annotation.target, detail: annotation.comment }));

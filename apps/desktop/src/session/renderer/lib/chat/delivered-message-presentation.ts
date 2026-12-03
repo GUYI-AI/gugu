@@ -1,3 +1,5 @@
+import { filePictureKey } from '@/components/markdown/pictureBox';
+import { knownPictureSize, rememberPictureSize } from '@/lib/files/pictureSizes';
 import { hasAttachmentDeliveryHints, type ChatAttachment, type ChatState, type DeliveryMessagePresentation } from '@gugu/session-chat-ui';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
@@ -11,9 +13,6 @@ import type { AttachmentSource } from '@gugu/core/shared/ui/attachmentModels';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { originalSize, validSize } from '@/components/chat/originalSize';
 import type { FileMetadata } from '@gugu/core/shared/fileResolver';
-import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
-import { attachmentKind } from '@gugu/core/shared/ui/attachmentType';
-import { fileImageLinks } from '@gugu/session-core/acp/inline-file-images';
 import { keptDataUrl } from './kept-data-urls';
 
 export function originalMessagePresentation(message: MessageItem): DeliveryMessagePresentation | null {
@@ -127,37 +126,15 @@ async function thumbOf(source: Parameters<typeof sentFileCopy>[0]): Promise<Blob
   }
 }
 
-/**
- * The pixel size of each chat-folder picture a person's words link (`fileLinkLines`; a picture placed in them), read from
- * the file's own record (its width and height, kept with the folder file; a pending upload's declared size), so the row
- * lays the picture out at its proportions as a chat bubble does. Until it is read the row reserves the box a picture of
- * unknown size gets; each file is asked once per conversation view.
- */
-export function connectFolderFileSizes(state: ChatState, metadata: (itemId: string) => Promise<FileMetadata>, onError: (itemId: string, error: unknown) => void): () => void {
-  const requested = new Set<string>(), sizes = new Map(state.session.state.folderFileSizes);
-  let live = true;
-  const stop = createRoot(dispose => {
-    createEffect(() => {
-      const turns = [...state.transcript.history.get(), ...(state.transcript.state.activeTurnSnapshot ? [state.transcript.state.activeTurnSnapshot] : [])];
-      const pending = [state.session.state.pendingPrompt, ...state.session.state.pendingMessages];
-      const texts = [...turns.flatMap(turn => turn.items.flatMap(item => item.kind === 'message' && item.role === 'user' ? [item.text] : [])),
-        ...pending.flatMap(input => input ? [input.text] : [])];
-      for (const text of texts) {
-        const linked = readFileLinkLines(readDeliveryEnvelope(text)?.segments.map(segment => segment.body).join('\n') ?? text);
-        const pictures = [...fileImageLinks(linked.text).map(link => link.itemId),
-          ...linked.files.filter(file => attachmentKind({ fileName: file.name, mimeType: '' }) === 'image').map(file => file.itemId)];
-        for (const itemId of pictures) {
-          if (requested.has(itemId)) continue;
-          requested.add(itemId);
-          void metadata(itemId).then(file => {
-            const size = validSize(file.status === 'ready' ? file.revision : file.status === 'pending' ? file : undefined);
-            if (!live || !size) return;
-            sizes.set(itemId, size); state.session.setFolderFileSizes(new Map(sizes));
-          }).catch(error => { if (live) onError(itemId, error); });
-        }
-      }
-    });
-    return dispose;
-  });
-  return () => { live = false; stop(); };
+/** Return this device's first-frame dimensions. Late metadata is for the next transcript to open this picture. */
+export function readFolderPictureSize(itemId: string, metadata: (id: string) => Promise<FileMetadata>, onError: (error: unknown) => void) {
+  const key = filePictureKey({ itemId });
+  const known = knownPictureSize(key);
+  if (!known) {
+    void metadata(itemId).then(file => {
+      const size = validSize(file.status === 'ready' ? file.revision : file.status === 'pending' ? file : undefined);
+      if (size) rememberPictureSize(key, size);
+    }).catch(onError);
+  }
+  return known;
 }
