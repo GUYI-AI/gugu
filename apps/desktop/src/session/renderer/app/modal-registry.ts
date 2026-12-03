@@ -1,4 +1,3 @@
-import { ReimportDialog } from '@renderer/features/settings/subscriptions/ReimportDialog'
 import { CommandPaletteModal } from '@renderer/features/command-palette/command-palette-modal'
 import { GlobalSearchModal } from '@renderer/features/global-search/global-search-modal'
 import { KeyboardShortcutsCheatSheet } from '@renderer/features/settings/components/keyboard-shortcuts-cheat-sheet'
@@ -24,7 +23,6 @@ import { createModal, type ModalRegistryEntry } from '@/components/ui/modal-regi
 export type { ModalRegistryEntry } from '@/components/ui/modal-registry'
 
 export const modalRegistry = {
-  agentHomeReimportModal: createModal(ReimportDialog, { size: 'lg' }),
   commandPaletteModal: createModal(CommandPaletteModal, { size: 'lg' }),
   globalSearchModal: createModal(GlobalSearchModal, { size: 'lg' }),
   localFolderProjectModal: createModal(LocalFolderProjectModal, { size: 'sm' }),

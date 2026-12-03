@@ -52,7 +52,6 @@ import { AddSkillButton } from '@renderer/features/apps/installed/InstalledSkill
 import { DesktopAppMarket } from '@renderer/features/apps/panel/desktop-app-market';
 import { AgentDetailModal } from '@renderer/features/settings/agents-page/AgentDetailModal';
 import { MarketDetailConfirmations } from '@renderer/features/apps/panel/market-detail-dialog';
-import { openAgentDeviceSettings } from '@renderer/features/apps/agent-app-detail-navigation';
 import { AgentAppDetailDialog } from '@renderer/features/apps/agent-app-detail-dialog';
 import { MarketAppDevices } from '@renderer/features/apps/panel/market-detail-app-devices';
 import { useBrowseList } from '@renderer/features/apps/panel/use-browse-list';
@@ -1225,13 +1224,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
 
       </fieldset>
       {shown && marketDetail && (
-        <AgentAppDetailDialog agentId={marketDetail.agentId} onClose={closeMarketDetail} onConfigureDevice={deviceId => {
-          closeMarketDetail();
-          openAgentDeviceSettings(navigate, marketDetail.agentId, deviceId);
-        }} onCreate={() => {
-          closeMarketDetail();
-          navigate('new-session', { agentId: marketDetail.agentId });
-        }} />
+        <AgentAppDetailDialog agentId={marketDetail.agentId} onClose={closeMarketDetail} />
       )}
       {agentDetailId && <AgentDetailModal agentId={agentDetailId} onClose={() => setAgentDetailId(null)} />}
     </div>

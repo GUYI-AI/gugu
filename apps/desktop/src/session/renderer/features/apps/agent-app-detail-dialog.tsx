@@ -1,44 +1,28 @@
 import { useId, useState } from 'react';
 import { observer } from 'mobx-react-lite';
-import { useInstalledMachines } from '@renderer/features/apps/installed/use-installed-machines';
-import { useLibraryHost } from '@renderer/features/library/library-host';
-import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
-import { LOCAL_IMPORT_DEVICE } from '@renderer/features/session-import/import-source';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { LibraryHostProvider, LOCAL_LIBRARY_HOST, useLibraryHost } from '@renderer/features/library/library-host';
+import { agentDetailHost, MarketAgentDevices } from './panel/market-detail-agent-devices';
 import { MarketDetailDialog } from './panel/market-detail-dialog';
 import { MarketAgentDetail } from './panel/market-detail-agent';
 
-const AgentSettingsDevice = observer(function AgentSettingsDevice({ onSelect }: { onSelect: (deviceId?: string) => void }) {
-  const { translate } = useSessionMessages();
-  const host = useLibraryHost();
-  const machines = useInstalledMachines();
-  return (
-    <div className="flex shrink-0 items-center gap-2 border-t border-border px-6 py-3 text-sm">
-      <span>{translate('agentsPage.configureOn')}</span>
-      <MachinePicker testId="agent-settings-device" machines={machines} selectedId={host.remote?.deviceId ?? LOCAL_IMPORT_DEVICE}
-        onSelect={id => onSelect(id === LOCAL_IMPORT_DEVICE ? undefined : id)} />
-    </div>
-  );
-});
-
-export function AgentAppDetailDialog({ agentId, onClose, onCreate, onConfigureDevice, initialAdvanced = false }: {
+export const AgentAppDetailDialog = observer(function AgentAppDetailDialog({ agentId, onClose, restoreInstalledFocus = false }: {
   agentId: string;
   onClose: () => void;
-  onCreate: () => void;
-  onConfigureDevice?: (deviceId?: string) => void;
-  initialAdvanced?: boolean;
+  restoreInstalledFocus?: boolean;
 }) {
   const titleId = useId();
-  const [advancedOpen, setAdvancedOpen] = useState(initialAdvanced);
+  const outerHost = useLibraryHost();
+  const [deviceId, setDeviceId] = useState(outerHost.remote?.deviceId ?? null);
+  const [tab, setTab] = useState<'program' | 'advanced'>('program');
+  const host = deviceId === (outerHost.remote?.deviceId ?? null) ? outerHost : deviceId ? agentDetailHost(deviceId) : LOCAL_LIBRARY_HOST;
   return (
-    <MarketDetailDialog onClose={onClose} titleId={titleId}
-      finalFocus={initialAdvanced ? () => document.querySelector<HTMLElement>(`[data-installed-id="${CSS.escape(agentId)}"]`) ?? false : undefined}>
-      <MarketAgentDetail agentId={agentId} titleId={titleId} onCreate={onCreate}
-        advancedOpen={advancedOpen} onToggleAdvanced={() => setAdvancedOpen(open => !open)} />
-      {onConfigureDevice && <AgentSettingsDevice onSelect={deviceId => {
-        setAdvancedOpen(true);
-        onConfigureDevice(deviceId);
-      }} />}
+    <MarketDetailDialog onClose={onClose} titleId={titleId} fixed={{ width: '520px', height: '492px' }}
+      finalFocus={restoreInstalledFocus ? () => document.querySelector<HTMLElement>(`[data-installed-id="${CSS.escape(agentId)}"]`) ?? false : undefined}>
+      <LibraryHostProvider value={host}>
+        <MarketAgentDetail key={host.key} agentId={agentId} titleId={titleId}
+          tab={tab} onTabChange={setTab}
+          devices={<MarketAgentDevices agentId={agentId} deviceId={deviceId} onSelect={setDeviceId} />} />
+      </LibraryHostProvider>
     </MarketDetailDialog>
   );
-}
+});

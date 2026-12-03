@@ -10,10 +10,8 @@ const mocks = vi.hoisted(() => ({
   params: {} as { appId?: string; tab?: string; agentDetail?: AgentAppDetailLink; agentDetailFrom?: 'apps' },
   setParams: vi.fn(),
   navigate: vi.fn(),
-  configureDevice: undefined as ((id?: string) => void) | undefined,
   openAgent: undefined as ((id: string) => void) | undefined,
   closeAgent: undefined as (() => void) | undefined,
-  createWithAgent: undefined as (() => void) | undefined,
   lastSession: undefined as { projectId: string; sessionId: string } | undefined,
   main: null as { kind: string; enabled: boolean; extensionName: string; extensionId?: string } | null,
   manifest: undefined as { contributes: Record<string, unknown> } | undefined,
@@ -82,10 +80,8 @@ vi.mock('@renderer/features/library/apps-library-page', () => ({
   },
 }));
 vi.mock('./agent-app-detail-dialog', () => ({
-  AgentAppDetailDialog: ({ agentId, onClose, onCreate, onConfigureDevice }: { agentId: string; onClose(): void; onCreate(): void; onConfigureDevice(id?: string): void }) => {
+  AgentAppDetailDialog: ({ agentId, onClose }: { agentId: string; onClose(): void }) => {
     mocks.closeAgent = onClose;
-    mocks.configureDevice = onConfigureDevice;
-    mocks.createWithAgent = onCreate;
     return <div role="dialog" data-testid="agent-detail">{agentId}</div>;
   },
 }));
@@ -219,7 +215,7 @@ describe('an App opened from the far-left rail', () => {
     expect(mocks.claims).toEqual([{ tabKind: 'today.notes', tabId: 'dock' }]);
   });
 
-  it('keeps the list mounted while an agent detail is open and creates with the same agent', () => {
+  it('keeps the list mounted while an agent detail is open', () => {
     mocks.params = {};
     expect(renderToStaticMarkup(<appsView.MainPanel />)).toContain('data-testid="app-list"');
     mocks.openAgent?.('claude');
@@ -232,30 +228,8 @@ describe('an App opened from the far-left rail', () => {
     expect(detail).not.toContain('hidden=""');
     expect(detail).toContain('role="dialog"');
     expect(detail).toContain('data-testid="agent-detail">claude');
-    mocks.createWithAgent?.();
-    expect(mocks.navigate).toHaveBeenCalledWith('new-session', { agentId: 'claude', deviceId: undefined });
     mocks.closeAgent?.();
     expect(mocks.setParams).toHaveBeenLastCalledWith({ agentDetail: undefined, agentDetailFrom: undefined });
-  });
-
-  it.each([undefined, 'studio'])('opens settings and Installed on the same selected device (%s)', deviceId => {
-    mocks.params = { agentDetail: { kind: 'agent-app-detail', agentId: 'claude' }, agentDetailFrom: 'apps' };
-    renderToStaticMarkup(<appsView.MainPanel />);
-    mocks.configureDevice!(deviceId);
-    expect(mocks.navigate).toHaveBeenLastCalledWith('apps', {
-      location: { tab: 'agents', installed: { deviceId, focusId: 'claude', layout: undefined } },
-      agentDetail: { kind: 'agent-app-detail', agentId: 'claude', deviceId },
-      agentDetailFrom: 'apps',
-    });
-  });
-
-  it('an agent detail link keeps its device when the dialog creates a session', () => {
-    mocks.params = { agentDetail: { kind: 'agent-app-detail', agentId: 'codex', deviceId: 'studio' }, agentDetailFrom: 'apps' };
-    const detail = renderToStaticMarkup(<appsView.MainPanel />);
-    expect(detail).toContain('role="dialog"');
-    mocks.createWithAgent?.();
-    expect(mocks.setParams).toHaveBeenLastCalledWith({ agentDetail: undefined, agentDetailFrom: undefined });
-    expect(mocks.navigate).toHaveBeenLastCalledWith('new-session', { agentId: 'codex', deviceId: 'studio' });
   });
 
   it('the Apps page and an App\'s page are modals over the page you were on', () => {
