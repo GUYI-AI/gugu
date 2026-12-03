@@ -20,6 +20,7 @@ import type {
   TranscriptTurnOutcome,
 } from '@gugu/session-core/acp/client';
 import type { ToolRunNow } from '@session-chat/state/tool-run';
+import type { TranscriptionOutput } from '@session-chat/state/transcription-output';
 
 export type {
   AcpPermissionRequest,
@@ -479,12 +480,15 @@ export type TurnOutcomeItem = {
   endedAt?: number;
 };
 
-export type TurnOutput = { id: string } & (
+export type ImageOrFileOutput = { id: string } & (
+  { generated?: undefined } | { generated: true; startedAt?: number; completedAt?: number }
+) & (
   | { kind: 'opened'; output: OpenedOutput }
   | { kind: 'image'; dataUrl: string }
   | { kind: 'image-ref'; itemId: string; index: number }
   | { kind: 'pending' | 'failed' | 'cancelled' | 'unavailable' }
 );
+export type TurnOutput = ImageOrFileOutput | TranscriptionOutput;
 
 export type TurnOutputsItem = {
   kind: 'turn-outputs';
