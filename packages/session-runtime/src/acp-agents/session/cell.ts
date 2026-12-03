@@ -75,10 +75,8 @@ import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, typ
 import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
-import { machineOutcome, outcomeFromStopReason, outlivesTurn } from './cell-turn-outcome';
-import { findToolCall, isEmptyPayload, type FillSource, type ToolUpdateEvent } from './cell-tool-fill';
-import { withoutReplayedContext } from './cell-replay-context';
-import { isOwnerOrigin, promptTrigger } from './cell-prompt-trigger';
+import { isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
+import { findToolCall, isEmptyPayload, withoutReplayedContext, type FillSource, type ToolUpdateEvent } from './cell-history';
 import { isInvalidToken, isUnsupportedSessionClose } from './cell-provider-errors';
 import { REVERT_POINT_TIMEOUT_MS, revertAvailable, withTimeout } from './cell-revert-point';
 
