@@ -1700,6 +1700,10 @@ body.barcode-scanner-active #root {
   --agent-mark-error-ink: #0f0f0f;
   --agent-mark-offline: #8f8f8f;
   --agent-mark-offline-ink: #0f0f0f;
+  --agent-mark-starting: #60a5fa;
+  --agent-mark-starting-ink: #0f0f0f;
+  --agent-mark-resuming: #60a5fa;
+  --agent-mark-resuming-ink: #0f0f0f;
   /* 版本控制里的「冲突」「已合并」:会话页 diff 视图的两种状态字,两套主题同值(从 session/renderer/index.css 搬来)。 */
   --vcs-conflict: color(display-p3 0.9 0.45 0.2);
   --vcs-merged: color(display-p3 0.523 0.318 0.751);
@@ -1712,6 +1716,10 @@ body.barcode-scanner-active #root {
   --agent-mark-error-ink: #ffffff;
   --agent-mark-offline: #8a8b8c;
   --agent-mark-offline-ink: #ffffff;
+  --agent-mark-starting: #2563eb;
+  --agent-mark-starting-ink: #ffffff;
+  --agent-mark-resuming: #2563eb;
+  --agent-mark-resuming-ink: #ffffff;
   --danger-tint: #ef444414;
   --danger-tint-press: #ef444424;
 }

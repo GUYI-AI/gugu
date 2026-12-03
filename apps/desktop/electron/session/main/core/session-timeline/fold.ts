@@ -31,6 +31,7 @@ export type FoldReply =
   | { id: number; head: TimelineArchive; turns: number }
   | { id: number; turns: TranscriptTurn[] }
   | { id: number; error: { name: string; message: string } }
+  | { id: number; complete: true }
   | { id: number; warning: string };
 /** The main thread took a slice and let its event loop run: the next one may come. */
 export type FoldAck = { id: number; ack: true };

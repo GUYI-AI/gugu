@@ -176,7 +176,7 @@ describe('session_pending store', () => {
       { e: 'write-receipt', seq: b, receipt: { state: 'dispatching', attempt: 3 as never } },
       { e: 'write-hold', hold: { reason: 'user-stop', barrier: b } },
     ]);
-    expect(lifeStore.read('s')).toEqual({ archived: false, hold: { reason: 'user-stop', barrier: b } });
+    expect(lifeStore.read('s')).toEqual({ archived: false, hold: { reason: 'user-stop', barrier: b }, resumes: false });
     expect(lifeStore.acceptedUnsettled('s')).toEqual([a]);
     lifeStore.claim('s');
     expect(lifeStore.row('s', b).state).toBe('unknown');
