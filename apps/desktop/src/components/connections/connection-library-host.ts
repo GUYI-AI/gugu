@@ -144,7 +144,7 @@ export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetada
   }
   async function githubAccounts(): Promise<GitHubAccountSummary[]> {
     const rows = await accounts('github')
-    const requested = rows.filter(row => row.data.isDefault === true).sort((a,b) => BigInt(a.revision) > BigInt(b.revision) ? -1 : 1)[0]
+    const requested = rows.filter(row => row.data.isDefault === true).sort((a,b) => BigInt(a.revision) > BigInt(b.revision) ? -1 : 1).at(0)
     return Promise.all(rows.map(async row => {
       const data: { host?: unknown; login?: unknown; avatarUrl?: unknown; credentialSource?: unknown } = JSON.parse(new TextDecoder().decode(await requirePanel().body(row)))
       if (typeof data.host !== 'string' || typeof data.login !== 'string') throw new Error('Saved GitHub account metadata is unavailable')

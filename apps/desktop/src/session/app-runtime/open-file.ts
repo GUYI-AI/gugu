@@ -35,11 +35,11 @@ import { pageSocket, restPageSocket, syncLink } from './sync-link';
  * editor binding re-attaches itself (`onSwap`).
  */
 
-export type FileStatus = 'online' | 'offline' | 'gone';
+type FileStatus = 'online' | 'offline' | 'gone';
 type TextDelta = Array<{ retain: number } | { insert: string } | { delete: number }>;
 type FileChange = { local: boolean; delta?: TextDelta; entry?: true };
 
-export interface Peer {
+interface Peer {
   id: string;
   userId: string;
   name: string;
@@ -74,7 +74,7 @@ interface FieldWatcher {
   handler: (event: { local: boolean; delta?: TextDelta }) => void;
 }
 
-export type RefusedReason = 'too-large' | 'rate-limited';
+type RefusedReason = 'too-large' | 'rate-limited';
 
 const JSON_CONTENT_TYPE = 'application/json';
 

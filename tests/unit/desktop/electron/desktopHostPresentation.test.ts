@@ -12,9 +12,8 @@ function setup() {
   const send = vi.fn()
   const globals = {
     hostLocaleStore: () => ({ apply, current }),
-    emdashBridge,
+    state: { emdashBridge, mainWindow: { webContents: { send } } },
     hostCopy: () => ({ sessionHost: 'session-copy', windowChrome: 'chrome-copy' }),
-    mainWindow: { webContents: { send } },
     trayHost: { refreshTrayChrome, setTrayBadgeEnabled },
     refreshApplicationMenu: vi.fn(),
     applyNativeThemePreference: vi.fn(),
@@ -41,7 +40,7 @@ function setup() {
     currentHostLocale: () => string
     follow: (listener: () => void) => () => void
   }
-  return { ...globals, presentation, apply, current, refreshTrayChrome, setTrayBadgeEnabled, send }
+  return { ...globals, emdashBridge, presentation, apply, current, refreshTrayChrome, setTrayBadgeEnabled, send }
 }
 
 describe('desktop host presentation', () => {

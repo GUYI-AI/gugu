@@ -8,7 +8,7 @@ import type { GitHubAccountSummary } from '@shared/github';
 /**
  * GitHub 账号是**这台机器上**连的(#6264 整个资源库都分机器);按机器(`host.key`)各一条。Signal tier.
  */
-export const githubAccounts = replica({
+const githubAccounts = replica({
   name: 'githubAccounts',
   scope: 'device',
   read: (_owner, hostKey: string): Promise<GitHubAccountSummary[]> => libraryHostOf(hostKey).github.listAccounts(),

@@ -63,6 +63,19 @@ vi.mock('@renderer/lib/ipc', () => ({
 }));
 
 describe('TextModelRegistry', () => {
+  it('restores the saved viewport for an ordered pair of diff models', () => {
+    const registry = new TextModelRegistry();
+    const state = {
+      original: null,
+      modified: { ranges: [{ anchor: 4, head: 7 }], mainIndex: 0, scrollLeft: 10 },
+      scrollTop: 25,
+    };
+    registry.saveDiffViewState('original', 'modified', state);
+
+    expect(registry.restoreDiffViewState('original', 'modified')).toEqual(state);
+    expect(registry.restoreDiffViewState('modified', 'original')).toBeUndefined();
+  });
+
   it.each(['disk', 'git'] as const)('shares one %s model across concurrent registration', async type => {
     vi.useFakeTimers();
     try {

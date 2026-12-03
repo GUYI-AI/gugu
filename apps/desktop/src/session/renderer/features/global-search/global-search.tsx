@@ -164,30 +164,29 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
     else setCandidateAt(at => Math.min(candidates.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1))))
     return true
   }
-  const searchStatus = () => <>
-    {picking && (
-      <div data-testid="global-search-scope-candidates" className="pt-1">
-        <SectionLabel>{translate(token.key === 'from' ? 'globalSearch.pickFrom' : 'globalSearch.pickIn')}</SectionLabel>
-        {candidates.length ? candidates.map((candidate, index) => {
-          const chat = candidate.chatId ? summaries.get(candidate.chatId) : undefined
-          const id = candidate.chatId ?? candidate.userId
-          return <ResultRow key={candidate.id} id={id} testId="global-search-name"
-            face={candidate.chatId && chat?.kind !== 'dm' ? <ChatFace chatId={candidate.chatId} name={candidate.name} topic={chat?.kind === 'topic'} size={CANDIDATE_FACE_PX} /> : <PersonFace userId={candidate.userId} name={candidate.name} size={CANDIDATE_FACE_PX} />}
-            title={<Highlighted text={candidate.name} query={token.partial} />} selected={index === Math.min(candidateAt, candidates.length - 1)}
-            onSelect={() => setCandidateAt(index)} onOpen={() => pickScope(candidate)} />
-        }) : <div className="px-3 py-6 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: `${token.key}:${token.partial}` })}</div>}
-      </div>
-    )}
-    {view.error && <div role="alert" className="px-3 py-3 text-sm text-[var(--em-foreground-destructive)]">{messageForUser(view.error)}</div>}
-    {hasQuery && view.sessionIndex?.state === 'preparing' && (facet === 'all' || facet === 'task') && (
-      <div role="status" className="px-3 py-3 text-sm text-foreground/50">{view.sessionIndex.total
-        ? translate('globalSearch.indexingTasksProgress', { percent: Math.floor(100 * (view.sessionIndex.done ?? 0) / view.sessionIndex.total) })
-        : translate('globalSearch.indexingTasks')}</div>
-    )}
-    {hasQuery && view.sessionIndex?.state === 'failed' && (facet === 'all' || facet === 'task') && (
-      <div role="alert" className="px-3 py-3 text-sm text-[var(--em-foreground-destructive)]">{translate('globalSearch.indexingTasksFailed')}</div>
-    )}
-  </>
+  const searchStatus = () => {
+    const sessionIndex = hasQuery && (facet === 'all' || facet === 'task') ? view.sessionIndex : undefined
+    return <>
+      {picking && (
+        <div data-testid="global-search-scope-candidates" className="pt-1">
+          <SectionLabel>{translate(token.key === 'from' ? 'globalSearch.pickFrom' : 'globalSearch.pickIn')}</SectionLabel>
+          {candidates.length ? candidates.map((candidate, index) => {
+            const chat = candidate.chatId ? summaries.get(candidate.chatId) : undefined
+            const id = candidate.chatId ?? candidate.userId
+            return <ResultRow key={candidate.id} id={id} testId="global-search-name"
+              face={candidate.chatId && chat?.kind !== 'dm' ? <ChatFace chatId={candidate.chatId} name={candidate.name} topic={chat?.kind === 'topic'} size={CANDIDATE_FACE_PX} /> : <PersonFace userId={candidate.userId} name={candidate.name} size={CANDIDATE_FACE_PX} />}
+              title={<Highlighted text={candidate.name} query={token.partial} />} selected={index === Math.min(candidateAt, candidates.length - 1)}
+              onSelect={() => setCandidateAt(index)} onOpen={() => pickScope(candidate)} />
+          }) : <div className="px-3 py-6 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: `${token.key}:${token.partial}` })}</div>}
+        </div>
+      )}
+      {view.error && <div role="alert" className="px-3 py-3 text-sm text-[var(--em-foreground-destructive)]">{messageForUser(view.error)}</div>}
+      {sessionIndex?.state === 'preparing' && <div role="status" className="px-3 py-3 text-sm text-foreground/50">{sessionIndex.total
+        ? translate('globalSearch.indexingTasksProgress', { percent: Math.floor(100 * (sessionIndex.done ?? 0) / sessionIndex.total) })
+        : translate('globalSearch.indexingTasks')}</div>}
+      {sessionIndex?.state === 'failed' && <div role="alert" className="px-3 py-3 text-sm text-[var(--em-foreground-destructive)]">{translate('globalSearch.indexingTasksFailed')}</div>}
+    </>
+  }
   const searchLanding = () => {
     if (hasQuery || picking) return null
     const recent = recentSearches(recentScope)

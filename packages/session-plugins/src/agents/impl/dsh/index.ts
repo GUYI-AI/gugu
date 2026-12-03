@@ -22,7 +22,7 @@ const DSH_VERSION_LINE = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\s*$/;
  * DeepSeek Harness —— DeepSeek 官方的开源 agent(MIT,github.com/deepseek-ai/deepseek-harness)。
  * 咕咕只接它的标准 ACP v1 profile(`dsh --profile acp`),不接 Web UI / TUI。调研与实测在 2026-11-05(gpu)。
  */
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'dsh',
     name: 'DeepSeek Harness',

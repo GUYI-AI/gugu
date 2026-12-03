@@ -29,7 +29,7 @@ import {
 import { icon } from './icon';
 import { piSubscription } from './subscription';
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'pi',
     name: 'Pi',

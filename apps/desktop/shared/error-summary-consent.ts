@@ -17,14 +17,14 @@ export const ERROR_SUMMARY_CONSENT_CHANNELS = {
 } as const
 
 /** This file is a local installation contract, never an outgoing event. */
-export interface ErrorSummaryConsentRecord {
+interface ErrorSummaryConsentRecord {
   version: 1
   denied: Record<string, true>
 }
 
 const SCOPE = /^(?:anonymous|[a-f0-9]{64})$/
 
-export function decodeErrorSummaryConsent(value: unknown): ErrorSummaryConsentRecord | null {
+function decodeErrorSummaryConsent(value: unknown): ErrorSummaryConsentRecord | null {
   if (value === null) return { version: 1, denied: {} }
   if (!value || typeof value !== 'object') return null
   const record = value as Partial<ErrorSummaryConsentRecord>
@@ -50,10 +50,9 @@ export function createErrorSummaryConsentStore(deps: {
   const blocked = new Set<string>()
   const snapshot = (): ErrorSummaryConsentSnapshot => {
     const scope = deps.scope()
-    const eligible = deps.eligible && scope !== undefined
-    if (!eligible || scope === undefined) return { eligible, context: scope ?? null, decision: 'unknown' }
-    if (record === null || blocked.has(scope)) return { eligible, context: scope, decision: 'unknown' }
-    return { eligible, context: scope, decision: record.denied[scope] ? 'denied' : 'allowed' }
+    if (!deps.eligible || scope === undefined) return { eligible: false, context: scope ?? null, decision: 'unknown' }
+    if (record === null || blocked.has(scope)) return { eligible: true, context: scope, decision: 'unknown' }
+    return { eligible: true, context: scope, decision: record.denied[scope] ? 'denied' : 'allowed' }
   }
   return {
     snapshot,

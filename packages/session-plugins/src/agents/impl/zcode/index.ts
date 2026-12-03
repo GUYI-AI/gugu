@@ -61,7 +61,7 @@ const zcodeMemory = {
   ],
 } satisfies AgentMemoryDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'zcode',
     name: 'ZCode',

@@ -75,7 +75,6 @@ function SessionTranscriptContent({
   style?: CSSProperties
 }): ReactElement | null {
   const defaultLayout = useSessionChatLayout()
-  const shownLayout = layout ?? defaultLayout
   const [model, setModel] = useState<Model | null>(null)
   const written = useRef<readonly TranscriptTurn[]>([])
   useEffect(() => {
@@ -136,7 +135,7 @@ function SessionTranscriptContent({
       onReady={onReady}
       composer="none"
       stickToBottom
-      layout={shownLayout}
+      layout={layout ?? defaultLayout}
       onReachStart={onReachStart}
       contentOverlay={contentOverlay}
       className={[mobile ? 'gg-session-transcript gg-session-transcript--mobile' : 'gg-session-transcript', className].filter(Boolean).join(' ')}

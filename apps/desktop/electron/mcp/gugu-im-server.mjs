@@ -1906,10 +1906,6 @@ async function ownerPinnedChatIds(deps) {
   return new Set((Array.isArray(rows) ? rows : []).map((row) => row.chat_id))
 }
 
-function localAgentStatus(row) {
-  return { status: row.status ?? null, detail: row.detail ?? null, status_from: 'this_machine' }
-}
-
 function cloudAgentStatus(result) {
   const presence = result?.status === 'presence' ? result.presence : null
   if (!presence) return null
@@ -1942,7 +1938,7 @@ async function agentStatusReadings(deps, agentUserIds) {
       const local = await deps.context.runHostAction({ action: 'agent-status', agentUserIds })
       if (!Array.isArray(local)) throw new Error('host returned a non-list result')
       for (const row of local) {
-        readings.set(row.agentUserId, localAgentStatus(row))
+        readings.set(row.agentUserId, { status: row.status ?? null, detail: row.detail ?? null, status_from: 'this_machine' })
       }
     } catch (err) {
       problems.push(`this machine: ${err?.message ?? err}`)

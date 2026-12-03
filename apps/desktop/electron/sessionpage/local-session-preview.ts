@@ -44,8 +44,7 @@ export async function readBoundedLocalSessionPreview({ filePath, engine, scanOpt
     };
     const scanHead = () => {
       let start = 0, examined = 0;
-      // Decode complete UTF-8 records. A split final row belongs to the next window.
-      // A split character or partial JSON at the boundary must not create replacement text or a fake turn.
+      // Defer split UTF-8 or JSON records to the next window to avoid corrupted text or fabricated turns.
       for (let index = 0; index <= bytes.length; index++) {
         signal?.throwIfAborted();
         const eof = index === bytes.length;

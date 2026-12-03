@@ -42,7 +42,7 @@ export interface PackageMessageRow {
  * attachments/urls for that item, or for that message (a whisper's, an old card's — by its storage columns, never the URL
  * its text carries). Never the manifest's word.
  */
-export function messagePackageSource(row: PackageMessageRow): { publisher: string; source: AttachmentSource } | { problem: string } {
+function messagePackageSource(row: PackageMessageRow): { publisher: string; source: AttachmentSource } | { problem: string } {
   const parsed = parseAttachmentContent(row.content, row);
   if (!parsed || resolveAttachmentMimeType(parsed.fileName, parsed.mimeType) !== EXTENSION_ARCHIVE_MIME) {
     return { problem: `message ${row.id} has no App package (.guguext) attached` };
@@ -89,7 +89,7 @@ export interface InstalledApp {
   revokedPermissions: readonly string[];
 }
 
-export type AttachmentInstallPlan =
+type AttachmentInstallPlan =
   /**
    * E-05: what is installed under this id comes with gugu, so this package may not replace it. `reason` is the
    * install's own word (agents and logs read it); `from` and `installedVersion` are what the card and the panel tell the

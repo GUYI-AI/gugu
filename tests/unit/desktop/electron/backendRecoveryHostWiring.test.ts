@@ -13,7 +13,7 @@ function setup() {
   let booted = false
   const globals = {
     subscribeBackendRecovered, clearPlatformIssueBackoff, createLogger, bootedSessionLife,
-    get sessionLifeBooted() { return booted },
+    state: { get sessionLifeBooted() { return booted } },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('installSessionBackendRecovery(() =>')

@@ -6,8 +6,6 @@
 export const DEVICE_ACTIONS_CHANNELS = {
   /** 这台电脑能做的事的快照(invoke,回 DeviceActionsState)。 */
   state: 'device-actions:state',
-  /** 连上一组(invoke,组 id → DeviceActionsConnectResult):先碰一下系统能力,第一次会弹系统的授权框。 */
-  connect: 'device-actions:connect',
   /** 断开一组(invoke,组 id)。立刻生效:正在执行的调用在下一次报进度 / 交结果前被拦下。 */
   disconnect: 'device-actions:disconnect',
   /** 单独关 / 开一个动作(invoke,{ action, enabled })。只能在连上了的组里关,❌ 越过分组打开。 */
@@ -16,8 +14,6 @@ export const DEVICE_ACTIONS_CHANNELS = {
   setDenyAll: 'device-actions:set-deny-all',
   /** 清掉逐个动作的关闭(invoke)。 */
   resetOverrides: 'device-actions:reset-overrides',
-  /** 打开系统设置的对应面板(invoke,x-apple.systempreferences:… / ms-settings:…)。 */
-  openSystemSettings: 'device-actions:open-system-settings',
   /** 主进程 → 渲染层:授权或最近调用变了(event,不带内容,收到再要一次 state)。 */
   changed: 'device-actions:changed',
 } as const

@@ -71,7 +71,7 @@ export async function readSessionModelMenu(sessionId: string, providerId: string
     readOwnAuth(providerId),
   ]);
   const agent = agents.find((entry) => entry.id === providerId);
-  const liveSetting = agent?.capabilities?.acp?.liveSettings?.model;
+  const liveSetting = agent?.capabilities.acp.liveSettings?.model;
   const [{ listCustomModels }, { db }, { sessions }, { eq }, { customModelRefFromOption }] = await Promise.all([import('@main/core/agents/custom-models'), import('@main/db/client'), import('@main/db/schema'), import('drizzle-orm'), import('@gugu/session-core/models/custom-model')]);
   const records = await listCustomModels();
   const customModel = customModelRefFromOption(db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get()?.config?.model);

@@ -7,7 +7,7 @@ const revisionSchema = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_I
 const idSchema = { type: 'string', pattern: idPattern }
 
 export const PHONE_SKILL_LIMITS = Object.freeze({ maxSkills: 20, maxNameChars: 80, maxDescriptionChars: 512, maxInstructionChars: 16384, maxTotalBytes: 131072 })
-export const PHONE_SKILL_SCHEMA = {
+const PHONE_SKILL_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['id', 'name', 'description', 'instructions', 'enabled'],
   properties: { id: idSchema, name: { type: 'string', minLength: 1, maxLength: PHONE_SKILL_LIMITS.maxNameChars }, description: { type: 'string', maxLength: PHONE_SKILL_LIMITS.maxDescriptionChars }, instructions: { type: 'string', minLength: 1, maxLength: PHONE_SKILL_LIMITS.maxInstructionChars }, enabled: { type: 'boolean' } },
 }

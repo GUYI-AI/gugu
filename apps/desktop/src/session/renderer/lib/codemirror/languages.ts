@@ -4,7 +4,7 @@ import type { Extension } from '@codemirror/state';
 const stream = (parser: StreamParser<unknown>): Extension => StreamLanguage.define(parser);
 
 /** Registry language IDs are the only language authority; no filename recognition here. */
-const loaders: Record<string, () => Promise<Extension>> = {
+const loaders: Partial<Record<string, () => Promise<Extension>>> = {
   javascript: () => import('@codemirror/lang-javascript').then(m => m.javascript({ jsx: true })),
   typescript: () => import('@codemirror/lang-javascript').then(m => m.javascript({ typescript: true, jsx: true })),
   json: () => import('@codemirror/lang-json').then(m => m.json()),

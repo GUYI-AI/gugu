@@ -15,9 +15,7 @@ import type { AgentModelCatalogAnswer } from '@main/core/agents/platform-model-c
  * (`extension-bridge-relay` 那个坑的成因)。同样的做法 `lib/ipc.ts` 已经在用(`RpcRouter`)。
  */
 export type {
-  HarnessCatalogLookup,
-  HarnessCatalogState,
-  HarnessModelChoice,
+  HarnessCatalogState
 } from '@main/core/agents/harness-model-catalog';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { isAuthExpired, withAuthExpiry } from './harness-auth-expiry';

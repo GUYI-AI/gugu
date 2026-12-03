@@ -19,10 +19,6 @@ import type { MarketListItem, MarketUpdatesSummary } from '@shared/extensions/ma
 import { compareExtensionVersions, type ExtensionManifest } from '@shared/extensions/manifest';
 import type { AppOrigin } from '@shared/extensions/upgrade';
 
-/** 清单上的一条:manifest 画卡片,ref 说装的时候装哪一版,cloud 是清单上那一版的其余
- *  (版本、兼容、弃用、图标、更新说明、代码在哪,#5410)。 */
-export type ShelfItem = MarketListItem;
-
 /**
  * The shelf, as this screen has read it so far. 一页一页取(#5410):`items` 是已经取到的
  * 那几页拼起来的,`total` 是服务端说的总数,`hasMore` 决定底部要不要再取;换搜索词从第 0 页重来。
@@ -158,7 +154,7 @@ export function lifecycleFor(
     translate: SessionTranslate;
   },
   appId: string,
-  item?: Pick<ShelfItem, 'manifest' | 'cloud'>
+  item?: Pick<MarketListItem, 'manifest' | 'cloud'>
 ): AppLifecycle {
   // ❌ 「安装」 for an App that may be installed.
   if (!apps || !installedById) return null;
@@ -194,7 +190,7 @@ export function appShelfOf(shelf: ShelfState, debouncedQuery: string): ShelfStat
 }
 
 /** The market rows read so far (none before the shelf is ready). */
-export function marketRowsOf(shelf: ShelfState): ShelfItem[] {
+export function marketRowsOf(shelf: ShelfState): MarketListItem[] {
   return shelf.status === 'ready' ? shelf.items : [];
 }
 
@@ -205,14 +201,14 @@ export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate): 
 }
 
 /** One App's permission switches in flight, from the `<extensionId>\u0000<permission>` keys. */
-export function pendingPermissionsIn(pendingPermissions: Record<string, true>, appId: string): string[] {
+export function pendingPermissionsIn(pendingPermissions: Partial<Record<string, true>>, appId: string): string[] {
   return Object.keys(pendingPermissions)
     .filter((key) => key.startsWith(`${appId}\u0000`))
     .map((key) => key.slice(appId.length + 1));
 }
 
 // The catalog read again while this page is open (a new version listed): the page says the newer one, as the list does.
-export function productSubjectOf(marketRows: ShelfItem[], detail: Extract<AppDetail, { page: 'market' }>) {
+export function productSubjectOf(marketRows: MarketListItem[], detail: Extract<AppDetail, { page: 'market' }>) {
   const listed = marketRows.find((row) => row.manifest.id === detail.subject.manifest.id);
   return listed ? { manifest: listed.manifest, cloud: listed.cloud, installRef: listed.ref } : detail.subject;
 }

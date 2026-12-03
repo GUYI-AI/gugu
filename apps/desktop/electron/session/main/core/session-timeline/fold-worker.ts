@@ -3,6 +3,8 @@ import { foldRecord, TURNS_PER_MESSAGE, type FoldAck, type FoldReply, type FoldR
 
 const port = parentPort;
 if (!port) throw new Error('The session timeline fold requires a worker thread');
+/** One checkpoint file is written by one fold at a time. */
+const writing = new Map<string, Promise<void>>();
 /** Per fold, the slice waiting for the main thread to take the one before. */
 const acks = new Map<number, () => void>();
 
@@ -17,7 +19,7 @@ async function fold(id: number, request: FoldRequest): Promise<void> {
   const send = (reply: FoldReply) => port!.postMessage(reply);
   let write: () => Promise<void>;
   try {
-    const folded = await foldRecord(request);
+    const folded = await foldRecord(request, fileBytes => send({ id, started: { fileBytes, at: Date.now() } }));
     write = folded.write;
     const archive = folded.archive;
     if (!archive) {
@@ -38,8 +40,10 @@ async function fold(id: number, request: FoldRequest): Promise<void> {
     send({ id, error: { name: error instanceof Error ? error.name : 'Error', message: error instanceof Error ? error.message : String(error) } });
     return;
   }
-  // The client dispatches the next fold only after this write completes.
-  await write().catch((error: unknown) =>
+  const file = request.checkpoint;
+  const done = (writing.get(file) ?? Promise.resolve()).then(write).catch((error: unknown) =>
     send({ id, warning: `checkpoint not written: ${error instanceof Error ? error.message : String(error)}` }));
-  send({ id, complete: true });
+  writing.set(file, done);
+  await done;
+  if (writing.get(file) === done) writing.delete(file);
 }

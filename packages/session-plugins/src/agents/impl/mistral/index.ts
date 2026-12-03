@@ -89,7 +89,7 @@ const sessionBundle = {
   },
 } satisfies SessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'mistral',
     name: 'Mistral Vibe',

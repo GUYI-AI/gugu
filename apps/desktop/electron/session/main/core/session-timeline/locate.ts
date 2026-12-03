@@ -98,7 +98,7 @@ export type SessionRecordLocation =
   | { supported: true; locator: SessionRecordLocator }
   | { supported: false; reason: string };
 
-export type LocateSessionRecordInput = {
+type LocateSessionRecordInput = {
   /** Native thread/start or resume location, persisted with that thread. */
   recordPath?: string;
   /** `sessions.provider`。 */

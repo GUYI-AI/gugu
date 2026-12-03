@@ -130,6 +130,7 @@ vi.mock('@gugu/core/cloud/attachmentsApi', async original => ({ ...await origina
 const { ChatProvider } = await import('../../../../apps/desktop/src/store/chat')
 const { useChatStore } = await import('../../../../apps/desktop/src/store/chatContext')
 const { useChatConversation } = await import('../../../../apps/desktop/src/store/useChatConversation')
+const { conversationOpened } = await import('../../../../apps/desktop/src/lib/conversationChannel')
 const { chatService } = await import('../../../../apps/desktop/src/lib/chat')
 const { openConversation, conversationEventsSince } = await import('../../../../apps/desktop/src/lib/conversationReads')
 const { topicService } = await import('../../../../apps/desktop/src/lib/topics')
@@ -248,17 +249,26 @@ describe('打开会话的第一帧', () => {
     } finally { await harness.cleanup() }
   })
 
-  it('refreshes a healthy live conversation with a bounded page without reopening its cursor', async () => {
+  it('refreshes with a bounded page when the first open has painted rows but still owes its cursor', async () => {
+    const firstReads = deferred<Record<string, number>>()
+    vi.mocked(chatService.getOtherMembersReadSeqs).mockReturnValueOnce(firstReads.promise)
     network.resolve()
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     try {
       await vi.waitFor(() => expect(scopedLines.get('chatA')!.messages.map(row => row.id)).toEqual(['msgA1']), WAIT)
       expect(openConversation).toHaveBeenCalledTimes(1)
       vi.mocked(chatService.getMessages).mockClear()
-      await act(async () => { await scopedLines.get('chatA')!.refreshMessages() })
+      await act(async () => {
+        const refresh = scopedLines.get('chatA')!.refreshMessages()
+        firstReads.resolve({})
+        await refresh
+      })
       expect(chatService.getMessages).toHaveBeenCalledWith('chatA', 'user1', 'initialLoad', 30)
       expect(openConversation).toHaveBeenCalledTimes(1)
-    } finally { await harness.cleanup() }
+    } finally {
+      firstReads.resolve({})
+      await harness.cleanup()
+    }
   })
 
   it.each(['foreground', 'online'] as const)('a native %s resumes the account journal and catches up the open channel', async (signal) => {
@@ -583,7 +593,11 @@ describe('打开会话的第一帧', () => {
       await act(async () => { select('chatB') })
       await vi.waitFor(() => expect(framesOf('chatB').at(-1)?.messages.map((row) => row.id)).toEqual(['msgB1']), WAIT)
       expect(framesOf('chatB').at(-1)?.memberReadSeqs).toEqual({})
-      await act(async () => { watermarks.resolve({ b1: 1 }) })
+      // The network gate releases the reads, but the chat line still has to publish them.
+      await act(async () => {
+        watermarks.resolve({ b1: 1 })
+        await conversationOpened('user1', 'chatB')
+      })
       expect(framesOf('chatB').at(-1)?.memberReadSeqs).toEqual({ b1: 1 })
     } finally {
       watermarks.resolve({ b1: 1 })

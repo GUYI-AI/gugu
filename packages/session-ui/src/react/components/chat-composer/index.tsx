@@ -49,21 +49,18 @@ export type {
   ComposerEffortItem,
   ComposerEffortOption,
   ComposerModelFact,
-  ComposerModelGroup,
   ComposerModelItem,
   ComposerModelOption,
   ComposerModelUnlock,
   ComposerModelUpgrade,
   ComposerNotice,
   ComposerNoticeVariant,
-  ComposerPermissionModeItem,
   ComposerPermissionModeOption,
 } from './composer-options';
 export { stopReasonNotice } from './composer-notice';
 export {
   PASTED_TEXT_AS_FILE_MIN_CHARS,
   formatAttachmentSize,
-  isImageFile,
   pastedTextFile,
 } from './composer-attachment-file';
 export { ComposerAttachmentChip } from './composer-attachment-chip';
@@ -76,12 +73,10 @@ export {
 export type { AttachmentPreviewKind, AttachmentPreviewText } from './composer-attachment-preview';
 export {
   ComposerModelMenu,
-  modelTitle,
   resolveComposerModelPanel,
 } from './composer-model-menu';
-export type { ComposerModelPanel } from './composer-model-menu';
-export { ComposerAgentSelector, buildAgentGroups } from './composer-agent-selector';
-export type { AgentGroup, ComposerAgentSelectorProps } from './composer-agent-selector';
+export { ComposerAgentSelector } from './composer-agent-selector';
+export type { ComposerAgentSelectorProps } from './composer-agent-selector';
 
 import type {
   ComposerAgentOption,
@@ -169,6 +164,7 @@ export interface ChatComposerProps {
   onModelUnlock?: (anchor?: HTMLElement) => void;
   /** 模型面板底部「管理模型」—— 宿主打开设置里的「模型」那一页(#7056)。不给 = 不画。 */
   onManageModels?: () => void;
+  manageModelsNotice?: string;
   /** 模型面板底部「升级解锁更多模型」(免费档才有,见 `ComposerModelUpgrade`)。 */
   modelUpgrade?: ComposerModelUpgrade | null;
   onModelUpgrade?: () => void;
@@ -645,7 +641,7 @@ function renderComposerModel(
   const {
     selectedModel, modelUnknown, onModelChange, effortOptionsForModel, modelMenuOpenRequest,
     registerModelMenuCommand, modelSettingNotice, modelMenuNotice, onModelMenuOpen, modelUnlock,
-    onModelUnlock, onManageModels, modelUpgrade, onModelUpgrade, selectedEffort, onEffortChange,
+    onModelUnlock, onManageModels, manageModelsNotice, modelUpgrade, onModelUpgrade, selectedEffort, onEffortChange,
     defaultEffort, pickedEffort, fastMode, onFastModeChange, renderFastModeHint,
   } = props;
   const {
@@ -672,6 +668,7 @@ function renderComposerModel(
       modelUnlock={modelUnlock}
       onModelUnlock={onModelUnlock}
       onManageModels={onManageModels}
+      manageModelsNotice={manageModelsNotice}
       modelUpgrade={modelUpgrade}
       onModelUpgrade={onModelUpgrade}
       contextThresholds={findContextThreshold}

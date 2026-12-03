@@ -42,11 +42,11 @@ const iso = (at: number | null | undefined) => (at == null ? null : new Date(at)
 const IN_FLIGHT = new Set(['creating_session', 'launching_session', 'starting_agent']);
 
 export async function agentScheduleHome(sessionId: string): Promise<AgentScheduleHome | null> {
-  const [row] = await db
+  const row = (await db
     .select({ id: sessions.id, projectId: sessions.projectId, provider: sessions.provider, runtime: sessions.runtime, archivedAt: sessions.archivedAt })
     .from(sessions)
     .where(eq(sessions.id, sessionId))
-    .limit(1);
+    .limit(1)).at(0);
   return row && row.archivedAt == null ? { sessionId: row.id, projectId: row.projectId, provider: row.provider ?? null, runtime: row.runtime ?? null } : null;
 }
 

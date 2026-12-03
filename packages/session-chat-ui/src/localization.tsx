@@ -81,6 +81,9 @@ const fallbackMessages = {
   // 附件卡(#7193):agent 打开给人看的文件 / 网页。`{name}` 是文件名或网址,原样数据。
   'transcript.outputDocument': 'Document',
   'transcript.outputImage': 'Image',
+  'transcript.outputWorking': 'Working…',
+  'transcript.outputReading': 'Loading image…',
+  'transcript.outputUnavailableImage': 'Image unavailable',
   'transcript.outputPage': 'Web page',
   'transcript.outputWebPreview': 'Web preview',
   'transcript.outputWebsite': 'Website',

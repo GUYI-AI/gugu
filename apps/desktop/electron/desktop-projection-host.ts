@@ -4,12 +4,10 @@ import { createProjectionDeviceRuntime } from './projection-device-runtime'
 import { openProjectionDevicePipe } from './projection-device-transport'
 import { createElectronRealtimeClient } from './supabase'
 
-type EmdashBridge = typeof import('./sessionpage/emdash-main-bridge')
-
 export function createDesktopProjectionHost({ readAuth, getDeviceRuntimeHost, loadEmdashBridge }: {
   readAuth: RuntimeAuthProvider['getAuth']
   getDeviceRuntimeHost: () => Pick<DeviceRuntimeHost, 'getRuntimeLease'> | null
-  loadEmdashBridge: () => Pick<EmdashBridge, 'captureSessionpageProjectionViewer'> | null
+  loadEmdashBridge: () => Pick<typeof import('./sessionpage/emdash-main-bridge'), 'captureSessionpageProjectionViewer'> | null
 }) {
   return createProjectionDeviceRuntime({
     auth: readAuth, runtime: () => getDeviceRuntimeHost()?.getRuntimeLease() ?? null,

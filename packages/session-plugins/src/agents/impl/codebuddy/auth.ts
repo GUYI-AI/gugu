@@ -58,7 +58,7 @@ export async function codebuddyAuthStatus(
   ctx: AgentAuthContext,
   platform: NodeJS.Platform = process.platform
 ): Promise<AgentAuthStatus> {
-  if (CODEBUDDY_CREDENTIAL_ENVS.some((name) => ctx.env?.[name]?.trim())) {
+  if (CODEBUDDY_CREDENTIAL_ENVS.some((name) => ctx.env[name]?.trim())) {
     return { kind: 'authenticated', credentialKind: 'api-key' };
   }
   const dir = codebuddyAuthDir(platform);

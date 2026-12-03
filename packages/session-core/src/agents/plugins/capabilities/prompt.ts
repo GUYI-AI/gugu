@@ -56,7 +56,6 @@ export function providerConsumesStartupPrompt(
   transport: 'pty' | 'acp',
 ): boolean {
   if (transport === 'acp') return true;
-  if (transport !== 'pty') return false;
   if (prompt?.startupDelivery === 'delivery-bridge') return false;
   return prompt?.kind === 'argv' || prompt?.kind === 'stdin-pipe';
 }

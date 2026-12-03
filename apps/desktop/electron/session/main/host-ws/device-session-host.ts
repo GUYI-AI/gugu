@@ -150,8 +150,7 @@ function openDeviceWindow(
       );
     }
   };
-  const joiner = createPieceJoiner((frame) => frameCb?.(frame));
-  const order = createSeqOrderer<SessionHostPiece[]>(joiner);
+  const order = createSeqOrderer<SessionHostPiece[]>(createPieceJoiner((frame) => frameCb?.(frame)));
   const socket: FrameSocket = {
     send: (frame) => {
       if (closed) return;
@@ -175,12 +174,7 @@ function openDeviceWindow(
   };
   // #7233 开它的发问端那条线没了(宿主空闲关 / 让位 / 收摊):帧推不过去了,窗口一并关掉;发问端重新报到后会重开一条。
   const stopWatchingAsker = asker?.onDetached(() => shut('asker detached'));
-  const link: ClientLink = {
-    receive: (seq, pieces) => {
-      order(seq, pieces);
-    },
-    close: shut,
-  };
+  const link: ClientLink = { receive: order, close: shut };
   clients.set(client, link);
   // 开与关成对落盘(关那句在 shut 里),两头的日志才对得上是哪一条窗口(桌面那头按同一个 client 记,remoteSessionHost)。
   // 用 warn 是因为会话进程默认只落 warn 及以上(@gugu/session-shared/logger 的 resolveLogLevel):frame-host 那句

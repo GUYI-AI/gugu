@@ -16,8 +16,7 @@ export function installResourceMonitorHost(readRuntime: () => DeviceActionsRunti
   }).catch((error: unknown) => createLogger('resource-monitor').warn({ error }, 'could not clear trace leftovers'))
 }
 
-// The resource monitor switch is also the agents' grant to read it (ResourceMonitorSettingsPage): a monitor that was
-// already on, from before that or from another start, gets the perf group connected here.
+// The resource monitor switch grants agent access; also connect perf for monitors enabled before this startup.
 export function syncResourceMonitorPermission(emdashBoot: Promise<void>, deviceActionsRuntime: () => DeviceActionsRuntime): void {
   void emdashBoot.then(async () => {
     if (!(await appSettingsService.get('resourceMonitor')).enabled || !deviceActionsRuntime().ungrantedGroup('perf.snapshot')) return

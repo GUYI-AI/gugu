@@ -15,7 +15,7 @@ import {
 const OH_MY_PI_EXTENSION_PATH = '.omp/extensions/gugu-hook.ts';
 const OH_MY_PI_EXTENSION_ARG = `./${OH_MY_PI_EXTENSION_PATH}`;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'oh-my-pi',
     name: 'Oh My Pi',

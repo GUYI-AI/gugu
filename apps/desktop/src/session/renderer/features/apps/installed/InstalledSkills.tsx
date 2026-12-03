@@ -31,6 +31,9 @@ export function useAgentNames(): (ids: readonly string[]) => string {
 }
 
 /** Where a library skill comes from, said so the person knows whether it is the original folder or a copy. */
+/** Data import sources that have a name in the library (`installedManager.importedFrom`). */
+const IMPORTED_FROM = ['chatgpt', 'grok-bot', 'workbuddy'] as const
+
 function useSkillSource(): (skill: LibrarySkill) => string {
   const { t } = useTranslation('main')
   const names = useAgentNames()
@@ -41,7 +44,7 @@ function useSkillSource(): (skill: LibrarySkill) => string {
         : t('installedManager.source.harness', { names: names(source.readers) })
       case 'folder': return t('installedManager.source.folder', { path: source.path })
       case 'imported': return t('installedManager.source.imported', {
-        from: t(`installedManager.importedFrom.${source.from === 'chatgpt' ? 'chatgpt' : 'unknown'}`),
+        from: t(`installedManager.importedFrom.${IMPORTED_FROM.find((one) => one === source.from) ?? 'unknown'}`),
       })
     }
   }

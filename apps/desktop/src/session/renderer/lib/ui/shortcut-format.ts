@@ -11,7 +11,7 @@ import {
 
 type Platform = ReturnType<typeof detectPlatform>;
 
-const VISIBLE_KEY_LABELS: Record<string, string> = {
+const VISIBLE_KEY_LABELS: Partial<Record<string, string>> = {
   ArrowDown: '↓',
   ArrowLeft: '←',
   ArrowRight: '→',

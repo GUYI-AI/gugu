@@ -15,7 +15,6 @@ import { langFromPath } from './lang';
 import { diffCardVars, diffRoot, type DiffStyleVars } from './diff.css';
 import { toolFailureReason } from '../tool-failure-reason';
 import { diffBodyVisible } from './diff-visibility';
-export { diffBodyVisible } from './diff-visibility';
 
 type DiffVars = { headerH: number; maxLines: number; context: number; border: number };
 const DIFF_VARS: DiffVars = { headerH: 32, maxLines: 8, context: 1, border: 0 };

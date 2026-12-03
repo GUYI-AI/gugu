@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import 'fake-indexeddb/auto'
+import { ingestMessages } from '@/lib/messageIngest'
+import { announceMessageGone } from '@/lib/messageGone'
 import { QueryClientProvider, focusManager, onlineManager } from '@tanstack/react-query'
 import type { Session as RendererSession } from '@supabase/supabase-js'
 import { publishRendererSession } from '@/lib/sessionPublication'
@@ -47,7 +50,7 @@ vi.mock('@renderer/lib/ipc', async (original) => ({
 vi.mock('@/lib/supabase', () => ({ chatDb: { rpc: (...args: unknown[]) => ({ abortSignal: (signal: AbortSignal) => { remote.signals.push(signal); return remote.messages(...args) } }), from: (table: string) => {
   // The one REST read: messages_view, filtered and ordered, first row (firstMessageOn). Records the filters it was given.
   const chain: Record<string, (...args: unknown[]) => unknown> = {}
-  for (const name of ['select', 'eq', 'neq', 'is', 'gte', 'order']) chain[name] = (...args: unknown[]) => { remote.viewFilters.push([table, name, ...args]); return chain }
+  for (const name of ['select', 'eq', 'neq', 'not', 'is', 'gte', 'gt', 'order']) chain[name] = (...args: unknown[]) => { remote.viewFilters.push([table, name, ...args]); return chain }
   chain.limit = async () => remote.firstOfDay()
   return chain
 } } }))
@@ -145,6 +148,23 @@ const options = () => [...host.querySelectorAll<HTMLElement>('[role=option]')]
 const recentWords = () => [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-recent] button:not([data-testid=global-search-recent-clear])')].map((button) => button.textContent)
 const headers = () => [...host.querySelectorAll<HTMLElement>('[role=listbox] [data-search-scope]')].map((button) => button.textContent)
 
+
+it('removes a hidden hit from cached and fresh search results on this device', async () => {
+  const hidden = { ...rows[0], id: 'locally-hidden-result', content: 'a hidden hit' }
+  remote.messages.mockResolvedValue({ data: [hidden, rows[1]], error: null })
+  await render('first search', false)
+  expect(host.textContent).toContain(hidden.content)
+  await act(async () => {
+    await ingestMessages('me-1', { writes: [{ type: 'delete', chatId: GROUP, id: hidden.id }], revisions: [] })
+    announceMessageGone(GROUP, undefined, { accountId: 'me-1', messageId: hidden.id })
+  })
+  await settle()
+  expect(host.textContent).not.toContain(hidden.content)
+  await act(async () => updateSearchSession({ text: 'second search' }))
+  await settle()
+  expect(host.textContent).toContain(rows[1].content)
+  expect(host.textContent).not.toContain(hidden.content)
+})
 
 it('does not reuse another account message search', async () => {
   await render('回滚', false)
@@ -538,7 +558,7 @@ describe('global search panel', () => {
   })
 
   it('a date alone opens that day’s first message of the conversation', async () => {
-    remote.firstOfDay.mockResolvedValue({ data: [{ id: OLD }], error: null })
+    remote.firstOfDay.mockResolvedValue({ data: [{ id: OLD, chat_id: GROUP, seq: 1 }], error: null })
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
     await render('')
     const input = host.querySelector<HTMLInputElement>('input[type=date]')!

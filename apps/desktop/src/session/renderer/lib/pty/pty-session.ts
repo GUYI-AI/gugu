@@ -5,7 +5,7 @@ import { ptyStartedChannel } from '@shared/events/appEvents';
 
 type PtySessionStatus = 'disconnected' | 'connecting' | 'ready';
 
-export type PtySessionOptions = {
+type PtySessionOptions = {
   clearOnBackendStart?: boolean;
   onGridMeasured?: (dims?: { cols: number; rows: number }) => void;
 };

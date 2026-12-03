@@ -1,5 +1,5 @@
 import { liveWindowController } from './live-window-controller';
-import { getMainWindow } from '@main/app/window';
+import { getMainWindow } from '../../../../foundation/main-window';
 import type { ChatFileRef, MemberChange } from '@shared/extensions/app-files-core';
 import * as fs from 'node:fs';
 import * as path from 'node:path';

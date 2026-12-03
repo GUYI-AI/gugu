@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { modalRegistry, type ModalRegistryEntry } from '@renderer/app/modal-registry';
 import { UiPortalContainerProvider, useUiPortalContainer } from '@gugu/session-ui/react/primitives';
 import { Dialog, DialogOverlay, DialogPortal } from '@renderer/lib/ui/dialog';
+import { DialogSurface } from '@/components/ui/Dialog';
 import { cn } from '@renderer/utils/utils';
 import { modalStore } from './modal-store';
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
@@ -124,7 +125,7 @@ export const ModalRenderer = observer(function ModalRenderer() {
     <Dialog key={portal.revision} open={modalStore.isOpen} onOpenChange={handleOpenChange}>
       <DialogPortal container={portalContainer}>
         <DialogOverlay />
-        <DialogPrimitive.Popup
+        <DialogSurface
           ref={popupProbeRef}
           finalFocus={false}
           initialFocus={initialFocus}
@@ -152,7 +153,7 @@ export const ModalRenderer = observer(function ModalRenderer() {
               {DisplayComponent && displayArgs ? <DisplayComponent key={lastRequestRef.current} {...displayArgs} /> : null}
             </ModalSurfaceProvider>
           </UiPortalContainerProvider>
-        </DialogPrimitive.Popup>
+        </DialogSurface>
       </DialogPortal>
     </Dialog>
   );

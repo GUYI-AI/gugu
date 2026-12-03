@@ -37,8 +37,10 @@ const userLine = (parentUuid: string) => JSON.stringify({
 
 describe('fold off the main thread', () => {
   it('the archive it hands over restores the timeline a fold on the main thread gives', async () => {
-    const { locator, checkpoint } = await stage();
-    const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint });
+    const { record, locator, checkpoint } = await stage();
+    const sizes: Array<number | null> = [];
+    const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint }, bytes => sizes.push(bytes));
+    expect(sizes).toEqual([(await stat(record)).size]);
     expect(archive?.parser.transcript.committed.length).toBeGreaterThan(0);
     expect(shown(await open(locator, archive))).toEqual(shown(await open(locator)));
   });

@@ -110,7 +110,7 @@ export type SshUpgradeEvent = {
 }
 
 /** 设备 RPC 调用在设备连接上失败时抛的错误码(调用方按码说人话,见 remoteFailureKind)。 */
-export const SSH_LINK_ERROR_CODE: Record<SshLinkFailure, string> = {
+const SSH_LINK_ERROR_CODE: Record<SshLinkFailure, string> = {
   disconnected: 'ssh_disconnected',
   unmapped: 'ssh_unmapped',
   unreachable: 'ssh_unreachable',

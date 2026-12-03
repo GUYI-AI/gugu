@@ -2,7 +2,7 @@ export default {
   "firstInstallImport": {
     "remoteDescription": "从 {{machine}} 导入记忆、项目规则和工作习惯",
     "title": "导入已有数据",
-    "description": "导入你的记忆、项目规则和工作习惯",
+    "description": "导入你的记忆、项目规则、工作习惯和模型配置",
     "available": "导入这台机器的 {{name}} 配置"
   },
   "usagePopover": {
@@ -168,7 +168,7 @@ export default {
       "app": "连接应用",
       "mcp": "自己添加 · {{target}}"
     },
-    "importedFrom": { "chatgpt": "ChatGPT", "unknown": "外部来源" }
+    "importedFrom": { "chatgpt": "ChatGPT", "grok-bot": "Grok Bot", "workbuddy": "WorkBuddy", "unknown": "外部来源" }
   },
   "agentHome": {
   "sourceUnavailable": "无法读取这台机器的终端配置。",
@@ -892,6 +892,11 @@ export default {
       "skills": "技能",
       "connectors": "连接器",
       "environmentAvailable": "检测到 {{count}} 项数据",
+      "exportMessage": "先让 {{source}} 把自己导出来",
+      "exportMessageHint": "把这条消息发给 {{source}} 里的每个 Bot。它会把 grok-bot-export-<名字>.json 存进「下载」文件夹，存好后刷新导入来源。",
+      "copyExportMessage": "复制消息",
+      "exportMessageCopied": "消息已复制",
+      "connectorGuideSaved": "重连指南已存进「下载」文件夹：「{{source}} connectors to reconnect.md」。密钥和密码没有带过来。",
       "categoryUnavailable": "暂不支持",
       "selectedScopes": "已选择 {{count}} 个类别",
       "scopeCategories": "全部 5 个类别",
@@ -1027,6 +1032,10 @@ export default {
     "features": "功能",
     "feedback": "问题反馈",
     "imagePreview": {
+      "thumbnails": "缩略图",
+      "fit": "适应窗口",
+      "more": "更多",
+      "rotate": "向左旋转",
       "close": "关闭",
       "copied": "图片已复制",
       "copy": "复制图片",

@@ -3,4 +3,3 @@
 export { workingCopyStreams } from '../../session/main/core/apps/working-copy-files'
 export const loadAppNotifications = () => import('../../session/main/core/apps/app-notifications')
 export const loadAppFiles = () => import('../../session/main/core/apps/app-files')
-export const loadFileSync = () => import('../../session/main/core/apps/file-sync')

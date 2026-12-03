@@ -2,7 +2,7 @@ export default {
   "firstInstallImport": {
     "remoteDescription": "Import memories, project rules, and work habits from {{machine}}",
     "title": "Import your data",
-    "description": "Import your memories, project rules, and work habits",
+    "description": "Import your memories, project rules, work habits, and model configurations",
     "available": "Import the {{name}} configuration from this machine"
   },
   "usagePopover": {
@@ -172,7 +172,7 @@ export default {
       "app": "Connected app",
       "mcp": "Added by you · {{target}}"
     },
-    "importedFrom": { "chatgpt": "ChatGPT", "unknown": "an outside source" }
+    "importedFrom": { "chatgpt": "ChatGPT", "grok-bot": "Grok Bot", "workbuddy": "WorkBuddy", "unknown": "an outside source" }
   },
   "agentHome": {
   "sourceUnavailable": "The terminal configuration on this machine cannot be read.",
@@ -910,6 +910,11 @@ export default {
       "skills": "Skills",
       "connectors": "Connectors",
       "environmentAvailable": "{{count}} items available",
+      "exportMessage": "First, have {{source}} export itself",
+      "exportMessageHint": "Send this message to each Bot in {{source}}. It saves grok-bot-export-<name>.json to your Downloads folder; then refresh the import sources.",
+      "copyExportMessage": "Copy message",
+      "exportMessageCopied": "Message copied",
+      "connectorGuideSaved": "A reconnect guide was saved in Downloads as \"{{source}} connectors to reconnect.md\". Keys and passwords were not brought over.",
       "categoryUnavailable": "Not supported",
       "selectedScopes": "{{count}} categories selected",
       "scopeCategories": "All 5 categories",
@@ -1047,6 +1052,10 @@ export default {
     "features": "Features",
     "feedback": "Send feedback",
     "imagePreview": {
+      "thumbnails": "Thumbnails",
+      "fit": "Fit to window",
+      "more": "More",
+      "rotate": "Rotate left",
       "close": "Close",
       "copied": "Image copied",
       "copy": "Copy image",

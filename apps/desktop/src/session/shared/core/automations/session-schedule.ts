@@ -67,7 +67,7 @@ export function compareSessionSchedules(a: SessionSchedule, b: SessionSchedule):
  * 桌面本机的行与摘要里那一格(手机、别的电脑)都从这里算,❌ 两边各写一份。
  */
 export function sessionScheduleDigest(schedules: readonly SessionSchedule[]): SessionpageScheduleDigest | null {
-  const first = schedules[0];
+  const first = schedules.at(0);
   if (!first) return null;
   const pending = schedules.find(schedulePending);
   let attention: SessionpageScheduleDigest['attention'] = null;
