@@ -3,7 +3,7 @@ import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 
 function worklet(rate: number) {
-  let Processor: new () => { port: { onmessage(event: { data: string }): void }; process(input: Float32Array[][]): boolean }
+  let Processor: new () => { port: { onmessage(event: { data: string }): void }; process(input: Float32Array[][], output: Float32Array[][]): boolean }
   const messages: { pcm?: ArrayBuffer; level?: number; stopped?: boolean }[] = []
   vm.runInNewContext(readFileSync(new URL('../../../../apps/desktop/src/lib/voice/pcm-worklet.mjs', import.meta.url), 'utf8'), {
     sampleRate: rate,
@@ -17,7 +17,9 @@ describe('microphone PCM worklet', () => {
     const { processor, messages } = worklet(rate)
     for (let frame = 0; frame < rate; frame += 128) {
       const count = Math.min(128, rate - frame)
-      processor.process([[new Float32Array(count).fill(.75), new Float32Array(count).fill(.25)]])
+      const output = new Float32Array(count)
+      processor.process([[new Float32Array(count).fill(.75), new Float32Array(count).fill(.25)]], [[output]])
+      expect(output.every(sample => sample === 0)).toBe(true)
     }
     processor.port.onmessage({ data: 'stop' })
     const pcm = messages.flatMap(message => message.pcm ? [new DataView(message.pcm)] : [])
