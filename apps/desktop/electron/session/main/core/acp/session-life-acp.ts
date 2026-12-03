@@ -15,7 +15,7 @@ import { RETIRED_REMOTE_WORKSPACE_MESSAGE } from '@main/core/workspaces/resolve-
 import { getSessions } from '@main/core/sessions/getSessions';
 import { sessionService } from '@main/core/sessions/session-service';
 import { recordRuntimeForkOwnership } from '@main/core/sessions/runtime-fork-ownership';
-import type { LegAdapter, PendingRow } from '../sessions/session-life-adapter';
+import type { LegAdapter, LegStartStep, PendingRow } from '../sessions/session-life-adapter';
 import { forkStore, type RuntimeFork } from '../sessions/session-life-forks';
 import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { acpAgentStatusBridge } from './agent-status-bridge';
@@ -109,7 +109,20 @@ export function createAcpLegAdapter(sessionId: string, fork: RuntimeFork | null)
     teardown: (have) => teardownAcpAttempt(attempt, have),
     closureDrain: () => drainAcpAttemptClosure(attempt),
     onExit: (have, cb) => watchAcpAttemptExit(attempt, have, cb),
+    onStartStep: (cb) => watchAcpStartStep(sessionId, cb),
   };
+}
+
+/** The runtime summary's startProgress, the same summaries onExit watches: one report per step it enters. */
+function watchAcpStartStep(sessionId: string, cb: (step: LegStartStep | null) => void): () => void {
+  let last: LegStartStep | null = null;
+  return acpAgentStatusBridge.watch(sessionId, summary => {
+    const progress = summary?.startProgress;
+    const step = progress ? { at: progress.stage, since: progress.since } : null;
+    if (step?.at === last?.at && step?.since === last?.since) return;
+    last = step;
+    cb(step);
+  });
 }
 
 function createAcpPiStartup() {

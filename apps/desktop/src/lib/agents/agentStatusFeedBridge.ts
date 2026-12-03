@@ -1,5 +1,6 @@
 import { parseAgentStatusReading } from '@gugu/core/shared/agentStatus'
 import { STAGES } from '@gugu/core/local/session-life/types'
+import { acpStartStageSchema } from '@gugu/session-core/acp/models/session'
 import type { LifeStatus, LifeView } from '@/session/shared/core/sessions/session-life'
 import { setLocalAgentStatus, type LocalAgentStatus } from '../agentPresenceStore'
 import { parseProviderBlocker, parseProviderReviewGate } from '../sessionpageAgentProjection'
@@ -45,24 +46,39 @@ const LIFE_KINDS: readonly LifeView['kind'][] = ['dormant', 'starting', 'ready',
 /** The bound session's lifecycle: `null` = session-life does not own it; anything else malformed throws. */
 function readLife(value: unknown): LifeStatus | null {
   if (value === null) return null
-  const life = value as { kind?: unknown; stage?: unknown; processExited?: unknown } | undefined
+  const life = value as { kind?: unknown; stage?: unknown; resumes?: unknown; processExited?: unknown } | undefined
   if (!life || typeof life !== 'object' || !LIFE_KINDS.includes(life.kind as LifeView['kind'])) {
     throw new Error('agent status feed entry carries a malformed life')
   }
   if (life.processExited !== undefined && typeof life.processExited !== 'boolean') {
     throw new Error('agent status feed entry carries a malformed life exit')
   }
-  return { kind: life.kind as LifeView['kind'], stage: readStage(life.stage), ...(life.processExited !== undefined ? { processExited: life.processExited } : {}) }
+  if (life.resumes !== undefined && typeof life.resumes !== 'boolean') {
+    throw new Error('agent status feed entry carries a malformed life resume flag')
+  }
+  return { kind: life.kind as LifeView['kind'], stage: readStage(life.stage), ...(life.resumes !== undefined ? { resumes: life.resumes } : {}),
+    ...(life.processExited !== undefined ? { processExited: life.processExited } : {}) }
 }
 
 function readStage(value: unknown): LifeView['stage'] {
   if (value === null) return null
-  const stage = value as { at?: unknown; index?: unknown; total?: unknown; since?: unknown } | undefined
+  const stage = value as { at?: unknown; index?: unknown; total?: unknown; since?: unknown; step?: unknown } | undefined
   if (!stage || typeof stage !== 'object' || !STAGES.includes(stage.at as (typeof STAGES)[number])
     || typeof stage.index !== 'number' || stage.total !== 7 || typeof stage.since !== 'number') {
     throw new Error('agent status feed entry carries a malformed life stage')
   }
-  return { at: stage.at as (typeof STAGES)[number], index: stage.index, total: 7, since: stage.since }
+  return { at: stage.at as (typeof STAGES)[number], index: stage.index, total: 7, since: stage.since,
+    ...(stage.step !== undefined ? { step: readStep(stage.step) } : {}) }
+}
+
+/** Absent from an older host; null = no step reported yet. */
+function readStep(value: unknown): NonNullable<LifeView['stage']>['step'] {
+  if (value === null) return null
+  const parsed = acpStartStageSchema.safeParse((value as { at?: unknown } | undefined)?.at)
+  if (!parsed.success || typeof (value as { since?: unknown }).since !== 'number') {
+    throw new Error('agent status feed entry carries a malformed life start step')
+  }
+  return { at: parsed.data, since: (value as { since: number }).since }
 }
 
 /** 流里的一条。`null` = 这个 agent 不再绑在这台机器的任何会话上。形状不对响亮地抛。 */

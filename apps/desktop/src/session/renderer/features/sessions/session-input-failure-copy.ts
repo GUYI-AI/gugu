@@ -1,6 +1,9 @@
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import type { SessionTranslate } from './stores/session-failure-message';
 import type { SessionFailure } from './stores/session-failure';
+import type { StageName } from '@gugu/core/local/session-life/types';
+import type { AcpStartStage } from '@gugu/session-core/acp';
+import { startWordOf } from '@shared/core/sessions/session-life';
 
 /** Known startup diagnostics have a specific repair; any other start failure says its stage and its error as is (sessionStartFailureLine). */
 export function codexNeedsUpgrade(reason: unknown): boolean {
@@ -27,10 +30,13 @@ export function sessionStartupFailureCopy(reason: unknown, translate: SessionTra
  * error exactly as it was raised, paths and all (owner 12-02 msg:d7980b6d, msg:54458bdc: a failed start shows its error
  * as is). Only an error with no words falls back to the plain retry line.
  */
-export function sessionStartFailureLine(error: { message: string }, stage: string | null, translate: SessionTranslate): string {
+export function sessionStartFailureLine(error: { message: string }, where: { at: StageName; step?: AcpStartStage | null } | null, translate: SessionTranslate): string {
   if (isCodexStartupFailure(error)) return sessionStartupFailureCopy(error, translate);
   const said = error.message.trim();
   if (!said) return translate('sessionError.startFailedRetry');
+  const word = where ? startWordOf(where.at, where.step) : undefined;
+  // The stage in the words the live line used while it was starting (`startPhaseLabel`), not its internal name.
+  const stage = word === undefined ? null : translate(word === null ? 'transcript.connecting' : `transcript.startWord.${word}`);
   return stage
     ? translate('sessionError.startFailedAtError', { stage, error: said })
     : translate('sessionError.startFailedError', { error: said });
