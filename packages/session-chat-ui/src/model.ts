@@ -480,7 +480,9 @@ export type TurnOutcomeItem = {
   endedAt?: number;
 };
 
-export type ImageOrFileOutput = { id: string; generated?: true } & (
+export type ImageOrFileOutput = { id: string } & (
+  { generated?: undefined } | { generated: true; startedAt?: number; completedAt?: number }
+) & (
   | { kind: 'opened'; output: OpenedOutput }
   | { kind: 'image'; dataUrl: string }
   | { kind: 'image-ref'; itemId: string; index: number }

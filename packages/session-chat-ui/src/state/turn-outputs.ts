@@ -41,7 +41,8 @@ export function turnOutputs(
     // Inspection images belong to the tool row. Only declared output tools get tiles.
     if (!generated && !screenshot) return;
     const { images, imageRefs: refs } = item;
-    const slot = (index: number) => ({ id: `${item.id}:image:${index}`, ...(generated && { generated: true as const }) });
+    const origin = generated ? { generated: true as const, startedAt: item.at, completedAt: item.completedAt } : {};
+    const slot = (index: number) => ({ id: `${item.id}:image:${index}`, ...origin });
     if (images?.length) {
       images.forEach((image, index) => {
         outputs.push(/^image\/[a-z0-9.+-]+$/i.test(image.mimeType)

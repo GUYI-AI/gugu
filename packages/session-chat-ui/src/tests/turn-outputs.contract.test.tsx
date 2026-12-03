@@ -152,10 +152,10 @@ for (const theme of ['light', 'dark'] as const) {
     host.style.cssText = 'position:fixed;inset:0;width:960px;height:760px;background:var(--chat-bg);color:var(--chat-fg)';
     document.body.appendChild(host);
     const view = createChatView({ context: ctx, state, parent: host, commands: { onViewAttachment } });
-    const call = { kind: 'unknown-tool-call', id: 'generate', seq: 1, toolCallId: 'call-1',
+    const call = { kind: 'unknown-tool-call', id: 'generate', seq: 1, toolCallId: 'call-1', at: Date.now() - 5_000,
       title: 'image_gen.imagegen', name: 'image_gen.imagegen', status: 'running' } as const;
     const steer = { ...msg('u2', 'user', 'Make the next version warmer.'), seq: 2 };
-    const edit = { ...call, id: 'edit', toolCallId: 'call-2', seq: 3 };
+    const edit = { ...call, id: 'edit', toolCallId: 'call-2', seq: 3, at: Date.now() };
     const start = msg('u1', 'user', 'Draw a bookstore in the rain.');
     const active = { id: 't-img', seq: 1, initiator: 'user', startedAt: 100, items: [start, call] } satisfies TranscriptTurn;
     const tile = () => host.querySelector<HTMLElement>('[data-output-id="generate:image:0"]');
@@ -176,17 +176,19 @@ for (const theme of ['light', 'dark'] as const) {
       await until('both segments render', () => !!followup() && !!next(), Boolean);
       expect(tile()?.dataset.state).toBe('pending');
       expect(outputRow()?.dataset.itemId).toBe(originalRowId);
+      expect(Number.parseFloat(tile()!.style.getPropertyValue('--output-delay'))).toBeLessThanOrEqual(-5_000);
       expect(tile()!.compareDocumentPosition(followup()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(followup()!.compareDocumentPosition(next()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       const pending = tile();
 
-      state.transcript.activeTurn.set({ ...active, items: [start, { ...call, status: 'done', images: [pixel] }, steer, edit] });
+      const completed = { ...call, status: 'done', images: [pixel], completedAt: Date.now() } as const;
+      state.transcript.activeTurn.set({ ...active, items: [start, completed, steer, edit] });
       await until('the existing tile shows the completed image', () => tile()?.querySelector('img')?.naturalWidth, value => value === 1);
       expect(tile()).toBe(pending);
       expect(outputRow()?.dataset.itemId).toBe(originalRowId);
 
       const reply = { ...msg('a1', 'assistant', 'The first illustration is ready.'), seq: 4 };
-      state.transcript.activeTurn.set({ ...active, items: [start, { ...call, status: 'done', images: [pixel] }, steer, edit, reply] });
+      state.transcript.activeTurn.set({ ...active, items: [start, completed, steer, edit, reply] });
       await until('the reply appears', () => host.textContent, value => value?.includes(reply.text) ?? false);
       expect(outputRow()?.dataset.itemId).toBe(originalRowId);
       expect(tile()!.compareDocumentPosition(followup()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

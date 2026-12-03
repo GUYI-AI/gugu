@@ -55,13 +55,13 @@ export const ink = style([glow, {
   filter: 'blur(16px)',
   background: `radial-gradient(circle at 30% 35%, color-mix(in oklab, ${vars.fg} 20%, transparent), transparent 45%),
     radial-gradient(circle at 70% 65%, color-mix(in oklab, ${vars.fg} 15%, transparent), transparent 45%)`,
-  animation: `${drift} 7s ease-in-out infinite alternate`,
+  animation: `${drift} 7s ease-in-out var(--output-delay, 0ms) infinite alternate`,
 }]);
 export const inkSecondary = style([glow, {
   filter: 'blur(22px)',
   background: `radial-gradient(circle at 22% 78%, color-mix(in oklab, ${vars.fg} 13%, transparent), transparent 42%),
     radial-gradient(circle at 80% 22%, color-mix(in oklab, ${vars.fg} 17%, transparent), transparent 45%)`,
-  animation: `${driftSecondary} 9s ease-in-out infinite alternate`,
+  animation: `${driftSecondary} 9s ease-in-out var(--output-delay, 0ms) infinite alternate`,
 }]);
 export const scan = style([glow, {
   inset: '-20%',
@@ -71,19 +71,19 @@ export const scan = style([glow, {
 export const finishScan = style([glow, {
   inset: '-20%',
   background: `linear-gradient(115deg, transparent 38%, color-mix(in srgb, ${vars.bg} 70%, transparent) 50%, transparent 62%)`,
-  animation: `${sweeping} 1.3s ease-out .24s both`,
+  animation: `${sweeping} 1.3s ease-out calc(240ms + var(--output-finish-delay, 0ms)) both`,
 }]);
 export const ring = style({
   position: 'absolute', inset: 0, borderRadius: 'inherit', padding: 1.5, pointerEvents: 'none',
   maskImage: 'linear-gradient(currentColor 0 0), linear-gradient(currentColor 0 0)', maskClip: 'content-box, border-box', maskComposite: 'exclude',
   selectors: { '&::before': { content: '""', position: 'absolute', inset: '-35%',
     background: `conic-gradient(transparent 200deg, color-mix(in oklab, ${vars.fg} 45%, transparent) 310deg, ${vars.fg} 352deg, transparent 360deg)`,
-    animation: `${rotating} 2.6s linear infinite` } },
+    animation: `${rotating} 2.6s linear var(--output-delay, 0ms) infinite` } },
   '@media': { '(prefers-reduced-motion: reduce)': { display: 'none' } },
 });
 export const image = style({ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' });
 globalStyle(`${tile}[data-generated][data-animate] ${image}`, {
-  '@media': { '(prefers-reduced-motion: no-preference)': { animation: `${revealing} .65s ease-out both` } },
+  '@media': { '(prefers-reduced-motion: no-preference)': { animation: `${revealing} .65s ease-out var(--output-finish-delay, 0ms) both` } },
 });
 export const pill = style({
   position: 'relative', background: `color-mix(in oklab, ${vars.bg} 72%, transparent)`,
