@@ -185,3 +185,20 @@ it("carries the runtime's own state whole in every snapshot and batch, its runni
   expect(output.at(-1)!.runtime).toBeUndefined();
   expect(timeline.getSnapshot().runtime).toBeUndefined();
 });
+
+it("carries a start failure's words in every snapshot and batch, never its cause's stack or data", async () => {
+  const timeline = await open();
+  const output = updates(timeline);
+  const said = 'spawn claude ENOENT (PATH=/opt/tools/bin)';
+  const cause = { name: 'Error', message: said, code: 'ENOENT', stack: `Error: ${said}\n    at spawn (node:child_process:1)`, data: { argv: ['claude', '--acp'], env: { HOME: '/home/u' } } };
+  timeline.syncRuntime({ lifecycle: 'lost', generating: false, backgroundAgentCount: 0, failure: {
+    kind: 'start-failed', message: said, error: { type: 'spawn_failed', message: said, cause } } });
+  const summary = { kind: 'start-failed', message: said, error: { type: 'spawn_failed', message: said, cause: { name: 'Error', message: said, code: 'ENOENT' } } };
+  expect(timeline.getSnapshot().runtime?.failure).toEqual(summary);
+  expect(output.at(-1)!.runtime?.failure).toEqual(summary);
+  // An engine exit has no stack to keep out: it is carried as the runtime said it.
+  const exit = { kind: 'adapter-exit' as const, exitCode: null, signal: 'SIGKILL', message: 'killed' };
+  timeline.syncRuntime({ lifecycle: 'lost', generating: false, backgroundAgentCount: 0, failure: exit });
+  expect(timeline.getSnapshot().runtime?.failure).toEqual(exit);
+  expect(output.at(-1)!.runtime?.failure).toEqual(exit);
+});

@@ -2,6 +2,7 @@ import { endedTurnIds, recordHolds, sameTurnAs, turnIds, withDrawnTurns, type Dr
 import { withJournalTurns } from './journal-turns';
 import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts, type TurnHandover } from './host-prompts';
 import type { TerminalState } from '../acp/models/terminals';
+import type { SessionFailure } from '../acp/models/session';
 import type { SessionLiveReply } from './live-reply';
 import { applyHostTurnEnd, type HostTurnEnds, type HostTurnEnd } from './host-turn-end';
 import type { NormalizedEvent } from '../acp/reducer/normalized-event';
@@ -32,6 +33,8 @@ import type { TurnStart,
   TimelineSnapshot,
   TimelineSubagent,
   TimelineRuntime,
+  RuntimeReading,
+  TimelineFailure,
   TurnPatch
 } from './contract';
 import { TIMELINE_SUBAGENT_STEPS, TIMELINE_SUBAGENT_TEXT } from './contract';
@@ -674,7 +677,8 @@ class RecordTimeline implements SessionTimeline {
     this.publish();
   }
 
-  syncRuntime(state: Omit<TimelineRuntime, 'activeTurnId'> | null): void {
+  syncRuntime(told: RuntimeReading | null): void {
+    const state = told && (({ failure, ...rest }) => ({ ...rest, ...(failure ? { failure: timelineFailure(failure) } : {}) }))(told);
     if (this.disposed || JSON.stringify(state) === JSON.stringify(this.runtimeState)) return;
     this.runtimeState = state;
     this.runtimeDirty = true;
@@ -1465,4 +1469,16 @@ function adoptedItemIds(runtime: TranscriptTurn, record: TranscriptTurn): Map<st
     recordIds.forEach((id, index) => { const own = runtimeIds.at(index); if (own !== undefined && own !== id) ids.set(id, own); });
   }
   return ids;
+}
+
+/** A runtime failure as the timeline carries it (`TimelineFailure`): a start failure's cause without its stack or data. */
+function timelineFailure(failure: SessionFailure): TimelineFailure {
+  if (failure.kind !== 'start-failed') return failure;
+  const { error } = failure;
+  const cause = 'cause' in error ? error.cause : undefined;
+  return { kind: failure.kind, message: failure.message, error: {
+    type: error.type,
+    ...(error.message !== undefined ? { message: error.message } : {}),
+    ...(cause ? { cause: { name: cause.name, message: cause.message, ...(cause.code !== undefined ? { code: cause.code } : {}) } } : {}),
+  } };
 }
