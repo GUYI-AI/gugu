@@ -1,4 +1,4 @@
-import { drawnItems, type FileSelectionAction, type SelectionMenuItem } from './file-selection';
+import { drawnItems, type FileSelectionAction, type SelectionMenuItem } from '../../../shared/extensions/file-selection';
 
 /**
  * The one selection menu's DOM (file-selection.ts), drawn in the document whose selection it is: an App's page (by the

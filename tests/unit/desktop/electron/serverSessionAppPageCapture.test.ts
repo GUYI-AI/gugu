@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BrowserPageFeedback } from '@shared/browser-page-feedback';
+import { BrowserPageFeedback } from '@main/core/browser/browser-page-feedback';
 import { SessionAppPageCapture } from '../../../../apps/desktop/electron/session/main/core/browser/server-session-app-page-capture';
 import type { SessionAppPageScreenFrame } from '../../../../apps/desktop/electron/session/main/core/browser/server-session-browser';
 

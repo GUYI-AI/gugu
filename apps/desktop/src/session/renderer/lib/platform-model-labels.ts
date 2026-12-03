@@ -1,7 +1,7 @@
 /**
  * 平台模型在下拉里的组头文案，放在一个**没有任何 import** 的模块里。
  *
- * 刻意零依赖(同 `session/shared/extensions/scheme.ts` 的理由):它原本住在
+ * 刻意零依赖(同 `electron/foundation/app-scheme.ts` 的理由):它原本住在
  * `session-config/platform-model-options.ts`，而那个文件经 `@renderer/*` / `@shared/*` 别名
  * 拉进整张 renderer 模块图 —— 黑盒 e2e 想引用这个字面量就得连那张图一起加载，
  * 在 Playwright 的 transform 下当场 `exports is not defined in ES module scope`。

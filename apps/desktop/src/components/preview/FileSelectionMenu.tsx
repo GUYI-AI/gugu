@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { FileSelectionAction, SelectionMenuItem } from '@/session/shared/extensions/file-selection'
-import { drawSelectionMenu, placeSelectionMenu } from '@/session/shared/extensions/selection-menu-dom'
+import { drawSelectionMenu, placeSelectionMenu } from '@/session/renderer/lib/apps/selection-menu-dom'
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
 
 /**

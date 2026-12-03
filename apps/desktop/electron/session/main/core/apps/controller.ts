@@ -60,7 +60,7 @@ import { autoUpdateApps } from '@main/core/apps/auto-update-apps';
 import { cloudAppMarket } from '@main/core/apps/market-catalog-root';
 import { renderAppIcon } from '@main/core/apps/app-icon';
 import { APP_ICON_PIXELS, fileIconKey } from '@shared/extensions/app-icon';
-import { appPartition, appResourceUrl } from '@shared/extensions/partition';
+import { appPartition, appResourceUrl } from '@main/core/apps/partition';
 import {
   extensionTabKind,
   parseExtensionTabKind,

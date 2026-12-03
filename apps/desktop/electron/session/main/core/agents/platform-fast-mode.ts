@@ -1,6 +1,6 @@
 import { execFile } from '@gugu/core/local/childProcess';
 import { planDirectSpawn } from '@gugu/session-core/exec';
-import type { CreationFastGroup } from '@shared/core/agents/create-fast-mode';
+import type { CreationFastGroup } from '@main/core/agents/create-fast-mode';
 import { log } from '@main/lib/logger';
 
 /** Platform GPT models use the installed Codex model metadata, without a vendor login probe. */

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const releaseDir = new URL('../../apps/desktop/src/session/shared/extensions/release/', import.meta.url)
 export const RELEASE_CONTRACT_FILE = fileURLToPath(new URL('release-contract.mjs', releaseDir))
-export const RELEASE_CONTRACT_WEB_FILE = fileURLToPath(new URL('release-contract-web.mjs', releaseDir))
+export const RELEASE_CONTRACT_WEB_FILE = fileURLToPath(new URL('../../apps/desktop/src/session/renderer/lib/apps/release/release-contract-web.mjs', import.meta.url))
 
 export const NODE_CRYPTO_IMPORT = "import { createHash, createPublicKey, verify } from 'node:crypto';"
 export const WEB_CRYPTO_IMPORT =

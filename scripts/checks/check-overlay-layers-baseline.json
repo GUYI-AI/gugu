@@ -28,7 +28,7 @@
     "count": 1,
     "reason": "`**:data-[slot=kbd]:z-50` lifts the keyboard-shortcut chip above its own isolate inside the tooltip popup; local to the tooltip, not its layer."
   },
-  "apps/desktop/src/session/shared/extensions/selection-menu-dom.ts": {
+  "apps/desktop/src/session/renderer/lib/apps/selection-menu-dom.ts": {
     "count": 1,
     "reason": "Selection menu injected into third-party web pages; must beat whatever the page sets, our tokens do not exist there."
   },

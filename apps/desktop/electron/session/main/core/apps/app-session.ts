@@ -2,7 +2,7 @@ import * as path from 'node:path';
 import { folderBytes } from '@main/core/apps/app-data';
 import { session, webContents, type Session } from 'electron';
 import { applyEmbeddedPagePermissions, claimBeforeRequest, log, releaseBeforeRequest } from '../session-extension-services';
-import { appPartition } from '@shared/extensions/partition';
+import { appPartition } from '@main/core/apps/partition';
 import {
   applyAppCorsGrant,
   decideAppRequest,

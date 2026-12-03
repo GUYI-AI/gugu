@@ -32,7 +32,7 @@ import {
   agentSupportsPermissionMode,
   type AgentPayload,
 } from '@shared/core/agents/agent-payload';
-import { creationFastGroup } from '@shared/core/agents/create-fast-mode';
+import { creationFastGroup } from '@main/core/agents/create-fast-mode';
 import { platformCreationFastGroup } from '../agents/platform-fast-mode';
 import { platformEffortFacts, resolveCreateEfforts } from '@shared/core/agents/create-efforts';
 import { SESSION_VIEWS, sessionRuntimeOfView, sessionpageLegOfView } from '@shared/core/sessions/sessions';

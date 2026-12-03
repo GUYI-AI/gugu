@@ -1,5 +1,5 @@
 import type { SessionOptionGroup } from '@gugu/session-core/session-record/contract';
-import type { AgentCapabilities } from './agent-payload';
+import type { AgentCapabilities } from '../../../../../src/session/shared/core/agents/agent-payload';
 
 export type CreationFastGroup = SessionOptionGroup & { model: string };
 type NativeCatalog = {

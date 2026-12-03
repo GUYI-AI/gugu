@@ -11,7 +11,7 @@ import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/ap
 import { appsService } from '@main/core/apps/apps-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
 import { localizedManifestText } from '@shared/extensions/catalog';
-import { appPartition, appResourceUrl } from '@shared/extensions/partition';
+import { appPartition, appResourceUrl } from '@main/core/apps/partition';
 import { onAppProgramNotification } from '@main/core/apps/app-programs';
 import { appProjections } from './app-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';

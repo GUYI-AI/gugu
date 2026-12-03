@@ -13,7 +13,7 @@ import { revokeAppProgramAccess, withAppProgramAccess } from '../sessions/app-se
 import { programRuntimePath } from './app-runtime-dir';
 import { PROGRAM_CALL_META_KEY } from '@shared/extensions/app-runtime-protocol';
 import { recordLiveWindowActivity } from './live-window-activity';
-import { confinedLaunch, CONFINE_HOSTS_ENV, type ProgramConfinement } from '@shared/extensions/program-confinement';
+import { confinedLaunch, CONFINE_HOSTS_ENV, type ProgramConfinement } from '@main/core/apps/program-confinement';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { getSupabaseUrl } from '@gugu/core/cloud/config';
 import { firstSentence } from '../../../../foundation/first-sentence';

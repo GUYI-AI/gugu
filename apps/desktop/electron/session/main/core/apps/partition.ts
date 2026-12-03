@@ -1,5 +1,5 @@
-import { isValidExtensionId } from './manifest';
-import { APP_PARTITION_PREFIX, APP_SCHEME } from './scheme';
+import { isValidExtensionId } from '../../../../../src/session/shared/extensions/manifest';
+import { APP_PARTITION_PREFIX, APP_SCHEME } from '../../../../foundation/app-scheme';
 
 /**
  * Naming and matching rules for the isolated surface an extension renders in.
@@ -47,4 +47,4 @@ export function appIdFromUrl(url: string): string | null {
   return isValidExtensionId(parsed.hostname) ? parsed.hostname : null;
 }
 
-export { networkHostMatches, networkHostAllowed } from './network-host';
+export { networkHostMatches, networkHostAllowed } from '../../../../../src/session/shared/extensions/network-host';

@@ -224,7 +224,7 @@ import {
 import { createDeviceRuntimeStarter } from './device-runtime-start'
 import './sessionpage/sessionpage-session-agent' // load order only: used by ./session-message-routing
 // 零依赖常量模块:与会话页模块共用同一个 scheme 字面量,不把它抄成两份(见 @@@2374-ext-scheme)。
-import { APP_SCHEME } from '../src/session/shared/extensions/scheme'
+import { APP_SCHEME } from './foundation/app-scheme'
 // 同上:零依赖常量模块。❌ 别从 files/preview-protocol 里取 —— 那条会把会话页主进程图提上来。
 import { previewSchemePrivilege } from '../src/session/shared/preview/preview-url'
 import { adoptEmdashBridge } from './emdash-bridge-loader'

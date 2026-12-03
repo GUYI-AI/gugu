@@ -1,6 +1,6 @@
 import { fileRefOf, type AppFileRef } from '@shared/extensions/app-runtime-protocol';
 import { selectionFileKey, type SelectionMenuItem } from '@shared/extensions/file-selection';
-import { drawSelectionMenu, placeSelectionMenu } from '@shared/extensions/selection-menu-dom';
+import { drawSelectionMenu, placeSelectionMenu } from '@renderer/lib/apps/selection-menu-dom';
 import { guguError, type GuguHost } from './host';
 
 /**

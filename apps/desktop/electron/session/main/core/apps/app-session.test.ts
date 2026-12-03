@@ -100,7 +100,7 @@ vi.mock('@main/lib/logger', () => ({
   log: { warn: vi.fn(), debug: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-import { appPartition } from '@shared/extensions/partition';
+import { appPartition } from '@main/core/apps/partition';
 import { log } from '@main/lib/logger';
 import {
   clearAppSessionData,

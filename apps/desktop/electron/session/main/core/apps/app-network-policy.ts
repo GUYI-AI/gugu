@@ -5,7 +5,7 @@ import {
   type ResponseHeaders,
 } from '../../../../foundation/response-headers';
 import { isLoopbackOrPrivateHost } from '@shared/extensions/manifest';
-import { APP_SCHEME } from '@shared/extensions/partition';
+import { APP_SCHEME } from '@main/core/apps/partition';
 import { networkHostVerdict } from '@shared/extensions/network-host';
 
 /**

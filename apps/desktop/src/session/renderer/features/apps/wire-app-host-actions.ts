@@ -8,7 +8,7 @@ import { appHostActionHandlers } from './host-action-handlers';
  *
  * Wired here rather than in the host `App`: the actions land on the tab strip
  * and the conversation, which live in the session page's module graph, and pulling
- * that graph into the host bundle is the thing `@shared/extensions/scheme.ts`
+ * that graph into the host bundle is the thing `electron/foundation/app-scheme.ts`
  * exists to avoid. Refs #2374.
  */
 

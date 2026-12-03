@@ -158,7 +158,7 @@ SOFTWARE.
 - Project: https://github.com/paulmillr/noble-curves (and its dependency https://github.com/paulmillr/noble-hashes)
 - License: MIT (both packages carry the same text)
 - Used in: the npm dependency `@noble/curves`, bundled into the page so it can check Ed25519 release signatures of
-  market Apps — `apps/desktop/src/session/shared/extensions/release/release-crypto-web.ts`.
+  market Apps — `apps/desktop/src/session/renderer/lib/apps/release/release-crypto-web.ts`.
 
 ```text
 The MIT License (MIT)

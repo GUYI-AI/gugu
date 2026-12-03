@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { localFileResponse } from '../../../../foundation/lib/file-response';
 import type { Session } from 'electron';
 import type { AppBundle } from '../app-pages/partitions';
-import { APP_SCHEME, appIdFromUrl } from '@shared/extensions/partition';
+import { APP_SCHEME, appIdFromUrl } from '@main/core/apps/partition';
 import { APP_RUNTIME_PREFIX, injectAppRuntime } from '@shared/extensions/app-runtime-protocol';
 import { appContentSecurityPolicy } from '@shared/extensions/app-csp';
 import { appRuntimeDir } from '@main/core/apps/app-runtime-dir';

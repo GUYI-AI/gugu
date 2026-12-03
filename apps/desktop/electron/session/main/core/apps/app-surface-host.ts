@@ -1,6 +1,6 @@
 import { BrowserWindow, screen, type WebPreferences } from 'electron';
 import { log, projectEvents, sessionEvents } from '../session-extension-services';
-import { appPartition, appResourceUrl } from '@shared/extensions/partition';
+import { appPartition, appResourceUrl } from '@main/core/apps/partition';
 import { surfaceScreenSchema, type AppSurfaceBounds, type AppSurfaceScreen } from '@shared/extensions/app-surface';
 import { InstalledAppSurfaces } from './installed-app-surfaces';
 import { appsService } from './apps-root';

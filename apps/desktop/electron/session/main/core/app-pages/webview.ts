@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { appIdFromPartition, appIdFromUrl } from '@shared/extensions/partition';
+import { appIdFromPartition, appIdFromUrl } from '@main/core/apps/partition';
 import type { WebviewAttachParams, WebviewPreferences } from '@main/core/browser/webview-security';
 import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../foundation/page-fullscreen';
 

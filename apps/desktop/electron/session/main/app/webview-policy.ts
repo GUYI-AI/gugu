@@ -14,7 +14,7 @@ import {
 } from '@main/core/app-pages/webview';
 import { configuredAppIds, appIdForSession } from '@main/core/app-pages/partitions';
 import { log } from '@main/lib/logger';
-import { appIdFromPartition } from '@shared/extensions/partition';
+import { appIdFromPartition } from '@main/core/apps/partition';
 import { browserWebContentsRegistry } from '@main/core/browser/browser-webcontents-registry';
 
 /**

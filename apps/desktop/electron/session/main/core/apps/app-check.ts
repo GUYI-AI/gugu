@@ -16,7 +16,7 @@ import {
   type AppPicture,
 } from '@shared/extensions/extension-check';
 import { opensInChats, type ExtensionTabContribution } from '@shared/extensions/manifest';
-import { appPartition, appResourceUrl } from '@shared/extensions/partition';
+import { appPartition, appResourceUrl } from '@main/core/apps/partition';
 import { isAllowedAppNavigation, resolveAppBridgePreload } from '../app-pages/webview';
 import { appPresentation } from '../app-pages/bridge-host';
 import { recentAppErrors, reportBlockedNavigation, watchAppSurfaceErrors } from '../app-pages/bindings';
