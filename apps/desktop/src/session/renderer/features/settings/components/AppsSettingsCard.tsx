@@ -254,10 +254,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     operations.set(operationKey(id), { result: { version, error } });
   });
   // Permission switches in flight, as `<extensionId>\u0000<permission>`, same shape.
-  const [pendingPermissions, setPendingPermissions] = useState<Record<string, true>>({});
-  const permissionsInFlight = useRef<Record<string, true>>({});
+  const [pendingPermissions, setPendingPermissions] = useState<Partial<Record<string, true>>>({});
+  const permissionsInFlight = useRef<Partial<Record<string, true>>>({});
   // On/off switches in flight, by extension id.
-  const [switching, setSwitching] = useState<Record<string, true>>({});
+  const [switching, setSwitching] = useState<Partial<Record<string, true>>>({});
 
 
   // `useSessionMessages` hands back a fresh closure every render, so keying an
