@@ -11,7 +11,7 @@ export function resolveInitialBaseBranch(
   );
   const preferredName = preferredBase?.branch;
   if (preferredName) {
-    if (preferredBase?.type === 'remote' && preferredBase.remote.name === projectRemoteName) {
+    if (preferredBase.type === 'remote' && preferredBase.remote.name === projectRemoteName) {
       const preferredRemote = projectRemoteBranches.find(
         (branch) => branch.branch === preferredName
       );

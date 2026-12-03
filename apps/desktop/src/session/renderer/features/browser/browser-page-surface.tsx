@@ -64,7 +64,7 @@ export function BrowserPageSurface({
     const win = element?.ownerDocument.defaultView;
     if (!element || !win) return;
     guardHostFocus(win);
-    const windowName = win.name ?? '';
+    const windowName = win.name;
     const handle = new BrowserPageHandle(browserId, element);
     let disposed = false;
 

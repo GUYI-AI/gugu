@@ -155,7 +155,7 @@ export function DeviceScopeNoticeLine({
   // last copy (「只读缓存」 there). Without a heading in reach the line stays, ❌ the fact goes unsaid.
   const inHeading = notice.inHeading && store !== null && !noHeading;
   const cached = inHeading && notice.readOnly && notice.cached;
-  useEffect(() => (cached && store ? store.holdCachedView() : undefined), [cached, store]);
+  useEffect(() => (cached ? store.holdCachedView() : undefined), [cached, store]);
   if (inHeading) return null;
   return (
     <p className="m-0 px-3 pt-6 pb-2 text-sm text-foreground-muted" data-testid="device-scope-notice" data-kind={notice.kind}>
