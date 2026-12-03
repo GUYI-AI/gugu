@@ -12,7 +12,7 @@ import { canBeReply, isHookNoticeItem } from '@gugu/session-core/session-record/
 import { localDayKey } from '@session-chat/lib/day-boundary';
 import { formatElapsed } from '@session-chat/lib/format-elapsed';
 import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
-import type { ChatItem, TranscriptItem, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
+import type { ChatItem, StartPhase, TranscriptItem, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
 export { isEmptyAgentTurn } from './turn-visibility';
 
 /** Returns true when the item is a user-role message (boundary seam sentinel). */
@@ -579,6 +579,13 @@ export function pendingTurnHeader(
  * (owner 2026-09-06:「结束后用用时来表达吧」);回放来的一轮两头没有时刻就只写「过程」——
  * 一个会少报的计时器比没有计时器更糟。
  */
+/** The one wording of a start phase: 「启动中 · 启动引擎」, or the phase alone when no step is known. */
+export function startPhaseLabel(starting: StartPhase, translate: (key: string, vars?: Record<string, string>) => string): string {
+  const [phase, word] = starting.split(':');
+  return word ? translate('transcript.startingStep', { phase: translate(`transcript.${phase}`), step: translate(`transcript.startWord.${word}`) })
+    : translate(`transcript.${phase}`);
+}
+
 export function turnProcessLabel(
   process: { live?: boolean; placeholder?: boolean; starting?: TurnProcessItem['starting']; startedAt?: number; endedAt?: number },
   now: number,
@@ -587,7 +594,7 @@ export function turnProcessLabel(
   const { live, startedAt, endedAt } = process;
   if (live) {
     // 占位(还没有可折的过程)与「在跑、但这一段不知道从哪开始」是两件事,两句话(#124 review)。
-    if (process.starting) return translate(`transcript.${process.starting}`);
+    if (process.starting) return startPhaseLabel(process.starting, translate);
     if (process.placeholder) return translate('transcript.turnPlaceholder');
     if (startedAt === undefined) return translate('transcript.working');
     return translate('transcript.turnElapsed', { elapsed: formatElapsed(Math.max(0, now - startedAt)) });
