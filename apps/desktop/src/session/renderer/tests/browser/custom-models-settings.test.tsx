@@ -957,6 +957,7 @@ it.each(['api', 'custom'] as const)('shows advanced fields only while a new %s c
   const picker = page.getByTestId('custom-model-picker');
   const advanced = page.getByTestId('custom-model-advanced');
   const protocol = page.getByTestId('custom-model-custom-protocol');
+  await expect.element(page.getByTestId('custom-model-add-all')).toBeVisible();
   await userEvent.click(picker.getByRole('combobox'));
   await expect.element(page.getByRole('option', { name: model, exact: true })).toBeVisible();
   expect(advanced.query()).toBeNull();
