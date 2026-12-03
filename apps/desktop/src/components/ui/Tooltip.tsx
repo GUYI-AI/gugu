@@ -15,7 +15,7 @@ type ClassNameProp = { className?: string }
 // (指针扫过一排图标时,退场比进场慢一点能让它读起来是"淡出"而不是"被掐掉")。
 // 位移方向跟着 `data-side` 走 —— 浮层从触发点那一侧长出来,而不是凭空在某处淡入;
 // 位移只有 4px,配合缩放到 0.96,是"有节制"那一档,不是弹跳。
-const tooltipPositioner = 'z-[var(--z-popover)] outline-none'
+const tooltipPositioner = 'z-[var(--z-popover)] w-max max-w-[var(--available-width)] outline-none'
 const tooltipMotion = [
   'origin-[var(--transform-origin)]',
   // @@@tw4-transform-split - Tailwind v4 把 transform 拆成了 translate/scale/rotate 三个**独立 CSS 属性**:
