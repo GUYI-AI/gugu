@@ -9,7 +9,6 @@ import { DialogSurface } from '@/components/ui/Dialog';
 import { cn } from '@renderer/utils/utils';
 import { modalStore } from './modal-store';
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
-import { useOverlayOcclusionProbe } from '@/lib/overlayOcclusion';
 import { DIALOG_SCROLL_BODY, MODAL_POPUP_CLASS, MODAL_POSITION_CLASSES, MODAL_SIZE_CLASSES } from './modal-chrome';
 import { ModalSurfaceProvider } from './modal-surface';
 
@@ -91,8 +90,6 @@ export const ModalRenderer = observer(function ModalRenderer() {
   };
 
   const popupRef = useRef<HTMLDivElement>(null);
-  const probe = useOverlayOcclusionProbe('session-modal');
-  const popupProbeRef = useCallback((el: HTMLDivElement | null) => { popupRef.current = el; probe(el); }, [probe]);
 
   // Restore focus to the element captured by modalStore.setModal when the modal closes.
   useEffect(
@@ -126,7 +123,8 @@ export const ModalRenderer = observer(function ModalRenderer() {
       <DialogPortal container={portalContainer}>
         <DialogOverlay />
         <DialogSurface
-          ref={popupProbeRef}
+          ref={popupRef}
+          probeOwner="session-modal"
           finalFocus={false}
           initialFocus={initialFocus}
           data-slot="dialog-content"

@@ -3,9 +3,9 @@ import type { IDisposable } from '@gugu/session-shared';
 import parcelWatcher from '@parcel/watcher';
 import type { WatchEvent } from '../api';
 import { createFseventsSubscribe } from './fsevents-transport';
-import { MAX_RESUBSCRIBE_DELAY_MS, RESUBSCRIBE_DELAY_MS } from './retry-delays';
 
-export { MAX_RESUBSCRIBE_DELAY_MS, RESUBSCRIBE_DELAY_MS } from './retry-delays';
+export const RESUBSCRIBE_DELAY_MS = 250;
+export const MAX_RESUBSCRIBE_DELAY_MS = 30_000;
 const RESYNC_DELAY_MS = 250;
 const NATIVE_UNSUBSCRIBE_TIMEOUT_MS = 5_000;
 

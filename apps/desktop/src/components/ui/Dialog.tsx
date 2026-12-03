@@ -59,11 +59,12 @@ function DialogViewport({
 function DialogPopup({
   className,
   ref,
+  probeOwner = 'app-dialog',
   ...props
-}: Omit<DialogPrimitive.Popup.Props, 'className'> & ClassNameProp) {
+}: Omit<DialogPrimitive.Popup.Props, 'className'> & ClassNameProp & { probeOwner?: string }) {
   return (
     <DialogPrimitive.Popup
-      ref={useProbedRef('app-dialog', ref)}
+      ref={useProbedRef(probeOwner, ref)}
       data-slot="dialog-popup"
       className={cn('gg-dialog-popup', className)}
       {...props}

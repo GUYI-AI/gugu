@@ -580,8 +580,6 @@ export default {
     "sendTo": "发送给：",
     "several": "多选",
     "fileFailed": "{{name}} 转发失败",
-    "fileGone": "{{name}} 已不可用，未转发。",
-    "fileTooLarge": "{{name}} 过大，单次最多转发 512 MB。",
     "batchPreview": "转发 {{count}} 条消息",
     "batchPreview_one": "转发 {{count}} 条消息",
     "batchPreview_other": "转发 {{count}} 条消息",

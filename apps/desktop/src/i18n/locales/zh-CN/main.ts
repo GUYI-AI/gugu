@@ -1032,6 +1032,10 @@ export default {
     "features": "功能",
     "feedback": "问题反馈",
     "imagePreview": {
+      "thumbnails": "缩略图",
+      "fit": "适应窗口",
+      "more": "更多",
+      "rotate": "向左旋转",
       "close": "关闭",
       "copied": "图片已复制",
       "copy": "复制图片",
