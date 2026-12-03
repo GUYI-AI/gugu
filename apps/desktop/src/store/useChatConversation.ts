@@ -59,7 +59,7 @@ export function useChatLine(chatId: string | null, access: ChatConversationAcces
         const { chatId, entityId } = readRevisionResourceKey(operation.payload, membership ? 'chat_members_changed' : 'chat_changed')
         return chatId === topic.id || entityId === topic.id || (chatId === topic.source_chat_id && membership)
       })) void readableTopic.refresh(topic.id)
-    })
+    }, () => { void readableTopic.refresh(topic.id) })
   }, [listed, topic, subscribe])
   return { ...line, activeChat: listed ?? topic ?? null }
 }

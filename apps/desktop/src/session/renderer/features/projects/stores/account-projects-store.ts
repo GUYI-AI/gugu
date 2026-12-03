@@ -3,7 +3,7 @@ import type { AccountProject } from '@gugu/core/cloud/deviceProjects';
 import { platform } from '@/platform';
 import { valueOf } from '@/lib/replica';
 import { thisDeviceId } from '@/store/thisDevice';
-import { readDeviceRevision, readRevisionResourceKey, type AccountRevisionEvent, type AccountRevisionListener } from '@/lib/accountRevisionCoordinator';
+import { readDeviceRevision, readRevisionResourceKey, type AccountRevisionEvent, type AccountRevisionListener, type AccountRevisionResync } from '@/lib/accountRevisionCoordinator';
 import { deviceProjectsPublishedChannel } from '@shared/core/projects/projectEvents';
 import { events } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
@@ -23,7 +23,7 @@ type LocalProjects = {
 };
 
 /** 账号 revision 的订阅口(聊天那一层给,见 store/chatContext)。 */
-export type SubscribeAccountRevision = (event: AccountRevisionEvent, listener: AccountRevisionListener) => () => void;
+export type SubscribeAccountRevision = (event: AccountRevisionEvent, listener: AccountRevisionListener, resync: AccountRevisionResync) => () => void;
 
 const bindingKey = (deviceId: string, localProjectId: string) => `${deviceId}\u0000${localProjectId}`;
 
@@ -99,7 +99,7 @@ export class AccountProjectsStore {
           const key = readDeviceRevision(operation.payload);
           return key.projects || key.removed;
         })) void this.refresh();
-      }),
+      }, () => this.refresh()),
       // 带 entity_id = 群这一行改了(chats_meta_broadcast:status / name / group_prompt / default_agent_type,载荷分不出是哪列);
       // 只有 chat_id = 这个账号给群起的私人备注(contact_overrides),list_my_projects 用群自己的名字,与它无关。
       subscribeRevision('chat_meta_changed', (operations) => {
@@ -107,7 +107,7 @@ export class AccountProjectsStore {
           const key = readRevisionResourceKey(operation.payload, 'chat_meta_changed');
           return key.entityId !== null && this.project(key.chatId);
         })) void this.refresh();
-      }),
+      }, () => this.refresh()),
       events.on(deviceProjectsPublishedChannel, () => void this.refresh()),
       platform.subscribeLocalDeviceIdentified?.(() => void this.refresh()) ?? (() => {}),
     ];

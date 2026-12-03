@@ -14,7 +14,7 @@ import type { ThreadScope } from './threadScope'
 import type { AccountImRepository } from '../lib/imRepository'
 import type { DisplayIdentity } from '../lib/displayIdentity'
 import type { CapturedUnreadEntry } from '../lib/chatUnreadLocator'
-import type { AccountRevisionEvent, AccountRevisionListener } from '../lib/accountRevisionCoordinator'
+import type { AccountRevisionEvent, AccountRevisionListener, AccountRevisionResync } from '../lib/accountRevisionCoordinator'
 import { createDraftWriter } from './chatDraftWrites'
 import { readChatDrafts, writeChatDraft } from './chatDraftStorage'
 import { forgetConversation } from '../lib/viewStateTable'
@@ -82,7 +82,8 @@ export type SendAttachmentOptions = {
 export interface ChatContextValue {
   conversations: ChatConversationAccess
   getImRepository: () => Promise<AccountImRepository>
-  subscribeAccountRevision: (events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener) => () => void
+  /** `resync`: the revisions were skipped (a snapshot replaced the replay) — read again whatever the listener keeps. */
+  subscribeAccountRevision: (events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync: AccountRevisionResync) => () => void
   identitiesById: Readonly<Record<string, DisplayIdentity>>
   chats: ChatItem[]
   activeChatId: string | null

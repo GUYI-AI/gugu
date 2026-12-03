@@ -2,7 +2,7 @@ import { recordPresenceBatch } from './perfCounters'
 import { desktopIpc } from '../platform/desktopIpc'
 import { rendererLogger } from './log'
 import type { DeviceCommandHolding } from '@gugu/core/cloud/deviceCommands'
-import { readMemberRosterRevision, type AccountRevisionEvent, type AccountRevisionListener } from './accountRevisionCoordinator'
+import { readMemberRosterRevision, type AccountRevisionEvent, type AccountRevisionListener, type AccountRevisionResync } from './accountRevisionCoordinator'
 import type { Readable } from './selectStore'
 // 渲染层**唯一**的那张 agent 状态表:键是 agentId,值是「关于这个 agent 我观测到什么」。
 // 会话列表、标题栏、头像、群成员、群汇总、会话里的运行条、composer 忙态 —— 全部读它,读法只有一种。
@@ -198,18 +198,31 @@ async function recheckUnseenAgentPresence(memberIds: readonly string[]): Promise
 }
 
 /**
+ * Every agent this account keeps a state for may have changed unseen (its revisions were skipped): the observed ones are
+ * read again now, in the same batched reads as a mount; the cooled ones are marked to be read when next observed.
+ */
+export async function rereadAllAgentPresence(): Promise<void> {
+  await Promise.all([...entries.values()].map((entry) => {
+    if (entry.listeners.size === 0) { entry.dirty = true; return undefined }
+    // A failed read stays on its entry (as a mount's does): an agent this account cannot see is an answer, not a retry.
+    return fetchSnapshot(entry)
+  }))
+}
+
+/**
  * 在线状态的两条修订都归这张表(❌ 归会话列表):`presence_changed` 刷新看过的 agent;`chat_members_changed`
  * —— 一个 agent 进了我在的群,它的状态我才看得到(80e),成员变了就重问上次没问到的那几个。返回一个退订。
  */
 export function subscribeAgentPresenceRevisions(
-  subscribe: (event: AccountRevisionEvent, listener: AccountRevisionListener) => () => void,
+  subscribe: (event: AccountRevisionEvent, listener: AccountRevisionListener, resync: AccountRevisionResync) => () => void,
 ): () => void {
   const unsubscribes = [
-    subscribe('presence_changed', async (operations) => { await refreshObservedAgentPresenceFromRevision(operations.map((operation) => operation.payload)) }),
+    subscribe('presence_changed', async (operations) => { await refreshObservedAgentPresenceFromRevision(operations.map((operation) => operation.payload)) }, rereadAllAgentPresence),
+    // The presence_changed resync above already reads every agent again.
     subscribe('chat_members_changed', async (operations) => {
       await recheckUnseenAgentPresence(operations.map((operation) => readMemberRosterRevision(operation.payload))
         .flatMap((change) => (change.own || change.left || !change.memberId ? [] : [change.memberId])))
-    }),
+    }, () => undefined),
   ]
   return () => { for (const unsubscribe of unsubscribes) unsubscribe() }
 }

@@ -48,9 +48,10 @@ import {
   type AccountRevisionCoordinator,
   type AccountRevisionEvent,
   type AccountRevisionListener,
+  type AccountRevisionResync,
 } from '../lib/accountRevisionCoordinator'
 import { createSupabaseAccountRevisionSource } from '../lib/supabaseAccountRevisionSource'
-import { initializeAccountSync } from '../lib/accountSyncSnapshot'
+import { commitAccountSnapshot, initializeAccountSync } from '../lib/accountSyncSnapshot'
 import { useAccountStartBeat, type RevisionRegistration } from './accountStartBeat'
 import { subscribeAgentPresenceRevisions } from '../lib/agentPresenceStore'
 import { sendAttachmentBatch } from '../components/chat/sendAttachmentBatch'
@@ -163,12 +164,12 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       const coordinator = createAccountRevisionCoordinator(
         userId,
         repository,
-        createSupabaseAccountRevisionSource(),
+        { ...createSupabaseAccountRevisionSource(), resnapshot: signal => commitAccountSnapshot(repository, signal) },
         catchupPriority?.scheduling,
       )
       revisionCoordinatorRef.current = coordinator
       for (const registration of revisionRegistrationsRef.current) {
-        registration.unsubscribe ??= coordinator.subscribe(registration.events, registration.listener)
+        registration.unsubscribe ??= coordinator.subscribe(registration.events, registration.listener, registration.resync)
       }
       coordinator.start()
       return coordinator
@@ -184,8 +185,9 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const subscribeAccountRevision = useCallback((
     events: AccountRevisionEvent | readonly AccountRevisionEvent[],
     listener: AccountRevisionListener,
+    resync: AccountRevisionResync,
   ): (() => void) => {
-    const registration = { events, listener, unsubscribe: revisionCoordinatorRef.current?.subscribe(events, listener) ?? null }
+    const registration = { events, listener, resync, unsubscribe: revisionCoordinatorRef.current?.subscribe(events, listener, resync) ?? null }
     revisionRegistrationsRef.current.add(registration)
     // A failed start is advanced again by the account's reconcile beat (the startup effect); this only kicks it.
     if (!registration.unsubscribe) void getRevisionCoordinator().catch((error: unknown) => revisionLog.error({ error }, 'coordinator failed'))
@@ -401,7 +403,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       // 在线状态的属主是 agentPresenceStore,不是会话列表:**不同状态的两个属主**,不是一份状态两条路。
       subscribeAgentPresenceRevisions(subscribeAccountRevision),
       // Closed surfaces fetch on open; this owner prevents inbox blocking and shares dispatch with open listeners.
-      subscribeAccountRevision('gugu_decision_event', () => loadChats({ acceptEmpty: true, throwOnError: true })),
+      subscribeAccountRevision('gugu_decision_event', () => loadChats({ acceptEmpty: true, throwOnError: true }), () => loadChats({ acceptEmpty: true, throwOnError: true })),
     ]
     return () => {
       for (const unsubscribe of unsubscribes) unsubscribe()

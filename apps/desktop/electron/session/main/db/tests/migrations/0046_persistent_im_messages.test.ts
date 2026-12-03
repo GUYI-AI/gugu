@@ -187,11 +187,12 @@ describe('0046 revision ingestion', () => {
         { revision: '2', event: 'presence_changed', payload: { agent_user_id: 'agent' } },
       ], hasMore: false } : { operations: [], hasMore: false },
       subscribeWake: () => () => {},
+      resnapshot: async () => { throw new Error('unexpected account snapshot') },
     })
     coordinator.subscribe(['chat_changed', 'presence_changed'], async () => {
       expect(store.page('account', { chatId: 'chat', limit: 10 }).rows).toHaveLength(0)
       expect(repository.snapshot().view.filter(row => row.key.startsWith('account-revision-operation:'))).toHaveLength(2)
-    })
+    }, () => undefined)
     coordinator.start()
     await coordinator.whenIdle()
     coordinator.stop()
@@ -250,7 +251,7 @@ describe('0046 revision ingestion', () => {
       { revision: '2', event: 'presence_changed', payload: { agent_user_id: 'agent' } },
     ]
     vi.spyOn(adapter, 'commit').mockRejectedValueOnce(new Error('crash before IDB cursor'))
-    const source = { syncSince: async () => ({ operations, hasMore: false }), subscribeWake: () => () => {} }
+    const source = { syncSince: async () => ({ operations, hasMore: false }), subscribeWake: () => () => {}, resnapshot: async () => { throw new Error('unexpected account snapshot') }, }
     const runtime = createAccountRevisionRuntime('account', repository, source)
     runtime.start()
     await expect(runtime.whenIdle()).rejects.toThrow('crash before IDB cursor')
@@ -303,6 +304,18 @@ describe('0046 revision ingestion', () => {
     syncSince.mockRejectedValueOnce(new Error('revision gap after 10, first available 12'))
     await alignMessageStore('account', '12', { syncSince }, signal)
     expect(store.throughRevision('account')).toBe('12')
+    expect(store.page('account', { chatId: 'chat', beforeSeq: 51, limit: 10 })).toEqual({ rows: [], covered: false, ev: null })
+  })
+  it('starts over without replaying when the store is further behind than the replay bound', async () => {
+    const store = await openStore()
+    installStore(store)
+    initializeMessages('account')
+    await ingestMessages('account', { writes: [{ type: 'put', message: message(1) }], revisions: [],
+      throughRevision: '10', ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 50, ev: 1 }] })
+    const syncSince = vi.fn(async () => ({ operations: [], hasMore: false }))
+    await alignMessageStore('account', '2011', { syncSince }, new AbortController().signal)
+    expect(syncSince).not.toHaveBeenCalled()
+    expect(store.throughRevision('account')).toBe('2011')
     expect(store.page('account', { chatId: 'chat', beforeSeq: 51, limit: 10 })).toEqual({ rows: [], covered: false, ev: null })
   })
 })

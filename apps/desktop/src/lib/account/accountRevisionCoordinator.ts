@@ -12,7 +12,7 @@ import {
 } from '../accountRevisionOperations'
 import type { AccountImRepository } from '../imRepository'
 import { rendererLogger } from '../log'
-import { noteAttachmentChanged } from '../attachmentChanges'
+import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
 
 export {
   ACCOUNT_REVISION_EVENTS,
@@ -29,6 +29,12 @@ const PRESENCE_TRAILING_DRAIN_MS = 2100
 
 type InboxOperation = AccountRevisionOperation & { notify?: boolean; messageCommitted?: boolean }
 export type AccountRevisionListener = (operations: readonly InboxOperation[]) => void | Promise<void>
+/**
+ * The revisions between the cursor and the account snapshot were skipped (@@@bounded-catch-up): whatever this consumer
+ * keeps from them it reads again, all of it, the way it does when it mounts. Retried like a listener; the operations
+ * after the snapshot come to the listener once it settles.
+ */
+export type AccountRevisionResync = () => void | Promise<void>
 
 // #7257 workspace_changed 由 workspace_items 的行触发器发(publish_workspace_revision),entity_id 总是那份文件。
 // App 页面听到的是「这几份文件现在什么样」:按群收拢成一批，缺 entity_id 当畸形载荷响亮失败(不退回整表重拉)。
@@ -76,7 +82,7 @@ export type AccountRevisionCoordinator = {
    * 认领一个或**一组** event。一组 ⇒ 这一批里它认领的全部 operation **一次**交过来
    * (按 revision 正序),而不是每类 event 各叫一次 —— 代价上界按批计,不按 event 数累加。
    */
-  subscribe(events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener): () => void
+  subscribe(events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync: AccountRevisionResync): () => void
   retryPending(): void
   /** A head-unknown wake: pull from the committed cursor once (the reconcile beat). */
   wake(head?: string): void
@@ -94,7 +100,16 @@ export function createAccountRevisionCoordinator(
   source: AccountRevisionSource,
   scheduling?: AccountRevisionScheduling,
 ): AccountRevisionCoordinator {
-  const runtime: AccountRevisionRuntime = createAccountRevisionRuntime(accountId, repository, source, undefined, scheduling)
+  // A snapshot replaced the replay: every consumer reads what it keeps again before it takes the next operations.
+  const resnapshot = async (signal: AbortSignal) => {
+    await source.resnapshot(signal)
+    for (const registration of registrations) {
+      registration.consumed.clear()
+      registration.resyncPending = true
+    }
+    scheduleDispatch()
+  }
+  const runtime: AccountRevisionRuntime = createAccountRevisionRuntime(accountId, repository, { ...source, resnapshot }, undefined, scheduling)
   // 一个 registration = 一个 consumer 认领的 event 集合。
   // 派发按 registration 而不是按 event 分组 —— 认领了 k 类 event 的 consumer 得到**一次**调用。
   // R3 — 每个 registration 各自记账:它已经成功消费了哪些 revision、连续失败几次、退避到什么时候。
@@ -103,6 +118,8 @@ export function createAccountRevisionCoordinator(
   type Registration = {
     events: ReadonlySet<AccountRevisionEvent>
     listener: AccountRevisionListener
+    resync: AccountRevisionResync
+    resyncPending: boolean
     consumed: Set<string>
     failures: number
     retryAt: number | null
@@ -125,6 +142,7 @@ export function createAccountRevisionCoordinator(
 
   // A declared attachment's bytes arrived or were refused: a task's transcript reads its file again (@@@attachment-changes).
   registrations.add({ events: new Set(['message_file_changed']), consumed: new Set(), failures: 0, retryAt: null,
+    resync: noteAttachmentChangesSkipped, resyncPending: false,
     listener: operations => {
       for (const operation of operations) {
         const changed = readRevisionResourceKey(operation.payload, 'message_file_changed').entityId
@@ -189,7 +207,8 @@ export function createAccountRevisionCoordinator(
         // A revision no consumer claims now is acknowledged with the batch: a surface that is not mounted reads what it
         // shows when it mounts.
         const ready = pendingOperations()
-        if (!active || ready.length === 0) return
+        const resyncing = [...registrations].some((registration) => registration.resyncPending)
+        if (!active || (ready.length === 0 && !resyncing)) return
 
         // @@@batch-per-consumer — 一个 consumer 一次调用:它认领的 event 在本 prefix 里的全部
         // operation 按 revision 正序一起交过去。从前这里按 **event** 分组,于是认领了 k 类 event
@@ -202,8 +221,14 @@ export function createAccountRevisionCoordinator(
         // 每个取数结果带发出时的游标作戳,较早的结果无论何时落地都赢不过较新的)。
         // ⇒ 串行深度按批计,不再按 listener 数累加(#5394 的 40 环有一段就是这么累出来的)。
         const now = Date.now()
-        const calls: Array<{ registration: Registration; revisions: string[]; settlement: Promise<void> }> = []
+        const calls: Array<{ registration: Registration; revisions: string[]; resync?: true; settlement: Promise<void> }> = []
         for (const registration of registrations) {
+          if (registration.resyncPending) {
+            if (registration.retryAt !== null && now < registration.retryAt) continue
+            // Its operations wait for the next round: they are newer than what it reads now.
+            calls.push({ registration, revisions: [], resync: true, settlement: Promise.resolve().then(() => registration.resync()) })
+            continue
+          }
           const claimed = ready
             .filter((pending) => registration.events.has(pending.operation.event as AccountRevisionEvent)
               && !registration.consumed.has(pending.operation.revision))
@@ -220,8 +245,9 @@ export function createAccountRevisionCoordinator(
         const outcomes: Array<PromiseFulfilledResult<void> | { status: 'rejected'; reason: unknown }> = await Promise.allSettled(calls.map((call) => call.settlement))
         if (!active) return
         outcomes.forEach((outcome, index) => {
-          const { registration, revisions } = calls[index]!
+          const { registration, revisions, resync } = calls[index]!
           if (outcome.status === 'fulfilled') {
+            if (resync) { registration.resyncPending = false; dispatchRequested = true }
             for (const revision of revisions) registration.consumed.add(revision)
             registration.failures = 0
             registration.retryAt = null
@@ -230,7 +256,7 @@ export function createAccountRevisionCoordinator(
           const delay = RETRY_DELAYS_MS[Math.min(registration.failures, RETRY_DELAYS_MS.length - 1)]!
           registration.failures += 1
           registration.retryAt = Date.now() + delay
-          coordinatorLog.error({ accountId, events: [...registration.events], revisions, attempt: registration.failures, retryInMs: delay, error: outcome.reason },
+          coordinatorLog.error({ accountId, events: [...registration.events], revisions, ...(resync ? { resync } : {}), attempt: registration.failures, retryInMs: delay, error: outcome.reason },
             'account revision listener failed; retrying this consumer only')
           firstFailure ??= { reason: outcome.reason }
         })
@@ -285,13 +311,14 @@ export function createAccountRevisionCoordinator(
       unsubscribeRepository?.()
       unsubscribeRepository = null
     },
-    subscribe(events, listener) {
+    subscribe(events, listener, resync) {
       const claimed = typeof events === 'string' ? [events] : [...events]
       if (claimed.length === 0) throw new Error('account revision subscribe requires at least one event')
       for (const event of claimed) {
         if (!(ACCOUNT_REVISION_EVENTS as readonly string[]).includes(event)) throw new Error(`unknown account revision event: ${event}`)
       }
-      const registration: Registration = { events: new Set(claimed), listener, consumed: new Set(), failures: 0, retryAt: null }
+      // A consumer that subscribes after a snapshot reads on mount: it has nothing skipped to read again.
+      const registration: Registration = { events: new Set(claimed), listener, resync, resyncPending: false, consumed: new Set(), failures: 0, retryAt: null }
       registrations.add(registration)
       scheduleDispatch()
       return () => {

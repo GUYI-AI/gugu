@@ -1,6 +1,6 @@
 import { useEffect, type MutableRefObject } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import type { AccountRevisionCoordinator, AccountRevisionEvent, AccountRevisionListener } from '../lib/accountRevisionCoordinator'
+import type { AccountRevisionCoordinator, AccountRevisionEvent, AccountRevisionListener, AccountRevisionResync } from '../lib/accountRevisionCoordinator'
 import { watchRendererRevisionReconcile } from '../lib/accountRevisionReconcile'
 import { bindBackendProbe } from '@gugu/core/cloud/backendReachability'
 import type { AccountImRepository } from '../lib/imRepository'
@@ -16,6 +16,7 @@ const storeLog = rendererLogger('chat/store')
 export type RevisionRegistration = {
   events: AccountRevisionEvent | readonly AccountRevisionEvent[]
   listener: AccountRevisionListener
+  resync: AccountRevisionResync
   unsubscribe: (() => void) | null
 }
 

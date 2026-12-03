@@ -385,6 +385,15 @@ export const appsController = createRPCController({
     return { success: true };
   },
 
+  /**
+   * The account's revisions were skipped (a snapshot replaced the replay, so no file or member change was named): every
+   * page reads its chats' files and members again.
+   */
+  accountRevisionsSkipped: async () => {
+    await Promise.all([notifyWatchedChatsChanged(), ...chatsWithPages().map((chatId) => chatMembersChanged(chatId, [{ memberId: null, left: false }]))]);
+    return { success: true as const };
+  },
+
   /** The remembered 「始终用它」 choices (`<context>:<suffix>` → tab kind), for the host's open paths. */
   openWithDefaults: async () => {
     try {
