@@ -4,8 +4,8 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../../support/testHarness'
 import { OutboxHost as SessionInputOutboxHost } from '../../../../apps/desktop/src/hooks/useOutboxHost'
-import { enqueueSessionInput, releaseQueuedSessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
-import { installOutboxCore, settle } from '../../../helpers/sessionInputOutbox'
+import { editQueuedSessionInput, enqueueSessionInput, releaseQueuedSessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
+import { installOutboxCore, memoryOutboxStorage, settle } from '../../../helpers/sessionInputOutbox'
 import { SessionInputQueue } from '../../../../apps/desktop/src/components/chat/SessionInputQueue'
 import { updateDeviceSessions } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { messageQuoteText, readMessageQuote } from '@gugu/core/shared/ui/messageQuote'
@@ -14,7 +14,6 @@ import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 
 import previousSend from '../../../fixtures/session-input-with-files.json'
-import { memoryOutboxStorage } from '../../../helpers/sessionInputOutbox'
 
 const toast = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/hooks/use-toast', () => ({ toast }))
@@ -68,6 +67,25 @@ describe('native input shell lifecycle', () => {
     await harness.render(<SessionInputOutboxHost accountId={ownerId} />)
     await vi.waitFor(() => expect(scope.send).toHaveBeenCalledExactlyOnceWith({ ...original, clientMessageId }))
     await vi.waitFor(() => expect(storage.rows.size).toBe(0))
+  })
+
+  it('retains the queued wire body when only the saved draft changes', async () => {
+    const { input, ownerId } = previousSend
+    const { clientRequestId: id, ...body } = input
+    const storage = memoryOutboxStorage()
+    const payload = { deviceId: null, sessionId: body.conversationId, text: body.text, files: body.files, createdAt: 1, queued: true, sendQueue: { order: 1 } }
+    await storage.write(ownerId, [{ accountId: ownerId, id, kind: 'sessionInput', lane: 'session:local/' + body.conversationId,
+      order: 1, dependsOn: [], state: 'held', rev: 1, attempts: 0, payload }], [])
+    core?.dispose()
+    scope.owner = ownerId
+    core = installOutboxCore({ accountId: ownerId, storage })
+    await harness.render(<SessionInputOutboxHost accountId={ownerId} />)
+    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+    const unchanged = rows()[0]!.text
+    expect(unchanged).toContain('gugu-file://')
+    await act(async () => { expect(await editQueuedSessionInput(id, unchanged, null)).toBe(true) })
+    expect(core!.outbox.get(id)?.payload).toMatchObject({ text: body.text, files: body.files })
+    expect(scope.send).not.toHaveBeenCalled()
   })
 
   it('shows a native device failure once and retries the same saved input from the notice', async () => {

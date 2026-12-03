@@ -42,6 +42,10 @@ function storedPayload(id: string): SessionSend {
   return row.payload as SessionSend
 }
 
+function editedPayload(input: SessionInput, text: string): SessionSend {
+  return text === input.text ? storedPayload(input.id) : { ...sendOf(input), text }
+}
+
 function inputOf(item: OutboxItem<SessionSend>): SessionInput {
   const { sendQueue, ...send } = item.payload
   const held = item.state === 'held'
@@ -161,7 +165,7 @@ export function changeRejectedSessionInput(id: string, action: { kind: 'retry' }
     if (action.kind === 'retry') return outbox().retry(id)
     if (action.kind === 'edit') {
       if (!action.text.trim()) throw new Error('Session input is empty')
-      await outbox().edit(id, { ...sendOf(input), text: action.text })
+      await outbox().edit(id, editedPayload(input, action.text))
       return
     }
     // Inputs queued after it wait for the one before it instead.
@@ -177,7 +181,7 @@ export function editQueuedSessionInput(id: string, text: string, edit?: { draftT
   return write(async () => {
     const input = state().rows.find(row => row.id === id && row.sendQueue)
     if (!input) return false
-    return !!await outbox().edit(id, { ...sendOf(input), text, sendQueue: { ...input.sendQueue!, ...(edit === undefined ? {} : { edit: edit ?? undefined }) } })
+    return !!await outbox().edit(id, { ...editedPayload(input, text), sendQueue: { ...input.sendQueue!, ...(edit === undefined ? {} : { edit: edit ?? undefined }) } })
   })
 }
 

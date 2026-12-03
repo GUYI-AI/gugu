@@ -20,13 +20,21 @@ export type InputAdmissionPayload = {
   conversationId: string;
   text: string;
   clientMessageId?: string;
+  legacyFiles?: readonly unknown[];
   attachments?: PromptAttachment[];
   annotations?: TurnAnnotation[];
   steerIfBusy?: true;
 };
 
+/** Keep the original attachment identities for old receipts while passing the agent its full prompt. */
+export function sessionSendInput({ conversationId, text, clientMessageId, attachments, annotations, steerIfBusy, files }: InputAdmissionPayload & { files?: unknown }): InputAdmissionPayload {
+  return { conversationId, clientMessageId, attachments, annotations, steerIfBusy, text: withLegacyTurnFiles(text, files),
+    ...(Array.isArray(files) && files.length ? { legacyFiles: files } : {}) };
+}
+
 export function sameInput(a: InputAdmissionPayload, b: InputAdmissionPayload): boolean {
   return a.text.trim() === b.text.trim()
+    && isDeepStrictEqual(a.legacyFiles ?? [], b.legacyFiles ?? [])
     && a.steerIfBusy === b.steerIfBusy
     && isDeepStrictEqual(a.attachments ?? [], b.attachments ?? [])
     && isDeepStrictEqual(a.annotations ?? [], b.annotations ?? []);
@@ -38,7 +46,8 @@ type ReceiptMetadata = { kind: string; delivery?: SessionMessageDelivery;
 function matchReceipt(input: InputAdmissionPayload, text: string, delivery?: SessionMessageDelivery, source?: ReceiptMetadata['sourceInput']) {
   const original = source ?? { text, attachments: delivery?.attachments, annotations: delivery?.annotations };
   const storedFiles = 'files' in original ? original.files : delivery && 'files' in delivery ? delivery.files : undefined;
-  return sameInput(input, { ...input, ...original, text: withLegacyTurnFiles(original.text, storedFiles), steerIfBusy: delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';
+  return sameInput(input, { ...input, ...original, text: withLegacyTurnFiles(original.text, storedFiles),
+    legacyFiles: Array.isArray(storedFiles) ? storedFiles : input.legacyFiles, steerIfBusy: delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';
 }
 
 /** A lost ACK cannot undo custody. Check the original receipt before refusing a replay. */

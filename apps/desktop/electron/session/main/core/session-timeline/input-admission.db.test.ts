@@ -21,7 +21,8 @@ import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';
 import { acceptPendingSessionDirectMessage, readAcceptedMessage, rejectPendingSessionDirectMessage } from '../sessions/sendMessage';
 import { setSessionMessageRouter } from '../sessions/session-message-router';
 import { deliverSessionText } from './write-bridge';
-import { priorInputAdmission } from './input-admission';
+import { priorInputAdmission, sessionSendInput } from './input-admission';
+import previousSend from '../../../../../../../tests/fixtures/session-input-with-files.json';
 import { startNativeConversationPublicationHost } from '../sessions/native-publication-host';
 import { nativeInputPublication, pendingNativePublications } from '../sessions/native-publication-journal';
 import { recordNativePublicationTurn } from '../sessions/native-publication-turn';
@@ -92,6 +93,19 @@ describe('task input custody from the real write receipts', () => {
     expect(nativeInputPublication('s', 'input')?.id).toBe(publication!.id);
     expect(priorInputAdmission(input)).toBe('accepted');
     expect(priorInputAdmission({ ...input, text: 'changed caption' })).toBe('uncertain');
+  });
+
+  it.each(['delivery', 'sourceInput'] as const)('matches a persisted attachment receipt from the previous client (%s)', where => {
+    const { text, files, clientRequestId } = previousSend.input;
+    const original = { conversationId: 's', clientMessageId: clientRequestId, text, files };
+    const metadata = { kind: 'session-direct', [where]: where === 'sourceInput' ? { text, files } : { files, queue: true, origin: 'manual' } };
+    fixture.sqlite.prepare('INSERT INTO messages (id,session_id,content,sender,metadata) VALUES (?, ?, ?, ?, ?)').run(
+      clientRequestId, 's', text, 'user', JSON.stringify(metadata));
+    expect(priorInputAdmission(sessionSendInput(original))).toBe('accepted');
+    expect(priorInputAdmission(sessionSendInput({ ...original, text: 'Changed caption' }))).toBe('uncertain');
+    // The original host compared the file itself even when a stale copy of its prompt text accompanied a different ID.
+    expect(priorInputAdmission(sessionSendInput({ ...original, files: [{ ...files[0], itemId: 'different-file' }] }))).toBe('uncertain');
+    expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM messages WHERE id=?').get(clientRequestId)).toEqual({ n: 1 });
   });
 
   it.each(['acp', 'pty'] as const)('recognizes the original %s input after a lost ACK', async (runtime) => {
