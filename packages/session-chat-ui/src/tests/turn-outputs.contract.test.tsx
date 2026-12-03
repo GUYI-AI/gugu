@@ -153,7 +153,7 @@ for (const theme of ['light', 'dark'] as const) {
     document.body.appendChild(host);
     const view = createChatView({ context: ctx, state, parent: host, commands: { onViewAttachment } });
     const call = { kind: 'unknown-tool-call', id: 'generate', seq: 1, toolCallId: 'call-1', at: Date.now() - 5_000,
-      title: 'image_gen.imagegen', toolName: 'image_gen.imagegen', toolKind: 'other', status: 'running' } as const;
+      title: 'image_gen.imagegen', name: 'image_gen.imagegen', toolKind: 'other', status: 'running' } as const;
     const steer = { ...msg('u2', 'user', 'Make the next version warmer.'), seq: 2 };
     const edit = { ...call, id: 'edit', toolCallId: 'call-2', seq: 3, at: Date.now() };
     const start = msg('u1', 'user', 'Draw a bookstore in the rain.');
