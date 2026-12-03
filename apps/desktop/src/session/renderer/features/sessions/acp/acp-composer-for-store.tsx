@@ -572,8 +572,8 @@ export const ComposerForStore = observer(function ComposerForStore({
     () => Object.keys(store.modelOptions ?? startupOwnOptions ?? {}),
     [store.modelOptions, startupOwnOptions]
   );
-  const modelFooter = useComposerModelFooter(platformCatalog.models);
-  const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, runningPlatformModel,
+  const modelFooter = useComposerModelFooter(platformCatalog.models, machineRegistry.machineOf(store.projectId) ?? null);
+  const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, machineRegistry.machineOf(store.projectId) ?? null, runningPlatformModel,
     composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel }));
 
   const planForOption = useCallback((id: string) => planModelSwitch({
