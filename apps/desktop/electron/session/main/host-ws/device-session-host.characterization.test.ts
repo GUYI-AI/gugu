@@ -53,7 +53,7 @@ describe('session host windows over device RPC', () => {
       expect(old.unsubscribe).toHaveBeenCalledTimes(1);
       old.detach();
 
-      expect(await handlers[SESSION_HOST_RPC.frame]!(frame(1), current.context)).toEqual({ result: { ok: true } });
+      expect(await handlers[SESSION_HOST_RPC.frame]!(frame(1), current.context)).toEqual({ result: { ok: true, now: expect.any(Number) } });
       expect(reads).toEqual([]);
       await handlers[SESSION_HOST_RPC.frame]!(frame(0), current.context);
       expect(reads).toEqual([0, 1]);
@@ -78,7 +78,7 @@ describe('session host windows over device RPC', () => {
     try {
       const call = handlers[SESSION_HOST_RPC.call]!;
       expect(await call({ channel: echoChannel, args: [false] }, context))
-        .toEqual({ result: { value: null, protocol: REMOTE_PROTOCOL_VERSION } });
+        .toEqual({ result: { value: null, protocol: REMOTE_PROTOCOL_VERSION, now: expect.any(Number) } });
       expect(await call({ channel: echoChannel, args: [true] }, context))
         .toEqual({ error: { code: 'fixture_read_failed', message: 'Fixture read failed' } });
     } finally {
