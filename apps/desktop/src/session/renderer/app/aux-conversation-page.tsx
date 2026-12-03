@@ -65,7 +65,7 @@ export const AuxConversationPage = observer(function AuxConversationPage({ windo
           <div ref={body} className="relative flex min-h-0 min-w-0 flex-1" data-aux-home={home?.chatId}>
             {home ? (
               <div className="relative shrink-0" style={{ width: shown ? width : 0 }}>
-                <div className="h-full overflow-hidden" style={{ width: shown ? width : 0 }}>
+                <div className={`h-full overflow-hidden ${auxLeadingReserve() ? 'pt-10' : ''}`} style={{ width: shown ? width : 0 }}>
                   <FoldThisColumn.Provider value={fold}>
                     <HomeColumnBody home={home} place={`window:${windowId}`} active={content.kind === 'chat' && content.chatId === home.chatId} />
                   </FoldThisColumn.Provider>
