@@ -590,15 +590,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
 
   const createGroupChat = useGroupCreation({ userId, loadChats, setChats, toast })
 
-  const clearMessages = useCallback(async (chatId = activeChatIdRef.current) => {
-    if (!chatId) return
-    // @@@mutation-window - first invalidate older snapshots, then invalidate snapshots started while the RPC was in flight.
-    invalidateMessageSnapshots(chatId)
-    await chatService.clearMessagesForMe(chatId)
-    invalidateMessageSnapshots(chatId)
-    // The store drops the cleared rows when the membership's cleared_at arrives (the chat access write).
-    cache.delete(chatId)
-  }, [cache, invalidateMessageSnapshots])
 
   const removeMessage = useCallback((messageId: string, chatId = activeChatIdRef.current) => {
     if (chatId) setMessagesAndCache((rows) => rows.filter((row) => row.id !== messageId), chatId)
@@ -714,12 +705,12 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     loadOlderMessages: () => loadHistoryPage('older', chatId, viewport), loadNewerMessages: () => loadHistoryPage('newer', chatId, viewport),
     loadMessageAnchor: (id, commit) => loadMessageAnchor(id, chatId, viewport, commit), returnToLatestMessages: () => loadHistoryPage('latest', chatId, viewport),
     markMessageVisible,
-    clearMessages: () => clearMessages(chatId), removeMessage: (id) => removeMessage(id, chatId),
+    removeMessage: (id) => removeMessage(id, chatId),
     deleteMessage: (id) => deleteMessage(id, chatId), appendMessage, openThread: (rootId) => openThread(rootId, chatId),
     openUnreadChat, unreadEntry: entryFor(chatId),
     jumpToUnreadEntry: (viewport) => jumpToUnreadEntry(chatId, viewport),
   }), [cache, sendAttachmentsToChat, sendMessageToChat, toggleReaction, refreshMessages, loadHistoryPage, loadMessageAnchor,
-    markMessageVisible, clearMessages, removeMessage, deleteMessage, appendMessage, openThread, openUnreadChat, entryFor, jumpToUnreadEntry])
+    markMessageVisible, removeMessage, deleteMessage, appendMessage, openThread, openUnreadChat, entryFor, jumpToUnreadEntry])
   const conversations = useMemo<ChatConversationAccess>(() => ({
     read: (id, viewport) => {
       readChatWindow(id)

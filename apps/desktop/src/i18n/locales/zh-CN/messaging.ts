@@ -187,10 +187,6 @@ export default {
     "loadFailedTitle": "无法加载聊天记录",
     "loadingMessages": "正在读取消息…",
     "management": {
-      "actionFailed": "{{action}}失败：{{reason}}",
-      "clear": "清空",
-      "clearConfirm": "确认清空所有聊天记录？",
-      "clearHistory": "清空聊天记录",
       "dissolve": "解散群聊",
       "dissolveConfirm": "解散后所有成员将退出，确认解散群聊？",
       "exit": "退出群聊",

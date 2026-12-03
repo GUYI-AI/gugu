@@ -57,7 +57,6 @@ interface GroupMembersSectionProps {
   onWhisper?: MemberListPanelProps['onWhisper']
   onSetNotificationLevel: (level: NotificationLevel) => Promise<void>
   onTogglePinned: (pinned: boolean) => Promise<void>
-  onClearMessages: () => Promise<void>
 }
 
 export function GroupMembersSection({
@@ -75,7 +74,6 @@ export function GroupMembersSection({
   onWhisper,
   onSetNotificationLevel,
   onTogglePinned,
-  onClearMessages,
 }: GroupMembersSectionProps) {
   const chatId = chat.id
   const { t } = useTranslation('messaging')
@@ -128,7 +126,7 @@ export function GroupMembersSection({
     content = renderGroupMainSettings({
       t, onClose, bodyStyle, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
       setActionError, handleRename, chatId, totalMembers, push, openTextPage, viewerIsManager,
-      onClearMessages, onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
+      onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
       viewerRole, busy, handleExit, setConfirmExit, mobileShell, errorLine,
     })
   }
@@ -222,9 +220,9 @@ interface GroupExitView {
 function renderGroupMainSettings({
   t, onClose, bodyStyle, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
   setActionError, handleRename, chatId, totalMembers, push, openTextPage, viewerIsManager,
-  onClearMessages, onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
+  onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
   viewerRole, busy, handleExit, setConfirmExit, mobileShell, errorLine,
-}: Pick<GroupMembersSectionProps, 'chat' | 'snapshot' | 'onClose' | 'onClearMessages' | 'onSetNotificationLevel' | 'onTogglePinned'> & GroupExitView & {
+}: Pick<GroupMembersSectionProps, 'chat' | 'snapshot' | 'onClose' | 'onSetNotificationLevel' | 'onTogglePinned'> & GroupExitView & {
   bodyStyle: CSSProperties
   groupName: string | null
   settings: GroupChatSettingsState['settings']
@@ -240,7 +238,7 @@ function renderGroupMainSettings({
   errorLine: ReactNode
 }) {
   if (!mobileShell) { // Desktop uses the Details tab. The mobile settings page closes from its own header.
-    return <GroupDetailsMain chat={chat} name={groupName} settings={settings} manager={viewerIsManager} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} people={snapshot ? snapshot.humans.length : null} agents={snapshot ? snapshot.agents.length : null} setAvatarUrl={setAvatarUrl} onAvatarError={setActionError} onRename={handleRename} onOpenPage={push} onOpenText={openTextPage} onClose={onClose} onClearMessages={onClearMessages} onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} exit={canExit ? { owner: viewerRole === 'owner', busy, confirming: confirmExit, setConfirming: setConfirmExit, run: () => { void handleExit() } } : null} errorLine={errorLine} />
+    return <GroupDetailsMain chat={chat} name={groupName} settings={settings} manager={viewerIsManager} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} people={snapshot ? snapshot.humans.length : null} agents={snapshot ? snapshot.agents.length : null} setAvatarUrl={setAvatarUrl} onAvatarError={setActionError} onRename={handleRename} onOpenPage={push} onOpenText={openTextPage} onClose={onClose} onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} exit={canExit ? { owner: viewerRole === 'owner', busy, confirming: confirmExit, setConfirming: setConfirmExit, run: () => { void handleExit() } } : null} errorLine={errorLine} />
   }
   return (
     <>
@@ -262,12 +260,10 @@ function renderGroupMainSettings({
         <ChatManagementActions
           activeChat={chat}
           appearance="settings"
-          onClose={onClose}
-          onClearMessages={onClearMessages}
-          beforeClear={<div style={settingsSectionLabelStyle}>{t('group.settings.sectionDanger')}</div>}
           onSetNotificationLevel={onSetNotificationLevel}
           onTogglePinned={onTogglePinned}
         />
+        {canExit ? <div style={settingsSectionLabelStyle}>{t('group.settings.sectionDanger')}</div> : null}
 
         {renderGroupExit({ canExit, confirmExit, viewerRole, busy, handleExit, setConfirmExit, mobileShell, t })}
         {errorLine}

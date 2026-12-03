@@ -188,10 +188,6 @@ export default {
     "loadFailedTitle": "Could not load this chat",
     "loadingMessages": "Loading messages…",
     "management": {
-      "actionFailed": "{{action}} failed: {{reason}}",
-      "clear": "Clear",
-      "clearConfirm": "Clear all chat history?",
-      "clearHistory": "Clear chat history",
       "dissolve": "Dissolve group",
       "dissolveConfirm": "Dissolving this group removes every member. Continue?",
       "exit": "Leave group",

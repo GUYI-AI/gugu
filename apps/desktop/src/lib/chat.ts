@@ -440,13 +440,6 @@ export const chatService = {
     }
   },
 
-  async clearMessagesForMe(chatId: string): Promise<void> {
-    const { error } = await chatDb.rpc('clear_messages_for_me', {
-      p_chat_id: chatId
-    })
-    if (error) throw new Error(error.message)
-  },
-
   async setChatPinned(chatId: string, userId: string, pinned: boolean): Promise<void> {
     const { error } = await chatDb
       .from('chat_members')

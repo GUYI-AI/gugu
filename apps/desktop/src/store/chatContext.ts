@@ -155,7 +155,6 @@ export interface ChatContextValue {
   loadOlderMessages: () => Promise<void>
   setFollowingTail: (following: boolean | undefined) => void
   createGroupChat: (name: string, memberIds: string[], groupPrompt?: string | null) => Promise<string>
-  clearMessages: () => Promise<void>
   removeMessage: (messageId: string) => void
   deleteMessage: (messageId: string) => Promise<void>
   appendMessage: (msg: MessageItem) => void
@@ -230,7 +229,6 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   loadOlderMessages: async () => {},
   setFollowingTail: () => {},
   createGroupChat: async () => '',
-  clearMessages: async () => {},
   removeMessage: () => {},
   deleteMessage: async () => {},
   appendMessage: () => {},
