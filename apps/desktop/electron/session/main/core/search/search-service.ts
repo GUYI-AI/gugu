@@ -63,7 +63,7 @@ class SearchService {
     // Every change of a task's one name is announced here (renameSession.ts), bound names included:
     // a rename, a publish, another device, and the roster projection filling in at sign-in.
     sessionEvents.on('session:renamed', (sessionId) => {
-      const [row] = db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1).all();
+      const row = db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1).all().at(0);
       if (row) void this.upsertSession(mapSessionRowToSession(row));
     });
     // 已归档任务离开活动搜索,历史仍保留。
@@ -154,12 +154,11 @@ class SearchService {
   private async upsertSession(session: Session): Promise<void> {
     let branchName: string | undefined;
     if (session.workspaceId) {
-      const [ws] = await db
+      branchName = (await db
         .select({ branchName: workspaces.branchName })
         .from(workspaces)
         .where(eq(workspaces.id, session.workspaceId))
-        .limit(1);
-      branchName = ws?.branchName ?? undefined;
+        .limit(1)).at(0)?.branchName ?? undefined;
     }
     const keywords = [branchName, session.linkedIssue?.identifier, session.linkedIssue?.title]
       .filter(Boolean)
