@@ -87,6 +87,7 @@ export function customComposerOptions(
       const unavailable = unavailableFields(connection, model, reason, availability);
       return [customModelOptionId({ connectionId: connection.id, modelId: model.id }), {
         name: model.label || model.id,
+        groupLabel: translate('customModels.apiTitle'),
         providerLabel,
         ...(tag ? { tag: providerLabel } : {}),
         // Presets use their logo, others use the model vendor or the generic menu icon.

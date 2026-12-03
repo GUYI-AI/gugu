@@ -69,7 +69,9 @@ it.each(['light', 'dark'] as const)('keeps two subscription accounts and one API
     const row = (id: string) => panel.querySelector<HTMLElement>(`[data-model-option-id="${id}"]`)!;
     await expect.element(picker.getByRole('group', { name: 'ChatGPT Personal' }).getByText('GPT-6 Sol')).toBeVisible();
     await expect.element(picker.getByRole('group', { name: 'ChatGPT Work' }).getByText('GPT-6 Luna')).toBeVisible();
-    await expect.element(page.elementLocator(row(apiId))).toBeVisible();
+    const apiGroup = picker.getByRole('group', { name: 'API' });
+    await expect.element(apiGroup.getByText('GPT-6 Luna')).toBeVisible();
+    expect(apiGroup.element().contains(row(apiId))).toBe(true);
     expect(row(current).querySelector('[data-slot="composer-model-check"] svg')).not.toBeNull();
     expect(row(other).querySelector('[data-slot="composer-model-check"] svg')).toBeNull();
     if (import.meta.env.VITE_CAPTURE_SUBSCRIPTION_MODEL_MENU === '1') {

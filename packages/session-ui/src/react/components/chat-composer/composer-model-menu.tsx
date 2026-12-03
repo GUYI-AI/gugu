@@ -32,10 +32,11 @@ function groupSubscriptionModels(items: ComposerModelItem[]): ComposerModelGroup
   const groups: ComposerModelGroup[] = [];
   for (const item of items) {
     const previous = groups.at(-1);
-    if (previous && previous.items[0]?.subscriptionAccountId === item.subscriptionAccountId) {
+    const label = item.groupLabel ?? '';
+    if (previous?.label === label && previous.items[0]?.subscriptionAccountId === item.subscriptionAccountId) {
       previous.items.push(item);
     } else {
-      groups.push({ label: item.subscriptionAccountId ? item.groupLabel ?? '' : '', items: [item] });
+      groups.push({ label, items: [item] });
     }
   }
   return groups;
