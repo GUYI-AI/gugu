@@ -16,7 +16,7 @@ import { onAppProgramNotification } from '@main/core/apps/app-programs';
 import { appProjections } from './app-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';
 import { sendTaskMessage } from './task-message';
-import { appAgentRoster, appProjectList, events, log, outwardProjectIdsOnMachines, rememberSessionOnScreen, remoteMachines, sessionActions } from '../session-extension-services';
+import { appAgentRoster, appProjectList, events, log, notificationFocus, outwardProjectIdsOnMachines, rememberSessionOnScreen, remoteMachines, sessionActions } from '../session-extension-services';
 import { rendererDrawingId } from '../../../../foundation/window-drawer';
 import { appProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
@@ -2278,7 +2278,7 @@ const fileDispatchHandlers = {
     }
     const sessionId = sessionIdOf(args.id), chatWith = chatPeerOf(args.orChatWith);
     // A surface floats over another App, outside gugu's window: its click brings gugu forward first, as a banner's does.
-    if (caller.binding?.surface) (await import('@main/core/agent-hooks/notification')).focusAppFromNotification();
+    if (caller.binding?.surface) (await notificationFocus())();
     // Otherwise it opens the one way every session is opened (gugu-links.openLink); its failure in this API's codes.
     const { openLink } = await import('./gugu-links');
     const outcome = await openLink({ kind: 'session', sessionId });

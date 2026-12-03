@@ -12,7 +12,7 @@ import {
 import { SYNC_PORT_CHANNEL, type SyncRevokeReason } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
 import { currentAccountAccessToken } from '@main/core/apps/account-token';
-import { log, tapMainEvents } from '../session-extension-services';
+import { fileRuntime, log, tapMainEvents } from '../session-extension-services';
 import { fileChangesChannel, type FileChangesEvent } from '@shared/core/fs/fsEvents';
 import { createLocalFileService } from '@main/core/apps/local-files';
 
@@ -28,19 +28,7 @@ import { createLocalFileService } from '@main/core/apps/local-files';
 /** Task working copies' open files (`gugu.files` in a task). */
 export const localFileService = createLocalFileService({
   warn: (message, data) => log.warn(message, data),
-  watchFolder: async (folder) => {
-    const { runtimeManager } = await import('@main/core/runtime/runtime-manager');
-    const lease = await runtimeManager.acquire();
-    const watched = lease.value.files.watchDirectory(folder);
-    if (!watched.success) {
-      await lease.release();
-      throw new Error(`${folder} cannot be watched: ${watched.error.message}`);
-    }
-    return () => {
-      watched.data();
-      void lease.release();
-    };
-  },
+  watchFolder: async (folder) => (await fileRuntime()).watchFolder(folder),
 });
 // What it hears of the disk: each task working copy's change stream (workspace-factory's `watchChanges`, the file tree's
 // and search index's), as main sends it to the session page — one watch per working copy, not a second one of its own.

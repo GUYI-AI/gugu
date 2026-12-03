@@ -55,14 +55,7 @@ async function resolveWorkspaceFiles(projectId: string, workspaceId: string) {
   return ok({ env, fileSystem: env.fileSystem });
 }
 
-export const createWorkspaceFileSystemController = (chatFiles: () => Promise<ChatPreviewFiles>) => createRPCController({
-  /** 已授权读出的群正文:没有项目、目录或文件系统权限。 */
-  createDocumentPreview: async (documentHtml: string) => ok(createDocumentPreview(documentHtml)),
-  /** A document in a chat's folder, previewed with the files beside it (its place read here, as the signed-in person). */
-  createChatFolderPreview: async (itemId: string, documentHtml: string, failureCopy: PreviewFailureCopy) => {
-    const created = await createChatFolderPreview(itemId, documentHtml, failureCopy, await chatFiles());
-    return created ? ok(created) : err({ type: 'not_found' as const, message: 'This document is not in a chat folder you can read' });
-  },
+const workspaceFileMethods = {
   readExternalFile: async (
     projectId: string,
     workspaceId: string,
@@ -497,4 +490,15 @@ export const createWorkspaceFileSystemController = (chatFiles: () => Promise<Cha
     if (!made.success) return err({ type: 'fs_error' as const, message: fileErrorToMessage(made.error) });
     return ok({ path: target.data.path });
   },
+};
+
+export const createWorkspaceFileSystemController = (chatFiles: () => Promise<ChatPreviewFiles>) => createRPCController({
+  /** 已授权读出的群正文:没有项目、目录或文件系统权限。 */
+  createDocumentPreview: async (documentHtml: string) => ok(createDocumentPreview(documentHtml)),
+  /** A document in a chat's folder, previewed with the files beside it (its place read here, as the signed-in person). */
+  createChatFolderPreview: async (itemId: string, documentHtml: string, failureCopy: PreviewFailureCopy) => {
+    const created = await createChatFolderPreview(itemId, documentHtml, failureCopy, await chatFiles());
+    return created ? ok(created) : err({ type: 'not_found' as const, message: 'This document is not in a chat folder you can read' });
+  },
+  ...workspaceFileMethods,
 });

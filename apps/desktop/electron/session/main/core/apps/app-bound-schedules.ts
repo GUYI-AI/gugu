@@ -8,15 +8,8 @@ import { triggerConfigSchema } from '@shared/core/automations/config';
 import { appKey } from '@shared/extensions/app-identity';
 import { BINDING_NAME } from '@shared/extensions/unread-binding';
 import { SCHEDULE_OPERATIONS, scheduleControlSchema, type AppBoundSchedules, type AppScheduleControl, type AppScheduleReceipt } from '@shared/extensions/bound-schedules';
-import {
-  agentScheduleHome,
-  listAppSchedules,
-  planAppScheduleChange,
-  settledAppScheduleChange,
-  watchAgentSchedules,
-  type AgentScheduleHome,
-  type ScheduleOutcome,
-} from '@main/core/automations/app-agent-schedules';
+import type { AgentScheduleHome, ScheduleOutcome } from '@main/core/automations/app-agent-schedules';
+import type { boundAppScheduleServices } from '../session-extension-services';
 import { currentAccountAccessToken } from './account-token';
 import { appsRoot, appsService } from './apps-root';
 
@@ -83,7 +76,7 @@ type Reached = { scope: string; ownerId: string; token: string; agentId: string;
 type Bound =
   | { state: 'unbound' }
   | { state: 'elsewhere' }
-  | (Reached & { state: 'ready'; home: AgentScheduleHome });
+  | (Reached & { state: 'ready'; home: AgentScheduleHome; schedule: Awaited<ReturnType<typeof boundAppScheduleServices>>['schedule'] });
 
 async function boundAgent(appId: string, name: string, action: 'schedules' | 'schedules:control'): Promise<Bound> {
   const { token, ownerId } = await account();
@@ -100,12 +93,12 @@ async function boundAgent(appId: string, name: string, action: 'schedules' | 'sc
   };
   const agentId = await ownAgentOf(token, ownerId, before.chatId);
   await recheck();
-  const { appScheduleAgentSession } = await import('../session-extension-services');
-  const sessionId = await appScheduleAgentSession(ownerId, agentId, process.env);
+  const { boundAppScheduleServices } = await import('../session-extension-services');
+  const { sessionId, schedule } = await boundAppScheduleServices(ownerId, agentId, process.env);
   await recheck();
-  const home = sessionId ? await agentScheduleHome(sessionId) : null;
+  const home = sessionId ? await schedule.agentScheduleHome(sessionId) : null;
   await recheck();
-  return home ? { ...reached(agentId), state: 'ready', home } : { state: 'elsewhere' };
+  return home ? { ...reached(agentId), state: 'ready', home, schedule } : { state: 'elsewhere' };
 }
 
 function nameOf(input: unknown): string {
@@ -123,7 +116,7 @@ export async function appBoundSchedules(appId: string, input: unknown): Promise<
   });
   if (bound.state !== 'ready') return { name, state: bound.state };
   try {
-    const schedules = await listAppSchedules(bound.home);
+    const schedules = await bound.schedule.listAppSchedules(bound.home);
     await bound.recheck();
     return { name, state: 'ready', schedules };
   } catch (error) {
@@ -226,13 +219,13 @@ export async function appBoundScheduleControl(appId: string, input: unknown): Pr
       return { name: change.name, ...kept.receipt } as AppScheduleReceipt;
     }
     if (kept?.panel) throw coded('elsewhere', ELSEWHERE);
-    const { home } = bound;
+    const { home, schedule } = bound;
     if (kept?.pending) {
-      const settled = await settledAppScheduleChange(home, change, kept.pending, kept.at);
+      const settled = await schedule.settledAppScheduleChange(home, change, kept.pending, kept.at);
       await recheck();
       if (settled) return answer(settled);
     }
-    const plan = await planAppScheduleChange(home, change);
+    const plan = await schedule.planAppScheduleChange(home, change);
     await recheck();
     if ('outcome' in plan) return answer(plan.outcome);
     keep(scope, change.operationId, { digest, at: Date.now(), pending: plan.pending });
@@ -276,6 +269,6 @@ export async function watchBoundSchedules(appId: string, input: unknown, hear: (
       }).catch(stop);
     }, SCHEDULES_HEARD_AFTER_MS);
   };
-  off = watchAgentSchedules(bound.home.sessionId, changed);
+  off = bound.schedule.watchAgentSchedules(bound.home.sessionId, changed);
   return stop;
 }

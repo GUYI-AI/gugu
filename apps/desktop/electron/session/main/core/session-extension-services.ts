@@ -22,12 +22,29 @@ export { createWorkspaceUploads, inWorkspace, readWorkspaceChunk, streamFileRang
 export const getLocalSessionSource = async () => (await import('./session-import/host-source')).getLocalSessionSource();
 export const sessionHistoryGrouping = () => Promise.all([import('./session-history/local-session-group'), import('./session-history/repo-root')]);
 export const fileRuntime = () => import('./extension-file-runtime');
+export async function personalAppPrompts() {
+  const { promptLibraryService } = await import('./prompt-library/service');
+  return {
+    get getPrompts() { return promptLibraryService.getPrompts.bind(promptLibraryService); },
+    get editPrompts() { return promptLibraryService.editPrompts.bind(promptLibraryService); },
+  };
+}
+export async function desktopOpenIn() {
+  const { appService } = await import('./app/service');
+  return {
+    get openIn() { return appService.openIn.bind(appService); },
+    get openInMenu() { return appService.openInMenu.bind(appService); },
+  };
+}
 export const appAgentRoster = async (env: NodeJS.ProcessEnv) => (await import('./sessionpage/sessionpage-session-agent')).agentIdsBySession(env);
 export const appLocalSessionAgent = async (sessionId: string, env: NodeJS.ProcessEnv) => (await import('./sessionpage/sessionpage-session-agent')).localAgentForSession(sessionId, env);
 export const appSessionConversation = async (sessionId: string, env: NodeJS.ProcessEnv) =>
   (await (await import('./sessionpage/sessionpage-session-agent')).sessionAgents(env)).get(sessionId)?.chatId ?? null;
-export const appScheduleAgentSession = async (ownerId: string, agentId: string, env: NodeJS.ProcessEnv) =>
-  (await import('./sessionpage/sessionpage-session-agent')).boundAppScheduleSession(ownerId, agentId, env);
+export async function boundAppScheduleServices(ownerId: string, agentId: string, env: NodeJS.ProcessEnv) {
+  const sessionId = await (await import('./sessionpage/sessionpage-session-agent')).boundAppScheduleSession(ownerId, agentId, env);
+  const { agentScheduleHome, listAppSchedules, planAppScheduleChange, settledAppScheduleChange, watchAgentSchedules } = await import('./automations/app-agent-schedules');
+  return { sessionId, schedule: { agentScheduleHome, listAppSchedules, planAppScheduleChange, settledAppScheduleChange, watchAgentSchedules } };
+}
 export const runAppInstallForSession = async (sessionId: string, signal: AbortSignal | undefined, perform: (signal: AbortSignal) => Promise<unknown>) =>
   (await import('./asks/human-tool-wait')).runHumanToolAction(sessionId, 'app_install', signal, perform);
 export const appProjectList = async () => (await import('./projects/project-agent-actions')).runProjectAgentAction({}, { action: 'project_list' }) as Promise<Array<{ project_id: string; name: string }>>;

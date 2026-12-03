@@ -11,7 +11,7 @@ const acquireRuntime = async () => (await import('./runtime/runtime-manager')).r
 
 export async function editorDraft(root: CanonicalPath, projectId: string, workspace: string, path: string, text: unknown) {
   const { editorBufferService } = await import('./editor/editor-buffer-service');
-  // The previous editor also stored absolute paths.
+  // The previous built-in editor also stored absolute paths, so reuse drafts saved under either form.
   const relative = (name: string) => isAbsolute(name) ? placeUnder(root, canonicalPath(name)) ?? name : name;
   const file = relative(path);
   const buffers = (await editorBufferService.listBuffers(projectId, workspace)).filter((buffer) => relative(buffer.filePath) === file);

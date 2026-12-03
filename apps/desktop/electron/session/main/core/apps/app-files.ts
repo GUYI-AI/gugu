@@ -1,5 +1,4 @@
 import * as fs from 'node:fs/promises';
-import { canonicalPath, placeUnder } from '@gugu/session-core/files';
 import * as path from 'node:path';
 import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
@@ -7,7 +6,6 @@ import { attachmentFileRef } from '@gugu/core/shared/ui/attachmentModels';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { writeFileHandle } from '@gugu/core/local/files/fileSnapshots';
-import { editorBufferService } from '@main/core/editor/editor-buffer-service';
 import {
   AppFileError,
   contentTypeOf,
@@ -57,7 +55,7 @@ import { workspaceFileText } from '@gugu/core/shared/workspaceUpload.mjs';
 import { renderAppIcon } from '@main/core/apps/app-icon';
 import { fileIconKey } from '@shared/extensions/app-icon';
 import { claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice } from '@shared/extensions/file-openers';
-import { events, log, remoteMachines, sessionHostLocale } from '../session-extension-services';
+import { desktopOpenIn, events, fileRuntime, log, remoteMachines, sessionHostLocale } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
@@ -560,14 +558,7 @@ export async function appFileDraft(page: DesktopFilePage, args: { ref?: unknown;
 /** On this machine: the page that named the file was let through where it is. */
 export async function draftHere(ref: WorkspaceFileRef & { id: string }, text: unknown): Promise<string | null | void> {
   const { projectId, workspaceId, workspaceRoot } = await localRootOf({ workspace: ref.workspace });
-  const workspace = workspaceId ?? ref.workspace;
-  const filePath = path.isAbsolute(ref.id) ? placeUnder(workspaceRoot, canonicalPath(ref.id)) ?? ref.id : ref.id;
-  // Kept under either form of the path: the built-in editor this replaced also wrote absolute ones.
-  const placed = (name: string) => path.isAbsolute(name) ? placeUnder(workspaceRoot, canonicalPath(name)) ?? name : name;
-  const buffers = (await editorBufferService.listBuffers(projectId, workspace)).filter((buffer) => placed(buffer.filePath) === filePath);
-  if (text === undefined) return buffers[0]?.content ?? null;
-  await Promise.all(buffers.map((buffer) => editorBufferService.clearBuffer(projectId, workspace, buffer.filePath)));
-  if (text !== null) await editorBufferService.saveBuffer(projectId, workspace, filePath, String(text));
+  return (await fileRuntime()).editorDraft(workspaceRoot, projectId, workspaceId ?? ref.workspace, ref.id, text);
 }
 
 /**
@@ -737,8 +728,7 @@ async function localPathOf(page: DesktopFilePage, ref: WorkspaceFileRef, what: s
 
 /** The programs a working copy's file can be opened in on this computer. */
 export async function appOpenInApps(): Promise<Array<{ id: string; label: string }>> {
-  const { appService } = await import('@main/core/app/service');
-  return appService.openInMenu();
+  return (await desktopOpenIn()).openInMenu();
 }
 
 /** 「用 VS Code 打开」: a working copy's file or folder in a program of this computer, as the project's tab menu opens the project. */
@@ -747,8 +737,8 @@ export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown
   if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
   if (!isValidOpenInAppId(args.app)) throw new AppFileError('invalid', 'Say which program, as files.openInApps lists it');
   const target = await localPathOf(page, ref, 'opening', true);
-  const { appService } = await import('@main/core/app/service');
-  await appService.openIn({ app: args.app, path: target }).catch((error: unknown) => {
+  const { openIn } = await desktopOpenIn();
+  await openIn({ app: args.app, path: target }).catch((error: unknown) => {
     throw new AppFileError('failed', error instanceof Error ? error.message : String(error));
   });
 }
