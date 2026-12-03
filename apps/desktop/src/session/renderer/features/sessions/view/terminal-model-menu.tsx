@@ -105,11 +105,12 @@ export function TerminalModelMenu({
   });
   const selectedOptionId = applied.optionId ?? recordedSelected;
   // 正在用的那个平台模型要会员了、或被他在设置里关掉了,也照列 —— 触发器写的就是它(见 `composerModelOptions`)。
-  const modelFooter = useComposerModelFooter(platformCatalog.models);
+  const modelFooter = useComposerModelFooter(platformCatalog.models, machineRegistry.machineOf(sessionId) ?? null);
   const options = useComposerModelOptions(
     harnessCatalog.options,
     platformCatalog.models,
     providerId,
+    machineRegistry.machineOf(sessionId) ?? null,
     selectedOptionId ? platformModelIdFromOption(selectedOptionId) : null,
     selectedOptionId
   );

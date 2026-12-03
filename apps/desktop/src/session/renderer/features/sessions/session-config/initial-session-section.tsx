@@ -2351,11 +2351,12 @@ export function InitialSessionField({
   // 翻译与图标由装配那边给成品 —— `platform-model-options` 自己不碰 i18n(它同时被黑盒 e2e 引用),
   // 也够不到 React。
   // 装配在 `useComposerModelOptions` 里(@@@composer-model-assembly),两个入口共用一份。
-  const modelFooter = useComposerModelFooter(state.platformModels);
+  const modelFooter = useComposerModelFooter(state.platformModels, state.machine);
   const modelOptions = useComposerModelOptions(
     harnessModelOptions,
     state.platformModels,
     state.provider,
+    state.machine,
     null,
     composerSelectedOptionId(state)
   );

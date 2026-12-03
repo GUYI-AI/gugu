@@ -5,6 +5,7 @@ import { navigateMobile } from '@/mobile/navigateMobile'
 import { deviceRecoveryTarget } from '../../lib/deviceActionsIntent'
 import { openRetiredAssistantPage } from '../../lib/retiredAssistantRoutes'
 import { UI_EVENTS } from '../../lib/uiEvents'
+import { settingsDeviceStore, LOCAL_DEVICE_SCOPE } from '@renderer/features/remote-hosts/device-scope-store'
 import { requestSettingsFocus } from '../../components/settings/settings-focus'
 
 /** Opening settings at a section, and the window event other surfaces (the session page, menus) use to ask for it. */
@@ -38,11 +39,13 @@ export function useOpenSettingsSection({ mobile, setActiveTab, setSettingsModalO
   // 指了格就落到那一格;没指就照原样打开(上次停在哪一格就是哪一格)。
   useEffect(() => {
     const open = (event: Event) => {
-      const { section, action, deviceId } = (event as CustomEvent<{
+      const { section, action, deviceId, machine } = (event as CustomEvent<{
+        machine?: string | null
         deviceId?: string
         section?: ActiveSection
         action?: 'add-custom-model' | 'review-model'
       }>).detail ?? {}
+      if (section === 'model' && machine !== undefined) settingsDeviceStore.select(machine ?? LOCAL_DEVICE_SCOPE)
       if (section === 'devices' && typeof deviceId === 'string') deviceRecoveryTarget.set(deviceId)
       setAddCustomModel(section === 'model' && action === 'add-custom-model')
       requestSettingsFocus(section === 'model' && action === 'review-model' ? 'review-model' : null)

@@ -260,11 +260,11 @@ it('opens model settings from the composer without requesting the add-model dial
   const onOpen = vi.fn<(event: Event) => void>();
   window.addEventListener(UI_EVENTS.openSettings, onOpen, { once: true });
   try {
-    composerModelFooter([]).onManageModels();
+    composerModelFooter([], null).onManageModels();
     expect(onOpen).toHaveBeenCalledTimes(1);
     const event = onOpen.mock.calls[0]?.[0];
     expect(event).toBeInstanceOf(CustomEvent);
-    expect((event as CustomEvent).detail).toEqual({ section: 'model', action: undefined });
+    expect((event as CustomEvent).detail).toEqual({ section: 'model', action: undefined, machine: null });
   } finally {
     window.removeEventListener(UI_EVENTS.openSettings, onOpen);
   }
