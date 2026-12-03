@@ -80,8 +80,7 @@ export async function runProjectAgentAction(context: { projectId?: string }, act
       if (project.kind === 'workspace' || isImplicitSessionHomeProjectId(project.id) || !chatId || seen.has(chatId)) continue
       if (action.onlyMounted) {
         const locals = await localProjectsOf(chatId, deps)
-        const folders = await Promise.all(locals.map(async (id) => value(await api.folders(id))))
-        if (!folders.some((list) => list.length)) continue
+        if (!(await Promise.all(locals.map(async (id) => value(await api.folders(id))))).some((list) => list.length)) continue
       }
       seen.add(chatId)
       const primary = await localProjectOf(chatId, { bindings: async () => bindings, get: api.get })
@@ -111,10 +110,10 @@ export async function runProjectAgentAction(context: { projectId?: string }, act
     value(await api.bind(source.id, chatId, action.expected_chat_id))
     return { ...row(source, chatId), restored: true, group_notice: notice(chatId, '恢复了一个文件夹的挂载。'), undo: { tool: 'project_remove_device', project_id: chatId, path: source.path } }
   }
-  if (!locals.length && chatId && action.action === 'project_add_folder') {
-    return bindFolder({ action: 'project_bind_folder', chat_id: chatId, name: action.path.split(/[\\/]/).filter(Boolean).at(-1) ?? chatId, path: action.path, merge_existing: action.merge_existing }, api)
+  if (!locals.length) {
+    if (chatId && action.action === 'project_add_folder') return bindFolder({ action: 'project_bind_folder', chat_id: chatId, name: action.path.split(/[\\/]/).filter(Boolean).at(-1) ?? chatId, path: action.path, merge_existing: action.merge_existing }, api)
+    throw new Error(`This device has no folder for project:${chatId}. Link one with project_add_device`)
   }
-  if (!locals.length) throw new Error(`This device has no folder for project:${chatId}. Link one with project_add_device`)
   const id = locals[0]!
   const project = await api.get(id)
   if (!project) throw new Error(`Project not found: ${id}`)

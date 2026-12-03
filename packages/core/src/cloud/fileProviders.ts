@@ -160,244 +160,14 @@ function remoteSource(size: number, key: string, cache: FileChunkCache, sign: (r
   } }
 }
 
-type CloudFileDependencies = {
-  endpoint(context: FileContext): Promise<AttachmentsEndpoint>
-  sink(size: number, context: FileContext): Promise<FileSink>
-  cache: FileChunkCache; fetch?: typeof globalThis.fetch
-  downloadSession?: FileDownloadSession
-  metadata?(context: FileContext): Promise<unknown>
-  imageCache?: Pick<Cache, 'match' | 'put'>
-}
-
-function createCloudFileTransport(deps: CloudFileDependencies) {
-  const session = deps.downloadSession ?? fileDownloadSession
-  const request = async (context: FileContext, route: string, body: Record<string, unknown>) => {
-    context.signal?.throwIfAborted()
-    const endpoint = await deps.endpoint(context)
-    context.signal?.throwIfAborted()
-    return attachmentRequest(endpoint, route, body, context.signal)
-  }
-  const download = async (context: FileContext, body: Record<string, unknown>, prefer: boolean) => {
-    context.signal?.throwIfAborted()
-    const endpoint = await deps.endpoint(context)
-    context.signal?.throwIfAborted()
-    const direct = body.origin === true || prefer !== false && session.prefersOrigin(endpoint.supabaseUrl)
-    const lease = await attachmentRequest(endpoint, 'file-download', { ...body, ...(direct ? { origin: true } : {}) }, context.signal) as Download
-    return { lease, direct, scope: endpoint.supabaseUrl }
-  }
-  const advertised = (signed: SignedDownload & { scope: string }) => {
-    if (!signed.direct && signed.lease.origin_available === true) {
-      session.advertise(signed.scope, signed.lease.url)
-    }
-  }
-  const objectTransport = async (context: FileContext) => {
-    context.signal?.throwIfAborted()
-    const fetcher = deps.fetch ?? (await deps.endpoint(context)).fetch ?? egress.fetch
-    context.signal?.throwIfAborted()
-    return fetcher
-  }
-  const metadata = deps.metadata ?? ((context: FileContext) => request(context, 'file-resolve', { ref: context.ref, as: context.actor.actorId }))
-  return { session, request, download, advertised, objectTransport, metadata }
-}
-
-type CloudFileTransport = ReturnType<typeof createCloudFileTransport>
-
-type FileReadRequest = {
-  context: FileContext
-  revision: FileRevision
-  ref: FileContext['ref']
-}
-
-type FileReadLease = {
-  lease?: Download
-  direct: boolean
-}
-
-function validateDownloadLease(row: Download, revision: FileRevision) {
-  if (missingObject(row)) throw new MissingFileObjectError()
-  // A file kept on a device has no object to sign until its device uploads it.
-  if (row.status === 'pending' && row.source === 'local') throw new FileNotUploadedError()
-  if (row.status !== 'ready' || typeof row.url !== 'string' || row.size_bytes !== revision.size_bytes || row.sha256 !== revision.sha256 || !sameLegacyObject(revision, row) ||
-    row.origin_available !== undefined && typeof row.origin_available !== 'boolean') throw new Error('File download commitment changed')
-}
-
-function createFileReadSigner(transport: CloudFileTransport, { context, ref, revision }: FileReadRequest, authorization: FileReadLease, accept: (lease: Download) => void) {
-  return async (renew = false, origin = false): Promise<SignedDownload> => {
-    const signed = await transport.download(context, { ref, as: context.actor.actorId,
-      request_id: origin && !renew && authorization.lease ? authorization.lease.download_id : crypto.randomUUID(), ...(origin ? { origin: true } : {}) },
-    !revision.legacy_object)
-    accept(signed.lease)
-    transport.advertised(signed)
-    authorization.direct = signed.direct
-    return { lease: signed.lease, direct: authorization.direct }
-  }
-}
-
-function openFileReadSource(deps: CloudFileDependencies, transport: CloudFileTransport, { context, revision }: FileReadRequest, key: string, authorization: FileReadLease, sign: ReturnType<typeof createFileReadSigner>) {
-  // An unhashed historical object keeps no chunks, so it has nowhere to put bytes read ahead: one lane.
-  return remoteSource(
-    revision.size_bytes,
-    key,
-    revision.legacy_object ? uncached : deps.cache,
-    async (renew, origin) => renew || origin ? sign(renew, origin) : authorization.lease ? { lease: authorization.lease, direct: authorization.direct } : sign(),
-    () => transport.objectTransport(context),
-    transport.session,
-    context.signal,
-    context.progress,
-    revision.legacy_object ? 1 : DOWNLOAD_LANES,
-  )
-}
-
-function writeBeforePublication(sink: FileSink, revision: FileRevision, destination?: FileSink): FileSink {
-  // Downloads publish only after the final authorization read; private snapshot readers retain their existing sink.
-  return destination ? {
-    ...sink,
-    commit: async (): Promise<FileBytes> => ({
-      size: revision.size_bytes,
-      read: async () => { throw new Error('Download is not committed') },
-      dispose: async () => {},
-    }),
-  } : sink
-}
-
-function adoptStagedRead(staging: FileChunkCache, key: string, { context, revision }: FileReadRequest, sink: FileSink, writing: FileSink, openSource: () => ReturnType<typeof remoteSource>): FileSink | undefined {
-  // @@@adopt-staged-file - chunks kept in one file (`FileChunkCache.take`) are the content itself: once the
-  // reader has checked them in order, the sink makes that file its own, and nothing is written a second time.
-  const chunks = Math.max(1, Math.ceil(revision.size_bytes / FILE_CHUNK_BYTES))
-  return !revision.legacy_object && staging.take && sink.adopt ? {
-    write: async () => {}, abort: () => writing.abort(),
-    async commit() {
-      const staged = await staging.take!(key, chunks)
-      const adopted = staged !== null && await sink.adopt!(staged).then(() => true, (error: { readonly code?: unknown } | null | undefined) => { if (error?.code !== 'ENOENT') throw error; return false })
-      if (adopted) return writing.commit()
-      // Another read of this same file ended first and took or cleared the chunks: read once more, into the sink.
-      const again = openSource()
-      try { return await copyVerifiedFile(revision, again, writing, context.signal) } finally { await again.dispose() }
-    },
-  } : undefined
-}
-
-function validateFinalRevision(revision: FileRevision, current: Download) {
+/** The server names the file as the bytes read: it still stands, with the same sha and size. */
+function requireCurrentRevision(revision: FileRevision, current: Download) {
   if (missingObject(current)) throw new MissingFileObjectError()
   if (current.status !== 'ready') throw new FileReadRevokedError(current.status === 'gone' || current.status === 'expired' ? current.status : 'access')
   if (current.sha256 !== revision.sha256 || current.size_bytes !== revision.size_bytes || !sameLegacyObject(revision, current)) throw new FileReadRevokedError('revision')
 }
 
-/** The read is checked against the server once its bytes are in: the file still stands, as the bytes read. */
-async function acknowledgeRead(transport: CloudFileTransport, { context, ref, revision }: FileReadRequest) {
-  validateFinalRevision(revision, await transport.metadata({ ...context, ref }) as Download)
-}
-
-function displayFileRead(file: FileBytes, acknowledged: Promise<void>): FileBytes {
-  acknowledged.catch(() => undefined)
-  return { ...file, acknowledged }
-}
-
-function fileReadCacheKey({ context, revision }: FileReadRequest) {
-  return cacheKey(context, revision.sha256 ?? crypto.randomUUID())
-}
-
-function releaseFileReadCache(deps: CloudFileDependencies, source: ReturnType<typeof remoteSource>, context: FileContext, key: string) {
-  // The sink holds the bytes once read. Only an interrupted or abandoned read keeps its chunks, to resume from them.
-  if (!source.interrupted() && !context.signal?.aborted) return deps.cache.clear(key)
-  return deps.cache.rest?.(key)
-}
-
 const textBytes = (bytes: Uint8Array): FileBytes => ({ size: bytes.byteLength, read: async (offset, length) => bytes.slice(offset, offset + length), dispose: async () => {} })
-
-/**
- * A text document holds no object: file-download answers its text as it is now, inline (no link, nothing signed). Its
- * UTF-8 bytes are the file's bytes, checked against the sha the reader resolved and written to the reader's sink as any
- * download's are, so they are kept and found by that sha like any bytes. Text that moved on since is the file moving on.
- */
-async function readLiveDocument(deps: CloudFileDependencies, transport: CloudFileTransport, revision: FileRevision, context: FileContext, destination?: FileSink): Promise<FileBytes> {
-  const now = await transport.request(context, 'file-download', { ref: context.ref, as: context.actor.actorId, request_id: crypto.randomUUID() }) as Download & { text?: unknown }
-  validateFinalRevision(revision, now)
-  if (now.source !== 'live-document' || typeof now.text !== 'string') throw new Error('File download commitment changed')
-  const bytes = new TextEncoder().encode(now.text)
-  return copyVerifiedFile(revision, textBytes(bytes), destination ?? await deps.sink(bytes.byteLength, context), context.signal)
-}
-
-async function readCloudFile(deps: CloudFileDependencies, transport: CloudFileTransport, revision: FileRevision, context: FileContext, destination?: FileSink): Promise<FileBytes> {
-  if (revision.source === 'live-document') return readLiveDocument(deps, transport, revision, context, destination)
-  const input = { context, revision, ref: context.ref }
-  const authorization: FileReadLease = { direct: false }
-  const accept = (row: Download) => {
-    validateDownloadLease(row, revision)
-    authorization.lease = row
-  }
-  const sign = createFileReadSigner(transport, input, authorization, accept)
-  const key = fileReadCacheKey(input)
-  const openSource = () => openFileReadSource(deps, transport, input, key, authorization, sign)
-  const source = openSource()
-  // @@@save-through-cache - a save to disk reads through the same chunk cache as a read for display, so a read that dies
-  // halfway (the process stops, the retry window runs out) resumes from the chunks it has; once it ends they are dropped.
-  let sink: FileSink | undefined
-  try {
-    sink = destination ?? await deps.sink(revision.size_bytes, context)
-    if (!revision.size_bytes) await source.read(0, 0)
-    const writing = writeBeforePublication(sink, revision, destination)
-    const adopting = adoptStagedRead(deps.cache, key, input, sink, writing, openSource)
-    const file = await copyVerifiedFile(revision, source, adopting ?? writing, context.signal)
-    // Display can return an acknowledgement in flight; a saved copy is published only after it succeeds.
-    const acknowledged = acknowledgeRead(transport, input)
-    if (!destination) return displayFileRead(file, acknowledged)
-    await acknowledged
-    context.signal?.throwIfAborted()
-    return await sink.commit()
-  } catch (error) {
-    await sink?.abort()
-    throw error
-  } finally {
-    await source.dispose()
-    await releaseFileReadCache(deps, source, context, key)
-  }
-}
-
-async function readCloudImagePreview(deps: CloudFileDependencies, transport: CloudFileTransport, preview: FilePreview, ref: FileContext['ref'], context: FileContext) {
-  const key = filePreviewCacheKey(context, preview.sha256)
-  const hit = await deps.imageCache?.match(key)
-  if (hit) return hit.blob()
-  let lease: Download | undefined
-  const sign = async (renew = false, origin = false): Promise<SignedDownload> => {
-    const signed = await transport.download(context, { ref, as: context.actor.actorId, preview: true,
-      request_id: origin && !renew && lease ? lease.download_id : crypto.randomUUID(), ...(origin ? { origin: true } : {}) }, true)
-    if (signed.lease.status !== 'ready' || signed.lease.sha256 !== preview.sha256) throw new Error('File preview changed')
-    transport.advertised(signed); lease = signed.lease
-    return { lease, direct: signed.direct }
-  }
-  const source = remoteSource(preview.size_bytes, key, uncached, sign, () => transport.objectTransport(context), transport.session, context.signal)
-  try {
-    // Read in chunks like every reader: a preview may be larger than one chunk (a 560 px PNG of a photo is ~1 MB).
-    const blob = await snapshotBlob(source, preview.content_type)
-    if (hex(sha256(new Uint8Array(await blob.arrayBuffer()))) !== preview.sha256) throw new Error('File preview bytes changed')
-    await deps.imageCache?.put(key, new Response(blob)); return blob
-  } finally { await source.dispose() }
-}
-
-function videoPreviewLease(transport: CloudFileTransport, revision: FileRevision, signed: SignedDownload & { scope: string }) {
-  const lease = signed.lease
-  if (missingObject(lease)) throw new MissingFileObjectError()
-  if (lease.status !== 'ready' || lease.sha256 !== revision.sha256 || lease.size_bytes !== revision.size_bytes || !sameLegacyObject(revision, lease)) throw new Error('File preview commitment changed')
-  transport.advertised(signed)
-  const expiresAt = Date.parse(lease.expires_at ?? '')
-  if (typeof lease.url !== 'string' || !lease.url || !Number.isFinite(expiresAt) || expiresAt <= serverNow()) throw new Error('Invalid video preview lease')
-  return { url: lease.url, expiresAt } // Every renewal goes through the same ACL and quota signer.
-}
-
-async function readCloudMediaPreview(deps: CloudFileDependencies, transport: CloudFileTransport, revision: FileRevision, context: FileContext, full: () => Promise<FileBytes>) {
-  const video = revision.content_type.startsWith('video/')
-  if (!video && !revision.content_type.startsWith('image/')) throw new Error('File has no media preview')
-  if (video && revision.source === 'managed-object') {
-    const signed = await transport.download(context, { ref: context.ref, as: context.actor.actorId, request_id: crypto.randomUUID() }, !revision.legacy_object)
-    return videoPreviewLease(transport, revision, signed)
-  }
-  // A video kept on a machine has no preview of its own: it is read whole, like the file it is.
-  if (video) throw new Error('Local media preview is unavailable')
-  // An image shows the preview its sender uploaded with it; without one, the original, read like any file.
-  if (!revision.preview) return snapshotBlob(await full(), revision.content_type)
-  return readCloudImagePreview(deps, transport, revision.preview, context.ref, context)
-}
 
 /**
  * Ask the device that keeps a file to upload it (`chat.file_upload_request`): the server tells that device on its channel
@@ -431,23 +201,169 @@ function postgrest(endpoint: AttachmentsEndpoint, schema: string, signal?: Abort
   }
 }
 
-export function cloudFileProviders(deps: CloudFileDependencies): Pick<FileProviders, 'metadata' | 'managed' | 'requestUpload' | 'preview' | 'expiredPreview' | 'download'> {
-  const transport = createCloudFileTransport(deps)
-  const { metadata } = transport
+export function cloudFileProviders(deps: {
+  endpoint(context: FileContext): Promise<AttachmentsEndpoint>
+  sink(size: number, context: FileContext): Promise<FileSink>
+  cache: FileChunkCache; fetch?: typeof globalThis.fetch
+  downloadSession?: FileDownloadSession
+  metadata?(context: FileContext): Promise<unknown>
+  imageCache?: Pick<Cache, 'match' | 'put'>
+}): Pick<FileProviders, 'metadata' | 'managed' | 'requestUpload' | 'preview' | 'expiredPreview' | 'download'> {
+  const session = deps.downloadSession ?? fileDownloadSession
+  const request = async (context: FileContext, route: string, body: Record<string, unknown>) => {
+    context.signal?.throwIfAborted()
+    const endpoint = await deps.endpoint(context)
+    context.signal?.throwIfAborted()
+    return attachmentRequest(endpoint, route, body, context.signal)
+  }
+  const download = async (context: FileContext, body: Record<string, unknown>, prefer: boolean) => {
+    context.signal?.throwIfAborted()
+    const endpoint = await deps.endpoint(context)
+    context.signal?.throwIfAborted()
+    const direct = body.origin === true || prefer !== false && session.prefersOrigin(endpoint.supabaseUrl)
+    const lease = await attachmentRequest(endpoint, 'file-download', { ...body, ...(direct ? { origin: true } : {}) }, context.signal) as Download
+    return { lease, direct, scope: endpoint.supabaseUrl }
+  }
+  const leaseRequest = (ref: FileContext['ref'], context: FileContext, lease: Download | undefined, renew: boolean, origin: boolean) => ({
+    ref, as: context.actor.actorId, request_id: origin && !renew && lease ? lease.download_id : crypto.randomUUID(),
+    ...(origin ? { origin: true } : {}),
+  })
+  const advertised = ({ lease, direct, scope }: SignedDownload & { scope: string }) => {
+    if (!direct && lease.origin_available === true) session.advertise(scope, lease.url)
+  }
+  const objectTransport = async (context: FileContext) => {
+    context.signal?.throwIfAborted()
+    const fetcher = deps.fetch ?? (await deps.endpoint(context)).fetch ?? egress.fetch
+    context.signal?.throwIfAborted()
+    return fetcher
+  }
+  const forDisplay = (file: FileBytes, acknowledged: Promise<void>): FileBytes => {
+    acknowledged.catch(() => undefined)
+    return { ...file, acknowledged }
+  }
+  /**
+   * A text document holds no object: file-download answers its text as it is now, inline (no link, nothing signed). Its
+   * UTF-8 bytes are the file's bytes, checked against the sha the reader resolved and written to the reader's sink as any
+   * download's are, so they are kept and found by that sha like any bytes. Text that moved on since is the file moving on.
+   */
+  const readLiveDocument = async (revision: FileRevision, context: FileContext, destination?: FileSink): Promise<FileBytes> => {
+    const now = await request(context, 'file-download', { ref: context.ref, as: context.actor.actorId, request_id: crypto.randomUUID() }) as Download & { text?: unknown }
+    requireCurrentRevision(revision, now)
+    if (now.source !== 'live-document' || typeof now.text !== 'string') throw new Error('File download commitment changed')
+    const bytes = new TextEncoder().encode(now.text)
+    return copyVerifiedFile(revision, textBytes(bytes), destination ?? await deps.sink(bytes.byteLength, context), context.signal)
+  }
+  const read = async (revision: FileRevision, context: FileContext, destination?: FileSink): Promise<FileBytes> => {
+    if (revision.source === 'live-document') return readLiveDocument(revision, context, destination)
+    const ref = context.ref
+    let lease: Download | undefined, direct = false
+    function accept(row: Download) {
+      if (missingObject(row)) throw new MissingFileObjectError()
+      // A file kept on a device has no object to sign until its device uploads it.
+      if (row.status === 'pending' && row.source === 'local') throw new FileNotUploadedError()
+      if (row.status !== 'ready' || typeof row.url !== 'string' || row.size_bytes !== revision.size_bytes || row.sha256 !== revision.sha256 || !sameLegacyObject(revision, row) ||
+        row.origin_available !== undefined && typeof row.origin_available !== 'boolean') throw new Error('File download commitment changed')
+      lease = row
+    }
+    const sign = async (renew = false, origin = false): Promise<SignedDownload> => {
+      const signed = await download(context, leaseRequest(ref, context, lease, renew, origin), !revision.legacy_object)
+      accept(signed.lease); advertised(signed); direct = signed.direct
+      return { lease: signed.lease, direct }
+    }
+    const key = cacheKey(context, revision.sha256 ?? crypto.randomUUID())
+    const openSource = () => remoteSource(revision.size_bytes, key, revision.legacy_object ? uncached : deps.cache,
+      async (renew, origin) => !renew && !origin && lease ? { lease, direct } : sign(renew, origin),
+      () => objectTransport(context), session, context.signal, context.progress, revision.legacy_object ? 1 : DOWNLOAD_LANES)
+    const source = openSource()
+    // @@@save-through-cache - a save to disk reads through the same chunk cache as a read for display, so a read that dies
+    // halfway (the process stops, the retry window runs out) resumes from the chunks it has; once it ends they are dropped.
+    const adoptStagedRead = (sink: FileSink, writing: FileSink): FileSink | undefined => {
+      // @@@adopt-staged-file A checked staging file can move into the sink without another write.
+      const chunks = Math.max(1, Math.ceil(revision.size_bytes / FILE_CHUNK_BYTES)), staging = deps.cache
+      return !revision.legacy_object && staging.take && sink.adopt ? {
+        write: async () => {}, abort: () => writing.abort(),
+        async commit() {
+          const staged = await staging.take!(key, chunks)
+          const adopted = staged !== null && await sink.adopt!(staged).then(() => true, (error: { readonly code?: unknown } | null | undefined) => { if (error?.code !== 'ENOENT') throw error; return false })
+          if (adopted) return writing.commit()
+          // Another read of this same file ended first and took or cleared the chunks: read once more, into the sink.
+          const again = openSource()
+          try { return await copyVerifiedFile(revision, again, writing, context.signal) } finally { await again.dispose() }
+        },
+      } : undefined
+    }
+    let sink: FileSink | undefined
+    const disposeRead = async () => {
+      await source.dispose()
+      // The sink holds the bytes once read. Only an interrupted or abandoned read keeps its chunks, to resume from them.
+      if (!source.interrupted() && !context.signal?.aborted) await deps.cache.clear(key)
+      else await deps.cache.rest?.(key)
+    }
+    try {
+      sink = destination ?? await deps.sink(revision.size_bytes, context)
+      if (!revision.size_bytes) await source.read(0, 0)
+      // Downloads publish only after the final authorization read; private snapshot readers retain their existing sink.
+      const writing = destination ? { ...sink, commit: async (): Promise<FileBytes> => ({ size: revision.size_bytes, read: async () => { throw new Error('Download is not committed') }, dispose: async () => {} }) } : sink
+      const file = await copyVerifiedFile(revision, source, adoptStagedRead(sink, writing) ?? writing, context.signal)
+      // The read is checked against the server once its bytes are in: the file still stands, as the bytes read.
+      const acknowledged = (async () => requireCurrentRevision(revision, await metadata({ ...context, ref }) as Download))()
+      if (!destination) return forDisplay(file, acknowledged)
+      await acknowledged
+      context.signal?.throwIfAborted()
+      return await sink.commit()
+    } catch (error) { await sink?.abort(); throw error }
+    finally { await disposeRead() }
+  }
+  const readPreview = async (preview: FilePreview, ref: FileContext['ref'], context: FileContext) => {
+    const key = filePreviewCacheKey(context, preview.sha256)
+    const hit = await deps.imageCache?.match(key)
+    if (hit) return hit.blob()
+    let lease: Download | undefined
+    const sign = async (renew = false, origin = false): Promise<SignedDownload> => {
+      const signed = await download(context, { ...leaseRequest(ref, context, lease, renew, origin), preview: true }, true)
+      if (signed.lease.status !== 'ready' || signed.lease.sha256 !== preview.sha256) throw new Error('File preview changed')
+      advertised(signed); lease = signed.lease
+      return { lease, direct: signed.direct }
+    }
+    // Read in chunks like every reader: a preview may be larger than one chunk (a 560 px PNG of a photo is ~1 MB).
+    const source = remoteSource(preview.size_bytes, key, uncached, sign, () => objectTransport(context), session, context.signal)
+    try {
+      const blob = await snapshotBlob(source, preview.content_type)
+      if (hex(sha256(new Uint8Array(await blob.arrayBuffer()))) !== preview.sha256) throw new Error('File preview bytes changed')
+      await deps.imageCache?.put(key, new Response(blob)); return blob
+    } finally { await source.dispose() }
+  }
+  const metadata = deps.metadata ?? ((context: FileContext) => request(context, 'file-resolve', { ref: context.ref, as: context.actor.actorId }))
   return {
-    download: (revision, context, sink) => readCloudFile(deps, transport, revision, context, sink),
+    download: (revision, context, sink) => read(revision, context, sink),
     async metadata(context): Promise<FileMetadata> {
       context.signal?.throwIfAborted()
       const result = await metadata(context)
       context.signal?.throwIfAborted()
       return parseFileMetadata(result, context.ref)
     },
-    managed: (revision, context) => readCloudFile(deps, transport, revision, context),
+    managed: (revision, context) => read(revision, context),
     requestUpload: async context => {
       context.signal?.throwIfAborted()
       return requestFileUpload(await deps.endpoint(context), context)
     },
-    preview: (revision, context, full) => readCloudMediaPreview(deps, transport, revision, context, full),
-    expiredPreview: (preview, context) => readCloudImagePreview(deps, transport, preview, context.ref, context),
+    async preview(revision, context, full) {
+      if (revision.content_type.startsWith('video/')) {
+        // A video kept on a machine has no preview of its own: it is read whole, like the file it is.
+        if (revision.source !== 'managed-object') throw new Error('Local media preview is unavailable')
+        const signed = await download(context, { ref: context.ref, as: context.actor.actorId, request_id: crypto.randomUUID() }, !revision.legacy_object)
+        const lease = signed.lease
+        if (missingObject(lease)) throw new MissingFileObjectError()
+        if (lease.status !== 'ready' || lease.sha256 !== revision.sha256 || lease.size_bytes !== revision.size_bytes || !sameLegacyObject(revision, lease)) throw new Error('File preview commitment changed')
+        advertised(signed)
+        const expiresAt = Date.parse(lease.expires_at ?? '')
+        if (typeof lease.url !== 'string' || !lease.url || !Number.isFinite(expiresAt) || expiresAt <= serverNow()) throw new Error('Invalid video preview lease')
+        return { url: lease.url, expiresAt } // Every renewal goes through the same ACL and quota signer.
+      }
+      if (!revision.content_type.startsWith('image/')) throw new Error('File has no media preview')
+      // An image shows the preview its sender uploaded with it; without one, the original, read like any file.
+      return revision.preview ? readPreview(revision.preview, context.ref, context) : snapshotBlob(await full(), revision.content_type)
+    },
+    expiredPreview: (preview, context) => readPreview(preview, context.ref, context),
   }
 }

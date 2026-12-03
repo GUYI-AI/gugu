@@ -9,7 +9,7 @@ import type { AppAgentStatus, AppProgramFailure } from '@shared/extensions/agent
 import { log } from '@main/lib/logger';
 import { OwnedStdioTransport, lastStderrLine } from '@main/core/mcp/owned-stdio-transport';
 import { appsService } from './apps-root';
-import { revokeAppProgramAccess, withAppProgramAccess } from './app-program-access';
+import { revokeAppProgramAccess, withAppProgramAccess } from '../sessions/app-session-calls';
 import { programRuntimePath } from './app-runtime-dir';
 import { PROGRAM_CALL_META_KEY } from '@shared/extensions/app-runtime-protocol';
 import { recordLiveWindowActivity } from './live-window-activity';
@@ -229,8 +229,8 @@ export async function callerSessionContext(sessionId: string) {
   const { agentSessionContext } = await import('./app-agent-context');
   const context = await agentSessionContext(sessionId);
   if (!context) return null;
-  const conversation = await import('@main/core/sessionpage/sessionpage-session-agent')
-    .then(async ({ sessionAgents }) => (await sessionAgents(process.env)).get(sessionId)?.chatId ?? null)
+  const conversation = await import('../session-extension-services')
+    .then(({ appSessionConversation }) => appSessionConversation(sessionId, process.env))
     .catch(() => null);
   return { ...context, conversation };
 }

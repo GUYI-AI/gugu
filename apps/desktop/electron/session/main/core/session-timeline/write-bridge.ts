@@ -20,23 +20,10 @@ import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 import { log } from '@main/lib/logger';
 
 /**
- * 写侧：把「发一条用户消息」「回答一个权限请求」这两件事接到**本仓真实存在的**入口上。
- *
- * 读侧（时间线）是 harness 自己的记录，与咕咕怎么把它拉起来无关；写侧不是 —— 它必须走
- * 这条会话当初被拉起来的那条腿：
- *
- *  · 用户消息：ACP 走 `sessionLife`，TUI 走 `sendMessage`，复用各自既有准入与排队链路。
- *    TUI ❌ 不直接 `ptyController.sendInput(text + '\r')`：那会绕开
- *    `buildPromptInjectionPayload`（换行/括号粘贴按家转义）与各家声明的 `submitSequence`/`submitDelayMs`，
- *    也绕开 `prompt.kind: 'none'` 那条 fail loud。同一段字节两处编码，迟早分叉。
- *  · ACP 审批：`getAcpRuntimeClient().resolvePermission`。
- *
- * 权限请求在 TUI 腿上**没有通道**：那是画在终端里的一屏文字，没有 item id、没有结算口。
- * 这里如实抛 `no_permission_channel`，❌ 不按 optionId 猜一个按键写进 pty 冒充「已回答」。
- * 提问(AskUserQuestion)是例外(#6798、#7035):声明了 `sessionTuiQuestionAnswer` 的家,往 pty 写一次它的取消键
- * 关掉选择器,再把回答当一条消息发过去 —— 取消键是这家声明、取过证的,不是猜。
+ * Keep admission on the conversation's original runtime. ACP queues text through Session Life.
+ * The terminal uses sendMessage for provider encoding, deduplication and wake.
+ * ACP answers permission RPCs. Terminal question replies use the provider's declared cancel key.
  */
-
 export class SessionWriteError extends Error {
   readonly code: string;
 
@@ -53,6 +40,10 @@ export class SessionWriteError extends Error {
  * 它哪天多读一个字段，投影版给出的是 undefined 而类型说它在。
  */
 export type SessionWriteTarget = Session;
+
+function errorMessage(error: unknown): string {
+  return (error as { message?: string } | null)?.message ?? String(error);
+}
 
 /**
  * 「唤醒」一条不活的 ACP 会话:桌面端的 `ensureEmdashSession`(embedded-boot)—— 按存下来的
@@ -114,7 +105,7 @@ export async function ensureAcpSessionLive(sessionId: string): Promise<void> {
   } catch (error) {
     throw new SessionWriteError(
       'session_wake_failed',
-      `这条会话的 agent 已经不在了,重新拉起也失败了:${(error as Error)?.message ?? String(error)}`
+      `这条会话的 agent 已经不在了,重新拉起也失败了:${errorMessage(error)}`
     );
   }
 }
@@ -178,25 +169,18 @@ export async function deliverSessionText(
   const { text, files, attachments, annotations } = input;
   if (!text.trim() && !files?.length && !attachments?.length && !annotations?.length) throw new SessionWriteError('empty_text', '消息是空的', 'rejected');
 
-  // `runtime === null` 就是 pty:终端腿是默认形态,建会话时那一列常常没写。
-  // 直接判 `=== 'pty'` 会把活着的终端会话漏到下面的 unsupported_runtime。
-  //
-  // ⚠️ 走**既有的** `sendMessage` —— 桌面端自己发消息就走它,它自带 runtime 分派、
-  //    幂等(clientMessageId)与收据。
-  // ❌ 别自己 `ptySessionRegistry.get(makePtySessionId(...))` 去捞 pty:那张表装的是
-  //    **终端面板**的 pty(`local-terminal-provider` 按 `terminal.id` 注册),而**会话**的 pty
-  //    在 conversation provider 自己的 `sessions` 里。两张表都用 makePtySessionId 造 key、
-  //    长得一模一样,查错了不报错 —— 只会永远 `session_not_live`。实测:一条刚建的、
-  //    桌面上正在跑的会话也被判成死的,手机端给 TUI 腿发消息从来没成功过。
-  // ACP: custody chain. The host's session_pending now owns this message id; whatever its receipt says (a
-  // refetch after a lost reply finds the existing row), the sender's outbox copy ends here.
-  if (target.runtime === 'acp') return queueAcpSessionText(target, input, admissionFence);
-  if (target.runtime === 'pty' || target.runtime === null) return sendTerminalSessionText(target, input, admissionFence);
-
-  throw new SessionWriteError(
-    'unsupported_runtime',
-    `这条会话的运行时是 ${String(target.runtime)}，主进程没有往它发消息的通道`, 'rejected'
-  );
+  switch (target.runtime) {
+    case 'acp':
+      return queueAcpSessionText(target, input, admissionFence);
+    case 'pty':
+    case null: // Existing rows without a runtime are terminal sessions.
+      return sendTerminalSessionText(target, input, admissionFence);
+    default:
+      throw new SessionWriteError(
+        'unsupported_runtime',
+        `这条会话的运行时是 ${String(target.runtime)}，主进程没有往它发消息的通道`, 'rejected'
+      );
+  }
 }
 
 /**
@@ -287,15 +271,12 @@ export function questionAnswerText(questions: readonly SettlementQuestion[], ans
   const invalid = questionAnswerError(questions, answers);
   if (invalid) throw new SessionWriteError('answer_invalid', invalid);
   const lines = questions.map((question, index) => {
-    const { selected, other } = answers[index];
-    const labels = question.options.map((option) => option.optionId);
-    const unknown = selected.find((label) => !labels.includes(label));
-    if (unknown !== undefined) throw new SessionWriteError('answer_invalid', `「${unknown}」不是第 ${index + 1} 题的选项`);
-    const typed = other?.trim();
+    const { selected, other, skipped } = answers[index];
     // 多选一项都不勾是合法回答;单选必须有一个选项或自己写的一段。
-    if (selected.length === 0 && !typed && !question.multiSelect) {
+    if (skipped && !question.multiSelect) {
       throw new SessionWriteError('answer_invalid', `第 ${index + 1} 题没有回答`);
     }
+    const typed = other?.trim();
     const parts = [...(selected.length > 0 ? [selected.join('、')] : []), ...(typed ? [`(我自己写的)${typed}`] : [])];
     if (parts.length === 0) parts.push('(一项都没选)');
     return `- ${question.question} → ${parts.join(';')}`;
@@ -346,7 +327,7 @@ export async function deliverQuestionAnswer(
     log.warn('[session-timeline] 终端提问的选择器已关,回答没有发出去', {
       sessionId: target.id,
       code: error instanceof SessionWriteError ? error.code : undefined,
-      error: (error as Error)?.message ?? String(error),
+      error: errorMessage(error),
     });
     return {
       ok: false,

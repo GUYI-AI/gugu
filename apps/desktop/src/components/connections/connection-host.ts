@@ -8,7 +8,7 @@ import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/
 import { ownerConnections,prefetchConnections } from './connection-replicas'
 import { valueOf } from '@/lib/replica'
 import { CONNECTIONS_CHANGED } from './owner-connection-metadata'
-import { rendererPlatformIntegrationsClient } from '@/lib/platformIntegrations'
+import { rendererPlatformIntegrationsClient } from '@/lib/devices/platformIntegrations'
 import { createConnectionRouting,connectionClientForRoute,type ConnectionRoute } from '@gugu/core/cloud/connectionRouting'
 
 const accountId = () => getRendererSession()?.user.id ?? null

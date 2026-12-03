@@ -6,15 +6,15 @@ const PAGE_ASSET = /\.(html?|css|m?js|json|svg|png|jpe?g|gif|webp|avif|ico|woff2
 
 /**
  * 页面所在目录(或它底下)的样式 / 脚本 / 图片这类文件变了 —— 页面引用的可能就是它,重载一次。
- * `includePage`:页面自己变了也算(浏览器页签里开着的那一页;文件页签的预览看的是缓冲区,不算)。
+ * 页面自己变了也算。
  */
-export function touchesPageAssets(pagePath: string, changedPaths: readonly string[], includePage = false): boolean {
+export function touchesPageAssets(pagePath: string, changedPaths: readonly string[]): boolean {
   const norm = (path: string) => path.replace(/\\/g, '/');
   const page = norm(pagePath);
   const dir = page.slice(0, page.lastIndexOf('/') + 1);
   return changedPaths.some((changed) => {
     const path = norm(changed);
-    if (path === page) return includePage;
+    if (path === page) return true;
     return dir !== '' && path.startsWith(dir) && PAGE_ASSET.test(path);
   });
 }

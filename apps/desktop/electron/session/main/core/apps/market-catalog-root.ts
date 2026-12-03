@@ -2,9 +2,7 @@ import { egress } from '@gugu/core/shared/egress'
 import { app } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { resolveAppVersion } from '@main/core/app/utils';
-import { events } from '@main/lib/events';
-import { log } from '@main/lib/logger';
+import { appVersion, events, log } from '../session-extension-services';
 import { currentMarketHost } from '@shared/extensions/market';
 import { marketRefreshedChannel } from '@shared/extensions/marketEvents';
 import type { MarketSnapshotStore } from '@shared/extensions/market-snapshot';
@@ -14,17 +12,8 @@ import { CloudAppMarket } from './market-catalog';
 // The native host and the renderer read the same build input in vite.config.mts.
 declare const __GUGU_MARKET_URL__: string;
 
-/*
- * App 市场在这台机器上怎么接线:下载站的 `market/` 根(地址与更新 feed 同在 updateFeeds.json)。
- *
- * `market-catalog.ts` 本身不 import electron,于是下载/校验/解包可以对着临时目录判 ——
- * 这里是唯一碰 electron 的地方;读下载站的是 download-site.ts。下载站是公开的,市场不要登录。
- */
-
-/**
- * 手上那份目录落在 userData 里的一个文件:下次启动打开 App 页先画它(market-snapshot.ts)。先写到旁边再换名 ——
- * 写到一半退出的那份不会被读成目录。读不到、写不进只进日志:没有它只是这次要等一趟下载站。
- */
+// 市场从公开下载站的 market/ 读取。userData 中的快照先写临时文件再换名，启动可先用上次目录。
+// This is the Electron wiring; keeping market-catalog.ts independent allows download, verification and unpacking against a temporary directory.
 function snapshotFileStore(file: string): MarketSnapshotStore {
   return {
     read: async () => {
@@ -35,6 +24,7 @@ function snapshotFileStore(file: string): MarketSnapshotStore {
         return null;
       }
     },
+    // Rename only complete snapshots; a failed disk read or write loses only the fast initial catalogue, not access to the market.
     write: async (text) => {
       try {
         await fs.promises.mkdir(path.dirname(file), { recursive: true });
@@ -76,7 +66,7 @@ export function cloudAppMarket(): CloudAppMarket {
     market = new CloudAppMarket(new DownloadSiteMarketBackend(base, undefined, egress.fetch), {
       stagingRoot: path.join(marketDir(), 'staging'),
       heldRoot: path.join(marketDir(), 'held'),
-      resolveHost: async () => currentMarketHost(await resolveAppVersion(), 'desktop'),
+      resolveHost: async () => currentMarketHost(await appVersion(), 'desktop'),
       snapshotStore: snapshotFileStore(path.join(marketDir(), 'index-snapshot.json')),
       scope: base,
       onRefreshFailure: (error) => log.warn('App market index not refreshed; the one in hand stays:', error),

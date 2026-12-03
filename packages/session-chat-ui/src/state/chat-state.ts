@@ -138,7 +138,11 @@ type LiveReadable<T> = {
 };
 
 export type ConnectSessionSource = {
-  activeTurn: LiveReadable<TranscriptTurn | null>;
+  /**
+   * The running turn, when the caller draws it from this live source. A caller that draws the whole transcript from
+   * elsewhere (the session page from its timeline) leaves it out and sets `transcript.activeTurn` itself.
+   */
+  activeTurn?: LiveReadable<TranscriptTurn | null>;
   plan: LiveReadable<SessionPlans | null>;
   sessionState: LiveReadable<{
     pendingPermissions: readonly AcpPermissionRequest[];
@@ -427,7 +431,8 @@ export function connectSession(
   source: ConnectSessionSource,
   options: ConnectSessionOptions
 ): () => void {
-  let activeTurnId = source.activeTurn.getSnapshot()?.id ?? null;
+  const liveTurn = source.activeTurn;
+  let activeTurnId = liveTurn?.getSnapshot()?.id ?? null;
 
   const syncSessionState = (): void => {
     const snapshot = source.sessionState.getSnapshot();
@@ -443,7 +448,8 @@ export function connectSession(
   // are a single Solid batch. Two writes let every row observe the turn without its input in between, so
   // the input's row is unmounted and mounted again with new DOM nodes.
   const syncActiveTurn = (): void => batch(() => {
-    const turn = source.activeTurn.getSnapshot() ?? null;
+    if (!liveTurn) return;
+    const turn = liveTurn.getSnapshot() ?? null;
     syncConnectedTurn(state, activeTurnId, turn, options);
     activeTurnId = turn?.id ?? null;
   });
@@ -460,7 +466,7 @@ export function connectSession(
   const unsubs = [
     source.sessionState.subscribe(syncSessionState),
     source.plan.subscribe(syncPlan),
-    source.activeTurn.subscribe(syncActiveTurn),
+    ...(liveTurn ? [liveTurn.subscribe(syncActiveTurn)] : []),
     ...(source.terminals ? [source.terminals.subscribe(syncTerminals)] : []),
   ];
   return () => {

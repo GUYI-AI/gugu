@@ -136,10 +136,7 @@ export function serve(
           );
         } finally {
           signal.removeEventListener('abort', cancelUpload);
-          if (uploadConsumer && blobConsumers.has(uploadConsumer.channel)) {
-            blobConsumers.delete(uploadConsumer.channel);
-            uploadConsumer.cancel();
-          }
+          if (uploadConsumer && blobConsumers.delete(uploadConsumer.channel)) uploadConsumer.cancel();
         }
       },
       (event) =>
@@ -158,8 +155,7 @@ export function serve(
 
   function replySnapshot(id: string, topic: string, capabilities?: readonly string[]): void {
     const start = performanceNow();
-    replyRequest(id, async (signal) => {
-      if (signal.aborted) throw new WireError('CANCELLED', 'Wire snapshot cancelled');
+    replyRequest(id, async () => {
       try {
         const snapshot = await requireLiveSource(controller, topic, capabilities).snapshot();
         instrumentation?.snapshot?.({
@@ -218,7 +214,6 @@ export function serve(
         break;
       case 'attach':
         replyRequest(message.id, async (signal) => {
-          if (signal.aborted) throw new WireError('CANCELLED', 'Wire attach cancelled');
           const existing = attached.get(message.topic);
           if (existing) {
             await existing.ready;
@@ -327,19 +322,18 @@ export function serve(
     }
   }
 
-  const unsubscribeMessage = transport.onMessage(handleMessage);
-  const unsubscribeDisconnect = transport.onDisconnect(() => {
+  function close() {
     abortAll();
     detachAll();
     closeAllBlobChannels();
-  });
+  }
 
+  const unsubscribeMessage = transport.onMessage(handleMessage);
+  const unsubscribeDisconnect = transport.onDisconnect(close);
   return () => {
     unsubscribeMessage();
     unsubscribeDisconnect();
-    abortAll();
-    detachAll();
-    closeAllBlobChannels();
+    close();
   };
 }
 

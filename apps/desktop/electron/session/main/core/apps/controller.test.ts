@@ -71,6 +71,7 @@ const configured: { extensionId: string; networkHosts: readonly string[] }[] = [
 const hardened = new Set<string>();
 const reloaded: string[] = [];
 
+vi.mock('../app-pages/partitions', () => ({ appIdForSession: () => [...hardened][0] ?? null }));
 vi.mock('@main/core/apps/app-session', () => ({
   configureAppSession: (bundle: { extensionId: string; networkHosts: readonly string[] }) => {
     hardened.add(bundle.extensionId);
@@ -78,7 +79,6 @@ vi.mock('@main/core/apps/app-session', () => ({
     return {};
   },
   isAppSessionConfigured: (appId: string) => hardened.has(appId),
-  appIdForSession: () => [...hardened][0] ?? null,
   reloadAppSurfaces: (appId: string) => {
     reloaded.push(appId);
   },

@@ -17,7 +17,7 @@ import { SESSION_HOST_RPC } from '@/session/shared/lib/ipc/session-host-device-f
 import { SESSION_SHELL_CHANNELS } from '@/session/shared/lib/ipc/shell-port'
 import { createRPCClient } from '@/session/shared/lib/ipc/rpc'
 import { rpcOn } from '@/session/renderer/lib/ipc'
-import { linkChangesOf } from '@/session/shared/remote-sessions/session-list-sync'
+import { linkChangesOf } from '@renderer/lib/remote-sessions/session-list-sync'
 import {
   createSessionHostClient,
   SESSION_HOST_CLIENT_HEARTBEAT_MS,

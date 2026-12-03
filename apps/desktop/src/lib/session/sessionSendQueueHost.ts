@@ -20,13 +20,15 @@ export function watchSessionSendQueues(accountId: string, currentDeviceId: () =>
   const watches = new Map<string, Watch>()
   let closed = false
   const report = (error: unknown) => rendererLogger('session/send-queue').warn({ error: String(error) }, 'Could not release composer queue')
+  const stop = (watch: Watch) => { watch.closed = true; watch.stopLife?.(); void watch.replica?.dispose() }
   const refresh = () => {
     const own = state()
-    if (closed || !own.valid() || own.accountId !== accountId) return
+    const currentAccount = () => !closed && own.valid() && own.accountId === accountId
+    if (!currentAccount()) return
     const targets = new Map(own.rows.filter(input => input.accountId === accountId && input.sendQueue && includeInput(input))
       .map(input => [`${input.deviceId ?? 'local'}/${input.sessionId}`, input]))
     for (const [key, watch] of watches) if (!targets.has(key)) {
-      watch.closed = true; watch.stopLife?.(); void watch.replica?.dispose(); watches.delete(key)
+      stop(watch); watches.delete(key)
     }
     for (const [key, input] of targets) {
       if (watches.has(key)) { void watches.get(key)!.check?.(); continue }
@@ -40,8 +42,7 @@ export function watchSessionSendQueues(accountId: string, currentDeviceId: () =>
         // session's Life: it opens the state replica when Life is ready and drops only the replica when that goes away.
         const connect = async (): Promise<ReplicaState<SessionState> | null> => {
           if (watch.replica) return watch.replica
-          const replica = new ReplicaState(client.session.state({ sessionId: input.sessionId }, 'state'), { schema: sessionStateSchema })
-          watch.replica = replica
+          const replica = watch.replica = new ReplicaState(client.session.state({ sessionId: input.sessionId }, 'state'), { schema: sessionStateSchema })
           const drop = (error: unknown) => {
             report(error); void replica.dispose()
             if (watch.replica === replica) watch.replica = undefined
@@ -52,13 +53,13 @@ export function watchSessionSendQueues(accountId: string, currentDeviceId: () =>
           replica.onChange(() => { void check() })
           return replica
         }
-        const check = async (): Promise<void> => {
+        const check = watch.check = async (): Promise<void> => {
           if (watch.checking) { watch.again = true; return }
           watch.checking = true
           try {
             do {
               watch.again = false
-              if (closed || watch.closed || !own.valid() || own.accountId !== accountId) return
+              if (watch.closed || !currentAccount()) return
               const life = await rpcOn(machine).sessions.lifeView(input.sessionId)
               if (life.kind !== 'ready' || life.hold !== null) return
               const replica = await connect()
@@ -67,21 +68,19 @@ export function watchSessionSendQueues(accountId: string, currentDeviceId: () =>
               if (!foregroundQueueReady(replica.current())) return
               const history = await client.getHistory({ sessionId: input.sessionId, limit: 100 })
               if (!history.success) throw new Error('Session history is not available')
-              if (closed || watch.closed || !own.valid() || own.accountId !== accountId) return
+              if (watch.closed || !currentAccount()) return
               if (watch.again) continue
               if (watch.replica !== replica || !foregroundQueueReady(replica.current())) return
               await releaseQueuedSessionInput(input.sessionId, history.data.turns, undefined, false, () =>
-                !closed && !watch.closed && !watch.again && watch.replica === replica && own.valid() && own.accountId === accountId
-                  && foregroundQueueReady(replica.current()))
+                !watch.closed && !watch.again && watch.replica === replica && currentAccount() && foregroundQueueReady(replica.current()))
             } while (watch.again)
           } catch (error) { report(error) }
           finally { watch.checking = false }
         }
-        watch.check = check
         watch.stopLife = onMachineEvent(machine, sessionLifeViewChannel, view => { if (view.sessionId === input.sessionId) void check() })
         await check()
       }).catch(error => {
-        report(error); watch.closed = true; watch.stopLife?.(); void watch.replica?.dispose()
+        report(error); stop(watch)
         if (watches.get(key) === watch) watches.delete(key)
       })
     }
@@ -90,7 +89,7 @@ export function watchSessionSendQueues(accountId: string, currentDeviceId: () =>
   refresh()
   return () => {
     closed = true; unsubscribe()
-    for (const watch of watches.values()) { watch.closed = true; watch.stopLife?.(); void watch.replica?.dispose() }
+    watches.forEach(stop)
     watches.clear()
   }
 }

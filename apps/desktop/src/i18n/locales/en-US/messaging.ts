@@ -61,6 +61,45 @@ export default {
       }
     },
     "turnFailure": {
+      "reply": {
+        "quota": {
+          "lead": "My model account has ",
+          "cause": "run out of quota",
+          "tail": ". "
+        },
+        "rateLimited": {
+          "lead": "My model account is ",
+          "cause": "rate limited",
+          "tail": ". "
+        },
+        "modelUnavailable": {
+          "lead": "My ",
+          "cause": "model is unavailable",
+          "tail": ". "
+        },
+        "network": {
+          "lead": "My connection to the model service was ",
+          "cause": "interrupted",
+          "tail": ". "
+        },
+        "timeout": {
+          "lead": "The model ",
+          "cause": "timed out",
+          "tail": ". "
+        },
+        "authentication": {
+          "lead": "My model account is ",
+          "cause": "not authorized",
+          "tail": ". "
+        },
+        "one": "I couldn’t reply to this message. ",
+        "many": "I couldn’t reply to the recent messages. ",
+        "changeModel": "Switch models and send it to me again.",
+        "afterRecovery": "Send it to me again after it recovers.",
+        "tryAgain": "Try sending it to me again.",
+        "openSession": "Open session",
+        "sessionUnavailable": "This Agent’s session could not be found."
+      },
       "card": {
         "appUnavailable": "App unavailable",
         "deliveryRejected": "Message not delivered",

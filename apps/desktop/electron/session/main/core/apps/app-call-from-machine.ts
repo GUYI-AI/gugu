@@ -1,10 +1,11 @@
+export { answerAppMessage } from './app-send';
 import type { AppCallAction, RemoteAppCaller } from '@gugu/session-core/session-record/contract';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { workspaceFolder } from '@shared/extensions/app-runtime-protocol';
 import { notOnSessionMachine, overCallLimit } from '@shared/extensions/machine-call';
 import { machineVerbs } from './machine-verbs';
 import { callRefusal, verbFacts, type MachineVerb, type PlaceVerb } from '@shared/extensions/bridge-protocol';
-import { log } from '@main/lib/logger';
+import * as sessionServices from '../session-extension-services';
 
 /** Calls answered here for another machine, by the id that machine gave each: a call sent again joins its first. */
 const answered = new Map<string, { at: number; result: Promise<unknown> }>();
@@ -34,7 +35,7 @@ export async function answerAppCall(caller: RemoteAppCaller, action: AppCallActi
     const value = await machineVerbs[action.method as MachineVerb | PlaceVerb](caller.extensionId, action.args, action.session_id ? { sessionId: action.session_id } : {}, action.handed ?? null);
     const tooLarge = overCallLimit('answer', action, value);
     if (tooLarge) throw tooLarge;
-    log.info('[app-programs] a call done for a page on another machine', { device: caller.deviceId, app: caller.extensionId, session: action.session_id, method: action.method });
+    sessionServices.log.info('[app-programs] a call done for a page on another machine', { device: caller.deviceId, app: caller.extensionId, session: action.session_id, method: action.method });
     return value;
   })();
   answered.set(key, { at: now, result });
@@ -70,7 +71,7 @@ async function admit(caller: RemoteAppCaller, action: AppCallAction): Promise<vo
   const folder = workspaceFolder((action.args.place ?? action.args.ref) as { workspace?: string } | null | undefined);
   if (folder && verbFacts(action.method)?.reads !== true) throw Object.assign(new Error('A folder on this computer is read-only from another one'), { code: 'denied' });
   if (action.device_id) {
-    const { otherMachines } = await import('@main/core/sessions/session-family');
+    const otherMachines = await sessionServices.remoteMachines();
     if (!(await otherMachines().isThisDevice(action.device_id))) throw Object.assign(new Error('App call targets another machine'), { code: 'invalid' });
   } else if (!action.session_id || !(await agentSessionContext(action.session_id))) {
     throw Object.assign(new Error(`Session ${action.session_id} is not on this machine`), { code: 'not-found' });

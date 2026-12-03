@@ -11,7 +11,7 @@ import { AuthContext } from '../../../../apps/desktop/src/store/auth'
 import { ChatStoreProvider } from '../../../../apps/desktop/src/store/chatContext'
 import { setPhoneHostLoader } from '../../../../apps/desktop/src/lib/phoneHost'
 import { queryClient as attachmentQueryClient } from '../../../../apps/desktop/src/lib/replica'
-import { publishDirectoryDevices, removeDeviceSessions, updateDeviceSessions } from '../../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+import { publishDirectoryDevices, removeDeviceSessions, updateDeviceSessions } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 
 const ME = '11111111-1111-4111-8111-111111111111'
 const ALICE = '22222222-2222-4222-8222-222222222222'

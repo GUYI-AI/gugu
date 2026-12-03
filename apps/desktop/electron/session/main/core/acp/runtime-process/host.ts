@@ -68,7 +68,7 @@ import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
 import { harnessWorkerHost } from '@main/harness-worker-host';
 import { stripUntrustedSessionAuthority, trustedPlatformInputPatch } from './session-meta';
 import { withSessionBrowserEnv } from '../../pty/server-browser-env';
-import { cancelAppSessionCalls } from '@main/core/apps/app-program-access';
+import { cancelAppSessionCalls } from '../../sessions/app-session-calls';
 
 export { mergeTrustedSessionMeta, stripUntrustedSessionAuthority } from './session-meta';
 

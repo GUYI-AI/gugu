@@ -157,6 +157,18 @@ vi.mock('@main/lib/events', () => ({
   },
 }));
 
+const publicationListeners = vi.hoisted(() => new Set<(event: { sessionId: string; failures: string[] }) => void>());
+vi.mock('../sessions/native-publication-host', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  onNativePublicationState: (listener: (event: { sessionId: string; failures: string[] }) => void) => {
+    publicationListeners.add(listener);
+    return () => { publicationListeners.delete(listener); };
+  },
+}));
+function publicationChanged(event: { sessionId: string; failures: string[] }): void {
+  for (const listener of publicationListeners) listener(event);
+}
+
 // 三家都是 runtime 注入 ⇒ 没有托管配置根。这里钉住那条事实，让用例不依赖真实插件表。
 vi.mock('@gugu/session-core/agents/plugins/helpers', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -405,6 +417,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
     syncTerminals: () => {},
     syncLiveReply: () => undefined,
     syncActiveTurn: () => undefined,
+    syncRuntime: () => undefined,
     syncQueuedPrompts: (prompts) => {
       queuedPrompts = prompts.map(({ id, text }) => ({ id, text }));
     },
@@ -1186,24 +1199,23 @@ describe('session timeline service', () => {
     const before = timeline.getSnapshot();
     const pushed: Array<{ result: TimelineAfterResult }> = [];
     await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'publication-watch', cursor: null }, event => pushed.push(event));
-    const { nativePublicationStateChannel } = await import('@shared/core/sessions/sessionEvents');
-    broadcast(nativePublicationStateChannel.name, { sessionId: 'another', failures: ['foreign'] });
+    publicationChanged({ sessionId: 'another', failures: ['foreign'] });
     expect(pushed).toEqual([]);
     for (const failures of [['publication-one', 'input-one'], []]) {
-      broadcast(nativePublicationStateChannel.name, { sessionId: 'conv-1', failures });
+      publicationChanged({ sessionId: 'conv-1', failures });
       expect(pushed.at(-1)?.result).toEqual({ ok: true, batch: { from: before.cursor.seq, cursor: before.cursor,
         turns: [], removedTurnIds: [], settlements: [], nativePublicationFailures: failures } });
     }
     expect(timeline.getSnapshot()).toEqual(before);
     service.unsubscribe('publication-watch');
-    broadcast(nativePublicationStateChannel.name, { sessionId: 'conv-1', failures: ['late'] });
+    expect(publicationListeners.size).toBe(0);
+    publicationChanged({ sessionId: 'conv-1', failures: ['late'] });
     expect(pushed).toHaveLength(2);
   });
 
   it('keeps a publication notification contiguous when another listener emits it before this subscriber receives the advancing batch', async () => {
     const { createSessionRecordSource, createSessionTimeline } = await import('@gugu/session-core/session-record');
     const { applySnapshot, applyTimelineResult, emptyAgentWatchTimeline } = await import('../../../../../src/components/session-watch/agent-watch-store');
-    const { nativePublicationStateChannel } = await import('@shared/core/sessions/sessionEvents');
     const root = await mkdtemp(join(tmpdir(), 'publication-cursor-'));
     await writeFile(join(root, 'record.jsonl'), JSON.stringify({ type: 'user', uuid: 'q', parentUuid: null, sessionId: 'record',
       timestamp: '2026-10-31T00:00:00Z', message: { id: 'q', role: 'user', content: [{ type: 'text', text: 'hello' }] } }) + '\n');
@@ -1213,7 +1225,7 @@ describe('session timeline service', () => {
     const pushed: TimelineAfterResult[] = [];
     const resets: unknown[] = [];
     const stopEarlier = timeline.subscribe(before.cursor, () => {
-      broadcast(nativePublicationStateChannel.name, { sessionId: 'conv-1', failures: ['publication-one'] });
+      publicationChanged({ sessionId: 'conv-1', failures: ['publication-one'] });
     });
     service.setSessionTimelineFactory(async () => timeline);
     try {
@@ -1227,7 +1239,7 @@ describe('session timeline service', () => {
       expect(pushed[0]).toMatchObject({ ok: true, batch: { from: before.cursor.seq, cursor: before.cursor, nativePublicationFailures: ['publication-one'] } });
       expect(held.queuedPrompts.map(prompt => prompt.id)).toEqual(['q1']);
       expect(held.cursor).toEqual(timeline.getCursor());
-      broadcast(nativePublicationStateChannel.name, { sessionId: 'conv-1', failures: [] });
+      publicationChanged({ sessionId: 'conv-1', failures: [] });
       expect(held.needsSnapshot).toBeNull();
       expect(held.nativePublicationFailures).toEqual([]);
       expect(held.queuedPrompts.map(prompt => prompt.id)).toEqual(['q1']);

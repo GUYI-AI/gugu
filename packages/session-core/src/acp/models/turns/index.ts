@@ -7,7 +7,6 @@ export * from './messages';
 export * from './message-reference';
 export * from './thinking';
 export * from './tool-calls';
-export * from './tool-groups';
 export * from './tools';
 export * from './turn';
 export * from './opened-outputs';

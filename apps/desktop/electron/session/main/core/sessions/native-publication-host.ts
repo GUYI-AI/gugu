@@ -1,9 +1,16 @@
 import { onNativePublicationQueued, pendingNativePublications, saveNativePublication, nativeHistoryFloorCache, saveNativeHistoryFloor, type NativePublication, type NativePublicationContext, nativePublicationInputId } from './native-publication-journal';
 import { historyTime } from '@gugu/core/shared/conversationHistoryTime';
 import { events } from '@main/lib/events';
-import { nativePersonalPublicationChannel, nativePublicationStateChannel } from '@shared/core/sessions/sessionEvents';
+import { nativePersonalPublicationChannel } from '@shared/core/sessions/sessionEvents';
 import type { TimelineAfterResult } from '@gugu/session-core/session-record/contract';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+
+type NativePublicationState = { sessionId: string; failures: string[] };
+const stateListeners = new Set<(state: NativePublicationState) => void>();
+export function onNativePublicationState(listener: (state: NativePublicationState) => void): () => void {
+  stateListeners.add(listener);
+  return () => { stateListeners.delete(listener); };
+}
 
 let currentHost: { failures(sessionId: string): string[]; context(sessionId: string): Promise<NativePublicationContext | null>; historyFloor?(sessionId: string): Promise<string | null> } | null = null;
 export const nativePublicationFailures = (sessionId: string): string[] => currentHost?.failures(sessionId) ?? [];
@@ -73,7 +80,10 @@ export function startNativeConversationPublicationHost(deps: {
     .flatMap(entry => entry.ids);
   const host = { ...deps, failures };
   currentHost = host;
-  const changed = (sessionId: string) => events.emit(nativePublicationStateChannel, { sessionId, failures: failures(sessionId) });
+  const changed = (sessionId: string) => {
+    const state = { sessionId, failures: failures(sessionId) };
+    for (const listener of stateListeners) listener(state);
+  };
   let stopped = false, requested = false;
   let running: Promise<void> | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;

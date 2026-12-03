@@ -39,7 +39,6 @@ class SecretRequiredError extends Error {}
 type ConnectResult =
   | { success: true; accountId?: string; displayName?: string; displayDetail?: string }
   | { success: false; error: string; errorType?: IntegrationError['type'] };
-type ConnectFailure = Extract<ConnectResult, { success: false }>;
 type ConnectionPlugin = NonNullable<ReturnType<typeof integrationPluginRegistry.get>>;
 
 type CliLoginStartResult =
@@ -105,19 +104,10 @@ function connectionCheckFailure(
   return {
     connected: false,
     error: error instanceof Error ? error.message : 'Connection check failed.',
-    // 续不上(被拒,或这家根本不发续期令牌,如滴答清单):界面说「授权已失效,请重新连接」,
-    // ❌ 落成一句英文原话,也 ❌ 当成还连着。
-    ...(duringRefresh && error instanceof McpReauthorizationRequiredError
-      ? { errorType: 'authorization_expired' as const }
-      : {}),
+    // ❌ Rejected or unsupported renewal leaves the connection expired. Ask the person to reconnect in the app's language.
+    ...(duringRefresh && error instanceof McpReauthorizationRequiredError ? { errorType: 'authorization_expired' } : {}),
     capabilities,
   };
-}
-
-async function cliConnectionStillSignedIn(tool: IntegrationCliTool): Promise<boolean> {
-  // 记录说连着不算数,要工具自己说还登着(对方那边撤了授权、登录过期,都只有它知道)。
-  const recipe = cliToolRecipe(tool);
-  return isCliToolInstalled(tool) && (await readCliLoginStatus(recipe, installedCliTool(tool)));
 }
 
 export class IntegrationConnectionService {
@@ -375,14 +365,8 @@ export class IntegrationConnectionService {
     // 只改咕咕专属配置；后续默认以用户身份操作。
     await setFeishuUserIdentity(installed);
     if (!current()) return superseded;
-    const connected = await this.connect(integrationId, { tool: recipe.tool, connectedAt: Date.now() }, undefined, includeAccountId);
+    const connected = await this.publishCliConnection(integrationId, recipe, installed, includeAccountId);
     if (!connected.success) return { success: false, error: cliFailureMessage(connected.error, 'verify') };
-    try {
-      await publishCliLauncher(recipe, installed);
-    } catch (error) {
-      await integrationCredentialStore.delete(integrationId);
-      throw error;
-    }
     return { success: true, connected: true, ...(includeAccountId ? { accountId: connected.accountId } : {}) };
   }
 
@@ -408,9 +392,7 @@ export class IntegrationConnectionService {
     const { recipe, installed, run } = pending;
     const outcome = await run.done;
     if (outcome.kind === 'cancelled') return { status: 'failed', error: sessionHostCopy().integrations.authorizationCancelled };
-    if (outcome.kind === 'timed-out') {
-      return { status: 'failed', error: sessionHostCopy().integrations.authorizationExpired };
-    }
+    if (outcome.kind === 'timed-out') return { status: 'failed', error: sessionHostCopy().integrations.authorizationExpired };
     if (outcome.code !== 0) {
       log.warn('Integration command-line login exited before authorization', { integrationId, code: outcome.code });
       return { status: 'failed', error: cliFailureMessage(outcome.output, 'login') };
@@ -424,15 +406,8 @@ export class IntegrationConnectionService {
       }
       // 网络验证期间也可能取消或重试，旧的一次不能再记成已连接。
       if (this.cliLogins.get(integrationId) !== pending) return { status: 'failed', error: sessionHostCopy().integrations.authorizationCancelled };
-      // 先记连接、再放命令:「agent 的 PATH 上有它」必须意味着「记着连着」。放命令失败就撤回记录。
-      const connected = await this.connect(integrationId, { tool: recipe.tool, connectedAt: Date.now() }, undefined, pending.includeAccountId);
+      const connected = await this.publishCliConnection(integrationId, recipe, installed, pending.includeAccountId);
       if (!connected.success) return { status: 'failed', error: cliFailureMessage(connected.error, 'verify') };
-      try {
-        await publishCliLauncher(recipe, installed);
-      } catch (error) {
-        await integrationCredentialStore.delete(integrationId);
-        throw error;
-      }
       return { status: 'connected', ...(pending.includeAccountId ? { accountId: connected.accountId } : {}) };
     } catch (error) {
       log.warn('Integration command-line login could not finish', { integrationId, error });
@@ -440,16 +415,24 @@ export class IntegrationConnectionService {
     }
   }
 
-  /**
-   * The stored account, with an `mcp-oauth` access token renewed first when it
-   * is about to expire. Concurrent callers share one refresh: providers may
-   * rotate refresh tokens, and a second request with the spent one would read
-   * as a revoked authorization.
-   */
-  async getFreshAccount(
-    integrationId: string,
-    accountId?: string
-  ): Promise<IntegrationAccountRecord | null> {
+  /** Publish the launcher after storing the connection, and undo it if publishing fails. */
+  private async publishCliConnection(
+    integrationId: string, recipe: CliToolRecipe, installed: InstalledCliTool, includeAccountId: boolean,
+  ): Promise<ConnectResult> {
+    const result = await this.connect(integrationId, { tool: recipe.tool, connectedAt: Date.now() }, undefined, includeAccountId);
+    if (result.success) {
+      try {
+        await publishCliLauncher(recipe, installed);
+      } catch (error) {
+        await integrationCredentialStore.delete(integrationId);
+        throw error;
+      }
+    }
+    return result;
+  }
+
+  /** Share refreshes because providers can rotate tokens on first use. */
+  async getFreshAccount(integrationId: string, accountId?: string): Promise<IntegrationAccountRecord | null> {
     const account = await integrationCredentialStore.getAccount(integrationId, accountId);
     if (!account || !mcpOAuthServerUrl(integrationId)) return account;
     const parsed = mcpOAuthCredentialsSchema.safeParse(account.credentials);
@@ -463,9 +446,7 @@ export class IntegrationConnectionService {
     const refresh = (async () => {
       const refreshed = await refreshMcpCredentials(parsed.data);
       const next = { ...account, credentials: toIntegrationCredentials(refreshed) };
-      // The person may have disconnected or authorized again while this was on the
-      // network: their change wins. The caller gets what is stored now (nothing after a
-      // disconnect, the new authorization after a reauthorization), never the stale grant.
+      // Disconnect or reauthorization wins over an in-flight refresh.
       if (!(await integrationCredentialStore.compareAndSwapAccount(integrationId, account, next.credentials))) {
         return integrationCredentialStore.getAccount(integrationId, account.accountId);
       }
@@ -484,8 +465,7 @@ export class IntegrationConnectionService {
   ): Promise<ConnectResult> {
     const plugin = integrationPluginRegistry.get(integrationId);
     if (!plugin) return { success: false, error: `Unknown integration: ${integrationId}` };
-    // #921 凭据由平台保管:表单交给平台(它先向对方验过再存),本机只记一行,❌ 进本机凭据库。
-    // 只有这个安装压根没有这项平台服务时(`keepHere`),才照下面的老路存在这台电脑上。
+    // The platform verifies and stores credentials. Only keepHere enables local storage.
     if (platformCredentials.isPlatformProvider(integrationId)) {
       const kept = await platformCredentials.connect(integrationId, input, { editing: !!editAccountId });
       if (!('keepHere' in kept)) return kept.success && includeAccountId ? { ...kept, accountId: DEFAULT_INTEGRATION_ACCOUNT_ID } : kept;
@@ -525,12 +505,21 @@ export class IntegrationConnectionService {
     const accountId = result.account
       ? `${result.account.host ?? integrationId}:${result.account.id}`
       : DEFAULT_INTEGRATION_ACCOUNT_ID;
-    const storageFailure = await this.persistConnectedAccount(integrationId, {
-      accountId,
-      ...(result.displayName ? { displayName: result.displayName } : {}),
-      credentials: result.credentials ?? credentials,
-    }, editAccountId);
-    if (storageFailure) return storageFailure;
+    try {
+      await integrationCredentialStore.upsertAccount(integrationId, {
+        accountId,
+        ...(result.displayName ? { displayName: result.displayName } : {}),
+        credentials: result.credentials ?? credentials,
+      });
+    } catch (error) {
+      // A missing keychain needs a localized next step. An English IPC error does not tell the person what to do.
+      if (!(error instanceof SecureStorageUnavailableError)) throw error;
+      return { success: false, error: error.message, errorType: 'secure_storage_unavailable' };
+    }
+    // A change of server can create a new account ID for the same mailbox.
+    // A changed server can give the same mailbox a new ID. After saving it, remove the old
+    // row so an agent naming the address cannot pick the obsolete account.
+    if (editAccountId && editAccountId !== accountId) await integrationCredentialStore.delete(integrationId, editAccountId);
 
     return {
       success: true,
@@ -538,24 +527,6 @@ export class IntegrationConnectionService {
       displayName: result.displayName,
       displayDetail: result.displayDetail,
     };
-  }
-
-  private async persistConnectedAccount(
-    integrationId: string, account: IntegrationAccountRecord, editAccountId: string | undefined,
-  ): Promise<ConnectFailure | undefined> {
-    try {
-      await integrationCredentialStore.upsertAccount(integrationId, account);
-    } catch (error) {
-      // 没有系统钥匙串:说成界面语言的一句话、告诉他怎么办,❌ 把 IPC 的英文原话甩给他。
-      if (!(error instanceof SecureStorageUnavailableError)) throw error;
-      return { success: false, error: error.message, errorType: 'secure_storage_unavailable' };
-    }
-    // 编辑时改了服务器:新的那份已存好,旧的那份是同一个邮箱的过时记录,删掉 ——
-    // ❌ 留着两条同一地址的账号(agent 点名用它时会挑到旧的那条)。
-    if (editAccountId && editAccountId !== account.accountId) {
-      await integrationCredentialStore.delete(integrationId, editAccountId);
-    }
-    return undefined;
   }
 
   /** 表单里留空的保密项 → 那个账号存着的同名一项(提示「%s已保存,留空则保留」)。 */
@@ -694,13 +665,7 @@ export class IntegrationConnectionService {
     accountId?: string
   ): Promise<ConnectionStatus> {
     const plugin = integrationPluginRegistry.get(integrationId);
-    if (!plugin) {
-      return {
-        connected: false,
-        error: `Unknown integration: ${integrationId}`,
-        capabilities,
-      };
-    }
+    if (!plugin) return { connected: false, error: `Unknown integration: ${integrationId}`, capabilities };
     // #921 设备上没有凭据可验:问平台。存着但对方不认了 = 要重连(authorization_expired),❌ 说成登录问题。
     if (platformCredentials.custody(integrationId) === 'platform') {
       const checked = await platformCredentials.check(integrationId);
@@ -727,7 +692,8 @@ export class IntegrationConnectionService {
         };
       }
       const cli = cliMethodOf(integrationId);
-      if (cli && !await cliConnectionStillSignedIn(cli.tool)) {
+      // A stored record can outlive the tool's actual authorization.
+      if (cli && !(isCliToolInstalled(cli.tool) && await readCliLoginStatus(cliToolRecipe(cli.tool), installedCliTool(cli.tool)))) {
         return {
           connected: false,
           error: sessionHostCopy().integrations.authorizationInvalid,

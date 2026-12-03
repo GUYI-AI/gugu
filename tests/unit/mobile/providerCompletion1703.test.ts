@@ -41,5 +41,12 @@ it('does not invent a Claude completion when the final record has no stop_reason
     expect(snapshot.turns.at(-1)?.outcome).toBeUndefined()
     expect(deriveAttention(applySnapshot(emptyAgentWatchTimeline(), snapshot))).toBe('running')
     expect(canReleasePhoneInput(true, false, false, snapshot.turns)).toBe(false)
+    // Its runtime says nothing runs (the turn ended, or the process is gone): the open record turn is not taken for one.
+    for (const lifecycle of ['ready', 'lost'] as const) {
+      timeline.syncRuntime({ lifecycle, generating: false, backgroundCommandTaskIds: [], backgroundAgentCount: 0 })
+      const told = timeline.getSnapshot()
+      expect(told.runtime?.activeTurnId).toBeNull()
+      expect(deriveAttention(applySnapshot(emptyAgentWatchTimeline(), told))).toBe('done')
+    }
   } finally { timeline.dispose(); await rm(root, { recursive: true, force: true }) }
 })

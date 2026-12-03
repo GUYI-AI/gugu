@@ -5,9 +5,7 @@ import { notify } from '@/lib/notices';
 import { match } from 'ts-pattern';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import type { GitRepositoryStore } from '@renderer/features/projects/stores/git-repository-store';
-import {
-  getProjectManagerStore,
-} from '@renderer/features/projects/stores/project-selectors';
+import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import type { ProjectSettingsStore } from '@renderer/features/projects/stores/project-settings-store';
 import { getSessionGitWorktreeStore } from '@renderer/features/sessions/stores/session-selectors';
 import { onMachineEvent, rpc } from '@renderer/lib/ipc';
@@ -123,7 +121,7 @@ export class ProjectSessionsStore {
   private readonly _settingsStore: ProjectSettingsStore;
   private _loadPromise: Promise<void> | null = null;
   private _provisionPromises = new Map<string, Promise<void>>();
-  private readonly _offs: Array<() => void> = [];
+  private readonly _offs: Array<() => void>;
   private _disposeRepositoryReaction: (() => void) | null = null;
 
   sessions = observable.map<string, SessionPageStore>();
@@ -142,10 +140,7 @@ export class ProjectSessionsStore {
 
     // 这个项目在哪台机器上,它的会话事件就在那台机器上订(本机 = null)。
     const machine = machineRegistry.machineOf(projectId);
-    this._offs.push(
-      ...this._watchSessionLifecycle(machine),
-      ...this._watchPullRequests(machine)
-    );
+    this._offs = this._watchProject(machine);
 
     this._disposeRepositoryReaction = reaction(
       () => this._repository.pullRequestRepositoryUrl,
@@ -153,11 +148,9 @@ export class ProjectSessionsStore {
     );
   }
 
-  private _watchSessionLifecycle(machine: ReturnType<typeof machineRegistry.machineOf>): Array<() => void> {
+  private _watchProject(machine: ReturnType<typeof machineRegistry.machineOf>): Array<() => void> {
     return [
-      onMachineEvent(machine, sessionCreatedChannel, ({ session }) => {
-        this.acceptCreatedSession(session);
-      }),
+      onMachineEvent(machine, sessionCreatedChannel, ({ session }) => this.acceptCreatedSession(session)),
       // 归档 = 这条会话离开列表:与删除同形,收起它在会话页的那一份(恢复时 session:created 再放回来)。
       onMachineEvent(machine, sessionChangedChannel, ({ sessionId, projectId: evtProjectId, changes }) => {
         if (evtProjectId !== this.projectId || !changes.archivedAt) return;
@@ -167,11 +160,8 @@ export class ProjectSessionsStore {
       onMachineEvent(machine, sessionProvisionProgressChannel, ({ sessionId, projectId: evtProjectId, message }) => {
         if (evtProjectId !== this.projectId) return;
         const store = this.sessions.get(sessionId);
-        if (store?.isBootstrapping) {
-          runInAction(() => {
-            store.provisionProgressMessage = message;
-          });
-        }
+        if (!store?.isBootstrapping) return;
+        runInAction(() => { store.provisionProgressMessage = message; });
       }),
       onMachineEvent(machine, lifecycleScriptStatusChannel, (statusEvent) => {
         if (
@@ -211,25 +201,15 @@ export class ProjectSessionsStore {
         if (!session || !isProvisioned(session)) return;
         runInAction(() => session.transitionToUnprovisioned('idle'));
       }),
-    ];
-  }
-
-  private _watchPullRequests(machine: ReturnType<typeof machineRegistry.machineOf>): Array<() => void> {
-    return [
       onMachineEvent(machine, prUpdatedChannel, ({ prs }) => this._applyPullRequestUpdates(prs)),
       onMachineEvent(machine, prSyncProgressChannel, (progress) => {
         if (progress.status !== 'done') return;
         const repoUrl = this._repository.pullRequestRepositoryUrl;
-        if (!repoUrl || progress.remoteUrl !== repoUrl) return;
-        this._reloadProvisionedPrs();
+        if (repoUrl && progress.remoteUrl === repoUrl) this._reloadProvisionedPrs();
       }),
       workspaceEvents.on(gitWorktreeUpdateChannel, (payload) => {
         if (payload.projectId !== this.projectId || payload.update.kind !== 'head') return;
-        for (const [, store] of this.sessions) {
-          if (isProvisioned(store) && store.workspaceId === payload.workspaceId) {
-            void this._reloadPrsForSession(store);
-          }
-        }
+        this._reloadProvisionedPrs(payload.workspaceId);
       })
     ];
   }
@@ -251,9 +231,11 @@ export class ProjectSessionsStore {
     }
   }
 
-  private _reloadProvisionedPrs(): void {
-    for (const [, store] of this.sessions) {
-      if (isProvisioned(store)) void this._reloadPrsForSession(store);
+  private _reloadProvisionedPrs(workspaceId?: string): void {
+    for (const store of this.sessions.values()) {
+      if (isProvisioned(store) && (workspaceId === undefined || store.workspaceId === workspaceId)) {
+        void this._reloadPrsForSession(store);
+      }
     }
   }
 
@@ -364,9 +346,8 @@ export class ProjectSessionsStore {
     const optimistic: Session = {
       id,
       projectId: this.projectId,
-      // For repository-instance sessions the workspace is known at creation time —
-      // set it immediately so consumers can reference it before provisioning completes.
-      ...(workspace.kind === 'repository-instance' && { workspaceId: workspace.workspaceId }),
+      // Readers can reference the repository workspace before provisioning completes.
+      workspaceId: workspace.workspaceId,
       ...(params.sessionConfig.linkedIssue && { linkedIssue: params.sessionConfig.linkedIssue }),
       ...(params.automationRunId && { automationRunId: params.automationRunId }),
       providerId: ic.provider as AgentProviderId,
@@ -563,16 +544,14 @@ export class ProjectSessionsStore {
     workspaceId: string
   ): Promise<void> {
     const savedSnapshot = loadSavedSessionView(sessionId);
-    let opened = false;
-    runInAction(() => {
+    const opened = runInAction(() => {
       const current = this.sessions.get(sessionId);
-      if (current && isUnprovisioned(current)) {
-        sessionRegistry.acquire(sessionId, this.projectId);
-        terminalRegistry.acquire(sessionId, this.projectId);
-        current.transitionToProvisioned(path, workspaceId, this._repository, savedSnapshot);
-        current.activate();
-        opened = true;
-      }
+      if (!current || !isUnprovisioned(current)) return false;
+      sessionRegistry.acquire(sessionId, this.projectId);
+      terminalRegistry.acquire(sessionId, this.projectId);
+      current.transitionToProvisioned(path, workspaceId, this._repository, savedSnapshot);
+      current.activate();
+      return true;
     });
     // 会话的 PR 在它打开时取(会话页里的 PR 视图用);❌ 列出时给每条会话各问一次 —— 381 条就是 381 问。
     // 打开只有一次:准备的回包和 sessionProvisioned 广播都会走到这里,只有真正把它转成已准备的那一次去取。

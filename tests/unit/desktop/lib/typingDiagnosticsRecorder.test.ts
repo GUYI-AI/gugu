@@ -55,6 +55,17 @@ describe('incident-only renderer trigger', () => {
   const t = setup(); t.send.mockResolvedValueOnce({ accepted: false }); await recorder!.flush(); expect(t.disconnect).toHaveBeenCalled(); expect(vi.getTimerCount()).toBe(0)
   const n = t.send.mock.calls.length; t.session([{ startTime: 1, duration: 200 }]); await recorder!.flush(); expect(t.send).toHaveBeenCalledTimes(n)
  })
+ it('sends a final summary once and cancels pending flush and accounting timers', async () => {
+  const t = setup()
+  recorder!.stop(true)
+  recorder!.stop(true)
+  expect(t.send).toHaveBeenCalledOnce()
+  expect(t.send.mock.calls[0][0]).toMatchObject([{ event: 'typing-summary', recordsDropped: 1 }])
+  expect(t.disconnect).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(t.send).toHaveBeenCalledOnce()
+ })
  it('records only the failing entry type when a native reader fails', async () => {
   const t = setup(); t.session([{ get duration() { throw new Error('PRIVATE_ERROR') }, startTime: 0 }]); await recorder!.flush()
   expect(t.rows.find(x => x.event === 'observer-error')).toMatchObject({ observer: 'longtask' }); expect(JSON.stringify(t.rows)).not.toContain('PRIVATE_ERROR')

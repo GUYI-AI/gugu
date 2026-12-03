@@ -56,9 +56,10 @@ export function createLocalRendererDiagnostics(win: Window & typeof globalThis, 
     else layers.delete(element)
     if (!old || old.open !== open || old.connected !== connected) emit({ event: open ? 'overlay-open' : 'overlay-close', layerId: layer.id, layers: snapshot() })
   }
+  const scanDescendants = (root: ParentNode) => [...root.querySelectorAll(OVERLAYS)].slice(0, 32).forEach(inspect)
   const scan = (element: Element) => {
     if (element.matches(OVERLAYS)) inspect(element)
-    for (const layer of [...element.querySelectorAll(OVERLAYS)].slice(0, 32)) inspect(layer)
+    scanDescendants(element)
   }
   const mutation = new win.MutationObserver(records => {
     for (const element of layers.keys()) inspect(element)
@@ -77,7 +78,7 @@ export function createLocalRendererDiagnostics(win: Window & typeof globalThis, 
         rescan = null
         for (const ref of rootRefs) {
           const root = ref.deref() as ParentNode | undefined
-          if (root) for (const element of [...root.querySelectorAll(OVERLAYS)].slice(0, 32)) inspect(element)
+          if (root) scanDescendants(root)
         }
       }, 0)
     }
@@ -90,9 +91,7 @@ export function createLocalRendererDiagnostics(win: Window & typeof globalThis, 
     roots.add(root)
     rootRefs.push(new WeakRef(root))
     if (root instanceof win.Element) scan(root)
-    else if (root instanceof win.Document || root instanceof win.ShadowRoot) {
-      for (const element of [...root.querySelectorAll(OVERLAYS)].slice(0, 32)) inspect(element)
-    }
+    else if (root instanceof win.Document || root instanceof win.ShadowRoot) scanDescendants(root)
   }
   observeRoot(win.document)
   const capture = (event: KeyboardEvent) => {

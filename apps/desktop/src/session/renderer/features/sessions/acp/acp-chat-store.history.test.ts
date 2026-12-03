@@ -17,9 +17,9 @@ import { host, installAcpChatStoreHost, replica } from './acp-chat-store.test-ho
 
 
 vi.mock('@renderer/lib/acp/acp-session-attachment', () => ({
-  attachAcpSessionWhenReady: async (id: string, signal: AbortSignal) => {
+  attachAcpSessionWhenReady: async (id: string, signal: AbortSignal, options: { transcript: boolean }) => {
     signal.throwIfAborted();
-    return (await import('@renderer/lib/acp/acp-live-session')).AcpLiveSession.create(id);
+    return (await import('@renderer/lib/acp/acp-live-session')).AcpLiveSession.create(id, options);
   },
 }));
 

@@ -6,7 +6,6 @@ import type { SessionWriteTarget } from './write-bridge';
 const state = vi.hoisted(() => ({ db: undefined as AppDb | undefined, enqueue: vi.fn() }));
 vi.mock('@main/db/client', () => ({ get db() { if (!state.db) throw new Error('No fixture'); return state.db; } }));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({ enqueue: state.enqueue }) }));
-vi.mock('@main/core/sessions/session-life-forks', () => ({ runtimeForkInput: () => null }));
 vi.mock('@gugu/session-plugins/agents', () => ({ resolveSessionpageSessionIntegration: () => ({ identity: 'addressable', messageTransport: 'router' }) }));
 vi.mock('@main/core/projects/utils', () => ({ resolveSession: () => null }));
 vi.mock('@main/core/projects/resolve-session', () => ({ resolveSession: () => null }));
@@ -18,6 +17,7 @@ vi.mock('@main/core/pty/answer-question', () => ({ writeKeyBeats: vi.fn() }));
 vi.mock('@main/core/agents/plugin-registry', () => ({ isValidProviderId: () => true, getPlugin: vi.fn() }));
 
 import { enqueuePending } from '../sessions/session-pending';
+import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';
 import { acceptPendingSessionDirectMessage, readAcceptedMessage, rejectPendingSessionDirectMessage } from '../sessions/sendMessage';
 import { setSessionMessageRouter } from '../sessions/session-message-router';
 import { deliverSessionText } from './write-bridge';
@@ -37,6 +37,21 @@ describe('task input custody from the real write receipts', () => {
     setSessionMessageRouter(async (_sessionId, message) => ({ status: 'accepted', messageId: message.id }));
   });
   afterEach(() => { publications?.dispose(); publications = undefined; setSessionMessageRouter(null); fixture.close(); state.db = undefined; state.enqueue.mockReset(); });
+
+  it('retains the side chat receipt only for its original input and steering mode', () => {
+    const forkId = 'side-chat';
+    const file = { itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', version: 1, name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4 };
+    openRuntimeFork({ forkId, parentId: 's', forkFromProviderSessionId: 'provider-parent' });
+    try {
+      forkStore.enqueue({ sessionId: forkId, messageId: 'fork-input', text: '  original  ', kind: 'ordinary',
+        delivery: { queue: true, origin: 'manual', steerIfBusy: true, files: [file] } });
+      const replay = { conversationId: forkId, clientMessageId: 'fork-input', text: 'original', files: [file], steerIfBusy: true as const };
+      expect(readAcceptedMessage(replay.clientMessageId)).toBeUndefined();
+      expect(priorInputAdmission(replay)).toBe('accepted');
+      expect(priorInputAdmission({ ...replay, steerIfBusy: undefined })).toBe('uncertain');
+      expect(priorInputAdmission({ ...replay, files: [{ ...file, version: 2 }] })).toBe('uncertain');
+    } finally { forkStore.remove(forkId); }
+  });
 
   it.each(['acp', 'pty'] as const)('journals manual %s input at admission and reuses its ID after lost ACK and transcript settlement', async runtime => {
     fixture.sqlite.prepare('UPDATE sessions SET runtime=? WHERE id=?').run(runtime, 's');

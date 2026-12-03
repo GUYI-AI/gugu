@@ -1,7 +1,7 @@
 import type { ChatComposerProps, MentionItem } from '@gugu/session-ui/react/components';
 import { Avatar } from '@/components/Avatar';
 import { useAvatarIdentity } from '@/lib/avatarIdentity';
-import { loadLocalAgentCreationTools, type LocalAgentCreationTool } from '@/lib/agentCreationTools';
+import { loadLocalAgentCreationTools, type LocalAgentCreationTool } from '../../../../lib/agents/agentCreationTools';
 import { replica, useReplica } from '@/lib/replica';
 import { platform } from '@/platform';
 import { events } from '@renderer/lib/ipc';

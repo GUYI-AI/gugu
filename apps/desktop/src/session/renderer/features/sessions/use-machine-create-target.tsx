@@ -3,7 +3,7 @@
 // 项目与机器解耦:这里不再按路径找 / 建项目。选了项目时,那台机器上它绑的本地项目由项目块的文件夹选择定好了(projectId);
 // 没选项目 = 那台机器的任务工作区(#609)。
 import { sshLinkNoticeReason } from '@/lib/sshLinkNotice';
-import { replica, useReplica } from '@/lib/replica';
+import { refreshFailure, replica, useReplica, valueOf } from '@/lib/replica';
 import { onMachineReconnected } from '@renderer/lib/machine-clients';
 import { cloudWakeFailureText, TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
 import { machineNotice, useMachineNotice } from '@renderer/features/remote-hosts/machine-notice';
@@ -92,68 +92,40 @@ export function useMachineCreateContext(target: MachineCreateTarget | null): Mac
   const connection = target ? remoteHostsStore.connectionState(target.deviceId) : null;
   const connected = connection === 'connected';
   // #7199 选了一台睡着的云电脑做目标 ❌ 当场叫醒:新建框里开始输入才叫(useWakeCloudOnInput,看一眼不该扣积分);
-  // 醒了线自己连上、项目照常解析、发送键自己亮;草稿一直留着。
   // Held while the machine is away (❌ "not known" every time the line drops); a failed read again is no project.
   const workspace = useReplica(machineSessionWorkspace, target && !target.projectId ? [target.deviceId] : null, { read: connected });
-  const failure = workspace.state === 'error' || workspace.state === 'value' ? workspace.error : null;
+  const failure = refreshFailure(workspace);
   const label = device?.label ?? target?.deviceId ?? '';
-  useMachineCreateNotice(target, device, connection, label, translate);
+  // 选着的机器掉线了:右下角那条提示说(重连第几次 → 离线 / 失败,或 → 已连上),输入框照旧可写、写好的内容留着(不重挂)。
+  // Actionable SSH notices belong to the shared device card. A deliberate disconnect stays quiet.
+  const sharedNotice = sshLinkNoticeReason(device?.sshLink ?? null);
+  const notice = () => target && machineNotice({
+    connection, label: device?.label ?? null,
+    dials: remoteHostsStore.dialsSinceOpen(target.deviceId),
+    wakeFailure: wakeFailureLine(target.deviceId, label, translate),
+    signInExpiredAt: device?.signInExpiredAt,
+    notices: device?.notices,
+    serverUpdate: device?.sshLink ? undefined : device?.serverUpdate,
+    deviceId: target.deviceId,
+    signIn: () => void remoteHostsStore.signIn(target.deviceId),
+    translate,
+  });
+  useMachineNotice(sharedNotice || connection === 'disconnected' ? null : target?.deviceId ?? null, label, notice(), translate);
   if (!target) return null;
   return {
-    projectId: target.projectId ?? (workspace.state === 'value' && !failure ? workspace.value : undefined),
-    // 它一回来发送键自己亮。
+    projectId: target.projectId ?? (failure ? undefined : valueOf(workspace)),
     blockReason: failure ? describeMachineProjectFailure(failure, label, translate) : null,
     blocked: !connected,
     isContextPending: connected && !target.projectId && workspace.state === 'unknown',
-    host: machineCreateLibraryHost(target.deviceId, label, connected, device),
+    host: machineLibraryHost({
+      deviceId: target.deviceId,
+      deviceLabel: label,
+      online: connected,
+      lastSeenAt: device?.lastSeenAt ?? null,
+      hostKind: device?.hostKind,
+    }),
     machine: { deviceId: target.deviceId, label },
   };
-}
-
-function machineCreateLibraryHost(
-  deviceId: string,
-  label: string,
-  connected: boolean,
-  device: ReturnType<typeof remoteHostsStore.device> | null,
-): LibraryHost {
-  return machineLibraryHost({
-    deviceId,
-    deviceLabel: label,
-    online: connected,
-    lastSeenAt: device?.lastSeenAt ?? null,
-    hostKind: device?.hostKind,
-  });
-}
-
-function useMachineCreateNotice(
-  target: MachineCreateTarget | null,
-  device: ReturnType<typeof remoteHostsStore.device> | null,
-  connection: ReturnType<typeof remoteHostsStore.connectionState> | null,
-  label: string,
-  translate: Translate,
-): void {
-  // 选着的机器掉线了:右下角那条提示说(重连第几次 → 离线 / 失败,或 → 已连上),输入框照旧可写、写好的内容留着(不重挂)。
-  // Actionable SSH notices belong to the shared device card. A deliberate disconnect stays quiet.
-  const sharedNotice = device?.sshLink && sshLinkNoticeReason(device.sshLink);
-  useMachineNotice(
-    sharedNotice || connection === 'disconnected' ? null : target?.deviceId ?? null,
-    label,
-    target
-      ? machineNotice({
-          connection,
-          label: device?.label ?? null,
-          dials: remoteHostsStore.dialsSinceOpen(target.deviceId),
-          wakeFailure: wakeFailureLine(target.deviceId, label, translate),
-          signInExpiredAt: device?.signInExpiredAt,
-          notices: device?.notices,
-          serverUpdate: device?.sshLink ? undefined : device?.serverUpdate,
-          deviceId: target.deviceId,
-          signIn: () => void remoteHostsStore.signIn(target.deviceId),
-          translate,
-        })
-      : null,
-    translate
-  );
 }
 
 /** #7199 叫醒那台云电脑没成时,新建框里那一句(积分用完 / 等满了 / 管家原话);没在叫 / 叫醒了 = null。 */

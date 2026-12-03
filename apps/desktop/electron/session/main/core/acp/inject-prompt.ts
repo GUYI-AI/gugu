@@ -2,7 +2,7 @@ import type { PromptInput } from '@gugu/session-core/acp/client';
 import { isHumanDmDelivery, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { getAcpRuntimeClient } from './runtime-process/host';
 import { withDeferredMessagesBeforeAdmission } from '../sessions/session-deferred-messages';
-import { ok, toSerializedError, type Result, type SerializedError } from '@gugu/session-shared';
+import { err, ok, toSerializedError, type Result, type SerializedError } from '@gugu/session-shared';
 
 type DetachedPromptOptions = Pick<
   PromptInput, 'clientMessageId' | 'sentAt' | 'coalesceKey' | 'origin' | 'hiddenContext' | 'attachments' | 'files' | 'annotations'
@@ -45,8 +45,7 @@ export async function injectEmdashPromptDetached(
     outcome: result.queued ? 'queued' : 'started',
     // Observe rejection when the RPC is created, even if admission's caller has not returned yet.
     // Its owner consumes the result; neither cancellation nor a real fault becomes an orphan rejection.
-    completion: client.waitPromptDetached({ requestId: result.requestId }).then(
-      () => ok(undefined), error => ({ success: false as const, error: toSerializedError(error) })),
+    completion: client.waitPromptDetached({ requestId: result.requestId }).then(() => ok(undefined), error => err(toSerializedError(error))),
     turnId: result.requestId,
   };
 }

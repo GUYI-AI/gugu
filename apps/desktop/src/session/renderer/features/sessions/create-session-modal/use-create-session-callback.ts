@@ -31,6 +31,7 @@ interface CreatedSession {
 }
 
 type PendingMessage = PendingCreationMessage;
+type SessionDraft = InitialSessionState['draft'];
 type Submission = {
   draft: SubmittedComposerDraft;
   input: InitialSessionState;
@@ -64,34 +65,6 @@ function retainNewerInput(submitted: string, current: string): string {
   if (current === submitted) return '';
   if (current.startsWith(submitted)) return current.slice(submitted.length).replace(/^\n/, '');
   return current;
-}
-
-type SessionCreationActions = Pick<UseCreateSessionCallbackParams, 'state' | 'birthChatId' | 'agentCardChatId' | 'beforeCreate' | 'navigate' | 'onClose' | 'onCreated'> & {
-  draft: SessionDraft;
-  pendingMessage: () => PendingMessage | null;
-  setPendingMessage: (message: PendingMessage | null) => void;
-  setIsCreating: (creating: boolean) => void;
-  setDeliveryError: ResolveCreationFailure;
-  finishSubmission: FinishSubmission;
-};
-
-type SessionDraft = InitialSessionState['draft'];
-type ResolveCreationFailure = (failure: SessionFailure | null) => void;
-type FinishSubmission = (submission: Submission | undefined, failed?: boolean) => void;
-type SessionManager = NonNullable<ReturnType<typeof getSessionManagerStore>>;
-type BaseSession = NonNullable<ReturnType<typeof buildInitialSession>>;
-type FirstTurnTransport = ReturnType<typeof firstTurnTransportOf>;
-
-function eligibleForNewSession(
-  selectedProjectId: string | undefined, hasTurnContent: boolean, state: CreateSessionState, input: InitialSessionState,
-): boolean {
-  return !!selectedProjectId
-    && hasTurnContent
-    && state.isValid
-    // 「还没选智能体」不是错误。未选 agent 时也必须挡住建任务。
-    && !!input.provider
-    && !input.providerError
-    && !!getSessionManagerStore(selectedProjectId);
 }
 
 /** Where a person puts files for a session: a chat's folder, as themselves. */
@@ -141,18 +114,7 @@ function keepPlacedFiles(message: PendingMessage, submission: Submission | undef
   };
 }
 
-function finishDraftSubmission(draft: SessionDraft, submission: Submission | undefined, failed: boolean): void {
-  if (!submission || !draft) return;
-  const restore = failed && composerDrafts.has(draft);
-  const withFiles = !submission.created || submission.filesUnsent;
-  if (restore) draft.restore(submission.draft, withFiles);
-  if (!restore || !withFiles) for (const { chip } of submission.draft.pending) {
-    if (chip.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(chip.previewUrl);
-  }
-  submission.uploads.clear();
-}
 
-function takeDraftSubmission(draft: SessionDraft, initialSession: InitialSessionState): Submission | undefined {
   if (draft && initialSession.takeDraft) {
     const taken = initialSession.takeDraft();
     let target!: Parameters<InitialSessionState['placeAttachments']>[0];
@@ -176,255 +138,26 @@ function takeDraftSubmission(draft: SessionDraft, initialSession: InitialSession
   }
 }
 
-function retryCreatedSession(
-  retry: PendingMessage,
-  input: InitialSessionState,
-  submission: Submission | undefined,
-  { draft, navigate, onClose, onCreated, setPendingMessage, setIsCreating, setDeliveryError, finishSubmission }: SessionCreationActions,
-): void {
-  if (submission) { submission.created = true; submission.filesUnsent = !!retry.files && !retry.placed; }
-  void sendOrdinaryMessage(retry, input, keepPlacedFiles(retry, submission, setPendingMessage)).then(
-    () => {
-      finishSubmission(submission);
-      setPendingMessage(null);
-      input.setPrompt((current) => retainNewerInput(retry.prompt, current));
-      draft?.completeHandoff();
-      onCreated?.({ projectId: retry.projectId, sessionId: retry.sessionId });
-      navigate('session', { projectId: retry.projectId, sessionId: retry.sessionId });
-      onClose();
-    },
-    (error) => {
-      finishSubmission(submission, true);
-      setDeliveryError(rawSessionFailure(error));
-      log.error('send message to created session failed', error);
-    },
-  ).finally(() => {
-    setIsCreating(false);
-  });
-}
-
-/**
- * The first turn as the new session carries it. Its files (`cardFiles`) are already in the folder of the chat it lands
- * in as a card; any other first turn with files is not queued at creation (`filesAfterCreation`): it is sent once the
- * session and its agent's DM exist (`sendOrdinaryMessage`).
- */
-function prepareFirstTurn(
-  baseSession: BaseSession, input: InitialSessionState, cardFiles: readonly TurnFile[], filesAfterCreation: boolean,
-  transport: FirstTurnTransport, agentCardChatId: string | undefined, draft: SessionDraft,
-) {
-  const files = [...cardFiles];
-  // ACP keeps the person's words, the files beside them. A terminal reads one text: the files' lines after the words.
-  const text = baseSession.type === 'acp' ? input.prompt.trim()
-    : [input.prompt.trim(), ...files.map(file => file.promptText)].filter(Boolean).join('\n\n');
-  // #2569 Context handed over with this draft rides beside the words where the first turn has room for host context (an
-  // ACP startup queue), as mention context does. Every other first turn carries the person's words only: the context is
-  // left out, ❌ appended to what the person sees as their message (#2589). The sample's files are in the project folder.
-  const handedContext = draft?.handoff?.hiddenContext;
-  const queued = transport === 'startup' && !filesAfterCreation;
-  const contextBeside = queued && baseSession.type === 'acp';
-  if (handedContext && !contextBeside) log.warn('a handed-over first turn has no channel for its hidden context; sending the words only', { transport });
-  const hiddenContext = [input.mentionContext, contextBeside ? handedContext : undefined].filter(Boolean).join('\n\n');
-  const initialMessageId = queued && agentCardChatId && text ? crypto.randomUUID() : undefined;
-  const session = queued
-    ? startupSessionWithFirstTurn(baseSession, text, files, hiddenContext, agentCardChatId, initialMessageId)
-    : baseSession;
-  return { text, session };
-}
-
-function startupSessionWithFirstTurn(
-  baseSession: BaseSession, text: string, files: TurnFile[], hiddenContext: string,
-  agentCardChatId: string | undefined, initialMessageId: string | undefined,
-): BaseSession {
-  const startupOrigin = 'session-page' as const;
-  return baseSession.type === 'acp'
-    ? {
-        ...baseSession,
-        startupOrigin,
-        initialMessageId,
-        ...(agentCardChatId && initialMessageId ? { taskChatId: agentCardChatId } : {}),
-        initialQueue: text || files.length
-          ? [{
-              text,
-              ...(files.length ? { files } : {}),
-              ...(hiddenContext ? { hiddenContext } : {}),
-              origin: 'manual' as const,
-            }]
-          : undefined,
-      }
-    : {
-        ...baseSession,
-        startupOrigin,
-        initialMessageId,
-        ...(agentCardChatId && initialMessageId ? { taskChatId: agentCardChatId } : {}),
-        initialPrompt: text || undefined,
-      };
-}
-
-function prepareNewSession(
-  { state, birthChatId, agentCardChatId, draft }: SessionCreationActions,
-  selectedProjectId: string,
-  sessionId: string,
-  input: InitialSessionState,
-  cardFiles: readonly TurnFile[],
-  baseSession: BaseSession,
-  transport: FirstTurnTransport,
-  pendingAttachmentCount: number,
-  submittedPrompt: string,
-) {
-  const deviceId = machineRegistry.machineOf(selectedProjectId);
-  // #1570 The session page opens before this session's platform preselection has been read (about half a second), and
-  // until then its composer shows a blank model button and no context ring. What was just picked here is that
-  // preselection: put it under the new id now; once the session exists it is read again and the answer replaces it.
-  // Only for a signed-in account (`key` is null without one): the entry belongs to an account, and a display aid never
-  // stands in the way of creating the session.
-  const selectionArgs = baseSession.type === 'acp' && input.provider
-    ? [sessionId, input.provider, 'acp', deviceId] as Parameters<typeof sessionPlatformSelection.set>[0]
-    : null;
-  const selectionKey = selectionArgs && sessionPlatformSelection.key(...selectionArgs) ? selectionArgs : null;
-  if (selectionKey) {
-    sessionPlatformSelection.set(selectionKey, { agentDefault: null, sessionSelection: input.platformModel ? { modelId: input.platformModel } : null });
-  }
-  const filesAfterCreation = pendingAttachmentCount > 0 && cardFiles.length === 0;
-  const { text, session } = prepareFirstTurn(baseSession, input, cardFiles, filesAfterCreation, transport, agentCardChatId, draft);
-  const message = (text || filesAfterCreation) && (transport === 'local-session' || filesAfterCreation)
-    ? {
-        projectId: selectedProjectId,
-        sessionId,
-        clientMessageId: crypto.randomUUID(),
-        prompt: submittedPrompt,
-        text,
-        ...(filesAfterCreation ? { files: { as: baseSession.type === 'acp' ? 'beside' as const : 'after-words' as const, byFile: new Map<File, TurnFile>() } } : {}),
-      } satisfies PendingMessage
-    : null;
-  const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
-  if (!resolvedWorkspaceConfig) {
-    throw new Error(`project ${selectedProjectId} has no workspace to run this session in`);
-  }
-  const createInput = {
-    projectId: selectedProjectId,
-    sessionConfig: {
-      version: '1' as const,
-      name: state.sessionName.effectiveSessionName,
-      linkedIssue: state.linkedType === 'issue' ? (state.linkedIssue ?? undefined) : undefined,
-      initialSession: session,
-    },
-    workspaceConfig: resolvedWorkspaceConfig,
-    // 对话里派的新任务(agentCardChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
-    // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
-    ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId) } } : {}),
-  };
-  return { createInput, message, selectionKey };
-}
-
-type PreparedNewSession = ReturnType<typeof prepareNewSession>;
-
-async function finishCreatedMessage(
-  { selectionKey, message }: PreparedNewSession,
-  input: InitialSessionState,
-  submission: Submission | undefined,
-  sessionId: string,
-  setPendingMessage: SessionCreationActions['setPendingMessage'],
-): Promise<void> {
-  if (submission) { submission.created = true; submission.filesUnsent = !!message?.files; }
-  if (selectionKey) void sessionPlatformSelection.refresh(...selectionKey);
-  input.clearSubmittedContextChoice?.();
-  // The new-session memory never stands in the way (L11 复核 58): the session is made, its first line sent and the
-  // box closed even when this computer cannot save what was picked — said in the log and in a light notice. Written
-  // once the session exists, not awaited: a first line that fails still leaves a started session to remember, so its
-  // retry needs no second write.
-  void input.rememberStartedConfiguration(sessionId).catch((error: unknown) => {
-    log.error('remember the started configuration failed', { error: error instanceof Error ? error.message : String(error) });
-    toast({ title: translateSessionMessage('session.newSessionMemoryNotSaved'), description: messageForUser(error), tier: 'warning' });
-  });
-  if (message) {
-    // Held as pending first: a failure (a file that did not go in, a send that failed) is retried as this message,
-    // ❌ by creating another task.
-    setPendingMessage(message);
-    await sendOrdinaryMessage(message, input, keepPlacedFiles(message, submission, setPendingMessage));
-    setPendingMessage(null);
-  } else for (const { id } of input.pendingAttachmentFiles()) input.dropAttachment(id);
-}
-
-function settleCreatedSession(
-  { draft, navigate, onClose, onCreated, agentCardChatId, finishSubmission, setDeliveryError }: SessionCreationActions,
-  input: InitialSessionState, submittedPrompt: string, submission: Submission | undefined,
-  selectedProjectId: string, sessionId: string, openedOptimistically: boolean,
-): void {
-  if (!submission) input.setPrompt((current) => retainNewerInput(submittedPrompt, current));
-  finishSubmission(submission);
-  setDeliveryError(null);
-  draft?.completeHandoff();
-  onCreated?.({ projectId: selectedProjectId, sessionId });
-  // @@@start-failure-exit - A task dispatched from a chat stays in the chat because its card lands there; a task
-  // whose workspace could not be prepared never lands one. Staying would leave the person with no card, no task and
-  // no reason, so it opens like any other new task: the session's own failure screen says why and retries.
-  if (agentCardChatId && sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error') {
-    navigate('session', { projectId: selectedProjectId, sessionId });
-  } else if (agentCardChatId) {
-    void rpcOn(machineRegistry.machineOf(selectedProjectId) ?? null).sessionTimeline.sessionStart({ conversationId: sessionId }).then((started) => {
-      if (!started.ok) log.warn('start a session nobody opens failed', { sessionId, error: started.error });
-    });
-  }
-  if (!openedOptimistically) onClose();
-}
-
-function handleCreationFailure(
-  { navigate, finishSubmission, pendingMessage, setDeliveryError }: SessionCreationActions,
-  error: unknown, submission: Submission | undefined, openedOptimistically: boolean,
-): void {
-  // @@@5173 已知的建任务失败带着领域语义过来 ⇒ 成句在这里发生,给用户看的是产品文案。
-  // ❌ 别再把 `createSession failed: <type>` 这种开发者诊断串铺给用户 —— 那条路上文案分岔
-  // (「正在被替换,稍后重试」vs「没装,去装」)会被整个抹平成同一句看不懂的话。
-  //
-  const failure: SessionFailure = error instanceof SessionCreationFailedError
-    ? error.failure
-    : rawSessionFailure(error);
-  finishSubmission(submission, true);
-  if (openedOptimistically && !submission?.created) navigate('new-session');
-  setDeliveryError(failure);
-  log.error(pendingMessage() ? 'send message to created session failed' : 'create session failed', error);
-}
-
-function launchSessionCreation(
-  sessionManager: SessionManager,
-  prepared: PreparedNewSession,
-  selectedProjectId: string,
-  sessionId: string,
-  input: InitialSessionState,
-  submission: Submission | undefined,
-  submittedPrompt: string,
-  actions: SessionCreationActions,
-): void {
-  const { beforeCreate, agentCardChatId, navigate, onClose, draft, setPendingMessage, setDeliveryError, pendingMessage, setIsCreating } = actions;
-  const { createInput } = prepared;
-  // #6264 别的机器上还没装所选的家:先在那台机器上装好再建(装不上就不建,原因说出来)。
-  let openedOptimistically = false;
-  void (beforeCreate ? beforeCreate() : Promise.resolve()).then(() => sessionManager.createSession(createInput, {
-    onOptimistic: () => {
-      if (agentCardChatId) return;
-      openedOptimistically = true;
-      navigate('session', { projectId: selectedProjectId, sessionId });
-      onClose();
-    },
-  })).then(() => finishCreatedMessage(prepared, input, submission, sessionId, setPendingMessage))
-    .then(
-      () => settleCreatedSession(actions, input, submittedPrompt, submission, selectedProjectId, sessionId, openedOptimistically),
-      (error: unknown) => handleCreationFailure(actions, error, submission, openedOptimistically),
-    ).catch((error: unknown) => {
-      if (draft) log.error('finish created session failed', error);
-      else {
-        const failure: SessionFailure = error instanceof SessionCreationFailedError
-          ? error.failure
-          : rawSessionFailure(error);
-        setDeliveryError(failure);
-        log.error(pendingMessage() ? 'send message to created session failed' : 'create session failed', error);
-      }
-    }).finally(() => {
-      setIsCreating(false);
-    });
-}
-
-function useCreationState(initialSession: InitialSessionState, selectedProjectId: string | undefined) {
+export function useCreateSessionCallback({
+  selectedProjectId,
+  state,
+  initialSession,
+  navigate,
+  onClose,
+  onCreated,
+  birthChatId,
+  agentCardChatId,
+  beforeCreate,
+}: UseCreateSessionCallbackParams): {
+  handleCreateSession: () => void;
+  canCreate: boolean;
+  /**
+   * @@@5173 领域语义,❌ 不是成好句的文案。成句发生在渲染边界(见 session-failure.ts 的开篇约定):
+   * 这样切换语言时一条**已经显示出来的**错误会跟着变,而且这个 hook 不必持有 translator ——
+   * 一旦持有,它就要求调用方套 MessageProvider,而它的 21 条既有用例都是裸渲染的。
+   */
+  deliveryError: SessionFailure | null;
+} {
   const creatingRef = useRef(false);
   const pendingMessageRef = useRef<PendingMessage | null>(null);
   const draft = initialSession.draft;
@@ -463,65 +196,6 @@ function useCreationState(initialSession: InitialSessionState, selectedProjectId
     else setLocalDeliveryError(failure);
   }, [draft, deliveryMachine, deliveryLeg]);
 
-  return { draft, isCreating, creating, setIsCreating, pendingMessage, setPendingMessage, deliveryError, setDeliveryError, cardFilesIn };
-}
-
-function retryOrCreateSession(
-  actions: SessionCreationActions,
-  selectedProjectId: string | undefined,
-  initialSession: InitialSessionState,
-  cardFiles: readonly TurnFile[],
-  firstTurnTransport: FirstTurnTransport,
-  pendingAttachmentCount: number,
-  submission?: Submission,
-): void {
-  const { pendingMessage, finishSubmission, setIsCreating } = actions;
-  const input = submission?.input ?? initialSession;
-  const submittedPrompt = input.prompt;
-  const retry = pendingMessage();
-  if (retry) {
-    retryCreatedSession(retry, input, submission, actions);
-    return;
-  }
-
-  if (!selectedProjectId) { finishSubmission(submission, true); setIsCreating(false); return; }
-  const sessionManager = getSessionManagerStore(selectedProjectId);
-  if (!sessionManager) { finishSubmission(submission, true); setIsCreating(false); return; }
-  // 权限档不在这里分面:聊天页那一面的**默认**已经由 useInitialSessionState 解析进
-  // `input.permissionMode`,所以 composer 上显示的就是落库的(@@@5597-draft-decides)。
-  const sessionId = crypto.randomUUID();
-  const baseSession = buildInitialSession(input, {
-    startupOrigin: 'session-page',
-    id: sessionId,
-  });
-  if (!baseSession) { finishSubmission(submission, true); setIsCreating(false); return; }
-  const prepared = prepareNewSession(actions, selectedProjectId, sessionId, input, cardFiles, baseSession, firstTurnTransport, pendingAttachmentCount, submittedPrompt);
-  launchSessionCreation(sessionManager, prepared, selectedProjectId, sessionId, input, submission, submittedPrompt, actions);
-}
-
-export function useCreateSessionCallback({
-  selectedProjectId,
-  state,
-  initialSession,
-  navigate,
-  onClose,
-  onCreated,
-  birthChatId,
-  agentCardChatId,
-  beforeCreate,
-}: UseCreateSessionCallbackParams): {
-  handleCreateSession: () => void;
-  canCreate: boolean;
-  /**
-   * @@@5173 领域语义,❌ 不是成好句的文案。成句发生在渲染边界(见 session-failure.ts 的开篇约定):
-   * 这样切换语言时一条**已经显示出来的**错误会跟着变,而且这个 hook 不必持有 translator ——
-   * 一旦持有,它就要求调用方套 MessageProvider,而它的 21 条既有用例都是裸渲染的。
-   */
-  deliveryError: SessionFailure | null;
-} {
-  const { draft, isCreating, creating, setIsCreating, pendingMessage, setPendingMessage, deliveryError, setDeliveryError, cardFilesIn } =
-    useCreationState(initialSession, selectedProjectId);
-
   const submittedText = initialSession.prompt.trim();
   // 首轮的投递通道:唯一定义在 firstTurnTransportOf。
   const firstTurnTransport = firstTurnTransportOf({
@@ -546,18 +220,207 @@ export function useCreateSessionCallback({
   // 是**建不出来**:❌ 不给用户造出一具他以后打不开的空壳。主进程的闸是第二道。
   //
   // 判据是「这一轮带了内容」,❌ 不是「打了字」:**纯图片也是首轮**,所以这里读的是 hasTurnContent。
-  const canCreate = !isCreating && (canRetry || eligibleForNewSession(selectedProjectId, hasTurnContent, state, initialSession));
+  const canCreate = !isCreating && (
+    canRetry || (
+      !!selectedProjectId
+      && hasTurnContent
+      && state.isValid
+      // 「还没选智能体」不是错误。未选 agent 时也必须挡住建任务。
+      && !!initialSession.provider
+      && !initialSession.providerError
+      && !!getSessionManagerStore(selectedProjectId)
+    )
+  );
 
   const finishSubmission = useCallback((submission: Submission | undefined, failed = false) => {
-    finishDraftSubmission(draft, submission, failed);
+    if (!submission || !draft) return;
+    const restore = failed && composerDrafts.has(draft);
+    const withFiles = !submission.created || submission.filesUnsent;
+    if (restore) draft.restore(submission.draft, withFiles);
+    if (!restore || !withFiles) for (const { chip } of submission.draft.pending) {
+      if (chip.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(chip.previewUrl);
+    }
+    submission.uploads.clear();
   }, [draft]);
 
   const createSessionNow = useCallback((cardFiles: readonly TurnFile[], submission?: Submission) => {
-    const actions: SessionCreationActions = {
-      state, birthChatId, agentCardChatId, beforeCreate, navigate, onClose, onCreated,
-      draft, pendingMessage, setPendingMessage, setIsCreating, setDeliveryError, finishSubmission,
+    const input = submission?.input ?? initialSession;
+    const submittedPrompt = input.prompt;
+
+    const retry = pendingMessage();
+    if (retry) {
+      if (submission) { submission.created = true; submission.filesUnsent = !!retry.files && !retry.placed; }
+      void sendOrdinaryMessage(retry, input, keepPlacedFiles(retry, submission, setPendingMessage)).then(
+        () => {
+          finishSubmission(submission);
+          setPendingMessage(null);
+          input.setPrompt((current) => retainNewerInput(retry.prompt, current));
+          draft?.completeHandoff();
+          onCreated?.({ projectId: retry.projectId, sessionId: retry.sessionId });
+          navigate('session', { projectId: retry.projectId, sessionId: retry.sessionId });
+          onClose();
+        },
+        (error) => {
+          finishSubmission(submission, true);
+          setDeliveryError(rawSessionFailure(error));
+          log.error('send message to created session failed', error);
+        },
+      ).finally(() => {
+        setIsCreating(false);
+      });
+      return;
+    }
+
+    if (!selectedProjectId) { finishSubmission(submission, true); setIsCreating(false); return; }
+    const sessionManager = getSessionManagerStore(selectedProjectId);
+    if (!sessionManager) { finishSubmission(submission, true); setIsCreating(false); return; }
+    // 权限档不在这里分面:聊天页那一面的**默认**已经由 useInitialSessionState 解析进
+    // `input.permissionMode`,所以 composer 上显示的就是落库的(@@@5597-draft-decides)。
+    const sessionId = crypto.randomUUID();
+    const baseSession = buildInitialSession(input, {
+      startupOrigin: 'session-page',
+      id: sessionId,
+    });
+    if (!baseSession) { finishSubmission(submission, true); setIsCreating(false); return; }
+    const deviceId = machineRegistry.machineOf(selectedProjectId);
+    const destination = { projectId: selectedProjectId, sessionId };
+    /**
+     * The first turn as the new session carries it. Its files (`cardFiles`) are already in the folder of the chat it lands
+     * in as a card; any other first turn with files is not queued at creation (`filesAfterCreation`): it is sent once the
+     * session and its agent's DM exist (`sendOrdinaryMessage`).
+     */
+    const filesAfterCreation = pendingAttachmentCount > 0 && cardFiles.length === 0;
+    const queued = firstTurnTransport === 'startup' && !filesAfterCreation;
+    const prepareTurn = () => {
+      const files = [...cardFiles];
+      // ACP keeps the person's words, the files beside them. A terminal reads one text: the files' lines after the words.
+      const text = baseSession.type === 'acp' ? input.prompt.trim()
+        : [input.prompt.trim(), ...files.map(file => file.promptText)].filter(Boolean).join('\n\n');
+      // #2569 Context handed over with this draft rides beside the words where the first turn has room for host context (an
+      // ACP startup queue), as mention context does. Every other first turn carries the person's words only: the context is
+      // left out, ❌ appended to what the person sees as their message (#2589). The sample's files are in the project folder.
+      const handedContext = draft?.handoff?.hiddenContext;
+      const contextBeside = queued && baseSession.type === 'acp';
+      if (handedContext && !contextBeside) log.warn('a handed-over first turn has no channel for its hidden context; sending the words only', { transport: firstTurnTransport });
+      const hiddenContext = [input.mentionContext, contextBeside ? handedContext : undefined].filter(Boolean).join('\n\n');
+      const initialMessageId = queued && agentCardChatId && text ? crypto.randomUUID() : undefined;
+      const startup = { startupOrigin: 'session-page' as const, initialMessageId,
+        ...(agentCardChatId && initialMessageId ? { taskChatId: agentCardChatId } : {}) };
+      const session = !queued ? baseSession : baseSession.type === 'acp'
+        ? {
+            ...baseSession,
+            ...startup,
+            initialQueue: text || files.length ? [{
+              text, ...(files.length ? { files } : {}), ...(hiddenContext ? { hiddenContext } : {}), origin: 'manual' as const,
+            }] : undefined,
+          }
+        : { ...baseSession, ...startup, initialPrompt: text || undefined };
+      return { text, session };
     };
-    retryOrCreateSession(actions, selectedProjectId, initialSession, cardFiles, firstTurnTransport, pendingAttachmentCount, submission);
+    const prepare = () => {
+      // #1570 The session page opens before this session's platform preselection has been read (about half a second), and
+      // until then its composer shows a blank model button and no context ring. What was just picked here is that
+      // preselection: put it under the new id now; once the session exists it is read again and the answer replaces it.
+      // Only for a signed-in account (`key` is null without one): the entry belongs to an account, and a display aid never
+      // stands in the way of creating the session.
+      const selectionArgs = baseSession.type === 'acp' && input.provider
+        ? [sessionId, input.provider, 'acp', deviceId] as Parameters<typeof sessionPlatformSelection.set>[0]
+        : null;
+      const selectionKey = selectionArgs && sessionPlatformSelection.key(...selectionArgs) ? selectionArgs : null;
+      if (selectionKey) {
+        sessionPlatformSelection.set(selectionKey, { agentDefault: null, sessionSelection: input.platformModel ? { modelId: input.platformModel } : null });
+      }
+      const { text, session } = prepareTurn();
+      const message = (text || filesAfterCreation) && (firstTurnTransport === 'local-session' || filesAfterCreation)
+        ? {
+            ...destination,
+            clientMessageId: crypto.randomUUID(),
+            prompt: submittedPrompt,
+            text,
+            ...(filesAfterCreation ? { files: { as: baseSession.type === 'acp' ? 'beside' as const : 'after-words' as const, byFile: new Map<File, TurnFile>() } } : {}),
+          } satisfies PendingMessage
+        : null;
+      const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
+      if (!resolvedWorkspaceConfig) throw new Error(`project ${selectedProjectId} has no workspace to run this session in`);
+      const createInput = {
+        projectId: selectedProjectId,
+        sessionConfig: {
+          version: '1' as const,
+          name: state.sessionName.effectiveSessionName,
+          linkedIssue: state.linkedType === 'issue' ? (state.linkedIssue ?? undefined) : undefined,
+          initialSession: session,
+        },
+        workspaceConfig: resolvedWorkspaceConfig,
+        // 对话里派的新任务(agentCardChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
+        // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
+        ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId) } } : {}),
+      };
+      return { createInput, message, selectionKey };
+    };
+    const { createInput, message, selectionKey } = prepare();
+    // #6264 别的机器上还没装所选的家:先在那台机器上装好再建(装不上就不建,原因说出来)。
+    const reportFailure = (error: unknown) => {
+      // @@@5173 已知的建任务失败带着领域语义过来 ⇒ 成句在这里发生,给用户看的是产品文案。
+      // ❌ 别再把 `createSession failed: <type>` 这种开发者诊断串铺给用户 —— 那条路上文案分岔
+      // (「正在被替换,稍后重试」vs「没装,去装」)会被整个抹平成同一句看不懂的话。
+      //
+      setDeliveryError(error instanceof SessionCreationFailedError ? error.failure : rawSessionFailure(error));
+      log.error(pendingMessage() ? 'send message to created session failed' : 'create session failed', error);
+    };
+    let openedOptimistically = false;
+    void (beforeCreate ? beforeCreate() : Promise.resolve()).then(() => sessionManager.createSession(createInput, {
+      onOptimistic: () => {
+        if (agentCardChatId) return;
+        openedOptimistically = true;
+        navigate('session', { projectId: selectedProjectId, sessionId });
+        onClose();
+      },
+    })).then(async () => {
+      if (submission) { submission.created = true; submission.filesUnsent = !!message?.files; }
+      if (selectionKey) void sessionPlatformSelection.refresh(...selectionKey);
+      input.clearSubmittedContextChoice?.();
+      // The new-session memory never stands in the way (L11 复核 58): the session is made, its first line sent and the
+      // box closed even when this computer cannot save what was picked — said in the log and in a light notice. Written
+      // once the session exists, not awaited: a first line that fails still leaves a started session to remember, so its
+      // retry needs no second write.
+      void input.rememberStartedConfiguration(sessionId).catch((error: unknown) => {
+        log.error('remember the started configuration failed', { error: error instanceof Error ? error.message : String(error) });
+        toast({ title: translateSessionMessage('session.newSessionMemoryNotSaved'), description: messageForUser(error), tier: 'warning' });
+      });
+      if (message) {
+        // Held as pending first: a failure (a file that did not go in, a send that failed) is retried as this message,
+        // ❌ by creating another task.
+        setPendingMessage(message);
+        await sendOrdinaryMessage(message, input, keepPlacedFiles(message, submission, setPendingMessage));
+        setPendingMessage(null);
+      } else for (const { id } of input.pendingAttachmentFiles()) input.dropAttachment(id);
+    }).then(() => {
+      if (!submission) input.setPrompt((current) => retainNewerInput(submittedPrompt, current));
+      finishSubmission(submission);
+      setDeliveryError(null);
+      draft?.completeHandoff();
+      onCreated?.({ ...destination });
+      // @@@start-failure-exit - A task dispatched from a chat stays in the chat because its card lands there; a task
+      // whose workspace could not be prepared never lands one. Staying would leave the person with no card, no task and
+      // no reason, so it opens like any other new task: the session's own failure screen says why and retries.
+      if (agentCardChatId && sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error') {
+        navigate('session', destination);
+      } else if (agentCardChatId) {
+        void rpcOn(machineRegistry.machineOf(selectedProjectId) ?? null).sessionTimeline.sessionStart({ conversationId: sessionId }).then((started) => {
+          if (!started.ok) log.warn('start a session nobody opens failed', { sessionId, error: started.error });
+        });
+      }
+      if (!openedOptimistically) onClose();
+    }, (error: unknown) => {
+      finishSubmission(submission, true);
+      if (openedOptimistically && !submission?.created) navigate('new-session');
+      reportFailure(error);
+    }).catch((error: unknown) => {
+      if (draft) log.error('finish created session failed', error);
+      else reportFailure(error);
+    }).finally(() => {
+      setIsCreating(false);
+    });
   }, [
     selectedProjectId,
     pendingMessage,
@@ -587,8 +450,8 @@ export function useCreateSessionCallback({
     if (retry) { createSessionNow([], retry.files && !retry.placed ? takeDraftSubmission(draft, initialSession) : undefined); return; }
     const submission = takeDraftSubmission(draft, initialSession);
     const input = submission?.input ?? initialSession;
-    // A first turn that lands as a card in a chat (prepareFirstTurn) carries its files into that chat's folder first;
-    // a file already there from an earlier try that did not create the task is not placed again (`cardFilesIn`).
+    // A first turn that lands as a card in a chat carries its files into that chat's folder first; a file already there
+    // from an earlier try that did not create the task is not placed again (`cardFilesIn`).
     const card = firstTurnTransport === 'startup' && agentCardChatId && input.prompt.trim() && input.attachments.length > 0 ? agentCardChatId : null;
     void Promise.resolve().then(() => card ? input.placeAttachments(() => turnFileTarget(async () => card), cardFilesIn(card)) : []).then((cardFiles) => {
       if (!cardFiles) throw new Error('Not every attachment went into the chat\'s folder');

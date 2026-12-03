@@ -257,17 +257,12 @@ function normalizeDeviceActions<T extends DeviceActionSummary>(
   if (!Array.isArray(raw.actions)) return null
   const actions: T[] = []
   for (const item of raw.actions) {
-    if (!isRecord(item)) continue
-    const name = typeof item.name === 'string' ? item.name : ''
-    if (!name) continue
-    actions.push(readAction(item, readActionSummary(item, name)))
+    if (!isRecord(item) || typeof item.name !== 'string' || !item.name) continue
+    actions.push(readAction(item, readActionSummary(item, item.name)))
   }
-  return {
-    v,
-    ...(typeof raw.timezone === 'string' && raw.timezone ? { timezone: raw.timezone } : {}),
-    actions,
-    ...withSwitchedOff(raw.switched_off),
-  }
+  const timezone = typeof raw.timezone === 'string' ? raw.timezone : ''
+  const switchedOff = readSwitchedOff(raw.switched_off)
+  return { v, ...(timezone ? { timezone } : {}), actions, ...(switchedOff.length ? { switched_off: switchedOff } : {}) }
 }
 
 /** One listed action's summary: each field read from the item, with its default when absent or unknown. */
@@ -279,7 +274,7 @@ function readActionSummary(item: Record<string, unknown>, name: string): DeviceA
     : undefined
   return {
     name,
-    group: typeof item.group === 'string' ? item.group : name.split('.')[0] ?? name,
+    group: typeof item.group === 'string' ? item.group : name.split('.')[0],
     title: typeof item.title === 'string' ? item.title : name,
     risk,
     confirm,
@@ -289,12 +284,11 @@ function readActionSummary(item: Record<string, unknown>, name: string): DeviceA
   }
 }
 
-function withSwitchedOff(raw: unknown): { switched_off?: DeviceActionsSwitchedOff[] } {
-  if (!Array.isArray(raw)) return {}
-  const off = raw.filter(isRecord).flatMap((item) =>
+function readSwitchedOff(raw: unknown): DeviceActionsSwitchedOff[] {
+  if (!Array.isArray(raw)) return []
+  return raw.filter(isRecord).flatMap((item) =>
     typeof item.group === 'string' && item.group && typeof item.detail === 'string' && item.detail ? [{ group: item.group, detail: item.detail }] : []
   )
-  return off.length > 0 ? { switched_off: off } : {}
 }
 
 /** 这个动作所在的分组被它的 App 关掉了:回那一条,否则 null。 */

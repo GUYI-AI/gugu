@@ -16,16 +16,6 @@ import { RefreshFailed } from '../ui/RefreshFailed'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { SettingsChoice } from './SettingsChoice'
 
-function useFileStorageView(userId: string | undefined) {
-  const row = useReplica(ownSettings, userId ? ['user'] : null)
-  const devices = useReplica(devicesModel, userId ? [] : null)
-  const current = devices.state === 'value' ? devices.value.find((device) => device.is_current_device) ?? null : undefined
-  const state = row.state === 'value' && current !== undefined ? { config: row.value, storage: parseFileStorage(row.value), current } : null
-  const failure = row.state === 'error' ? row.error : devices.state === 'error' ? devices.error : null
-  const loadFailed = failure ? messageForUser(failure) : ''
-  return { row, devices, state, loadFailed }
-}
-
 /**
  * 「文件存储与读取」(owner 10-27):上面是仪表盘(FileStorageDashboard,只算自己上传的),下面一组设置。
  * 「从这台设备发的文件」(owner 11-28,D4):每台设备一份,这里改的是这台设备的;别的设备的在「设置 → 设备」里各自那一行
@@ -38,7 +28,9 @@ export function FileStorageSection({ onBack }: { onBack: () => void }) {
   useSettingsDetail('file-storage', t('fileStorage.title'), onBack)
   const { user } = useAuth()
   const userId = user?.id
-  const { row, devices, state, loadFailed } = useFileStorageView(userId)
+  const row = useReplica(ownSettings, userId ? ['user'] : null)
+  const devices = useReplica(devicesModel, userId ? [] : null)
+  const failure = row.state === 'error' ? row.error : devices.state === 'error' ? devices.error : null
   const [saveFailed, setSaveFailed] = useState('')
   const load = () => { void ownSettings.refresh('user'); void devicesModel.refresh() }
 
@@ -46,17 +38,17 @@ export function FileStorageSection({ onBack }: { onBack: () => void }) {
   const saving = (write: Promise<unknown>) => { setSaveFailed(''); write.catch((cause: unknown) => { setSaveFailed(messageForUser(cause)); load() }) }
   const update = (change: Partial<FileStorage>) => { if (userId) saving(writeFileStorage(userId, change)) }
 
-  if (loadFailed) {
-    return <SettingsPage><SettingsGroup title={t('fileStorage.settingsTitle')}>
-      <SettingsRow description={loadFailed} control={<Button variant="secondary" size="sm" onClick={load}>{t('fileStorage.retry')}</Button>} />
-    </SettingsGroup></SettingsPage>
-  }
-  if (!state) return <SettingsPage><FileStorageDashboard /><SettingsGroup title={t('fileStorage.settingsTitle')}>
+  const description = failure ? messageForUser(failure) : ''
+  if (description) return <SettingsPage><SettingsGroup title={t('fileStorage.settingsTitle')}>
+    <SettingsRow description={description} control={<Button variant="secondary" size="sm" onClick={load}>{t('fileStorage.retry')}</Button>} />
+  </SettingsGroup></SettingsPage>
+  if (row.state !== 'value' || devices.state !== 'value') return <SettingsPage><FileStorageDashboard /><SettingsGroup title={t('fileStorage.settingsTitle')}>
     <SettingsRow title={t('fileStorage.kept')} description={t('fileStorage.keptHint')} control={<Unknown className="h-[var(--control-h-md)] w-28" />} />
   </SettingsGroup></SettingsPage>
 
-  const { storage, current: here } = state
-  const uploads = here ? deviceUploads(state.config, here.device_id, here.capabilities.connect_via) : true
+  const storage = parseFileStorage(row.value)
+  const here = devices.value.find(device => device.is_current_device)
+  const uploads = !here || deviceUploads(row.value, here.device_id, here.capabilities.connect_via)
   return (
     <SettingsPage data-testid="settings-file-storage">
       <FileStorageDashboard />

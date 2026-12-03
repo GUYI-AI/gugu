@@ -6,7 +6,7 @@
  * 和日历的删除同一个做法(见 calendar.ts 开头):confirm 'always' + confirmsItself,没带 confirmed 先读出那一条再问。
  */
 import { DEVICE_ACTION_CONFIRMED_ARG } from '@gugu/core/shared/deviceActions'
-import { bad, MAC_PRIVACY, ok, requestHelperPermission, str, TIME_HINT, type ActionFamily, type Args } from '../catalog'
+import { bad, bool, MAC_PRIVACY, ok, requestHelperPermission, str, TIME_HINT, type ActionFamily, type Args } from '../catalog'
 import {
   ASK_MESSAGE,
   askFirst,
@@ -40,6 +40,7 @@ interface ReminderRow {
 const PRIORITY_PROP = { type: 'string', enum: ['high', 'medium', 'low', 'none'] }
 const COLOR_PROP = { type: 'string', description: 'Hex color like #FF9500' }
 const colorProblem = (args: Args) => (args.color !== undefined && !/^#?[0-9a-f]{6}$/i.test(str(args, 'color')) ? 'color must be a hex color like #FF9500' : null)
+const listIdProblem = (args: Args) => str(args, 'list_id') ? null : 'list_id is required (from reminders.lists)'
 const stringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === 'string' && v.trim().length > 0)
 
 /** 建 / 改共用的检查。 */
@@ -129,7 +130,7 @@ export function createRemindersFamily(): ActionFamily {
           additionalProperties: false,
         },
         run: async (args, ctx) => ok(await helper(ctx, 'reminders.lists.list', defined({
-          writable_only: typeof args.writable_only === 'boolean' ? args.writable_only : undefined,
+          writable_only: bool(args, 'writable_only'),
           source_id: str(args, 'source_id') || undefined,
         }))),
       },
@@ -142,7 +143,7 @@ export function createRemindersFamily(): ActionFamily {
         risk: 'low',
         confirm: 'never',
         input_schema: { type: 'object', required: ['list_id'], properties: { list_id: { type: 'string' } }, additionalProperties: false },
-        validate: (args) => (str(args, 'list_id') ? null : 'list_id is required (from reminders.lists)'),
+        validate: listIdProblem,
         run: async (args, ctx) => ok(await helper(ctx, 'reminders.lists.get', { list_id: str(args, 'list_id'), count: true })),
       },
       {
@@ -188,11 +189,8 @@ export function createRemindersFamily(): ActionFamily {
           properties: { list_id: { type: 'string' }, name: { type: 'string' }, color: COLOR_PROP },
           additionalProperties: false,
         },
-        validate: (args) => {
-          if (!str(args, 'list_id')) return 'list_id is required (from reminders.lists)'
-          if (!str(args, 'name') && !str(args, 'color')) return 'pass name and/or color'
-          return colorProblem(args)
-        },
+        validate: (args) => listIdProblem(args)
+          ?? (str(args, 'name') || str(args, 'color') ? colorProblem(args) : 'pass name and/or color'),
         run: async (args, ctx) => ok(await helper(ctx, 'reminders.lists.update', defined({
           list_id: str(args, 'list_id'),
           name: str(args, 'name') || undefined,
@@ -209,7 +207,7 @@ export function createRemindersFamily(): ActionFamily {
         confirm: 'always',
         confirmsItself: true,
         input_schema: { type: 'object', required: ['list_id'], properties: { list_id: { type: 'string' }, ...CONFIRMED_PROP }, additionalProperties: false },
-        validate: (args) => (str(args, 'list_id') ? null : 'list_id is required (from reminders.lists)'),
+        validate: listIdProblem,
         async run(args, ctx) {
           const id = str(args, 'list_id')
           if (args[DEVICE_ACTION_CONFIRMED_ARG] !== true) {

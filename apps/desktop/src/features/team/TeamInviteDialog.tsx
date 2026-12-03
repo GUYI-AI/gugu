@@ -52,10 +52,9 @@ export function TeamInviteDialog({ resend, onClose, onSaved }: { resend?: TeamMe
   const raw = useSyncExternalStore(subscribe, () => store.raw(email))
   const stored = useMemo(() => { try { return { intent: store.decode(raw, email), unavailable: false } } catch { return { intent: null, unavailable: true } } }, [store, raw, email])
   const unavailable = initial.unavailable || stored.unavailable, created = settled?.invitation_created === true
-  // A kept command is one whose outcome is still unknown.
-  // An address that already has a seat is guidance, not a failed send: its one line is the reason, without "not created".
-  // A command is stored before it is sent; while that request runs its outcome is pending, not unconfirmed.
+  // A stored command has an unknown outcome once its request stops. While the request runs it is pending.
   const unsettled = busy ? null : stored.intent
+  // A version conflict already explains that the address has a seat.
   const status = unavailable ? 'inviteStorageUnavailable' : settled?.delivery.reason_code === 'version_conflict' ? null
     : settled ? inviteOutcome(settled, Boolean(result)) : unsettled ? 'inviteOutcomeUnknown' : null
   async function send() {
@@ -77,12 +76,12 @@ export function TeamInviteDialog({ resend, onClose, onSaved }: { resend?: TeamMe
           if (failure) store.noteReceipt(command.email, command.idempotency_key, failure.receipt)
           else store.noteRefusal(command.email, command.idempotency_key, cause)
         } catch { setError(t('inviteStorageUnavailable')); return }
-      }
-      if (command && failure) {
-        if (invitationSettled(failure.receipt)) { setSettled(failure.receipt); setResult(failure.invitation) }
-        // A receipt is the result: its status line says what happened. The refusal code only explains an invitation that was not created.
-        if (failure.receipt.invitation_created === true) { await onSaved(); return }
-        if (failure.receipt.invitation_created === null) return
+        if (failure) {
+          if (invitationSettled(failure.receipt)) { setSettled(failure.receipt); setResult(failure.invitation) }
+          // The receipt says what happened. The refusal code only explains an invitation that was not created.
+          if (failure.receipt.invitation_created === true) { await onSaved(); return }
+          if (failure.receipt.invitation_created === null) return
+        }
       }
       setError(!resend && cause instanceof TeamApiError && cause.code === 'version_conflict' ? t('inviteAlreadyInvited') : teamErrorCopy(cause, t))
     } finally { setBusy(false) }

@@ -23,7 +23,10 @@ vi.mock('electron', () => ({
 vi.mock('./apps-root', () => ({ appsService: () => ({ get: () => ({ rootDir: '/synthetic', manifest: { apiVersion: 30 } }),
   isEnabled: () => true, hasCapability: () => true, grantedHosts: () => [] }) }));
 vi.mock('./app-session', () => ({ configureAppSession: vi.fn() }));
-vi.mock('./bridge-preload-path', () => ({ resolveAppBridgePreload: () => '/synthetic/preload.cjs' }));
+vi.mock('../app-pages/webview', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../app-pages/webview')>(),
+  resolveAppBridgePreload: () => '/synthetic/preload.cjs',
+}));
 vi.mock('./projection-session', () => ({ projectionSessionProject: async () => 'project' }));
 vi.mock('../sessions/session-events', () => ({ sessionEvents: { on: vi.fn() } }));
 vi.mock('../projects/project-events', () => ({ projectEvents: { on: vi.fn() } }));

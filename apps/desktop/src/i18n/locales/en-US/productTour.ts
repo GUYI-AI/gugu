@@ -14,7 +14,6 @@ export default {
   "pause": "Pause",
   "replay": "Replay",
   "retry": "Retry",
-  "filmFailed": "The film cannot play right now. Try again.",
   "close": "Close",
   "steps": {
     "assistant": {
@@ -49,8 +48,7 @@ export default {
   "help": {
     "label": "Help & tour",
     "resume": "Continue the tour {{current}} / {{total}}",
-    "restart": "Start the tour over",
-    "films": "Watch feature films"
+    "restart": "Start the tour over"
   },
   "feature": {
     "split": {

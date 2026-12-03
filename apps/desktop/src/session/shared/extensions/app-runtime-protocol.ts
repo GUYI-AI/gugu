@@ -971,32 +971,32 @@ function isEmptyYjsUpdate(update: Uint8Array): boolean {
   return update.length === 2 && update[0] === 0 && update[1] === 0;
 }
 
-export function readFrameHead(frame: Uint8Array): FrameHead | null {
+function readKeyedFrame<T>(frame: Uint8Array, read: (r: Reader, key: string, type: number) => T): T | null {
   try {
     const r = new Reader(frame);
-    const key = r.varString();
-    const type = r.varUint();
-    const syncStep = type === FRAME_TYPE.Sync ? r.varUint() : undefined;
-    let carriesUpdate = false;
-    if (syncStep === SYNC_UPDATE) carriesUpdate = true;
-    else if (syncStep === SYNC_STEP_2) carriesUpdate = !isEmptyYjsUpdate(r.varBytes());
-    return { key, type, syncStep, carriesUpdate };
+    return read(r, r.varString(), r.varUint());
   } catch {
     return null;
   }
 }
 
+export function readFrameHead(frame: Uint8Array): FrameHead | null {
+  return readKeyedFrame(frame, (r, key, type) => {
+    const syncStep = type === FRAME_TYPE.Sync ? r.varUint() : undefined;
+    let carriesUpdate = false;
+    if (syncStep === SYNC_UPDATE) carriesUpdate = true;
+    else if (syncStep === SYNC_STEP_2) carriesUpdate = !isEmptyYjsUpdate(r.varBytes());
+    return { key, type, syncStep, carriesUpdate };
+  });
+}
+
 /** The Yjs update a Sync frame carries (Step 2 or Update), or null for any other frame. */
 export function readFrameUpdate(frame: Uint8Array): Uint8Array | null {
-  try {
-    const r = new Reader(frame);
-    r.varString();
-    if (r.varUint() !== FRAME_TYPE.Sync) return null;
+  return readKeyedFrame(frame, (r, _key, type) => {
+    if (type !== FRAME_TYPE.Sync) return null;
     const step = r.varUint();
     return step === SYNC_UPDATE || step === SYNC_STEP_2 ? r.varBytes() : null;
-  } catch {
-    return null;
-  }
+  });
 }
 
 /** A lone Ping / Pong byte: the only frames without a routing key. */
@@ -1021,43 +1021,33 @@ export function encodeReadOnlySyncReply(key: string): Uint8Array {
   return new Writer().varString(key).varUint(FRAME_TYPE.Sync).varUint(SYNC_STEP_2).varBytes(Uint8Array.of(0, 0)).toBytes();
 }
 
+type AuthAnswer = { key: string; ok: true } | { key: string; ok: false; reason: string };
+
 /** The service's answer to an Auth frame, when that is what `frame` is. */
-export function readAuthAnswer(frame: Uint8Array): { key: string; ok: true } | { key: string; ok: false; reason: string } | null {
-  try {
-    const r = new Reader(frame);
-    const key = r.varString();
-    if (r.varUint() !== FRAME_TYPE.Auth) return null;
+export function readAuthAnswer(frame: Uint8Array): AuthAnswer | null {
+  return readKeyedFrame<AuthAnswer | null>(frame, (r, key, type) => {
+    if (type !== FRAME_TYPE.Auth) return null;
     const kind = r.varUint();
     if (kind === AUTH_AUTHENTICATED) return { key, ok: true };
     if (kind === AUTH_PERMISSION_DENIED) return { key, ok: false, reason: r.done ? 'permission-denied' : r.varString() };
     return null;
-  } catch {
-    return null;
-  }
+  });
 }
 
 /** The service closing one document connection (`Close`, e.g. `removed-from-group`), when that is what `frame` is. */
 export function readCloseFrame(frame: Uint8Array): { key: string; reason: string } | null {
-  try {
-    const r = new Reader(frame);
-    const key = r.varString();
-    if (r.varUint() !== FRAME_TYPE.Close) return null;
+  return readKeyedFrame(frame, (r, key, type) => {
+    if (type !== FRAME_TYPE.Close) return null;
     return { key, reason: r.done ? '' : r.varString() };
-  } catch {
-    return null;
-  }
+  });
 }
 
 /** The service's save acknowledgement (`SyncStatus`), when that is what `frame` is. */
 export function readSyncStatus(frame: Uint8Array): { key: string; saved: boolean } | null {
-  try {
-    const r = new Reader(frame);
-    const key = r.varString();
-    if (r.varUint() !== FRAME_TYPE.SyncStatus) return null;
+  return readKeyedFrame(frame, (r, key, type) => {
+    if (type !== FRAME_TYPE.SyncStatus) return null;
     return { key, saved: r.varUint() === 1 };
-  } catch {
-    return null;
-  }
+  });
 }
 
 /**

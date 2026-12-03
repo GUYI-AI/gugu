@@ -6,7 +6,9 @@ import { clickElement, createNode, createReactHarness, waitForCondition } from '
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async () => ({ scanAgentHomes: async () => ({ success: true, data: [] }) }),
 }))
-vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: { kind: 'electron' } }))
+vi.mock('../../../../apps/desktop/src/platform', () => ({
+  platform: { kind: 'electron', capabilities: { phoneAgentHost: false } },
+}))
 const io = vi.hoisted(() => ({
   firstRunDoneHere: vi.fn((_userId: string) => false),
   rememberFirstRunDone: vi.fn(),

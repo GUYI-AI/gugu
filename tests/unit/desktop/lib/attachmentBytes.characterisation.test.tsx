@@ -222,7 +222,7 @@ it('defers an offscreen read and revokes only the owned URL after unmounting', a
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:owned-photo')
 })
 
-it('keeps the sending preview until its replacement decodes and never revokes the sender URL', async () => {
+it.each(['shown', 'unmounted'] as const)('keeps ownership when a decoding replacement is %s', async outcome => {
   const decoding = Promise.withResolvers<void>()
   const decode = vi.fn(() => decoding.promise)
   const revoke = vi.fn()
@@ -236,16 +236,25 @@ it('keeps the sending preview until its replacement decodes and never revokes th
   })
   const harness = createReactHarness()
   files.kept.mockResolvedValue(blob)
+  let mounted = true
   try {
     await harness.render(<View file={{ kind: 'url', url: 'blob:sender' }} />)
     expect(harness.container.textContent).toBe('blob:sender')
     await harness.render(<View given={metadata} />)
     expect(decode).toHaveBeenCalledOnce()
     expect(harness.container.textContent).toBe('blob:sender')
+    if (outcome === 'unmounted') {
+      harness.cleanup()
+      mounted = false
+    }
+    expect(revoke).not.toHaveBeenCalled()
     await act(async () => { decoding.resolve() })
-    expect(harness.container.textContent).toBe('blob:replacement')
+    if (mounted) {
+      expect(harness.container.textContent).toBe('blob:replacement')
+      expect(revoke).not.toHaveBeenCalled()
+    }
   } finally {
-    harness.cleanup()
+    if (mounted) harness.cleanup()
   }
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:replacement')
 })

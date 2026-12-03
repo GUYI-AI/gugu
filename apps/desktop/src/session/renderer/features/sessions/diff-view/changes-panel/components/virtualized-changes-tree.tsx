@@ -1,4 +1,3 @@
-import type { GitChange } from '@gugu/session-core/git';
 import { GrowingList } from '@gugu/session-ui/react/growing-list';
 import { ChevronDown, ChevronRight } from '@/lib/icons'
 import { useCallback, useMemo, useState } from 'react';
@@ -9,24 +8,11 @@ import {
 } from '@renderer/features/sessions/file-tree/tree-utils';
 import { FileMark, FolderMark } from '@gugu/session-ui/file-mark';
 import { cn } from '@renderer/utils/utils';
-import { ChangeStatusAffordance, type ChangeRow } from './changes-list-item';
+import { CHANGE_ROW_HEIGHT, ChangeStatusAffordance, type ChangeRow } from './changes-list-item';
+import type { VirtualizedChangesListProps } from './virtualized-changes-list';
 import { buildChangesTree } from './changes-tree-utils';
 
 import { STATE_LAYERS } from '@renderer/lib/ui/state-layers';
-
-interface VirtualizedChangesTreeProps<T extends ChangeRow = GitChange> {
-  changes: T[];
-  rootPath?: string;
-  onSelectChange?: (change: T) => void;
-  onDoubleClickChange?: (change: T) => void;
-  isSelected?: (path: string) => boolean;
-  onToggleSelect?: (path: string) => void;
-  onPrefetch?: (change: T) => void;
-  activePath?: string;
-  className?: string;
-}
-
-const ITEM_HEIGHT = 28;
 
 export function VirtualizedChangesTree<T extends ChangeRow>({
   changes,
@@ -38,7 +24,7 @@ export function VirtualizedChangesTree<T extends ChangeRow>({
   onPrefetch,
   activePath,
   className,
-}: VirtualizedChangesTreeProps<T>) {
+}: VirtualizedChangesListProps<T>) {
   const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(() => new Set());
 
   const tree = useMemo(() => buildChangesTree(changes, rootPath), [changes, rootPath]);
@@ -73,12 +59,12 @@ export function VirtualizedChangesTree<T extends ChangeRow>({
       count={visibleRows.length}
       getKey={(index) => `${visibleRows[index]!.node.type}:${visibleRows[index]!.node.path}`}
       gap={2}
-      estimateSize={() => ITEM_HEIGHT}
+      estimateSize={() => CHANGE_ROW_HEIGHT}
       overscan={5}
       renderLine={(index) => {
           const row = visibleRows[index]!;
           const node = row.node;
-          const style: React.CSSProperties = { height: ITEM_HEIGHT };
+          const style: React.CSSProperties = { height: CHANGE_ROW_HEIGHT };
           if (node.type === 'directory') {
             const expanded = isChainExpanded(row.chain, expandedPaths);
             return (

@@ -30,7 +30,8 @@ const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).p
 const ONE_SHOT_DIGEST_BYTES = 64 * 1024 ** 2
 /** A whole Blob's sha256 (hex), the fastest way this runtime has (@@@native-file-sha256). */
 export async function blobSha256(blob: Blob): Promise<string> {
-  const subtle = globalThis.crypto?.subtle
+  const runtime: { crypto?: { subtle?: SubtleCrypto } } = globalThis
+  const subtle = runtime.crypto?.subtle
   if (!nodeCrypto && subtle && blob.size <= ONE_SHOT_DIGEST_BYTES) return hex(new Uint8Array(await subtle.digest('SHA-256', await blob.arrayBuffer())))
   const hash = fileSha256.create()
   try {

@@ -3,7 +3,7 @@ import { remoteSettlementGap } from '@gugu/session-core/session-record/contract'
 import { AgentQuestionCard } from './AgentQuestionCard'
 import { AgentPermissionBand } from './AgentPermissionBand'
 import { SettlementCard } from '@/components/session-watch/TimelineView'
-import { latestAgentQuestion } from '@/lib/agentQuestion'
+import { latestAgentQuestion } from '../../lib/agents/agentQuestion'
 import { passwordAskOf } from '@gugu/core/shared/passwordBetaProtocol'
 import { PasswordRequestDock } from '@/session/renderer/features/apps/session-password-request'
 

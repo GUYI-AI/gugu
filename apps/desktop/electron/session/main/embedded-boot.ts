@@ -22,19 +22,17 @@ import { resumeHostUpdate } from './core/agent-status/resume-host-update'
 export { readCurrentActivityInput } from './core/sessions/session-activity-source'
 import '@main/core/activity/collector' // load order only: used by ./boot-services
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
-import { openLink } from './core/apps/gugu-links'
+import { openLink, setSessionOpening } from './core/apps/gugu-links'
 import './core/sessions/spawn-model-selection' // load order only: used by ./agent-session-start
 import './core/automations/actions/deliverToAgent' // load order only: used by ./boot-prepare
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
-import './core/apps/apps-root' // load order only: used by ./core/apps/host-app-management
+import { appsService } from './core/apps/apps-root' // also loaded here for ./core/apps/host-app-management
 import '@shared/extensions/app-identity' // load order only: used by ./core/apps/host-app-management
 import './core/apps/preinstalled-apps' // load order only: used by ./boot-services
-import './core/apps/first-run-apps' // load order only: used by ./boot-prepare
-import './core/apps/first-run-record' // load order only: used by ./boot-prepare
+import './core/apps/first-run-apps' // load order only: used by ./boot-prepare, including first-run-record
 import './core/agents/agent-homes' // load order only: used by ./boot-lifecycle
-import './core/apps/auto-update-apps' // load order only: used by ./boot-services
-import './core/apps/app-programs' // load order only: used by ./core/apps/host-app-management
+import './core/apps/auto-update-apps' // load order only: boot services and App program, background and relay dependencies
 import './core/apps/app-session-snapshot' // load order only: used by ./core/apps/host-app-management
 // 每次检测前重新读用户当前 PATH 的注入口 —— 实现(refreshUserPath)住宿主,理由见
 // utils/userEnv.ts 的 setUserPathRefresher 注释:那个模块有模块级状态,跨 bundle
@@ -78,21 +76,13 @@ export { connectionLocal } from './core/app/connection-local'
 import '@main/app/webview-policy' // load order only: used by ./boot-prepare
 import '@main/core/files/preview-protocol' // load order only: used by ./boot-prepare
 import {
-  setAppHostWindowChannel as configureAppHostWindowChannel,
-  type AppHostWindowChannel,
-} from '@main/core/apps/app-bridge-relay'
-import {
-  pushAppStateToAllSurfaces,
-  pushContextToAllSurfaces,
-} from '@main/core/apps/app-bridge'
-import './core/apps/app-program-surface' // load order only: used by ./boot-prepare
+  captureSessionpageProjectionViewer, notifyAppAgentsChanged,
+} from '@main/core/apps/app-bridge' // also loads app-program-surface for ./boot-prepare
 import '@main/core/apps/app-agent-actions' // load order only: used by ./core/apps/host-app-management
-import '@main/core/apps/app-agents' // load order only: used by ./core/sessions/host-session-feeds
+import { heardAgentEvent, spawnAgentForApp } from '@main/core/apps/app-agents'
 import '@main/core/apps/consent-in-session' // load order only: used by ./core/apps/host-app-management
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/apps/host-app-management
-import { closeCheckPages } from '@main/core/apps/app-check'
-import '@main/core/apps/app-look-picture' // load order only: used by ./core/apps/host-app-management
-import '@main/core/apps/app-background' // load order only: used by ./boot-services and ./boot-shutdown
+import { closeCheckPages } from '@main/core/apps/app-check' // also loads app-look-picture for host App management
 import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
@@ -167,6 +157,7 @@ import {
   sessionCallerFacts,
   setRemotePaneOpener,
   setRemoteSessionViewers,
+  setTabAppManifestReader,
   type SessionAction,
   type SessionCallerContext,
 } from '@main/core/sessions/session-orchestration'
@@ -203,10 +194,8 @@ import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
 import { hasPendingSessionNames, loadSessionNames, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
 import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
-import { answerAppMessage } from '@main/core/apps/app-send'
-import { answerAppCall } from '@main/core/apps/app-call-from-machine'
-export { spawnAgentForApp } from '@main/core/apps/app-agents'
-export { answerAppMessage, answerAppCall, setAgentSessionHost }
+import { answerAppCall, answerAppMessage } from '@main/core/apps/app-call-from-machine'
+export { answerAppMessage, answerAppCall, spawnAgentForApp, setAgentSessionHost }
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
 import { setLogFileOwner } from '@main/lib/file-logger'
 import '@main/core/sessions/session-message-router' // load order only: used by ./boot-database
@@ -319,16 +308,7 @@ export {
   setEmdashLocalSessionSource,
   type LocalSessionSource,
 } from '@main/core/session-import/host-source'
-// @@@2374 — 扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)最后一步必须回到宿主
-// 那个渲染器。宿主的 renderer 通道住在 main.js 里,会话页这一侧 import 不到它——相对 import
-// 只会把那个模块**再打一份**进本 bundle,而那一份的窗口永远是 null。所以走注入。
-export type { AppHostWindowChannel }
-export function setAppHostWindowChannel(channel: AppHostWindowChannel | null): void {
-  configureAppHostWindowChannel(channel, {
-    pushAppState: pushAppStateToAllSurfaces,
-    pushContext: pushContextToAllSurfaces,
-  })
-}
+export { setAppHostWindowChannel, type AppHostWindowChannel }
 import '@main/core/resource-monitor/resource-sampler' // load order only: used by ./boot-lifecycle
 import '@main/core/dependencies/dependency-managers' // load order only: used by ./boot-lifecycle
 import '@main/core/dependencies/mise-installer' // load order only: used by ./boot-lifecycle
@@ -362,7 +342,11 @@ import { initializeSessionHostDatabase } from './boot-database'
 import { prepareSessionHost, type SessionHostBootOptions } from './boot-prepare'
 import { connectSessionHostServices, initializeSessionHostSettings, prepareSessionHostApps } from './boot-services'
 import { createSessionHostShutdown } from './boot-shutdown'
-import { createHostAppManagement, sweepAppSessionLeftovers } from './core/apps/host-app-management'
+import {
+  createHostAppManagement, prepareAppHostAtBoot, appHostShutdown,
+  emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture,
+  installAppBridgeRelay, setAppHostWindowChannel, type AppHostWindowChannel,
+} from './core/apps/host-app-management'
 import {
   installAppAgentChangeFeed,
   installPlatformCheckpointFeed,
@@ -386,6 +370,7 @@ export type EmdashRpcRouter = typeof rpcRouter
  */
 /** 咕咕 server(server-entry.ts):同一份主进程,没有窗口、没有渲染层。 */
 const HEADLESS_SERVER = process.env.GUGU_SERVER_MODE === '1'
+setTabAppManifestReader((id) => appsService().list().extensions.find(({ manifest }) => manifest.id === id)?.manifest)
 
 export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
   // #6264 没有窗口:会话里的 open_in_tab 送到正看着这条会话的桌面,❌ 问一个不存在的渲染层干等超时(remote-pane.ts)。
@@ -433,7 +418,7 @@ export type { SessionHostBootOptions } from './boot-prepare'
  * 宿主无关的 boot 核心:Electron 桌面 app 与无头宿主共用同一序列,只在 browserFeatures 上分叉。
  */
 export async function bootSessionHostCore(options: SessionHostBootOptions): Promise<void> {
-  const { ipcMain, firstRun, migrateAgentHomes, priorProfile, browserFeatures } = prepareSessionHost(options, HEADLESS_SERVER)
+  const { ipcMain, firstRun, migrateAgentHomes, priorProfile, browserFeatures } = prepareSessionHost(options, HEADLESS_SERVER, installAppBridgeRelay)
 
   await initializeSessionHostDatabase()
   installSessionHostLifecycle(publishSessionLifeView, migrateAgentHomes, priorProfile)
@@ -444,11 +429,12 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   await initializeSessionHostProxy()
 
   const { updateInterrupted, lastExit, presenceReconciliation } = await recoverInterruptedSessionHostWork()
-  prepareSessionHostApps(browserFeatures, firstRun, sweepAppSessionLeftovers)
+  prepareSessionHostApps(browserFeatures, () => prepareAppHostAtBoot(browserFeatures, firstRun))
   await initializeSessionHostSettings(setStopActivityCollector)
   connectSessionHostServices({
     browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
-    installPlatformCheckpointFeed, installAppAgentChangeFeed, onAgentStatus,
+    installPlatformCheckpointFeed, onAgentStatus, openLink,
+    installAppAgentChangeFeed: () => installAppAgentChangeFeed(heardAgentEvent, notifyAppAgentsChanged),
     ensureEmdashSession, cancelEmdashTurn,
   })
 
@@ -462,7 +448,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   setStopDatabaseMaintenance(installDatabaseMaintenance(browserFeatures))
 }
 
-const { disposeEmdashModule, setStopActivityCollector, setStopDatabaseMaintenance } = createSessionHostShutdown()
+const { disposeEmdashModule, setStopActivityCollector, setStopDatabaseMaintenance } = createSessionHostShutdown(appHostShutdown.stopBackgrounds, appHostShutdown.stopPrograms)
 export { disposeEmdashModule }
 
 // @@@sessionpage TASKPAGE-FUSION — module-boundary CONTROL-CHANNEL entries (owner #43: the host reaches
@@ -480,13 +466,13 @@ export { disposeEmdashModule }
  */
 const { runEmdashExtensionAction, emdashExtensionCheckAvailable } = createHostAppManagement(HEADLESS_SERVER)
 export { runEmdashExtensionAction, emdashExtensionCheckAvailable }
-export { emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture } from './core/apps/host-app-management'
+export { emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture }
 
 /**
  * #6387 系统交给咕咕的一条链接(gugu://ext/<扩展>/<tab>/…)。不是扩展链接的原样说「不是」,
  * 宿主据此不理它;失败带原因回去,由宿主按用户语言告诉人 —— 人点了链接正在等。
  */
-export { setSessionOpening } from '@main/core/apps/gugu-links'
+export { setSessionOpening }
 
 export async function openEmdashLink(url: string): Promise<LinkOpenOutcome> {
   return await openLink(url)
@@ -686,7 +672,7 @@ export { emdashSessionpageSessionFacts, sessionpageSessionDigest } from './core/
  * DB / pty / services」那条规矩 —— 伸手进去的代价就是上面这种「读得到、发不出」。
  */
 export { createSessionpageSessionDeviceRpcHandlers } from './core/session-timeline/device-rpc'
-export { captureSessionpageProjectionViewer } from './core/apps/app-bridge'
+export { captureSessionpageProjectionViewer }
 /** #6264 经云端中转的附件:这台机器取中转桶的实现(宿主按自己的登录态拼好交回给上面那组处理器)。 */
 
 export { sessionpageBootFailures, sessionpageVersionSwitchActivity } from './core/sessions/host-activity'

@@ -587,7 +587,7 @@ export const ComposerForStore = observer(function ComposerForStore({
 
   const canSwitchDuringReply = !store.isTransient
     && store.session?.sessionState.current().lifecycle === 'working'
-    && !!store.session?.activeTurn.current();
+    && !!store.runningTurn;
   const lockedForTurn = !canSwitchDuringReply && store.modelLockedForTurn(providerCapabilities?.acp.liveSettings?.model);
   const sessionModelOptions = useMemo(() => {
     // 能力声明还没到 ⇒ 还答不出「哪些能当场换」:❌ 不拿「未声明」去判(那会把整张菜单暂时置灰)。
@@ -777,7 +777,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     const selection = composerModelSelection(model);
     const source = selection.source === 'platform' ? 'platform' : 'own';
     const label = sessionModelOptions?.[model]?.name ?? selection.modelId;
-    const reply = store.session?.sessionState.current().lifecycle === 'working' ? store.session.activeTurn.current() : null;
+    const reply = store.session?.sessionState.current().lifecycle === 'working' ? store.runningTurn : null;
     writingModel.current = true;
     try {
       if (reply) toast({ tier: 'info', title: translate('chat.modelSwitchContinuing', { model: label }), position: 'bottom-right' });
@@ -802,7 +802,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   // a switch made while replying (`applyReload` with its id, 1b361b96). The MCP, permission and manual restarts still ask.
   const restartOntoModel = useCallback((target: RestartTarget) => {
     const reply = !store.isTransient && store.session?.sessionState.current().lifecycle === 'working'
-      ? store.session.activeTurn.current() : null;
+      ? store.runningTurn : null;
     if (reply) toast({ tier: 'info', title: translate('chat.modelSwitchContinuing', { model: target.label }), position: 'bottom-right' });
     return applyReload(target, reply?.id);
   }, [store, translate, applyReload]);
@@ -837,7 +837,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       const plan = planForOption(optionId);
       const session = store.session;
       const reply = !store.isTransient && session?.sessionState.current().lifecycle === 'working'
-        ? session.activeTurn.current() : null;
+        ? store.runningTurn : null;
       if (reply && (plan.kind === 'hot' || plan.kind === 'reload')) {
         const source = composerModelSelection(optionId).source === 'platform' ? 'platform' : 'own';
         const label = sessionModelOptions?.[optionId]?.name ?? runtimeModelId(plan.modelId) ?? plan.modelId;

@@ -1,4 +1,4 @@
-import type { AgentRunningStateKey } from './agentRunningVerb'
+import type { AgentRunningStateKey } from './agents/agentRunningVerb'
 
 export interface RunningToken {
   id: string

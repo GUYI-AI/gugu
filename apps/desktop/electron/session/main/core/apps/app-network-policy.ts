@@ -3,7 +3,7 @@ import {
   requestHeaderValue,
   setResponseHeader,
   type ResponseHeaders,
-} from '@main/core/shared/response-headers';
+} from '../../../../foundation/response-headers';
 import { isLoopbackOrPrivateHost } from '@shared/extensions/manifest';
 import { APP_SCHEME } from '@shared/extensions/partition';
 import { networkHostVerdict } from '@shared/extensions/network-host';

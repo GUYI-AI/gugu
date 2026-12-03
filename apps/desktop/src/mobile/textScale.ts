@@ -38,8 +38,9 @@ function textScale(): TextScale {
 }
 
 /** A role's px size at the current scale; the one curve both CSS (tokens.css) and canvas measurement use. */
-export function scaledTextPx(px: number, scale: TextScale = textScale()): number {
-  return px * (px >= 20 ? scale.title : scale.body)
+export function scaledTextPx(px: number): number {
+  const { body, title } = textScale()
+  return px * (px >= 20 ? title : body)
 }
 
 export function installTextScale(): void {

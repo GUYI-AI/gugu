@@ -1,12 +1,5 @@
-// @@@task-web-host / #6264 会话页宿主协议的客户端一侧,与「帧怎么过线」无关(照 VS Code Agent Host:
-// 本机走进程内 IPC,远端走同一套帧)。承载 preload 那五个方法里要过线的四个:
-//   invoke(channel, ...args) → result   eventSend(channel, data)   eventOn(channel)   wire 端口
-// 线有两种:浏览器形态的 WebSocket(src/lib/session-host-ws-client.ts)、别的机器的设备连接
-// (SSH / 咕咕云,由咕咕壳经 remote-hosts 桥给)。宿主一侧见 electron/session/main/host-ws/frame-host.ts。
-//
-// 连接策略:首次调用时懒连;断线后 invoke 直接拒绝(不静默排队——排队会让界面看起来「卡住」),
-// 按退避重连;重连成功后 eventOn 的订阅仍在(订阅是本地表,线上的订阅重报一遍),wire 端口由 session-wire 的
-// reconnecting 传输重开。
+// @@@task-web-host / #6264 会话宿主客户端:同一套帧走 WebSocket 或设备连接,宿主见 host-ws/frame-host.ts。
+// 懒连接、失败退避;断线的请求直接拒绝。重连时重报事件订阅,session-wire 负责重开端口。
 import type { Unsubscribe } from '@gugu/session-shared'
 import type { WireMessage, WireTransport } from '@gugu/session-wire'
 import {
@@ -18,34 +11,27 @@ import {
   type HostWsServerMessage,
 } from './host-ws-protocol'
 
-/** 一条接上了的线。send 在线已断时抛错。 */
 export type SessionHostPipe = {
-  /** `heartbeat` = 这一帧只是心跳:管道可以按「探活」对待它(例如等应答等得更短),❌ 当成要办的事。 */
+  /** 管道可给心跳使用更短的探活超时。 */
   send(frame: string | Uint8Array, kind?: 'heartbeat'): void
   close(): void
 }
 
-/** 开一条线:接上了才 resolve;之后收到的帧与断开经 handlers 报回来。 */
 export type SessionHostPipeOpener = ((handlers: {
   onFrame(frame: string | Uint8Array): void
-  /** `handoff`:计划内换线(这条窗口所在的频道换到了另一条通道上),❌ 断线 —— 客户端当场开新窗口,状态记成 switching。 */
+  /** `handoff`:计划内换线,立即重开,状态记为 switching。 */
   onClose(reason: string, options?: { handoff?: boolean }): void
 }) => Promise<SessionHostPipe>) & {
-  /**
-   * 听「那台机器上的宿主刚(重新)起来了」。挂在客户端「想连着它」的整段上(开线中、退避等着、窗口开着),❌ 挂在某一条管道上 ——
-   * 宿主起来那一刻,客户端多半正停在「上一次开线超时了、下一拍还没到」的空档里,那时没有管道。返回取消听。
-   */
+  /** 整个客户端监听宿主上线,包括当前没有管道的退避期间。返回取消监听。 */
   watchPeerRestart?(onRestart: () => void): () => void
 }
 
-/** 用户可见的三句断连文案(由调用方注入本地化文案;传输层不认 i18n)。 */
+/** 用户可见的断连文案,本地化由调用方负责。 */
 export type SessionHostClientMessages = {
   hostNotConnected: string
   hostConnectionLost: string
   hostUnreachable: string
-  /** 开线被拒:那台机器上的咕咕太旧(`server_outdated`)。 */
   hostTooOld: string
-  /** 开线被拒:这一端的咕咕对那台机器太旧(`client_outdated`)。 */
   clientTooOld: string
 }
 
@@ -65,34 +51,27 @@ export type SessionHostBridgeApi = {
   requestWirePort(channel: string): Promise<void>
 }
 
-/**
- * `switching`:计划内换线(开机时到那台机器的频道从咕咕云换到设备连接):旧窗口随旧频道关了、新窗口正在开。
- * 这不是断线 —— 界面照「通着」画(machine-clients),新窗口开好就回到 open;开不成才落到 closed。
- */
+/** `switching`:计划内换线,界面保持在线,直到新窗口开好或开线失败。 */
 export type SessionHostConnectionState = 'connecting' | 'open' | 'switching' | 'closed'
 
 export type SessionHostHello = { protocol: number; appVersion: string | null }
 
 export type SessionHostClient = {
   api: SessionHostBridgeApi
-  /** 直接拿一条 wire 传输(不经 window.postMessage 交端口;别的机器用它,可断线重开)。 */
   openWireTransport(channel: string): Promise<WireTransport>
   state(): SessionHostConnectionState
   onStateChange(cb: (state: SessionHostConnectionState) => void): () => void
-  /** 最近一次接上时宿主报的版本;还没接上过 = null。 */
   hello(): SessionHostHello | null
   connect(): Promise<void>
-  /** 别等退避了,现在就再连一次(那台机器刚上线 / 刚登上)。 */
   reconnectNow(options?: { automatic?: boolean }): void
   close(): void
 }
 
 export type SessionHostClientOptions = {
-  /** 连不上 / 断了时抛出去的那几句话;给函数 = 每次抛的时候现取(界面语言、机器名可能变了)。 */
+  /** 函数形式在出错时现取,反映当前语言、机器名。 */
   messages?: Partial<SessionHostClientMessages> | (() => Partial<SessionHostClientMessages>)
-  /** 超过这么久一帧都没收到 = 线已死(宿主每拍都发 hb)。 */
   staleMs?: number
-  /** 量「多久没收到帧」的钟;单测注入。默认 Date.now:设备深睡时它照走,宿主那边的钟也照走。 */
+  /** 默认 Date.now,包含设备深睡时间。 */
   now?: () => number
   /** 只要订了的频道(sub / unsub)。经网络连别的机器时要开,❌ 让整台机器的事件都推过来。 */
   subscribeEvents?: boolean
@@ -103,9 +82,7 @@ export type SessionHostClientOptions = {
   subscribeReachability?: (listener: () => void) => () => void
   /** A version refusal is retried automatically only after this advertised peer version changes. */
   peerVersion?: () => string | null
-  /** 重连退避上限。 */
   retryMaxMs?: number
-  /** 宿主为某个 wire channel 宣告了端口、又没人经 openWireTransport 等它时:交给页面(浏览器形态)。 */
   deliverPortToPage?: (channel: string, port: MessagePort) => void
   warn?: (message: string, detail?: Record<string, unknown>) => void
   /** 开线失败的原始原因(判「那台机器太旧」这类要看原因的场合)。 */
@@ -162,16 +139,12 @@ function createSessionHostRuntime(open: SessionHostPipeOpener, options: SessionH
     const given = typeof options.messages === 'function' ? options.messages() : options.messages
     return given?.[key] ?? DEFAULT_MESSAGES[key]
   }
-  const staleMs = options.staleMs ?? HOST_WS_STALE_MS
-  const now = options.now ?? Date.now
   const heartbeatMs = options.heartbeatMs ?? 0
-  // 这边被冻住多久宿主就可能已经关窗:宿主一整拍(HOST_WS_HEARTBEAT_MS)没收到这边任何东西就关。冻住之前这边最后一次
-  // 发东西最早在「一个心跳周期」之前(WebSocket 路由浏览器即时回 pong,算 0),所以这边冻住超过 一拍 − 心跳周期 时,
-  // 宿主可能已经数满一整拍了。可能 ≠ 已经:到这个数只探活,由管道裁决(见 @@@silent-window)。
+  const now = options.now ?? Date.now
+  const warn = options.warn ?? (() => undefined)
+  // 宿主一拍没收到帧就关窗;冻住前可能已经过了一个客户端心跳周期。
   const frozenMs = HOST_WS_HEARTBEAT_MS - heartbeatMs
   if (frozenMs <= 0) throw new Error(`[session-host] heartbeatMs ${heartbeatMs} must be shorter than the host beat ${HOST_WS_HEARTBEAT_MS}`)
-  const retryMaxMs = options.retryMaxMs ?? 5000
-  const warn = options.warn ?? (() => undefined)
   return {
     open,
     options,
@@ -180,20 +153,18 @@ function createSessionHostRuntime(open: SessionHostPipeOpener, options: SessionH
     peerVersion: () => options.peerVersion?.() ?? null,
     now: () => now(),
     warn: (message, detail) => warn(message, detail),
-    staleMs,
+    staleMs: options.staleMs ?? HOST_WS_STALE_MS,
     frozenMs,
     heartbeatMs,
-    retryMaxMs,
+    retryMaxMs: options.retryMaxMs ?? 5000,
     pipe: null,
     generation: 0,
     lastSeenAt: 0,
-    // The last real watchdog tick remains unchanged while the renderer is frozen.
     lastTickAt: 0,
     watchdog: null,
     beat: null,
     state: 'closed',
     opening: null,
-    // Abandon the physical opening so its callers can follow the replacement.
     abandonOpening: null,
     lastHello: null,
     nextId: 1,
@@ -214,8 +185,7 @@ function createSessionHostRuntime(open: SessionHostPipeOpener, options: SessionH
 }
 
 function refusalUnchanged(runtime: SessionHostRuntime): boolean {
-  // Without a version source (for example the browser WebSocket adapter), a
-  // later explicit connect is the only available signal that the peer changed.
+  // Without advertised versions, a later explicit connect can retry.
   if (!runtime.versionRefusal || !runtime.options.peerVersion) return false
   const currentVersion = runtime.peerVersion()
   return currentVersion === null || runtime.versionRefusal.version === currentVersion
@@ -227,36 +197,32 @@ function setState(runtime: SessionHostRuntime, next: SessionHostConnectionState)
   for (const cb of [...runtime.stateListeners]) cb(next)
 }
 
-function send(runtime: SessionHostRuntime, message: HostWsClientMessage): void {
+function send(runtime: SessionHostRuntime, message: HostWsClientMessage, kind?: 'heartbeat'): void {
   if (!runtime.pipe || runtime.state !== 'open') throw new Error(runtime.failureText('hostNotConnected'))
-  runtime.pipe.send(encodeHostWsMessage(message))
+  const frame = encodeHostWsMessage(message)
+  if (kind) runtime.pipe.send(frame, kind)
+  else runtime.pipe.send(frame)
 }
 
-function trySend(runtime: SessionHostRuntime, message: HostWsClientMessage): void {
+function trySend(runtime: SessionHostRuntime, message: HostWsClientMessage, kind?: 'heartbeat'): void {
   try {
-    send(runtime, message)
+    send(runtime, message, kind)
   } catch {
     /* 断着:重连时订阅会重报 */
   }
 }
 
-// 心跳标明是心跳:管道据此把它当探活(设备连接上那一问回得慢 = 对面没了,见 remoteSessionHost)。
 function sendHeartbeat(runtime: SessionHostRuntime): void {
-  if (!runtime.pipe || runtime.state !== 'open') return
-  try {
-    runtime.pipe.send(encodeHostWsMessage({ t: 'hb' }), 'heartbeat')
-  } catch {
-    /* 断着:重连之后照常 */
-  }
+  // Device links treat a slow heartbeat reply as peer loss. Mark it separately from application traffic.
+  if (runtime.pipe && runtime.state === 'open') trySend(runtime, { t: 'hb' }, 'heartbeat')
 }
 
 function failAll(runtime: SessionHostRuntime, reason: string): void {
   // Keep the transport failure structured: callers can retry after the host reconnects.
-  const disconnected = () => Object.assign(new Error(reason), { code: 'unreachable' })
-  for (const { reject } of runtime.pending.values()) reject(disconnected())
-  runtime.pending.clear()
-  for (const { reject } of runtime.awaitingPorts.values()) reject(disconnected())
-  runtime.awaitingPorts.clear()
+  for (const requests of [runtime.pending, runtime.awaitingPorts]) {
+    for (const { reject } of requests.values()) reject(Object.assign(new Error(reason), { code: 'unreachable' }))
+    requests.clear()
+  }
   for (const port of runtime.pagePorts.values()) port.close()
   runtime.pagePorts.clear()
   for (const sink of runtime.wirePorts.values()) for (const cb of [...sink.onDisconnect]) cb()
@@ -269,10 +235,8 @@ function settleHostRequest(runtime: SessionHostRuntime, message: Extract<HostWsS
   runtime.pending.delete(message.id)
   if (message.ok) entry.resolve(message.value)
   else {
-    const error = new Error(message.error.message)
-    error.name = message.error.name
-    if (message.error.code) Object.assign(error, { code: message.error.code })
-    entry.reject(error)
+    const { message: text, name, code } = message.error
+    entry.reject(Object.assign(new Error(text), { name }, code ? { code } : {}))
   }
 }
 
@@ -292,7 +256,7 @@ function registerHostPort(runtime: SessionHostRuntime, message: Extract<HostWsSe
   if (runtime.directChannels.has(message.channel)) {
     runtime.wirePorts.set(message.port, { onMessage: new Set(), onDisconnect: new Set() })
   } else {
-    // 与 preload 的 window.postMessage({kind: '<ch>:port'}, '*', [port]) 同构:一头交给页面,另一头泵到线上。
+    // 和 preload 一样,一端交给页面,另一端转发到宿主。
     const { port1, port2 } = new MessageChannel()
     runtime.pagePorts.set(message.port, port2)
     port2.onmessage = (ev) => {
@@ -337,7 +301,6 @@ function handleHostFrame(runtime: SessionHostRuntime, message: HostWsServerMessa
     case 'port': return registerHostPort(runtime, message)
     case 'pm': return deliverHostPortFrame(runtime, message)
     case 'pc': return closeHostPort(runtime, message)
-    default: return
   }
 }
 
@@ -357,49 +320,50 @@ function stopTimers(runtime: SessionHostRuntime): void {
   runtime.beat = null
 }
 
-function onClosed(runtime: SessionHostRuntime, gen: number, reason: string, handoff = false): void {
-  if (gen !== runtime.generation) return
-  // 开着的窗口因为计划内换线而关:当场开新的那条(❌ 等 1 s 退避),这一段 ❌ 记成断线(2026-10-27「每次打开都闪一下」)。
-  const switching = handoff && runtime.state === 'open'
-  runtime.generation += 1
-  runtime.pipe = null
-  stopTimers(runtime)
-  runtime.opening = null
-  runtime.abandonOpening?.()
-  runtime.abandonOpening = null
-  setState(runtime, switching ? 'switching' : 'closed')
-  // 原因进日志,用户文案只留下一步(user-copy-leak 棘轮)。
-  runtime.warn(switching ? 'session page host switched channel; opening a new window now' : 'session page host connection closed', { reason })
-  // 旧窗口上在途的问随它一起没了(窗口不能跨频道搬,宿主那头按频道记窗口):照旧当场失败,由各自的调用方重来。
-  failAll(runtime, runtime.failureText('hostConnectionLost'))
-  if (!switching) {
-    scheduleRetry(runtime)
-    return
-  }
+function cancelRetry(runtime: SessionHostRuntime): void {
   if (runtime.retryTimer) clearTimeout(runtime.retryTimer)
   runtime.retryTimer = null
+}
+
+function reconnectImmediately(runtime: SessionHostRuntime): void {
+  cancelRetry(runtime)
   runtime.retryDelay = 1000
   void connect(runtime).catch(() => undefined)
 }
 
+function invalidateOpening(runtime: SessionHostRuntime): void {
+  runtime.generation += 1
+  runtime.opening = null
+  runtime.abandonOpening?.()
+  runtime.abandonOpening = null
+}
+
+function onClosed(runtime: SessionHostRuntime, gen: number, reason: string, handoff = false): void {
+  if (gen !== runtime.generation) return
+  // 计划内换线立即重开,避免界面在退避期间显示断线。
+  // A planned replacement opens immediately. On 2026-10-27 the 1 s reconnect delay caused a visible flash on each open.
+  const switching = handoff && runtime.state === 'open'
+  runtime.pipe = null
+  stopTimers(runtime)
+  invalidateOpening(runtime)
+  setState(runtime, switching ? 'switching' : 'closed')
+  runtime.warn(switching ? 'session page host switched channel; opening a new window now' : 'session page host connection closed', { reason })
+  // Host windows belong to the old channel. Their in-flight calls fail locally and can be retried by their owners.
+  failAll(runtime, runtime.failureText('hostConnectionLost'))
+  if (switching) reconnectImmediately(runtime)
+  else scheduleRetry(runtime)
+}
+
 function reopen(runtime: SessionHostRuntime, reason: string): void {
   if (runtime.disposed) return
-  // 开着的线也照样扔掉重开:对面换过版(咕咕 server 换版时什么也不说),这条线已经死了,下一拍心跳才知道
   if (runtime.state === 'open') {
     const dead = runtime.pipe
     onClosed(runtime, runtime.generation, reason)
     dead?.close()
   } else if (runtime.state === 'connecting' || runtime.state === 'switching') {
-    // 在路上的那一次作废:等它的调用方当场跟随新线,迟到的回包只负责清理。
-    runtime.generation += 1
-    runtime.opening = null
-    runtime.abandonOpening?.()
-    runtime.abandonOpening = null
+    invalidateOpening(runtime)
   }
-  if (runtime.retryTimer) clearTimeout(runtime.retryTimer)
-  runtime.retryTimer = null
-  runtime.retryDelay = 1000
-  void connect(runtime).catch(() => undefined)
+  reconnectImmediately(runtime)
 }
 
 function reconnectNow(runtime: SessionHostRuntime, request?: { automatic?: boolean }): void {
@@ -409,17 +373,13 @@ function reconnectNow(runtime: SessionHostRuntime, request?: { automatic?: boole
 }
 
 /**
- * @@@silent-window - 窗口多半已死的判据,看门狗按拍判、发问前当场判,都走这里。只认对面的证据,❌ 把「这边自己忙」当成对面静默:
- *  · 收帧:宿主每拍都发 hb,这边**醒着**的时候两拍(staleMs)一帧都没收到 = 线被中间设备掐死了。量到看门狗上一次真跑到的
- *    那一刻为止:那之后这边可能一直被占着,对面发来的帧还排在队里没处理(2026-11-12 Chole:长回复把渲染进程占了约 20 s,
- *    醒来那一拍把六台机器的窗口全判死,宿主那边一个都没关 —— 宿主日志只有 client close,没有 heartbeat lost)。
- *  · 这边被冻住(看门狗停着)的那一段:
- *    - 超过 staleMs:这边至少两拍什么都没发,宿主按它的关窗规矩(一整拍没收到就关)已经关了窗,先重开,
- *      ❌ 拿醒来时缓着的旧帧当活着(安卓实测:冻 60 s,问被拒成「连不上」)。
- *    - 超过 frozenMs 但不到 staleMs:宿主**可能**关了,也可能没关。当场发一次心跳探活,由管道裁决(设备连接上那一问有应答,
- *      窗口被关了宿主回 frame rejected、管道当场关;WebSocket 被关了有 close)。❌ 自己猜死,把好好的窗口和在途的事一起扔掉。
- * 钟用 Date.now:设备深睡时它照走,与宿主那边的钟一致。
+ * @@@silent-window
+ * 用上次真实 tick 量收帧间隔,排除渲染线程阻塞导致的帧积压。
+ * 冻住超过 staleMs 要重开,积压的旧帧不能证明窗口还活着。
+ * 冻住只超过 frozenMs 时先发心跳,由设备连接的回包或 WebSocket close 判断。
+ * 用 Date.now,设备深睡时仍计时。
  */
+// Judge silence from the peer heartbeat, not a blocked local event loop. A sleeping client cannot use its own missed watchdog ticks as evidence that the host failed.
 function dropIfSilent(runtime: SessionHostRuntime): boolean {
   const t = runtime.now()
   if (runtime.state !== 'open') return false
@@ -433,16 +393,16 @@ function dropIfSilent(runtime: SessionHostRuntime): boolean {
   return true
 }
 
-function suspend(runtime: SessionHostRuntime): void {
-  runtime.generation += 1
-  if (runtime.retryTimer) clearTimeout(runtime.retryTimer)
-  runtime.retryTimer = null
+function stopConnection(runtime: SessionHostRuntime): void {
+  cancelRetry(runtime)
+  invalidateOpening(runtime)
   stopTimers(runtime)
+}
+
+function suspend(runtime: SessionHostRuntime): void {
+  stopConnection(runtime)
   const dead = runtime.pipe
   runtime.pipe = null
-  runtime.opening = null
-  runtime.abandonOpening?.()
-  runtime.abandonOpening = null
   setState(runtime, 'closed')
   dead?.close()
   failAll(runtime, runtime.failureText('hostNotConnected'))
@@ -467,11 +427,10 @@ function connect(runtime: SessionHostRuntime): Promise<void> {
 }
 
 function beginHostOpening(runtime: SessionHostRuntime): Promise<void> {
+  // taskhost.ready can identify a restart before the device advertises a version.
   const { open } = runtime
-  // A real taskhost.ready is evidence of a new host even when its device
-  // directory has not published an app version yet. Ordinary heartbeats are not.
   runtime.unwatchPeer ??= open.watchPeerRestart?.(() => reconnectNow(runtime, { automatic: runtime.peerVersion() !== null })) ?? null
-  // 换线中开的那一条:开好之前照旧是 switching(❌ 掉回 connecting,界面会读成重连)。
+  // Keep the channel in switching until replacement opens. A connecting state would make the UI report a reconnect.
   if (runtime.state !== 'switching') setState(runtime, 'connecting')
   const attemptPeerVersion = runtime.peerVersion()
   const gen = ++runtime.generation
@@ -487,7 +446,7 @@ function beginHostOpening(runtime: SessionHostRuntime): Promise<void> {
     },
     onClose: (reason, closeOptions) => onClosed(runtime, gen, reason, closeOptions?.handoff === true),
   }).then((opened) => {
-    // race 已经把等待者交给新线,旧 opener 仍可能迟到成功。这里拥有那条管道的清理。
+    // The obsolete opener still owns disposal of a late pipe.
     if (gen !== runtime.generation || runtime.disposed) {
       opened.close()
       throw new Error('[session-host] obsolete opening')
@@ -503,7 +462,7 @@ function beginHostOpening(runtime: SessionHostRuntime): Promise<void> {
 
 function finishHostOpening(runtime: SessionHostRuntime, gen: number, opened: SessionHostPipe): Promise<void> | void {
   if (gen !== runtime.generation || runtime.disposed) {
-    // 这一次已被后来的一次取代:等它的调用方接着等现在那一次,❌ 拿一句「连不上」(disposed 时 connect 自己拒)
+    // A superseded attempt waits for its successor instead of telling the caller the host is unreachable.
     opened.close()
     return connect(runtime)
   }
@@ -512,8 +471,7 @@ function finishHostOpening(runtime: SessionHostRuntime, gen: number, opened: Ses
   runtime.lastSeenAt = runtime.now()
   runtime.lastTickAt = runtime.lastSeenAt
   stopTimers(runtime)
-  // 看门狗:线被中间设备掐死而这边还不知道时,按拍发现(判据见 dropIfSilent)。
-  // 先判、再记这一拍:冻住醒来的那一拍要先看见这段空白。
+  // 先判再记这一拍,这样刚醒来时仍能看到冻住的时段。
   runtime.watchdog = setInterval(() => {
     if (gen === runtime.generation && !dropIfSilent(runtime)) runtime.lastTickAt = runtime.now()
   }, Math.max(1000, Math.floor(Math.min(runtime.staleMs, runtime.frozenMs) / 4)))
@@ -528,9 +486,9 @@ function finishHostOpening(runtime: SessionHostRuntime, gen: number, opened: Ses
 
 function failHostOpening(runtime: SessionHostRuntime, gen: number, attemptPeerVersion: string | null, error: unknown): Promise<void> {
   const code = (error as { code?: unknown } | null)?.code
-  // @@@open-abandoned - 开线器放弃了这一问(频道重订上 / 宿主刚起来,见 remoteSessionHost)或它已被后来的一次取代:
-  // 这是「正在重连」,❌ 是「连不上」。当场再开(❌ 等退避),等着的调用方接着等新的那次;
-  // 只有真的开不成(超时、被拒)才落到下面,说「连不上」。
+  // Refusals persist until a peer version changes; retrying the same endpoints cannot fix the protocol.
+  const versionMessage = code === 'server_outdated' ? 'hostTooOld' : code === 'client_outdated' ? 'clientTooOld' : null
+  // @@@open-abandoned:频道重订或宿主重启时立即重新开线,等待者跟上新开线。
   if (!runtime.disposed && (gen !== runtime.generation || code === 'channel_resubscribed' || code === 'host_restarted')) {
     if (gen === runtime.generation) {
       runtime.generation += 1
@@ -543,36 +501,45 @@ function failHostOpening(runtime: SessionHostRuntime, gen: number, attemptPeerVe
     runtime.generation += 1
     runtime.opening = null
     runtime.abandonOpening = null
-    if (code === 'client_outdated' || code === 'server_outdated') {
+    if (versionMessage) {
       runtime.versionRefusal = {
         version: attemptPeerVersion,
-        error: Object.assign(new Error(code === 'server_outdated' ? runtime.failureText('hostTooOld') : runtime.failureText('clientTooOld')), { code }),
+        error: Object.assign(new Error(runtime.failureText(versionMessage)), { code }),
       }
     }
     setState(runtime, 'closed')
-    // 开线器说那台机器此刻够不着(离线):这就是离线,❌ 记成「连不上」、❌ 退避空转 —— 停在 closed,
-    // 它回来时由调用方 reconnectNow;有人要用它时再 connect 一次(当场又说够不着,不出网)。
+    // 已知离线时停在 closed,由可达性变化恢复。
     if (code !== 'unreachable') {
       runtime.warn('cannot reach the session page host', { error: String(error) })
       runtime.options.onOpenFailed?.(error)
-      // A protocol mismatch needs an upgraded endpoint; retrying the same versions cannot repair it.
-      if (code !== 'client_outdated' && code !== 'server_outdated') scheduleRetry(runtime)
+      if (!versionMessage) scheduleRetry(runtime)
     }
   }
-  // 开线失败的原因码(那台机器的咕咕 server 太旧 / SSH 要先登录……)带给调用方,界面按码说人话;原文只进日志。
-  // 版本错位说清是哪一边旧(两边各报协议,见 taskhost.open);别的失败一律「连不上」。
-  const text = code === 'server_outdated' ? runtime.failureText('hostTooOld') : code === 'client_outdated' ? runtime.failureText('clientTooOld') : runtime.failureText('hostUnreachable')
+  // 原文只进日志;调用方按原因码选择文案。
+  const text = runtime.failureText(versionMessage ?? 'hostUnreachable')
   throw Object.assign(new Error(text), typeof code === 'string' ? { code } : {})
 }
 
-async function requestPort(runtime: SessionHostRuntime, api: SessionHostBridgeApi, channel: string): Promise<number> {
+async function invoke(runtime: SessionHostRuntime, channel: string, ...args: unknown[]): Promise<unknown> {
+  await connect(runtime)
+  return new Promise((resolve, reject) => {
+    const id = runtime.nextId++
+    runtime.pending.set(id, { resolve, reject })
+    try {
+      send(runtime, { t: 'invoke', id, channel, args })
+    } catch (error) {
+      runtime.pending.delete(id)
+      reject(error instanceof Error ? error : new Error(String(error)))
+    }
+  })
+}
+
+async function requestPort(runtime: SessionHostRuntime, channel: string): Promise<number> {
   await connect(runtime)
   const portChannel = `${channel}:port`
-  // 传输层:通道名是调用方给的(宿主口 / 端口),不是壳通道。
-  const connectChannel = `${channel}:connect`
   return new Promise<number>((resolve, reject) => {
     runtime.awaitingPorts.set(portChannel, { resolve, reject })
-    api.invoke(connectChannel).catch((error: unknown) => {
+    invoke(runtime, `${channel}:connect`).catch((error: unknown) => {
       runtime.awaitingPorts.delete(portChannel)
       reject(error instanceof Error ? error : new Error(String(error)))
     })
@@ -580,20 +547,8 @@ async function requestPort(runtime: SessionHostRuntime, api: SessionHostBridgeAp
 }
 
 function createSessionHostApi(runtime: SessionHostRuntime): SessionHostBridgeApi {
-  const api: SessionHostBridgeApi = {
-    invoke: async (channel, ...args) => {
-      await connect(runtime)
-      return new Promise<unknown>((resolve, reject) => {
-        const id = runtime.nextId++
-        runtime.pending.set(id, { resolve, reject })
-        try {
-          send(runtime, { t: 'invoke', id, channel, args })
-        } catch (error) {
-          runtime.pending.delete(id)
-          reject(error instanceof Error ? error : new Error(String(error)))
-        }
-      })
-    },
+  return {
+    invoke: (channel, ...args) => invoke(runtime, channel, ...args),
     eventSend: (channel, data) => {
       void connect(runtime)
         .then(() => send(runtime, { t: 'send', channel, data }))
@@ -605,7 +560,6 @@ function createSessionHostApi(runtime: SessionHostRuntime): SessionHostBridgeApi
         runtime.eventListeners.set(channel, (set = new Set()))
         if (runtime.options.subscribeEvents) {
           if (runtime.state === 'open') trySend(runtime, { t: 'sub', channel })
-          // 有人在听就要有线:懒连(连上时会把全部订阅报一遍)。
           else void connect(runtime).catch(() => undefined)
         }
       }
@@ -618,17 +572,18 @@ function createSessionHostApi(runtime: SessionHostRuntime): SessionHostBridgeApi
       }
     },
     getPathForFile: () => '',
-    requestWirePort: async (channel) => {
-      await requestPort(runtime, api, channel)
-    },
+    requestWirePort: (channel) => requestPort(runtime, channel).then(() => undefined),
   }
-  return api
 }
 
-async function openWireTransport(runtime: SessionHostRuntime, api: SessionHostBridgeApi, channel: string): Promise<WireTransport> {
-  const portChannel = `${channel}:port`
-  runtime.directChannels.add(portChannel)
-  const portId = await requestPort(runtime, api, channel)
+function listen<T>(listeners: Set<T>, callback: T): Unsubscribe {
+  listeners.add(callback)
+  return () => listeners.delete(callback)
+}
+
+async function openWireTransport(runtime: SessionHostRuntime, channel: string): Promise<WireTransport> {
+  runtime.directChannels.add(`${channel}:port`)
+  const portId = await requestPort(runtime, channel)
   const sink = runtime.wirePorts.get(portId)
   if (!sink) throw new Error(runtime.failureText('hostConnectionLost'))
   let closed = false
@@ -637,14 +592,8 @@ async function openWireTransport(runtime: SessionHostRuntime, api: SessionHostBr
       if (closed || !runtime.wirePorts.has(portId)) throw new Error(runtime.failureText('hostConnectionLost'))
       send(runtime, { t: 'pm', port: portId, msg: message })
     },
-    onMessage(cb): Unsubscribe {
-      sink.onMessage.add(cb)
-      return () => sink.onMessage.delete(cb)
-    },
-    onDisconnect(cb): Unsubscribe {
-      sink.onDisconnect.add(cb)
-      return () => sink.onDisconnect.delete(cb)
-    },
+    onMessage: (cb) => listen(sink.onMessage, cb),
+    onDisconnect: (cb) => listen(sink.onDisconnect, cb),
     close() {
       if (closed) return
       closed = true
@@ -655,18 +604,12 @@ async function openWireTransport(runtime: SessionHostRuntime, api: SessionHostBr
 
 function closeSessionHost(runtime: SessionHostRuntime): void {
   runtime.disposed = true
-  const unwatchPeer = runtime.unwatchPeer
+  const { unwatchPeer, unwatchReachability } = runtime
   unwatchPeer?.()
   runtime.unwatchPeer = null
-  const unwatchReachability = runtime.unwatchReachability
   unwatchReachability?.()
   runtime.unwatchReachability = null
-  if (runtime.retryTimer) clearTimeout(runtime.retryTimer)
-  runtime.generation += 1
-  runtime.abandonOpening?.()
-  runtime.abandonOpening = null
-  runtime.opening = null
-  stopTimers(runtime)
+  stopConnection(runtime)
   runtime.pipe?.close()
   runtime.pipe = null
   setState(runtime, 'closed')
@@ -675,15 +618,11 @@ function closeSessionHost(runtime: SessionHostRuntime): void {
 
 export function createSessionHostClient(open: SessionHostPipeOpener, options: SessionHostClientOptions = {}): SessionHostClient {
   const runtime = createSessionHostRuntime(open, options)
-  const api = createSessionHostApi(runtime)
   return {
-    api,
-    openWireTransport: (channel) => openWireTransport(runtime, api, channel),
+    api: createSessionHostApi(runtime),
+    openWireTransport: (channel) => openWireTransport(runtime, channel),
     state: () => runtime.state,
-    onStateChange: (cb) => {
-      runtime.stateListeners.add(cb)
-      return () => runtime.stateListeners.delete(cb)
-    },
+    onStateChange: (cb) => listen(runtime.stateListeners, cb),
     hello: () => runtime.lastHello,
     connect: () => connect(runtime),
     reconnectNow: (request) => reconnectNow(runtime, request),
@@ -691,8 +630,6 @@ export function createSessionHostClient(open: SessionHostPipeOpener, options: Se
   }
 }
 
-/**
- * 客户端心跳拍子(设备连接用,线没有 ping):宿主一拍的一半。与宿主同拍时,两边相位漂到一起,一拍里就可能一个 hb 都没有
- * (醒着也会被关窗),冻住多短都可能已被关;半拍保证宿主每一拍里至少收到一次,也让 frozenMs 有 10 s。
- */
+/** 设备连接每半拍发心跳,避免同拍的相位漂移让宿主漏掉整拍。 */
+// 设备连接没有自己的 ping。同频时相位漂移可让宿主整拍收不到心跳、误关活窗口；半拍留出余量。
 export const SESSION_HOST_CLIENT_HEARTBEAT_MS = HOST_WS_HEARTBEAT_MS / 2

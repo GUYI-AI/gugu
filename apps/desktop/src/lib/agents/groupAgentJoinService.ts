@@ -27,13 +27,11 @@ export function groupJoinError(error: { message: string }): Error {
  */
 export async function addGroupAgent(chatId: string, agentUserId: string, role: string): Promise<GroupAgentJoinOutcome> {
   const admin = await currentGroupAdmin()
-  let result: Awaited<ReturnType<typeof admin.addAgent>>
-  try { result = await admin.addAgent(chatId, agentUserId) } catch (error) { throw groupJoinError(error as Error) }
+  const result = await admin.addAgent(chatId, agentUserId).catch((error: unknown) => { throw groupJoinError(error as Error) })
   if (result.status === 'pending_approval') return 'pending_approval'
-  if (role !== 'member') {
-    if (role !== 'admin') throw new Error('Invalid group role')
-    await admin.setRole(chatId, agentUserId, role)
-  }
+  if (role === 'member') return 'joined'
+  if (role !== 'admin') throw new Error('Invalid group role')
+  await admin.setRole(chatId, agentUserId, role)
   return 'joined'
 }
 

@@ -23,14 +23,11 @@ export function unreadLocatorOf(chat: Pick<ChatItem, 'id' | 'first_unread' | 'fi
   }
 }
 
-function markThreadStreamRead(chatId: string, rootId: string, seq: number): void {
-  void writeRead(cloudReadTarget(chatId, rootId, seq))
-    .catch((err: unknown) => unreadLocatorLog.error({ error: String(err) }, 'mark thread read failed'))
-}
-
 export function markLatestThreadRead(chatId: string, rootId: string, messages: readonly MessageItem[]): void {
-  const latest = messages.filter((message) => message.seq >= 0).sort((a, b) => b.seq - a.seq)[0]
-  if (latest) markThreadStreamRead(chatId, rootId, latest.seq)
+  const latest = messages.reduce((last, { seq }) => seq > last && seq >= 0 ? seq : last, -1)
+  if (latest < 0) return
+  void writeRead(cloudReadTarget(chatId, rootId, latest))
+    .catch((err: unknown) => unreadLocatorLog.error({ error: String(err) }, 'mark thread read failed'))
 }
 
 // @@@mark-all-read — 范围内每个有未读的会话,把主线读到点击那一刻 store 里知道的最新一条

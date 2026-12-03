@@ -10,23 +10,18 @@ type InboxHost = ReturnType<typeof createSessionInboxHost>
 type DeliveryBridge = Pick<typeof import('./emdash-main-bridge'), 'setLocalSessionDeliveryBridge'>
 
 export function installLocalSessionLiveHooks(emdash: DeliveryBridge, onSessionpageSessionLive: InboxHost['onSessionpageSessionLive']): void {
-  // The session-page PTY provider is a separately bundled module graph. Install the host-owned registry before
-  // any persisted/session rehydration can start, so every live/offline registration is visible to the
-  // ordinary Contacts delivery router immediately and carries the real provider callback back across.
-  emdash.setLocalSessionDeliveryBridge(withSessionLiveInboxKick(
-    createLocalSessionDeliveryBridge(),
-    // S2b 读者触发③(TUI 腿转 live):九家 local-session TUI 的注入点就在这一刻可用。
-    (agentUserId, sessionId) => onSessionpageSessionLive(agentUserId, sessionId),
-  ))
-  // codex app-server 腿的 live 转换 = 这条认领的 threadId 到位(新会话要等 TUI 把 thread 建出来,比
-  // provisioned 事件晚 —— 那一脚落在「还不可投」的窗口里只是空拉,真正的就绪在这里)。
-  codexAppServerRegistry.setLiveHooks({
-    onLive: (reg) => onSessionpageSessionLive(reg.guguAgentUserId, reg.sessionId),
-  })
-  // claude rendezvous 腿的 live 转换 = 该会话的 gugu MCP 送出 tools/list(spec delivery-routing #4896);
-  // 预算到点仍未就绪 ⇒ 同一条路把在等的消息推成响亮失败(读者披露行 / outbox failed 收据)。
+  // Install the shared PTY registry before rehydration so the host sees live/offline bindings.
+  // PTY and main are separate bundles; the ordinary Contacts router needs the live registration and actual provider callback from this shared bridge.
+  emdash.setLocalSessionDeliveryBridge(withSessionLiveInboxKick(createLocalSessionDeliveryBridge(), onSessionpageSessionLive))
+  // S2b 读者触发③：TUI 转 live 时，九家 local-session TUI 的注入点在此刻可用。
+  const onLive = ({ guguAgentUserId, sessionId }: { guguAgentUserId: string; sessionId: string }) =>
+    onSessionpageSessionLive(guguAgentUserId, sessionId)
+  // #4896 If Claude never reaches tools/list before its deadline, pending deliveries get failed receipts instead of waiting indefinitely.
+  // Codex becomes ready at thread ID; Claude becomes ready after gugu MCP tools/list.
+  // A new Codex TUI is not deliverable at provisioned. Its registry goes live once that TUI creates and owns a threadId.
+  codexAppServerRegistry.setLiveHooks({ onLive })
   claudeSessionDelivery.setLiveHooks({
-    onLive: (reg) => onSessionpageSessionLive(reg.guguAgentUserId, reg.sessionId),
+    onLive,
     onOverdue: (reg, detail) => {
       createLogger('sessionpage/deliver').error(
         { sessionId: reg.sessionId, agentUserId: reg.guguAgentUserId, ...detail },

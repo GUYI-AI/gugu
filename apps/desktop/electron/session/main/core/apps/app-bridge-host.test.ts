@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { appPresentation, requireHost, setAppBridgeHost, type AppBridgeHost } from './app-bridge-host';
+import { appPresentation, requireHost, setAppBridgeHost, type AppBridgeHost } from '../app-pages/bridge-host';
 
 const presentation = { locale: 'en-US', themeMode: 'dark' as const, fullscreen: false, windowFocused: true };
 const host = (): AppBridgeHost => ({ deliver: vi.fn(), presentation: () => presentation, selfGuguNumber: () => null });

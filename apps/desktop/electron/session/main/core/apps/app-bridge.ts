@@ -6,7 +6,7 @@ import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { clipboard, ipcMain, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
-import { appIdForSession } from '@main/core/apps/app-session';
+import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
 import { appsService } from '@main/core/apps/apps-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
@@ -16,9 +16,8 @@ import { onAppProgramNotification } from '@main/core/apps/app-programs';
 import { appProjections } from './app-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';
 import { sendTaskMessage } from './task-message';
-import { log } from '@main/lib/logger';
+import { appAgentRoster, appProjectList, events, log, notificationFocus, outwardProjectIdsOnMachines, rememberSessionOnScreen, remoteMachines, sessionActions } from '../session-extension-services';
 import { rendererDrawingId } from '../../../../foundation/window-drawer';
-import { events } from '@main/lib/events';
 import { appProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
 import {
@@ -48,8 +47,8 @@ import {
   callRefusal,
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
-import type { AppHostAction, AppHostActionResult } from '@shared/extensions/host-actions';
-import { requireHost } from './app-bridge-host';
+import type { AppHostActionResult } from '@shared/extensions/host-actions';
+import { requireHost } from '../app-pages/bridge-host';
 import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { APP_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
@@ -65,10 +64,9 @@ import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/a
 import { coalescedReads } from '@shared/extensions/coalesced-reads';
 import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/apps/app-files';
-export { appPresentation, setAppBridgeHost, type AppBridgeHost } from './app-bridge-host';
 import type { BridgeCaller, SurfaceBinding } from './app-bridge-types';
 import { bindingDispatchHandlers } from './app-bridge-bindings';
-import { bindings } from './app-surface-bindings';
+import { bindings, deliver, reportFrom, sayAboutPage } from '../app-pages/bindings';
 import {
   deliverToChatFilePage,
   deliverToApp,
@@ -243,60 +241,6 @@ function countOf(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
 }
 
-/** Pages whose `gugu.reportError` someone reads back instead of a tab showing it (`app_check`). */
-const errorWatchers = new Map<number, (message: string, level: 'error' | 'hint') => void>();
-
-/**
- * What an App's real pages recorded (`gugu.reportError` — errors, and hints for its author like F62's; uncaught errors
- * come through the runtime's own report), wherever the page is: a group's side panel, a task's tab. Kept per App,
- * newest last, each with the page it came from and when (摩擦单 F68: `app_check` reads them — a hint a real page
- * recorded is not "the check passed"). The check's own page is not among them: what it reports goes to the check.
- */
-export interface AppErrorRecord {
-  at: string;
-  message: string;
-  /** `hint`: a note for the App's author (摩擦单 F62), not a sign the App is broken. */
-  level: 'error' | 'hint';
-  page: {
-    /** `<extensionId>.<tabName>`; the background page and a program, said as such. */
-    tabKind: string;
-    chatId: string | null;
-    itemId: string | null;
-    sessionId: string | null;
-    tabId: string;
-  viewState?: Record<string, unknown>;
-  navigation?: { canBack: boolean; canForward: boolean; backToConversation?: boolean };
-  };
-}
-const ERROR_RECORD_MAX = 50;
-const errorRecords = new Map<string, AppErrorRecord[]>();
-
-/** The App's recent records from its real pages, newest last (摩擦单 F68, for `app_check`). */
-export function recentAppErrors(appId: string): readonly AppErrorRecord[] {
-  return errorRecords.get(appId) ?? [];
-}
-
-function recordAppError(caller: BridgeCaller, message: string, level: 'error' | 'hint' = 'error'): void {
-  const { extensionId: appId, binding } = caller;
-  const records = errorRecords.get(appId) ?? [];
-  const page = binding
-    ? { tabKind: `${appId}.${binding.tabName}`, chatId: binding.conversation, itemId: binding.itemId, sessionId: sessionOfBinding(binding), tabId: binding.tabId }
-    : { tabKind: `${appId} (${caller.kind === 'background' ? 'background page' : 'program'})`, chatId: null, itemId: null, sessionId: null, tabId: '' };
-  records.push({ at: new Date().toISOString(), message, level, page });
-  if (records.length > ERROR_RECORD_MAX) records.splice(0, records.length - ERROR_RECORD_MAX);
-  errorRecords.set(appId, records);
-  log.warn('Extension reported an error', { extensionId: appId, chatId: binding?.conversation ?? null, message });
-}
-
-/**
- * What a page says about itself (title / badge / error) goes to the window that draws it — a task's tab or a group's
- * slot alike; the renderer keeps it by page. A page drawn nowhere (`app_check`'s) has no header: the call succeeds.
- * It lasts as long as the document that said it: see `newDocument`.
- */
-async function sayAboutPage(binding: SurfaceBinding, action: AppHostAction): Promise<void> {
-  if (binding.embedderId !== null) await deliver(binding, action);
-}
-
 /**
  * A reload, or the App moving to another of its pages (`location.href`, a reader back to its shelf), is a new document:
  * what the old one said about itself goes, and the slot starts from the manifest's title — as the old one's open files
@@ -312,47 +256,6 @@ function newDocument(webContentsId: number): void {
   void sayAboutPage(binding, { kind: 'newDocument' }).catch((error: unknown) => {
     log.warn('A page\'s new document was not told to its window', { webContentsId, error: String(error) });
   });
-}
-
-/** What a page, the background page or a program reports (`gugu.reportError`, or the host for it) — the one way it goes. */
-async function reportFrom(caller: BridgeCaller, message: string, level: 'error' | 'hint'): Promise<void> {
-  // A page someone is reading back (`app_check`) has no tab to show it on: it goes to them.
-  const watcher = errorWatchers.get(caller.pageId);
-  if (watcher) {
-    watcher(message, level);
-    return;
-  }
-  // Any context may report (摩擦单 F13), and every real page's report is kept in the App's record (F68) — the
-  // agent's check reads it. A hint (F62) is for the App's author: neither a slot nor a tab says the App is broken.
-  recordAppError(caller, message, level);
-  // Its tab or slot says the App has an error (摩擦单 F63), without stopping anyone.
-  if (level === 'error' && caller.binding) await sayAboutPage(caller.binding, { kind: 'reportError', message });
-}
-
-/**
- * An App page tried to go somewhere else (统筹 06:52, as L9 does on the phone): it stays where it is — `will-navigate`
- * keeps it on its own `gugu-ext://<id>` — and now its author hears why, as an error the page reported itself: the App's
- * record, its slot's red dot, `app_check`. A link out opens with `gugu.openBrowserTab`.
- */
-export function reportBlockedNavigation(webContentsId: number, url: string): void {
-  const binding = bindings.get(webContentsId);
-  if (!binding) return;
-  let where = url;
-  try {
-    where = new URL(url).origin;
-  } catch {
-    // Not a URL at all: said as it was written.
-  }
-  const message = `This page stays on its own origin: going to ${where} was stopped. Open links with gugu.openBrowserTab(url).`;
-  void reportFrom(pageCaller(binding, webContentsId, false), message, 'error').catch(() => undefined);
-}
-
-/** `app_check`: hear what this page reports with `gugu.reportError`, until the returned stop. */
-export function watchAppSurfaceErrors(webContentsId: number, onError: (message: string, level: 'error' | 'hint') => void): () => void {
-  errorWatchers.set(webContentsId, onError);
-  return () => {
-    if (errorWatchers.get(webContentsId) === onError) errorWatchers.delete(webContentsId);
-  };
 }
 
 /**
@@ -374,7 +277,7 @@ const cloudWatches = new Map<number, Map<string, () => void>>();
 
 async function watchCloud(caller: BridgeCaller, topic: unknown, event: unknown, on: boolean): Promise<void> {
   const key = `${String(topic)}\n${String(event)}`;
-  let mine = cloudWatches.get(caller.pageId);
+  const mine = cloudWatches.get(caller.pageId);
   if (!on) {
     mine?.get(key)?.();
     mine?.delete(key);
@@ -383,11 +286,8 @@ async function watchCloud(caller: BridgeCaller, topic: unknown, event: unknown, 
   if (mine?.has(key)) return;
   const { cloudForApp } = await import('@main/core/apps/app-send');
   const stop = cloudForApp.watch(cloudAppOf(caller), topic, event, (heard) => caller.hear({ type: 'cloudHeard', topic: String(topic), event: String(event), heard }));
-  if (!mine) {
-    mine = new Map();
-    cloudWatches.set(caller.pageId, mine);
-  }
-  mine.set(key, stop);
+  if (mine) mine.set(key, stop);
+  else cloudWatches.set(caller.pageId, new Map([[key, stop]]));
 }
 
 /**
@@ -708,18 +608,6 @@ export async function deliverToSessionFilePage(candidate: Pick<FileOpenerCandida
 }
 
 /**
- * The session the person is looking at, or last looked at — what idle reclaim keeps (`install-idle-reclaim.ts`). No App
- * verb opens into it: a link or a banner names where it opens (真源原则 13). Null until the renderer has reported a
- * session view at least once.
- */
-export function currentOrLastSession(): { sessionId: string; projectId: string } | null {
-  if (appView.activeSessionId && appView.activeProjectId) {
-    return { sessionId: appView.activeSessionId, projectId: appView.activeProjectId };
-  }
-  return lastSessionView;
-}
-
-/**
  * 同一张页换到另一条会话页上去显示 —— 扩展一律 app 级,一个扩展整个 app 只有一张页,
  * 切会话时宿主把它挪到新会话那一格的位置上,而不是重建(behavior tab-extensions:
  * 「切会话那一格纹丝不动」)。这里换的是它「现在是给谁看的」:任务、tab、工作副本、项目、会话。
@@ -1012,28 +900,6 @@ export function updateAppSurfaceData(webContentsId: number, surfaceId: string, d
   pushContext(webContentsId);
 }
 
-/** Sends one action to the renderer that draws this surface: a tab of a task, or a slot in no task (`sessionId` null). */
-/** Native guest shortcuts use the same host-stamped own-tab action as navigation.go. */
-export async function forwardSurfaceNavigation(webContentsId: number, delta: -1 | 1): Promise<void> {
-  const binding = bindings.get(webContentsId);
-  if (!binding || binding.modal || binding.widget || binding.embedderId === null) return;
-  await deliver(binding, { kind: 'navigateTab', delta });
-}
-
-function deliver(binding: SurfaceBinding, action: AppHostAction): Promise<AppHostActionResult> {
-  return requireHost().deliver(
-    {
-      extensionId: binding.extensionId,
-      sessionId: sessionOfBinding(binding),
-      tabId: binding.tabId,
-      pageId: binding.pageId,
-      chatId: binding.conversation,
-      embedderId: binding.embedderId,
-    },
-    action
-  );
-}
-
 /**
  * Each chat a surface sits in: the group, topic or private chat itself (`getContext().chat`: name, kind, its group) and who is in it
  * (摩擦单 F36 for Apps through API 26), read together when a page first asks. Newer Apps read members explicitly.
@@ -1090,7 +956,7 @@ async function readChatMembers(chatId: string, includeMembers = true): Promise<v
   const files = await import('@main/core/apps/app-files');
   const [members, read] = await Promise.all([includeMembers ? files.chatMembersOf(chatId) : undefined, files.surfaceChatOf(chatId)]);
   // Which of a project's folders are on this computer: the account's record cannot say, the machine reading it can.
-  const others = read?.folders ? (await import('@main/core/sessions/session-family')).otherMachines() : null;
+  const others = read?.folders ? (await remoteMachines())() : null;
   const folders = others && read?.folders && await Promise.all(read.folders.map(async (folder) => ({ ...folder, thisMachine: await others.isThisDevice(workspaceFolder({ workspace: folder.workspace })!.deviceId) })));
   chatsDrawnIn.set(chatId, { chat: read && folders ? { ...read, folders } : read, members });
 }
@@ -1181,11 +1047,10 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
       ...(elsewhere.deviceLabel ? { deviceLabel: elsewhere.deviceLabel } : {}),
     };
   }
-  const [{ agentSessionContext }, roster] = await Promise.all([
-    import('@main/core/apps/app-agent-context'),
-    import('@main/core/sessionpage/sessionpage-session-agent'),
+  const [facts, agents] = await Promise.all([
+    import('@main/core/apps/app-agent-context').then(({ agentSessionContext }) => agentSessionContext(sessionId)),
+    appAgentRoster(process.env),
   ]);
-  const [facts, agents] = await Promise.all([agentSessionContext(sessionId), roster.agentIdsBySession(process.env)]);
   const agentId = agents.get(sessionId);
   return {
     id,
@@ -1204,7 +1069,6 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
 async function projectFactsOf(localId: string | null | undefined, deviceId: string | null): Promise<Pick<ExtensionWorkspace, 'projectId' | 'taskHome'>> {
   if (!localId) return {};
   if (isImplicitSessionHomeProjectId(localId)) return { taskHome: true };
-  const { outwardProjectIdsOnMachines } = await import('@main/core/projects/project-public-id');
   const projectId = await (await outwardProjectIdsOnMachines())(localId, deviceId);
   return projectId ? { projectId } : {};
 }
@@ -1215,7 +1079,7 @@ async function appProjectWorkspace(id: string, mayReachWorkspace: boolean): Prom
   const { localRootOf } = await import('./app-workspace-location');
   const root = mayReachWorkspace ? await localRootOf({ workspace: id }).catch(() => null) : null;
   const projectId = 'project' in target ? target.project : root ? (await projectFactsOf(root.projectId, null)).projectId : undefined;
-  const elsewhere = 'folder' in target && !(await (await import('@main/core/sessions/session-family')).otherMachines().isThisDevice(target.folder.deviceId));
+  const elsewhere = 'folder' in target && !(await (await remoteMachines())().isThisDevice(target.folder.deviceId));
   return { id, ...(projectId ? { projectId } : {}), ...(root ? { root: root.workspaceRoot } : {}), ...(elsewhere ? { thisMachine: false as const } : {}) };
 }
 
@@ -1376,8 +1240,6 @@ interface ReportedAppView {
 }
 
 let appView: ReportedAppView = { activeSessionId: null, activeProjectId: null, panes: [] };
-/** #6387 The last session view the person had on screen — survives leaving the session page. */
-let lastSessionView: { sessionId: string; projectId: string } | null = null;
 
 function sameAppView(a: ReportedAppView, b: ReportedAppView): boolean {
   if (a.activeSessionId !== b.activeSessionId || a.activeProjectId !== b.activeProjectId) return false;
@@ -1404,14 +1266,13 @@ function sameAppView(a: ReportedAppView, b: ReportedAppView): boolean {
  */
 export function setInstalledAppView(next: ReportedAppView): void {
   if (next.activeSessionId && next.activeProjectId) {
-    lastSessionView = { sessionId: next.activeSessionId, projectId: next.activeProjectId };
+    rememberSessionOnScreen(next.activeSessionId);
   }
   if (sameAppView(appView, next)) return;
   appView = next;
   // The tabs report their sessions; an App sees them by the id it names agents with (F35), read once per view. A newer
   // view that takes over reads its own.
-  appViewNamed = import('@main/core/sessionpage/sessionpage-session-agent')
-    .then((roster) => roster.agentIdsBySession(process.env))
+  appViewNamed = appAgentRoster(process.env)
     .then(
       (ids) => {
         if (appView !== next) return;
@@ -1594,8 +1455,7 @@ export async function answerCall(caller: BridgeCaller, method: string, args: Rec
 async function operatorSession(caller: BridgeCaller): Promise<string | undefined> {
   const operator = caller.binding?.operator;
   if (operator?.kind !== 'agent') return undefined;
-  const roster = await import('@main/core/sessionpage/sessionpage-session-agent');
-  for (const [sessionId, agentId] of await roster.agentIdsBySession(process.env)) if (agentId === operator.id) return sessionId;
+  for (const [sessionId, agentId] of await appAgentRoster(process.env)) if (agentId === operator.id) return sessionId;
   throw new Error(`${operator.id}, the agent working this page, is no longer on this computer`);
 }
 
@@ -1981,8 +1841,7 @@ const appDispatchHandlers = {
   async projectsList() {
     // The projects this computer has a folder of, as an agent's `project_list` lists them: one per project, by its id
     // (its project group's chat id, project-public-id.ts) — the `project:<id>` an agent hands an App.
-    const { runProjectAgentAction } = await import('@main/core/projects/project-agent-actions');
-    const rows = await runProjectAgentAction({}, { action: 'project_list' }) as Array<{ project_id: string; name: string }>;
+    const rows = await appProjectList();
     return { projects: rows.map(({ project_id: id, name }) => ({ id, name, workspace: projectWorkspace(id) })) };
   },
   promptsList(caller, args) { return dispatchPrompts(caller, 'promptsList', args); },
@@ -2053,7 +1912,7 @@ const appDispatchHandlers = {
     for (const machine of unreached) log.warn('listAgents: another machine was not read', { extensionId: appId, ...machine });
     // Monitoring must distinguish an unreachable computer from a removed agent. Scope and rows stay the same.
     if (args.report === true) {
-      const devices = scope === 'all-machines' ? await (await import('@main/core/sessions/session-family')).otherMachines().devices() : [];
+      const devices = scope === 'all-machines' ? await (await remoteMachines())().devices() : [];
       return agentReport(agents, unreached, devices);
     }
     return agents;
@@ -2407,7 +2266,7 @@ const fileDispatchHandlers = {
     }
     const sessionId = sessionIdOf(args.id), chatWith = chatPeerOf(args.orChatWith);
     // A surface floats over another App, outside gugu's window: its click brings gugu forward first, as a banner's does.
-    if (caller.binding?.surface) (await import('@main/core/agent-hooks/notification')).focusAppFromNotification();
+    if (caller.binding?.surface) (await notificationFocus())();
     // Otherwise it opens the one way every session is opened (gugu-links.openLink); its failure in this API's codes.
     const { openLink } = await import('./gugu-links');
     const outcome = await openLink({ kind: 'session', sessionId });
@@ -2541,7 +2400,7 @@ const surfaceDispatchHandlers = {
   },
   async showTaskPages(caller) {
     const [{ showSessionAppPages }, { projectionSessionProject }, { openSessionAppPagesOfApp: openTaskPagesOfApp }] = await Promise.all([
-      import('./show-session-app-pages'), import('./projection-session'), import('../sessions/session-orchestration'),
+      import('./show-session-app-pages'), import('./projection-session'), sessionActions(),
     ]);
     return showSessionAppPages(caller, { projectOf: projectionSessionProject, open: openTaskPagesOfApp, authorize: id => {
       const service = appsService(); service.get(id);

@@ -26,7 +26,6 @@ import { setSessionAcpSessionStopper } from '@main/core/sessions/session-workspa
 import { db } from '@main/db/client'
 import { sessions } from '@main/db/schema'
 import { sessionLife } from '@main/core/sessions/session-life'
-import { installAppBridgeRelay } from '@main/core/apps/app-bridge-relay'
 import { guguNodeTarget, installGuguNode } from './core/pty/gugu-node'
 import { log } from '@main/lib/logger'
 
@@ -58,7 +57,7 @@ function installSessionClearDataShim(): void {
   }
 }
 
-export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SERVER: boolean) {
+export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SERVER: boolean, installAppBridgeRelay: () => void) {
   options = { ...options, hostIpc: withDatabaseActivity(options.hostIpc) }
   setHostIpc(options.hostIpc)
   setWorkspaceRestorer((projectId, workspaceId) =>

@@ -13,7 +13,7 @@ import {
 } from '../../session/shared/extensions/app-runtime-protocol'
 import type { ExtensionCapability } from '../../session/shared/extensions/manifest'
 import { appProgramNotifiedChannel } from '../../session/shared/extensions/marketEvents'
-import { listedSession, liveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
+import { listedSession, liveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { useChatStore, type ChatContextValue } from '../../store/chatContext'
 import { useDevicesStore } from '../../store/devicesContext'
 import { useTheme } from '../../store/theme'

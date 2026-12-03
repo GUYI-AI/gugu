@@ -100,9 +100,6 @@ export default {
     "tagline": "保持联系，随时随地",
     "updateDownloaded": "更新已下载，点击重启安装"
   },
-  "payment": {
-    "windowTitle": "咕咕支付"
-  },
   "loginMethods": {
     "title": "登录方式",
     "intro": "邮箱和 Google 可登录同一个账号，丢失一种方式时仍可找回。",
@@ -160,7 +157,6 @@ export default {
     "occupation": "身份",
     "occupationRequired": "选择「其他」时，请填写你的职业",
     "occupationReadFailed": "无法读取身份信息，请检查网络后重试",
-    "occupationUnreadable": "无法读取身份信息，请稍后重新打开设置",
     "occupationUnset": "未选择",
     "intro": "头像、名称和简介是别人在咕咕里看到的你。",
     "avatar": "头像",
@@ -170,7 +166,6 @@ export default {
     "email": "邮箱",
     "loggingOut": "退出中...",
     "logout": "退出登录",
-    "logoutFailed": "退出登录失败，请重试",
     "name": "名称",
     "nameRequired": "名称不能为空",
     "save": "保存",
@@ -1133,7 +1128,6 @@ export default {
     "keptHint": "标了「临时」的文件在云端保存多久，到期自动删除。标了「持续保存」的不按时间删除；没人打开的大文件什么时候从云端删除，见上方「持续保存」旁的说明。只影响之后发的。",
     "dashboard": {"title": "云端占用", "total": "你上传到云端的文件共有 {{count}} 个", "files": "{{count}} 个", "classes": {"temporary": "临时文件", "kept": "持续保存"}, "keptRuleLabel": "持续保存的规则", "keptRule": "持续保存的文件不按时间删除。{{size}} 以上、{{days}} 天没人打开的文件会从云端删除，机器上的不受影响，图片的缩略图也留着。标了「临时」的文件按下面设置的天数到期删除。", "keptRuleNoExpiry": "持续保存的文件不会从云端删除。标了「临时」的文件按下面设置的天数到期删除。", "clean": "从云端删除…", "cleanTitle": "从云端删除这些文件？", "cleanNote": "仅删除云端副本，你机器上的文件不受影响。群成员将无法打开这些文件。删除后无法恢复。", "confirmClean": "删除 {{size}}", "cancel": "取消", "soonTitle": "即将过期", "columns": {"name": "名称", "group": "群", "size": "大小", "expires": "多久后删除"}, "daysLeft": "还剩 {{count}} 天", "today": "今天", "showAll": "查看全部 {{count}} 个", "showLess": "收起", "machinesTitle": "在你的机器上", "machinesNote": "存在你的机器上，不占云端空间", "machineHint": "文件 {{count}} 个，共 {{size}}。"},
     "title": "文件存储",
-    "entryHint": "你发的文件存在哪，留多久。",
     "files": "从这台设备发的文件",
     "filesFrom": "从「{{name}}」发的文件",
     "filesMachine": "留在这台设备上",
@@ -1148,30 +1142,12 @@ export default {
     }
   },
   "giftCode": {
-    "alreadyRedeemed": "此礼品码已被兑换。",
-    "codeExpired": "此礼品码已于 {{date}} 过期。",
-    "description": "输入礼品码以开通对应会员。",
-    "grantRefused": "此礼品码暂时无法开通。请联系发送者。",
-    "invalidResponse": "无法识别兑换结果。",
-    "notFound": "礼品码无效。请检查后重试。",
-    "ok": "已开通 {{tier}}，有效期至 {{date}}。",
-    "placeholder": "输入礼品码",
-    "rateLimited": "尝试次数过多。请几分钟后重试。",
-    "redeem": "兑换",
-    "redeemFailed": "兑换失败：{{error}}",
-    "redeeming": "兑换中…",
-    "tierConflict": "当前 {{currentTier}} 会员有效期至 {{currentDate}}。请在到期后、{{codeDate}} 前兑换此 {{tier}} 礼品码。",
-    "tierConflictCodeExpiresFirst": "此 {{tier}} 礼品码将于 {{codeDate}} 过期，早于当前 {{currentTier}} 会员的到期日 {{currentDate}}。请更换礼品码。",
-    "title": "礼品码",
-    "unknownStatus": "兑换状态未知：{{status}}"
+    "title": "礼品码"
   },
   "lowBalance": {
     "remaining_one": "剩 {{credits}} 积分",
     "remaining_other": "剩 {{credits}} 积分",
     "topUp": "充值",
-    "description": "建议充值，以免云端 agent 对话被中断。",
-    "later": "稍后",
-    "recharge": "充值",
     "title_one": "积分不足（剩 {{credits}} 积分）",
     "title_other": "积分不足（剩 {{credits}} 积分）"
   },
@@ -1233,21 +1209,6 @@ export default {
     "upgrade": "升级解锁",
     "upgradeHint": "开通会员，解锁下面这些模型"
   },
-  "referral": {
-    "readFailed": "邀请信息加载失败",
-    "retry": "重试",
-    "amountCredits_one": "{{credits}} 积分",
-    "amountCredits_other": "{{credits}} 积分",
-    "copied": "已复制",
-    "copyInvite": "复制邀请链接",
-    "earned": "已获得 {{credits}}",
-    "invited": "已邀请 {{count}}",
-    "invited_one": "已邀请 {{count}}",
-    "invited_other": "已邀请 {{count}}",
-    "inviteDescription": "分享邀请链接，注册后你和好友各得积分奖励。",
-    "inviteLoading": "邀请链接加载中",
-    "inviteTitle": "邀请好友"
-  },
   "usage": {
     "activity": "活跃",
     "allDevices": "所有设备",
@@ -1264,15 +1225,8 @@ export default {
     "changeDown": "↓ {{percent}}% 比上一段",
     "changeUp": "↑ {{percent}}% 比上一段",
     "compareUnavailable": "无法读取对照数据",
-    "credits": "积分",
     "deviceFilter": "设备",
     "emptyHeat": "暂无数据",
-    "engineCols": {
-      "engine": "引擎",
-      "runtime": "运行时长",
-      "sessions": "Agent",
-      "tokens": "Token"
-    },
     "engines": "按引擎",
     "enginesEmpty": "此时段暂无引擎使用记录。",
     "cacheHit": {
@@ -1286,8 +1240,6 @@ export default {
       "none": "无使用",
       "tip": "{{date}}：{{value}}"
     },
-    "hourTip_one": "{{hour}} 点 · {{count}} 个 Agent",
-    "hourTip_other": "{{hour}} 点 · {{count}} 个 Agent",
     "hours": "{{value}} 小时",
     "loadError": "无法加载，请稍后重试。",
     "metric": "热力图显示的量",
@@ -1332,36 +1284,19 @@ export default {
       "rhythm": "24 小时节奏",
       "rowsPerPage": "每页行数",
       "search": "搜索",
-      "statCalls": "总数",
-      "statCredits": "总积分",
-      "statRpm": "平均 RPM",
-      "statTokens": "总 Token 数",
-      "statTpm": "平均 TPM",
       "tokenRank": "用量排行",
       "tokenShare": "用量分布",
       "tokenTrend": "用量趋势",
       "total": "总计：",
       "typeConsume": "消耗",
-      "unitCalls": "次",
-      "unitCredits": "积分",
-      "unitSessions": "个 Agent",
       "colGuguTokens": "咕咕模型",
       "colByokTokens": "自己账号",
       "source": "Token 来源",
       "sourceAll": "全部",
       "sourceGugu": "咕咕模型",
       "sourceByok": "自己账号",
-      "membership": "我的会员",
-      "membershipActive": "生效中",
       "deviceFull": "这台设备已有 5 个账号领过免费额度",
-      "membershipFree": "免费档",
-      "periodUsedPercent": "已使用 {{percent}}%",
-      "balanceOk": "正常",
-      "balanceBlocked": "已用完",
-      "periodCredits": "会员额度",
-      "walletCredits": "不过期积分",
-      "openWebBilling": "在网页充值",
-      "statTokensHint": "咕咕模型，含缓存读写"
+      "openWebBilling": "在网页充值"
     },
     "noCompare": "上一时段无可比数据",
     "parallelHint": "两个及以上 Agent 同时运行的时长",
@@ -1400,8 +1335,6 @@ export default {
       "tokens_one": "{{value}} token",
       "tokens_other": "{{value}} token"
     },
-    "usageScope": "仅统计使用咕咕模型的积分用量。自有账号（BYOK）用量见「活跃」。",
-    "notConfigured": "此安装未配置官方商业服务。",
     "unknownDevice": "已移除的设备"
   },
   "passwords": {

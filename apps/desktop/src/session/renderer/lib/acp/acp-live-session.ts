@@ -53,10 +53,10 @@ export class AcpLiveSession {
   readonly config: ReplicaState<z.infer<typeof sessionConfigStateSchema>>;
   readonly usage: ReplicaState<z.infer<typeof sessionUsageSchema> | null>;
   readonly plan: ReplicaState<z.infer<typeof sessionPlansSchema> | null>;
-  readonly activeTurn: ReplicaState<z.infer<typeof transcriptTurnSchema> | null>;
+  private readonly runningTurn: ReplicaState<z.infer<typeof transcriptTurnSchema> | null> | null;
   readonly agents: ReplicaState<z.infer<typeof agentStateSchema>[]>;
   readonly draft: ReplicaState<z.infer<typeof promptDraftSchema> | null>;
-  readonly terminals: ReplicaState<TerminalState[]>;
+  private readonly runtimeTerminals: ReplicaState<TerminalState[]> | null;
   private disposed = false;
   private draftStateAttached = false;
   private draftSnapshotAttached = false;
@@ -67,7 +67,9 @@ export class AcpLiveSession {
 
   private constructor(
     readonly sessionId: string,
-    private readonly client: AcpRuntimeRpcClient
+    private readonly client: AcpRuntimeRpcClient,
+    /** A side chat draws its transcript from its runtime; every other page draws it from the session's timeline. */
+    transcript: boolean
   ) {
     const key = { sessionId };
     this.agents = createReplicaState(client.session.state(key, 'agents'), z.array(agentStateSchema));
@@ -78,18 +80,18 @@ export class AcpLiveSession {
       sessionUsageSchema.nullable()
     );
     this.plan = createReplicaState(client.session.state(key, 'plan'), sessionPlansSchema.nullable());
-    this.activeTurn = createReplicaState(
+    this.runningTurn = transcript ? createReplicaState(
       client.session.state(key, 'activeTurn'),
       transcriptTurnSchema.nullable()
-    );
+    ) : null;
     this.draft = createReplicaState(
       client.session.state(key, 'draft'),
       promptDraftSchema.nullable()
     );
-    this.terminals = createReplicaState(
+    this.runtimeTerminals = transcript ? createReplicaState(
       client.session.state(key, 'terminals'),
       z.array(terminalStateSchema)
-    );
+    ) : null;
     this.connectionUnsubs.push(
       client.connection.onDisconnect(() => {
         this.draftConnectionGeneration++;
@@ -126,10 +128,24 @@ export class AcpLiveSession {
     if (ready && changed) for (const listener of this.draftReadyListeners) listener();
   }
 
+  /**
+   * The runtime's running turn and terminals: only a session attached with `transcript` (a side chat, which has no
+   * timeline) reads them. Any other page reads both from the session's timeline, the one channel of its transcript.
+   */
+  get activeTurn(): ReplicaState<z.infer<typeof transcriptTurnSchema> | null> {
+    if (!this.runningTurn) throw new Error('This session draws its transcript from its timeline, not from the runtime');
+    return this.runningTurn;
+  }
+
+  get terminals(): ReplicaState<TerminalState[]> {
+    if (!this.runtimeTerminals) throw new Error('This session draws its terminals from its timeline, not from the runtime');
+    return this.runtimeTerminals;
+  }
+
   /** Attach to a session its host's session-life already runs; a page never starts, resumes or stops one. */
-  static async create(sessionId: string): Promise<AcpLiveSession> {
+  static async create(sessionId: string, options: { transcript: boolean }): Promise<AcpLiveSession> {
     const client = await getAcpRuntimeClient(machineRegistry.machineOf(sessionId));
-    const session = new AcpLiveSession(sessionId, client);
+    const session = new AcpLiveSession(sessionId, client, options.transcript);
     try {
       // Attachment waits for its result. A busy runtime delivering snapshots slowly has not failed.
       await Promise.all([
@@ -137,9 +153,9 @@ export class AcpLiveSession {
         session.config.ready,
         session.usage.ready,
         session.plan.ready,
-        session.activeTurn.ready,
+        session.runningTurn?.ready,
         session.draft.ready,
-        session.terminals.ready,
+        session.runtimeTerminals?.ready,
         session.agents.ready,
       ]);
     } catch (error) {
@@ -232,9 +248,9 @@ export class AcpLiveSession {
     void this.config.dispose();
     void this.usage.dispose();
     void this.plan.dispose();
-    void this.activeTurn.dispose();
+    void this.runningTurn?.dispose();
     void this.draft.dispose();
-    void this.terminals.dispose();
+    void this.runtimeTerminals?.dispose();
     void this.agents.dispose();
   }
 }

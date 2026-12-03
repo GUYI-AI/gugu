@@ -6,12 +6,10 @@ import { retiredAssistantSessionBindings } from './retired-assistant'
 import { createSessionpageProjectGroupHost } from './sessionpage-project-group-binding'
 import { onProjectGroupMappingChanged } from './sessionpage-project-groups'
 
-type EmdashBridge = typeof import('./emdash-main-bridge')
-
 export function installDesktopProjectHost({
   emdash, getSessionpageAuth, localDeviceId,
 }: {
-  emdash: Pick<EmdashBridge, 'setProjectGroupHost' | 'setAssistantProjectCleanupOwner' |
+  emdash: Pick<typeof import('./emdash-main-bridge'), 'setProjectGroupHost' | 'setAssistantProjectCleanupOwner' |
     'runPendingAssistantProjectCleanup' | 'notifyProjectGroupBindingChanged'>
   getSessionpageAuth: ReturnType<typeof createAccountAuth>['sessionpageAuth']
   localDeviceId: () => Promise<string | null>

@@ -1,9 +1,7 @@
 import { localizedManifestText, localizedPromptText } from '@shared/extensions/catalog';
 import { promptsChangedChannel, withOverrides, type PromptLibraryPrompt } from '@shared/prompt-library';
-import { events } from '@main/lib/events';
+import { events, personalAppPrompts, sessionHostLocale } from '../session-extension-services';
 import { appsService } from '@main/core/apps/apps-root';
-import { sessionHostLocale } from '@main/core/host-locale';
-import { promptLibraryService } from '@main/core/prompt-library/service';
 
 /**
  * `gugu.prompts` (34, `prompts`): what the 「Prompt 管理」 App's program does for its agent — the person's own prompts, the
@@ -34,7 +32,7 @@ export async function promptsForApp(method: 'promptsList' | 'promptsSave' | 'pro
     const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
     const matches = (...fields: string[]) => !query || fields.some((field) => field.toLowerCase().includes(query));
     const locale = sessionHostLocale();
-    const { items, overrides } = await promptLibraryService.getPrompts();
+    const { items, overrides } = await (await personalAppPrompts()).getPrompts();
     const offered = enabledApps().flatMap((manifest) => (manifest.contributes.prompts ?? [])
       .map((prompt) => ({ key: `${manifest.id}/${prompt.name}`, app: localizedManifestText(manifest, locale).name, ...localizedPromptText(manifest, prompt, locale) })));
     return {
@@ -47,7 +45,7 @@ export async function promptsForApp(method: 'promptsList' | 'promptsSave' | 'pro
   if (method === 'promptsSave') {
     const id = args.id === undefined ? undefined : text(args.id, 'id');
     const saved: PromptLibraryPrompt = { id: id ?? globalThis.crypto.randomUUID(), title: text(args.title, 'title', 48), prompt: text(args.prompt, 'prompt') };
-    await promptLibraryService.editPrompts((all) => {
+    await (await personalAppPrompts()).editPrompts((all) => {
       if (!id) return [...all, saved];
       if (!all.some((prompt) => prompt.id === id)) throw fail(`No prompt ${id}: list gives the ids`);
       return all.map((prompt) => (prompt.id === id ? saved : prompt));
@@ -57,7 +55,7 @@ export async function promptsForApp(method: 'promptsList' | 'promptsSave' | 'pro
   }
   const id = text(args.id, 'id');
   let deleted: PromptLibraryPrompt | undefined;
-  await promptLibraryService.editPrompts((all) => {
+  await (await personalAppPrompts()).editPrompts((all) => {
     deleted = all.find((prompt) => prompt.id === id);
     if (!deleted) throw fail(`No prompt ${id}: list gives the ids`);
     return all.filter((prompt) => prompt.id !== id);

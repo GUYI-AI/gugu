@@ -622,6 +622,17 @@ describe('names in global search', () => {
     expect(closed).toBe(1)
   })
 
+  it('selects a name from the keyboard when the row has no scrollIntoView', async () => {
+    publishContactSummaries([{ id: 'person-1', name: '设计师小林' }])
+    await render('设计', false)
+    const [, person] = nameRows()
+    expect(rowTitle(person!)).toBe('设计师小林')
+    Object.defineProperty(person!, 'scrollIntoView', { value: undefined })
+    const input = host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
+    await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+    expect(person?.getAttribute('aria-selected')).toBe('true')
+  })
+
   it('finds a topic outside the sidebar message scope and opens it from the input', async () => {
     publishChatSummaries([
       { id: GROUP, kind: 'group', first_unread: null, calls: 0, name: '当前群' },

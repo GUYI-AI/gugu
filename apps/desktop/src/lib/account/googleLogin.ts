@@ -5,7 +5,7 @@ import { oauthHandoffRedirect } from '../../../shared/oauth-attempt'
 import { authCallbacks } from '../authCallbacks'
 import { mainAuthTemporaryStorage, supabase } from '../supabase'
 import { sessionCoordinator } from '../sessionCoordinator'
-import { clearOAuthTemporaryStorage, GoogleLoginFlow, type GoogleLoginState } from '../googleLoginFlow'
+import { clearOAuthTemporaryStorage, GoogleLoginFlow, type GoogleLoginState } from './googleLoginFlow'
 
 const listeners = new Set<() => void>()
 let snapshot: GoogleLoginState = { phase: 'idle', busy: false }

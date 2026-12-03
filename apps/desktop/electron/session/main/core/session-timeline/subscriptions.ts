@@ -1,4 +1,4 @@
-import { nativePublicationResult } from '../sessions/native-publication-host';
+import { nativePublicationResult, onNativePublicationState } from '../sessions/native-publication-host';
 import {
   type RecordCursor,
   type SessionpageSessionEvent,
@@ -8,7 +8,7 @@ import { tapMainEvents } from '@main/lib/events';
 import { onNativeMessagePreviewChanged } from './native-preview-events';
 import { log } from '@main/lib/logger';
 import {
-  sessionChangedChannel, nativePublicationStateChannel,
+  sessionChangedChannel,
 } from '@shared/core/sessions/sessionEvents';
 import { readSessionRow, recordReadable } from './session-rows';
 import { acquire, entries, evict, fail, onRecordSourceFailed, release, type SessionTimelineResult, type TimelineEntry } from './timeline-entries';
@@ -71,12 +71,14 @@ export async function subscribe(
   let teardown: (() => void) | null = null;
   let attached: { entry: TimelineEntry; cursor: RecordCursor } | null = null;
   let stopFollow = () => {};
+  let stopPublication = () => {};
   const mine = {
     conversationId: input.conversationId,
     stop: () => {
       if (stopped) return;
       stopped = true;
       stopFollow();
+      stopPublication();
       teardown?.();
     },
     fail: (error: { code: string; message: string }) => {
@@ -122,18 +124,15 @@ export async function subscribe(
     return { ok: true, value: null };
   };
 
+  stopPublication = onNativePublicationState(event => {
+    if (!attached || stopped || event.sessionId !== input.conversationId) return;
+    const cursor = attached.cursor;
+    emit({ subscriptionId, result: { ok: true, batch: { from: cursor.seq, cursor, turns: [], removedTurnIds: [], settlements: [], nativePublicationFailures: event.failures } } });
+  });
   // The row moved to another agent record (see @@@record-moved), or got its first one while a stand-in was read:
   // follow it. A cursor from no epoch of the new timeline makes it answer with a reset and a whole snapshot, which the
   // viewer swaps in for what it holds.
   stopFollow = tapMainEvents((channel, data) => {
-    if (channel === nativePublicationStateChannel.name && attached && !stopped) {
-      const event = data as { sessionId: string; failures: string[] };
-      if (event.sessionId === input.conversationId) {
-        const cursor = attached.cursor;
-        emit({ subscriptionId, result: { ok: true, batch: { from: cursor.seq, cursor, turns: [], removedTurnIds: [], settlements: [], nativePublicationFailures: event.failures } } });
-      }
-      return;
-    }
     if (channel !== sessionChangedChannel.name || !attached) return;
     const { sessionId, changes } = data as { sessionId?: string; changes?: { providerSessionId?: unknown; nativeRecordPath?: true } };
     if (sessionId !== input.conversationId) return;
@@ -153,6 +152,7 @@ export async function subscribe(
   const first = await attach(input.cursor);
   if (!first.ok) {
     stopFollow();
+    stopPublication();
     forget();
     return first;
   }
