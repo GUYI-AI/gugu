@@ -167,8 +167,8 @@ describe('global search sender avatars', () => {
     const image = options()[0]!.querySelector<HTMLImageElement>('img')
     expect(image?.src).toBe(photo)
     expect(image?.alt).toBe('Sender')
-    expect(image?.style.width).toBe('20px')
-    expect(image?.style.height).toBe('20px')
+    expect(image?.style.width).toBe('40px')
+    expect(image?.style.height).toBe('40px')
     expect(!!options()[0]!.querySelector('[data-agent]')).toBe(type === 'agent')
   })
 
