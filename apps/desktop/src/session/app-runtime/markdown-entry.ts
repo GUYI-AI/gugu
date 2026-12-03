@@ -71,7 +71,7 @@ function colourCode(root: HTMLElement): void {
   void highlighter.then(({ hl, paint }) => {
     for (const code of blocks) {
       const lang = /language-(\S+)/.exec(code.className)?.[1];
-      const text = code.textContent ?? '';
+      const text = code.textContent;
       const key = `${lang}\u0000${text}`;
       const done = () => {
         let result = highlighted.get(key) ?? null;
@@ -97,7 +97,7 @@ const diagrams = new Map<string, string>();
 function drawDiagrams(root: HTMLElement): void {
   for (const code of root.querySelectorAll<HTMLElement>(MERMAID)) {
     const pre = code.parentElement!;
-    const chart = code.textContent ?? '';
+    const chart = code.textContent;
     const show = (svg: string) => {
       const box = document.createElement('div');
       box.className = 'gg-md-mermaid';
@@ -222,7 +222,7 @@ function fill(slot: HTMLElement, picture: Picture | undefined): void {
   if (!picture?.settled) slot.dataset.ggImage = 'loading';
   else if (picture.url) {
     slot.dataset.ggImage = 'shown';
-    slot.replaceChildren(Object.assign(document.createElement('img'), { className: 'gg-md-img', src: picture.url, alt: slot.textContent ?? '' }));
+    slot.replaceChildren(Object.assign(document.createElement('img'), { className: 'gg-md-img', src: picture.url, alt: slot.textContent }));
   } else if (picture.failed) {
     slot.dataset.ggImage = 'failed';
     slot.append(` — ${picture.failed}`);
