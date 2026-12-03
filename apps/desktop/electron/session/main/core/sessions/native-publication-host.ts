@@ -101,7 +101,7 @@ export function startNativeConversationPublicationHost(deps: {
       } while (requested && !stopped);
     })().finally(() => {
       running = null;
-      if (!stopped && pendingNativePublications().some(entry => !blocked.has(entry.id))) { retry = setTimeout(kick, 15_000); retry.unref?.(); }
+      if (!stopped && pendingNativePublications().some(entry => !blocked.has(entry.id))) { retry = setTimeout(kick, 15_000); retry.unref(); }
     });
     return running;
   };

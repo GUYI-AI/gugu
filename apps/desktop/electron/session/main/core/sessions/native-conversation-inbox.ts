@@ -70,7 +70,7 @@ export function startNativeConversationInboxHost(deps: {
     })().finally(() => {
       running = null;
       if (!stopped && pendingNativeConversationInbox().length) {
-        retry = setTimeout(kick, 15_000); retry.unref?.();
+        retry = setTimeout(kick, 15_000); retry.unref();
       }
     });
     return running;
