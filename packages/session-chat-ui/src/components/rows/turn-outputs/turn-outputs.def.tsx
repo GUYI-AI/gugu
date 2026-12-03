@@ -10,7 +10,9 @@ import { openedOutputLook } from '@session-chat/state/opened-outputs';
 import { OutputRowEnd } from '../file-change-summary/file-change-controls';
 import { conversationColumnWidth } from '../message/metrics';
 import * as css from './turn-outputs.css';
+import { PendingOutput } from './pending-output';
 import { TranscriptionTile } from './transcription-tile';
+import { VideoTile } from './video-tile';
 
 const widthOf = (ctx: MeasureCtx) => ctx.theme.layout.agentConversation ? conversationColumnWidth(ctx.width) : ctx.width;
 const columnsOf = (width: number) => Math.max(1, Math.min(css.MAX_COLUMNS, Math.floor((width + css.GAP) / (css.SIZE + css.GAP))));
@@ -39,18 +41,24 @@ export const turnOutputsUnitDef = defineUnit<TurnOutputsItem, Record<string, nev
 
 function OutputTile(props: { output: () => TurnOutput; index: number; animate: boolean; imageName: string }) {
   const transcription = () => { const output = props.output(); return output.kind === 'transcription' ? output : undefined; };
-  const imageOrFile = () => { const output = props.output(); return output.kind !== 'transcription' ? output : undefined; };
-  const startedAt = createMemo(() => { const output = imageOrFile(); return output?.generated ? output.startedAt : undefined; });
-  const completedAt = createMemo(() => { const output = imageOrFile(); return output?.generated ? output.completedAt : undefined; });
+  const video = () => { const output = props.output(); return output.kind === 'video' ? output : undefined; };
+  const imageOrFile = () => { const output = props.output(); return output.kind !== 'transcription' && output.kind !== 'video' ? output : undefined; };
+  const timedOutput = () => {
+    const output = props.output();
+    return output.kind === 'transcription' || output.kind === 'video' || output.generated ? output : undefined;
+  };
+  const startedAt = createMemo(() => timedOutput()?.startedAt);
+  const completedAt = createMemo(() => timedOutput()?.completedAt);
   // A steer can collapse the process above this row and recycle its viewport slot. Keep animation time on the call.
   const since = (at?: number) => at === undefined ? 0 : Math.max(0, Date.now() - at);
   const startedDelay = createMemo(() => Math.min(props.index, 4) * 65 - since(startedAt()));
   const finishedDelay = createMemo(() => -since(completedAt()));
   return (
-    <div class={css.tile} data-output-id={props.output().id} data-state={transcription()?.status ?? props.output().kind}
-      data-generated={imageOrFile()?.generated ? '' : undefined} data-animate={props.animate ? '' : undefined}
+    <div class={css.tile} data-output-id={props.output().id} data-state={transcription()?.status ?? video()?.status ?? props.output().kind}
+      data-animate={props.animate ? '' : undefined}
       style={{ '--output-delay': `${startedDelay()}ms`, '--output-finish-delay': `${finishedDelay()}ms` }}>
-      <Show when={transcription()}>{output => <TranscriptionTile output={output()} />}</Show>
+      <Show when={video()}>{output => <VideoTile output={output()} animate={props.animate} />}</Show>
+      <Show when={transcription()}>{output => <TranscriptionTile output={output()} animate={props.animate} />}</Show>
       <Show when={imageOrFile()}>{output => <ImageOrFileTile output={output} animate={props.animate} imageName={props.imageName} />}</Show>
     </div>
   );
@@ -88,6 +96,9 @@ function ImageOrFileTile(props: { output: () => ImageOrFileOutput; animate: bool
       default: return '';
     }
   };
+  const isGenerating = () => result().generated && (result().kind === 'pending' || (result().kind === 'image-ref' && read.loading));
+  // A mounted placeholder reveals on paint, even if fetching the image outlasts the tool's completion.
+  const revealFromPaint = createMemo((wasPending) => wasPending || (result().generated === true && result().kind === 'pending'), false);
   const name = () => look()?.name ?? props.imageName;
   const reason = () => { const output = opened(); return output && commands().outputUnavailable?.(output); };
   const canOpen = () => !!(image() ? commands().onViewAttachment : opened() && !reason() && commands().onOpenOutput);
@@ -100,10 +111,10 @@ function ImageOrFileTile(props: { output: () => ImageOrFileOutput; animate: bool
   return (
     <>
       <button data-pane-opener="" class={css.surface} type="button" disabled={!canOpen()}
+        style={{ '--output-finish-delay': revealFromPaint() ? '0ms' : undefined }}
         title={reason() || status() || name()}
         aria-label={canOpen() ? t('transcript.outputOpenLabel', { name: name() }) : undefined} onClick={open}>
-        <Show when={result().kind === 'pending'}><span class={css.ink} /><span class={css.inkSecondary} /><span class={css.scan} /><span class={css.ring} /></Show>
-        <Show when={image()}>{src => <img ref={thumb} class={css.image} src={src()} alt={name()} />}</Show>
+        <Show when={image()}>{src => <img ref={thumb} class={result().generated ? `${css.image} ${css.reveal}` : css.image} src={src()} alt={name()} />}</Show>
         <Show when={result().generated && props.animate && image()}><span class={css.finishScan} aria-hidden="true" /></Show>
         <Show when={look()}>{file => (
           <span class={css.document}>
@@ -112,7 +123,11 @@ function ImageOrFileTile(props: { output: () => ImageOrFileOutput; animate: bool
             <small>{reason() || file().extension || t('transcript.outputWebsite')}</small>
           </span>
         )}</Show>
-        <Show when={status()}><span role="status" class={css.pill}>{status()}</span></Show>
+        <Show when={status()}>{label => (
+          <Show when={isGenerating()} fallback={<span role="status" class={css.pill}>{label()}</span>}>
+            <PendingOutput label={label()} />
+          </Show>
+        )}</Show>
       </button>
       <Show when={opened()}>{output => <span class={css.menu}><OutputRowEnd output={output()} itemId={result().id}
         name={name()} canOpen={canOpen()} /></span>}</Show>
