@@ -1160,7 +1160,11 @@ const startDesktop = createDesktopReadyStages({
 
 const sessionpageReady = createSessionpageReadyStages({
   SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId,
-  activeTeamMember: () => SERVER_MODE ? serverAuth?.signedInTeamMemberId() ?? null : teamActivityOwner(typeof pushedHumanAuth === 'object' ? pushedHumanAuth : null),
+  activeTeamMember: () => {
+    if (SERVER_MODE) return state.serverAuth?.signedInTeamMemberId() ?? null
+    const auth = state.pushedHumanAuth
+    return teamActivityOwner(typeof auth === 'object' ? auth : null)
+  },
   getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
   deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
   settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
