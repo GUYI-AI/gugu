@@ -52,7 +52,7 @@ function tailBound(previous: readonly MessageItem[]): number {
 
 /** One committed row set owns its bounds and virtual indices; requests own an activation token. */
 export class ChatHistoryWindow {
-  constructor(readonly accountId: string | null = null, private readonly visible: (row: MessageItem) => boolean = () => true) {}
+  constructor(readonly accountId: string | null = null) {}
   private state: HistoryWindow = {
     chatId: null, messages: [], firstItemIndex: HISTORY_START_INDEX, hasOlder: false,
     hasNewer: false, loading: null, change: 'reset', navigation: 'reset', navigationVersion: 0, viewVersion: 0, newMessageCount: 0, latestSeen: 0,
@@ -70,8 +70,6 @@ export class ChatHistoryWindow {
   }
 
   private publish(next: HistoryWindow): void {
-    const visible = next.messages.filter(this.visible)
-    if (visible.length !== next.messages.length) next = { ...next, messages: visible, hasOlder: false }
     if ((Object.keys(next) as (keyof HistoryWindow)[]).every((key) => this.state[key] === next[key])) return
     this.state = next
     if (next.chatId) this.latestSeenByChat.set(next.chatId, next.latestSeen)
@@ -92,17 +90,6 @@ export class ChatHistoryWindow {
   invalidate = (): void => {
     this.generation += 1
     if (this.state.loading) this.publish({ ...this.state, loading: null })
-  }
-
-  /** Personal clear retires an expired range and fences reads that began before its floor. */
-  applyHistoryClear = (): void => {
-    const rows = this.state.messages.filter(this.visible)
-    if (!rows.some(row => row.seq > 0)) {
-      this.reset(this.state.chatId, rows)
-      return
-    }
-    this.invalidate()
-    this.update(rows)
   }
 
   setHasOlder = (hasOlder: boolean): void => {
@@ -145,7 +132,7 @@ export class ChatHistoryWindow {
   update = (updater: MessageItem[] | ((previous: MessageItem[]) => MessageItem[])): void => {
     const previous = this.state
     const incoming = typeof updater === 'function' ? updater(previous.messages) : updater
-    // The newest message I saw is gone (deleted, or my history cleared) when the window held it and drops it: nothing
+    // The newest message I saw is gone (deleted) when the window held it and drops it: nothing
     // newer was seen, so the newest left is the newest seen, not a "newer" row to fetch.
     const tailGone = maxMainlineSeq(previous.messages) === previous.latestSeen && !incoming.some(row => row.seq === previous.latestSeen)
     const latestSeen = Math.max(tailGone ? 0 : previous.latestSeen, maxMainlineSeq(incoming))

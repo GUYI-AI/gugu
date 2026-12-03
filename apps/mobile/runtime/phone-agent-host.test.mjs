@@ -102,7 +102,6 @@ function fakeCloud() {
     },
     rpc: async (schema, name, args) => {
       calls.push([name, args])
-      if (name === 'list_conversation_memberships') return args.p_chat_ids.map(chat_id => ({ chat_id, user_id: ownerId, conversation_cleared_at: null }))
       if (name === 'publish_native_conversation_message') return { chat_id: args.p_chat_id, already: false, account_revision: '9007199254740993' }
       if (name === 'start_agent_provision_operation') {
         provision ??= { ...args.p_blueprint.members[0], id: args.p_blueprint.members[0].provision_id, operation_id: args.p_operation_id, member_key: 'single', device_id: deviceId, phase: 'queued', project_path: null, avatar: null, special_focus: null }

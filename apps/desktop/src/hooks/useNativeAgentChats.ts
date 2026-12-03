@@ -29,12 +29,11 @@ export function useNativeAgentChats(chats: readonly ChatItem[]): ChatItem[] {
   const project = useMemo(() => memoizeByReference((chat: ChatItem, sessions: SessionpageSessionSummary[] | undefined) => {
     if (!sessions) return chat
     // An older task can have the latest reply for this agent.
-    const clearedAt = chat.conversation_cleared_at
     const last = sessions.reduce<SessionpageSessionSummary['nativeLastMessage']>((latest, session) => {
       const reply = session.nativeLastMessage
       if (!reply || !hasPreviewActivity(reply)) return latest
       const at = Date.parse(reply.at)
-      return (!clearedAt || at >= Date.parse(clearedAt)) && (!latest || at > Date.parse(latest.at)) ? reply : latest
+      return !latest || at > Date.parse(latest.at) ? reply : latest
     }, undefined)
     const notifications = sessions[0]?.nativeOwnerNotificationUnreadCount ?? 0
     const withNotifications = notifications ? { ...chat, calls: chat.calls + notifications } : chat

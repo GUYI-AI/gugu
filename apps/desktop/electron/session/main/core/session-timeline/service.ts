@@ -1,6 +1,5 @@
 import { buildSessionPermissionOptions, PERMISSION_OPTIONS_UNREADABLE } from '@shared/session-permission-options';
-import { nativeConversationHistoryFloor, nativePublicationFailures, nativePublicationResult } from '../sessions/native-publication-host';
-import { clearedHistoryResult, historyClearEpoch } from '@gugu/session-core/session-record/conversation-history-clear';
+import { nativePublicationFailures, nativePublicationResult } from '../sessions/native-publication-host';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { turnAnnotationSchema, promptAttachmentSchema, turnFileSchema } from '@gugu/session-core/acp/client';
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
@@ -272,12 +271,11 @@ export function after(input: {
   cursor: RecordCursor;
   terminalPatch?: boolean;
 }): Promise<SessionTimelineResult<TimelineAfterResult>> {
-  return withTimeline(input.conversationId, async (timeline, floor) => {
+  return withTimeline(input.conversationId, async (timeline) => {
     // Asked for now (a revert just landed, say): the record as written by now, wherever it now is.
     await timeline.catchUp();
-    if (floor && !input.cursor.epoch.endsWith(historyClearEpoch(floor))) return nativePublicationResult(input.conversationId, { ok: false, reset: 'epoch_changed', snapshot: timeline.getSnapshot() });
     const options = { terminalPatch: input.terminalPatch === true };
-    return nativePublicationResult(input.conversationId, timeline.getAfter(floor ? { ...input.cursor, epoch: input.cursor.epoch.slice(0, -historyClearEpoch(floor).length) } : input.cursor, options));
+    return nativePublicationResult(input.conversationId, timeline.getAfter(input.cursor, options));
   });
 }
 
@@ -450,7 +448,6 @@ export async function recordHistoryPage(input: {
   try {
     if (acquired.value.standIn) return { ok: true, value: 'no-record' };
     const timeline = acquired.value.timeline;
-    const floor = await nativeConversationHistoryFloor(input.conversationId);
     // Read the moment a turn ended (radar's 「做完了」): the record as written by now, not as far as the tail got.
     await timeline.catchUp();
     const before = input.beforeSeq === undefined ? undefined
@@ -459,7 +456,7 @@ export async function recordHistoryPage(input: {
     const { turns, hasOlder } = before
       ? timeline.getOlder({ beforeTurnId: before.id, limit: input.limit })
       : timeline.getSnapshot({ limit: input.limit });
-    return { ok: true, value: clearedHistoryResult({ turns, hasOlder }, floor) };
+    return { ok: true, value: { turns, hasOlder } };
   } catch (error) {
     return fail('timeline_failed', caughtMessage(error));
   } finally {
@@ -486,8 +483,8 @@ export async function revertPointStartedAt(conversationId: string, anchor: strin
 }
 
 /**
- * Every turn of the session's record as written by now, the cleared part included (what the agent was sent stays
- * sent); 'no-record' when there is no record to read (a stand-in, a harness without a reader).
+ * Every turn of the session's record as written by now; 'no-record' when there is no record to read (a stand-in, a
+ * harness without a reader).
  */
 export async function recordTurns(conversationId: string): Promise<TimelineSnapshot['turns'] | 'no-record'> {
   const acquired = await acquire(conversationId);
@@ -502,15 +499,14 @@ export async function recordTurns(conversationId: string): Promise<TimelineSnaps
   }
 }
 
-/** The session's history as the person sees it now: every turn of its timeline after the cleared part. */
+/** The session's history as the person sees it now: every turn of its timeline, a stand-in's included. */
 export async function historyTurns(conversationId: string): Promise<TimelineSnapshot['turns']> {
   const acquired = await acquire(conversationId);
   if (!acquired.ok) throw new Error(acquired.error.message);
   try {
     const timeline = acquired.value.timeline;
-    const floor = await nativeConversationHistoryFloor(conversationId);
     await timeline.catchUp();
-    return clearedHistoryResult({ turns: timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns }, floor).turns;
+    return timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns;
   } finally {
     release(acquired.value);
   }

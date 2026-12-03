@@ -15,7 +15,7 @@ import { chat, createReactHarness, device } from '../../../support/testHarness'
 const host = 'native-chat-fixture'
 const early = '2026-10-01T09:00:00.000Z'
 const latest = '2026-10-01T10:00:00.000Z'
-const cleared = '2026-10-01T11:00:00.000Z'
+const later = '2026-10-01T11:00:00.000Z'
 
 function session(id: string, overrides: Partial<SessionpageSessionSummary> = {}): SessionpageSessionSummary {
   return {
@@ -82,13 +82,13 @@ it('takes the newest preview across owned tasks and counts notifications from th
   expect(projected).toBe(previous)
 })
 
-it('keeps the cloud preview when native text predates clearing or lacks activity classification', async () => {
+it('keeps the cloud preview when native text is older or lacks activity classification', async () => {
   publishSessions([
-    session('earlier', { nativeLastMessage: { text: 'before clear', at: early, activityVersion: 1, activity: null } }),
-    session('legacy', { nativeLastMessage: { text: 'unclassified text', at: cleared } }),
+    session('earlier', { nativeLastMessage: { text: 'older reply', at: early, activityVersion: 1, activity: null } }),
+    session('legacy', { nativeLastMessage: { text: 'unclassified text', at: later } }),
   ])
   const ownedChat = chat({
-    kind: 'dm', peer_user_id: 'owned-agent', conversation_cleared_at: latest,
+    kind: 'dm', peer_user_id: 'owned-agent', last_message_at: latest,
     last_message_preview: 'current cloud reply', calls: 1,
   })
   await harness.render(<Probe chats={[ownedChat]} />)
