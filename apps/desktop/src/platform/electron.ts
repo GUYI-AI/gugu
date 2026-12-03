@@ -227,7 +227,7 @@ export const electronPlatform: AppPlatform = {
   async openSystemPermissionSettings(permission) {
     // 「去系统里开这项权限」桌面也做得到,走的是全仓唯一那份地址表。
     // 走设备能力页「打开系统设置」那条 IPC(主进程只放行系统设置的 scheme);主窗的 window.open 只放行网页、邮件、电话。
-    if (permission !== 'notifications' && permission !== 'fileAccess') return false
+    if (permission !== 'notifications' && permission !== 'fileAccess' && permission !== 'microphone') return false
     const url = systemSettingsUrl(permission, hostOs())
     if (!url) return false
     return await desktopIpc()?.invoke(DEVICE_ACTIONS_CHANNELS.openSystemSettings, url) === true

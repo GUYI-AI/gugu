@@ -1,3 +1,4 @@
+import { enUSVoiceMessages, zhCNVoiceMessages } from './messages-voice';
 import { enUSCustomModelMessages, zhCNCustomModelMessages } from './messages-custom-models';
 import { enUSAnnotationMessages, zhCNAnnotationMessages } from './messages-annotations';
 import { enUSCapabilityMessages, zhCNCapabilityMessages } from './messages-capabilities';
@@ -2819,6 +2820,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
 
 export const enUSMessages = {
   ...enUSCoreMessages,
+  ...enUSVoiceMessages,
   ...enUSAnnotationMessages,
   ...enUSSessionWorkflowMessages,
   ...enUSSessionHistoryBatchMessages,
@@ -2847,6 +2849,7 @@ export type SessionMessageLookupKey<Key extends string = SessionMessageKey> =
 
 export const zhCNMessages: Record<SessionMessageKey, string> = {
   ...zhCNCoreMessages,
+  ...zhCNVoiceMessages,
   ...zhCNAnnotationMessages,
   ...zhCNSessionWorkflowMessages,
   ...zhCNSessionHistoryBatchMessages,

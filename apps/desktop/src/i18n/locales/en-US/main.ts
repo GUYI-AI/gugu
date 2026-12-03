@@ -977,7 +977,7 @@ export default {
       "batteryOptimizationPurpose": "Keeps notifications timely after you switch to another app; tap to exempt Gugu from battery optimization",
       "camera": "Camera",
       "microphone": "Microphone",
-      "microphonePurpose": "Send voice messages",
+      "microphonePurpose": "Voice input and audio recording",
       "cameraPurpose": "Scans QR codes to add friends and join groups",
       "fileAccess": "Files and folders",
       "fileAccessPurpose": "Opens project folders on your computer",

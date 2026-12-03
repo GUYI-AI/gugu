@@ -110,9 +110,14 @@ import { ComposerAgentLoading, ComposerAgentSelector } from './composer-agent-se
 import { usePhoneComposer } from './use-phone-composer';
 import './phone-composer.css';
 
+import { ComposerMicrophone, ComposerRecordingRow, type ComposerVoice } from './composer-voice';
+export type { ComposerVoice } from './composer-voice';
+
 export type ComposerQueuedPromptEdit = { id: string; text: string; originalDraftText: string; pending?: boolean };
 
 export interface ChatComposerProps {
+  /** The host owns audio, credentials and draft lifetime; this package only draws controls. */
+  voice?: ComposerVoice;
   editorOptions?: Pick<import('../prompt-editor/types').PromptEditorProps, 'inputTestId' | 'inputRef' | 'enterBehavior' | 'clearOnSubmit' | 'emptyHint'>;
   mobile?: boolean;
   /** Scope phone action behavior separately from a compact desktop preview. */
@@ -801,7 +806,7 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
   const modelControl = renderComposerModel(props, state, menus);
   const promptEditor = renderComposerPromptEditor(props, state, translate);
   return (
-    <div ref={rootRef} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
+    <div ref={rootRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
       if (queueEdit && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
         event.preventDefault(); finishQueueEdit(null);
       }
@@ -899,6 +904,7 @@ function renderComposerToolbar(
   const {
     selectedAgentItem, currentContextThreshold,
   } = menus;
+  if (props.voice?.recording) return <ComposerRecordingRow voice={props.voice} disabled={disabled} phone={state.phoneCapsule} />;
   return (
     <div
       data-slot="composer-toolbar"
@@ -934,6 +940,7 @@ function renderComposerToolbar(
         {!renderHeader && modelControl}
 
         {beforeSubmit}
+        {props.voice && <ComposerMicrophone voice={props.voice} disabled={disabled} />}
 
         {renderComposerSendActions(props, state, translate)}
       </div>
