@@ -114,7 +114,7 @@ function keepPlacedFiles(message: PendingMessage, submission: Submission | undef
   };
 }
 
-
+function takeDraftSubmission(draft: SessionDraft, initialSession: InitialSessionState): Submission | undefined {
   if (draft && initialSession.takeDraft) {
     const taken = initialSession.takeDraft();
     let target!: Parameters<InitialSessionState['placeAttachments']>[0];

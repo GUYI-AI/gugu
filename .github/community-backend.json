@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "8177423da3e02402ea481d042b397e53b9c1b12e",
-  "status": "gugu-supabase#505 is merged into dev: Agent failure rows are excluded from Agent reads/wakes, and public group failure reply references do not implicitly call people. Merge this client into dev only after the backend is deployed to staging and verified, with owner approval of the visuals. Beta uses staging; the stable client release requires the backend deployment to production."
+  "ref": "4e4a5bb17478ef68338c8f03033631f4808af097",
+  "status": "gugu-supabase#500 is merged into dev: one file is one object (no versions), read_only fixed at creation, files kept on a device uploaded on demand. Merge this client into dev only after the backend is deployed to staging and verified."
 }
