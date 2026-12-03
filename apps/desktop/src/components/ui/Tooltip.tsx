@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components -- compound component namespace is intentional. */
 
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip'
-import type { CSSProperties, ReactElement } from 'react'
+import type { ComponentProps, CSSProperties, ReactElement } from 'react'
 import { cn } from '@/lib/cn'
 import { useUiPopupZIndex, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { TOOLTIP_CLOSE_DELAY_MS, TOOLTIP_OPEN_DELAY_MS } from '@/styles/motion'
@@ -50,8 +50,8 @@ const tooltipPopup = cn(
   tooltipMotion,
 )
 
-function Root(props: TooltipPrimitive.Root.Props) {
-  return <TooltipPrimitive.Root {...props} />
+export function TooltipRoot(props: TooltipPrimitive.Root.Props) {
+  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
 }
 
 /**
@@ -63,12 +63,12 @@ function Root(props: TooltipPrimitive.Root.Props) {
  * 它内部那条 `closeDelay == null && hasProvider` 的分支就永远走不到 —— 逐个传等于把分组关掉,
  * 却还留着一句"扫过一排不闪断"的注释。整个 renderer 在 App 根挂一个。
  */
-function Provider({ delay = TOOLTIP_OPEN_DELAY_MS, closeDelay = TOOLTIP_CLOSE_DELAY_MS, ...props }: TooltipPrimitive.Provider.Props) {
-  return <TooltipPrimitive.Provider delay={delay} closeDelay={closeDelay} {...props} />
+export function TooltipProvider({ delay = TOOLTIP_OPEN_DELAY_MS, closeDelay = TOOLTIP_CLOSE_DELAY_MS, ...props }: TooltipPrimitive.Provider.Props) {
+  return <TooltipPrimitive.Provider data-slot="tooltip-provider" delay={delay} closeDelay={closeDelay} {...props} />
 }
 
-function Trigger(props: TooltipPrimitive.Trigger.Props) {
-  return <TooltipPrimitive.Trigger {...props} />
+export function TooltipTrigger(props: TooltipPrimitive.Trigger.Props) {
+  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
 }
 
 function Portal(props: TooltipPrimitive.Portal.Props) {
@@ -122,6 +122,33 @@ interface HintProps {
   withArrow?: boolean
 }
 
+type TooltipPosition = Pick<TooltipPrimitive.Positioner.Props, 'side' | 'sideOffset' | 'align' | 'alignOffset'>
+
+export function TooltipContent({ side = 'top', sideOffset = 4, align = 'center', alignOffset = 0, showArrow = true, children, ...props }:
+  ComponentProps<typeof Popup> & TooltipPosition & { showArrow?: boolean }) {
+  return (
+    <Portal>
+      <Positioner side={side} sideOffset={sideOffset} align={align} alignOffset={alignOffset} collisionPadding={8}>
+        <Popup data-slot="tooltip-content" {...props}>
+          {children}
+          {showArrow && (
+            <TooltipPrimitive.Arrow
+              aria-hidden="true"
+              className={cn(
+                'size-2 rounded-br-[var(--radius-xs)] border-r border-b border-[var(--border)] bg-[var(--popover)]',
+                'data-[side=top]:-bottom-1 data-[side=top]:rotate-45',
+                'data-[side=bottom]:-top-1 data-[side=bottom]:rotate-[225deg]',
+                'data-[side=left]:-right-1 data-[side=left]:-rotate-45',
+                'data-[side=right]:-left-1 data-[side=right]:rotate-[135deg]',
+              )}
+            />
+          )}
+        </Popup>
+      </Positioner>
+    </Portal>
+  )
+}
+
 /**
  * 图标命令的说明浮层 —— 原生 `title` 的替代品。
  *
@@ -137,30 +164,12 @@ interface HintProps {
 export function Hint({ label, children, side = 'right', sideOffset = 8, withArrow = false }: HintProps) {
   if (!label) return <>{children}</>
   return (
-    <Root>
-      <Trigger render={children} />
-      <Portal>
-        <Positioner side={side} sideOffset={sideOffset} collisionPadding={8}>
-          <Popup>
-            {label}
-            {withArrow && (
-              <TooltipPrimitive.Arrow
-                aria-hidden="true"
-                className={cn(
-                  'size-2 rounded-br-[var(--radius-xs)] border-r border-b border-[var(--border)] bg-[var(--popover)]',
-                  'data-[side=top]:-bottom-1 data-[side=top]:rotate-45',
-                  'data-[side=bottom]:-top-1 data-[side=bottom]:rotate-[225deg]',
-                  'data-[side=left]:-right-1 data-[side=left]:-rotate-45',
-                  'data-[side=right]:-left-1 data-[side=right]:rotate-[135deg]',
-                )}
-              />
-            )}
-          </Popup>
-        </Positioner>
-      </Portal>
-    </Root>
+    <TooltipRoot>
+      <TooltipTrigger render={children} />
+      <TooltipContent side={side} sideOffset={sideOffset} showArrow={withArrow} data-slot="tooltip-popup">{label}</TooltipContent>
+    </TooltipRoot>
   )
 }
 
 /** Base UI owns hover/focus/Escape semantics; the variant table owns the tooltip skin. */
-export const Tooltip = { Provider, Root, Trigger, Portal, Positioner, Popup }
+export const Tooltip = { Provider: TooltipProvider, Root: TooltipRoot, Trigger: TooltipTrigger, Portal, Positioner, Popup }
