@@ -326,13 +326,13 @@ function connectionSignIn<T extends { providerId: string; program?: string; conn
 }
 
 function subscriptionProgram(providerId: string): string | undefined {
-  const descriptor = getPlugin(providerId)?.capabilities.subscription;
-  return descriptor?.kind === 'supported' ? descriptor.program : undefined;
+  const descriptor = getPlugin(providerId).capabilities.subscription;
+  return descriptor.kind === 'supported' ? descriptor.program : undefined;
 }
 
 function subscriptionRunContext(providerId: string, connectionId?: string) {
   const plugin = getPlugin(providerId);
-  return resolveLocalAgentRunContext(providerId, { role: plugin ? authProgramRole(plugin, subscriptionProgram(providerId)) : 'primary', connectionId });
+  return resolveLocalAgentRunContext(providerId, { role: authProgramRole(plugin, subscriptionProgram(providerId)), connectionId });
 }
 
 /** 与 ACP 那条同形(见 acp/runtime-process/host.ts `exposeRendererWire`):开机就挂上,每次 connect 先 `get()`。 */

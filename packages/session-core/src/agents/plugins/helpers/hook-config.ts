@@ -119,7 +119,7 @@ export async function writeJsonConfig(
       // 非空白却没有键 = 纯注释:用户写了内容、只是还没有配置键。以原文为 seed 做定点编辑 —— 注释保住。
       // ❌ 别把它当"没有内容"从 {} 种子重建:那是「没有键 ≠ 没有内容」,与 #4604 的 catch→{} 同一个删除形状。
       text = content;
-    } else if (outcome.kind === 'corrupt' && ownership === 'user') {
+    } else if (ownership === 'user') {
       throw new JsonConfigParseError(path, outcome.detail);
     }
     // corrupt + gugu-managed → 自愈(保持 {} 种子,整份重建)。
