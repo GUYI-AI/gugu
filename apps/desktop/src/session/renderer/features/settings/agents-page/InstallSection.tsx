@@ -30,7 +30,6 @@ import { ManagedVersionsRow } from './ManagedVersionsRow';
 import { useLibraryHost } from '@renderer/features/library/library-host';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AgentInstallErrorPresentation } from './agent-install';
-import { lastFailureSummary } from './install-failure-summary';
 import { InstallProgressRow } from './InstallProgressRow';
 
 export type AgentInstallationHeader = {
@@ -352,7 +351,7 @@ export const InstallSection = observer(function InstallSection({
       ? <InstallProgressRow progress={vm.installProgress} onCancel={() => void vm.cancelInstall()} compact />
       : null,
     connections,
-    failure: lastFailureSummary(vm, translate),
+    failure: vm.lastInstallError ?? vm.lastUpdateError,
     check: vm.refresh,
   });
 });

@@ -84,6 +84,7 @@ export const installCommandErrorSchema = z.union([
   z.object({
     type: z.literal('command-failed'),
     message: z.string(),
+    cause: z.string().optional(),
     output: z.string(),
     exitCode: z.number().int().optional(),
     stage: z.string().optional(),

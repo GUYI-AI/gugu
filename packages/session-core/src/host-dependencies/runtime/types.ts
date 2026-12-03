@@ -48,6 +48,11 @@ export type InstallCommandError =
   | {
       type: 'command-failed';
       message: string;
+      /**
+       * What failed, in the failing tool's own words: for mise, its error chain without the fixed Version / Run-with
+       * tail. The renderer shows it as the failure's first line; `output` holds the rest for the details box.
+       */
+      cause?: string;
       output: string;
       exitCode?: number;
       stage?: string;

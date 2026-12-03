@@ -13,6 +13,7 @@ import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import { InstallSection, type AgentInstallationHeader } from '@renderer/features/settings/agents-page/InstallSection';
 import { useAgentUninstallConfirmation } from '@renderer/features/settings/agents-page/agent-uninstall-confirmation';
 import { AgentLookupLine } from '@renderer/features/settings/agents-page/agent-lookup-line';
+import { InstallFailureDetails } from '@renderer/features/settings/agents-page/InstallFailureDetails';
 import { SettingsGroup } from '@/components/settings/SettingsPrimitives';
 import { useLibraryHost } from '@renderer/features/library/library-host';
 import { deviceScopeNotice } from '@renderer/features/remote-hosts/device-scope-notice';
@@ -92,16 +93,11 @@ function agentActions(installation: AgentInstallationHeader, agent: AgentPayload
   return undefined;
 }
 
-function agentInstallFailureNote({ failure, busy }: AgentInstallationHeader, translate: Translate) {
+function agentInstallFailureNote({ failure, busy }: AgentInstallationHeader) {
   return failure && !busy && (
     <div role="alert" className="text-sm text-foreground-destructive">
-      {failure.message}
-      {failure.diagnostic && (
-        <details className="mt-1 text-xs text-foreground-muted">
-          <summary className="cursor-pointer">{translate('agentsPage.errorDetails')}</summary>
-          <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-all">{failure.diagnostic}</pre>
-        </details>
-      )}
+      <p className="m-0 whitespace-pre-line break-words">{failure.message}</p>
+      <InstallFailureDetails failure={failure} />
     </div>
   );
 }
@@ -117,7 +113,7 @@ function AgentCard({ titleId, agent, installation, onCreate, notice, advancedOpe
   const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
   const { installed, runnable, uninstall, busy, version, source, failure, check } = installation;
   const actions = agentActions(installation, agent, onCreate, translate);
-  const failureNote = agentInstallFailureNote(installation, translate);
+  const failureNote = agentInstallFailureNote(installation);
   return (
     <>
       <MarketDetailCard titleId={titleId}

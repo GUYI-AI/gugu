@@ -47,6 +47,55 @@ export function miseProgress(line: string, elapsedMs: number): InstallProgressRe
   };
 }
 
+/**
+ * mise's own account of a failure, read from its captured stderr.
+ *
+ * mise writes two kinds of lines to stderr: progress (`mise <bar> 0/1 · 6.0s`, `mise ✗ http:gugu-…`, indented tool
+ * lines) and log records (`mise ERROR …`, `mise WARN …`, with unprefixed continuation lines such as a checksum's
+ * Expected/Actual). On failure it ends with `display_friendly_err` (mise `src/main.rs`): one `mise ERROR` record per
+ * link of the error chain, then two fixed records, `Version: …` and `Run with --verbose …`, which say nothing.
+ *
+ * `cause` is that chain joined the way anyhow prints `{:#}`; null when stderr does not end in the fixed tail.
+ * `log` is every log record except the fixed tail; progress lines are dropped.
+ */
+export function miseFailure(stderr: string): { cause: string | null; log: string } {
+  const records: Array<{ level: string; text: string }> = [];
+  let open: { level: string; text: string } | undefined;
+  let tailAt = -1;
+  for (const raw of stderr.replace(ANSI, '').split(/\r?\n/)) {
+    const line = raw.trimEnd();
+    const record = /^mise (ERROR|WARN|INFO|DEBUG|TRACE) (.*)$/.exec(line);
+    if (record) {
+      const [, level, text] = record;
+      if (level === 'ERROR' && /^(?:Version: |Run with --verbose)/.test(text!)) {
+        if (text!.startsWith('Version: ')) tailAt = records.length;
+        open = undefined;
+        continue;
+      }
+      open = { level: level!, text: text! };
+      records.push(open);
+    } else if (/^mise |^\s+\S+@\S/.test(line)) {
+      open = undefined;
+    } else if (open && line) {
+      open.text += '\n' + line;
+    }
+  }
+  let chainStart = tailAt;
+  while (chainStart > 0 && records[chainStart - 1]!.level === 'ERROR') chainStart -= 1;
+  return {
+    cause: chainStart < tailAt ? records.slice(chainStart, tailAt).map((r) => r.text).join(': ') : null,
+    log: records.map((r) => `${r.level} ${r.text}`).join('\n'),
+  };
+}
+
+/** A failed mise command: `message` is mise's cause (or its log when it gave none); `log` is what the user may expand. */
+export class MiseCommandError extends Error {
+  constructor(message: string, readonly log: string) {
+    super(message);
+    this.name = 'MiseCommandError';
+  }
+}
+
 /** A mise tool line without its elapsed-seconds column (which ticks on its own): two equal values mean nothing moved. */
 export function miseLineActivity(line: string): string {
   return line.replace(ANSI, '').replace(/\b\d+(?:\.\d+)?s\b/g, '');
@@ -110,7 +159,11 @@ export function runMiseProcess(command: string, args: string[], options: {
       void (async () => {
         if (kill) await kill;
         options.signal?.throwIfAborted();
-        if (code !== 0) throw new Error(stderr.trim() || 'mise exited with code ' + code);
+        if (code !== 0) {
+          const { cause, log } = miseFailure(stderr);
+          const fallback = 'mise exited with code ' + code;
+          throw new MiseCommandError(cause ?? (log || fallback), log || stderr.trim() || fallback);
+        }
         return stdout.trim();
       })().then(resolve, reject);
     });
