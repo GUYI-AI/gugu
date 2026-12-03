@@ -56,6 +56,7 @@ const sectionsFor = (mobile: boolean): ActiveSection[] => SETTINGS_SECTIONS.filt
 })
 const MOBILE_SECTIONS_FOR_PLATFORM = sectionsFor(true)
 const DESKTOP_SECTIONS_FOR_PLATFORM = sectionsFor(false)
+const AVAILABILITY_GATED_SECTIONS: readonly ActiveSection[] = ['data-import', 'apps', 'prompts']
 /** 内页自己没有一句话说明的几页:由这里补在最上面(其余各页自己有,❌ 重复)。 */
 const DataImportSection = lazy(() => import('./settings/data-import/DesktopDataImportSection').then((module) => ({ default: module.DesktopDataImportSection })))
 const PhoneMarketplace = lazy(() => import('../mobile/market/PhoneMarketplace').then((module) => ({ default: module.PhoneMarketplace })))
@@ -102,12 +103,9 @@ export function SettingsPanel({
   const marketConnections = mobile && (requestedSection === 'connectors' || requestedSection === 'channels')
   const destination = teamAccount && requestedSection === 'subscriptions' ? 'team' : marketConnections ? 'apps' : requestedSection
   const unsupportedSection = (destination === 'team' && !teamAccount)
-    || (destination === 'data-import' && !sections.includes('data-import'))
-    || (destination === 'apps' && !sections.includes('apps'))
-    || (destination === 'prompts' && !sections.includes('prompts'))
+    || ((AVAILABILITY_GATED_SECTIONS.includes(destination) || isAssistantSettingsSection(destination)) && !sections.includes(destination))
     || (destination === 'phone' && !platform.capabilities.phoneDevice && !platform.capabilities.phoneAgentHost)
-  const activeSection = unsupportedSection || (isAssistantSettingsSection(destination) && !sections.includes(destination))
-    ? 'account' : destination
+  const activeSection = unsupportedSection ? 'account' : destination
   const setActiveSection = onSectionChange ?? setInternalSection
   const [internalPane, setInternalPane] = useState<'nav' | 'detail'>(mobile ? 'nav' : 'detail')
   const mobilePane = pane ?? internalPane
@@ -131,7 +129,7 @@ export function SettingsPanel({
     switch (activeSection) {
       case 'prompts': return <div><SessionSettingsSection section="prompts" /></div>
       case 'account':  return <AccountSection user={user} updateUser={updateUser} logout={logout} mobile={mobile} />
-      case 'team': return teamAccount ? <TeamPage /> : null
+      case 'team': return <TeamPage />
       case 'general':  return <GeneralSection onOpenPermissions={() => selectSection('permissions')} />
       case 'data-import': return <Suspense fallback={null}><DataImportSection onClose={() => onClose?.()} /></Suspense>
       case 'devices':  return <DevicesSection onUpgrade={() => selectSection(membershipSettingsSection(mobile))} />

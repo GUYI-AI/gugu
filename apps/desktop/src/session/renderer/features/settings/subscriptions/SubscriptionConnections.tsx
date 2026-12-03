@@ -201,13 +201,11 @@ export function SubscriptionConnections({
     const nativeDetails = native.state === 'value' ? native.value : undefined
     const nativePayer = nativeDetails?.plan?.payer
     const nativeStatus = nativeDetails?.status
+    const credentialKind = nativeStatus?.kind === 'authenticated' ? nativeStatus.credentialKind : undefined
     // Coding Plan only lists the existing CLI connection when there is subscription evidence.
-    const nativeHasPlan = nativePayer !== 'api-key' && nativePayer !== 'custom-endpoint' && (
-      nativeStatus?.kind === 'authenticated' && nativeStatus.credentialKind === 'api-key' ? false
-        : nativePayer === 'subscription' ||
-          (nativeStatus?.kind === 'authenticated' && nativeStatus.credentialKind === 'subscription') ||
-          (nativeStatus?.kind === 'unauthenticated' && nativeStatus.reason === 'expired')
-    )
+    const nativeHasPlan = nativePayer !== 'api-key' && nativePayer !== 'custom-endpoint' && credentialKind !== 'api-key'
+      && (nativePayer === 'subscription' || credentialKind === 'subscription'
+        || (nativeStatus?.kind === 'unauthenticated' && nativeStatus.reason === 'expired'))
     return listed?.filter(connection => connection.id !== 'native' || nativeHasPlan)
   })()
   const empty = listed?.length === 0
