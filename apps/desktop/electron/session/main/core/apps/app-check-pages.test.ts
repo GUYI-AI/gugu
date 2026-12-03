@@ -71,20 +71,28 @@ vi.mock('electron', () => ({
   },
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: () => undefined } }));
-vi.mock('./bridge-preload-path', () => ({ resolveAppBridgePreload: () => '/preload.js' }));
+vi.mock('../app-pages/webview', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../app-pages/webview')>(),
+  resolveAppBridgePreload: () => '/preload.js',
+  isAllowedAppNavigation: () => true,
+}));
 vi.mock('./app-check-source', () => ({ sourceLine: () => null, staticHints: () => [] }));
-vi.mock('./app-bridge', () => ({
+vi.mock('../app-pages/bridge-host', () => ({
   appPresentation: () => ({ locale: 'en-US', themeMode: 'dark', fullscreen: false, windowFocused: false }),
-  bindAppSurface: async (input: Record<string, unknown>) => void binds.push(input),
+}));
+vi.mock('../app-pages/bindings', () => ({
   recentAppErrors: () => [],
-  checkReadingsOf: (id: number) => readings.get(id) ?? null,
   reportBlockedNavigation: () => undefined,
-  showAgentPageInTheme: () => undefined,
-  shownTabWidth: () => shown.width,
   watchAppSurfaceErrors: (id: number, onError: (message: string, level: 'error' | 'hint') => void) => {
     watchers.set(id, onError);
     return () => watchers.delete(id);
   },
+}));
+vi.mock('./app-bridge', () => ({
+  bindAppSurface: async (input: Record<string, unknown>) => void binds.push(input),
+  checkReadingsOf: (id: number) => readings.get(id) ?? null,
+  showAgentPageInTheme: () => undefined,
+  shownTabWidth: () => shown.width,
 }));
 vi.mock('./app-programs', () => ({
   appProgramRegistry: { installed: () => [], tools: async () => [] },
@@ -105,7 +113,6 @@ vi.mock('./app-look-picture', async (importOriginal) => ({
     return [];
   },
 }));
-vi.mock('./app-webview-security', () => ({ isAllowedAppNavigation: () => true }));
 const widgetAvailability = vi.hoisted(() => ({ missing: false, enabled: true, view: true, platforms: ['desktop', 'phone'] }));
 vi.mock('./apps-root', () => ({
   appsService: () => {

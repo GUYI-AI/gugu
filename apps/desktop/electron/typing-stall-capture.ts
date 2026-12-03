@@ -27,7 +27,6 @@ interface Host {
 interface Session { sequence: number; wallStartMs: number; durationMs: number }
 interface Capture {
   index: number
-  target: TypingCaptureTarget
   port: DebugPort
   trigger: TypingDiagnosticRecord
   attached: boolean
@@ -127,16 +126,16 @@ export function createMainTypingCapture(host: Host) {
     }
     if (disabled) return
     const endedAt = wall(), durationMs = Math.max(0, mono() - capture.startMono)
-    if (!await write(status(capture.trigger, capture.index, keep && profile && !failed ? 'complete' : 'interrupted', { reason: failed ? 'protocol-error' : reason, requestAt: capture.requestAt, captureStartAt: capture.startConfirmedAt, captureEndAt: endedAt, durationMs }))) { disabled = true; return }
-    if (!profile || failed) return
+    if (!await write(status(capture.trigger, capture.index, profile ? 'complete' : 'interrupted', { reason: failed ? 'protocol-error' : reason, requestAt: capture.requestAt, captureStartAt: capture.startConfirmedAt, captureEndAt: endedAt, durationMs }))) { disabled = true; return }
+    if (!profile) return
     // Release the native connection before waiting for queued long-task batches.
     const timer = setTimeout(() => {
       delayed.delete(timer)
       if (disabled) return
       let result: ReturnType<typeof cdpTypingSamples> = null
       try { result = cdpTypingSamples(profile, sessions, capture.startSentAt, capture.startConfirmedAt) } catch { disabled = true }
-      if (!result && !disabled) void write(status(capture.trigger, capture.index, 'interrupted', { reason: 'invalid-profile' }))
       if (result) void write({ event: 'profile', pageId: capture.trigger.pageId, timeOrigin: capture.trigger.timeOrigin, capture: capture.index, rendererPid: capture.trigger.rendererPid, requestAt: capture.requestAt, captureStartAt: capture.startConfirmedAt, ...result }).then(ok => { if (!ok) disabled = true })
+      else if (!disabled) void write(status(capture.trigger, capture.index, 'interrupted', { reason: 'invalid-profile' }))
     }, 1_100)
     delayed.add(timer)
   }
@@ -149,7 +148,7 @@ export function createMainTypingCapture(host: Host) {
     if (!target || target.id !== senderId || target.getOSProcessId() !== trigger.rendererPid || target.isDestroyed() || !target.getURL().startsWith('gugu-app://app/')) { await write(status(trigger, index, 'skipped', { reason: 'target-unavailable' })); return }
     // Check both interfaces: an open DevTools frontend and an existing CDP client.
     if (target.isDevToolsOpened() || target.debugger.isAttached()) { await write(status(trigger, index, 'skipped', { reason: 'occupied' })); return }
-    const capture: Capture = { index, target, port: target.debugger, trigger, attached: false, finishing: false, requestAt: wall(), startSentAt: 0, startConfirmedAt: 0, startMono: mono(), timer: null, detached: () => {} }
+    const capture: Capture = { index, port: target.debugger, trigger, attached: false, finishing: false, requestAt: wall(), startSentAt: 0, startConfirmedAt: 0, startMono: mono(), timer: null, detached: () => {} }
     capture.detached = () => {
       capture.attached = false
       if (!capture.finishing) void finish(capture, false, 'detached')

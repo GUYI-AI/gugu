@@ -1,6 +1,6 @@
 import { dataClient, identityDb } from '../supabase'
-import { recentErrors } from '../errorRingBuffer'
-import { FEEDBACK_SCREENSHOT_BUCKET } from '../feedbackMedia'
+import { recentErrors } from './errorRingBuffer'
+import { FEEDBACK_SCREENSHOT_BUCKET } from './feedbackMedia'
 import { mobileListDiagnostics } from '../../mobile/mobileListDiagnostics'
 import type { FeedbackContext } from '../../../shared/feedback-attachments'
 

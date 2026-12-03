@@ -19,7 +19,7 @@ import type {
 } from '@gugu/core/shared/types/contacts'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { groupInviteLinkFor } from '../../lib/groupInviteShareUrl'
-import { useGroupInviteJoin } from '../../lib/groupInviteJoin'
+import { useGroupInviteJoin } from '../../lib/groups/groupInviteJoin'
 import { GroupInviteCard } from '../groups/GroupInviteCard'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
@@ -30,7 +30,7 @@ import { groupSettings } from '../chat/useGroupChatSettings'
 import { groupRoster } from '../../hooks/useRoomCollab'
 import { useReplica, retryOf } from '../../lib/replica'
 import { RefreshFailed } from '../ui/RefreshFailed'
-import { publicGroupInvite } from '../../lib/publicGroupInvite'
+import { publicGroupInvite } from '../../lib/groups/publicGroupInvite'
 
 /** The group card's invite actions (copy link and QR code). */
 export function GroupInviteRow({ group }: { group: ContactGroupChat }) {

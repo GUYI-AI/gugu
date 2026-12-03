@@ -16,7 +16,6 @@ import {
   fileTypeOf,
   type AppFileEntry,
   type AppFileOpened,
-  type AppFileUpload,
   type WorkspaceFileRef,
   type WorkspacePlace,
   placeKey,
@@ -26,35 +25,16 @@ import type { FileChangeUpdate } from '@gugu/session-core/files';
 import { canonicalPath, inWorkingCopy, placeUnder, type CanonicalPath } from '@gugu/session-core/files';
 
 /**
- * `gugu.files` on a task's working copy: a file service in main, over the disk (App platform design L2, task files
- * local service, approved 09-30). A page cannot tell it
- * from the group's — the same `gugu.files.open`, the same handle, the same merge rules: both run `@gugu/files-core`,
- * and this file only says where a file loads from, where it is written, and who may open it.
- *
- * - **Hocuspocus in this process**: no port, no network, no credential. The relay hands it the documents whose name
- *   starts with `wc:` (`connect`), on one in-process connection.
- * - **The disk is the truth; no Yjs state is kept.** When the last page closes a file it is written and unloaded; the
- *   next open builds it from the disk again, under the next generation (`wc:<key>@<gen>`). A page still holding the
- *   old one is told `stale-epoch:<gen>` and reopens — replaying its old replica into a rebuilt document would repeat
- *   the whole text (E4).
- * - **A change on the disk** (the agent's `edit`, an editor, git) is merged three-way: from what the disk last held
- *   (`base`, a Yjs state the open document descends from) to what it holds now, applied as a concurrent change — so an
- *   edit in a page that was not written yet survives it, and the disk's change reaches every page live. Text by
- *   characters, JSON by keys (the same diff as the agent's `edit(old, new)` in a group).
- * - **Writing** (debounced 1 s, at most 5 s, and when the last page closes): what is on the disk is merged first, so an
- *   outside write is never lost; then written atomically (a temporary file beside it, renamed over it), keeping its
- *   line endings, BOM and mode; JSON has only what changed edited into its text (F97). Nothing changed → nothing written.
- * - **The disk is heard from the working copy's change stream** — the one the session page's file tree and search index read
- *   (`watchChanges`, workspace-factory), not a watch of our own: a change at an open file's path, or at a folder on it
- *   (a branch switch takes folders too), is read with the batch it comes in (`heard`). What that stream leaves out (the
- *   folders the search index skips) is not heard: it reaches the pages at the next write, which merges the disk first. A file gone for half a second closes its connections as `deleted`.
- * - **A deleted file can come back** (`git checkout -- f`, an undo, a branch switch and back): while a page still holds
- *   it, a file there again is heard the same way, the page is told (`awaitReturn`) and reopens it under the
- *   next generation, built from the disk — its path is its identity here, unlike a group's item (摩擦单 F92). What a
- *   page changed that was not written yet (the 1–5 s above) went with the file, as an editor's unsaved changes do.
+ * Working-copy files use the shared files protocol through an in-process Hocuspocus connection.
+ * The disk holds the durable text. A reopen starts a new `wc:<key>@<gen>` from disk and rejects stale replicas.
+ * The working-copy change stream merges disk edits three-way against the last disk projection.
+ * Writes merge first, retain the disk format, and replace the file atomically only when bytes change.
+ * A delete closes the document. Waiting pages reopen in a new generation if the path returns.
  */
 
 /** Who the pages are: this machine's signed-in person, as the group's file service would stamp them. */
+// App platform design L2, approved 09-30: App pages use the same open handle and merge rules here as for a group's files.
+// The in-process Hocuspocus connection uses no network, port or credential, and no Yjs state persists after the last page closes.
 interface LocalActor {
   /** `user:<uuid>`, as `AppFileOpened.self.userId`. */
   userId: string;
@@ -232,22 +212,10 @@ export function workingCopyEntry(place: WorkspacePlace, rel: string, stat: fs.St
 
 type LocalFileServiceOptions = {
   warn: (message: string, data?: Record<string, unknown>) => void;
-  /**
-   * Watch a folder while a file in it is open (`@@@tree-by-directories`): where a tree is watched one folder at a time
-   * (Linux) the change stream only carries folders someone watches, and an open file's must be one. Resolves to letting go.
-   */
+  /** Linux watches one directory at a time. Keep an open file's directory watched until unload. */
   watchFolder: (folder: string) => Promise<() => void>;
   /** How long writing back waits for more edits (default 1 s; at most five times that). Tests shorten it. */
   writeDebounceMs?: number;
-};
-
-type LocalFileRegistry = {
-  openFiles: ReturnType<typeof createOpenFiles<{ contentType: string }>>;
-  byKey: Map<string, Registered>;
-  byPath: Map<string, Registered>;
-  loaded: Map<string, Loaded>;
-  warn: LocalFileServiceOptions['warn'];
-  watchFolder: LocalFileServiceOptions['watchFolder'];
 };
 
 export function createLocalFileService(options: LocalFileServiceOptions) {
@@ -264,14 +232,58 @@ export function createLocalFileService(options: LocalFileServiceOptions) {
     // What files-core counts as it goes; nobody here reads it.
     stats: { rateLimited: 0, tooLarge: 0, presenceCoalesced: 0, presenceFlushed: 0, concurrentMerges: { create: 0, lateWrite: 0 } },
   });
-  const state: LocalFileRegistry = {
-    openFiles,
-    byKey: new Map(),
-    byPath: new Map(),
-    loaded: new Map(),
-    warn,
-    watchFolder,
-  };
+  const byKey = new Map<string, Registered>();
+  const byPath = new Map<string, Registered>();
+  const loaded = new Map<string, Loaded>();
+
+  async function look(reg: Registered): Promise<void> {
+    const l = loadedAt(loaded, reg.abs);
+    if (l && await pullDisk(l, warn) === 'missing') suspectGone(l, warn);
+    if (reg.waiters.size === 0 || !isFileAt(reg.abs)) return;
+    const waiters = [...reg.waiters];
+    reg.waiters.clear();
+    for (const back of waiters) back();
+  }
+
+  async function writeOut(documentName: string, l: Loaded): Promise<void> {
+    const info = openFiles.docs.get(documentName)!;
+    const pulled = await pullDisk(l, warn);
+    if (pulled === 'missing' || pulled === 'unmergeable') {
+      // Not written over: the next change on the disk (a watch) or in a page brings the write back.
+      info.dirty = true;
+      if (pulled === 'missing') suspectGone(l, warn);
+      return;
+    }
+    // What is written and the state it is written from, at one moment: the next merge's base.
+    const snap = openFiles.snapshot(documentName, l.document);
+    const text = render(l.document, l.reg.contentType, l.shape, l.diskText);
+    const bytes = bytesOf(text, l.shape);
+    const hash = sha(bytes);
+    if (hash !== l.diskHash) {
+      const tmp = path.join(path.dirname(l.reg.abs), `.${path.basename(l.reg.abs)}.${randomBytes(4).toString('hex')}.gugu-tmp`);
+      try {
+        fs.writeFileSync(tmp, bytes, { mode: l.shape.mode & 0o7777 });
+        // Checked again just before the rename: a write that landed while we composed ours is merged, not replaced.
+        if (sha(fs.readFileSync(l.reg.abs)) !== l.diskHash) {
+          fs.rmSync(tmp, { force: true });
+          info.dirty = true;
+          await pullDisk(l, warn);
+          return;
+        }
+        fs.renameSync(tmp, l.reg.abs);
+      } catch (error) {
+        fs.rmSync(tmp, { force: true });
+        info.dirty = true;
+        if (code(error) === 'ENOENT') suspectGone(l, warn);
+        else warn('Local files: could not write a file; the change stays open in memory', { file: l.reg.rel, message: messageOf(error) });
+        return;
+      }
+      l.diskHash = hash;
+      l.diskText = text;
+    }
+    l.base = snap.state;
+    openFiles.stored(documentName, snap);
+  }
 
   const hocuspocus = new Hocuspocus({
     name: 'gugu-local-files',
@@ -281,37 +293,147 @@ export function createLocalFileService(options: LocalFileServiceOptions) {
     maxDebounce: writeDebounceMs * 5,
     unloadImmediately: true,
 
-    onAuthenticate: ({ documentName, context }) => authenticateLocalDocument(state, documentName, context),
+    async onAuthenticate({ documentName, context }: { documentName: string; context: Record<string, unknown> }) {
+      const parsed = parseLocalDocumentName(byKey, documentName);
+      if (!parsed?.reg) throw refuse('not-found');
+      if (parsed.reg.gen !== parsed.gen) throw refuse(`stale-epoch:${parsed.reg.gen}`);
+      const actorId = parsed.reg.actor.userId.replace(/^user:/, '');
+      return { ...context, actorId, actorName: parsed.reg.actor.name, color: colorFor(actorId) };
+    },
 
-    onLoadDocument: ({ documentName, document }) => loadLocalDocument(state, documentName, document),
+    async onLoadDocument({ documentName, document }) {
+      const reg = parseLocalDocumentName(byKey, documentName)?.reg;
+      if (!reg) throw refuse('not-found');
+      await requireAgentFileTreeAccess(reg.root);
+      await requireAgentFileAccess(reg.abs);
+      let raw: Buffer;
+      let mode: number;
+      try {
+        raw = fs.readFileSync(reg.abs);
+        mode = fs.statSync(reg.abs).mode;
+      } catch (error) {
+        throw refuse(code(error) === 'ENOENT' ? 'not-found' : 'unavailable');
+      }
+      if (raw.byteLength > MAX_BYTES) throw refuse('too-large');
+      let disk: ReturnType<typeof fromDisk>;
+      let built: ReturnType<typeof buildDoc>;
+      try {
+        disk = fromDisk(raw, reg.contentType, mode);
+        built = buildDoc(reg.contentType, disk.text);
+      } catch (error) {
+        throw refuse(error instanceof InvalidJson ? 'invalid-json' : 'not-text');
+      }
+      const base = Y.encodeStateAsUpdate(built);
+      built.destroy();
+      Y.applyUpdate(document, base);
+      openFiles.attach(document, documentName, { contentType: reg.contentType });
+      const unwatch = watchFolder(path.dirname(reg.abs)).catch((error: unknown) => {
+        warn('Local files: the folder of an open file cannot be watched; changes on the disk reach it at its next write', { error: String(error) });
+        return null;
+      });
+      const l: Loaded = { reg, document, shape: disk.shape, diskHash: sha(raw), diskText: disk.text, base, goneCheck: null, gone: false, unwatch };
+      loaded.set(documentName, l);
+      // The file held a {"$text"} mark (made live text now): the disk gets the plain projection at once, as a group
+      // file's text does — the mark is never read back. Anything else is left exactly as it was until a change.
+      if (!sameContent(reg.contentType, readText(document, reg.contentType), disk.text)) await writeOut(documentName, l);
+    },
 
     // Rate and size limits, presence stamps, `self`, the change mark: the shared package's, as in the group service.
     ...openFiles.hooks,
 
-    onStoreDocument: ({ documentName }) => storeLocalDocument(state, documentName),
+    async onStoreDocument({ documentName }) {
+      const info = openFiles.docs.get(documentName);
+      const l = loaded.get(documentName);
+      if (!info || !l || l.gone || !info.dirty) return;
+      info.dirty = false;
+      await writeOut(documentName, l);
+    },
 
-    afterUnloadDocument: ({ documentName }) => unloadLocalDocument(state, documentName),
+    async afterUnloadDocument({ documentName }) {
+      const l = loaded.get(documentName);
+      loaded.delete(documentName);
+      openFiles.docs.delete(documentName);
+      if (!l) return;
+      void l.unwatch.then((stop) => stop?.());
+      if (l.goneCheck) clearTimeout(l.goneCheck);
+      // Built from the disk at the next open: a new generation (a deleted one moved on when it went).
+      if (!l.gone) l.reg.gen += 1;
+    },
   });
 
   return {
     /** The relay's local connection: one in-process "socket", its other end handed to Hocuspocus. */
     connect(events: SocketEvents): SocketHandle {
-      return connectLocalDocumentSocket(hocuspocus, events);
+      let open = true;
+      const socket = {
+        readyState: 1,
+        send: (data: Uint8Array) => {
+          if (open) queueMicrotask(() => events.message(new Uint8Array(data)));
+        },
+        close: (closeCode?: number, reason?: string) => {
+          if (!open) return;
+          end();
+          queueMicrotask(() => events.close(closeCode ?? 1000, reason ?? ''));
+        },
+      };
+      function end() {
+        open = false;
+        socket.readyState = 3;
+      }
+      const connection = hocuspocus.handleConnection(socket as never, { headers: {}, url: '/' } as never, {});
+      queueMicrotask(() => {
+        if (open) events.open();
+      });
+      return {
+        send: (frame) => {
+          if (open) connection.handleMessage(frame);
+        },
+        close: (closeCode, reason) => {
+          if (!open) return;
+          end();
+          connection.handleClose({ code: closeCode, reason });
+        },
+        ping: () => false,
+        terminate: () => {
+          if (!open) return;
+          end();
+          connection.handleClose({ code: 1006, reason: 'terminated' });
+        },
+      };
     },
 
     /** The document name a page is granted for this file: the same one while it stays open, a new one after. */
     register(file: WatchedFile, contentType: string, actor: LocalActor): string {
-      return registerLocalFile(state, file, contentType, actor);
+      const { abs, rel } = file;
+      let reg = byPath.get(abs);
+      if (!reg) {
+        reg = { key: randomBytes(12).toString('hex'), abs, rel, root: file.root, contentType, gen: 1, actor, waiters: new Set() };
+        byPath.set(abs, reg);
+        byKey.set(reg.key, reg);
+      }
+      reg.actor = actor;
+      return docNameOf(reg);
     },
 
     /** Renamed here: open pages keep their document, now written to the new path. */
     renamed(fromAbs: string, toAbs: string, toRel: string): void {
-      renameRegisteredLocalFiles(state.byPath, fromAbs, toAbs, toRel);
+      for (const [abs, reg] of [...byPath]) {
+        if (abs !== fromAbs && !abs.startsWith(fromAbs + path.sep)) continue;
+        const below = abs.slice(fromAbs.length);
+        byPath.delete(abs);
+        reg.abs = toAbs + below;
+        reg.rel = toRel + below.split(path.sep).join('/');
+        byPath.set(reg.abs, reg);
+      }
     },
 
     /** Deleted here: its pages are told now, not half a second later. */
     removed(gone: string): void {
-      removeRegisteredLocalFiles(state, gone);
+      for (const abs of [...byPath.keys()]) {
+        if (abs !== gone && !abs.startsWith(gone + path.sep)) continue;
+        const l = loadedAt(loaded, abs);
+        if (l) markGone(l);
+      }
     },
 
     /**
@@ -319,7 +441,15 @@ export function createLocalFileService(options: LocalFileServiceOptions) {
      * (the next generation, built from the disk). The answer stops waiting: the page closed the file, or went.
      */
     awaitReturn(docName: string, back: () => void): () => void {
-      return awaitLocalFileReturn(state, docName, back);
+      const reg = parseLocalDocumentName(byKey, docName)?.reg;
+      if (!reg) return () => undefined;
+      const waiter = () => back();
+      reg.waiters.add(waiter);
+      // Back already, before anyone waited (the relay hears `deleted` a moment after it went).
+      setTimeout(() => { void look(reg).catch(() => warn('Local files: protected file is unavailable')); }, 0);
+      return () => {
+        reg.waiters.delete(waiter);
+      };
     },
 
     /**
@@ -328,12 +458,21 @@ export function createLocalFileService(options: LocalFileServiceOptions) {
      * file caught half-written is read again with the next batch. `resync`: anything may have changed.
      */
     heard(update: FileChangeUpdate): void {
-      noticeLocalFileChanges(state, update);
+      // The stream speaks canonical paths (`@@@canonical-path`), as an open file's `abs` is: compared as they come.
+      for (const reg of byKey.values()) {
+        if (!loadedAt(loaded, reg.abs) && reg.waiters.size === 0) continue;
+        const touched = update.kind === 'resync' || update.changes.some((change) => reg.abs === change.path || reg.abs.startsWith(change.path + path.sep));
+        if (touched) void look(reg).catch(() => warn('Local files: protected file is unavailable'));
+      }
     },
 
     /** Tests and shutdown: every page's connection closes; what they changed is written first. Nobody waits any more. */
-    closeAll(): Promise<void> {
-      return closeLocalDocuments(state, hocuspocus);
+    async closeAll(): Promise<void> {
+      for (const reg of byKey.values()) reg.waiters.clear();
+      for (const document of hocuspocus.documents.values()) {
+        for (const connection of document.getConnections()) connection.close();
+      }
+      await Promise.all([...hocuspocus.unloadingDocuments.values()]);
     },
 
     hocuspocus,
@@ -406,51 +545,6 @@ async function pullDisk(l: Loaded, warn: LocalFileServiceOptions['warn']): Promi
 }
 
 /**
- * Write the open document to the disk: what the disk holds is merged in first (an outside write is never written
- * over), then the bytes go to a temporary file beside it, renamed over it. Nothing changed → nothing written.
- */
-async function writeOut(state: LocalFileRegistry, documentName: string, l: Loaded): Promise<void> {
-  const { openFiles, warn } = state;
-  const info = openFiles.docs.get(documentName)!;
-  const pulled = await pullDisk(l, warn);
-  if (pulled === 'missing' || pulled === 'unmergeable') {
-    // Not written over: the next change on the disk (a watch) or in a page brings the write back.
-    info.dirty = true;
-    if (pulled === 'missing') suspectGone(l, warn);
-    return;
-  }
-  // What is written and the state it is written from, at one moment: the next merge's base.
-  const snap = openFiles.snapshot(documentName, l.document);
-  const text = render(l.document, l.reg.contentType, l.shape, l.diskText);
-  const bytes = bytesOf(text, l.shape);
-  const hash = sha(bytes);
-  if (hash !== l.diskHash) {
-    const tmp = path.join(path.dirname(l.reg.abs), `.${path.basename(l.reg.abs)}.${randomBytes(4).toString('hex')}.gugu-tmp`);
-    try {
-      fs.writeFileSync(tmp, bytes, { mode: l.shape.mode & 0o7777 });
-      // Checked again just before the rename: a write that landed while we composed ours is merged, not replaced.
-      if (sha(fs.readFileSync(l.reg.abs)) !== l.diskHash) {
-        fs.rmSync(tmp, { force: true });
-        info.dirty = true;
-        await pullDisk(l, warn);
-        return;
-      }
-      fs.renameSync(tmp, l.reg.abs);
-    } catch (error) {
-      fs.rmSync(tmp, { force: true });
-      info.dirty = true;
-      if (code(error) === 'ENOENT') suspectGone(l, warn);
-      else warn('Local files: could not write a file; the change stays open in memory', { file: l.reg.rel, message: messageOf(error) });
-      return;
-    }
-    l.diskHash = hash;
-    l.diskText = text;
-  }
-  l.base = snap.state;
-  openFiles.stored(documentName, snap);
-}
-
-/**
  * Every page's connection to it closes as `deleted` (the relay takes the grant back and tells the page `gone`). The
  * next open is a new generation from now, not from when this document is unloaded: the file may be back before that.
  */
@@ -470,188 +564,6 @@ function suspectGone(l: Loaded, warn: LocalFileServiceOptions['warn']): void {
     if (fs.existsSync(l.reg.abs)) void pullDisk(l, warn).catch(() => markGone(l));
     else markGone(l);
   }, GONE_AFTER_MS);
-}
-
-/** A file's path changed on the disk (or may have): its open document takes it in; pages waiting for it to come back are told. */
-async function look(state: LocalFileRegistry, reg: Registered): Promise<void> {
-  const { loaded, warn } = state;
-  const l = loadedAt(loaded, reg.abs);
-  if (l && await pullDisk(l, warn) === 'missing') suspectGone(l, warn);
-  if (reg.waiters.size === 0 || !isFileAt(reg.abs)) return;
-  const waiters = [...reg.waiters];
-  reg.waiters.clear();
-  for (const back of waiters) back();
-}
-
-async function authenticateLocalDocument(state: LocalFileRegistry, documentName: string, context: Record<string, unknown>) {
-  const parsed = parseLocalDocumentName(state.byKey, documentName);
-  if (!parsed?.reg) throw refuse('not-found');
-  if (parsed.reg.gen !== parsed.gen) throw refuse(`stale-epoch:${parsed.reg.gen}`);
-  const actorId = parsed.reg.actor.userId.replace(/^user:/, '');
-  return { ...context, actorId, actorName: parsed.reg.actor.name, color: colorFor(actorId) };
-}
-
-async function loadLocalDocument(state: LocalFileRegistry, documentName: string, document: Loaded['document']) {
-  const { openFiles, loaded, warn, watchFolder } = state;
-  const reg = parseLocalDocumentName(state.byKey, documentName)?.reg;
-  if (!reg) throw refuse('not-found');
-  await requireAgentFileTreeAccess(reg.root);
-  await requireAgentFileAccess(reg.abs);
-  let raw: Buffer;
-  let mode: number;
-  try {
-    raw = fs.readFileSync(reg.abs);
-    mode = fs.statSync(reg.abs).mode;
-  } catch (error) {
-    throw refuse(code(error) === 'ENOENT' ? 'not-found' : 'unavailable');
-  }
-  if (raw.byteLength > MAX_BYTES) throw refuse('too-large');
-  let disk: ReturnType<typeof fromDisk>;
-  let built: ReturnType<typeof buildDoc>;
-  try {
-    disk = fromDisk(raw, reg.contentType, mode);
-    built = buildDoc(reg.contentType, disk.text);
-  } catch (error) {
-    throw refuse(error instanceof InvalidJson ? 'invalid-json' : 'not-text');
-  }
-  const base = Y.encodeStateAsUpdate(built);
-  built.destroy();
-  Y.applyUpdate(document, base);
-  openFiles.attach(document, documentName, { contentType: reg.contentType });
-  const unwatch = watchFolder(path.dirname(reg.abs)).catch((error: unknown) => {
-    warn('Local files: the folder of an open file cannot be watched; changes on the disk reach it at its next write', { error: String(error) });
-    return null;
-  });
-  const l: Loaded = { reg, document, shape: disk.shape, diskHash: sha(raw), diskText: disk.text, base, goneCheck: null, gone: false, unwatch };
-  loaded.set(documentName, l);
-  // The file held a {"$text"} mark (made live text now): the disk gets the plain projection at once, as a group
-  // file's text does — the mark is never read back. Anything else is left exactly as it was until a change.
-  if (!sameContent(reg.contentType, readText(document, reg.contentType), disk.text)) await writeOut(state, documentName, l);
-}
-
-async function storeLocalDocument(state: LocalFileRegistry, documentName: string) {
-  const { openFiles, loaded } = state;
-  const info = openFiles.docs.get(documentName);
-  const l = loaded.get(documentName);
-  if (!info || !l || l.gone || !info.dirty) return;
-  info.dirty = false;
-  await writeOut(state, documentName, l);
-}
-
-async function unloadLocalDocument(state: LocalFileRegistry, documentName: string) {
-  const { openFiles, loaded } = state;
-  const l = loaded.get(documentName);
-  loaded.delete(documentName);
-  openFiles.docs.delete(documentName);
-  if (!l) return;
-  void l.unwatch.then((stop) => stop?.());
-  if (l.goneCheck) clearTimeout(l.goneCheck);
-  // Built from the disk at the next open: a new generation (a deleted one moved on when it went).
-  if (!l.gone) l.reg.gen += 1;
-}
-
-function connectLocalDocumentSocket(hocuspocus: Hocuspocus, events: SocketEvents): SocketHandle {
-  let open = true;
-  const socket = {
-    readyState: 1,
-    send: (data: Uint8Array) => {
-      if (open) queueMicrotask(() => events.message(new Uint8Array(data)));
-    },
-    close: (closeCode?: number, reason?: string) => {
-      if (!open) return;
-      end();
-      queueMicrotask(() => events.close(closeCode ?? 1000, reason ?? ''));
-    },
-  };
-  function end() {
-    open = false;
-    socket.readyState = 3;
-  }
-  const connection = hocuspocus.handleConnection(socket as never, { headers: {}, url: '/' } as never, {});
-  queueMicrotask(() => {
-    if (open) events.open();
-  });
-  return {
-    send: (frame) => {
-      if (open) connection.handleMessage(frame);
-    },
-    close: (closeCode, reason) => {
-      if (!open) return;
-      end();
-      connection.handleClose({ code: closeCode, reason });
-    },
-    ping: () => false,
-    terminate: () => {
-      if (!open) return;
-      end();
-      connection.handleClose({ code: 1006, reason: 'terminated' });
-    },
-  };
-}
-
-function registerLocalFile(state: LocalFileRegistry, file: WatchedFile, contentType: string, actor: LocalActor): string {
-  const { byPath, byKey } = state;
-  const { abs, rel } = file;
-  let reg = byPath.get(abs);
-  if (!reg) {
-    reg = { key: randomBytes(12).toString('hex'), abs, rel, root: file.root, contentType, gen: 1, actor, waiters: new Set() };
-    byPath.set(abs, reg);
-    byKey.set(reg.key, reg);
-  }
-  reg.actor = actor;
-  return docNameOf(reg);
-}
-
-function renameRegisteredLocalFiles(byPath: Map<string, Registered>, fromAbs: string, toAbs: string, toRel: string): void {
-  for (const [abs, reg] of [...byPath]) {
-    if (abs !== fromAbs && !abs.startsWith(fromAbs + path.sep)) continue;
-    const below = abs.slice(fromAbs.length);
-    byPath.delete(abs);
-    reg.abs = toAbs + below;
-    reg.rel = toRel + below.split(path.sep).join('/');
-    byPath.set(reg.abs, reg);
-  }
-}
-
-function removeRegisteredLocalFiles(state: LocalFileRegistry, gone: string): void {
-  const { byPath, loaded } = state;
-  for (const abs of [...byPath.keys()]) {
-    if (abs !== gone && !abs.startsWith(gone + path.sep)) continue;
-    const l = loadedAt(loaded, abs);
-    if (l) markGone(l);
-  }
-}
-
-function awaitLocalFileReturn(state: LocalFileRegistry, docName: string, back: () => void): () => void {
-  const { byKey, warn } = state;
-  const reg = parseLocalDocumentName(byKey, docName)?.reg;
-  if (!reg) return () => undefined;
-  const waiter = () => back();
-  reg.waiters.add(waiter);
-  // Back already, before anyone waited (the relay hears `deleted` a moment after it went).
-  setTimeout(() => { void look(state, reg).catch(() => warn('Local files: protected file is unavailable')); }, 0);
-  return () => {
-    reg.waiters.delete(waiter);
-  };
-}
-
-function noticeLocalFileChanges(state: LocalFileRegistry, update: FileChangeUpdate): void {
-  const { byKey, loaded, warn } = state;
-  // The stream speaks canonical paths (`@@@canonical-path`), as an open file's `abs` is: compared as they come.
-  for (const reg of byKey.values()) {
-    if (!loadedAt(loaded, reg.abs) && reg.waiters.size === 0) continue;
-    const touched = update.kind === 'resync' || update.changes.some((change) => reg.abs === change.path || reg.abs.startsWith(change.path + path.sep));
-    if (touched) void look(state, reg).catch(() => warn('Local files: protected file is unavailable'));
-  }
-}
-
-async function closeLocalDocuments(state: LocalFileRegistry, hocuspocus: Hocuspocus): Promise<void> {
-  const { byKey } = state;
-  for (const reg of byKey.values()) reg.waiters.clear();
-  for (const document of hocuspocus.documents.values()) {
-    for (const connection of document.getConnections()) connection.close();
-  }
-  await Promise.all([...hocuspocus.unloadingDocuments.values()]);
 }
 
 type LocalFileService = ReturnType<typeof createLocalFileService>;
@@ -686,72 +598,177 @@ type LocalAppFilesPlatform = {
   self(): Promise<LocalActor>;
 };
 
-type LocalAppFilesContext = {
-  platform: LocalAppFilesPlatform;
-  service: LocalFileService;
-  sync: FilesPlatform['sync'];
-};
-
 export function createLocalAppFiles(platform: LocalAppFilesPlatform) {
   const { service, sync } = platform;
-  const context = { platform, service, sync };
+
+  async function open(surface: LocalSurface, args: { ref: WorkspaceFileRef; readOnly?: boolean }): Promise<AppFileOpened> {
+    await requireAgentFileTreeAccess(surface.workspaceRoot);
+    // The gate before a byte is read, as for a chat's files: the one handed to the page, or files:read / files:write.
+    const found = readable(platform, surface, args.ref, 'opening');
+    const stat = fs.statSync(found.abs);
+    // Over a document's size, or not text: read in pieces by the page (`f.read`, `f.blob`), as the file panel reads it —
+    // never whole here, whatever its size.
+    const kind = stat.size > MAX_BYTES ? null : documentKind(found.rel, fs.readFileSync(found.abs));
+    if (kind?.kind !== 'document') {
+      const opened = { entry: workingCopyEntry(surface.place, found.rel, stat), docName: '', access: 'ro' as const, self: await platform.self() };
+      const raw = opensAsStoredText(found.rel, localContentType(found.rel), stat.size) ? fs.readFileSync(found.abs) : null;
+      if (!raw || !workspaceStoredText(found.rel, localContentType(found.rel), raw)) return { ...opened, chunked: true };
+      return { ...opened, bytes: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer };
+    }
+    const handedOver = found.rel === surface.filePath;
+    let access: Grant['access'];
+    let needs: Grant['needs'];
+    if (handedOver) {
+      access = args.readOnly ? 'ro' : 'rw';
+      needs = null;
+    } else if (!args.readOnly && has(platform, surface, 'files:write')) {
+      access = 'rw';
+      needs = 'files:write';
+    } else {
+      access = 'ro';
+      needs = has(platform, surface, 'files:read') ? 'files:read' : 'files:write';
+    }
+    const self = await platform.self();
+    const docName = service.register({ ...found, root: surface.workspaceRoot }, kind.contentType, self);
+    sync.grant(sync.pageFor(surface.pageId, surface.extensionId), { docName, itemId: grantKey(surface.place, found.rel), access, needs });
+    return { entry: workingCopyEntry(surface.place, found.rel, stat, kind.contentType), docName, access, self };
+  }
+
   return {
-    open(surface: LocalSurface, args: { ref: WorkspaceFileRef; readOnly?: boolean }): Promise<AppFileOpened> {
-      return openLocalAppFile(context, surface, args);
-    },
+    open,
 
     /** After `stale-epoch:<n>`: the same file under its new generation; the old grant is dropped. */
-    reopen(surface: LocalSurface, args: { ref: WorkspaceFileRef & { id: string }; readOnly?: boolean }): Promise<AppFileOpened> {
-      return reopenLocalAppFile(context, surface, args);
+    async reopen(surface: LocalSurface, args: { ref: WorkspaceFileRef & { id: string }; readOnly?: boolean }): Promise<AppFileOpened> {
+      const opened = await open(surface, { ref: args.ref, ...(args.readOnly ? { readOnly: true } : {}) });
+      if (opened.bytes || opened.chunked) throw new AppFileError('invalid', `${opened.entry.id} is no longer a document (it is binary now, or over a document's size)`);
+      const key = grantKey(surface.place, opened.entry.id);
+      sync.revoke(surface.pageId, null, (grant) => grant.itemId === key && grant.docName !== opened.docName);
+      return opened;
     },
 
     close(surface: LocalSurface, args: { docName: string }): void {
-      closeLocalAppFile(context.sync, surface, args);
+      sync.ungrant(surface.pageId, String(args.docName));
     },
 
-    create(surface: LocalSurface, args: { name: string; content: string }): Promise<AppFileEntry> {
-      return createLocalAppFile(surface, args);
+    async create(surface: LocalSurface, args: { name: string; content?: unknown }): Promise<AppFileEntry> {
+      await requireAgentFileTreeAccess(surface.workspaceRoot);
+      const name = args.name.trim();
+      if (!name) throw new AppFileError('invalid', 'A file needs a name');
+      const content = String(args.content ?? '');
+      if (isJson(localContentType(name))) {
+        try {
+          parseJsonObject(content);
+        } catch {
+          throw new AppFileError('invalid', 'A JSON file must hold an object at the top');
+        }
+      }
+      makeFolderOf(surface.workspaceRoot, name);
+      const target = inside(surface.workspaceRoot, name, 'new');
+      try {
+        fs.writeFileSync(target.abs, content, { flag: 'wx', mode: FRESH_MODE });
+      } catch (error) {
+        if (code(error) === 'EEXIST') throw nameTaken(target.rel);
+        throw error;
+      }
+      return workingCopyEntry(surface.place, target.rel, fs.statSync(target.abs));
     },
 
     /** A folder at `path`, made all the way down — refused when something is at that path already. */
-    mkdir(surface: LocalSurface, args: { path: string }): Promise<AppFileEntry> {
-      return createLocalAppFolder(surface, args);
+    async mkdir(surface: LocalSurface, args: { path: string }): Promise<AppFileEntry> {
+      await requireAgentFileTreeAccess(surface.workspaceRoot);
+      const rel = args.path.trim();
+      if (!rel) throw new AppFileError('invalid', 'A folder needs its path');
+      makeFolderOf(surface.workspaceRoot, rel);
+      const target = inside(surface.workspaceRoot, rel, 'new');
+      try {
+        fs.mkdirSync(target.abs);
+      } catch (error) {
+        if (code(error) === 'EEXIST') throw nameTaken(target.rel);
+        throw new AppFileError('failed', `${target.rel} was not made: ${messageOf(error)}`);
+      }
+      return workingCopyFolder(surface.place, target.rel);
     },
 
     /** The entry itself moves or goes, never what a link points at: a link is named by its parent's real path and its own name. */
-    rename(surface: LocalSurface, args: { ref: WorkspaceFileRef; name: string }): Promise<AppFileEntry> {
-      return renameLocalAppFile(context.service, surface, args);
+    async rename(surface: LocalSurface, args: { ref: WorkspaceFileRef; name?: unknown }): Promise<AppFileEntry> {
+      await requireAgentFileTreeAccess(surface.workspaceRoot);
+      const name = String(args.name ?? '').trim();
+      if (!name) throw new AppFileError('invalid', 'A file needs a name');
+      const from = entryAt(surface.workspaceRoot, pathOf(surface, args.ref));
+      // A bare name stays in its folder, as renaming a group file does; a path moves it.
+      return moveEntry(service, surface, from, name.includes('/') ? name : path.posix.join(path.posix.dirname(from.rel), name));
     },
 
     /** Into `folder` ('' the top), under `name` when one is given. */
-    move(surface: LocalSurface, args: { ref: WorkspaceFileRef; folder?: string; name?: string }): Promise<AppFileEntry> {
-      return moveLocalAppFile(context.service, surface, args);
+    async move(surface: LocalSurface, args: { ref: WorkspaceFileRef; folder?: string; name?: string }): Promise<AppFileEntry> {
+      await requireAgentFileTreeAccess(surface.workspaceRoot);
+      const from = entryAt(surface.workspaceRoot, pathOf(surface, args.ref));
+      const folder = args.folder ?? path.posix.dirname(from.rel);
+      return moveEntry(service, surface, from, path.posix.join(folder, args.name ?? path.posix.basename(from.rel)));
     },
 
     /**
      * G1 A stored file of the working copy written over with its next content — the bytes beside it, renamed over it.
      * Its history is the working copy's own (git). Gated like opening it read-write; a document changes through its open file.
      */
-    replace(surface: LocalSurface, args: { ref: WorkspaceFileRef; file: AppFileUpload }): Promise<AppFileEntry> {
-      return replaceLocalAppFile(context.platform, surface, args);
+    async replace(surface: LocalSurface, args: { ref: WorkspaceFileRef; file?: unknown }): Promise<AppFileEntry> {
+      await requireAgentFileTreeAccess(surface.workspaceRoot);
+      const file = args.file;
+      if (typeof file !== 'object' || file === null || !('bytes' in file) || !(file.bytes instanceof ArrayBuffer)) {
+        throw new AppFileError('invalid', 'files.replace(file, content) takes the new content: a Blob');
+      }
+      const found = inside(surface.workspaceRoot, pathOf(surface, args.ref), 'existing');
+      if (found.rel !== surface.filePath && !has(platform, surface, 'files:write')) {
+        throw new AppFileError('denied', 'Not permitted: replacing a file other than the one this page was opened for needs "files:write"');
+      }
+      const stat = fs.statSync(found.abs);
+      if (!stat.isFile()) throw new AppFileError('invalid', `${found.rel} is not a file`);
+      if (stat.size <= MAX_BYTES && documentKind(found.rel, fs.readFileSync(found.abs)).kind === 'document') {
+        throw new AppFileError('invalid', `${found.rel} is a live text file: change it through files.open, it is never replaced`);
+      }
+      if (file.bytes.byteLength > APP_FILE_MAX_BYTES) throw tooLargeError([found.rel]);
+      const tmp = path.join(path.dirname(found.abs), `.${path.basename(found.abs)}.${randomBytes(4).toString('hex')}.gugu-tmp`);
+      try {
+        fs.writeFileSync(tmp, new Uint8Array(file.bytes), { mode: stat.mode & 0o7777 });
+        fs.renameSync(tmp, found.abs);
+      } catch (error) {
+        fs.rmSync(tmp, { force: true });
+        throw new AppFileError('failed', `${found.rel} was not replaced: ${messageOf(error)}`);
+      }
+      return workingCopyEntry(surface.place, found.rel, fs.statSync(found.abs));
     },
 
     /** A file, a link (not what it points at) or a folder with all in it. */
-    remove(surface: LocalSurface, args: { ref: WorkspaceFileRef }): Promise<void> {
-      return removeLocalAppFile(context.service, surface, args);
+    async remove(surface: LocalSurface, args: { ref: WorkspaceFileRef }): Promise<void> {
+      await requireAgentFileTreeAccess(surface.workspaceRoot);
+      const found = entryAt(surface.workspaceRoot, pathOf(surface, args.ref));
+      try {
+        await fs.promises.rm(found.abs, { recursive: true });
+      } catch (error) {
+        throw new AppFileError('failed', `${found.rel} was not deleted: ${messageOf(error)}`);
+      }
+      service.removed(found.abs);
     },
 
     /**
      * Where a file or folder of the working copy is on this computer, for a program of this computer. A file outside it is
      * the one handed to the page. `follow`: what opens it reads through a link, so the link must lead somewhere it may read.
      */
-    localPath(surface: LocalSurface, args: { ref: WorkspaceFileRef; follow?: boolean }): Promise<string> {
-      return localAppFilePath(surface, args);
+    async localPath(surface: LocalSurface, args: { ref: WorkspaceFileRef; follow?: boolean }): Promise<string> {
+      const named = pathOf(surface, args.ref);
+      if (path.isAbsolute(named)) return requireAgentFileAccess(named);
+      await requireAgentFileTreeAccess(surface.workspaceRoot);
+      // `.` is the working copy's own folder: what opens a folder in a program opens this one too. It is no entry to reveal in a folder above.
+      if (args.follow && named === '.') return surface.workspaceRoot;
+      if (!args.follow) return entryAt(surface.workspaceRoot, named).abs;
+      return requireAgentFileAccess(inside(surface.workspaceRoot, named, 'existing').abs);
     },
 
     /** 「用 X 打开」 and saving: which file of the working copy, gated as opening it read-only. Who opens it is the host's to work out. */
-    openTarget(surface: LocalSurface, args: { ref: WorkspaceFileRef }): Promise<{ place: WorkspacePlace; path: string; name: string }> {
-      return localAppFileOpenTarget(context.platform, surface, args);
+    async openTarget(surface: LocalSurface, args: { ref: WorkspaceFileRef }): Promise<{ place: WorkspacePlace; path: string; name: string }> {
+      await requireAgentFileTreeAccess(surface.workspaceRoot);
+      const found = readable(platform, surface, args.ref, 'opening');
+      return { place: surface.place, path: found.rel, name: path.posix.basename(found.rel) };
     },
   };
 }
@@ -786,7 +803,6 @@ function makeFolderOf(root: CanonicalPath, rel: string): void {
   if (inWorkingCopy(root, target)) fs.mkdirSync(path.dirname(target), { recursive: true });
 }
 
-/** In a working copy a file's id and its name are the same thing: its path. */
 /** A file's path in the working copy. The host hands a page its file by the absolute path: inside the root, that is the same path. */
 function pathOf(surface: LocalSurface, ref: WorkspaceFileRef): string {
   const name = 'id' in ref ? ref.id : ref.name;
@@ -833,157 +849,4 @@ function readable(platform: LocalAppFilesPlatform, surface: LocalSurface, ref: W
   requireHandedOr(found.rel === surface.filePath, (capability) => has(platform, surface, capability), ['files:read', 'files:write'], what);
   if (!fs.statSync(found.abs).isFile()) throw new AppFileError('invalid', `${found.rel} is not a file`);
   return found;
-}
-
-async function openLocalAppFile(context: LocalAppFilesContext, surface: LocalSurface, args: { ref: WorkspaceFileRef; readOnly?: boolean }): Promise<AppFileOpened> {
-  const { platform, service, sync } = context;
-  await requireAgentFileTreeAccess(surface.workspaceRoot);
-  // The gate before a byte is read, as for a chat's files: the one handed to the page, or files:read / files:write.
-  const found = readable(platform, surface, args.ref, 'opening');
-  const stat = fs.statSync(found.abs);
-  // Over a document's size, or not text: read in pieces by the page (`f.read`, `f.blob`), as the file panel reads it —
-  // never whole here, whatever its size.
-  const kind = stat.size > MAX_BYTES ? null : documentKind(found.rel, fs.readFileSync(found.abs));
-  if (kind?.kind !== 'document') {
-    const opened = { entry: workingCopyEntry(surface.place, found.rel, stat), docName: '', access: 'ro' as const, self: await platform.self() };
-    const raw = opensAsStoredText(found.rel, localContentType(found.rel), stat.size) ? fs.readFileSync(found.abs) : null;
-    if (!raw || !workspaceStoredText(found.rel, localContentType(found.rel), raw)) return { ...opened, chunked: true };
-    return { ...opened, bytes: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer };
-  }
-  const handedOver = found.rel === surface.filePath;
-  let access: Grant['access'];
-  let needs: Grant['needs'];
-  if (handedOver) {
-    access = args.readOnly ? 'ro' : 'rw';
-    needs = null;
-  } else if (!args.readOnly && has(platform, surface, 'files:write')) {
-    access = 'rw';
-    needs = 'files:write';
-  } else {
-    access = 'ro';
-    needs = has(platform, surface, 'files:read') ? 'files:read' : 'files:write';
-  }
-  const self = await platform.self();
-  const docName = service.register({ ...found, root: surface.workspaceRoot }, kind.contentType, self);
-  sync.grant(sync.pageFor(surface.pageId, surface.extensionId), { docName, itemId: grantKey(surface.place, found.rel), access, needs });
-  return { entry: workingCopyEntry(surface.place, found.rel, stat, kind.contentType), docName, access, self };
-}
-
-async function reopenLocalAppFile(context: LocalAppFilesContext, surface: LocalSurface, args: { ref: WorkspaceFileRef & { id: string }; readOnly?: boolean }): Promise<AppFileOpened> {
-  const { sync } = context;
-  const opened = await openLocalAppFile(context, surface, { ref: args.ref, ...(args.readOnly ? { readOnly: true } : {}) });
-  if (opened.bytes || opened.chunked) throw new AppFileError('invalid', `${opened.entry.id} is no longer a document (it is binary now, or over a document's size)`);
-  const key = grantKey(surface.place, opened.entry.id);
-  sync.revoke(surface.pageId, null, (grant) => grant.itemId === key && grant.docName !== opened.docName);
-  return opened;
-}
-
-function closeLocalAppFile(sync: FilesPlatform['sync'], surface: LocalSurface, args: { docName: string }): void {
-  sync.ungrant(surface.pageId, String(args.docName));
-}
-
-async function createLocalAppFile(surface: LocalSurface, args: { name: string; content: string }): Promise<AppFileEntry> {
-  await requireAgentFileTreeAccess(surface.workspaceRoot);
-  const name = String(args.name ?? '').trim();
-  if (!name) throw new AppFileError('invalid', 'A file needs a name');
-  const content = String(args.content ?? '');
-  if (isJson(localContentType(name))) {
-    try {
-      parseJsonObject(content);
-    } catch {
-      throw new AppFileError('invalid', 'A JSON file must hold an object at the top');
-    }
-  }
-  makeFolderOf(surface.workspaceRoot, name);
-  const target = inside(surface.workspaceRoot, name, 'new');
-  try {
-    fs.writeFileSync(target.abs, content, { flag: 'wx', mode: FRESH_MODE });
-  } catch (error) {
-    if (code(error) === 'EEXIST') throw nameTaken(target.rel);
-    throw error;
-  }
-  return workingCopyEntry(surface.place, target.rel, fs.statSync(target.abs));
-}
-
-async function createLocalAppFolder(surface: LocalSurface, args: { path: string }): Promise<AppFileEntry> {
-  await requireAgentFileTreeAccess(surface.workspaceRoot);
-  const rel = String(args.path ?? '').trim();
-  if (!rel) throw new AppFileError('invalid', 'A folder needs its path');
-  makeFolderOf(surface.workspaceRoot, rel);
-  const target = inside(surface.workspaceRoot, rel, 'new');
-  try {
-    fs.mkdirSync(target.abs);
-  } catch (error) {
-    if (code(error) === 'EEXIST') throw nameTaken(target.rel);
-    throw new AppFileError('failed', `${target.rel} was not made: ${messageOf(error)}`);
-  }
-  return workingCopyFolder(surface.place, target.rel);
-}
-
-async function renameLocalAppFile(service: LocalFileService, surface: LocalSurface, args: { ref: WorkspaceFileRef; name: string }): Promise<AppFileEntry> {
-  await requireAgentFileTreeAccess(surface.workspaceRoot);
-  const name = String(args.name ?? '').trim();
-  if (!name) throw new AppFileError('invalid', 'A file needs a name');
-  const from = entryAt(surface.workspaceRoot, pathOf(surface, args.ref));
-  // A bare name stays in its folder, as renaming a group file does; a path moves it.
-  return moveEntry(service, surface, from, name.includes('/') ? name : path.posix.join(path.posix.dirname(from.rel), name));
-}
-
-async function moveLocalAppFile(service: LocalFileService, surface: LocalSurface, args: { ref: WorkspaceFileRef; folder?: string; name?: string }): Promise<AppFileEntry> {
-  await requireAgentFileTreeAccess(surface.workspaceRoot);
-  const from = entryAt(surface.workspaceRoot, pathOf(surface, args.ref));
-  const folder = args.folder ?? path.posix.dirname(from.rel);
-  return moveEntry(service, surface, from, path.posix.join(folder, args.name ?? path.posix.basename(from.rel)));
-}
-
-async function replaceLocalAppFile(platform: LocalAppFilesPlatform, surface: LocalSurface, args: { ref: WorkspaceFileRef; file: AppFileUpload }): Promise<AppFileEntry> {
-  await requireAgentFileTreeAccess(surface.workspaceRoot);
-  const file = args.file;
-  if (!file || !(file.bytes instanceof ArrayBuffer)) throw new AppFileError('invalid', 'files.replace(file, content) takes the new content: a Blob');
-  const found = inside(surface.workspaceRoot, pathOf(surface, args.ref), 'existing');
-  if (found.rel !== surface.filePath && !has(platform, surface, 'files:write')) {
-    throw new AppFileError('denied', 'Not permitted: replacing a file other than the one this page was opened for needs "files:write"');
-  }
-  const stat = fs.statSync(found.abs);
-  if (!stat.isFile()) throw new AppFileError('invalid', `${found.rel} is not a file`);
-  if (stat.size <= MAX_BYTES && documentKind(found.rel, fs.readFileSync(found.abs))?.kind === 'document') {
-    throw new AppFileError('invalid', `${found.rel} is a live text file: change it through files.open, it is never replaced`);
-  }
-  if (file.bytes.byteLength > APP_FILE_MAX_BYTES) throw tooLargeError([found.rel]);
-  const tmp = path.join(path.dirname(found.abs), `.${path.basename(found.abs)}.${randomBytes(4).toString('hex')}.gugu-tmp`);
-  try {
-    fs.writeFileSync(tmp, new Uint8Array(file.bytes), { mode: stat.mode & 0o7777 });
-    fs.renameSync(tmp, found.abs);
-  } catch (error) {
-    fs.rmSync(tmp, { force: true });
-    throw new AppFileError('failed', `${found.rel} was not replaced: ${messageOf(error)}`);
-  }
-  return workingCopyEntry(surface.place, found.rel, fs.statSync(found.abs));
-}
-
-async function removeLocalAppFile(service: LocalFileService, surface: LocalSurface, args: { ref: WorkspaceFileRef }): Promise<void> {
-  await requireAgentFileTreeAccess(surface.workspaceRoot);
-  const found = entryAt(surface.workspaceRoot, pathOf(surface, args.ref));
-  try {
-    await fs.promises.rm(found.abs, { recursive: true });
-  } catch (error) {
-    throw new AppFileError('failed', `${found.rel} was not deleted: ${messageOf(error)}`);
-  }
-  service.removed(found.abs);
-}
-
-async function localAppFilePath(surface: LocalSurface, args: { ref: WorkspaceFileRef; follow?: boolean }): Promise<string> {
-  const named = pathOf(surface, args.ref);
-  if (path.isAbsolute(named)) return requireAgentFileAccess(named);
-  await requireAgentFileTreeAccess(surface.workspaceRoot);
-  // `.` is the working copy's own folder: what opens a folder in a program opens this one too. It is no entry to reveal in a folder above.
-  if (args.follow && named === '.') return surface.workspaceRoot;
-  if (!args.follow) return entryAt(surface.workspaceRoot, named).abs;
-  return requireAgentFileAccess(inside(surface.workspaceRoot, named, 'existing').abs);
-}
-
-async function localAppFileOpenTarget(platform: LocalAppFilesPlatform, surface: LocalSurface, args: { ref: WorkspaceFileRef }): Promise<{ place: WorkspacePlace; path: string; name: string }> {
-  await requireAgentFileTreeAccess(surface.workspaceRoot);
-  const found = readable(platform, surface, args.ref, 'opening');
-  return { place: surface.place, path: found.rel, name: path.posix.basename(found.rel) };
 }

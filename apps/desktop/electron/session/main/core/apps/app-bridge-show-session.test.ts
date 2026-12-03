@@ -1,3 +1,4 @@
+import { setAppBridgeHost } from '../app-pages/bridge-host';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,7 +28,7 @@ vi.mock('electron', () => ({
   },
   webContents: { fromId: (id: number) => contentsOf(id) },
 }));
-vi.mock('@main/core/apps/app-session', () => ({
+vi.mock('../app-pages/partitions', () => ({
   appIdForSession: () => 'calendar',
   isAppSessionConfigured: () => true,
 }));
@@ -86,7 +87,7 @@ vi.mock('@main/core/apps/app-send', () => ({
   },
 }));
 
-const { bindAppSurface, registerAppBridge, setAppBridgeHost } = await import('./app-bridge');
+const { bindAppSurface, registerAppBridge } = await import('./app-bridge');
 const { actInWindow, listedSessionProject } = await import('@main/core/apps/app-bridge-relay');
 const { events } = await import('@main/lib/events');
 const { notificationFocusSessionChannel } = await import('@shared/events/appEvents');

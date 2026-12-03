@@ -34,57 +34,9 @@ import { noopLogger } from '@gugu/session-shared/logger';
 import { createScope } from '@gugu/session-wire/util';
 import { type Mock, vi } from 'vitest';
 import { awaitPending } from '../../../../tests/support/awaitFact';
-import type { AgentTerminalHooks } from './agent-ports/terminal-manager';
 import type { AcpRuntime } from './runtime/runtime';
 import { SessionCell } from './session/cell';
 import type { AcpRuntimeDeps, AcpStartInput } from './runtime/types';
-
-/**
- * Creates recording terminal hooks.
- * `emitted(field)` returns all objects emitted via that method.
- */
-export function createRecordingListener() {
-  const terminalCreated: {
-    sessionId: string;
-    terminalId: string;
-    command: string;
-    args: string[];
-    cwd: string;
-  }[] = [];
-  const terminalOutput: {
-    sessionId: string;
-    terminalId: string;
-    chunk: string;
-    truncated: boolean;
-  }[] = [];
-  const terminalExit: {
-    sessionId: string;
-    terminalId: string;
-    exitStatus: AcpTerminalExit;
-  }[] = [];
-  const terminalReleased: { sessionId: string; terminalId: string }[] = [];
-
-  const listener: AgentTerminalHooks = {
-    onTerminalCreated: (e) => terminalCreated.push(e),
-    onTerminalOutput: (e) => terminalOutput.push(e),
-    onTerminalExit: (e) => terminalExit.push(e),
-    onTerminalReleased: (e) => terminalReleased.push(e),
-  };
-
-  return {
-    listener,
-    terminalCreated,
-    terminalOutput,
-    terminalExit,
-    terminalReleased,
-    clear() {
-      terminalCreated.length = 0;
-      terminalOutput.length = 0;
-      terminalExit.length = 0;
-      terminalReleased.length = 0;
-    },
-  };
-}
 
 /** The agent-side methods the runtime calls through the connection. */
 export type FakeAcpAgentMethod =

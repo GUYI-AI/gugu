@@ -124,8 +124,45 @@ export function createLiveModelHost<Group extends LiveModelDef>(
     mutationHandler(name) {
       return options.mutations?.[name];
     },
-    runMutation(name, envelope) {
-      return runHostMutation(name, envelope);
+    async runMutation(name, envelope) {
+      type Mutation = LiveModelMutations<Group>[typeof name];
+      const handler = options.mutations?.[name] ?? contract.mutations[name]?.handler;
+      if (!handler) {
+        throw new WireError(
+          'MISSING_HANDLER',
+          `Mutation '${contract.id}.${String(name)}' requires a handler`
+        );
+      }
+      const instance = entries.get(stableStringify(envelope.key));
+      if (!instance) {
+        throw new WireError('NOT_FOUND', `Unknown live model instance '${contract.id}'`);
+      }
+      const execute = async (): Promise<LiveMutationResult<MutationData<Mutation>, MutationError<Mutation>>> => {
+        const ctx = new LiveModelMutationContext(
+          contract,
+          envelope.key,
+          instance,
+          envelope.mutationId
+        );
+        const result = await handler(ctx, {
+          ...objectInput(envelope.input),
+          mutationId: envelope.mutationId,
+        });
+        return result.success
+          ? ok({
+              data: result.data as MutationData<Mutation>,
+              cursors: ctx.cursors(),
+            })
+          : err(result.error as MutationError<Mutation>);
+      };
+      if (!mutationCache) return execute();
+      return mutationCache.run(envelope.mutationId, execute, {
+        onDedupe: () =>
+          options.instrumentation?.mutationDeduped?.({
+            mutationId: envelope.mutationId,
+            path: `${contract.id}.${String(name)}`,
+          }),
+      });
     },
     dispose() {
       mutationCache?.clear();
@@ -133,63 +170,6 @@ export function createLiveModelHost<Group extends LiveModelDef>(
       entries.clear();
     },
   };
-
-  async function runHostMutation<Name extends Extract<keyof LiveModelMutations<Group>, string>>(
-    name: Name,
-    envelope: {
-      key: LiveModelKey<Group>;
-      input: MutationInput<LiveModelMutations<Group>[Name]>;
-      mutationId: string;
-    }
-  ): Promise<
-    LiveMutationResult<
-      MutationData<LiveModelMutations<Group>[Name]>,
-      MutationError<LiveModelMutations<Group>[Name]>
-    >
-  > {
-    const handler = options.mutations?.[name] ?? contract.mutations[name]?.handler;
-    if (!handler) {
-      throw new WireError(
-        'MISSING_HANDLER',
-        `Mutation '${contract.id}.${String(name)}' requires a handler`
-      );
-    }
-    const instance = entries.get(stableStringify(envelope.key));
-    if (!instance) {
-      throw new WireError('NOT_FOUND', `Unknown live model instance '${contract.id}'`);
-    }
-    const execute = async (): Promise<
-      LiveMutationResult<
-        MutationData<LiveModelMutations<Group>[Name]>,
-        MutationError<LiveModelMutations<Group>[Name]>
-      >
-    > => {
-      const ctx = new LiveModelMutationContext(
-        contract,
-        envelope.key,
-        instance,
-        envelope.mutationId
-      );
-      const result = await handler(ctx, {
-        ...objectInput(envelope.input),
-        mutationId: envelope.mutationId,
-      });
-      return result.success
-        ? ok({
-            data: result.data as MutationData<LiveModelMutations<Group>[Name]>,
-            cursors: ctx.cursors(),
-          })
-        : err(result.error as MutationError<LiveModelMutations<Group>[Name]>);
-    };
-    if (!mutationCache) return execute();
-    return mutationCache.run(envelope.mutationId, execute, {
-      onDedupe: () =>
-        options.instrumentation?.mutationDeduped?.({
-          mutationId: envelope.mutationId,
-          path: `${contract.id}.${String(name)}`,
-        }),
-    });
-  }
 }
 
 export function isLiveModelHost(value: unknown): value is LiveModelHost {

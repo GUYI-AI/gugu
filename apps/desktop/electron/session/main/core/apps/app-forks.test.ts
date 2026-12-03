@@ -18,7 +18,7 @@ vi.mock('../utils/exec', () => ({ getGitExecutable: () => 'git' }));
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => null }));
 vi.mock('../runtime/review-git-env', () => ({ reviewGitEnv: () => ({ ...process.env, GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_2: `url.file://${state.work}/github-fork.git.insteadOf`, GIT_CONFIG_VALUE_2: 'https://github.com/my-user/gugu-apps.git', GIT_CONFIG_KEY_0: `url.file://${state.repo}.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${state.rows[0]!.source.repo}.git`, GIT_CONFIG_KEY_1: 'protocol.file.allow', GIT_CONFIG_VALUE_1: 'always' }) }));
 const { createAppFork, prepareForkVariant } = await import('./app-forks');
-const { prepareVariant, switchAppVariant } = await import('./app-variants');
+const { prepareVariant, switchAppVariant, removeAppVariant } = await import('./app-variants');
 const { installPrepared } = await import('./install-prepared');
 
 const gitAt = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -157,6 +157,21 @@ it('uses human consent for new permissions, keeps a declined fork inactive, and 
   expect(state.service.identityOf('demo')).toEqual({ id: 'demo', publisher: 'gugu' });
 });
 
+
+it('reports the current upstream after removal fails following a confirmed switch', async () => {
+  const fork = await createAppFork('demo');
+  const variant = (await prepareForkVariant(fork.source_dir))!;
+  state.service.installFromDirectory(fork.source_dir, state.service.inspectDirectory(fork.source_dir).manifestDigest, 'fork', { id: 'gugu' }, variant);
+  const remove = vi.spyOn(state.service, 'removeVariant').mockImplementation(() => { throw new Error('write failed'); });
+  try {
+    await expect(removeAppVariant('demo', variant.name, undefined, {
+      requestInstallConsent: async () => ({ outcome: 'confirmed' }),
+      notifyInstalledChanged: async () => {},
+    })).resolves.toEqual({ removed: false, active: 'upstream', error: 'Error: write failed' });
+    expect(remove).toHaveBeenCalledExactlyOnceWith('demo', variant.name);
+    expect(state.service.variants('demo').active).toBe('upstream');
+  } finally { remove.mockRestore(); }
+});
 
 it('uses the third-party branch and installs the bundle view without Git or dependency directories', async () => {
   const manifest = readFileSync(path.join(state.repo, 'sources', 'demo', 'manifest.json'), 'utf8');

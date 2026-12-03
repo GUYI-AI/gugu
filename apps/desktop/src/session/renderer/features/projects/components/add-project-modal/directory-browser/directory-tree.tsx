@@ -20,10 +20,9 @@ interface DirectoryTreeProps {
   /** 当前选中的目录(受控)。 */
   value: string;
   onChange: (path: string) => void;
-  className?: string;
 }
 
-export function DirectoryTree({ rootPath, value, onChange, className }: DirectoryTreeProps) {
+export function DirectoryTree({ rootPath, value, onChange }: DirectoryTreeProps) {
   const { translate } = useSessionMessages();
   const root = normalizePath(rootPath);
   // 已知的子目录数:0 = 叶子(不再画箭头);没读过 = 先当文件夹,点了才知道。
@@ -71,7 +70,7 @@ export function DirectoryTree({ rootPath, value, onChange, className }: Director
   });
 
   return (
-    <Tree tree={tree} label={translate('projects.dirTree.label')} className={className}>
+    <Tree tree={tree} label={translate('projects.dirTree.label')}>
       {tree.getItems().map((item) => {
         const id = item.getId();
         const error = loadErrors[id];

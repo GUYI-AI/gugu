@@ -1,15 +1,7 @@
 import { egress } from '@gugu/core/shared/egress'
 import { AccountBootRejectedError, createServerVersionLifecycle, isServerPackageBad, type ServerVersionLifecycle } from './server-version-lifecycle'
-/**
- * 咕咕 server 自己升级(product spec 第 5 条):后台悄悄下好、校验、解开,
- * **这台机器上没有 agent 在跑的时候**才切过去;切的时候终端会话(tmux)不受影响。
- *
- * 只管「经 install.sh 装的」那种布局:`<数据目录>/versions/<版本>` + `current` 软链。别的方式起的(开发、手动解包)不动。
- * 清单与 install.sh 读的是同一份:`<下载根>/<通道>/<os>-<arch>.txt`,一行「版本 sha256 地址」。
- *
- * 切换方式:改 current → 退出。有系统服务(systemd/launchd)时由它按 current 拉起新版本;
- * 兜底模式(没有服务管)就自己先起一个新版本的进程,让它等旧进程退干净再启动。
- */
+// Prepare and verify the next package in the background. Switch only when no agent is active;
+// the running tmux sessions belong to the installation, so switching an updater does not stop them.
 import { execFileSync } from '@gugu/core/local/childProcess'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -27,11 +19,10 @@ import { touchVersion, versionManifestUrl } from './server-account-versions'
 import { legacyGuardActive } from './server-startup'
 import { controllerOwnsUpdates, readInstallation } from './server-package-environment.mts'
 
-/**
- * 新版本最迟半小时就发现(原先 6 小时:新 Beta 要好几个小时才到云机器上,10-27 owner 撞到)。
- * 每次只取一行的通道清单,一台机器一天 48 次;大包只在真有新版本时下一次,下载站压力不在这。
- * 与手机端查新版同一个间隔(capacitorAppUpdate.ts)。
- */
+// 受管安装后台校验新包，空闲或经确认才切 current。监督进程重启 server，tmux 不受影响。
+
+// 半小时巡检与手机一致；巡检只取一行，发现新版本才取包。
+// Owner 10-27 saw cloud beta updates take hours on a 6 h scan. A 30 min interval fetches only a one-line manifest (48/day); packages download only on a new version.
 const CHECK_INTERVAL_MS = 30 * 60 * 1000
 const FIRST_CHECK_DELAY_MS = 60 * 1000
 const IDLE_POLL_MS = 30 * 1000
@@ -43,18 +34,13 @@ type ServerManifest = { version: string; sha256: string; url: string }
  * @public
  */
 export function parseManifest(text: string): ServerManifest {
-  const [version, sha256, url] = text.trim().split(/\s+/)
-  if (!isServerVersion(version) || !/^[0-9a-f]{64}$/.test(sha256 ?? '') || !url) throw new Error(`版本清单格式不对:${text.trim()}`)
+  const [version, sha256 = '', url] = text.trim().split(/\s+/)
+  if (!isServerVersion(version) || !/^[0-9a-f]{64}$/.test(sha256) || !url) throw new Error(`版本清单格式不对:${text.trim()}`)
   return { version, sha256, url }
 }
 
 type Layout = { home: string; versions: string; current: string; running: string; version: string }
 
-/**
- * #6264 把「升级走到哪了」写给这台机器上各账号的进程看:它们随心跳报上去,「设置 → 设备」那一行据此显示
- * 「更新中」/「有新版本,空闲时自动更新」。读侧(packages/core/src/cloud/deviceHostInfo.ts)按时间判过期:
- * 守护进程半路没了,这个文件不会让界面永远挂着「更新中」。
- */
 /** 在受管布局里运行才返回;否则(开发/手动解包)不做自动升级。 */
 export function managedLayout(env: NodeJS.ProcessEnv = process.env): Layout | null {
   const home = env.GUGU_SERVER_HOME
@@ -101,16 +87,11 @@ async function fetchManifest(home: string): Promise<ServerManifest> {
 class VersionNotPublishedError extends Error {}
 
 /**
- * 两份清单都没拿到任何应答(被拒、解析不了、连接超时):这台机器连不上下载站。由这一次真下载来判,❌ 另做联网检测。
- * 实测(mac1,10-09):被拒 16 ms、解析不了 37 ms;黑洞每次 fetch 卡满 undici 的 10 s 连接超时,两份清单最坏 21 s。
- */
-
-/**
- * #6264 某一个版本的清单(给账号换到和桌面匹配的那一版用):`<根>/<版本>/<os>-<arch>.txt`。
- * 发版脚本从带上它那一版起才写;更早的版本没有,这时通道清单正好是这一版也认(与 install.sh --version 同一条)。
+ * #6264 与 install.sh --version 一致：优先取指定版清单，其次取恰好匹配的通道清单。
  * @@@overlay-export - 同 parseManifest:供仓外的发版工具使用,不能去掉 export。
  * @public
  */
+// Use the actual manifest fetch to judge reachability. On 10-09, refusal took 16 ms, bad DNS 37 ms, and a blackhole took up to 21 s across both fetches.
 export async function fetchVersionManifest(
   home: string,
   version: string,
@@ -141,37 +122,27 @@ async function sha256File(file: string): Promise<string> {
   return hash.digest('hex')
 }
 
-/**
- * 下载、校验、解开、试跑,放到 versions/<版本>。已经在那儿就直接返回。
- * `local` = 桌面经 SSH 放进来的包(这台机器上不了网):用它而 ❌ 下载,其余一步不少。
- */
-async function stageVersion(layout: Pick<Layout, 'versions'>, manifest: ServerManifest, local?: string): Promise<string> {
-  const target = path.join(layout.versions, manifest.version)
-  const bin = path.join(target, 'bin', 'gugu-server')
-  if (fs.existsSync(bin)) return target
-  const tmp = fs.mkdtempSync(path.join(layout.versions, '.download-'))
+async function stageVersion({ versions }: Pick<Layout, 'versions'>, manifest: ServerManifest): Promise<void> {
+  const target = path.join(versions, manifest.version)
+  if (fs.existsSync(path.join(target, 'bin', 'gugu-server'))) return
+  const tmp = fs.mkdtempSync(path.join(versions, '.download-'))
   try {
-    const archive = local ?? path.join(tmp, 'pkg.tar.gz')
-    if (!local) {
-      await downloadServerPackage(manifest.url, archive)
-    }
+    const archive = path.join(tmp, 'pkg.tar.gz')
+    await downloadServerPackage(manifest.url, archive)
     const actual = await sha256File(archive)
     if (actual !== manifest.sha256) throw new Error(`包校验不通过:期望 ${manifest.sha256},实际 ${actual}`)
     const extracted = path.join(tmp, 'x')
     fs.mkdirSync(extracted)
     execFileSync('tar', ['-xzf', archive, '-C', extracted])
-    const [inner] = fs.readdirSync(extracted)
-    const innerDir = path.join(extracted, inner ?? '')
+    const [inner = ''] = fs.readdirSync(extracted)
+    const innerDir = path.join(extracted, inner)
     const innerBin = path.join(innerDir, 'bin', 'gugu-server')
     if (!inner || !fs.existsSync(innerBin)) throw new Error('新包里没有 bin/gugu-server')
-    // 试跑一下再切:包在这台机器上起不来(系统太旧、架构不符、原生模块 ABI 不对),就留在旧版本上,❌ 切过去把自己弄死。
-    // #6264 以前只跑 `help` —— 它在加载任何原生模块之前就退出了,等于没试。现在跑 `selftest`:真的加载
-    // better-sqlite3 / node-pty / @parcel/watcher 并跑一下自带的 tmux(server-selftest.ts)。
-    // 切过去之后能不能真的站稳,由预加载按连续启动失败计数(server-boot.cjs)。
+    // selftest 在切换前实际加载原生模块和 tmux；切换后由 server-boot 监控连续失败。
+    // #6264 help once returned before loading native modules. The selftest must run them before selecting a version that might fail on this host.
     execFileSync(innerBin, ['selftest'], { stdio: 'ignore', timeout: 60_000, env: { ...process.env, GUGU_SERVER_WAIT_PID: '' } })
     fs.renameSync(innerDir, target)
-    touchVersion(layout.versions, manifest.version)
-    return target
+    touchVersion(versions, manifest.version)
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
   }
@@ -228,254 +199,197 @@ const FAILURE_COOLDOWN_MS = 6 * 60 * 60 * 1000
 
 type UpdateRequest = { at: number; confirmed: boolean; target?: string }
 
-class ServerUpdateLoop {
-  private readonly layout: Layout | null
-  private readonly controller: boolean
-  private readonly lifecycle: ServerVersionLifecycle | null
-  private readonly state: ServerUpdateStateWriter | null
-  private record: ServerUpdateRecord | null
-  private runtime: ServerUpdaterRuntime
-  private stopped = false
-  private ticking = false
-  private request: UpdateRequest | null = null
-  private nextRequest = 0
-  private retry: ReturnType<typeof setTimeout> | null = null
-  private first: ReturnType<typeof setTimeout> | null = null
-  private timer: ReturnType<typeof setInterval> | null = null
+export function startServerUpdater(deps: ServerUpdaterDeps): ServerUpdater {
+  const layout = managedLayout()
+  let runtime: ServerUpdaterRuntime = deps
+  let stopped = false
+  let ticking = false
+  let request: UpdateRequest | null = null
+  let nextRequest = 0
+  let retry: ReturnType<typeof setTimeout> | null = null
+  let first: ReturnType<typeof setTimeout> | null = null
+  let timer: ReturnType<typeof setInterval> | null = null
+  const controller = layout ? controllerOwnsUpdates(layout.home) : false
+  const lifecycle = layout ? deps.lifecycle ?? createServerVersionLifecycle({ layout }) : null
+  const state = layout ? deps.stateWriter ?? createServerUpdateStateWriter(layout.home) : null
+  let record = layout ? readUpdateRecord(layout.home) : null
 
-  private readonly control: ServerUpdater = {
-    bindRuntime: value => { this.runtime = value },
-    readBusyAgents: () => this.runtime.versionSwitchActivity?.()?.busyAgents,
-    retryWhenIdle: () => this.retryWhenIdle(),
-    restartConfirmed: (target, confirmed) => this.restartConfirmed(target, confirmed),
-    dispose: () => this.dispose(),
-  }
+  const isStopped = () => stopped
+  const isCurrent = (received: UpdateRequest | null) => !stopped && request === received
+  const requestTimestamp = () => nextRequest = Math.max(Date.now(), nextRequest + 1)
 
-  constructor(private readonly deps: ServerUpdaterDeps) {
-    const layout = managedLayout()
-    this.layout = layout
-    this.runtime = deps
-    this.controller = layout ? controllerOwnsUpdates(layout.home) : false
-    this.lifecycle = layout ? deps.lifecycle ?? createServerVersionLifecycle({ layout }) : null
-    this.state = layout ? deps.stateWriter ?? createServerUpdateStateWriter(layout.home) : null
-    this.record = layout ? readUpdateRecord(layout.home) : null
-  }
-
-  start(): ServerUpdater {
-    if (!this.layout || !this.lifecycle) {
-      this.deps.log.info('Not a managed installation; automatic server updates are disabled')
-      return this.control
-    }
-    activeUpdater = this.control
-    if (this.controller) this.deps.log.info('The platform controller selects server packages')
-    else {
-      this.first = setTimeout(() => void this.tick(), FIRST_CHECK_DELAY_MS)
-      this.first.unref()
-      this.timer = setInterval(() => void this.tick(), CHECK_INTERVAL_MS)
-      this.timer.unref()
-    }
-    return this.control
-  }
-
-  private publish(value: Omit<ServerUpdateRecord, 'at'>): void {
-    const { layout, record } = this
+  function publish(value: Omit<ServerUpdateRecord, 'at'>): void {
     const current = layout ? readUpdateRecord(layout.home) ?? record : record
-    const next = {
-      ...value,
-      at: Date.now(),
-      ...(value.lastOutcome ? {} : current?.lastOutcome ? { lastOutcome: current.lastOutcome } : {}),
-    }
-    this.state?.set(next.state, next.version, next.cause === 'unreachable' ? 'unreachable' : undefined, next)
-    this.record = next
+    const next = { ...value, at: Date.now() }
+    if (!next.lastOutcome && current?.lastOutcome) next.lastOutcome = current.lastOutcome
+    state?.set(next.state, next.version, next.cause === 'unreachable' ? 'unreachable' : undefined, next)
+    record = next
   }
 
-  private schedule(delay: number): void {
-    if (this.stopped) return
-    if (this.retry !== null) clearTimeout(this.retry)
-    this.retry = setTimeout(() => {
-      this.retry = null
-      void this.tick(true)
-    }, delay)
-    this.retry.unref()
+  function schedule(delay: number): void {
+    if (stopped) return
+    if (retry !== null) clearTimeout(retry)
+    retry = setTimeout(() => { retry = null; void tick(true) }, delay)
+    retry.unref()
   }
 
-  private retryWhenIdle(): boolean {
-    if (!this.layout || this.stopped || this.controller) return false
-    this.request = { at: this.nextRequest = Math.max(Date.now(), this.nextRequest + 1), confirmed: false }
-    this.schedule(0)
-    return true
-  }
-
-  private restartConfirmed(target: unknown, confirmed: unknown): number | false {
-    const { layout } = this
-    if (!layout || this.stopped || confirmed !== true || !isServerVersion(target) || isServerPackageBad(layout.home, target)) return false
-    // A platform controller can prepare the same state file from another process.
-    this.record = readUpdateRecord(layout.home) ?? this.record
-    const { record } = this
-    if (
-      !record || record.version !== target ||
-      (record.state !== 'ready' && !(record.state === 'failed' && record.cause === 'boot'))
-    ) return false
-    const at = this.nextRequest = Math.max(Date.now(), this.nextRequest + 1)
-    try {
-      this.publish({ ...record, lastOutcome: { kind: 'waiting', target, at, request: at } })
-    } catch (error) {
-      this.deps.log.warn('Could not persist the confirmed server update', { error: String(error) })
-      return false
-    }
-    this.request = { at, confirmed: true, target }
-    // Leave the RPC response a turn to publish its acknowledgement before exit 75.
-    this.schedule(0)
-    return at
-  }
-
-  private dispose(): void {
-    this.stopped = true
-    if (this.first !== null) clearTimeout(this.first)
-    if (this.timer !== null) clearInterval(this.timer)
-    if (this.retry !== null) clearTimeout(this.retry)
-    this.lifecycle?.hold('server-update', null)
-    if (activeUpdater === this.control) activeUpdater = null
-  }
-
-  private async tick(idlePoll = false): Promise<void> {
-    if (this.stopped || this.ticking) return
-    this.ticking = true
-    const layout = this.layout!
-    this.record = readUpdateRecord(layout.home) ?? this.record
-    const received = this.request
-    let target = this.requestedTarget(layout, received)
-    let resolved = false
-    try {
-      if (!this.shouldReadManifest(layout, received, idlePoll)) return
-      const manifest = received?.confirmed
-        ? this.controller || this.hasPreparedBinary(layout, target)
-          ? { version: target, sha256: '', url: '' }
-          : await fetchVersionManifest(layout.home, target)
-        : await fetchManifest(layout.home)
-      resolved = true
-      target = manifest.version
-      if (!this.isCurrent(received)) return
-      if (this.skipTarget(layout, target, received)) return
-      await this.preparePackage(layout, manifest)
-      if (!this.isCurrent(received)) return
-      this.publish({ state: 'ready', version: target })
-      if (!received?.confirmed && this.runtime.isBusy()) return this.schedule(IDLE_POLL_MS)
-      // The lifecycle verifies the environment and boot before recording pending/current.
-      this.publish({ state: 'switching', version: target })
-      await this.runtime.announce?.()
-      if (this.stopped) return
-      this.activatePackage(layout, target, received)
-    } catch (error) {
-      this.failUpdate(error, target, received, resolved)
-    } finally {
-      this.finishTick(received)
-    }
-  }
-
-  private requestedTarget(layout: Layout, received: UpdateRequest | null): string {
-    return received?.target ?? this.record?.version ?? layout.version
-  }
-
-  private shouldReadManifest(layout: Layout, received: UpdateRequest | null, idlePoll: boolean): boolean {
-    if (legacyGuardActive(layout.home)) {
-      this.schedule(IDLE_POLL_MS)
-      return false
-    }
-    if (this.controller && !received?.confirmed) return false
-    if (idlePoll && !received?.confirmed && this.record?.state === 'ready' && this.runtime.isBusy()) {
-      this.publish({ state: 'ready', version: this.record.version })
-      this.schedule(IDLE_POLL_MS)
-      return false
-    }
-    return true
-  }
-
-  private isCurrent(received: UpdateRequest | null): boolean {
-    return !this.stopped && this.request === received
-  }
-
-  private hasPreparedBinary(layout: Layout, target: string): boolean {
-    return fs.existsSync(path.join(layout.versions, target, 'bin/gugu-server'))
-  }
-
-  private skipTarget(layout: Layout, target: string, received: UpdateRequest | null): boolean {
-    if (isServerPackageBad(layout.home, target)) {
-      this.publish({ state: 'idle', version: layout.version,
-        ...(received?.confirmed ? { lastOutcome: { kind: 'refused', target, cause: 'boot', at: Date.now(), request: received.at } as Outcome } : {}) })
-      if (this.request === received) this.request = null
+  const control: ServerUpdater = {
+    bindRuntime: value => { runtime = value },
+    readBusyAgents: () => runtime.versionSwitchActivity?.()?.busyAgents,
+    retryWhenIdle() {
+      if (!layout || stopped || controller) return false
+      request = { at: requestTimestamp(), confirmed: false }
+      schedule(0)
       return true
-    }
-    // A failure cools down its target, not subsequently published releases.
-    const { record } = this
-    if (!received && record?.state === 'failed' && record.version === target && typeof record.until === 'number' && record.until > Date.now()) return true
-    if (target === layout.version || (!received?.confirmed && compareServerVersions(target, layout.version) <= 0)) {
-      this.publish({ state: 'idle', version: layout.version,
-        ...(received ? { lastOutcome: { kind: 'switched', target: layout.version, at: Date.now(), request: received.at } as Outcome } : {}) })
-      if (this.request === received) this.request = null
-      return true
-    }
-    return false
-  }
-
-  private preparePackage(layout: Layout, manifest: ServerManifest) {
-    const { version: target } = manifest
-    const lifecycle = this.lifecycle!
-    lifecycle.hold('server-update', target)
-    if (!lifecycle.ready(target)) this.deps.log.info('Preparing server update', { from: layout.version, to: target })
-    this.publish({ state: 'downloading', version: target })
-    lifecycle.reclaim()
-    return lifecycle.stage(target, () => {
-      if (this.controller) {
-        if (!this.hasPreparedBinary(layout, target)) throw new Error('The controller has not prepared this package')
-        return Promise.resolve()
+    },
+    restartConfirmed(target, confirmed) {
+      if (!layout || stopped || confirmed !== true || !isServerVersion(target) || isServerPackageBad(layout.home, target)) return false
+      // The platform controller may have prepared the package in another process.
+      record = readUpdateRecord(layout.home) ?? record
+      if (!record || record.version !== target || (record.state !== 'ready' && !(record.state === 'failed' && record.cause === 'boot'))) return false
+      const at = requestTimestamp()
+      try {
+        publish({ ...record, lastOutcome: { kind: 'waiting', target, at, request: at } })
+      } catch (error) {
+        deps.log.warn('Could not persist the confirmed server update', { error: String(error) })
+        return false
       }
-      return stageVersion(layout, manifest)
-    })
+      request = { at, confirmed: true, target }
+      schedule(0) // Let the RPC send its acknowledgement before exit 75.
+      return at
+    },
+    dispose() {
+      stopped = true
+      if (first !== null) clearTimeout(first)
+      if (timer !== null) clearInterval(timer)
+      if (retry !== null) clearTimeout(retry)
+      lifecycle?.hold('server-update', null)
+      if (activeUpdater === control) activeUpdater = null
+    },
+  }
+  if (!layout || !lifecycle) {
+    deps.log.info('Not a managed installation; automatic server updates are disabled')
+    return control
   }
 
-  private activatePackage(layout: Layout, target: string, received: UpdateRequest | null): void {
-    const resumeActivity = this.runtime.beforeSwitch?.()
-    try {
-      this.lifecycle!.switchSupervisor({ from: layout.version, to: target, fromDir: layout.running,
-        toDir: path.join(layout.versions, target), switchedAt: Date.now(), ...(received ? { request: received.at } : {}) }, () => {})
-    } catch (error) {
-      resumeActivity?.()
-      throw error
+  const hasPreparedBinary = (target: string) => fs.existsSync(path.join(layout.versions, target, 'bin/gugu-server'))
+  const skipTarget = (target: string, received: UpdateRequest | null): boolean => {
+    let lastOutcome: Outcome | undefined
+    if (isServerPackageBad(layout.home, target)) {
+      if (received?.confirmed) lastOutcome = { kind: 'refused', target, cause: 'boot', at: Date.now(), request: received.at }
+    } else {
+      // Cool only the failed target. A newer release is still eligible.
+      if (!received && record?.state === 'failed' && record.version === target && typeof record.until === 'number' && record.until > Date.now()) return true
+      const currentOrOlder = target === layout.version || (!received?.confirmed && compareServerVersions(target, layout.version) <= 0)
+      if (!currentOrOlder) return false
+      if (received) lastOutcome = { kind: 'switched', target: layout.version, at: Date.now(), request: received.at }
     }
-    this.deps.log.info('Switching server package', { from: layout.version, to: target, request: received?.at })
-    this.control.dispose()
-    this.runtime.shutdown()
+    publish({ state: 'idle', version: layout.version, ...(lastOutcome ? { lastOutcome } : {}) })
+    if (request === received) request = null
+    return true
   }
 
-  private failUpdate(error: unknown, target: string, received: UpdateRequest | null, resolved: boolean): void {
-    if (!this.isCurrent(received)) return
-    const { record } = this
+  const failUpdate = (error: unknown, target: string, received: UpdateRequest | null, resolved: boolean): void => {
+    if (!isCurrent(received)) return
     if (!resolved && record?.state === 'ready') {
-      this.deps.log.warn('Could not refresh the release feed; continuing to wait', { error: String(error) })
-      return this.schedule(IDLE_POLL_MS)
+      deps.log.warn('Could not refresh the release feed; continuing to wait', { error: String(error) })
+      return schedule(IDLE_POLL_MS)
     }
     const cause: FailureCause = error instanceof AccountBootRejectedError ? 'boot' : error instanceof DownloadSiteUnreachableError ? 'unreachable' : 'install'
     const attempts = record?.state === 'failed' && record.version === target ? (record.attempts ?? 0) + 1 : 1
     const until = Date.now() + (error instanceof VersionNotPublishedError
       ? Math.min(5 * 60 * 1000 * 2 ** (attempts - 1), FAILURE_COOLDOWN_MS) : FAILURE_COOLDOWN_MS)
     try {
-      this.publish({ state: 'failed', version: target, cause, until, attempts,
+      publish({ state: 'failed', version: target, cause, until, attempts,
         lastOutcome: { kind: 'failed', target, cause, at: Date.now(), ...(received ? { request: received.at } : {}) } })
     } catch (writeError) {
-      this.deps.log.warn('Could not persist server update failure', { error: String(writeError) })
+      deps.log.warn('Could not persist server update failure', { error: String(writeError) })
     }
-    if (this.request === received) this.request = null
-    this.lifecycle!.hold('server-update', null)
-    this.deps.log.warn('Server update failed; waiting for retry or the next check', { target, error: error instanceof Error ? error.message : String(error), until })
+    if (request === received) request = null
+    lifecycle.hold('server-update', null)
+    deps.log.warn('Server update failed; waiting for retry or the next check', { target, error: error instanceof Error ? error.message : String(error), until })
   }
 
-  private finishTick(received: UpdateRequest | null): void {
-    this.ticking = false
-    if (!this.stopped && this.request && this.request !== received) this.schedule(0)
+  const shouldReadManifest = (received: UpdateRequest | null, idlePoll: boolean): boolean => {
+    if (legacyGuardActive(layout.home)) {
+      schedule(IDLE_POLL_MS)
+      return false
+    }
+    if (controller && !received?.confirmed) return false
+    if (!idlePoll || received?.confirmed || record?.state !== 'ready' || !runtime.isBusy()) return true
+    publish({ state: 'ready', version: record.version })
+    schedule(IDLE_POLL_MS)
+    return false
   }
-}
 
-export function startServerUpdater(deps: ServerUpdaterDeps): ServerUpdater {
-  return new ServerUpdateLoop(deps).start()
+  const activatePackage = (target: string, received: UpdateRequest | null): void => {
+    const resumeActivity = runtime.beforeSwitch?.()
+    try {
+      lifecycle.switchSupervisor({ from: layout.version, to: target, fromDir: layout.running,
+        toDir: path.join(layout.versions, target), switchedAt: Date.now(), ...(received ? { request: received.at } : {}) }, () => {})
+    } catch (error) {
+      resumeActivity?.()
+      throw error
+    }
+    deps.log.info('Switching server package', { from: layout.version, to: target, request: received?.at })
+    control.dispose()
+    runtime.shutdown()
+  }
+
+  const finishTick = (received: UpdateRequest | null) => {
+    ticking = false
+    if (!stopped && request && request !== received) schedule(0)
+  }
+
+  const tick = async (idlePoll = false): Promise<void> => {
+    if (isStopped() || ticking) return
+    ticking = true
+    record = readUpdateRecord(layout.home) ?? record
+    const received = request
+    let target = received?.target ?? record?.version ?? layout.version
+    let resolved = false
+    try {
+      if (!shouldReadManifest(received, idlePoll)) return
+      const manifest = received?.confirmed
+        ? controller || hasPreparedBinary(target)
+          ? { version: target, sha256: '', url: '' }
+          : await fetchVersionManifest(layout.home, target)
+        : await fetchManifest(layout.home)
+      resolved = true
+      target = manifest.version
+      if (!isCurrent(received) || skipTarget(target, received)) return
+
+      lifecycle.hold('server-update', target)
+      if (!lifecycle.ready(target)) deps.log.info('Preparing server update', { from: layout.version, to: target })
+      publish({ state: 'downloading', version: target })
+      lifecycle.reclaim()
+      await lifecycle.stage(target, () => {
+        if (!controller) return stageVersion(layout, manifest)
+        if (!hasPreparedBinary(target)) throw new Error('The controller has not prepared this package')
+        return Promise.resolve()
+      })
+      if (!isCurrent(received)) return
+      publish({ state: 'ready', version: target })
+      if (!received?.confirmed && runtime.isBusy()) return schedule(IDLE_POLL_MS)
+      publish({ state: 'switching', version: target })
+      await runtime.announce?.()
+      if (isStopped()) return // Disposal can race the announcement.
+
+      activatePackage(target, received)
+    } catch (error) {
+      failUpdate(error, target, received, resolved)
+    } finally {
+      finishTick(received)
+    }
+  }
+
+  activeUpdater = control
+  if (controller) deps.log.info('The platform controller selects server packages')
+  else {
+    first = setTimeout(() => void tick(), FIRST_CHECK_DELAY_MS)
+    first.unref()
+    timer = setInterval(() => void tick(), CHECK_INTERVAL_MS)
+    timer.unref()
+  }
+  return control
 }

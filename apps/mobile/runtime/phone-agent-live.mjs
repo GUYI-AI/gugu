@@ -8,7 +8,6 @@ const blocksOf = (content) => typeof content === 'string' ? [{ type: 'text', tex
 export function createPhonePiObserver({ jobId, sessionManager, emit }) {
   let count = 0
   let current = null
-  let currentAt = null
   let compaction = null
   let compactions = 0
   const messages = new WeakMap()
@@ -22,22 +21,19 @@ export function createPhonePiObserver({ jobId, sessionManager, emit }) {
   return (event) => {
     if (event.type === 'agent_start') live({ kind: 'phase', phase: 'model' })
     if (event.type === 'message_start' && event.message.role === 'assistant') {
-      current = `phone-live:${jobId}:${++count}`
-      const at = event.message.timestamp ?? Date.now()
-      currentAt = at
-      messages.set(event.message, { id: current, at })
-      live({ kind: 'message', id: current, at })
+      current = { id: `phone-live:${jobId}:${++count}`, at: event.message.timestamp ?? Date.now() }
+      messages.set(event.message, current)
+      live({ kind: 'message', ...current })
     }
     if (event.type === 'message_update' && current) {
       const delta = event.assistantMessageEvent
-      if (delta.type === 'text_delta' || delta.type === 'thinking_delta') live({ kind: 'delta', id: current, index: delta.contentIndex, textKind: delta.type === 'thinking_delta' ? 'thinking' : 'text', text: delta.delta })
+      if (delta.type === 'text_delta' || delta.type === 'thinking_delta') live({ kind: 'delta', id: current.id, index: delta.contentIndex, textKind: delta.type === 'thinking_delta' ? 'thinking' : 'text', text: delta.delta })
     }
     if (event.type === 'message_end' && event.message.role === 'user') committed(event.message, `phone-input:${jobId}`)
     if (event.type === 'message_end' && event.message.role === 'assistant') {
-      const observed = messages.get(event.message)
-      const id = observed?.id ?? current
-      if (id) { live({ kind: 'complete', id, at: observed?.at ?? currentAt, content: event.message.content }); committed(event.message, id) }
-      current = null; currentAt = null
+      const observed = messages.get(event.message) ?? current
+      if (observed) { live({ kind: 'complete', ...observed, content: event.message.content }); committed(event.message, observed.id) }
+      current = null
     }
     if (event.type === 'message_end' && event.message.role === 'toolResult') {
       const id = `phone-result:${jobId}:${event.message.toolCallId}`

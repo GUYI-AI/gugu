@@ -3,7 +3,7 @@ import { useAuth } from '@/store/auth';
 import { useChatStore } from '@/store/chatContext';
 import { useReplica } from '@/lib/replica';
 import { LOCAL_HOST, useInstalledApps } from '@/session/renderer/features/apps/installed-apps';
-import { conversationUnreadProjection } from '@/session/shared/extensions/unread-projection';
+import { conversationUnreadProjection } from '@renderer/lib/apps/unread-projection';
 import { appUnreadBindings } from '../appSlot/appBindingReplicas';
 
 /** Mounted by the host rail, never by an App guest. Until `appUnreadBindings` is read (or when it cannot be), no unread is said. */

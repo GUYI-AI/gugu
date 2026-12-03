@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { observable, runInAction, type IObservableValue } from 'mobx';
 import { getLocaleSnapshot, subscribeLocale } from '@/i18n';
 import { useLocale } from '@/i18n/useLocale';
-import { writeOver } from '@/lib/replicaWrite';
+import { writeOver } from '../../../../lib/messages/replicaWrite';
 import { replica, useReplica, type Reading } from '@/lib/replica';
 import { rpc } from '@renderer/lib/ipc';
 import {

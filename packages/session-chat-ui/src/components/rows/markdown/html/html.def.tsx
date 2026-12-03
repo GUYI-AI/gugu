@@ -178,10 +178,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
     const kind = commands().classifyLink?.(href);
     if (kind?.kind === 'workspace-file') {
       commands().onOpenFile?.({ path: kind.path, itemId: props.node.layout.id, source: 'prose-link', ...(kind.at ? { at: kind.at } : {}) });
-      return;
-    }
-    if (commands().onOpenWebLink?.(href, event)) return;
-    window.open(href, '_blank', 'noopener,noreferrer');
+    } else if (!commands().onOpenWebLink?.(href, event)) window.open(href, '_blank', 'noopener,noreferrer');
   };
 
   return (

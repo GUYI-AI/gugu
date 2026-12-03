@@ -1,7 +1,7 @@
 import { fileBlob } from '@gugu/core/shared/fileResolver'
 import { platform } from '../../platform'
 import { readCachedDevices } from '../../store/devicesCache'
-import { listedSession, liveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
+import { listedSession, liveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import type { ChatFileRef, FileSurface } from '../../session/shared/extensions/app-files-core'
 import {
   boxOnWindow,

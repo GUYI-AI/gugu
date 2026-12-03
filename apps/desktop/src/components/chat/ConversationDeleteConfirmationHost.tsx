@@ -5,7 +5,7 @@ import { InRequestWindow } from '@/components/InRequestWindow'
 import { Button } from '@/components/ui/Button'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { useBackLayer } from '@/components/ui/sheetStack'
-import { readConversationDeleteConfirmation, subscribeConversationDeleteConfirmation } from '@/lib/conversationDeleteConfirmation'
+import { readConversationDeleteConfirmation, subscribeConversationDeleteConfirmation } from '../../lib/messages/conversationDeleteConfirmation'
 
 /** List actions must not depend on the desktop session page mounting its modal renderer. */
 export function ConversationDeleteConfirmationHost() {

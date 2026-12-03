@@ -2,7 +2,7 @@ import type { LeanPage, RecordCursor, SessionpageSessionRespondRequest, Sessionp
 import type { SessionpageTimelineClient } from '../../components/session-watch/use-timeline-session'
 import { invokePhoneHost } from './phoneHostRpc'
 import { sendPhoneSessionText } from './phoneSessionSend'
-import { reconnectDelayMs } from '@/session/shared/remote-reconnect'
+import { reconnectDelayMs } from '@renderer/lib/remote-sessions/remote-reconnect'
 
 type Poll = { deviceId: string; sessionId: string; cursor: RecordCursor | null; lean?: LeanPage; timer?: ReturnType<typeof setTimeout>; running: boolean; failures: number }
 const POLL_MS = 800

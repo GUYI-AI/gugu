@@ -1,5 +1,5 @@
 /**
- * fonts.ts — re-exports FontConfig, VariantMetrics, and DEFAULT_FONT_CONFIG
+ * fonts.ts — re-exports FontConfig and VariantMetrics
  * for backward compatibility.
  *
  * The canonical definitions now live in core/config.ts (alongside ChatConfig
@@ -8,7 +8,3 @@
  */
 
 export type { FontConfig, VariantMetrics } from '@session-chat/core/config';
-import { DEFAULT_CONFIG, toFontConfig } from '@session-chat/core/config';
-
-/** Pre-built FontConfig from DEFAULT_CONFIG. Used by table/layout.ts. */
-export const DEFAULT_FONT_CONFIG = toFontConfig(DEFAULT_CONFIG);

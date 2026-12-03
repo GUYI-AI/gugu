@@ -205,13 +205,6 @@ type PlanEvent = {
 
 export const planEventChannel = defineEvent<PlanEvent>('plan:event');
 
-export const ptyDataChannel = defineEvent<string>('pty:data');
-
-export const ptyExitChannel = defineEvent<{
-  exitCode: number;
-  signal?: number;
-}>('pty:exit');
-
 /** Emitted when an agent installation status changes (probe, install, update, or selection change). */
 export const agentInstallationStatusUpdatedChannel = defineEvent<AgentInstallationStatus>(
   'agent:installation-status-updated'

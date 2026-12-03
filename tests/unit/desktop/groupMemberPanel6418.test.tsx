@@ -24,7 +24,7 @@ import { publishProjectGroupChats } from '../../../apps/desktop/src/session/rend
 import { projectGroupsStore } from '../../../apps/desktop/src/session/renderer/features/projects/stores/project-groups-store'
 import type { MemberProfileChatTarget } from '../../../apps/desktop/src/components/MemberProfileCard'
 import { DevicesContext } from '../../../apps/desktop/src/store/devicesContext'
-import { removeDeviceSessions, updateDeviceSessions } from '../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+import { removeDeviceSessions, updateDeviceSessions } from '../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 import { readViewState } from '../../../apps/desktop/src/lib/viewStateTable'
 import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'

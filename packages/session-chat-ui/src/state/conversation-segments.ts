@@ -213,8 +213,7 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     }
     const question = 'toolCallId' in item && isQuestionOrPlanToolName(toolCallName(item));
     // Context and engine boundaries keep their chronological place outside process folds.
-    if (question || (item.kind === 'compaction' && !continuesConversationSegment(item)) || item.kind === 'context-reset'
-      || (item.kind === 'session-notice' && item.code !== 'provider-notice' && !hookSpeakerOfNotice(item))) {
+    if (question || boundaryItem || (item.kind === 'session-notice' && item.code !== 'provider-notice' && !hookSpeakerOfNotice(item))) {
       close(at, item.id);
       blocks.push({ kind: 'input', item });
       pendingInput = false;

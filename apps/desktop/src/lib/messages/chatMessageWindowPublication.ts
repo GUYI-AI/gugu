@@ -3,7 +3,7 @@ import { readDisplayIdentities } from '../identityReadAdapter'
 import { imSelectors, type AccountImRepository } from '../imRepository'
 import { installIdentityDirectoryBridge, publishIdentityDirectory, type IdentityDirectorySnapshot } from '../identityDirectoryBridge'
 import { rendererLogger } from '../log'
-import { messageReferencedUserIds } from '../messageReferencedUserIds'
+import { messageReferencedUserIds } from './messageReferencedUserIds'
 
 const log = rendererLogger('chat/message-window')
 const directoryLog = rendererLogger('chat/identity-directory')

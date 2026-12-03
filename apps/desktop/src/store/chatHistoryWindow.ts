@@ -34,10 +34,6 @@ function oldestSeq(rows: readonly MessageItem[]): number {
   return rows.reduce((oldest, row) => row.seq > 0 ? Math.min(oldest, row.seq) : oldest, Infinity)
 }
 
-function sameRows(left: readonly MessageItem[], right: readonly MessageItem[]): boolean {
-  return left.length === right.length && left.every((row, index) => row === right[index])
-}
-
 /** Pending outbox rows must retain their retry controls when persisted history is cropped. */
 function boundRows(rows: MessageItem[], limit: number, edge: 'head' | 'tail' = 'tail'): MessageItem[] {
   const pending = rows.filter((row) => row.seq < 1)
@@ -118,9 +114,7 @@ export class ChatHistoryWindow {
 
   setFollowingTail = (following: boolean): boolean => {
     this.followingTail = following && !this.state.hasNewer && this.state.loading === null
-    if (this.followingTail) {
-      this.commit(this.state.messages, { change: 'update', newMessageCount: 0 })
-    }
+    if (this.followingTail) this.commit(this.state.messages, { change: 'update', newMessageCount: 0 })
     return this.followingTail
   }
 
@@ -139,12 +133,12 @@ export class ChatHistoryWindow {
 
   private commit(messages: MessageItem[], fields: Partial<HistoryWindow>): void {
     const previous = this.state
-    const rows = sameRows(previous.messages, messages) ? previous.messages : messages
+    const rows = previous.messages.length === messages.length && previous.messages.every((row, index) => row === messages[index])
+      ? previous.messages : messages
     const firstItemIndex = movedWindowIndex(previous.messages, rows, previous.firstItemIndex)
-    const headChanged = oldestSeq(rows) !== oldestSeq(previous.messages)
-    this.publish({ ...previous, messages: rows, firstItemIndex,
-      hasOlder: oldestSeq(rows) === 1 ? false : headChanged ? rows.length > 0 : previous.hasOlder,
-      ...fields })
+    const head = oldestSeq(rows)
+    const hasOlder = head !== 1 && (head === oldestSeq(previous.messages) ? previous.hasOlder : rows.length > 0)
+    this.publish({ ...previous, messages: rows, firstItemIndex, hasOlder, ...fields })
   }
 
   /** Revisions/overlays cannot replace a reader's history window with the live tail. */
@@ -225,27 +219,31 @@ export class ChatHistoryWindow {
   }
 
   async load(direction: Direction, fetchPage: FetchHistoryPage): Promise<boolean> {
-    const request = this.preparePageLoad(direction)
-    if (!request) return false
-    const { before, cold, cursor } = request
+    if (!this.state.chatId) return false
+    if (direction === 'latest') this.invalidate()
+    else if (this.state.loading || (direction === 'newer' && !this.state.hasNewer)) return false
+    const before = this.state
+    const cold = !before.messages.some((row) => row.seq > 0)
+    const cursor = direction === 'older' ? oldestSeq(before.messages) : maxMainlineSeq(before.messages)
+    if (direction === 'older' && (!before.hasOlder || cursor === 1)) return false
+    if (direction !== 'latest' && (!Number.isFinite(cursor) || cursor < 1)) return false
     const generation = this.generation
     const chatId = before.chatId!
     // 往旧翻只长头部,不改变读者是否钉在底部(短会话里顶和底同屏);往新 / 回最新会移动尾部,先解钉。
     if (direction !== 'older') this.followingTail = false
     this.publish({ ...before, loading: direction })
     const current = () => generation === this.generation && chatId === this.state.chatId
+    const fetch = () => fetchPage(chatId, direction, cursor, direction === 'latest' ? INITIAL_PAGE : OLDER_PAGE)
+    // C3 — 尾巴在拉取期间又长了，再读一次，免得「回到最新」仍停在旧尾。
+    const missedTail = (page: MessageItem[]) => direction === 'latest' && !cold && this.state.latestSeen > maxMainlineSeq(page)
     try {
-      let page = await fetchPage(chatId, direction, cursor, direction === 'latest' ? INITIAL_PAGE : OLDER_PAGE)
+      let page = await fetch()
       if (!current()) return false
-      // C3 — 拉取在途时尾巴又长了(比如自己刚发的消息确认了):这一页读的是旧尾,再读一次最新页。
-      // 从前直接收下旧页并亮 hasNewer,「回到最新」之后仍不在最新、也不跟尾。
-      if (direction === 'latest' && !cold && this.state.latestSeen > maxMainlineSeq(page)) {
-        page = await fetchPage(chatId, direction, cursor, INITIAL_PAGE)
+      if (missedTail(page)) {
+        page = await fetch()
         if (!current()) return false
       }
-      const live = this.state
-      if (direction === 'latest') this.commitLatestPage(live, page, chatId, cold)
-      else this.commitAdjacentPage(direction, live, before, page, chatId)
+      this.commitPage(direction, page, chatId, cold, before.latestSeen)
       return true
     } catch (error) {
       if (!current()) return false
@@ -254,43 +252,29 @@ export class ChatHistoryWindow {
     }
   }
 
-  private preparePageLoad(direction: Direction) {
-    if (!this.state.chatId) return null
-    if (direction === 'latest') this.invalidate()
-    else if (this.state.loading || (direction === 'newer' && !this.state.hasNewer)) return null
-    const before = this.state
-    const cold = !before.messages.some((row) => row.seq > 0)
-    if (direction === 'older' && (!before.hasOlder || oldestSeq(before.messages) === 1)) return null
-    const cursor = direction === 'older' ? oldestSeq(before.messages) : maxMainlineSeq(before.messages)
-    if (direction !== 'latest' && (!Number.isFinite(cursor) || cursor < 1)) return null
-    return { before, cold, cursor }
-  }
-
-  private commitLatestPage(live: HistoryWindow, page: MessageItem[], chatId: string, cold: boolean): void {
-    // 保留乐观行与比页尾更新的确认行;冷首读还保留在途到达的对端行。
+  private commitPage(direction: Direction, page: MessageItem[], chatId: string, cold: boolean, beforeLatest: number): void {
+    const live = this.state
+    const navigation = { change: direction, navigation: direction, navigationVersion: live.navigationVersion + 1, loading: null }
     const pageTail = maxMainlineSeq(page)
-    const pending = live.messages.filter((row) => row.seq < 1 || (pageTail > 0 && (row.is_mine || cold) && row.seq > pageTail))
-    const messages = boundRows(mergeMessagesById(page, pending, chatId), MESSAGE_WINDOW)
-    const hasNewer = live.latestSeen > maxMainlineSeq(messages)
-    this.followingTail = !hasNewer
-    this.commit(messages, { change: 'latest', navigation: 'latest', navigationVersion: live.navigationVersion + 1, viewVersion: live.viewVersion + 1, loading: null, hasOlder: page.length > 0 && oldestSeq(page) > 1,
-      hasNewer, latestSeen: Math.max(live.latestSeen, maxMainlineSeq(page)), newMessageCount: hasNewer ? live.newMessageCount : 0 })
-  }
-
-  private commitAdjacentPage(direction: Exclude<Direction, 'latest'>, live: HistoryWindow, before: HistoryWindow,
-    page: MessageItem[], chatId: string): void {
-    if (page.length === 0) {
-      this.publish({ ...live, change: direction, navigation: direction, navigationVersion: live.navigationVersion + 1, loading: null,
-        ...(direction === 'older' ? { hasOlder: false } : { hasNewer: live.latestSeen > before.latestSeen }) })
-      return
+    const latestSeen = Math.max(live.latestSeen, pageTail)
+    if (direction === 'latest') {
+      // 保留乐观行与比页尾更新的确认行;冷首读还保留在途到达的对端行。
+      const pending = live.messages.filter((row) => row.seq < 1 || (pageTail > 0 && (row.is_mine || cold) && row.seq > pageTail))
+      const messages = boundRows(mergeMessagesById(page, pending, chatId), MESSAGE_WINDOW)
+      const hasNewer = live.latestSeen > maxMainlineSeq(messages)
+      this.followingTail = !hasNewer
+      this.commit(messages, { ...navigation, hasNewer, latestSeen, viewVersion: live.viewVersion + 1,
+        hasOlder: page.length > 0 && oldestSeq(page) > 1, newMessageCount: hasNewer ? live.newMessageCount : 0 })
+    } else if (page.length === 0) {
+      this.publish({ ...live, ...navigation,
+        ...(direction === 'older' ? { hasOlder: false } : { hasNewer: live.latestSeen > beforeLatest }) })
+    } else {
+      const older = direction === 'older'
+      const merged = mergeMessagesById(live.messages, page, chatId)
+      const messages = boundRows(merged, MAX_WINDOW, older ? 'head' : 'tail')
+      const tail = maxMainlineSeq(messages)
+      const hasNewer = older ? live.hasNewer || maxMainlineSeq(merged) > tail : page.length >= OLDER_PAGE || live.latestSeen > tail
+      this.commit(messages, { ...navigation, hasNewer, latestSeen, ...(older ? { hasOlder: oldestSeq(page) > 1 } : {}) })
     }
-    const merged = mergeMessagesById(live.messages, page, chatId)
-    const messages = boundRows(merged, MAX_WINDOW, direction === 'older' ? 'head' : 'tail')
-    const hasNewer = direction === 'older'
-      ? live.hasNewer || maxMainlineSeq(merged) > maxMainlineSeq(messages)
-      : page.length >= OLDER_PAGE || live.latestSeen > maxMainlineSeq(messages)
-    this.commit(messages, { change: direction, navigation: direction, navigationVersion: live.navigationVersion + 1, loading: null, hasNewer,
-      ...(direction === 'older' ? { hasOlder: oldestSeq(page) > 1 } : {}),
-      latestSeen: Math.max(live.latestSeen, maxMainlineSeq(page)) })
   }
 }

@@ -107,74 +107,53 @@ export function formatAttachmentMetadata(meta: AttachmentMeta): string {
  */
 export function parseAttachmentContent(content: string | null, ref?: MessageFileRef | null): ParsedAttachment | null {
   if (!content) return null
-  const lines = content.replace(/\r\n/g, '\n').split('\n')
-  if (!lines[0]?.startsWith(HEADER_PREFIX)) return null
-  const legacy = lines[1]?.startsWith(URL_PREFIX) ?? false
-  const body = legacy ? lines : [lines[0], '', ...lines.slice(1)]
-  if (body.length < 4) return null
-  const [headerLine, urlLine, sizeLine, kindLine] = body
+  const [headerLine, ...body] = content.replace(/\r\n/g, '\n').split('\n')
+  if (!headerLine.startsWith(HEADER_PREFIX)) return null
+  const legacy = body.at(0)?.startsWith(URL_PREFIX) === true
+  const details = legacy ? body.slice(1) : body
+  const [sizeLine = '', kindLine = '', , ...captionLines] = details
   if (!sizeLine.startsWith(SIZE_PREFIX) || !kindLine.startsWith(KIND_PREFIX)) return null
-
   const header = parseHeader(headerLine)
   if (!header) return null
 
-  const source = legacy ? legacyAttachmentSource(urlLine, ref) : messageAttachmentSource(ref)
+  const source = attachmentSource(legacy ? body[0].slice(URL_PREFIX.length).trim() : undefined, ref)
   if (!source) return null
-  return parseAttachmentDetails(body, header, source, ref)
-}
 
-function legacyAttachmentSource(urlLine: string, ref: MessageFileRef | null | undefined): AttachmentSource | null {
-  const url = urlLine.slice(URL_PREFIX.length).trim()
-  if (!url) return null
-  // A row this device has not delivered yet (sending, or failed with its file still here) reads its own preview.
-  return ref?.id && !((ref.local_send_state === 'sending' || ref.local_send_state === 'failed') && url.startsWith('blob:'))
-    ? { kind: 'message', messageId: ref.id }
-    : { kind: 'url', url }
-}
-
-function messageAttachmentSource(ref: MessageFileRef | null | undefined): AttachmentSource {
-  if (ref?.file_item_id && typeof ref.file_version === 'number' && Number.isInteger(ref.file_version) && ref.file_version >= 1) {
-    return { kind: 'item', itemId: ref.file_item_id, version: ref.file_version }
-  }
-  if (ref?.file_blob_id && ref.id) {
-    return { kind: 'message', messageId: ref.id }
-  }
-  if (ref?.session_file) {
-    return { kind: 'session-file', sessionId: ref.session_file.session_id ?? null, path: ref.session_file.path, sha256: ref.session_file.sha256 }
-  }
-  return { kind: 'gone' }
-}
-
-function parseAttachmentDetails(
-  body: readonly string[],
-  { fileName, mimeType }: NonNullable<ReturnType<typeof parseHeader>>,
-  source: AttachmentSource,
-  ref: MessageFileRef | null | undefined,
-): ParsedAttachment | null {
-  const [, , sizeLine, kindLine] = body
   const sizeBytes = Number(sizeLine.slice(SIZE_PREFIX.length).trim())
   if (!Number.isFinite(sizeBytes) || sizeBytes < 0) return null
 
   const kindRaw = kindLine.slice(KIND_PREFIX.length).trim()
   if (kindRaw !== 'image' && kindRaw !== 'file') return null
 
-  let caption: string | undefined
-  if (body.length > 4) {
-    if (body[4] !== CAPTION_MARKER) return null
-    caption = body.slice(5).join('\n').trim()
-    if (!caption) return null
-  }
+  const caption = captionLines.join('\n').trim()
+  if (details.length > 2 && (details[2] !== CAPTION_MARKER || !caption)) return null
 
   return {
     kind: kindRaw,
-    fileName,
-    mimeType,
+    ...header,
     sizeBytes: Math.round(sizeBytes),
     ...(caption ? { caption } : {}),
     source,
     ...(ref?.file_metadata ? { fileMetadata: ref.file_metadata } : {}),
     ...(ref?.image_dimensions ? { imageDimensions: ref.image_dimensions } : {}),
   }
+}
+
+function attachmentSource(url: string | undefined, ref?: MessageFileRef | null): AttachmentSource | null {
+  if (url !== undefined) {
+    if (!url) return null
+    // A row this device has not delivered yet (sending, or failed with its file still here) reads its own preview.
+    const local = ref?.local_send_state === 'sending' || ref?.local_send_state === 'failed'
+    return ref?.id && !(local && url.startsWith('blob:')) ? { kind: 'message', messageId: ref.id } : { kind: 'url', url }
+  }
+  const version = ref?.file_version
+  if (ref?.file_item_id && typeof version === 'number' && Number.isInteger(version) && version >= 1) return { kind: 'item', itemId: ref.file_item_id, version }
+  if (ref?.file_blob_id && ref.id) return { kind: 'message', messageId: ref.id }
+  if (ref?.session_file) {
+    const { session_id, path, sha256 } = ref.session_file
+    return { kind: 'session-file', sessionId: session_id ?? null, path, sha256 }
+  }
+  return { kind: 'gone' }
 }
 
 function parseHeader(headerLine: string): { fileName: string; mimeType: string } | null {

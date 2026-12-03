@@ -1,4 +1,4 @@
-import { getAgentWatchStore } from '@shared/remote-sessions/local-store'
+import { getAgentWatchStore } from './local-store'
 
 /**
  * 手机当设备(usePhoneAgentDirectory)那一格的本地底稿:打开就先铺上次那份,真数据到了再换。电脑那一格不存这一份,

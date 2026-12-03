@@ -5,15 +5,13 @@ import { chatDb } from './supabase'
 
 // 「文件存储与读取」的读写(规则在 @gugu/core/shared/fileStorage)。宿主不缓存这一格:后端每次用到时现读,改完下一次就生效。
 
-const USER_SCOPE = 'user'
-
 export async function readFileStorage(userId: string): Promise<FileStorage> {
-  return parseFileStorage(await readOwnSettings(userId, USER_SCOPE))
+  return parseFileStorage(await readOwnSettings(userId, 'user'))
 }
 
 /** 读-改-写同一行:配置里别的键原样留着,file_storage 里这一版不认识的键(更新的客户端写的)也原样留着。 */
 export async function writeFileStorage(userId: string, change: Partial<FileStorage>): Promise<FileStorage> {
-  const saved = await updateOwnSettingsKey(userId, USER_SCOPE, 'file_storage', (value) => ({
+  const saved = await updateOwnSettingsKey(userId, 'user', 'file_storage', (value) => ({
     ...(value as Record<string, unknown> | undefined), ...parseFileStorage({ file_storage: value }), ...change,
   }))
   return parseFileStorage(saved.config)
@@ -21,7 +19,7 @@ export async function writeFileStorage(userId: string, change: Partial<FileStora
 
 /** One device's own choice for the files sent from it (deviceUploads): the other devices' choices stay as they are. */
 export async function writeDeviceUpload(userId: string, deviceId: string, upload: boolean): Promise<void> {
-  await updateOwnSettingsKey(userId, USER_SCOPE, DEVICE_FILE_UPLOAD_KEY, (value) => ({ ...(value && typeof value === 'object' && !Array.isArray(value) ? value : {}), [deviceId]: upload }))
+  await updateOwnSettingsKey(userId, 'user', DEVICE_FILE_UPLOAD_KEY, (value) => ({ ...(value && typeof value === 'object' && !Array.isArray(value) ? value : {}), [deviceId]: upload }))
 }
 
 /** What the 「文件存储与读取」 dashboard shows: the caller's own cloud copies (chat.file_storage_overview_as). */

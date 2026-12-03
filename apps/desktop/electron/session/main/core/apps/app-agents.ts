@@ -1,16 +1,7 @@
-import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
-import { agentIdsBySession } from '@main/core/sessionpage/sessionpage-session-agent';
-import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader';
+import * as sessionServices from '../session-extension-services';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
-import { db } from '@main/db/client';
-import { sessions } from '@main/db/schema';
-import { log } from '@main/lib/logger';
-import { eq } from 'drizzle-orm';
-import { sessionModelLabel, sessionPlatformModel } from '@main/core/sessions/platform-model-selection';
-import { sessionModelFromDecision } from '@main/core/sessions/session-model-fact';
-import { refuseItself } from '@main/core/sessions/utils';
 import type {
   ExtensionAgentHistoryPage,
   ExtensionAgentMessage,
@@ -51,8 +42,7 @@ const agentIdOf = (session: SessionpageSessionSummary) => (session.agent ? `user
  */
 async function localSessions(options: AppAgentScope): Promise<ListedSession[]> {
   // 惰性 import:会话列表那一侧连着整条时间线栈,桥的模块图不该为它变重。
-  const { listSessions } = await import('@main/core/session-timeline/service');
-  return (await listSessions()).sessions
+  return (await sessionServices.localAppAgentSessions())
     .filter((session) => options.scope !== 'own' || session.spawnedByExtensionId === options.extensionId)
     .map((session) => ({ session, deviceId: null, deviceLabel: null }));
 }
@@ -62,7 +52,7 @@ async function localSessions(options: AppAgentScope): Promise<ListedSession[]> {
  * 行上不带 `agent` 的机器是协议 7 之前的老宿主,它的 agent 认不出来 —— 记成没读到,❌ 当成那台机器上没有 agent。
  */
 export async function sessionsElsewhere(): Promise<{ rows: ListedSession[]; unreached: UnreachedMachine[] }> {
-  const { otherMachines } = await import('@main/core/sessions/session-family');
+  const otherMachines = await sessionServices.remoteMachines();
   const { sessions: listed, unreached } = await otherMachines().sessions(null);
   const old = new Map(listed.filter(({ listsAgents }) => !listsAgents).map(({ deviceId, label }) => [deviceId, label]));
   for (const [deviceId, label] of old) {
@@ -96,8 +86,8 @@ export async function listAgentsForApp(
     options.scope === 'all-machines' ? sessionsElsewhere() : { rows: [], unreached: [] },
     // 运行时读不出来时清单不塌、身份照给、计数为空(behavior:「如实给空」)——但 ❌ 不许静默:那样「运行时挂了」和
     // 「一个活会话都没有」在日志里也长得一样,而这两件事的处置完全不同。
-    readAcpSessionSummaries().catch((error: unknown) => {
-      log.warn('extension agent listing: ACP runtime summaries unavailable, counters fall back to null', {
+    sessionServices.readAcpSessionSummaries().catch((error: unknown) => {
+      sessionServices.log.warn('extension agent listing: ACP runtime summaries unavailable, counters fall back to null', {
         error: error instanceof Error ? error.message : String(error),
       });
       return {} as Record<string, never>;
@@ -113,16 +103,11 @@ export async function listAgentsForApp(
   }));
   // Its model as `session_spawn` / `spawnAgent` take it back (`spawn_model_id`): a Gugu model's `platform:<id>`, else
   // the harness's own; null when the session never chose one. 只有本机的行读得到。
-  const harnessModels = new Map((await db.select({ id: sessions.id, config: sessions.config }).from(sessions)).map((row) => [row.id, row.config?.model ?? null]));
+  const harnessModels = await sessionServices.appAgentModels();
   // A Gugu model's name as the model menu shows it, kept with the session's decision (read once per session and model).
-  const models = new Map(await Promise.all(here.map(async ({ session: { conversationId: id, harness, runtime } }) => {
-    const decision = await sessionPlatformModel(id);
-    const model = sessionModelFromDecision(decision, harnessModels.get(id) ?? null).spawn_model_id ?? null;
-    const custom = customModelRefFromOption(model);
-    return [id, { model, modelLabel: custom ? custom.modelId ?? 'CLI default model' : await sessionModelLabel(id, decision, harness, runtime) }] as const;
-  })));
-  const { outwardProjectIdsOnMachines } = await import('@main/core/projects/project-public-id');
-  const outward = await outwardProjectIdsOnMachines();
+  const models = new Map(await Promise.all(here.map(async ({ session: { conversationId: id, harness, runtime } }) =>
+    [id, await sessionServices.agentModel(id, harnessModels.get(id) ?? null, harness, runtime)] as const)));
+  const outward = await sessionServices.outwardProjectIdsOnMachines();
   const projectIds = await Promise.all(rows.map((row) => (row.session.projectId ? outward(row.session.projectId, row.deviceId) : null)));
   const agents = rows.flatMap((row, index) => {
     const id = row.session.conversationId;
@@ -168,8 +153,7 @@ export function heardAgentEvent(event: AgentEvent): void {
  */
 function withLastWords(sessionId: string, turns: readonly TranscriptTurn[], messages: ExtensionAgentMessage[]): ExtensionAgentMessage[] {
   const said = lastWords.get(sessionId);
-  let prompt = messages.length - 1;
-  while (prompt >= 0 && messages[prompt]!.sender !== 'user') prompt--;
+  const prompt = messages.findLastIndex(message => message.sender === 'user');
   if (!said || prompt < 0 || messages.slice(prompt + 1).some((message) => message.sender === 'assistant')) return messages;
   const turn = turns.find((candidate) => candidate.id === messages[prompt]!.turnId)!;
   // Whose words: a stop that reached gugu after this prompt began (both on this machine's clock — the hook's arrival,
@@ -217,15 +201,10 @@ export async function readAgentHistoryForApp(options: {
 }): Promise<ExtensionAgentHistoryPage> {
   const sessionId = options.visibleAgents.get(options.agentId);
   if (!sessionId) throw notVisible(options.agentId);
-  const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId));
+  const row = await sessionServices.agentRecord(sessionId);
   if (!row) throw notVisible(options.agentId);
 
-  const { recordHistoryPage } = await import('@main/core/session-timeline/service');
-  const record = await recordHistoryPage({
-    conversationId: sessionId,
-    limit: HISTORY_PAGE,
-    ...(options.before === undefined ? {} : { beforeSeq: options.before }),
-  });
+  const record = await sessionServices.appAgentHistoryPage(sessionId, HISTORY_PAGE, options.before);
   // 记录不在这台机器上(record_not_found)与「没有自己的记录」同论:往下问运行时。读得到却读不动是本机故障,如实报。
   if (!record.ok) {
     if (record.error.code !== 'record_not_found') throw refused('failed', `Could not read that agent's conversation: ${record.error.message}`);
@@ -242,13 +221,8 @@ export async function readAgentHistoryForApp(options: {
   }
 
   // 一条会话出现在 sessions.list 里 ⇔ 运行时有它的活 cell(start/sync 时 upsert,removeRecord/进程关闭时 delete)。
-  if (row.runtime === 'acp' && (await readAcpSessionSummaries())[sessionId]) {
-    const { getAcpRuntimeClient } = await import('@main/core/acp/controller');
-    const result = await (await getAcpRuntimeClient()).getHistory({
-      sessionId,
-      limit: HISTORY_PAGE,
-      ...(options.before === undefined ? {} : { before: options.before }),
-    });
+  if (row.runtime === 'acp' && (await sessionServices.readAcpSessionSummaries())[sessionId]) {
+    const result = await sessionServices.appAgentAcpHistory(sessionId, HISTORY_PAGE, options.before);
     if (!result.success) throw refused('failed', `Could not read that agent's session: ${JSON.stringify(result)}`);
     return { messages: messagesOf(result.data.turns), nextCursor: result.data.nextCursor };
   }
@@ -304,19 +278,7 @@ export async function stopAgentForApp(options: {
 }): Promise<void> {
   const sessionId = options.visibleAgents.get(options.agentId);
   if (!sessionId) throw notVisible(options.agentId);
-  refuseItself('stop', sessionId, options.bySession);
-  const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId));
-  if (!row) throw notVisible(options.agentId);
-
-  if (row.runtime === 'acp') {
-    const { sessionLife } = await import('@main/core/sessions/session-life');
-    await sessionLife().interrupt(row.id, { k: 'interrupt', reason: 'user-stop' });
-    return;
-  }
-  const { resolveSession } = await import('@main/core/projects/utils');
-  const session = resolveSession(row.projectId, row.id);
-  if (!session) throw new Error('that agent\'s session workspace is not mounted');
-  await session.sessions.stopSession(row.id);
+  if (!await sessionServices.stopAppAgentSession(sessionId, options.bySession)) throw notVisible(options.agentId);
 }
 
 /**
@@ -343,7 +305,7 @@ export async function spawnAgentForApp(options: {
   device?: string;
 }): Promise<{ agentId: string }> {
   const { buildExtensionEnvelope, formatDeliveryTimestamp } = await import('@gugu/core/local/agent/deliveryEnvelope');
-  const { spawnSessionForApp } = await import('@main/core/sessions/session-orchestration');
+  const { spawnSessionForApp } = await sessionServices.sessionActions();
   const row = await spawnSessionForApp({
     ...options,
     envelope: (messageId, content) =>
@@ -356,7 +318,7 @@ export async function spawnAgentForApp(options: {
       }),
   });
   if ('agentId' in row) return row;
-  const appId = (await agentIdsBySession(process.env)).get(row.id);
+  const appId = (await sessionServices.appAgentRoster(process.env)).get(row.id);
   if (!appId) throw new Error('the agent was started but has no identity yet; listAgents lists it once it has one');
   return { agentId: appId };
 }

@@ -146,6 +146,20 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
     ;(entry.resend as { unref?: () => void }).unref?.()
   }
 
+  const record = (call: DeviceActionCallPayload, startedAt: string, result?: DeviceActionResult, finishedAt = startedAt) => {
+    try {
+      provider.record?.({
+        callId: call.call_id,
+        action: call.action,
+        ...(call.caller ? { caller: call.caller } : {}),
+        startedAt,
+        ...(result && { finishedAt, ok: result.ok, ...(!result.ok && { code: result.code, message: result.message }) }),
+      })
+    } catch {
+      // 「最近调用」只是给人看的,记不下 ❌ 影响动作本身
+    }
+  }
+
   const execute = async (call: DeviceActionCallPayload): Promise<void> => {
     const executionStarted = now()
     const startedAt = new Date(executionStarted).toISOString()
@@ -154,14 +168,7 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
     const controller = new AbortController()
     // 放在对象里:定时器回调里改它,TS 的收窄看不见闭包里的赋值。
     const stop: { code: 'timeout' | 'revoked' | null; message: string } = { code: null, message: '' }
-    const record = (patch: Partial<DeviceActionCallRecord>) => {
-      try {
-        provider.record?.({ callId: call.call_id, action: call.action, ...(call.caller ? { caller: call.caller } : {}), startedAt, ...patch })
-      } catch {
-        // 「最近调用」只是给人看的,记不下 ❌ 影响动作本身
-      }
-    }
-    record({})
+    record(call, startedAt)
     const timeout = setTimeout(() => {
       stop.code = 'timeout'
       stop.message = `${Math.round(call.timeout_ms / 1000)} 秒内没做完；已请求取消，操作可能部分执行，结果未确认，请先检查结果`
@@ -220,11 +227,7 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
       if (!permit.ok) outcome = { ok: false, code: 'revoked', message: `动作已执行,但交结果前授权被撤销,结果不交出:${permit.message}` }
     }
     const result = stamp(call.call_id, outcome)
-    record({
-      finishedAt: new Date(now()).toISOString(),
-      ok: result.ok,
-      ...(result.ok ? {} : { code: result.code, message: result.message }),
-    })
+    record(call, startedAt, result, new Date(now()).toISOString())
     log?.info({ callId: call.call_id, action: call.action, ok: result.ok, ...(result.ok ? {} : { code: result.code }) }, 'device action finished')
     if (!disposed) deliver(result)
   }
@@ -245,20 +248,7 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
       // 开工前就判出来的(过期 / 没授权 / 参数不对 / 要先确认)也记进「最近调用」:人得看得到助理试过什么、为什么没做。
       const refuse = (outcome: DeviceActionOutcome) => {
         const result = stamp(call.call_id, outcome)
-        const at = new Date(now()).toISOString()
-        try {
-          provider.record?.({
-            callId: call.call_id,
-            action: call.action,
-            ...(call.caller ? { caller: call.caller } : {}),
-            startedAt: at,
-            finishedAt: at,
-            ok: result.ok,
-            ...(result.ok ? {} : { code: result.code, message: result.message }),
-          })
-        } catch {
-          // 同 execute 里的 record:给人看的,记不下 ❌ 影响回话
-        }
+        record(call, new Date(now()).toISOString(), result)
         return { result }
       }
       // The caller stamped `deadline_at` on the server's clock (`@@@server-clock`), so two devices' clocks never meet.

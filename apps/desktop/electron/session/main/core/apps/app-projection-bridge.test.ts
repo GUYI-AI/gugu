@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
 import { projectionSources, type ProjectionHost } from '../../../../../src/session/app-runtime/projection-source';
 import type { BridgeCaller } from './app-bridge';
-import { revokeAppProgramAccess } from './app-program-access';
+import { revokeAppProgramAccess } from '../sessions/app-session-calls';
 
 // Expected failure cases must not open the production file-log transport in Node.
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
@@ -153,7 +153,7 @@ describe('App program → dedicated host resource → bound App page', () => {
 
   it('watches a remote task\'s projection on its machine, over this computer\'s device connection to it', async () => {
     const { bridge } = setup();
-    const { setProjectionRemoteCaller } = await import('./projection-remote-viewer');
+    const { setProjectionRemoteCaller } = await import('../app-pages/projection-remote-viewer');
     // No device connection yet: refused, nothing local is opened for a task that is elsewhere.
     await expect(bridge.call(page(10, 'remote-task'), 'projectionWatch', { id: 'whatever', watchId: 'v' })).rejects.toMatchObject({ code: 'unavailable' });
     const asked: unknown[] = [];

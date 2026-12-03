@@ -4,7 +4,6 @@ import { keepLibraryHost, useLibraryHost } from '@renderer/features/library/libr
 import type { rpc } from '@renderer/lib/ipc';
 
 export type IntegrationAccountSummary = Awaited<ReturnType<typeof rpc.integrations.accounts>>[number];
-export type IntegrationAccountCheck = Awaited<ReturnType<typeof rpc.integrations.checkAccounts>>[number];
 
 /**
  * #7240 一家集成存着的每个账号和连接状态。那台机器比这个功能老(`unknown_method`)⇒ `supported: false`,按单账号画;

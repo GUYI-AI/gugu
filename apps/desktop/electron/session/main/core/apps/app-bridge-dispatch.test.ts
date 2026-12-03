@@ -1,3 +1,4 @@
+import { setAppBridgeHost } from '../app-pages/bridge-host';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -124,7 +125,7 @@ vi.mock('electron', () => ({
   clipboard: { writeText: hooks.clipboard },
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
-vi.mock('./app-session', () => ({
+vi.mock('../app-pages/partitions', () => ({
   appIdForSession: (session: { extensionId: string }) => session.extensionId,
   isAppSessionConfigured: () => true,
 }));
@@ -220,7 +221,7 @@ vi.mock('./app-programs', async (load) => ({
 
 const {
   answerCall, bindAppSurface, checkReadingsOf, appSurfaceBindingForTests, registerAppBridge, retargetAppSurface,
-  setAppBridgeHost, showAgentPageInTheme, unbindAppSurface, updateAppSurfaceLayout,
+  showAgentPageInTheme, unbindAppSurface, updateAppSurfaceLayout,
 } = await import('./app-bridge');
 
 registerAppBridge();

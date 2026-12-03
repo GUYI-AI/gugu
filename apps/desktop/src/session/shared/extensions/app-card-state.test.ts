@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardOffer, groupUpdateFor, newestPackageOf } from './app-card-state';
+import { cardOffer, groupUpdateFor, newestPackageOf } from '@renderer/lib/apps/app-card-state';
 import { compareExtensionVersions } from './manifest';
 
 /**

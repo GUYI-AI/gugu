@@ -34,9 +34,8 @@ function inHoverCorridor(point: HoverPoint, elements?: HoverElements, nextTrigge
     const crossingY = origin && toward ? origin.y + (edge - origin.x) * (point.y - origin.y) / dx : NaN
     if (!(crossingY >= popup.top && crossingY <= popup.bottom)) return false
   }
-  const above = popup.top + popup.height / 2 < row.top + row.height / 2
-  const from = above ? row.top : row.bottom
-  const to = above ? popup.top : popup.bottom
+  const side = popup.top + popup.height / 2 < row.top + row.height / 2 ? 'top' : 'bottom'
+  const from = row[side], to = popup[side]
   if (from === to || point.y < Math.min(from, to) || point.y > Math.max(from, to)) return false
   const progress = (point.y - from) / (to - from)
   const left = row.left + (popup.left - row.left) * progress

@@ -20,7 +20,7 @@ import './page-navigation-bootstrap'
 import './tab-history-swipe' // load order only: used by ./main-window
 import './server/usage-sync' // load order only: used by ./server/desktop-server-boot
 import { createSelfGuguNumber, lookupOwnGuguNumber } from './self-gugu-number'
-import { readStateFile, writeStateFile } from './app-state'
+import { createAppState } from './app-state'
 import { noteExitReason } from './lib/exit-reason'
 import { registerFileViewerMenus } from './file-viewer-context-menu'
 import { registerContentContextMenus } from './sessionpage/content-context-menu'
@@ -39,10 +39,8 @@ import '@gugu/core/local/agent/sessionFileHandoff' // load order only: used by .
 import './projectFilePublication' // load order only: used by ./sessionpage/desktop-file-host
 import './resource-monitor-window' // load order only: used by ./main-window
 import './sessionpage/host-api/projects' // load order only: used by ./local-session-actions, ./sessionpage-boot-continuation
-import {
-  killAllMiseProcessesSync,
-  writeSharedUserDataPointer,
-} from './sessionpage/host-api/resources'
+import { writeSharedUserDataPointer } from './foundation/shared-user-data'
+import { killAllMiseProcessesSync } from './sessionpage/host-api/resources'
 import {
   app,
   session,
@@ -55,7 +53,6 @@ import type { RuntimeAuthProvider } from '@gugu/core'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
 import './device-actions/runtime' // load order only: used by ./device-actions-runtime-host
-import type { DeviceActionsRuntime } from './device-actions/runtime'
 import './device-actions/screen-capture' // load order only: used by ./device-actions-runtime-host
 import './native-appearance' // load order only: used by ./desktop-host-presentation
 import '@gugu/core/cloud/deviceActionCaller' // load order only: used by ./cross-machine-host
@@ -141,7 +138,6 @@ import './phone-device-file' // load order only: used by ./local-session-actions
 import '@gugu/session-plugins/agents' // load order only: used by ./session-test-hooks, ./sessionpage-platform-recovery-host
 // Session-page delivery is the only local agent runtime bridge. Unmapped agents fail loud.
 import './sessionpage/session-injection' // load order only: used by ./sessionpage/desktop-local-delivery-host
-import type { SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
 import {
   resolveGuguIds as resolveGuguIdsForInbox,
 } from '@gugu/core/local/agent/deviceCommandRuntime'
@@ -330,7 +326,7 @@ import { createWechatHandoffHost } from './wechat/handoff-host'
 
 // ── Dual-instance support ────────────────────────────────────────────────────
 
-import { runLegacyDesktopMigrations } from './desktop-startup-maintenance'
+import { acquireDesktopInstance } from './desktop-startup-maintenance'
 import './working-directory' // load order only: used by ./desktop-startup-environment
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
 import './sessionpage/session-surface' // load order only: used by ./app-gateway-runtime-host
@@ -346,7 +342,7 @@ import './sessionpage/boot-roster' // load order only: used by ./sessionpage-rea
 import './sessionpage-boot-continuation' // load order only: used by ./sessionpage-ready-stages
 import './session-test-hooks' // load order only: used by ./sessionpage-ready-stages
 import './session-message-routing' // load order only: used by ./sessionpage-ready-stages
-import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
+import { createDeviceActionsRuntimeHost } from './device-actions-runtime-host'
 import { getDesktopClosureHost, createDesktopClosureV2Host, createAccountClosureV2Recovery, createDesktopClosureAuthMutation } from './account-closure-host'
 import { createDesktopNotificationGate, createNativeAppNotifications, showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
 import './sessionpage-platform-recovery-host' // load order only: used by ./sessionpage-ready-stages
@@ -443,16 +439,7 @@ declare const __GUGU_BUILD_DISTRIBUTION__: string
 configureDesktopRuntimeEnvironment(userDataDir, __GUGU_TIER__, __GUGU_BUILD_DISTRIBUTION__, message => console.log(message))
 // ────────────────────────────────────────────────────────────────────────────
 
-const hasSingleInstanceLock = app.requestSingleInstanceLock()
-if (!hasSingleInstanceLock) {
-  if (SERVER_MODE) {
-    process.stderr.write(`[server] 这个数据目录上已经有一个咕咕 server 在跑(${app.getPath('userData')})\n`)
-  }
-  app.quit()
-}
-if (hasSingleInstanceLock) {
-  runLegacyDesktopMigrations()
-}
+const hasSingleInstanceLock = acquireDesktopInstance(SERVER_MODE)
 
 let mainWindow: BrowserWindow | null = null
 const focusMainWindow = createMainWindowFocus({ get window() { return mainWindow } })
@@ -479,7 +466,7 @@ const createDeviceSessionpageBridge = createDeviceSessionpageBridgeFactory(() =>
 const { kickInboxForAgent, settleSessionLifeSources, onSessionpageSessionLive } = createSessionInboxHost({
   getAuth: () => authProvider?.getAuth(),
   loadEmdashBridge,
-  getSessionpageLocalDelivery,
+  getSessionpageLocalDelivery: () => getSessionpageLocalDelivery(),
   createDeviceSessionpageBridge,
 })
 const mainAccount = createAccountAuth({
@@ -535,7 +522,7 @@ const {
   emdashBridge: () => emdashBridge,
 })
 let sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
-const localDeliveryHost = createDesktopLocalDeliveryHost({
+const getSessionpageLocalDelivery = createDesktopLocalDeliveryHost({
   sessionpageAgentRehydration: () => sessionpageAgentRehydration,
   sessionpageArchival: () => sessionpageArchival,
   isQuitting: () => isQuitting,
@@ -553,10 +540,6 @@ let isQuitting = false
 function noteQuitIntent(): void {
   isQuitting = true
   holdSessionStartsForDesktopQuit(() => emdashBridge)
-}
-
-function getSessionpageLocalDelivery(): SessionpageLocalDeliveryRouter {
-  return localDeliveryHost()
 }
 
 const { revokeAgentCards, onLocalAgentRosterRemoved, retireSessionpageAgent, stopSessionpageAgent } = createSessionAgentRosterHost({
@@ -598,16 +581,7 @@ const selfGuguNumber = createSelfGuguNumber({
   failed: (error) => createLogger('extensions/self').error({ error: String(error) }, 'Looking up the account\'s own 咕咕号 failed'),
 })
 
-// @@@close-to-tray-hint - close hides the window to the tray instead of quitting; without a signal users
-// think the app vanished. Notify the FIRST time only, persisting the flag in app-state.json under userData.
-function appStatePath(): string {
-  return join(app.getPath('userData'), 'app-state.json')
-}
-
-// 读写都在 `./app-state`:坏文件按「没写过」读、写是临时文件 + 改名 —— 从前这里是裸 JSON.parse + 裸 writeFileSync,
-// 一次中断留下的半截文件会让启动链每次都在 `readWindowTone()` 上抛死。
-const readAppState = (): Record<string, unknown> => readStateFile(appStatePath())
-const writeAppState = (state: Record<string, unknown>): void => writeStateFile(appStatePath(), state)
+const { readAppState, writeAppState } = createAppState(() => app.getPath('userData'))
 
 let hostThemeColors: Record<string, string> | undefined
 const {
@@ -674,22 +648,10 @@ const serverTunnelHost = createServerTunnelHost({
 })
 const { ensureServerTunnelEndpoint, tunnelRpcHandlers } = serverTunnelHost
 
-/**
- * #7199 第二步:这台电脑能被调用的动作(授权、Mac 动作、被调用方的收发)。一个进程一份,第一次用到时装。
- * 授权一变就立刻跑一轮心跳,把新的动作清单登记上去(❌ 等下一个 30 秒)。
- */
-let deviceActionsRuntimeInstance: DeviceActionsRuntime | null = null
-installResourceMonitorHost(() => deviceActionsRuntimeInstance)
-
-function deviceActionsRuntime(): DeviceActionsRuntime {
-  if (deviceActionsRuntimeInstance) return deviceActionsRuntimeInstance
-  return buildDeviceActionsRuntime({
-    localDeviceId: () => localDeviceId(),
-    deviceRuntimeHost: () => deviceRuntimeHost,
-    SERVER_MODE,
-    setDeviceActionsRuntimeInstance: (runtime) => { deviceActionsRuntimeInstance = runtime },
-  })
-}
+const { deviceActionsRuntime, deviceActionsRuntimeInstance } = createDeviceActionsRuntimeHost({
+  localDeviceId: () => localDeviceId(), deviceRuntimeHost: () => deviceRuntimeHost, SERVER_MODE,
+})
+installResourceMonitorHost(deviceActionsRuntimeInstance)
 
 const claimFreeCreditsForOwner = registerDeviceFreeCreditsHost(() => authProvider)
 registerWebImageHost()
@@ -772,8 +734,8 @@ registerAppServicesIpcHandlers({
   // Declared further down this file: read when a channel is invoked, never here.
   updateChecks: () => updateChecks,
   updaterState: () => updaterState,
-  downloadUpdate,
-  installUpdate,
+  downloadUpdate: () => updateHost.downloadUpdate(),
+  installUpdate: () => updateHost.installUpdate(),
   updaterLogger: () => updaterLogger,
 })
 const teamPaymentCheckout = registerTeamPaymentHost({
@@ -1015,14 +977,6 @@ const updateHost = createUpdateHost({
   loadEmdashBridge,
 })
 const { updaterState, updateChecks, squirrelHandoff, updateQuit } = updateHost
-// Handed by value to registerAppServicesIpcHandlers above, before this line runs: they stay hoisted declarations.
-function downloadUpdate(): void {
-  updateHost.downloadUpdate()
-}
-
-function installUpdate(): Promise<void> {
-  return updateHost.installUpdate()
-}
 
 function showAppNotification(params: unknown): Promise<ShowAppNotificationResult> {
   return showAppNotificationWith(params, {
@@ -1301,7 +1255,7 @@ function stopDesktopOwnedResources(): Promise<void> {
     setLocalSessionActionDispatcher,
     primaryGuguMcpHost: () => primaryGuguMcpHost,
     setPrimaryGuguMcpHost: (value) => { primaryGuguMcpHost = value },
-    deviceActionsRuntimeInstance: () => deviceActionsRuntimeInstance,
+    deviceActionsRuntimeInstance,
     closeTunnelMachines: () => closeTunnelMachines,
     tunnelEndpoint: serverTunnelHost.currentEndpoint,
     sessionpageLocalSessionSource: () => sessionpageLocalSessionSource,

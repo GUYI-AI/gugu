@@ -1,7 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js'
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import type { CallToolResult, Progress, ServerNotification, ServerRequest, Tool } from '@modelcontextprotocol/sdk/types.js'
+import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Progress, type ServerNotification, type ServerRequest, type Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { AcpMcpServer } from './acp-engine-utils'
 import { appServerName, type AppSessionMcp } from './app-session-mcp'
 import { GuguMcpHost, type GuguMcpHostPersistence } from './gugu-mcp-host'
@@ -9,18 +8,17 @@ import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import type { CatalogTool } from './mcp/gugu-catalog-tools'
 import type { AppSearchHit } from './mcp/gugu-app-search-tool'
 import type { CloudMarketEntry } from '@shared/extensions/market'
-import type { ExtensionManifest } from '@shared/extensions/manifest'
-import { claimedSuffixes, extensionTabKind } from '@shared/extensions/manifest'
-import { declaredPermissions } from './sessionpage/host-api/apps'
-import { compatRefusal } from './sessionpage/host-api/apps'
-import { withAppProgramAccess } from './sessionpage/host-api/apps'
+import { claimedSuffixes, extensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest'
 import {
   agentAddress,
   agentToolsOf,
   callerMeta,
+  compatRefusal,
+  declaredPermissions,
   handedAs,
   programFailureReason,
   toolVisibleTo,
+  withAppProgramAccess,
   type Caller,
   type CallerSessionContext,
   type AppProgram,
@@ -29,18 +27,10 @@ import {
 import { anySignal } from '@gugu/core/shared/anySignal'
 
 /**
- * The extension gateway (Refs #6615): sessions reach extension programs only through here; gugu runs
- * the programs (extension-programs.ts), one copy shared by every session.
- *
- * Invariants:
- * - One entry per session per program, own address and bearer, under the name the program always had.
- * - Every call is checked against the extension's permissions now, not at session start, and goes to
- *   the version installed now: an upgrade reaches running sessions at their next call.
- * - The program learns the calling session only from the `_meta` keys below, written here on every
- *   call; nothing the agent puts in `_meta` reaches the program.
- * - A tool whose MCP Apps visibility has no `model` is its extension's pages' alone: not listed, not callable.
+ * #6615 A shared program has one stable-name entry, address and bearer per session. An upgrade reaches running sessions
+ * on their next call, which rechecks permissions. Only gateway-written caller _meta reaches the program.
+ * Tools without MCP Apps `model` visibility are neither listed nor callable by agents.
  */
-
 interface AppGatewayContext {
   ownerUserId: string
   subjectId: string
@@ -64,10 +54,8 @@ interface GatewayReaders {
 const refused = (text: string): CallToolResult => ({ content: [{ type: 'text', text }], isError: true })
 
 /**
- * D-30 (主人 10-06「肯定是能选的啊」): per session (its grant key), whether an App's tools are this agent's — what its owner chose
- * for this computer and the chats it is in, read at every ask (main: `inAppScope`). Every listing and call of an App's tools
- * asks it, natively or through the catalog. A session the session bundle never set up (no owner choosing for it) has every
- * App, as everyone does before a choice.
+ * D-30 (主人 10-06「肯定是能选的啊」): read the owner's choices for this machine and its chats on every list and call.
+ * Sessions without a recorded scope still see all Apps, as before the owner makes a choice.
  */
 const scopes = new Map<string, (appId: string) => Promise<boolean>>()
 export function setSessionAppScope(session: string, inScope: (appId: string) => Promise<boolean>): void {
@@ -82,11 +70,7 @@ export async function inScopeOf(session: string, appId: string): Promise<boolean
   return inScope ? inScope(appId) : true
 }
 
-/**
- * App architecture §4.1: whether an App's tools reach this session now — the one answer every listing and call reads (native
- * tools/list and tools/call, the catalog, app_search, skills). Refused first (not installed, switched off, `agents:tools` taken
- * back, a broken configuration: `agentToolsRefusal`, with its words), then given to this agent (D-30, `inScopeOf`).
- */
+/** Resolve App-wide refusal before checking this session's scope. Native tools, catalog, search and skills share this rule. */
 type AppAccess = { ok: true } | { ok: false; state: 'refused' | 'not_given'; next: string }
 export async function appAccess(programs: Pick<AppPrograms, 'agentToolsRefusal'>, session: string | undefined, appId: string): Promise<AppAccess> {
   const refusal = programs.agentToolsRefusal(appId)
@@ -222,11 +206,8 @@ export function createAppCatalog(deps: {
   const native = new Map<string, Set<string>>()
   /** #6634 问题 16 Why each program whose tools/list failed at its last listing is not in the catalog; gone once it lists. */
   const leftOut = new Map<string, { program: AppProgram; reason: string }>()
-  /**
-   * One program's tool list now (kept by version, so asked once), and why it is left out when it is: its listing failed,
-   * or it answered with no tool for agents — before, such a program vanished without a word (10-19: 全能搜索 without a
-   * search key). Either way the program's own words about itself follow, when it gave any.
-   */
+  /** Cache the list by version and record failures or absent agent tools with the program’s instructions.
+   * On 10-19 全能搜索 used to vanish when it had no search key, leaving the agent no reason. */
   const listProgram = async (programs: AppPrograms, program: AppProgram): Promise<Tool[]> => {
     const key = `${program.extensionId}/${program.server}`
     const itSays = () => {

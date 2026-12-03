@@ -36,7 +36,8 @@ const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).p
 const ONE_SHOT_DIGEST_BYTES = 64 * 1024 ** 2
 /** A whole Blob's sha256 (hex), the fastest way this runtime has (@@@native-file-sha256). */
 export async function blobSha256(blob: Blob): Promise<string> {
-  const subtle = globalThis.crypto?.subtle
+  const runtime: { crypto?: { subtle?: SubtleCrypto } } = globalThis
+  const subtle = runtime.crypto?.subtle
   if (!nodeCrypto && subtle && blob.size <= ONE_SHOT_DIGEST_BYTES) return hex(new Uint8Array(await subtle.digest('SHA-256', await blob.arrayBuffer())))
   const hash = fileSha256.create()
   try {
@@ -89,19 +90,6 @@ export async function copyVerifiedFile(revision: FileRevision, source: FileBytes
   } catch (error) { await sink.abort(); throw error } finally { hash.destroy() }
 }
 
-function decryptFrame(
-  sodium: Awaited<ReturnType<typeof loadSodium>>,
-  state: StateAddress,
-  cipher: Uint8Array,
-  aad: Uint8Array,
-  tag: number,
-  length: number,
-): Uint8Array {
-  const pulled = sodium.crypto_secretstream_xchacha20poly1305_pull(state, cipher, aad)
-  if (!pulled || pulled.tag !== tag || pulled.message.byteLength !== length) throw new Error('File authentication failed')
-  return pulled.message
-}
-
 /** Plaintext/ciphertext are bounded reads; neither a whole file nor secret stream state crosses IPC. */
 export async function transformFile(input: {
   direction: 'encrypt' | 'decrypt'; revision: FileRevision; source: FileBytes; sink: FileSink
@@ -143,7 +131,9 @@ export async function transformFile(input: {
         await sink.write(cipher)
       } else {
         cipher = await exact(source, encryptedOffset, length + AUTH_BYTES)
-        plain = decryptFrame(sodium, state, cipher, aad, tag, length)
+        const pulled = sodium.crypto_secretstream_xchacha20poly1305_pull(state, cipher, aad)
+        if (!pulled || pulled.tag !== tag || pulled.message.byteLength !== length) throw new Error('File authentication failed')
+        plain = pulled.message
         await sink.write(plain)
       }
       plainHash.update(plain); cipherHash.update(cipher)

@@ -5,7 +5,7 @@ import {
   onSessionpageIdentityEvent,
 } from '@renderer/lib/shell-port';
 import { remoteDirectoryPeers } from './remote-directory-peers';
-import { subscribeDeviceSessions } from '@/session/shared/remote-sessions/session-directory';
+import { subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory';
 import { readIdentityDirectoryBridge, type IdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
 import { agentNamesFromPeers, type SessionShellAgentName } from '@shared/lib/ipc/shell-port';
 import { log } from '@renderer/utils/logger';

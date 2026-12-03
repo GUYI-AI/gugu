@@ -93,16 +93,3 @@ export const diffTabProvider: TabProvider<'diff', DiffPayload, DiffTabResource, 
     TabBarItemDragPreview: DiffTabBarItemDragPreview,
     TabContent: registeredTabView('diff'),
   });
-
-export function diffGroupSuffix(diffGroup: DiffPayload['diffGroup']): string {
-  switch (diffGroup) {
-    case 'disk':
-      return '(Working Tree)';
-    case 'staged':
-      return '(Index)';
-    case 'pr':
-      return '(PR)';
-    case 'git':
-      return '(Git)';
-  }
-}

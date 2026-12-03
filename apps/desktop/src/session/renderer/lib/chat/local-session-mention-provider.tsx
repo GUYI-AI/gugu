@@ -1,6 +1,6 @@
 import type { ContextMentionProvider, MentionItem } from '@gugu/session-ui/react/components';
 import { AT_BARE_PATTERN } from '@gugu/session-shared/markdown';
-import type { LocalAgentCreationTool } from '@/lib/agentCreationTools';
+import type { LocalAgentCreationTool } from '../../../../lib/agents/agentCreationTools';
 import { filterMentionCandidates } from '@/lib/mentionMatch';
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';

@@ -2,7 +2,7 @@ import { guguLinkScheme, guguLink, type GuguLinkTarget, type OpenTarget } from '
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import type { AppHostAction, AppHostActionResult } from '@shared/extensions/host-actions';
 import { openLinkWith, type LinkOpenOutcome } from '@shared/extensions/open-link';
-import { sessionHostLocale } from '@main/core/host-locale';
+import { sessionHostLocale } from '../session-extension-services';
 
 function currentLinkScheme(): string {
   return guguLinkScheme({ tier: process.env.GUGU_TIER, devLaunch: Boolean(process.defaultApp) });

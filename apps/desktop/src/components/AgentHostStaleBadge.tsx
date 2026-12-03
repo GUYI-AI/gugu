@@ -1,7 +1,7 @@
 import { AgentMarkGlyph } from './AgentMarkGlyph'
 import { agentPresenceReadable } from '../lib/agentPresenceStore'
 import { useReplica } from '../lib/replica'
-import { runtimeCapabilityPolicy } from '../lib/runtimeCapabilityPolicy'
+import { runtimeCapabilityPolicy } from '../lib/devices/runtimeCapabilityPolicy'
 import { useSelect } from '../lib/selectStore'
 import { useTranslation } from 'react-i18next'
 

@@ -5,7 +5,7 @@ import { AppViewLayer } from '@renderer/features/apps/app-view-layer'
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
 
 const accounts = vi.hoisted(() => ({ set: vi.fn(async () => {}) }))
-vi.mock('@/lib/widgetSnapshots', async original => ({ ...(await original<object>()), widgetSnapshots: { setAccount: accounts.set, capture: () => null } }))
+vi.mock('@/lib/messages/widgetSnapshots', async original => ({ ...(await original<object>()), widgetSnapshots: { setAccount: accounts.set, capture: () => null } }))
 
 let harness: ReturnType<typeof createReactHarness>
 

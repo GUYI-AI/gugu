@@ -128,26 +128,6 @@ function reapLogger() {
   return createLogger('sessionpage/reap')
 }
 
-/**
- * Group chats of live projects, and the chat of each project this device no longer has (from the account's mapping, plus
- * the bound roster rows of this account or of no account), as reconcileLocked reports them.
- */
-function projectChats(
-  mappings: Array<{ projectId: string; chatId: string }>,
-  bound: Array<{ projectId: string; chatId: string; ownerUserId: string }>,
-  liveProjects: Set<string>,
-  auth: { userId: string } | null,
-) {
-  const liveProjectChats = new Set(mappings.filter(row => liveProjects.has(row.projectId)).map(row => row.chatId))
-  const missingProjects = new Map(mappings.filter(row => !liveProjects.has(row.projectId)).map(row => [row.projectId, row.chatId]))
-  for (const agent of bound) {
-    if (agent.projectId && agent.chatId && liveProjects.has(agent.projectId)) liveProjectChats.add(agent.chatId)
-    if (agent.projectId && agent.chatId && !liveProjects.has(agent.projectId)
-      && (!agent.ownerUserId || agent.ownerUserId === auth?.userId)) missingProjects.set(agent.projectId, agent.chatId)
-  }
-  return { liveProjectChats, missingProjects }
-}
-
 /** 本进程生命周期内是否读出过非空会话清单 —— 空读数的阳性对照。 */
 let everSawNonEmptyInventory = false
 
@@ -207,7 +187,14 @@ async function reconcileLocked(deps: SessionpageReapDeps): Promise<SessionpageRe
   // repaired database can all retain a group mapping without its project row.
   // Preserve that mapping and the cloud group; recovery must be an explicit user action.
   const mappings = auth?.userId ? await listProjectGroupIds(auth.userId, env) : []
-  const { liveProjectChats, missingProjects } = projectChats(mappings, bound, liveProjects, auth)
+  const liveProjectChats = new Set<string>()
+  const missingProjects = new Map<string, string>()
+  for (const row of [...mappings, ...bound.filter(agent => agent.projectId && agent.chatId)]) {
+    if (liveProjects.has(row.projectId)) liveProjectChats.add(row.chatId)
+    else if (!('ownerUserId' in row) || !row.ownerUserId || row.ownerUserId === auth?.userId) {
+      missingProjects.set(row.projectId, row.chatId)
+    }
+  }
   for (const [projectId, chatId] of missingProjects) {
     if (liveProjectChats.has(chatId)) continue
     const message = `本机缺少项目 ${projectId} 的记录；保留群、历史和原绑定，不按缺席归档。`
@@ -218,7 +205,6 @@ async function reconcileLocked(deps: SessionpageReapDeps): Promise<SessionpageRe
     throw new Error(`session-page reap: owner not authenticated — ${stale.length} stale agent(s) left in place (retried on next trigger)`)
   }
   const failures: string[] = []
-  const archivedGroups = 0
   let reapedAgents = 0
   for (const agent of stale) {
     // Foreign-owner rows stay untouched; their owner reconciles them through the same archival path.
@@ -230,7 +216,7 @@ async function reconcileLocked(deps: SessionpageReapDeps): Promise<SessionpageRe
       continue
     }
     try {
-      await reapAgent(agent, { env, deps })
+      await reapAgent(agent, env, deps)
       reapedAgents++
       console.log(
         `[sessionpage-reap] reaped agent ${agent.name} (${agent.guguUserId}) — session-page session ${agent.sessionId} is gone`,
@@ -244,27 +230,20 @@ async function reconcileLocked(deps: SessionpageReapDeps): Promise<SessionpageRe
   if (failures.length) {
     throw new Error(`session-page reap had ${failures.length} failure(s): ${failures.join(' | ')}`)
   }
-  return { reapedAgents, archivedGroups }
+  return { reapedAgents, archivedGroups: 0 }
 }
 
 async function reapAgent(
-  agent: {
-    guguUserId: string
-    name: string
-    sessionId: string
-    chatId: string
-  },
-  ctx: {
-    env: NodeJS.ProcessEnv
-    deps: SessionpageReapDeps
-  },
+  agent: { guguUserId: string; sessionId: string },
+  env: NodeJS.ProcessEnv,
+  deps: SessionpageReapDeps,
 ): Promise<void> {
   // 1. Stop routing, then tear down the runtime session. Session-direct rows live in the same
   //    conversation outbox as chat messages; removing the owner stops future reads, while pending
   //    rows remain durable with the retained task history.
   emdashAgentRegistry.unregister(agent.guguUserId)
-  await ctx.deps.disposeSession?.(agent.sessionId)
+  await deps.disposeSession?.(agent.sessionId)
 
   // Missing task rows never authorize deleting identities, messages or group seats.
-  await releaseAgentLocalFootprint({ agentUserId: agent.guguUserId, identityRemoved: false, env: ctx.env })
+  await releaseAgentLocalFootprint({ agentUserId: agent.guguUserId, identityRemoved: false, env })
 }

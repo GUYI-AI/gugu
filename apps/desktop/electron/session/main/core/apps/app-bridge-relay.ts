@@ -1,6 +1,6 @@
-import { setAppBridgeHost, type AppBridgeHost } from './app-bridge-host';
+import { setAppBridgeHost, type AppBridgeHost } from '../app-pages/bridge-host';
 import { setProjectionViewerOpener, type ProjectionViewerClient } from './projection-viewer-provider';
-import { setProjectionRemoteCaller, type ProjectionRemoteCaller } from './projection-remote-viewer';
+import { setProjectionRemoteCaller, type ProjectionRemoteCaller } from '../app-pages/projection-remote-viewer';
 import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';
 import {
   APP_HOST_ACTION_METHOD,

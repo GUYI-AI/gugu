@@ -25,8 +25,9 @@ function Meter({ window, compact = false, grouped = false }: { window: Subscript
 }
 
 /** This observes the exact reading used by connection menus and the rail usage popup. */
-export function SubscriptionModelQuota({ machine, provider, connectionId, account, enabled, plan, inlineOnly = false, children }: {
-  machine: string | null; provider: SubscriptionUsageProvider | 'antigravity'; connectionId: string; account?: string; enabled: boolean; plan?: string; inlineOnly?: boolean; children?: ReactNode;
+export function SubscriptionModelQuota({ machine, provider, connectionId, account, enabled, plan, children }: {
+  machine: string | null; provider: SubscriptionUsageProvider | 'antigravity'; connectionId: string; account?: string; enabled: boolean; plan?: string;
+  children?: ReactNode | ((quota: ReactNode, brand: string) => ReactNode);
 }) {
   const { translate, locale } = useSessionMessages()
   const { usage, reading, windows } = useQuotaWindows(machine, provider, connectionId, enabled)
@@ -37,13 +38,12 @@ export function SubscriptionModelQuota({ machine, provider, connectionId, accoun
   // The binding group supplies each compact limit; the popup keeps every vendor group and reset time.
   const compactWindows = provider === 'antigravity' ? [subscriptionWindow(windows, 10_080) ?? subscriptionWindow(windows, 300)]
     .filter((window): window is SubscriptionUsageWindow => window !== undefined) : windows
-  const inline = <div tabIndex={inlineOnly ? undefined : 0} className="gg-model-quota gg-model-quota-colors" data-usage-provider={provider} data-testid={`model-quota-${connectionId}`} aria-label={brand}>
+  const inline = windows.length > 0 && <div tabIndex={children ? undefined : 0} className="gg-model-quota gg-model-quota-colors" data-usage-provider={provider} data-testid={`model-quota-${connectionId}`} aria-label={brand}>
     {compactWindows.map(window => <Meter key={`${window.group ?? ''}:${window.windowMinutes}`} window={window} grouped={provider === 'antigravity'} compact />)}
   </div>
-  if (inlineOnly) return inline
   return <Tooltip.Root>
     <Tooltip.Trigger render={<div className={children ? 'gg-model-subscription-row' : undefined} tabIndex={children ? 0 : undefined} />}>
-      {children ?? inline}
+      {typeof children === 'function' ? children(inline, brand) : children ?? inline}
     </Tooltip.Trigger>
     <Tooltip.Portal><Tooltip.Positioner side="bottom" align="end" sideOffset={10} className="z-[var(--z-settings-modal)]">
       <Tooltip.Popup className="gg-model-quota-popup gg-model-quota-colors" data-usage-provider={provider}>

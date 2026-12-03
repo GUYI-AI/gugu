@@ -13,10 +13,7 @@ takeLegacyLocalStorage((key) => key.startsWith('gugu.file-content-zoom.'), (key,
 
 const normalizeZoom = (kind: FileZoomKind, value: number) => kind === 'image' ? Math.max(1, value) : clampZoom(value, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM);
 
-/**
- * Whether a kind's ratio is remembered: only where the platform keeps reading zooms (`readingZoomMemory`), and never for
- * an image — every picture opens whole, at the size that fits. Without it a view opens at 1 and nothing is stored.
- */
+/** Images always open at fit size; other views use the platform's preference. */
 const remembers = (kind: FileZoomKind) => platform.capabilities.readingZoomMemory && kind !== 'image';
 
 /** The ratio a type was last left at: where a view of it opened next starts (both renderer roots read the same one). */
@@ -105,16 +102,6 @@ export function createFileZoomView(): FileZoomView {
 /** A view made of parts (a preview panel's ⋯ menu row and the document under it) shares one zoom through this. */
 export const FileZoomViewContext = createContext<FileZoomView | null>(null);
 
-/** bindFileZoom's key guard: keys it leaves alone (already handled, mid-composition, no Cmd/Ctrl, or with Alt). */
-function ignoresZoomKey(event: KeyboardEvent): boolean {
-  return event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey;
-}
-
-/** bindFileZoom's key map: the zoom command a key stands for, or null. */
-function zoomCommandForKey(event: KeyboardEvent): FileZoomCommand | null {
-  return event.key === '0' ? 'resetZoom' : event.key === '+' || event.key === '=' ? 'zoomIn' : event.key === '-' ? 'zoomOut' : null;
-}
-
 /** Native menus and page keys share the same viewer command, owned by actual focus. `apply` returning false leaves it to the window. */
 export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomCommand) => boolean | void): () => void {
   element.setAttribute(FILE_ZOOM_ATTRIBUTE, '');
@@ -124,9 +111,9 @@ export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomComm
     detail.handled = apply(detail.command) !== false;
   };
   const key = (event: KeyboardEvent) => {
-    if (!(event.target instanceof Node) || !element.contains(event.target)) return;
-    if (ignoresZoomKey(event)) return;
-    const command = zoomCommandForKey(event);
+    if (!(event.target instanceof Node) || !element.contains(event.target) || event.defaultPrevented
+      || event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey) return;
+    const command = event.key === '0' ? 'resetZoom' : event.key === '+' || event.key === '=' ? 'zoomIn' : event.key === '-' ? 'zoomOut' : null;
     if (!command || apply(command) === false) return;
     event.preventDefault();
     event.stopPropagation();

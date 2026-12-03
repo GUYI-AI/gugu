@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { resolveSession } from '@main/core/projects/utils';
-import { cancelAppSessionCalls } from '@main/core/apps/app-program-access';
+import { cancelAppSessionCalls } from './app-session-calls';
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
 import { killTmuxSession, listTmuxSessionNames, makeTmuxSessionName } from '@main/core/pty/tmux-session-name';

@@ -33,7 +33,7 @@ vi.mock('@/store/contactsContext', () => ({
 vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }))
 vi.mock('@/components/toastContext', () => ({ useToast: () => ({ toast: mocks.toast }) }))
 vi.mock('@/hooks/useMarkChatsRead', () => ({ useMarkChatsRead: () => mocks.markRead }))
-vi.mock('@/session/shared/remote-sessions/session-directory', () => ({
+vi.mock('@/session/renderer/lib/remote-sessions/session-directory', () => ({
   directoryRows: () => [], useDirectoryDevices: () => [], useLiveDeviceSessions: () => [],
 }))
 vi.mock('@/lib/authSessionLoss', () => ({ currentAuthSessionSignal: () => mocks.boundary }))
