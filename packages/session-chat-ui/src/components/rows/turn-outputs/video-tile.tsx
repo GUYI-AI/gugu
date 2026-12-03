@@ -4,6 +4,7 @@ import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { useChatTranslator } from '@session-chat/localization';
 import type { VideoOutput } from '@session-chat/state/video-output';
 import * as css from './turn-outputs.css';
+import { PendingOutput } from './pending-output';
 
 const statusKey = {
   queued: 'transcript.outputVideoQueued',
@@ -41,19 +42,21 @@ export function VideoTile(props: { output: VideoOutput; animate: boolean }) {
   return (
     <Show when={ready()} fallback={
       <div class={css.surface}>
-        <Show when={pending()}><span class={css.ink} /><span class={css.inkSecondary} />
-          <Show when={posterUrl()}>{url => <img src={url()} class={css.videoReference} alt="" />}</Show>
-          <span class={css.scan} /><span class={css.ring} />
+        <Show when={pending()} fallback={<span class={css.pill} role="status">{status()}</span>}>
+          <PendingOutput label={status()}>
+            <Show when={posterUrl()}>{url => <img src={url()} class={css.videoReference} alt="" />}</Show>
+          </PendingOutput>
         </Show>
-        <span class={css.pill} role="status"><span class={pending() ? css.pendingLabel : undefined}>{status()}</span></span>
       </div>
     }>{file => (
       <button type="button" class={css.surface} data-pane-opener="" disabled={!commands().onOpenLink}
         title={file().filename} aria-label={t('transcript.outputOpenLabel', { name: file().filename })} onClick={() => open(file().href)}>
-        <Show when={posterUrl()}>{url => <img class={css.image} src={url()} alt="" />}</Show>
+        <span class={`${css.videoArtwork} ${css.reveal}`}>
+          <Show when={posterUrl()}>{url => <img class={css.image} src={url()} alt="" />}</Show>
+          <span class={css.videoPlay} aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 4v16l13-8z" /></svg></span>
+          <Show when={timecode(file().duration)}>{duration => <span class={css.videoDuration}>{duration()}</span>}</Show>
+        </span>
         <Show when={props.animate}><span class={css.finishScan} aria-hidden="true" /></Show>
-        <span class={css.videoPlay} aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 4v16l13-8z" /></svg></span>
-        <Show when={timecode(file().duration)}>{duration => <span class={css.videoDuration}>{duration()}</span>}</Show>
       </button>
     )}</Show>
   );
