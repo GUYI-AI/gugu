@@ -29,9 +29,8 @@ interface DesktopReadyDeps {
   IS_TEST_MODE: boolean
   GUGU_LINK_SCHEME: string
   mainEntryPath: string
-  mcpHosts: Omit<PersistedMcpHosts, 'primaryGuguMcpHost'> & {
-    readonly primaryGuguMcpHost: ReturnType<PersistedMcpHosts['primaryGuguMcpHost']>
-  }
+  state: PersistedMcpHosts['state'] & { emdashBridgeModule: EmdashBridgeModule | null }
+  mcpHosts: Omit<PersistedMcpHosts, 'state'>
   recordDeviceSleep: Parameters<typeof installNativeSleepActivity>[1]
   resumeAccountMessaging: Parameters<typeof installNativeResumeSource>[2]
   reconcileSessionpagePlatformOnResume: Parameters<typeof registerHostResumeTestSignal>[0]['reconcile']
@@ -59,7 +58,7 @@ interface DesktopReadyDeps {
 
 export function createDesktopReadyStages(deps: DesktopReadyDeps) {
   const {
-    hasSingleInstanceLock, SERVER_MODE, IS_TEST_MODE, GUGU_LINK_SCHEME, mainEntryPath, mcpHosts,
+    hasSingleInstanceLock, SERVER_MODE, IS_TEST_MODE, GUGU_LINK_SCHEME, mainEntryPath, state, mcpHosts,
     recordDeviceSleep, resumeAccountMessaging, reconcileSessionpagePlatformOnResume, remoteFileTempRoot,
     loadEmdashBridge, fatalSessionpageBoot, refreshApplicationMenu, devtoolsLockLogger, createWindow, focusMainWindow,
     applyDevicePreferences, keyboardChanged, loadMainWindowContents, startDeviceRuntimeWhenRendererReady, resumeDeclaredUploads,
@@ -71,8 +70,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     installHostEgress()
     if (!hasSingleInstanceLock) return false
     startPersistedMcpHosts({
-      primaryGuguMcpHost: () => mcpHosts.primaryGuguMcpHost,
-      setPrimaryGuguMcpHost: mcpHosts.setPrimaryGuguMcpHost,
+      state,
       stableMcpPersistence: mcpHosts.stableMcpPersistence,
       ensureIntegrationMcpHost: mcpHosts.ensureIntegrationMcpHost,
       getAppGatewayHost: mcpHosts.getAppGatewayHost,
@@ -179,7 +177,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
   }
 
   async function startDesktop(
-    sessionpageReady: ReturnType<typeof createSessionpageReadyStages>, setSessionModule: (module: EmdashBridgeModule) => void,
+    sessionpageReady: ReturnType<typeof createSessionpageReadyStages>,
   ): Promise<void> {
     if (!installHostServices()) return
     await reapDesktopStartupEngines(reapLog)
@@ -195,7 +193,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
       fatalSessionpageBoot(error)
       return
     }
-    setSessionModule(sessionModule)
+    state.emdashBridgeModule = sessionModule
     const emdash = configureSessionEnvironment(sessionModule)
     let sessionHostBoot: Promise<void> | undefined
     if (emdash) {

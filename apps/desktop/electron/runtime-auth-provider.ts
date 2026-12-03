@@ -93,14 +93,13 @@ export function createHumanAuthSessionIpc<Mirror extends { access_token: string;
 
 interface DesktopAccountChangeEffects {
   notifyPublication: () => void
-  readPushedAuth: () => PushedRuntimeAuth
+  state: Readonly<{ pushedHumanAuth: PushedRuntimeAuth; emdashBridgeModule: Pick<typeof import('./sessionpage/emdash-main-bridge'), 'setSessionNameOwner'> | null }>
   markRendererAccountKnown: () => void
   resumeClosure: () => void
   wakeQuestions: () => Promise<unknown>
   notifyExternalImport: () => void
   resumeDeclaredUploads: () => void
   invalidateProjection: () => void
-  sessionModule: () => Pick<typeof import('./sessionpage/emdash-main-bridge'), 'setSessionNameOwner'> | null
   accountId: () => string | null
   adoptCloudSessionNames: () => Promise<void> | undefined
   notifyNativeFiles: (owner: string | null) => Promise<unknown>
@@ -117,13 +116,13 @@ interface DesktopAccountChangeEffects {
 export function createDesktopAccountChangeHandler(effects: DesktopAccountChangeEffects): () => void {
   return () => {
     effects.notifyPublication()
-    if (effects.readPushedAuth() !== undefined) effects.markRendererAccountKnown()
+    if (effects.state.pushedHumanAuth !== undefined) effects.markRendererAccountKnown()
     effects.resumeClosure()
     void effects.wakeQuestions()
     effects.notifyExternalImport()
     effects.resumeDeclaredUploads()
     effects.invalidateProjection()
-    void effects.sessionModule()?.setSessionNameOwner(effects.accountId())
+    void effects.state.emdashBridgeModule?.setSessionNameOwner(effects.accountId())
       .then(() => effects.adoptCloudSessionNames())
       .catch(error => createLogger('sessionpage/names').error({ error: String(error) }, 'Task name owner change failed'))
     void effects.notifyNativeFiles(effects.accountId()).catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed'))
