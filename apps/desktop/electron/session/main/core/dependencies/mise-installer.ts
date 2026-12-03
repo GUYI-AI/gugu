@@ -526,7 +526,7 @@ class MiseInstallOperation {
         ...sourceSelection.report, operation: this.operation, candidates: sourceSelection.attempts.map(({ registry }) => registry ?? null),
       });
       if (!sourceSelection.attempts.length) throw new Error('No compatible platform release is available from the installation sources');
-      let result: Result<InstallCommandOutcome, InstallCommandError> = err({ type: 'command-failed', message: 'Managed installation failed.', output: 'No installation source' });
+      let result: Result<InstallCommandOutcome, InstallCommandError> = err({ type: 'command-failed', message: 'Managed installation failed.', cause: 'No installation source', output: 'No installation source' });
       for (const selected of sourceSelection.attempts.slice(0, 2)) {
         this.operationSignal.throwIfAborted();
         this.attemptedSources.push(selected.registry ?? null);
@@ -544,7 +544,7 @@ function lockCleanupFailure(result: MiseOperationResult, work: string, published
   const detail = 'Could not release the installation lock: ' + String(releaseError);
   const artifacts = [{ path: work + '.lock', bytes: null }];
   return result.success
-    ? err({ type: 'command-failed', message: published ? 'The new installation is active; lock cleanup failed.' : 'Removal completed; lock cleanup failed.', output: (published ? 'The new installation is active. ' : 'Removal completed. ') + detail, artifacts })
+    ? err({ type: 'command-failed', message: published ? 'The new installation is active; lock cleanup failed.' : 'Removal completed; lock cleanup failed.', cause: detail, output: (published ? 'The new installation is active. ' : 'Removal completed. ') + detail, artifacts })
     : err({ ...result.error, message: result.error.message + ' ' + detail,
       ...('output' in result.error ? { output: result.error.output + '\n' + detail, artifacts: [...(result.error.artifacts ?? []), ...artifacts] } : {}) });
 }

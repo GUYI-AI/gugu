@@ -81,7 +81,8 @@ export function getAgentInstallErrorPresentation(
     .with({ type: 'permission-denied' }, (e) =>
       commandFailurePresentation(copy(t, 'agentsPage.errPermissionDenied'), e),
     )
-    // The tool's own words lead; with none (an older host), the plain sentence does.
+    // @@@legacy-shim - the tool's own words lead; a host older than `cause` sends none and gets the plain sentence.
+    // Expires with the optional `cause` in the agent-config schema.
     .with({ type: 'command-failed' }, (e) =>
       commandFailurePresentation(e.cause ?? copy(t, 'agentsPage.errCommandFailed'), e),
     )
@@ -213,7 +214,8 @@ export function getAgentUpdateErrorPresentation(
     .with({ type: 'permission-denied' }, (e) =>
       commandFailurePresentation(copy(t, 'agentsPage.errPermissionDenied'), e),
     )
-    // The tool's own words lead; with none (an older host), the plain sentence does.
+    // @@@legacy-shim - the tool's own words lead; a host older than `cause` sends none and gets the plain sentence.
+    // Expires with the optional `cause` in the agent-config schema.
     .with({ type: 'command-failed' }, (e) =>
       commandFailurePresentation(e.cause ?? copy(t, 'agentsPage.errCommandFailed'), e),
     )
