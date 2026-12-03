@@ -4,7 +4,7 @@ import { app } from 'electron'
 import { appKey } from '@shared/extensions/app-identity'
 import type { ExtensionManifest, ExtensionMcpServerContribution } from '@shared/extensions/manifest'
 import type { AppPicture } from '@shared/extensions/extension-check'
-import { agentIdsBySession, localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent'
+import { appAgentRoster, appLocalSessionAgent, runAppInstallForSession } from '../session-extension-services'
 import { log } from '@main/lib/logger';
 import { appSourcesRoot, appDataRoot, appsService } from './apps-root'
 import { appProgramRegistry, type AppPrograms } from './app-programs'
@@ -25,7 +25,7 @@ import { autoUpdateAtBoot } from './auto-update-apps'
  */
 /** D-31 Who asks an install, for its sheet: the agent of that session, by its name here and its id (its face). */
 async function requesterOf(sessionId: string): Promise<{ name: string; agentUserId: string | null }> {
-  const agent = await localAgentForSession(sessionId, process.env).catch(() => null)
+  const agent = await appLocalSessionAgent(sessionId, process.env).catch(() => null)
   return { name: agent?.name ?? 'Agent', agentUserId: agent?.gugu_user_id ?? null }
 }
 
@@ -49,12 +49,11 @@ export function createHostAppManagement(headlessServer: boolean) {
       ...(caller.workspaceRoot ? { callerWorkspaceRoot: caller.workspaceRoot } : {}),
       ...(caller.sessionId ? { callerSessionId: caller.sessionId } : {}),
       // The same id `getContext().session.agentId` names that session's agent by.
-      ...(sessionId ? { callerAgent: async () => (await agentIdsBySession(process.env)).get(sessionId) ?? null } : {}),
+      ...(sessionId ? { callerAgent: async () => (await appAgentRoster(process.env)).get(sessionId) ?? null } : {}),
       ...(caller.hasApp ? { callerHasApp: caller.hasApp } : {}),
     })
     if (!sessionId) return perform(caller.signal)
-    const { runHumanTool, humanToolPending } = await import('../asks/human-tool-wait')
-    return runHumanTool<unknown>(sessionId, 'app_install', caller.signal, perform, humanToolPending)
+    return runAppInstallForSession(sessionId, caller.signal, perform)
   }
 
   /** F14 (L7-b) Whether app_check can run here: its hidden page needs a window, and a Gugu server has none. */

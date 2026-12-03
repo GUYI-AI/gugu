@@ -19,9 +19,6 @@ import {
 } from '@main/core/automations/app-agent-schedules';
 import { currentAccountAccessToken } from './account-token';
 import { appsRoot, appsService } from './apps-root';
-import { listAgents } from '@gugu/core';
-import { agentsForOwner } from '@gugu/core/local/state/agentOwner';
-import { SESSIONPAGE_SESSION_CACHE_KEY } from '@main/core/sessionpage/sessionpage-session-agent';
 
 /**
  * #1928 (API 43) The schedules of the agent an App's binding is with: `gugu.bindings.schedules` / `onSchedulesChanged`
@@ -57,16 +54,6 @@ async function account() {
 }
 async function current(ownerId: string) {
   if ((await account()).ownerId !== ownerId) throw denied('Account changed');
-}
-
-/** The agent's one session on this computer, by the roster's binding (none: it does not live here). */
-async function agentSessionHere(ownerId: string, agentId: string): Promise<string | null> {
-  const found = new Set(agentsForOwner(await listAgents(process.env, { includeGuests: true }), ownerId)
-    .filter((agent) => agent.gugu_user_id === agentId)
-    .map((agent) => agent.cache?.[SESSIONPAGE_SESSION_CACHE_KEY])
-    .filter((id): id is string => typeof id === 'string' && id.length > 0));
-  if (found.size > 1) throw Object.assign(new Error('This agent is bound to more than one session here'), { code: 'failed' });
-  return [...found][0] ?? null;
 }
 
 /**
@@ -113,7 +100,8 @@ async function boundAgent(appId: string, name: string, action: 'schedules' | 'sc
   };
   const agentId = await ownAgentOf(token, ownerId, before.chatId);
   await recheck();
-  const sessionId = await agentSessionHere(ownerId, agentId);
+  const { appScheduleAgentSession } = await import('../session-extension-services');
+  const sessionId = await appScheduleAgentSession(ownerId, agentId, process.env);
   await recheck();
   const home = sessionId ? await agentScheduleHome(sessionId) : null;
   await recheck();

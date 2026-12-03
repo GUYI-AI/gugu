@@ -24,8 +24,9 @@ function setup(headless: boolean) {
     options.requestInstallConsent('install request'))
   const askInstallInSession = vi.fn(async () => 'session decision')
   const requestAppInstallConsent = vi.fn(async () => 'window decision')
-  const runHumanTool = vi.fn(async (_id: string, _tool: string, signal: AbortSignal | undefined, work: (signal?: AbortSignal) => Promise<unknown>) =>
+  const runHumanTool = vi.fn(async (_id: string, _tool: string, signal: AbortSignal | undefined, work: (signal?: AbortSignal) => Promise<unknown>, _pending: () => unknown) =>
     work(signal))
+  const humanToolPending = vi.fn()
   const globals = {
     ...path.posix, createHash,
     process: { env: {} }, app: { getPath: () => '/profile' },
@@ -39,14 +40,24 @@ function setup(headless: boolean) {
     localAgentForSession: vi.fn(async () => ({ name: 'Agent Here', gugu_user_id: 'agent-1' })),
     agentIdsBySession: async () => new Map([['session-1', 'agent-1']]),
     runAppAgentAction, askInstallInSession, requestAppInstallConsent,
-    checkAppSurface: vi.fn(), runHumanTool, humanToolPending: vi.fn(),
+    checkAppSurface: vi.fn(), runHumanTool, humanToolPending,
+    runHumanToolAction: (id: string, tool: string, signal: AbortSignal | undefined, work: (signal?: AbortSignal) => Promise<unknown>) =>
+      runHumanTool(id, tool, signal, work, humanToolPending),
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/core/apps/host-app-management.ts', import.meta.url), 'utf8')
-  const exports = {} as typeof import('../../../../apps/desktop/electron/session/main/core/apps/host-app-management')
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-  })
-  runInNewContext(outputText, { process: globals.process, exports, require: () => globals })
+  const core = new URL('../../../../apps/desktop/electron/session/main/core/', import.meta.url)
+  function load<T>(file: string, require: (path: string) => unknown): T {
+    const source = readFileSync(new URL(file, core), 'utf8')
+    const exports = {} as T
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    })
+    runInNewContext(outputText, { process: globals.process, exports, require })
+    return exports
+  }
+  const services = load('session-extension-services.ts', () => globals)
+  const exports = load<typeof import('../../../../apps/desktop/electron/session/main/core/apps/host-app-management')>(
+    'apps/host-app-management.ts', (path) => path === '../session-extension-services' ? services : globals,
+  )
   return { ...globals, ...exports, ...exports.createHostAppManagement(headless) }
 }
 

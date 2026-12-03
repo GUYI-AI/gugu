@@ -16,7 +16,7 @@ import { onAppProgramNotification } from '@main/core/apps/app-programs';
 import { appProjections } from './app-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';
 import { sendTaskMessage } from './task-message';
-import { events, log, rememberSessionOnScreen, remoteMachines, sessionActions } from '../session-extension-services';
+import { appAgentRoster, appProjectList, events, log, outwardProjectIdsOnMachines, rememberSessionOnScreen, remoteMachines, sessionActions } from '../session-extension-services';
 import { rendererDrawingId } from '../../../../foundation/window-drawer';
 import { appProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
@@ -1052,11 +1052,10 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
       ...(elsewhere.deviceLabel ? { deviceLabel: elsewhere.deviceLabel } : {}),
     };
   }
-  const [{ agentSessionContext }, roster] = await Promise.all([
-    import('@main/core/apps/app-agent-context'),
-    import('@main/core/sessionpage/sessionpage-session-agent'),
+  const [facts, agents] = await Promise.all([
+    import('@main/core/apps/app-agent-context').then(({ agentSessionContext }) => agentSessionContext(sessionId)),
+    appAgentRoster(process.env),
   ]);
-  const [facts, agents] = await Promise.all([agentSessionContext(sessionId), roster.agentIdsBySession(process.env)]);
   const agentId = agents.get(sessionId);
   return {
     id,
@@ -1075,7 +1074,6 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
 async function projectFactsOf(localId: string | null | undefined, deviceId: string | null): Promise<Pick<ExtensionWorkspace, 'projectId' | 'taskHome'>> {
   if (!localId) return {};
   if (isImplicitSessionHomeProjectId(localId)) return { taskHome: true };
-  const { outwardProjectIdsOnMachines } = await import('@main/core/projects/project-public-id');
   const projectId = await (await outwardProjectIdsOnMachines())(localId, deviceId);
   return projectId ? { projectId } : {};
 }
@@ -1280,8 +1278,7 @@ export function setInstalledAppView(next: ReportedAppView): void {
   appView = next;
   // The tabs report their sessions; an App sees them by the id it names agents with (F35), read once per view. A newer
   // view that takes over reads its own.
-  appViewNamed = import('@main/core/sessionpage/sessionpage-session-agent')
-    .then((roster) => roster.agentIdsBySession(process.env))
+  appViewNamed = appAgentRoster(process.env)
     .then(
       (ids) => {
         if (appView !== next) return;
@@ -1464,8 +1461,7 @@ export async function answerCall(caller: BridgeCaller, method: string, args: Rec
 async function operatorSession(caller: BridgeCaller): Promise<string | undefined> {
   const operator = caller.binding?.operator;
   if (operator?.kind !== 'agent') return undefined;
-  const roster = await import('@main/core/sessionpage/sessionpage-session-agent');
-  for (const [sessionId, agentId] of await roster.agentIdsBySession(process.env)) if (agentId === operator.id) return sessionId;
+  for (const [sessionId, agentId] of await appAgentRoster(process.env)) if (agentId === operator.id) return sessionId;
   throw new Error(`${operator.id}, the agent working this page, is no longer on this computer`);
 }
 
@@ -1851,8 +1847,7 @@ const appDispatchHandlers = {
   async projectsList() {
     // The projects this computer has a folder of, as an agent's `project_list` lists them: one per project, by its id
     // (its project group's chat id, project-public-id.ts) — the `project:<id>` an agent hands an App.
-    const { runProjectAgentAction } = await import('@main/core/projects/project-agent-actions');
-    const rows = await runProjectAgentAction({}, { action: 'project_list' }) as Array<{ project_id: string; name: string }>;
+    const rows = await appProjectList();
     return { projects: rows.map(({ project_id: id, name }) => ({ id, name, workspace: projectWorkspace(id) })) };
   },
   promptsList(caller, args) { return dispatchPrompts(caller, 'promptsList', args); },

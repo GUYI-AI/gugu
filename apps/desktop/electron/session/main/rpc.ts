@@ -10,7 +10,7 @@ import { appsController } from './core/apps/controller';
 import { appLabel, appMcpServers, appMcpTools, enabledAppSkills } from './core/apps/library-contributions';
 import { machineFilesController } from './core/files/controller';
 import { machineController } from './core/machine/controller';
-import { workspaceFileSystemController } from './core/files/file-system/controller';
+import { createWorkspaceFileSystemController } from './core/files/file-system/controller';
 import { gitRepositoryController } from './core/git/repository/controller';
 import { gitWorktreeController } from './core/git/worktree/controller';
 import { githubController } from './core/github/controller';
@@ -79,7 +79,7 @@ export const rpcRouter = createRPCRouter({
   usage: usageController,
   workspace: createRPCNamespace({
     gitWorktree: gitWorktreeController,
-    files: workspaceFileSystemController,
+    files: createWorkspaceFileSystemController(() => import('./core/apps/app-files').then(({ documentPlace, besideDocument }) => ({ documentPlace, besideDocument }))),
     editor: editorBufferController,
   }),
 });

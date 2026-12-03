@@ -14,7 +14,7 @@ import {
   resolveWorkspacePath,
 } from './workspace-file-policy';
 import { isAbsoluteMachinePath, joinMachinePath } from '../path-utils';
-import { createChatFolderPreview, createDocumentPreview, createPreview, createRemotePreview, previewAssetsChanged, releasePreview, setPreviewDocument, type PreviewFailureCopy } from '../preview-protocol';
+import { createChatFolderPreview, createDocumentPreview, createPreview, createRemotePreview, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles, type PreviewFailureCopy } from '../preview-protocol';
 import {
   createWorkspaceUploads,
   readWorkspaceChunk,
@@ -55,12 +55,12 @@ async function resolveWorkspaceFiles(projectId: string, workspaceId: string) {
   return ok({ env, fileSystem: env.fileSystem });
 }
 
-export const workspaceFileSystemController = createRPCController({
+export const createWorkspaceFileSystemController = (chatFiles: () => Promise<ChatPreviewFiles>) => createRPCController({
   /** 已授权读出的群正文:没有项目、目录或文件系统权限。 */
   createDocumentPreview: async (documentHtml: string) => ok(createDocumentPreview(documentHtml)),
   /** A document in a chat's folder, previewed with the files beside it (its place read here, as the signed-in person). */
   createChatFolderPreview: async (itemId: string, documentHtml: string, failureCopy: PreviewFailureCopy) => {
-    const created = await createChatFolderPreview(itemId, documentHtml, failureCopy);
+    const created = await createChatFolderPreview(itemId, documentHtml, failureCopy, await chatFiles());
     return created ? ok(created) : err({ type: 'not_found' as const, message: 'This document is not in a chat folder you can read' });
   },
   readExternalFile: async (

@@ -22,9 +22,9 @@ const folder = vi.hoisted(() => ({
   files: new Map<string, { kind: 'file'; bytes: Uint8Array; type: string } | { kind: 'text'; text: string; type: string } | { kind: 'offline'; machine: string }>(),
   read: [] as string[],
 }));
-vi.mock('@main/core/apps/app-files', () => ({
-  chatDocumentPlace: async (itemId: string) => (itemId === 'doc-1' ? { chatId: 'chat-1', path: '设计/证据/page.html' } : null),
-  besideChatDocument: async (chatId: string, path: string) => {
+const chatFiles: ChatPreviewFiles = {
+  documentPlace: async (itemId: string) => (itemId === 'doc-1' ? { chatId: 'chat-1', path: '设计/证据/page.html' } : null),
+  besideDocument: async (chatId: string, path: string) => {
     folder.read.push(`${chatId}:${path}`);
     const found = folder.files.get(path);
     if (!found) return null;
@@ -34,10 +34,16 @@ vi.mock('@main/core/apps/app-files', () => ({
     return {
       kind: 'file',
       contentType: found.type,
-      file: { revision: { size_bytes: bytes.byteLength, content_type: found.type }, read: async (offset: number, length: number) => bytes.slice(offset, offset + length), dispose: async () => undefined },
+      file: {
+        status: 'ready', purpose: 'file', reader: { accountId: 'account', actorId: 'account' },
+        revision: { source: 'local', file_name: path, sha256: null, size_bytes: bytes.byteLength, content_type: found.type },
+        read: async (offset, length) => bytes.slice(offset, offset + length),
+        async *stream() { yield bytes; },
+        dispose: async () => undefined,
+      },
     };
   },
-}));
+};
 vi.mock('@main/lib/events', () => ({
   events: {
     on: (channel: { name: string }, cb: (data: unknown) => void) => {
@@ -52,7 +58,7 @@ vi.mock('@main/lib/events', () => ({
 
 import { remotePreviewReadChannel, remotePreviewReadResultChannel } from '@shared/events/appEvents';
 import { REMOTE_WORKSPACE_CHUNK_BYTES } from '@gugu/session-core/session-record/contract';
-import { REMOTE_CHUNK_TIMEOUT_MS, bytesRequestRefused, createBytesPreview, createChatFolderPreview, createDocumentPreview, createPreview, createRemotePreview, handlePreviewRequest, previewAssetsChanged, releasePreview, setPreviewDocument } from './preview-protocol';
+import { REMOTE_CHUNK_TIMEOUT_MS, bytesRequestRefused, createBytesPreview, createChatFolderPreview, createDocumentPreview, createPreview, createRemotePreview, handlePreviewRequest, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles } from './preview-protocol';
 import { resolveWorkspace } from '../projects/utils';
 import { previewDocumentHtml } from '@shared/preview/preview-link-script';
 
@@ -509,7 +515,7 @@ describe('a chat folder document previewed with its folder', () => {
     folder.files.clear();
     folder.files.set('设计/证据/shot.png', { kind: 'file', bytes: new Uint8Array([1, 2, 3, 4]), type: 'image/png' });
     folder.files.set('设计/证据/clips/a.mp4', { kind: 'file', bytes: new Uint8Array(Array.from({ length: 100 }, (_, i) => i)), type: 'video/mp4' });
-    const created = await createChatFolderPreview('doc-1', '<img src="shot.png"><video src="clips/a.mp4">', copy);
+    const created = await createChatFolderPreview('doc-1', '<img src="shot.png"><video src="clips/a.mp4">', copy, chatFiles);
     expect(created?.url).toMatch(/^gugu-preview:\/\/[0-9a-f]{32}\/page\.html$/);
     const base = created!.url.replace(/page\.html$/, '');
 
@@ -543,7 +549,7 @@ describe('a chat folder document previewed with its folder', () => {
     folder.files.set('设计/证据/shot.png', { kind: 'offline', machine: 'mac1' });
     folder.files.set('设计/证据/a.mp4', { kind: 'offline', machine: 'mac1' });
     bus.reset();
-    const created = await createChatFolderPreview('doc-1', '<img src="shot.png">', copy);
+    const created = await createChatFolderPreview('doc-1', '<img src="shot.png">', copy, chatFiles);
     const base = created!.url.replace(/page\.html$/, '');
     const picture = await get(`${base}shot.png`);
     expect(picture.status).toBe(200);
@@ -556,7 +562,7 @@ describe('a chat folder document previewed with its folder', () => {
   });
 
   it('a document someone may not read gets no preview', async () => {
-    expect(await createChatFolderPreview('doc-2', '<p>x</p>', copy)).toBeNull();
+    expect(await createChatFolderPreview('doc-2', '<p>x</p>', copy, chatFiles)).toBeNull();
   });
 });
 

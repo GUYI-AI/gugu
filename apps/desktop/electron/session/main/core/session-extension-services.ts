@@ -23,6 +23,14 @@ export const getLocalSessionSource = async () => (await import('./session-import
 export const sessionHistoryGrouping = () => Promise.all([import('./session-history/local-session-group'), import('./session-history/repo-root')]);
 export const fileRuntime = () => import('./extension-file-runtime');
 export const appAgentRoster = async (env: NodeJS.ProcessEnv) => (await import('./sessionpage/sessionpage-session-agent')).agentIdsBySession(env);
+export const appLocalSessionAgent = async (sessionId: string, env: NodeJS.ProcessEnv) => (await import('./sessionpage/sessionpage-session-agent')).localAgentForSession(sessionId, env);
+export const appSessionConversation = async (sessionId: string, env: NodeJS.ProcessEnv) =>
+  (await (await import('./sessionpage/sessionpage-session-agent')).sessionAgents(env)).get(sessionId)?.chatId ?? null;
+export const appScheduleAgentSession = async (ownerId: string, agentId: string, env: NodeJS.ProcessEnv) =>
+  (await import('./sessionpage/sessionpage-session-agent')).boundAppScheduleSession(ownerId, agentId, env);
+export const runAppInstallForSession = async (sessionId: string, signal: AbortSignal | undefined, perform: (signal: AbortSignal) => Promise<unknown>) =>
+  (await import('./asks/human-tool-wait')).runHumanToolAction(sessionId, 'app_install', signal, perform);
+export const appProjectList = async () => (await import('./projects/project-agent-actions')).runProjectAgentAction({}, { action: 'project_list' }) as Promise<Array<{ project_id: string; name: string }>>;
 export const remoteMachines = async () => (await import('./sessions/session-family')).otherMachines;
 export const machineLocalProject = async () => (await import('./projects/project-public-id')).machineLocalProjectOf;
 export const projectRootFolder = async () => (await import('./projects/operations/project-folders')).projectRootFolder;

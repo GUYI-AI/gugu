@@ -27,7 +27,7 @@ import './core/sessions/spawn-model-selection' // load order only: used by ./age
 import './core/automations/actions/deliverToAgent' // load order only: used by ./boot-prepare
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
-import './core/apps/apps-root' // load order only: used by ./core/apps/host-app-management
+import { appsService } from './core/apps/apps-root' // also loaded here for ./core/apps/host-app-management
 import '@shared/extensions/app-identity' // load order only: used by ./core/apps/host-app-management
 import './core/apps/preinstalled-apps' // load order only: used by ./boot-services
 import './core/apps/first-run-apps' // load order only: used by ./boot-prepare
@@ -166,6 +166,7 @@ import {
   sessionCallerFacts,
   setRemotePaneOpener,
   setRemoteSessionViewers,
+  setTabAppManifestReader,
   type SessionAction,
   type SessionCallerContext,
 } from '@main/core/sessions/session-orchestration'
@@ -386,6 +387,7 @@ export type EmdashRpcRouter = typeof rpcRouter
  */
 /** 咕咕 server(server-entry.ts):同一份主进程,没有窗口、没有渲染层。 */
 const HEADLESS_SERVER = process.env.GUGU_SERVER_MODE === '1'
+setTabAppManifestReader((id) => appsService().list().extensions.find(({ manifest }) => manifest.id === id)?.manifest)
 
 export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
   // #6264 没有窗口:会话里的 open_in_tab 送到正看着这条会话的桌面,❌ 问一个不存在的渲染层干等超时(remote-pane.ts)。

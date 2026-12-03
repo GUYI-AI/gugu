@@ -81,6 +81,7 @@ export {
   openSessionAppPagesOfApp,
   setRemotePaneOpener,
   setRemoteSessionViewers,
+  setTabAppManifestReader,
   showSessionAppPageOnDesktop,
 } from './orchestration/tab-actions';
 export { messageSessionDeliveryFrom, messageSessionFrom } from './orchestration/message-delivery';
