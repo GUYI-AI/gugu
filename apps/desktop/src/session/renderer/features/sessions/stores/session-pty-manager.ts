@@ -22,7 +22,7 @@ import { askPlatformAgain } from '../platform-retry';
  *
  * The reconciler handles grace timers and retry logic for dehydration.
  */
-export class SessionPtyManager {
+class SessionPtyManager {
   private readonly _reconciler: SessionHydrationReconciler;
   private readonly _offDeliveryFailure: () => void;
   private readonly _offRegistryChange: () => void;

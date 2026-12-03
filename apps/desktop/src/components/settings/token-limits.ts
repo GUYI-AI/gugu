@@ -4,7 +4,7 @@ import type { CustomModelEntry } from '@gugu/session-core/models/custom-model';
 /** The token limits a custom model's form offers, and how a typed limit is read: one copy for one model and for many. */
 export const INPUT_LIMITS = [['32K', 32_768], ['64K', 65_536], ['128K', 131_072], ['256K', 262_144]] as const;
 export const OUTPUT_LIMITS = [['8K', 8_192], ['16K', 16_384], ['32K', 32_768], ['64K', 65_536]] as const;
-export const CONTEXT_LIMITS = CONTEXT_TIERS.map(value => [formatTokenLimit(value), value] as const);
+const CONTEXT_LIMITS = CONTEXT_TIERS.map(value => [formatTokenLimit(value), value] as const);
 export type LimitKey = 'contextWindow' | 'maxOutput' | 'maxContext';
 
 /** A token count as people say it (300K, 1M, 8K for 8192); never a raw seven-digit number in the field. */

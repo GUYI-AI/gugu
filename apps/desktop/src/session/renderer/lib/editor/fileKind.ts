@@ -10,7 +10,7 @@ const HTML_EXTS = new Set(['html', 'htm']);
  * Known binary / non-text extensions — shown as "unsupported" instead of
  * attempting to load into the code editor.
  */
-export const BINARY_EXTS = new Set([
+const BINARY_EXTS = new Set([
   'exe',
   'dll',
   'so',

@@ -17,14 +17,14 @@ export const ERROR_SUMMARY_CONSENT_CHANNELS = {
 } as const
 
 /** This file is a local installation contract, never an outgoing event. */
-export interface ErrorSummaryConsentRecord {
+interface ErrorSummaryConsentRecord {
   version: 1
   denied: Record<string, true>
 }
 
 const SCOPE = /^(?:anonymous|[a-f0-9]{64})$/
 
-export function decodeErrorSummaryConsent(value: unknown): ErrorSummaryConsentRecord | null {
+function decodeErrorSummaryConsent(value: unknown): ErrorSummaryConsentRecord | null {
   if (value === null) return { version: 1, denied: {} }
   if (!value || typeof value !== 'object') return null
   const record = value as Partial<ErrorSummaryConsentRecord>

@@ -32,7 +32,7 @@ function commandFailurePresentation(
  * 文案在渲染层按错误的**类型**写,不转发主进程那边的英文 `message` —— 主进程负责事实,
  * 渲染层负责措辞。唯一例外是 `cause`:那是失败的工具自己的原话(事实,不是措辞),原样显示。`translate` 缺省时退回英文,好让还没接上 i18n 的调用方和单测照常工作。
  */
-export type Translate = ReturnType<typeof useSessionMessages>['translate'];
+type Translate = ReturnType<typeof useSessionMessages>['translate'];
 type MessageKey = Parameters<Translate>[0];
 
 type InstallFailureContext = {

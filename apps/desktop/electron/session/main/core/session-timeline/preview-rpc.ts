@@ -39,7 +39,7 @@ export async function readSessionPreview(
 
 /** 请求来自别人,同时开着的预览必须有上限。 */
 export const MESSAGE_PREVIEW_MAX_WATCHES = 32;
-export const MESSAGE_PREVIEW_THROTTLE_MS = 1_000;
+const MESSAGE_PREVIEW_THROTTLE_MS = 1_000;
 
 type Watch = {
   topic: string;

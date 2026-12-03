@@ -2,7 +2,7 @@ import type { RuntimeAuth, RuntimeAuthProvider } from '@gugu/core'
 import type { PushedRuntimeAuth } from '../runtime-auth-provider'
 
 /** Read main's provider slot and fill it with a renderer-backed provider on first desktop use. */
-export interface AccountAuthDeps {
+interface AccountAuthDeps {
   provider: () => RuntimeAuthProvider | null
   adopt: (provider: RuntimeAuthProvider) => void
   createProvider: () => RuntimeAuthProvider

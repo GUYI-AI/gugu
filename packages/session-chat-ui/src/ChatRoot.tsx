@@ -233,7 +233,7 @@ export type EngineControls = {
 
 // ── ChatRootProps ─────────────────────────────────────────────────────────────
 
-export type ChatRootProps = {
+type ChatRootProps = {
   /** Global services: theme, shared caches, measureEpoch, highlighter. */
   context: ChatContext;
   /**

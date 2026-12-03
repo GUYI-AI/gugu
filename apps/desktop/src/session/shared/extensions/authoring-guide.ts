@@ -31,7 +31,7 @@ import { EXTENSION_API_VERSION, EXTENSION_TOOL_CONFINEMENT_API_VERSION } from '.
 /** Where the host-integration App APIs went (MCP surface review 11-16: 0 reads in 454 sessions): public docs, not guide_read. */
 export const APP_REFERENCE_DOCS_URL = 'https://github.com/GUYI-AI/gugu/tree/dev/docs/guides/apps';
 
-export const APP_GUIDE_START = `# Making a gugu App — start here
+const APP_GUIDE_START = `# Making a gugu App — start here
 
 An App is something people open and use at once — in a chat's side panel or in a session: a vote,
 a board, a form, a small game. When people have many things to act on together, an App beats asking
@@ -129,7 +129,7 @@ judge (werewolf): the judge is an agent whose owner does not play, and it tells 
 privately; asking for a private answer, it tells them plainly to whisper it.
 `;
 
-export const APP_GUIDE_PAGE = `# window.gugu — the API your page calls
+const APP_GUIDE_PAGE = `# window.gugu — the API your page calls
 
 ## Where your page runs
 
@@ -340,7 +340,7 @@ const save = () => gugu.writeData('save.json', JSON.stringify(state))
 `;
 
 
-export const APP_GUIDE_FILES = `# gugu.files — shared live files
+const APP_GUIDE_FILES = `# gugu.files — shared live files
 
 Claim a file's name/suffix and open it live; don't bundle data (\`app_install\` data \`{item_id}\`).
 Top-level await needs \`<script type="module">\`.
@@ -458,7 +458,7 @@ Every failure is an Error with a \`code\`: \`denied\`, \`not-found\`, \`ambiguou
 
 
 
-export const APP_GUIDE_UI = `# How an App page looks — gugu's look is there already
+const APP_GUIDE_UI = `# How an App page looks — gugu's look is there already
 
 Every App page gets gugu's own look before its first line: a stylesheet, all of it in \`@layer gugu\` (the lowest, so
 anything you write wins — no \`!important\`), and four elements of the host. Plain semantic HTML looks like gugu, in
@@ -552,7 +552,7 @@ Also from manifest.json: \`icon\` (PNG, ❌ SVG), \`author\` (shown, not verifie
 `;
 
 
-export const APP_GUIDE_FORK = `# Change an existing App — a fork
+const APP_GUIDE_FORK = `# Change an existing App — a fork
 
 When a person asks an App to do something it does not support, or its own code has a bug,
 offer to fork a version for them. Ask before starting: "This App does not support that yet.

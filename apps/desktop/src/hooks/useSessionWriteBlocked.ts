@@ -9,7 +9,6 @@ const RECHECK_INTERVAL_MS = 10_000
 // @@@4395 判定本身是纯函数(sessionExpiryModel 的 nextWriteBlockedState),本 hook 只负责
 // 「什么时候去问一次」以及把记忆存在 ref 里。安静窗口为什么存在、为什么从「有机会重试」起算,
 // 理由写在那个纯函数旁边。
-export { SESSION_RECOVERY_QUIET_MS } from '../lib/account/sessionExpiryModel'
 
 /**
  * @@@3898 @@@4395 「此刻写操作会失败吗,而且已经不像是马上能自己好的了」。

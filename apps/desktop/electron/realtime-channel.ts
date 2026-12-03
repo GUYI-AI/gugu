@@ -6,7 +6,7 @@ export type ElectronManagedRealtimeChannel = {
 }
 
 /** 一条订着的私有频道上能发广播的那一面。 */
-export type BroadcastChannel = {
+type BroadcastChannel = {
   send: (message: { type: 'broadcast'; event: string; payload: unknown }) => Promise<unknown>
 }
 

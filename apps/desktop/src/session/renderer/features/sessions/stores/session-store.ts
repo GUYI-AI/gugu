@@ -167,8 +167,7 @@ export {
   isUnregistered,
   isRegistered,
   isUnprovisioned,
-  isProvisioned,
-  registeredSessionData,
+  isProvisioned
 } from './session-page-guards';
 
 export function createUnregisteredSession(data: Session): SessionPageStore {

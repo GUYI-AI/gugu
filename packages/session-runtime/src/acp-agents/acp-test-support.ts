@@ -39,7 +39,7 @@ import { SessionCell } from './session/cell';
 import type { AcpRuntimeDeps, AcpStartInput } from './runtime/types';
 
 /** The agent-side methods the runtime calls through the connection. */
-export type FakeAcpAgentMethod =
+type FakeAcpAgentMethod =
   | 'initialize'
   | 'newSession'
   | 'loadSession'
@@ -227,7 +227,7 @@ export class FakeAcpTerminalProcess extends EventEmitter implements AcpTerminalP
   }
 }
 
-export class FakeAcpProcessHandle extends EventEmitter implements AcpProcessHandle {
+class FakeAcpProcessHandle extends EventEmitter implements AcpProcessHandle {
   readonly stdin = new PassThrough();
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
@@ -265,9 +265,8 @@ export class FakeAcpProcessHandle extends EventEmitter implements AcpProcessHand
 }
 
 // Alias for backward compat.
-export { FakeAcpProcessHandle as FakeChildProcess };
 
-export const fakeAcpFs: AcpFs = {
+const fakeAcpFs: AcpFs = {
   readFile: vi.fn().mockResolvedValue(''),
   writeFile: vi.fn().mockResolvedValue(undefined),
   mkdir: vi.fn().mockResolvedValue(undefined),
@@ -339,7 +338,7 @@ export class FakeAcpProcessHost implements AcpProcessHost {
   }
 }
 
-export class FakePtyProcess implements PtyProcess {
+class FakePtyProcess implements PtyProcess {
   readonly write = vi.fn<(data: string) => void>();
   readonly resize = vi.fn<(cols: number, rows: number) => void>();
   readonly kill = vi.fn<() => void>();
@@ -363,7 +362,7 @@ export class FakePtyProcess implements PtyProcess {
   }
 }
 
-export class FakePtySpawner implements PtySpawner {
+class FakePtySpawner implements PtySpawner {
   readonly specs: PtySpawnSpec[] = [];
   readonly processes: FakePtyProcess[] = [];
 

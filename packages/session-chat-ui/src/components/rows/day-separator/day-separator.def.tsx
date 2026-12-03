@@ -46,7 +46,7 @@ import { separatorLabel, separatorRow, separatorRule } from './day-separator.css
  * ⚠️ 改这个值必须同时改 `day-separator.css.ts` 里标签的 `line-height`，
  * 否则标签会被行根静静裁掉而高度契约仍然吻合。
  */
-export const DAY_SEPARATOR_ROW_H = 24;
+const DAY_SEPARATOR_ROW_H = 24;
 
 export const daySeparatorUnitDef = defineUnit<DaySeparatorItem, { rowH: number }>({
   kind: 'day-separator',
