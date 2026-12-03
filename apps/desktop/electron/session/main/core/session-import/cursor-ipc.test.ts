@@ -5,7 +5,7 @@ const deps = vi.hoisted(() => ({ run: vi.fn(), has: vi.fn(() => false), importRo
 vi.mock('electron', () => ({ app: { getPath: () => '/isolated-profile', on: vi.fn() }, dialog: {} }))
 vi.mock('../../../../external-import/history-process', () => ({ runHistoryProcess: deps.run }))
 vi.mock('../../../../external-import/store', () => ({ ExternalHistoryStore: class { has = deps.has; import = deps.importRow; list = deps.list } }))
-vi.mock('../../worker-manifest', () => ({ desktopWorkerPath: () => '/cursor-worker.js' }))
+vi.mock('../../worker-manifest', () => ({ desktopWorkerPath: () => '/external-history-import.js' }))
 import { registerExternalImportIpc } from '../../../../external-import/ipc'
 
 beforeEach(() => { vi.clearAllMocks() })
