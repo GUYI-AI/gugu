@@ -186,8 +186,8 @@ describe('the delivery tile typography', () => {
         return read
       }, withMenu)
       expect(reading.dom).toBe(reading.computed)
-      expect(reading.inspected['title:size']).toBe(13)
-      expect(reading.inspected['format:size']).toBe(11)
+      expect(reading.inspected['title:size']).toBe(14)
+      expect(reading.inspected['format:size']).toBe(12)
       expect(reading.inspected['menu:height']).toBe(28)
       expect(reading.inspected['icon:height']).toBeGreaterThan(0)
       expect(reading.spill).toBeLessThanOrEqual(0.5)
