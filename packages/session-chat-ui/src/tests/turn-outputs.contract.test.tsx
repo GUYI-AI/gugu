@@ -165,17 +165,31 @@ for (const theme of ['light', 'dark'] as const) {
       expect(tile()?.textContent).toContain('Generating image');
       expect(tile()?.querySelector('button')?.disabled).toBe(true);
       expect(tile()?.querySelector('[role="progressbar"]')).toBeNull();
-      const original = tile();
+      const outputRow = () => tile()?.closest<HTMLElement>('[data-row-kind="turn-outputs"]');
+      const originalRowId = outputRow()?.dataset.itemId;
+      expect(originalRowId).toBeTruthy();
       await page.screenshot({ element: host, path: `__screenshots__/image-generation-${theme}-running.png` });
+
+      state.transcript.activeTurn.set({ ...active, items: [start, call, steer, edit] });
+      const followup = () => host.querySelector('[data-agent-conversation-message="u2"]');
+      const next = () => host.querySelector('[data-output-id="edit:image:0"]');
+      await until('both segments render', () => !!followup() && !!next(), Boolean);
+      expect(tile()?.dataset.state).toBe('pending');
+      expect(outputRow()?.dataset.itemId).toBe(originalRowId);
+      expect(tile()!.compareDocumentPosition(followup()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(followup()!.compareDocumentPosition(next()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const pending = tile();
+
+      state.transcript.activeTurn.set({ ...active, items: [start, { ...call, status: 'done', images: [pixel] }, steer, edit] });
+      await until('the existing tile shows the completed image', () => tile()?.querySelector('img')?.naturalWidth, value => value === 1);
+      expect(tile()).toBe(pending);
+      expect(outputRow()?.dataset.itemId).toBe(originalRowId);
 
       const reply = { ...msg('a1', 'assistant', 'The first illustration is ready.'), seq: 4 };
       state.transcript.activeTurn.set({ ...active, items: [start, { ...call, status: 'done', images: [pixel] }, steer, edit, reply] });
-      await until('generation completes in place', () => tile()?.querySelector('img')?.naturalWidth, value => value === 1);
-      expect(tile()).toBe(original);
-      const boundary = host.querySelector('[data-agent-conversation-message="u2"]')!;
-      const next = host.querySelector('[data-output-id="edit:image:0"]')!;
-      expect(original!.compareDocumentPosition(boundary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(boundary.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      await until('the reply appears', () => host.textContent, value => value?.includes(reply.text) ?? false);
+      expect(outputRow()?.dataset.itemId).toBe(originalRowId);
+      expect(tile()!.compareDocumentPosition(followup()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(host.querySelectorAll('[data-slot="turn-outputs"]')).toHaveLength(2);
       tile()?.querySelector('button')?.click();
       expect(onViewAttachment).toHaveBeenCalledWith(expect.objectContaining({ source: 'tool-output',

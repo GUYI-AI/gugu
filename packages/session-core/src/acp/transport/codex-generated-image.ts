@@ -3,7 +3,8 @@ import { isAbsolute, join, resolve } from 'node:path';
 
 export const CODEX_IMAGE_TOOL = 'image_gen.imagegen';
 
-const MAX_BYTES = 8 * 1024 * 1024;
+// The session record serves up to 8 MiB of base64 characters per image.
+const MAX_BYTES = 6 * 1024 * 1024;
 const PNG_HEADER = Buffer.from('89504e470d0a1a0a', 'hex');
 
 function imageBlock(bytes: Buffer) {
