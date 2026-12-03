@@ -1,5 +1,5 @@
 import type { AppSettings } from '@shared/core/app-settings'
-import type { EnvironmentImportCategory } from '@shared/core/session-import/environment-import'
+import { ENVIRONMENT_IMPORT_CATEGORIES, type EnvironmentImportCategory } from '@shared/core/session-import/environment-import'
 import type { ImportProvider } from './import-providers'
 
 export const categoryLabelKey = (category: EnvironmentImportCategory) => ({
@@ -17,6 +17,13 @@ export function groupImportProviders(providers: readonly ImportProvider[]) {
     group.providers.push(provider)
   }
   return [...groups.values()]
+}
+
+/** The category rows a source shows: a source with tasks shows every category; one without (Grok Bot, WorkBuddy) only its own. */
+export function groupCategories(providers: readonly ImportProvider[]): readonly EnvironmentImportCategory[] {
+  if (providers[0]?.historyOnly) return ['tasks']
+  const has = (category: EnvironmentImportCategory) => providers.some(provider => (provider.category ?? 'tasks') === category)
+  return has('tasks') ? ENVIRONMENT_IMPORT_CATEGORIES : ENVIRONMENT_IMPORT_CATEGORIES.filter(has)
 }
 
 export function outcomeLabelKey(status?: string, reason?: string) {

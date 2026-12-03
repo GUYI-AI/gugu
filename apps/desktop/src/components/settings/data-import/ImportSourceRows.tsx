@@ -1,8 +1,7 @@
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { importJobs } from './import-queue'
 import { AgentHomePreparationStatus } from './AgentHomePreparationStatus'
-import { ENVIRONMENT_IMPORT_CATEGORIES } from '@shared/core/session-import/environment-import'
-import { categoryLabelKey, groupImportProviders } from './environment-import-view'
+import { categoryLabelKey, groupCategories, groupImportProviders } from './environment-import-view'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, Clock, X } from '@/lib/icons'
@@ -20,6 +19,8 @@ import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choi
 import type { ImportProvider } from './import-providers'
 import { cancelImport, enqueueImport, isActiveImport, type ImportJob } from './import-queue'
 import { importFailureDescription } from './import-failure-copy'
+import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
+import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
 
 type SourceReading = ReturnType<typeof useReplicas<[string, string | null], Awaited<ReturnType<ImportProvider['scan']>>>>[number]
 
@@ -86,6 +87,16 @@ function sourceDescription(t: ReturnType<typeof useTranslation<'main'>>['t'], re
   return count === undefined ? t('settings.dataImport.reading') : t('settings.dataImport.available', { count })
 }
 
+function groupDescription(t: ReturnType<typeof useTranslation<'main'>>['t'], group: {
+  settled: boolean; failed: boolean; warning?: string; total?: number; historyOnly?: boolean
+}) {
+  if (!group.settled) return t('settings.dataImport.reading')
+  if (group.failed) return t('settings.dataImport.sourceIncomplete')
+  if (group.warning) return importFailureDescription(group.warning) ?? t('settings.dataImport.sourceIncomplete')
+  if (group.total === undefined) return t('settings.dataImport.categoryUnavailable')
+  return t(group.historyOnly ? 'settings.dataImport.readOnlyHistory' : 'settings.dataImport.environmentAvailable', { count: group.total })
+}
+
 type RowsProps = { providers: readonly ImportProvider[]; ownerId: string; jobs: readonly ImportJob[] }
 
 function SourceAction({ provider, reading, ownerId, deviceId, deviceName, job }: {
@@ -124,6 +135,17 @@ export function FoldingRow({ label, open, onToggle, children, control, className
   )
 }
 
+/** A source that writes its data out only when asked (Grok Bot): the message to send it, one click to copy. */
+function ExportMessageRow({ source, message }: { source: string; message: string }) {
+  const { t } = useTranslation('main')
+  const { copied, confirm } = useCopyConfirmation(message)
+  return (
+    <SettingsRow title={t('settings.dataImport.exportMessage', { source })} description={t('settings.dataImport.exportMessageHint', { source })}
+      className="gg-import-row" control={<Button variant="secondary" size="sm" onClick={() => { void copyTextWithFeedback(message).then(confirm, () => {}) }}>
+        {copied ? <Check size={16} /> : null}{t(copied ? 'settings.dataImport.exportMessageCopied' : 'settings.dataImport.copyExportMessage')}</Button>} />
+  )
+}
+
 function ImportRow({ job, ...row }: SettingsRowProps & { job?: ImportJob }) {
   return <SettingsRow {...row}
     data-cancellable={job?.state === 'running' || job?.state === 'queued' || undefined} className="gg-import-row" />
@@ -151,6 +173,7 @@ export function LocalImportSources({ providers, ownerId, jobs, modelImports }: R
         const modelCount = modelImports?.count(group.id) ?? 0
         if (!modelCount && rows.every(({ reading }) => reading?.state === 'value' && reading.value === null)) return null
         const failed = rows.some(({ reading }) => reading?.state === 'error')
+        const warning = rows.map(({ reading }) => reading?.state === 'value' ? reading.value?.warning : undefined).find(Boolean)
         const settled = rows.every(({ reading }) => reading?.state === 'error'
           || (reading?.state === 'value' && (reading.value === null || sourceCount(reading) !== undefined)))
         const ready = rows.every(({ reading }) => sourceCount(reading) !== undefined || (reading?.state === 'value' && reading.value === null))
@@ -159,8 +182,7 @@ export function LocalImportSources({ providers, ownerId, jobs, modelImports }: R
         const first = group.providers[0]!
         return (
           <FoldingRow key={group.id} label={group.label} title={group.label} className="gg-import-source"
-            description={!settled ? t('settings.dataImport.reading')
-              : failed ? t('settings.dataImport.sourceIncomplete') : total === undefined ? t('settings.dataImport.categoryUnavailable') : t(first.historyOnly ? 'settings.dataImport.readOnlyHistory' : 'settings.dataImport.environmentAvailable', { count: total })}
+            description={groupDescription(t, { settled, failed, warning, total, historyOnly: first.historyOnly })}
             leading={<ImportSourceIcon provider={first} />} open={open === group.id}
             onToggle={() => setOpen(open === group.id ? null : group.id)}
             control={
@@ -176,7 +198,8 @@ export function LocalImportSources({ providers, ownerId, jobs, modelImports }: R
                     else modelImports?.open(group.id)
                   }
                 }}>{t('settings.dataImport.importAll')}</Button>}>
-            {(first.historyOnly ? ['tasks'] as const : ENVIRONMENT_IMPORT_CATEGORIES).map(category => {
+            {first.exportMessage && <ExportMessageRow source={group.label} message={first.exportMessage} />}
+            {groupCategories(group.providers).map(category => {
               const source = rows.find(({ provider }) => (provider.category ?? 'tasks') === category)
               const job = source ? findJob(jobs, source.provider.id, null) : undefined
               const count = sourceCount(source?.reading)

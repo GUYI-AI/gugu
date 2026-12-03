@@ -24,6 +24,11 @@ const IMPORT_ERROR_COPY = {
   'codex-import-copy-changed': 'sessionImport.error.codexCopyChanged',
   'codex-import-task-failed': 'sessionImport.error.codexTaskFailed',
   'codex-import-source-unreadable': 'sessionImport.error.codexSourceUnreadable',
+  'import-permission-denied': 'sessionImport.error.importPermissionDenied',
+  'import-invalid-metadata': 'sessionImport.error.importInvalidMetadata',
+  'import-multiple-accounts': 'sessionImport.error.importMultipleAccounts',
+  'grok-export-unreadable': 'sessionImport.error.grokExportUnreadable',
+  'grok-export-credentials': 'sessionImport.error.grokExportCredentials',
 } as const satisfies Record<ImportErrorCode, SessionMessageLookupKey>;
 
 /**
