@@ -10,7 +10,7 @@ import { webContents, type WebContents } from 'electron'
  * Read from Electron's own facts each time (opener, URL), ❌ 不另记一张子窗表:no state, so it is the same answer in
  * the host bundle and the session page's bundle.
  */
-export function rendererDrawing(contents: WebContents): WebContents {
+function rendererDrawing(contents: WebContents): WebContents {
   if (contents.getURL() !== 'about:blank' || !contents.opener) return contents
   return webContents.fromFrame(contents.opener.top ?? contents.opener) ?? contents
 }

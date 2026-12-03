@@ -106,7 +106,7 @@ export function mergeValue(map: Y.Map<unknown>, key: string, value: unknown): vo
 
 
 /** A value about to be stored, turned into what the file service expects. */
-export function toY(value: unknown, path = 'value'): unknown {
+function toY(value: unknown, path = 'value'): unknown {
   // A live proxy handed back in (`f.data.b = f.data.a`): a Y type cannot sit in two places,
   // so it is copied by value — which is also what the App meant.
   const source = unwrap(value);
@@ -142,7 +142,7 @@ function unwrap(value: unknown): unknown {
   return value;
 }
 
-export function fromY(value: unknown, writable: Writable): unknown {
+function fromY(value: unknown, writable: Writable): unknown {
   if (value instanceof Y.Map) return mapProxy(value, writable);
   if (value instanceof Y.Array) return arrayProxy(value, writable);
   if (value instanceof Y.Text) return value.toString();
@@ -207,7 +207,7 @@ function index(key: string | symbol): number | null {
   return Number(key);
 }
 
-export function arrayProxy(array: Y.Array<unknown>, writable: Writable): unknown[] {
+function arrayProxy(array: Y.Array<unknown>, writable: Writable): unknown[] {
   const cached = proxiesOf(writable).get(array);
   if (cached) return cached as unknown[];
   const items = () => array.toArray().map((item) => fromY(item, writable));

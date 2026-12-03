@@ -20,7 +20,7 @@ import './AgentHarnessIdentity.css'
  * ⇒ 一档一个字形;着色见 `AgentHarnessIdentity.css`。
  * ❌ 别把 `gugu-cloud` 加进 `agentIcons`:那张表是 agent **插件**的品牌资产,云 agent 不是插件。
  */
-const FALLBACK_GLYPHS: Readonly<Record<string, IconComponent>> = {
+const FALLBACK_GLYPHS: Readonly<Record<string, IconComponent | undefined>> = {
   pending: Clock,
   removed: UserMinus,
   unavailable: CircleAlert,

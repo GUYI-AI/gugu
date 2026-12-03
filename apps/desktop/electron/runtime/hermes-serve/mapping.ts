@@ -19,7 +19,7 @@ const text = (value: string) => ({ type: 'content', content: { type: 'text', tex
 
 // ── tools ──────────────────────────────────────────────────────────────────────
 
-export function toolKind(name: string): string {
+function toolKind(name: string): string {
   if (name === 'terminal' || name === 'execute_code' || name === 'process') return 'execute';
   if (name === 'read_file') return 'read';
   if (name === 'write_file' || name === 'patch' || name === 'skill_manage') return 'edit';

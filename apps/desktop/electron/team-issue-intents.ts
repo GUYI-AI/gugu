@@ -38,8 +38,8 @@ function fingerprint(slot: TeamIssueSlot) {
 }
 function validate(intent: TeamIssueIntent, slot: TeamIssueSlot): TeamIssueIntent {
   if (typeof intent?.auth_session_id !== 'string' || !intent.auth_session_id) throw new TeamFundingError('team_task_auth_session_changed')
-  const b = intent?.body
-  if (intent?.version !== 1 || intent.fingerprint !== fingerprint(slot) || !uuid.test(intent.idempotency_key) || !b
+  const b = intent.body
+  if (intent.version !== 1 || intent.fingerprint !== fingerprint(slot) || !uuid.test(intent.idempotency_key) || !b
     || b.action !== 'issue' || b.agent_user_id !== slot.agentUserId || b.engine_id !== slot.engineId || b.model_id !== slot.modelId
     || b.protocol !== slot.protocol || b.provider_session_id !== slot.providerSessionId
     || (b.keep_from_session_id ?? null) !== slot.keepFromAccessSessionId || b.member_identity_id !== slot.actorUserId

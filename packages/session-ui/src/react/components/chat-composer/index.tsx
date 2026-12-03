@@ -49,21 +49,18 @@ export type {
   ComposerEffortItem,
   ComposerEffortOption,
   ComposerModelFact,
-  ComposerModelGroup,
   ComposerModelItem,
   ComposerModelOption,
   ComposerModelUnlock,
   ComposerModelUpgrade,
   ComposerNotice,
   ComposerNoticeVariant,
-  ComposerPermissionModeItem,
   ComposerPermissionModeOption,
 } from './composer-options';
 export { stopReasonNotice } from './composer-notice';
 export {
   PASTED_TEXT_AS_FILE_MIN_CHARS,
   formatAttachmentSize,
-  isImageFile,
   pastedTextFile,
 } from './composer-attachment-file';
 export { ComposerAttachmentChip } from './composer-attachment-chip';
@@ -76,12 +73,10 @@ export {
 export type { AttachmentPreviewKind, AttachmentPreviewText } from './composer-attachment-preview';
 export {
   ComposerModelMenu,
-  modelTitle,
   resolveComposerModelPanel,
 } from './composer-model-menu';
-export type { ComposerModelPanel } from './composer-model-menu';
-export { ComposerAgentSelector, buildAgentGroups } from './composer-agent-selector';
-export type { AgentGroup, ComposerAgentSelectorProps } from './composer-agent-selector';
+export { ComposerAgentSelector } from './composer-agent-selector';
+export type { ComposerAgentSelectorProps } from './composer-agent-selector';
 
 import type {
   ComposerAgentOption,

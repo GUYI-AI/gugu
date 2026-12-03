@@ -301,7 +301,7 @@ export function listSessionSchedules(sessionIds?: readonly string[], now = Date.
   for (const row of db
     .select({
       automationId: automationRuns.automationId,
-      at: sql<number>`min(${automationRuns.scheduledAt})`,
+      at: sql<number | null>`min(${automationRuns.scheduledAt})`,
     })
     .from(automationRuns)
     .where(and(inArray(automationRuns.automationId, ids), eq(automationRuns.status, 'scheduled')))
@@ -365,11 +365,11 @@ export function listSessionSchedules(sessionIds?: readonly string[], now = Date.
 }
 
 export async function getAutomation(id: string): Promise<Automation | null> {
-  const [row] = await db
+  const row = (await db
     .select()
     .from(automations)
     .where(and(eq(automations.id, id), isNull(automations.deletedAt)))
-    .limit(1);
+    .limit(1)).at(0);
   const automation = row ? mapAutomationRowSafely(row) : null;
   if (!automation?.agentSessionId) return automation;
   return (await withAgentSessions([automation]))[0]!;
@@ -496,21 +496,21 @@ export async function updateAutomationSettings(
   }
 
   return db.transaction((tx) => {
-    const [existingRow] = tx
+    const existingRow = tx
       .select()
       .from(automations)
       .where(and(eq(automations.id, id), isNull(automations.deletedAt)))
       .limit(1)
-      .all();
+      .all().at(0);
     if (!existingRow) return null;
 
     const values = automationSettingsValues(mapAutomationRow(existingRow), patch);
-    const [row] = tx
+    const row = tx
       .update(automations)
       .set(values)
       .where(eq(automations.id, id))
       .returning()
-      .all();
+      .all().at(0);
     return row ? mapAutomationRow(row) : null;
   });
 }
@@ -554,11 +554,11 @@ function automationSettingsValues(existing: Automation, patch: UpdateAutomationS
 }
 
 export async function renameAutomation(id: string, name: string): Promise<Automation | null> {
-  const [row] = await db
+  const row = (await db
     .update(automations)
     .set({ name: name.trim(), updatedAt: Date.now() })
     .where(and(eq(automations.id, id), isNull(automations.deletedAt)))
-    .returning();
+    .returning()).at(0);
   return row ? mapAutomationRow(row) : null;
 }
 
@@ -584,11 +584,11 @@ export async function setAutomationEnabled(
   if (existing.projectId == null && !existing.agentSessionId && enabled) {
     throw new Error('no_project_attached');
   }
-  const [row] = await db
+  const row = (await db
     .update(automations)
     .set({ enabled: enabled ? 1 : 0, updatedAt: Date.now() })
     .where(eq(automations.id, id))
-    .returning();
+    .returning()).at(0);
   return row ? mapAutomationRow(row) : null;
 }
 
@@ -612,7 +612,7 @@ export async function closeSpentOneTimeAutomation(
   const automation = await getAutomation(automationId);
   const at = automation?.triggerConfig?.at;
   if (!automation?.enabled || at == null || at > now) return false;
-  const [unfinished] = await db
+  const unfinished = (await db
     .select({ id: automationRuns.id })
     .from(automationRuns)
     .where(
@@ -621,7 +621,7 @@ export async function closeSpentOneTimeAutomation(
         inArray(automationRuns.status, UNFINISHED_RUN_STATUSES)
       )
     )
-    .limit(1);
+    .limit(1)).at(0);
   if (unfinished) return false;
   await db
     .update(automations)
@@ -752,7 +752,7 @@ export async function scheduleAutomationRun(input: {
   const triggerSnap = JSON.stringify(input.triggerConfigSnapshot);
   const convSnap = JSON.stringify(input.agentConfigSnapshot);
   const sessionSnap = input.sessionConfigSnapshot ? JSON.stringify(input.sessionConfigSnapshot) : null;
-  const [run] = writeRuns(Date.now(), () => db.all<AutomationRunRow>(sql`
+  return writeRuns(Date.now(), () => db.all<AutomationRunRow>(sql`
     INSERT INTO automation_runs (
       id, automation_id, scheduled_at, deadline_at, status, trigger_kind,
       trigger_config_snapshot, agent_config_snapshot, session_config_snapshot,
@@ -787,8 +787,7 @@ export async function scheduleAutomationRun(input: {
       trigger_config_snapshot AS triggerConfigSnapshot,
       agent_config_snapshot AS agentConfigSnapshot,
       session_config_snapshot AS sessionConfigSnapshot
-  `));
-  return run ?? null;
+  `)).at(0) ?? null;
 }
 
 export async function listQueuedRuns(limit = 100, attemptedRuns: readonly string[] = []): Promise<
@@ -823,7 +822,7 @@ export async function startCreatingSession(
   id: string,
   now = Date.now()
 ): Promise<AutomationRun | null> {
-  const [run] = writeRuns(now, () => db.all<AutomationRunRow>(sql`
+  return writeRuns(now, () => db.all<AutomationRunRow>(sql`
     UPDATE automation_runs
     SET status = 'creating_session', started_at = COALESCE(started_at, ${now})
     WHERE id = ${id}
@@ -843,8 +842,7 @@ export async function startCreatingSession(
       trigger_config_snapshot AS triggerConfigSnapshot,
       agent_config_snapshot AS agentConfigSnapshot,
       session_config_snapshot AS sessionConfigSnapshot
-  `));
-  return run ?? null;
+  `)).at(0) ?? null;
 }
 
 type AutomationRunCleanupTarget = {
@@ -937,13 +935,12 @@ export async function updateRun(
     ...rest,
     ...(error !== undefined ? { error: error ? JSON.stringify(error) : null } : {}),
   };
-  const [run] = writeRuns(Date.now(), () => db
+  return writeRuns(Date.now(), () => db
     .update(automationRuns)
     .set(dbValues)
     .where(eq(automationRuns.id, id))
     .returning()
-    .all());
-  return run ?? null;
+    .all()).at(0) ?? null;
 }
 
 export async function findRunsStuckInCreatingSession(): Promise<Array<{ id: string; agentSessionId: string | null }>> {
@@ -974,12 +971,12 @@ export function findRunsStuckInStartingAgent() {
 }
 
 export async function getRun(id: string): Promise<AutomationRun | null> {
-  const [row] = await db
+  const row = (await db
     .select({ run: automationRuns, sessionId: sessions.id })
     .from(automationRuns)
     .leftJoin(sessions, eq(sessions.automationRunId, automationRuns.id))
     .where(eq(automationRuns.id, id))
-    .limit(1);
+    .limit(1)).at(0);
   return row ? mapAutomationRunRow(row.run, row.sessionId) : null;
 }
 

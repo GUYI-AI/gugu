@@ -1,8 +1,9 @@
 /* eslint-disable react-refresh/only-export-components -- compound component namespace is intentional. */
 
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
-import type { CSSProperties } from 'react'
+import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { Info } from '@/lib/icons'
 import { popupMotion } from './variants'
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics'
 import { OpenLayer, UiPortalContainerProvider, useUiPopupZIndex, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
@@ -20,10 +21,14 @@ function Portal(props: PopoverPrimitive.Portal.Props) {
   return <PopoverPrimitive.Portal container={useUiPortalContainer()} {...props} />
 }
 
-function Root<Payload = unknown>({ onOpenChange, ...props }: PopoverPrimitive.Root.Props<Payload>) {
-  return <PopoverPrimitive.Root<Payload> {...props} onOpenChange={(next, details) => {
+export function PopoverRoot<Payload = unknown>({ onOpenChange, ...props }: PopoverPrimitive.Root.Props<Payload>) {
+  return <PopoverPrimitive.Root<Payload> data-slot="popover" {...props} onOpenChange={(next, details) => {
     try { onOpenChange?.(next, details) } finally { noteOverlayRequest(details, 'app-popover', next) }
   }} />
+}
+
+export function PopoverTrigger<Payload = unknown>(props: PopoverPrimitive.Trigger.Props<Payload>) {
+  return <PopoverPrimitive.Trigger<Payload> data-slot="popover-trigger" {...props} />
 }
 
 function Positioner({
@@ -78,9 +83,41 @@ function Close({
   return <PopoverPrimitive.Close data-slot="popover-close" className={className} {...props} />
 }
 
+type PopoverPosition = Pick<PopoverPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'sideOffset' | 'anchor'>
+
+export function PopoverContent({ align = 'center', alignOffset = 0, side = 'bottom', sideOffset = 4, anchor, className, ...props }:
+  ComponentProps<typeof Popup> & PopoverPosition) {
+  return (
+    <Portal>
+      <Positioner align={align} alignOffset={alignOffset} side={side} sideOffset={sideOffset} anchor={anchor}>
+        <Popup data-slot="popover-content" className={cn('flex flex-col gap-4 overflow-hidden rounded-[var(--radius-surface)] bg-[var(--popover)] p-4 text-sm text-[var(--text-primary)] shadow-[var(--shadow-lift)]', className)} {...props} />
+      </Positioner>
+    </Portal>
+  )
+}
+
+export function PopoverTitle({ className, ...props }: PopoverPrimitive.Title.Props) {
+  return <PopoverPrimitive.Title data-slot="popover-title" className={cn('font-medium', className)} {...props} />
+}
+
+/** Settings explanations open on hover and also on touch, so they use a popover. */
+export function InfoTooltip({ label, content, contentClassName = 'max-w-xs' }:
+  { label: string; content: ReactNode; contentClassName?: string }) {
+  return (
+    <PopoverRoot>
+      <PopoverTrigger openOnHover delay={150} aria-label={label}
+        className="text-foreground-muted inline-flex h-4 w-4 items-center justify-center transition-colors hover:text-foreground active:opacity-70">
+        <Info className="h-3.5 w-3.5" aria-hidden="true" />
+      </PopoverTrigger>
+      {/* The settings portal layer is zero-width. Measure the words up to their own width limit. */}
+      <PopoverContent side="top" className={cn('w-max gap-0 px-3 py-1 text-xs', contentClassName)}>{content}</PopoverContent>
+    </PopoverRoot>
+  )
+}
+
 /** Gugu popover composition: Base UI owns dismissal/positioning, call sites own content. */
 export const Popover = {
-  Root,
+  Root: PopoverRoot,
   Title: PopoverPrimitive.Title,
   Description: PopoverPrimitive.Description,
   Trigger: PopoverPrimitive.Trigger,

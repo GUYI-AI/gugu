@@ -9,7 +9,7 @@ const TOKEN_ENVS = ['COPILOT_GITHUB_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN'] as const
 const BYOK_ENVS = ['COPILOT_PROVIDER_BASE_URL', 'COPILOT_PROVIDER_API_KEY', 'COPILOT_MODEL'] as const;
 const GH_TIMEOUT_MS = 10_000;
 
-const present = (ctx: AgentAuthContext, name: string) => Boolean(ctx.env?.[name]?.trim());
+const present = (ctx: AgentAuthContext, name: string) => Boolean(ctx.env[name]?.trim());
 
 /**
  * #2507 Copilot 登没登,照它自己选凭据的先后判(1.0.109 隔离环境实测):

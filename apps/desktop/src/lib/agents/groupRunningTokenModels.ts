@@ -51,7 +51,7 @@ function selectGroupRunningAgents<T extends { id: string }>(input: {
   const spoke = (id: string) => input.spokeAt?.[id] ?? -Infinity
   return input.agents
     .filter((agent) => isTransientAgentConversationStatus(input.statuses[agent.id] ?? 'offline'))
-    .sort((a, b) => (spoke(b.id) - spoke(a.id) || 0) || Number(isOwn(b.id)) - Number(isOwn(a.id)))
+    .sort((a, b) => spoke(b.id) - spoke(a.id) || Number(isOwn(b.id)) - Number(isOwn(a.id)))
 }
 
 function isOwnAgent(input: {

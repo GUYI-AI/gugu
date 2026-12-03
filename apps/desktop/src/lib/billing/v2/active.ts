@@ -17,7 +17,7 @@ function requireActive(meta: CreditUnitMeta | null): asserts meta is CreditUnitM
   if (priceState(meta) !== 'v2-active') throw new CreditV2StateError('not-active')
 }
 
-export function quotaProjection(row: QuotaWindowsV2): QuotaWindows {
+function quotaProjection(row: QuotaWindowsV2): QuotaWindows {
   return {
     plan_id: row.planId, period_credits: row.periodCredits, period_used: row.periodUsed,
     outstanding_credits: row.outstandingCredits, credits_per_usd: row.creditsPerUsd,

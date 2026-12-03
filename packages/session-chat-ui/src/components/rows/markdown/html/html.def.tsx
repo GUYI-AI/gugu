@@ -113,7 +113,7 @@ function highlightNestedCode(root: HTMLElement, caches: ChatCaches): void {
   for (const code of root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')) {
     const lang = /language-(\S+)/.exec(code.className)?.[1];
     if (!lang) continue;
-    void caches.highlightWhenReady(code.textContent ?? '', lang).then((result) => {
+    void caches.highlightWhenReady(code.textContent, lang).then((result) => {
       if (result && code.isConnected) paintHighlight(code, result);
     });
   }
@@ -163,7 +163,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
       if (mention.dataset.mentionKind === 'file' && commands().onOpenLink?.(mention.dataset.mentionId ?? '')) return;
       commands().onClickMention?.({
         id: mention.dataset.mentionId ?? '',
-        label: mention.dataset.mentionLabel ?? mention.textContent ?? '',
+        label: mention.dataset.mentionLabel ?? mention.textContent,
         kind: mention.dataset.mentionKind as MentionKind,
         itemId: props.node.layout.id,
         source: 'prose-mention',

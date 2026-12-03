@@ -2,7 +2,6 @@ import { useState, type ReactNode } from 'react'
 import { replica, useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import { formatBytes } from '@gugu/core/cloud/serverMachineHealth'
 import { Monitor } from '@/lib/icons'
 import { FileMark } from '@gugu/session-ui/file-mark'
@@ -49,15 +48,27 @@ export function FileStorageDashboard() {
   const [busy, setBusy] = useState(false)
   const [all, setAll] = useState(false)
   const [sort, setSort] = useState<StorageSort>({ key: 'expires', dir: 1 })
-  // The ⓘ is the session page's InfoTooltip: its popup lands in the skin layer SessionUiTheme puts at the end of the
-  // dashboard, inside the Settings dialog, as the session-page sections' do — not behind the dialog on <body>.
-  // The settings panel sits at --z-settings; its popups go above it (as AddServerPanel's list). Portaled out of
-  // the dashboard, the popup takes .gg-usage itself for the class colors.
+  // SessionUiTheme puts InfoTooltip above --z-settings inside the dialog, as in AddServerPanel.
+  // The portaled popup uses .gg-usage itself for the file class colors.
   const { theme } = useTheme()
 
   const load = () => { setFailed(''); void fileStorageOverview.refresh() }
-
-  if (!overview) return storageLoading(failed, load, t)
+  if (!overview) return failed
+    ? <SettingsGroup title={t('fileStorage.dashboard.title')}>
+        <SettingsRow description={failed} control={<Button variant="secondary" size="sm" onClick={load}>{t('fileStorage.retry')}</Button>} />
+      </SettingsGroup>
+    // Not read yet: the usage line's own rows (total and button, bar, legend), each a placeholder its height, so the line
+    // lands without moving the settings below; the list of expiring files comes only with files.
+    : <div aria-busy="true" data-testid="file-storage-loading">
+        <div className="flex items-end justify-between gap-4">
+          <Unknown className="h-7 w-24" />
+          <Unknown className="h-[var(--control-h-sm)] w-28 max-[719px]:h-[var(--control-h-touch)]" />
+        </div>
+        <Unknown className="mt-[10px] block h-[10px] w-full" />
+        <div className="mt-[10px] flex flex-wrap gap-5 text-[length:var(--font-caption)]">
+          {CLASSES.map((name) => <Unknown key={name} className="w-36" />)}
+        </div>
+      </div>
   const size = (bytes: number) => formatBytes(Number(bytes))
   const classLabel = (name: FileStorageClass) => t(`fileStorage.dashboard.classes.${name}`)
   const groupName = (chatId: string) => overview.groups.find((group) => group.chat_id === chatId)?.name ?? chatId.slice(0, 8)
@@ -210,25 +221,6 @@ export function FileStorageDashboard() {
       )}
     </>, 'file-storage-expiring')
   }
-}
-
-function storageLoading(failed: string, load: () => void, t: TFunction<'settings'>) {
-  return failed
-    ? <SettingsGroup title={t('fileStorage.dashboard.title')}>
-        <SettingsRow description={failed} control={<Button variant="secondary" size="sm" onClick={load}>{t('fileStorage.retry')}</Button>} />
-      </SettingsGroup>
-    // Not read yet: the usage line's own rows (total and button, bar, legend), each a placeholder its height, so the line
-    // lands without moving the settings below; the list of expiring files comes only with files.
-    : <div aria-busy="true" data-testid="file-storage-loading">
-        <div className="flex items-end justify-between gap-4">
-          <Unknown className="h-7 w-24" />
-          <Unknown className="h-[var(--control-h-sm)] w-28 max-[719px]:h-[var(--control-h-touch)]" />
-        </div>
-        <Unknown className="mt-[10px] block h-[10px] w-full" />
-        <div className="mt-[10px] flex flex-wrap gap-5 text-[length:var(--font-caption)]">
-          {CLASSES.map((name) => <Unknown key={name} className="w-36" />)}
-        </div>
-      </div>
 }
 
 function storageBarSegments(overview: FileStorageOverview) {

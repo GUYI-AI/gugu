@@ -107,7 +107,7 @@ export const DataImportSection = observer(function DataImportSection({
   if (local) {
     for (const [index, provider] of durableProviders.entries()) {
       const reading = durable[index]
-      if (reading?.state !== 'value' || reading.value.length === 0) continue
+      if (reading.state !== 'value' || reading.value.length === 0) continue
       const shownIds = new Set(history.filter((group) => group.provider.id === provider.id).flatMap((group) => group.entries.map(({ sessionId }) => sessionId)))
       const entries = reading.value.filter(({ sessionId }) => !shownIds.has(sessionId))
       if (entries.length > 0) history.push({

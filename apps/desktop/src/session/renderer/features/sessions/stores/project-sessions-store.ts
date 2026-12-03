@@ -35,7 +35,6 @@ import type {
 import type { SessionViewSnapshot } from '@shared/view-state';
 import { SessionCreationFailedError, type SessionFailure } from './session-failure';
 
-export { SessionCreationFailedError };
 import {
   createUnprovisionedSession,
   createUnregisteredSession,

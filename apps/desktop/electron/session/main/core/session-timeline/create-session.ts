@@ -357,12 +357,12 @@ export async function createModels(
     const hostReviewer = hostReview?.ok ? hostReview.reviewer : undefined;
     const reviewByHaiku = hostReviewer?.kind === 'connection' && hostReviewer.byHaiku === true;
     const reviewReason = hostReview && !hostReview.ok ? reviewer.CLAUDE_REVIEW_REASON_KEYS[hostReview.reason] : undefined;
-    const cliVersion = state.kind === 'ready' || state.kind === 'auth-required' ? state.cliVersion : undefined;
+    const { cliVersion, permissionModes: native } = state.kind === 'ready' || state.kind === 'auth-required' ? state : {};
     const floor = agent.capabilities?.autoApprove?.modes?.['ai-review']?.reviewRequirements?.minimumCliVersion;
     const versionTooOld = cliVersion && floor && cliVersion.split('.').reduce((n, part) => n * 10000 + Number(part), 0) < floor.split('.').reduce((n, part) => n * 10000 + Number(part), 0);
     const permissionOptions = buildSessionPermissionOptions({
       modeMap: agent.capabilities?.autoApprove?.modes,
-      native: state.kind === 'ready' || state.kind === 'auth-required' ? state.permissionModes : undefined,
+      native,
       structuralFullAccess: request.harness === 'grok',
       leg: sessionpageLegOfView(view.view),
       review: { allowed: reviewAllowed, byHaiku: reviewByHaiku,

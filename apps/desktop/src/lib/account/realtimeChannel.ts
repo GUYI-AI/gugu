@@ -39,7 +39,6 @@ export type PrivateTopicHandle = {
   eventName: string
   listenerId: number
 }
-export type PrivateUserEventBusHandle = PrivateTopicHandle
 
 type PrivateUserEventBusOptions = {
   onSubscribed?: () => void
@@ -146,11 +145,11 @@ export function subscribePrivateUserEventBus(
   eventName: string,
   onEvent: (payload: unknown) => void,
   options: PrivateUserEventBusOptions = {},
-): PrivateUserEventBusHandle {
+): PrivateTopicHandle {
   return subscribePrivateTopic(`gugu:user:${userId}:events`, eventName, onEvent, options)
 }
 
-export const unsubscribePrivateUserEventBus = (handle: PrivateUserEventBusHandle): void => unsubscribePrivateTopic(handle)
+export { unsubscribePrivateTopic as unsubscribePrivateUserEventBus, type PrivateTopicHandle as PrivateUserEventBusHandle }
 
 /** Listen to one event of a private topic; the topic's channel is opened with its first listener and closed with its last. */
 export function subscribePrivateTopic(

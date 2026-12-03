@@ -23,7 +23,7 @@ import { supportedCliIntegrations } from '@shared/integration-cli-platform';
 
 export type IntegrationMetadata = Awaited<ReturnType<typeof rpc.integrations.list>>[number] & { metadataOnly?: true; summaryNameMissing?: boolean; catalogVersion?: string };
 export type CliLoginStartResult = Awaited<ReturnType<typeof rpc.integrations.cliLoginStart>>;
-export type CliLoginWaitResult = Awaited<ReturnType<typeof rpc.integrations.cliLoginWait>>;
+type CliLoginWaitResult = Awaited<ReturnType<typeof rpc.integrations.cliLoginWait>>;
 
 type ConnectionStatusByIntegration = Partial<Record<string, ConnectionStatus>>;
 

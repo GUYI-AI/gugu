@@ -7,14 +7,8 @@ import { appsService } from './apps-root';
 import { configureAppSession } from './app-session';
 import { hardenAppWebviewPreferences, isAllowedAppNavigation, resolveAppBridgePreload } from '../app-pages/webview';
 import { presentAppSurface } from './app-surface-presentation';
-import type { bindAppSurface, unbindAppSurface, updateAppSurfaceLayout, updateAppSurfaceData } from './app-bridge';
-
-type AppSurfaceBindings = {
-  bindAppSurface: typeof bindAppSurface;
-  unbindAppSurface: typeof unbindAppSurface;
-  updateAppSurfaceLayout: typeof updateAppSurfaceLayout;
-  updateAppSurfaceData: typeof updateAppSurfaceData;
-};
+type AppSurfaceBindings = Pick<typeof import('./app-bridge'),
+  'bindAppSurface' | 'unbindAppSurface' | 'updateAppSurfaceLayout' | 'updateAppSurfaceData'>;
 
 function displayBounds(bounds: AppSurfaceBounds): AppSurfaceBounds {
   const display = screen.getDisplayMatching(bounds).workArea;
@@ -58,9 +52,8 @@ export function createInstalledAppSurfaces(bridge: AppSurfaceBindings): Installe
     const contents = win.webContents, pageId = contents.id;
     let stopped = false;
     const close = () => { if (stopped) return; stopped = true; if (!win.isDestroyed()) win.destroy(); };
-    const abort = () => close();
-    signal.addEventListener('abort', abort, { once: true });
-    if (signal.aborted) abort();
+    signal.addEventListener('abort', close, { once: true });
+    if (signal.aborted) close();
     try {
       signal.throwIfAborted();
       if (options.decorative) {
@@ -109,11 +102,10 @@ export function createInstalledAppSurfaces(bridge: AppSurfaceBindings): Installe
           if (Object.hasOwn(update, 'data')) bridge.updateAppSurfaceData(pageId, id, update.data);
         } };
     } catch (error) { close(); throw error; }
-    finally { signal.removeEventListener('abort', abort); }
+    finally { signal.removeEventListener('abort', close); }
   }, error => log.warn('App surface could not be displayed or closed', { error: String(error) }));
 
   sessionEvents.on('session:archived', sessionId => installedAppSurfaces.closeScope({ sessionId }));
   projectEvents.on('project:deleted', projectId => installedAppSurfaces.closeScope({ projectId }));
-
   return installedAppSurfaces;
 }

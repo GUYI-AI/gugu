@@ -13,7 +13,7 @@ import { personId, placeOf } from './app-runtime-protocol';
  * what came before they could see it are not there. ❌ No second filter here.
  */
 
-export interface AppMessage {
+interface AppMessage {
   /** What `gugu.showMessage(id)` takes. */
   id: string;
   seq: number;
@@ -29,7 +29,7 @@ export interface AppMessage {
   refs: { file: string; at?: Record<string, string> }[];
 }
 
-export interface AppMessagesPage {
+interface AppMessagesPage {
   messages: AppMessage[];
   /** Pass it back as `before` for the page older than this one; null when there is none. */
   next: number | null;

@@ -12,7 +12,7 @@ export type FillSource = 'saved' | 'given' | 'missing'
 const ACCOUNT = ['账号', 'account', 'username', '用户名'], PASSWORD = ['密码', 'password']
 export const invalid = (error: string): FillInvalid => ({ status: 'invalid_request', retry: false, error })
 /** The person's name for a value: 账号 and 密码 for the login pair, else what the Agent called it. */
-export const fillName = (field: string) => { const key = field.trim().toLowerCase(); return ACCOUNT.includes(key) ? '账号' : PASSWORD.includes(key) ? '密码' : field.trim() }
+const fillName = (field: string) => { const key = field.trim().toLowerCase(); return ACCOUNT.includes(key) ? '账号' : PASSWORD.includes(key) ? '密码' : field.trim() }
 
 function savedFillValue(item: PasswordItem | undefined, field: PasswordItem['fields'][number] | undefined,
   entry: FillEntry, key: string, password: boolean): VaultFillValue | undefined {

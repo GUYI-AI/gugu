@@ -46,7 +46,7 @@ const hermesMemory = {
   ],
 } satisfies AgentMemoryDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'hermes',
     name: 'Hermes Agent',

@@ -160,7 +160,7 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
  * - `read-only`: a write to a file opened read-only;
  * - `file-unavailable`: `files.open(…)` got no answer from the file service in time (摩擦单 F28): the message says at which step.
  */
-export type GuguErrorCode = BridgeErrorCode | 'file-unavailable';
+type GuguErrorCode = BridgeErrorCode | 'file-unavailable';
 
 export function guguError(code: GuguErrorCode, message: string, detail?: ErrorDetail): Error & { code: GuguErrorCode; detail?: ErrorDetail } {
   const error = new Error(message) as Error & { code: GuguErrorCode; detail?: ErrorDetail };
@@ -174,7 +174,7 @@ export function guguError(code: GuguErrorCode, message: string, detail?: ErrorDe
  * The preload rejects with a plain `{ code, message }` because contextBridge would strip `code`
  * from an Error (extension-bridge-preload.ts `call`).
  */
-export function rethrowCoded(reason: unknown): never {
+function rethrowCoded(reason: unknown): never {
   if (reason && typeof reason === 'object' && !(reason instanceof Error)) {
     const { code, message, detail } = reason as { code?: unknown; message?: unknown; detail?: ErrorDetail };
     if (typeof code === 'string' && typeof message === 'string') throw guguError(code as GuguErrorCode, message, detail);

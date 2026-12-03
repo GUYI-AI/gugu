@@ -345,7 +345,7 @@ const realSend: RendezvousSend = (sockPath, text, wallMs, beforeAdmission) =>
           beforeAdmission?.()
           const payload = `${JSON.stringify({ type: 'reply', text })}\n${JSON.stringify({ type: 'repaint' })}\n`
           bytesWritten = Buffer.byteLength(payload, 'utf8')
-          conn?.write(payload)
+          conn.write(payload)
         } catch (error) {
           done({ ok: false, error: 'host admission revoked before rendezvous write' }, error)
         }
@@ -613,9 +613,8 @@ class ClaudeSessionDeliveryRegistry {
       if (backoffMs === undefined) break
       await wait(backoffMs)
     }
-    const error = last.ok ? '未知原因' : last.error
-    const message = `[sessionpage] claude 投递失败:session=${sessionId}:attempts=${attempted}:${error}`
-    if (!last.ok && last.unavailable) throw new ClaudeSessionUnavailableError(message)
+    const message = `[sessionpage] claude 投递失败:session=${sessionId}:attempts=${attempted}:${last.error}`
+    if (last.unavailable) throw new ClaudeSessionUnavailableError(message)
     throw new Error(message)
   }
 

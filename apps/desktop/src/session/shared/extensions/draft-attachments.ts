@@ -6,7 +6,7 @@ import { z } from 'zod';
  * with the personal assistant (retired-words.ts).
  */
 export type DraftAttachment = { file: string };
-export const DRAFT_ATTACHMENTS_MAX = 9;
+const DRAFT_ATTACHMENTS_MAX = 9;
 
 const attachmentSchema = z.strictObject({ file: z.string().min(1).max(512) });
 /** A binding draft's `attach`, checked: at most nine, each a path of the bound conversation's folder. */

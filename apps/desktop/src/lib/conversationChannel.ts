@@ -24,7 +24,7 @@ export type RoomVersions = Record<RoomKind, number>
 export type NumberedEvent =
   | { kind: 'message'; ev: number; message: ChannelMessage }
   | { kind: 'hidden'; ev: number; seq: number }
-export type ConversationEvent = NumberedEvent
+type ConversationEvent = NumberedEvent
   | { kind: 'read'; user_id: string; last_read_seq: number }
   | { kind: 'room'; room: RoomKind; v: number }
 
@@ -68,7 +68,7 @@ export function readConversationEvent(chatId: string, event: string, payload: un
   }
 }
 
-export type ConversationPorts = {
+type ConversationPorts = {
   /** Read the conversation once (open_chat), landing what it answers; resolves to the number and room versions it is as of. */
   open: () => Promise<{ ev: number; room: RoomVersions }>
   /** Land events from just after `from` through `to`, gapless, in order. */
@@ -92,13 +92,13 @@ export type ConversationPorts = {
  * (not opened yet, or a failed read dropped it), the wake opens the conversation instead of waiting for the channel.
  */
 /** Each attached conversation, by viewer and chat: the number its events are applied through (null: not opened yet). */
-const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<void> | undefined }>()
+const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<boolean> | undefined }>()
 /** Every event of the conversation up to this number is in the store; null when its channel is not attached and open. */
 export const heldConversationEv = (viewerId: string, chatId: string): number | null => attached.get(`${viewerId}:${chatId}`)?.held() ?? null
 /** Settles when an attached conversation's first open has answered (or failed, or it was stopped); at once if not attached. */
 export const conversationOpened = (viewerId: string, chatId: string): Promise<void> => attached.get(`${viewerId}:${chatId}`)?.opened ?? Promise.resolve()
-/** Only a subscribed channel with a failed open needs its cursor restored; other refreshes keep their page read. */
-export const reopenConversation = (viewerId: string, chatId: string): Promise<void> | undefined => attached.get(`${viewerId}:${chatId}`)?.reopen()
+/** After the first open settles, restore a failed subscribed cursor; other refreshes keep their page read. */
+export const reopenConversation = (viewerId: string, chatId: string): Promise<boolean> | undefined => attached.get(`${viewerId}:${chatId}`)?.reopen()
 
 export function attachConversationChannel<Handle>(chatId: string, viewerId: string, topics: TopicPort<Handle>,
   ports: ConversationPorts): { stop: () => void; reopen: () => void } {
@@ -182,7 +182,8 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
   let subscribedOnce = false
   const key = `${viewerId}:${chatId}`
   const reopen = () => subscribedOnce ? serial(async () => { pending.clear(); held = null; await open() }) : Promise.resolve()
-  const entry = { held: () => held, opened, reopen: () => subscribedOnce && held === null ? reopen() : undefined }
+  const entry = { held: () => held, opened, reopen: () => subscribedOnce
+    ? opened.then(() => held === null ? reopen().then(() => true) : false) : undefined }
   attached.set(key, entry)
   /**
    * Bring the conversation current: read it from the number held (what the channel carried while it was down), or open

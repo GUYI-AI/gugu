@@ -19,7 +19,7 @@ export type ShellIdentity = {
   retiredAssistantChatId: string | null
 }
 
-export interface ShellIdentityBridge {
+interface ShellIdentityBridge {
   getSnapshot(): ShellIdentity | null
   subscribe(listener: () => void): () => void
 }

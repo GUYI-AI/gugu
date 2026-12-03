@@ -12,7 +12,7 @@ import { appState } from '@renderer/lib/stores/app-state';
 import { registerViews } from '@renderer/lib/layout/registered-views';
 
 // Define views here so we can use them in the navigate function
-export const views = {
+const views = {
   home: homeView,
   automations: automationsView,
   project: projectView,

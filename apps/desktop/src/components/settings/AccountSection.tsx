@@ -86,7 +86,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     return { kind: 'unknown' as const }
   })()
   const occupationDirty = !teamAccount && occupation.kind === 'ready' && JSON.stringify(occupation.draft) !== JSON.stringify(occupation.saved)
-  const occupationInvalid = occupation.kind === 'ready' && occupationDirty && !occupationComplete(occupation.draft)
+  const occupationInvalid = occupationDirty && !occupationComplete(occupation.draft)
 
   const dirty = nickname.trim() !== savedName || bio !== savedBio || occupationDirty
 
@@ -108,7 +108,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
       if (!res.success) { saveFailed(res.error ?? t('account.saveFailed')); return }
       next.bio = bio.trim() || null
     }
-    if (occupation.kind === 'ready' && occupationDirty) {
+    if (occupationDirty) {
       if (!occupationComplete(occupation.draft)) { saveFailed(t('account.occupationRequired')); return }
       try {
         await writeOccupation(user.id, occupation.draft)

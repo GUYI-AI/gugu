@@ -658,18 +658,14 @@ export class TextModelRegistry {
   // Diff view state — scroll/cursor preservation across diff tab switches
   // ---------------------------------------------------------------------------
 
-  private diffKey(originalUri: string, modifiedUri: string): string {
-    return diffKey(originalUri, modifiedUri);
-  }
-
   /** Remember the diff editor's viewport for this model pair (call before tearing it down). */
   saveDiffViewState(originalUri: string, modifiedUri: string, state: DiffViewState): void {
-    this.diffViewStates.set(this.diffKey(originalUri, modifiedUri), state);
+    this.diffViewStates.set(diffKey(originalUri, modifiedUri), state);
   }
 
   /** The viewport last saved for this model pair, if any. */
   restoreDiffViewState(originalUri: string, modifiedUri: string): DiffViewState | undefined {
-    return this.diffViewStates.get(this.diffKey(originalUri, modifiedUri));
+    return this.diffViewStates.get(diffKey(originalUri, modifiedUri));
   }
 
   /**

@@ -42,7 +42,7 @@ import {
 
 // ── Vars ──────────────────────────────────────────────────────────────────────
 
-export type ToolGroupVars = {
+type ToolGroupVars = {
   /** Max height (px) of the collapsed preview window. */
   windowH: number;
   /** Vertical gap (px) between consecutive children. */

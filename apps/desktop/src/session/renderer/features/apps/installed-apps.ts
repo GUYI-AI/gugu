@@ -278,7 +278,7 @@ export class InstalledApps {
 
 const built = new WeakMap<InstalledAppsList, Map<string, InstalledApps>>();
 
-export function appsOf(list: InstalledAppsList, locale: string): InstalledApps {
+function appsOf(list: InstalledAppsList, locale: string): InstalledApps {
   let byLocale = built.get(list);
   if (!byLocale) built.set(list, (byLocale = new Map()));
   let apps = byLocale.get(locale);

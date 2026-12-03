@@ -20,8 +20,7 @@ export async function refreshConversationWindow(options: {
   commit: (rows: MessageItem[], reads: Record<string, number>) => void
 }): Promise<void> {
   const { chatId, userId, revalidating, track, commit } = options
-  const reopening = reopenConversation(userId, chatId)
-  if (reopening) return reopening
+  if (await reopenConversation(userId, chatId)) return
   revalidating.add(chatId)
   try {
     const [rows, reads] = await track(chatId, Promise.all([

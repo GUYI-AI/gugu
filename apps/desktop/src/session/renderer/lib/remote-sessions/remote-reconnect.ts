@@ -3,7 +3,7 @@
 // 节奏照 VS Code(src/vs/platform/remote/common/remoteAgentConnection.ts 的 TIMES):
 // 断了立刻试一次,之后 5、5、10、10、10、10、10 秒,再往后每 30 秒一次。
 
-export const RECONNECT_DELAYS_MS = [0, 5_000, 5_000, 10_000, 10_000, 10_000, 10_000, 10_000, 30_000] as const;
+const RECONNECT_DELAYS_MS = [0, 5_000, 5_000, 10_000, 10_000, 10_000, 10_000, 10_000, 30_000] as const;
 
 /** 第 attempt 次重连(从 1 数)之前等多久。 */
 export function reconnectDelayMs(attempt: number): number {

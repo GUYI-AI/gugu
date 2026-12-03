@@ -7,12 +7,12 @@
 // 这些判据守的是 **store 怎么消费投影**,不是投影自己的代数。
 
 /** 投影认领的那组 event(替身里写一份:被 mock 的模块拿不到真常量)。 */
-export const PROJECTED_EVENTS_STUB = [
+const PROJECTED_EVENTS_STUB = [
   'chat_changed', 'chat_meta_changed', 'chat_members_changed', 'reaction_changed',
   'agent_changed', 'friendship_changed',
 ] as const
 
-export type ChatProjectionStub = {
+type ChatProjectionStub = {
   /** 服务端此刻的会话列表(hydrate 与 advance 默认都交这个)。 */
   rows: unknown[]
   identityRows: unknown[]

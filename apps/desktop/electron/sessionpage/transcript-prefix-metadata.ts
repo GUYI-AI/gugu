@@ -11,12 +11,12 @@ function nextToken(text: string, start: number): { token: string; end: number } 
       if (char === '"') return { token: text.slice(start, at + 1), end: at + 1 };
       if (char.charCodeAt(0) < 32) return null;
       if (char !== '\\') continue;
-      const escape = text[++at];
+      const escape = text.at(++at);
       if (escape === undefined) return 'partial';
       if ('"\\/bfnrt'.includes(escape)) continue;
       if (escape !== 'u') return null;
       for (let count = 0; count < 4; count++) {
-        const digit = text[++at];
+        const digit = text.at(++at);
         if (digit === undefined) return 'partial';
         if (!/[\da-fA-F]/.test(digit)) return null;
       }

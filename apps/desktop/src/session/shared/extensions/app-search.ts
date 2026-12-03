@@ -15,10 +15,10 @@ export type AppSearchState = (typeof APP_SEARCH_STATES)[number];
 
 /** An App's risk is its loudest declared permission (catalog.ts's two tiers); `none` = it declares none. */
 export const APP_RISKS = ['none', 'medium', 'high'] as const;
-export type AppRisk = 'none' | PermissionRisk;
+type AppRisk = 'none' | PermissionRisk;
 
 export const APP_SEARCH_SORTS = ['relevance', 'newest', 'updated', 'name'] as const;
-export type AppSearchSort = (typeof APP_SEARCH_SORTS)[number];
+type AppSearchSort = (typeof APP_SEARCH_SORTS)[number];
 
 export interface AppSearchRecord {
   manifest: ExtensionManifest;
@@ -31,7 +31,7 @@ export interface AppSearchRecord {
   firstPublishedAt?: string;
 }
 
-export interface AppSearchRequest {
+interface AppSearchRequest {
   query?: string;
   state?: readonly AppSearchState[];
   category?: readonly string[];
@@ -43,13 +43,13 @@ export interface AppSearchRequest {
 }
 
 /** How many records each value of a dimension has, under the query and every other dimension's filter but its own. */
-export interface AppSearchFacets {
+interface AppSearchFacets {
   state: Partial<Record<AppSearchState, number>>;
   category: Record<string, number>;
   risk: Partial<Record<AppRisk, number>>;
 }
 
-export const OTHER_CATEGORY = 'other';
+const OTHER_CATEGORY = 'other';
 
 export function appRisk(manifest: ExtensionManifest): AppRisk {
   const tiers: PermissionRisk[] = [
@@ -65,7 +65,7 @@ export function appCategories(manifest: ExtensionManifest): string[] {
 
 const suffixOf = (value: string) => (value.startsWith('.') ? value : `.${value}`).toLowerCase();
 
-export function appOpens(manifest: ExtensionManifest): string[] {
+function appOpens(manifest: ExtensionManifest): string[] {
   const suffixes = manifest.contributes.tabs.flatMap((tab) => Object.values(tab.opensFiles ?? {}).flat());
   return [...new Set(suffixes.map(suffixOf))];
 }

@@ -159,11 +159,6 @@ function updateAvailablePhase(prev: UpdatePhase): UpdatePhase {
 type UpdateBannerState = ReturnType<typeof useUpdateBannerState>
 type UpdateBannerLabels = ReturnType<typeof updateBannerLabels>
 
-function updateFailureText(failReason: UpdateErrorReason | null, t: TFunction<'main'>): string {
-  if (!failReason) return t('shell.update.errorFallback')
-  return failReason.code === 'raw' ? failReason.message : t(`shell.update.errors.${failReason.code}`)
-}
-
 function updateBannerLabels({ phase, version, failReason }: UpdateBannerState, t: TFunction<'main'>) {
   const ready = phase === 'ready'
   const downloading = phase === 'downloading'
@@ -181,7 +176,8 @@ function updateBannerLabels({ phase, version, failReason }: UpdateBannerState, t
             ? t('shell.update.availableVersion', { version: version.replace(/^v/, '') })
             : t('shell.update.availableTitle')
   const sub = failed
-    ? updateFailureText(failReason, t)
+    ? (!failReason ? t('shell.update.errorFallback')
+      : failReason.code === 'raw' ? failReason.message : t(`shell.update.errors.${failReason.code}`))
     : manualInstall
       ? t('shell.update.manualDescription')
       : ready

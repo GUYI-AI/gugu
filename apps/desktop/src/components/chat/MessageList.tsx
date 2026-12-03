@@ -30,7 +30,7 @@ import { shouldShowTimeDivider } from './messageRowTime'
 import { visibleReplyQuoteIds } from './replyQuoteVisibility'
 import { MESSAGE_SEEN_THRESHOLDS, messageSeen } from './messageSeen'
 import { useStructurallyShared } from '@/hooks/useStructurallyShared'
-import { collapseSendGroups, newestDelivered, sameAlbums, type MessageAlbums } from './messageAlbum'
+import { collapseSendGroups, newestDelivered, sameAlbums } from './messageAlbum'
 import { MessageAlbumContext } from './MessageAlbumContext'
 import { MessageQuoteSourceContext } from './messageQuoteSource'
 
@@ -395,16 +395,6 @@ const LIST_SCROLLER_STYLE: CSSProperties = { flex: 1, minHeight: 0, position: 'r
 // 与底部「N 条新消息 ↓」同一身份(强调色药丸 + 浮层阴影),位置照微信放右上角。
 const UNREAD_ABOVE_STYLE: CSSProperties = { position: 'absolute', top: 'var(--spacing-md)', right: 'var(--spacing-md)', zIndex: 'var(--z-float)', borderRadius: 'var(--radius-xl)', fontSize: 'var(--font-caption)', boxShadow: 'var(--shadow-lift)' }
 
-type UnreadAbove = { messageId: string; messageSeq: number; calls: number; onJump: () => void; onSeen?: () => void }
-
-function unreadMessageLocation(rows: readonly ChatListRowItem[], albums: MessageAlbums, unread: UnreadAbove | null | undefined) {
-  if (!unread) return { messageId: undefined, index: null }
-  const index = rows.findIndex((row) => row.message.id === unread.messageId || !!albums.get(row.message.id)?.some(member => member.id === unread.messageId))
-  if (index >= 0) return { messageId: rows[index]!.message.id, index }
-  // 未读行不在窗口里:比窗口最早一条还早 = 在上方(-1);否则是尾部对账还没回来,先不判(null)。
-  return { messageId: unread.messageId, index: rows.length > 0 && rows[0].message.seq > unread.messageSeq ? -1 : null }
-}
-
 /**
  * 列表本体:整个消息窗口按文档流排(store 已把窗口限在 MAX_WINDOW 行内),滚动机制在 lib/flowList.ts。
  * 分页 / 未读定位这些只有主线才有的东西从外面传。
@@ -439,7 +429,7 @@ export function MessageList({
   style?: CSSProperties
   /** @@@6530 这次打开时的第一条未读:在视口上方时右上角出「↑ 新消息」,点了跳过去。 */
   /** The first unread (or first call) above the viewport; calls > 0 shows their count, as the list's red number. */
-  unreadAbove?: UnreadAbove | null
+  unreadAbove?: { messageId: string; messageSeq: number; calls: number; onJump: () => void; onSeen?: () => void } | null
   /** 接在最后一条后面、随消息流一起滚的那一格(助理聊天里它在处理时的打字气泡);窗口没到最新处时不画。 */
   footer?: ReactNode
   /** A list only looked at (a preview): its rows take no input and report no reads; rowProps from readOnlyRowProps. */
@@ -510,8 +500,17 @@ export function MessageList({
   // Each mounted row's place and the count are written here: as row props, every row element would re-render on each new
   // message (the count grows, and a full loaded window slides by one, which moves every row's position).
   useLayoutEffect(() => { [...contentRef.current?.children ?? []].filter((row) => row.getAttribute('role') === 'listitem').forEach((row, i) => { row.setAttribute('aria-posinset', String(start + i + 1)); row.setAttribute('aria-setsize', String(rows.length)) }) }, [rows, start, end, resetKey])
-  const unreadLocation = unreadMessageLocation(rows, albums, unreadAbove)
-  const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadLocation.messageId, unreadLocation.index, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
+  let unreadAt: number | null = null
+  let unreadMessageId = unreadAbove?.messageId
+  if (unreadAbove) {
+    const index = rows.findIndex((row) => row.message.id === unreadAbove.messageId || !!albums.get(row.message.id)?.some(member => member.id === unreadAbove.messageId))
+    // 未读行不在窗口里:比窗口最早一条还早 = 在上方(-1);否则是尾部对账还没回来,先不判(null)。
+    if (index >= 0) {
+      unreadMessageId = rows[index]!.message.id
+      unreadAt = index
+    } else if (rows.length > 0 && rows[0].message.seq > unreadAbove.messageSeq) unreadAt = -1
+  }
+  const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadMessageId, unreadAt, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
   const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE, visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex])
   return (
     <RowStoreContext.Provider value={rowStore}>

@@ -168,7 +168,7 @@ export function removeStoredPreferences(storage: Pick<Storage, 'removeItem'>, na
   for (const name of names) storage.removeItem(STORED_PREFERENCES[name].key)
 }
 
-export type Adoption = {
+type Adoption = {
   /** The fields to write into main's setting. */
   patch: Partial<DevicePreferences>
   /** The keys preload may delete: adopted, main's own value won, or unreadable (said by main). */

@@ -1,20 +1,9 @@
 import { observer } from 'mobx-react-lite';
 import { useContext, useMemo } from 'react';
 import { PaneContext, type PaneContextValue } from '@renderer/features/tabs/pane-context';
-import type {
-  ResolvedTab,
-  TabBarItemProps,
-  TabContentProps,
-  TabEntry,
-  TabProvider,
-  TabResource,
-  TabViewContext,
-} from '@renderer/features/tabs/core/tab-provider';
+import type { ResolvedTab, TabBarItemProps, TabContentProps, TabProvider, TabResource } from '@renderer/features/tabs/core/tab-provider';
 import { createTabProvider } from '@renderer/features/tabs/core/tab-provider-registry';
-import {
-  GenericTabDragPreview,
-  GenericTabItem,
-} from '@renderer/features/tabs/tab-bar/generic-tab-item';
+import { GenericTabDragPreview, GenericTabItem } from '@renderer/features/tabs/tab-bar/generic-tab-item';
 import { extensionTabKind, parseExtensionTabKind } from '@shared/extensions/manifest';
 import type { TabHistorySnapshot } from '@shared/view-state';
 import { declaredMenuCommands, runAppCommand } from './app-commands';
@@ -135,20 +124,14 @@ function createAppTabContent(appId: string, kind: string) {
     // 并排时屏上有两枚(spec session-page「并排」):挑自己这种里亮着的那枚。
     const activeTab = host.resolvedTabs.find((tab) => tab.isActive && tab.kind === kind);
     const resource = activeTab?.resource;
-    if (
-      !activeTab ||
-      !(resource instanceof AppTabResource) ||
-      resource.appId !== appId
-    ) {
-      return null;
-    }
+    if (!activeTab || !(resource instanceof AppTabResource) || resource.appId !== appId) return null;
     const history = host.navigationOf(activeTab.tabId);
     const navigation = appTabNavigation(pane, activeTab.tabId, history);
-    const place = ctx.place;
+    const { place } = ctx;
     const sessionId = place?.kind === 'session' ? place.sessionId : undefined;
-    if (!resource.filePath) {
-      return <AppSharedSlot tabKind={kind} sessionId={sessionId} chatId={place?.kind === 'chat' ? place.chatId : undefined} tabId={activeTab.tabId} navigation={navigation} viewState={host.navigationOf(activeTab.tabId)?.pages[host.navigationOf(activeTab.tabId)!.index]?.viewState} perSession={isPerSession(kind)} />;
-    }
+    const viewState = history?.pages[history.index]?.viewState;
+    if (!resource.filePath) return <AppSharedSlot tabKind={kind} sessionId={sessionId} tabId={activeTab.tabId}
+      chatId={place?.kind === 'chat' ? place.chatId : undefined} navigation={navigation} viewState={viewState} perSession={isPerSession(kind)} />;
     return (
       <AppTabPane
         extensionId={appId}
@@ -156,7 +139,7 @@ function createAppTabContent(appId: string, kind: string) {
         sessionId={sessionId ?? null}
         tabId={activeTab.tabId}
         navigation={navigation}
-        viewState={history?.pages[history.index]?.viewState}
+        viewState={viewState}
         filePath={resource.filePath}
         {...(resource.byHost ? { byHost: true } : {})}
       />
@@ -173,14 +156,9 @@ const AppTabIcon = observer(function AppTabIcon({ kind, file }: { kind: string; 
   return <TabKindMark kind={kind} className="text-foreground-muted [&>svg]:h-3 [&>svg]:w-3" />;
 });
 
-
 function createAppTabBarItem(kind: string, titleOf: () => string) {
   // Observers: the title is read through the replica's MobX tick.
-  return observer(function AppTabBarItem({
-    tab,
-    host,
-    ctx,
-  }: TabBarItemProps<AppTabResource>) {
+  return observer(function AppTabBarItem({ tab, host, ctx }: TabBarItemProps<AppTabResource>) {
     // What the extension has said about *this* tab wins over the manifest:
     // a live title is the whole point of letting it set one. The manifest
     // title stays the fallback, so a tab is never nameless.
@@ -188,17 +166,13 @@ function createAppTabBarItem(kind: string, titleOf: () => string) {
     const sessionId = place?.kind === 'session' ? place.sessionId : null;
     const own = appSurfaceStore.state(sessionId, tab.tabId);
     // 常驻的那一格对着的是这个任务里那张常驻页,它说的话按页记;认领文件的格才各记各的。
-    const claimedFileForSurface =
-      tab.resource instanceof AppTabResource ? tab.resource.filePath : undefined;
+    const claimedFile = tab.resource instanceof AppTabResource ? tab.resource.filePath : undefined;
     const perSession = isPerSession(kind);
-    const surface = claimedFileForSurface
+    const surface = claimedFile
       ? own
       : appSurfaceStore.sharedState(residentPageKey(kind, residentPlace({ ...place, tabId: tab.tabId, perSession })));
     // GenericTabItem 是 observer(= React.memo)。每次渲染给一个新数组身份,
     // 那层 memo 就永远比不中 —— 这是「稳定引用确有理由」的那种情况。
-    // The file this tab was opened for, when a claim opened it.
-    const claimedFile =
-      tab.resource instanceof AppTabResource ? tab.resource.filePath : undefined;
     const { translate } = useSessionMessages();
     const kindCommands = useMemo(
       () => [
@@ -244,9 +218,7 @@ function createAppTabBarItem(kind: string, titleOf: () => string) {
         // 摩擦单 F95: a tab opened for a file says which file first — two of them, or the App's and the built-in
         // editor's on the same file, would otherwise read the same; the App and, for same-named files, the folder follow
         // in muted text (as a diff tab's group does). The whole path is in the tooltip.
-        label={presentation.label}
-        hint={presentation.hint}
-        tooltip={presentation.tooltip}
+        {...presentation}
         hasError={surface.error !== null}
         preSlot={<AppTabIcon kind={kind} file={claimedFile} />}
         statusSlot={own.dirtyIn !== null
@@ -259,33 +231,6 @@ function createAppTabBarItem(kind: string, titleOf: () => string) {
       />
     );
   });
-}
-
-function initializeAppTab(
-  appId: string,
-  kind: string,
-  entry: TabEntry<AppTabState>,
-  ctx: TabViewContext,
-  titleOf: () => string,
-): AppTabResource {
-  return new AppTabResource(
-    appId,
-    entry.state?.filePath,
-    () => {
-      if (entry.state?.filePath) return fileBaseName(entry.state.filePath);
-      const surface = appSurfaceStore.sharedState(
-        residentPageKey(kind, residentPlace({ ...ctx.place, tabId: entry.tabId, perSession: isPerSession(kind) })),
-      );
-      return appTabTitle(surface, titleOf()).label;
-    },
-    () => appSurfaceStore.state(ctx.place?.kind === 'session' ? ctx.place.sessionId : null, entry.tabId).dirtyIn !== null,
-    entry.state?.byHost === true,
-  );
-}
-
-function appTabOpenState(kind: string, args: AppTabState): AppTabState {
-  if (args?.filePath) return { filePath: args.filePath, ...(args.byHost ? { byHost: true } : {}) };
-  return isPerSession(kind) ? { perSession: true } : {};
 }
 
 /**
@@ -310,8 +255,23 @@ export function createAppTabProvider(
     // Its own page beside the conversation takes the width its manifest declares (`sideWidth`, read now: an update can
     // change it); a file opened in it is the conversation's peer, half each.
     sideWidth: (state: AppTabState) => (state?.filePath ? undefined : peekInstalledAppsTracked()?.sideWidth(kind)),
-    onBeforeOpen: (args: AppTabState) => appTabOpenState(kind, args),
-    initialize: (entry, _handle, ctx) => initializeAppTab(appId, kind, entry, ctx, titleOf),
+    onBeforeOpen: (args: AppTabState) => {
+      if (args?.filePath) return { filePath: args.filePath, ...(args.byHost ? { byHost: true } : {}) };
+      return isPerSession(kind) ? { perSession: true } : {};
+    },
+    initialize: (entry, _handle, ctx) => new AppTabResource(
+      appId,
+      entry.state?.filePath,
+      () => {
+        if (entry.state?.filePath) return fileBaseName(entry.state.filePath);
+        const surface = appSurfaceStore.sharedState(
+          residentPageKey(kind, residentPlace({ ...ctx.place, tabId: entry.tabId, perSession: isPerSession(kind) })),
+        );
+        return appTabTitle(surface, titleOf()).label;
+      },
+      () => appSurfaceStore.state(ctx.place?.kind === 'session' ? ctx.place.sessionId : null, entry.tabId).dirtyIn !== null,
+      entry.state?.byHost === true,
+    ),
     dispose: (entry, resource: AppTabResource, ctx) => {
       // A reopened tab starts at its manifest title, not at what an earlier one was told.
       const sessionId = ctx.place?.kind === 'session' ? ctx.place.sessionId : null;
@@ -324,12 +284,7 @@ export function createAppTabProvider(
     TabBarItem: createAppTabBarItem(kind, titleOf),
 
     TabBarItemDragPreview: observer(function AppTabDragPreview() {
-      return (
-        <GenericTabDragPreview
-          preSlot={<AppTabIcon kind={kind} />}
-          label={titleOf()}
-        />
-      );
+      return <GenericTabDragPreview preSlot={<AppTabIcon kind={kind} />} label={titleOf()} />;
     }),
 
     TabContent,
