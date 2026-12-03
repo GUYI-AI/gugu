@@ -6,9 +6,10 @@ operation (gugu-supabase migration `20261203130000_drop_conversation_hide_and_cl
 
 ## State
 
-`store/useLocalConversationHiding.ts` keeps one map per account in localStorage (`conversation-hides:<account>`):
-conversation id → the activity its row showed when hidden (`last_message_at`, `''` when it had none). A group's
-activity includes its topics'.
+`store/useLocalConversationHiding.ts` keeps each hide as view state (`lib/viewStateTable`, panel `hidden`, per account):
+the activity the row showed when hidden (`last_message_at`, `''` when it had none). A group's activity includes its
+topics'. The panel is capped in `view-state-models.ts` (the oldest hide drops first and its row is listed again); a
+conversation left or deleted takes its entry with it (`forgetConversation`).
 
 The pure rules live in `@gugu/core/shared/ui/chatModels`:
 
