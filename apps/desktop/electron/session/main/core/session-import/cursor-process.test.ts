@@ -15,7 +15,7 @@ function child() {
 }
 it('returns only after the owned child has closed', async () => {
   const process = child()
-  const pending = runCursorProcess('/worker.js', { action: 'scan' }, new AbortController().signal)
+  const pending = runCursorProcess('/worker.js', { action: 'scan', source: 'cursor' }, new AbortController().signal)
   process.emit('message', { action: 'scan', result: { rows: [{ sourceId: 'one', title: 'Title' }], failed: 0 } })
   process.emit('close', 0, null)
   expect(await pending).toEqual({ action: 'scan', result: { rows: [{ sourceId: 'one', title: 'Title' }], failed: 0 } })
@@ -24,7 +24,7 @@ it('returns only after the owned child has closed', async () => {
 it('rejects native child crashes and spawn failures', async () => {
   for (const error of [null, new Error('spawn failed')]) {
     const process = child()
-    const pending = runCursorProcess('/worker.js', { action: 'scan' }, new AbortController().signal)
+    const pending = runCursorProcess('/worker.js', { action: 'scan', source: 'cursor' }, new AbortController().signal)
     if (error) process.emit('error', error)
     process.emit('close', null, 'SIGTRAP')
     await expect(pending).rejects.toThrow(error?.message ?? 'SIGTRAP')
@@ -33,7 +33,7 @@ it('rejects native child crashes and spawn failures', async () => {
 it('cancellation terminates the exact owned child and rejects its result', async () => {
   const process = child()
   const controller = new AbortController()
-  const pending = runCursorProcess('/worker.js', { action: 'scan' }, controller.signal)
+  const pending = runCursorProcess('/worker.js', { action: 'scan', source: 'cursor' }, controller.signal)
   controller.abort(new Error('cancelled'))
   expect(process.kill).toHaveBeenCalledWith('SIGKILL')
   process.emit('close', null, 'SIGKILL')

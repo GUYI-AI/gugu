@@ -6,7 +6,7 @@ import type { LibrarySkill, ProjectSkill } from '@shared/skill-library';
 import { listPlugins } from '../agents/plugin-registry';
 import { harnessSkillDirs, readHarnessSkills } from '../agents/skill-dirs';
 import type { SkillFolder } from '../agents/skill-folders';
-import { importGroupOf, importedSkillsRoot, planLibrarySkills, sharedByDefault } from './plan';
+import { agentSkillsRoot, agentSkillSources, importGroupOf, importedSkillsRoot, planLibrarySkills, sharedByDefault } from './plan';
 
 type Imported = { dir: string; from: string; path: string };
 /** `enabled`: the main list's switches, per skill. `shareAll`: each Imported source's switch (every agent, or only its own). */
@@ -66,6 +66,11 @@ export class SkillLibraryService {
     for (const folder of readHarnessSkills(importedSkillsRoot(), [], this.onProblem)) {
       const record = imported.find((row) => row.dir === folder.dir);
       await put(folder, { kind: 'imported', from: record?.from ?? 'unknown', path: record?.path ?? folder.dir });
+    }
+    for (const from of agentSkillSources) {
+      for (const folder of readHarnessSkills(agentSkillsRoot(from), [], this.onProblem)) {
+        await put(folder, { kind: 'imported', from, path: folder.dir });
+      }
     }
     // The source is known once every reader of a folder is in (a shared home folder is found once per harness).
     return [...rows.values()].map((row) => {

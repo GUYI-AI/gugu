@@ -40,3 +40,10 @@ export function importedSkillsRoot(): string {
   if (!home) throw new Error('GUGU_HOME is not set, so the skill library has no folder');
   return join(home, 'skill-library', 'imported');
 }
+
+/** Agent exports carry skill text. Keeping each source's copies together preserves provenance even after a restart. */
+export const agentSkillSources = ['workbuddy', 'grok-bot'] as const;
+export type AgentSkillSource = typeof agentSkillSources[number];
+export function agentSkillsRoot(source: AgentSkillSource): string {
+  return join(importedSkillsRoot(), '.sources', source);
+}

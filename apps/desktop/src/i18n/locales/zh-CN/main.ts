@@ -168,7 +168,7 @@ export default {
       "app": "连接应用",
       "mcp": "自己添加 · {{target}}"
     },
-    "importedFrom": { "chatgpt": "ChatGPT", "unknown": "外部来源" }
+    "importedFrom": { "workbuddy": "WorkBuddy", "grok-bot": "Grok Bot", "chatgpt": "ChatGPT", "unknown": "外部来源" }
   },
   "agentHome": {
   "sourceUnavailable": "无法读取这台机器的终端配置。",

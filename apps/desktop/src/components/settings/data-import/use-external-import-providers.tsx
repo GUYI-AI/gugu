@@ -48,19 +48,20 @@ function historyProvider(
   }
 }
 
-function cursorProvider(open: NonNullable<ImportProvider['openImportedSession']>): ImportProvider {
+function localHistoryProvider(source: 'cursor' | 'grok-bot' | 'workbuddy', label: string, icon: string, open: NonNullable<ImportProvider['openImportedSession']>): ImportProvider {
   return {
-    ...historyProvider('cursor', 'Cursor', 'cursor', open),
+    ...historyProvider(source, label, icon, open),
+    ...(source !== 'cursor' ? { sourceId: source, sourceLabel: label, category: 'tasks' as const } : {}),
     async scan(deviceId) {
       const ipc = localIpc(deviceId)
       if (!ipc) return null
-      return await ipc.invoke(channels.scan) as ExternalImportScan | null
+      return await ipc.invoke(channels.scan, source) as ExternalImportScan | null
     },
     async importAll(deviceId, onProgress, signal) {
       const result: ImportResult = { imported: [], existing: 0, failed: 0 }
       if (signal.aborted) return result
       const ipc = requireLocalIpc(deviceId)
-      const batch = await ipc.invoke(channels.start) as { id: string; total: number }
+      const batch = await ipc.invoke(channels.start, source) as { id: string; total: number }
       let done = 0
       onProgress(0, batch.total)
       try {
@@ -80,25 +81,6 @@ function cursorProvider(open: NonNullable<ImportProvider['openImportedSession']>
   }
 }
 
-/** Grok Bot chats join the Grok Bot card as its Tasks row; the Bots themselves come from environment-import-providers. */
-function grokBotHistoryProvider(open: NonNullable<ImportProvider['openImportedSession']>): ImportProvider {
-  return {
-    ...historyProvider('grok-bot', 'Grok Bot', 'grok', open),
-    sourceId: 'grok-bot', sourceLabel: 'Grok Bot', category: 'tasks',
-    async scan(deviceId) {
-      const ipc = localIpc(deviceId)
-      return ipc ? await ipc.invoke(channels.grokScan) as ExternalImportScan | null : null
-    },
-    async importAll(deviceId, onProgress, signal) {
-      signal.throwIfAborted()
-      onProgress(0, 1)
-      const batch = await requireLocalIpc(deviceId).invoke(channels.grokImport) as ExternalImportBatch
-      onProgress(batch.done, batch.total)
-      return { imported: batch.imported, existing: batch.alreadyImported, failed: batch.failed }
-    },
-  }
-}
-
 export function useExternalImportProviders() {
   const { t } = useTranslation('main')
   const { user } = useAuth()
@@ -114,8 +96,9 @@ export function useExternalImportProviders() {
     }
     return [
       historyProvider('chatgpt', t('settings.dataImport.chatgptExport'), 'codex', open),
-      cursorProvider(open),
-      grokBotHistoryProvider(open),
+      localHistoryProvider('cursor', 'Cursor', 'cursor', open),
+      localHistoryProvider('grok-bot', 'Grok Bot', 'grok', open),
+      localHistoryProvider('workbuddy', 'WorkBuddy', 'codebuddy', open),
     ]
   }, [ownerId, t])
 

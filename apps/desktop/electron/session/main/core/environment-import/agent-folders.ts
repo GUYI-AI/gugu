@@ -1,18 +1,19 @@
-import { createHash } from 'node:crypto';
-import { promises as fs } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { constants, promises as fs } from 'node:fs';
+import { dirname, join, relative, sep } from 'node:path';
 import { stringify } from 'yaml';
 import { clip, oneLine, shortHash, uniqueSlug } from '@shared/core/session-import/grok-bot/grok-import';
 import type { EnvironmentImportCategory, EnvironmentImportSelection } from '@shared/core/session-import/environment-import';
 import type { SetupMachine } from './grok-bot/setup-machine';
-import { registerImportedProject } from './projects';
+import { agentSkillsRoot, importedSkillsRoot, type AgentSkillSource } from '../skill-library/plan';
+import { isImportedProjectRegistered, registerImportedProject } from './projects';
 
 /**
  * Agents from another app, each as one Gugu project folder under ~/<source folder>/<name>. Each category writes its own
  * files into that folder:
  *   projects   AGENTS.md (who it is, its instructions and notes) + CLAUDE.md, and the folder is registered as a project;
  *   memories   MEMORY.md;
- *   skills     .claude/skills/<name>/SKILL.md and .agents/skills/<name>/SKILL.md;
+ *   skills     one copy in the skill library's Imported group for this source;
  *   connectors APPS.md, the apps to connect again (no configuration is written).
  * A file already there is never overwritten: the same content is "existing", other content is a conflict.
  * A source only reads its app's files into ImportedAgent; it writes nothing.
@@ -30,7 +31,7 @@ export type ImportedAgent = {
   apps: { name: string; where: string }[];
 };
 export type AgentSource = {
-  id: string;
+  id: AgentSkillSource;
   /** The app's name, as people know it. */
   label: string;
   /** The folder under the home folder that holds one folder per imported agent. */
@@ -90,26 +91,51 @@ function itemsFor(source: AgentSource, category: Category, agent: ImportedAgent,
     const name = uniqueSlug(skill.name, `skill-${index + 1}`, taken);
     const description = clip(oneLine(skill.description || body.split('\n').find(line => line.trim())!.replace(/^#+\s*/, '')), 1024);
     const text = `---\n${stringify({ name, description }).trimEnd()}\n---\n\n${body}\n`;
-    return [{ ...base, localSourceId: `${id}:${name}`, name: `${agent.name} / ${oneLine(skill.name) || name}`,
-      files: { [join('.claude', 'skills', name, 'SKILL.md')]: text, [join('.agents', 'skills', name, 'SKILL.md')]: text } }];
+    return [{ ...base, folder: join(agentSkillsRoot(source.id), `${name}-${hash(id).slice(0, 12)}`),
+      localSourceId: `${id}:${name}`, name: `${agent.name} / ${oneLine(skill.name) || name}`,
+      files: { 'SKILL.md': text } }];
   });
 }
 
-async function readIfThere(path: string): Promise<string | null> {
-  try { return await fs.readFile(path, 'utf8'); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
+const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
+
+/** The trusted home may itself be redirected. Its import directories and files must be real directories and files. */
+async function usableFolder(root: string, folder: string, create: boolean): Promise<boolean> {
+  let parent = root;
+  for (const component of relative(root, folder).split(sep)) {
+    if (!component || component === '..') return false;
+    parent = join(parent, component);
+    if (create) await fs.mkdir(parent, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EEXIST') throw error;
+    });
+    try { if (!(await fs.lstat(parent)).isDirectory()) return false; }
+    catch (error) { if (missing(error)) return !create; throw error; }
   }
+  return true;
 }
 
-async function withStatus(item: Omit<AgentItem, 'fingerprint' | 'status'>): Promise<AgentItem> {
+async function fileState(path: string, text: string): Promise<'missing' | 'same' | 'differs'> {
+  try {
+    const info = await fs.lstat(path);
+    if (!info.isFile() || info.size !== Buffer.byteLength(text)) return 'differs';
+    const file = await fs.open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    try { return (await file.stat()).isFile() && await file.readFile('utf8') === text ? 'same' : 'differs'; }
+    finally { await file.close(); }
+  } catch (error) { if (missing(error)) return 'missing'; throw error; }
+}
+
+async function withStatus(item: Omit<AgentItem, 'fingerprint' | 'status'>, root: string, category: Category): Promise<AgentItem> {
   const fingerprint = hash(JSON.stringify([item.folder, item.files]));
-  const present = await Promise.all(Object.entries(item.files).map(async ([path, text]) => {
-    const found = await readIfThere(join(item.folder, path));
-    return found === null ? 'missing' : found === text ? 'same' : 'differs';
-  }));
+  if (!await usableFolder(root, item.folder, false)) return { ...item, fingerprint, status: 'conflict', reason: 'target-differs' };
+  const present = await Promise.all(Object.entries(item.files).map(([path, text]) => fileState(join(item.folder, path), text)));
   if (present.includes('differs')) return { ...item, fingerprint, status: 'conflict', reason: 'target-differs' };
-  return { ...item, fingerprint, status: present.every(state => state === 'same') ? 'exists' : 'ready' };
+  const complete = present.every(state => state === 'same')
+    && (category !== 'projects' || await isImportedProjectRegistered(item.folder));
+  return { ...item, fingerprint, status: complete ? 'exists' : 'ready' };
+}
+
+function targetRoot(machine: SetupMachine, category: Category): string {
+  return category === 'skills' ? dirname(dirname(importedSkillsRoot())) : machine.home;
 }
 
 export async function scanAgentFolders(source: AgentSource, category: Category, machine: SetupMachine): Promise<AgentScan> {
@@ -117,7 +143,7 @@ export async function scanAgentFolders(source: AgentSource, category: Category, 
   if (!read) return { count: 0, items: [], absent: true };
   const { agents, refused } = read;
   const folders = agentFolders(source, machine.home, agents);
-  const items = await Promise.all(agents.flatMap(agent => itemsFor(source, category, agent, folders.get(agent)!)).map(withStatus));
+  const items = await Promise.all(agents.flatMap(agent => itemsFor(source, category, agent, folders.get(agent)!)).map(item => withStatus(item, targetRoot(machine, category), category)));
   if (category === 'projects') items.push(...refused.map(({ file, code }) => ({ localSourceId: `${source.id}:file:${file}`,
     name: file, fingerprint: null, status: 'skipped' as const, reason: `${source.id}-${code}`, folder: '', files: {}, agentName: '' })));
   return { count: items.filter(item => item.status === 'ready').length, items };
@@ -138,14 +164,20 @@ export async function importAgentFolders(source: AgentSource, category: Category
       continue;
     }
     try {
+      const root = targetRoot(options.machine, category);
+      if (!await usableFolder(root, item.folder, true)) throw new Error('Import folder changed');
       for (const [path, text] of Object.entries(item.files)) {
         const target = join(item.folder, path);
-        await fs.mkdir(dirname(target), { recursive: true });
-        if (await readIfThere(target) === text) continue;
-        await fs.writeFile(target, text, { flag: 'wx' });
+        if (await fileState(target, text) === 'same') continue;
+        const temp = join(item.folder, `.import-${randomUUID()}`);
+        try {
+          await fs.writeFile(temp, text, { flag: 'wx', mode: 0o600 });
+          await fs.link(temp, target);
+        } finally { await fs.rm(temp, { force: true }); }
       }
-    } catch {
-      results.push({ ...item, status: 'failed', reason: 'write-failed' });
+    } catch (error) {
+      const conflict = (error as NodeJS.ErrnoException).code === 'EEXIST';
+      results.push({ ...item, status: conflict ? 'conflict' : 'failed', reason: conflict ? 'target-differs' : 'write-failed' });
       continue;
     }
     if (category !== 'projects') { results.push({ ...item, status: 'imported' }); continue; }

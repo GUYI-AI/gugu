@@ -310,7 +310,7 @@ export function shortHash(value: string): number {
   return hash;
 }
 
-const SECRET_QUERY_PARAM = /key|token|secret|pass|auth|sig|session|credential/i;
+
 /** A path segment this long and mixed reads as a key: such an address cannot be carried without carrying the key. */
 const KEY_LIKE_SEGMENT = /^(?=.*\d)(?=.*[a-zA-Z])[A-Za-z0-9_-]{24,}$/;
 
@@ -326,9 +326,8 @@ export function serverAddress(raw: string): string | null {
   if (url.protocol !== "https:") return null;
   url.username = "";
   url.password = "";
-  for (const name of Array.from(url.searchParams.keys())) {
-    if (SECRET_QUERY_PARAM.test(name)) url.searchParams.delete(name);
-  }
+  url.search = '';
+  url.hash = '';
   const text = url.toString();
   const redactedEarlier = /«redacted|%C2%ABredacted/i.test(text);
   return redactedEarlier || redactSecretsInText(text) !== text || url.pathname.split("/").some((part) => KEY_LIKE_SEGMENT.test(part)) ? null : text;

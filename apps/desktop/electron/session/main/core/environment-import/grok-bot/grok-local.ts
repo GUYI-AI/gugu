@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { GROK_EXPORT_FILE, GROK_EXPORT_MAX_CHARS, type GrokHistoryReason } from "@shared/core/session-import/grok-bot/grok-import";
 import { redactSecretsInText } from "@shared/core/session-import/grok-bot/redact";
-import type { SetupMachine } from "./setup-machine";
+import { plainHomePath, type SetupMachine } from "./setup-machine";
 
 const USER_DATA_FOLDERS = [["Library", "Application Support", "Grok Bot"], ["AppData", "Roaming", "Grok Bot"], [".config", "Grok Bot"]];
 const CACHE_FOLDER = "sand-client-persistence";
@@ -68,7 +68,8 @@ function sliceKind(id: string | null): string | null {
 }
 
 function sliceValue(machine: SetupMachine, path: string): Record<string, unknown> | null {
-  const raw = machine.fs.read(path, MAX_SLICE_BYTES, false);
+  if (!plainHomePath(machine, path)) return null;
+  const raw = machine.fs.read(path, MAX_SLICE_BYTES, false, true);
   if (!raw) return null;
   try {
     const envelope: unknown = JSON.parse(raw.toString("utf8"));
@@ -86,11 +87,19 @@ const rows = (value: unknown): Array<Record<string, unknown>> =>
 /** The Grok Bot app's cache here, or null when the app isn't. `bots` is empty when its roster is missing or unreadable. */
 function appCache(machine: SetupMachine) {
   const folder = USER_DATA_FOLDERS.map((parts) => join(machine.home, ...parts, CACHE_FOLDER))
-    .find((path) => machine.fs.lstat(path)?.isDirectory());
+    .find((path) => plainHomePath(machine, path) && machine.fs.lstat(path)?.isDirectory());
   const listing = folder ? machine.fs.readdir(folder) : null;
   if (!folder || !listing) return null;
+  // A Bot name in an export cannot identify an account when multiple rosters coexist.
+  const rosters = listing.filter(name => sliceKind(sliceId(name)) === ROSTER_SLICE);
+  if (rosters.length !== 1) return null;
+  const rosterId = sliceId(rosters[0]!)!;
+  const accountPrefix = rosterId.slice(0, rosterId.indexOf(".", SLICE_PREFIX.length) + 1);
   const read = (kind: string) => {
-    const slice = listing.find((name) => sliceKind(sliceId(name)) === kind);
+    const slice = listing.find((name) => {
+      const id = sliceId(name);
+      return id?.startsWith(accountPrefix) && sliceKind(id) === kind;
+    });
     return slice ? sliceValue(machine, join(folder, slice)) : null;
   };
   return { bots: rows(read(ROSTER_SLICE)?.rows).filter((row) => !row.isGroup), read };
@@ -133,6 +142,7 @@ export function readGrokChat(machine: SetupMachine, exportName: string): GrokCha
 /** The exports in Downloads, newest first. A symlink is refused: only a real file with that name counts. */
 function readExportFiles(machine: SetupMachine): GrokFoundFile[] {
   const folder = join(machine.home, "Downloads");
+  if (!plainHomePath(machine, folder)) return [];
   const found = (machine.fs.readdir(folder) ?? []).filter((name) => GROK_EXPORT_FILE.test(name)).flatMap((name) => {
     const stats = machine.fs.lstat(join(folder, name));
     return stats?.isFile() && stats.size <= GROK_EXPORT_MAX_CHARS ? [{ name, modifiedAt: stats.mtimeMs, size: stats.size }] : [];
@@ -140,7 +150,7 @@ function readExportFiles(machine: SetupMachine): GrokFoundFile[] {
   let budget = MAX_EXPORT_BYTES;
   return found.flatMap(({ name, modifiedAt, size }) => {
     if (size > budget) return [];
-    const raw = machine.fs.read(join(folder, name), GROK_EXPORT_MAX_CHARS, false);
+    const raw = machine.fs.read(join(folder, name), GROK_EXPORT_MAX_CHARS, false, true);
     if (!raw) return [];
     budget -= raw.length;
     return [{ name, modifiedAt, text: raw.toString("utf8") }];

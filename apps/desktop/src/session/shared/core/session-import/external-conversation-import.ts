@@ -1,5 +1,6 @@
-/** Sources with stored read-only history. Cursor and Grok Bot import; 'chatgpt' rows came from the retired export-file import. */
-export type ExternalImportSource = 'chatgpt' | 'cursor' | 'grok-bot'
+/** Sources with stored read-only history. Cursor, WorkBuddy and Grok Bot import; 'chatgpt' rows came from the retired export-file import. */
+export type ExternalImportSource = 'chatgpt' | 'cursor' | 'grok-bot' | 'workbuddy'
+export type LocalHistorySource = Exclude<ExternalImportSource, 'chatgpt'>
 
 export interface ExternalMessage {
   role: 'user' | 'assistant'
@@ -46,7 +47,4 @@ export const externalImportChannels = {
   cancel: 'external-history:cancel',
   list: 'external-history:list',
   read: 'external-history:read',
-  /** Grok Bot chats from that app's cache on this computer, for the Bots in the exports found in Downloads. */
-  grokScan: 'external-history:grok-scan',
-  grokImport: 'external-history:grok-import',
 } as const

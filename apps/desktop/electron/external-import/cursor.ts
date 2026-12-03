@@ -19,7 +19,7 @@ function cursorConversation(session: Session, title: string | null): ExternalCon
   return { sourceId: session.id, title: title?.trim() || messages[0].text.trim().slice(0, 120), messages }
 }
 
-export type CursorSelection = { rows: { sourceId: string; title: string | null }[]; failed: number }
+export type CursorSelection = { rows: { sourceId: string; title: string | null; path?: string }[]; failed: number }
 type Options = Pick<LibraryConfig, 'dataPath' | 'sqliteDriver'>
 
 /** Summary catalog only. In particular, do not hydrate getSession just to count conversations. */

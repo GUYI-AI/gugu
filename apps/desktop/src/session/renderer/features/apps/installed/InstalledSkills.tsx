@@ -41,7 +41,7 @@ function useSkillSource(): (skill: LibrarySkill) => string {
         : t('installedManager.source.harness', { names: names(source.readers) })
       case 'folder': return t('installedManager.source.folder', { path: source.path })
       case 'imported': return t('installedManager.source.imported', {
-        from: t(`installedManager.importedFrom.${source.from === 'chatgpt' ? 'chatgpt' : 'unknown'}`),
+        from: t(`installedManager.importedFrom.${source.from}`, { defaultValue: t('installedManager.importedFrom.unknown') }),
       })
     }
   }

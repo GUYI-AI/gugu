@@ -6,15 +6,16 @@ import { importAgentFolders, scanAgentFolders } from './agent-folders';
 import { thisMachine } from './grok-bot/setup-machine';
 import { workBuddySource } from './workbuddy';
 
-vi.mock('./projects', () => ({ registerImportedProject: async () => ({ status: 'imported' }) }));
+vi.mock('./projects', () => ({ isImportedProjectRegistered: async () => true, registerImportedProject: async () => ({ status: 'imported' }) }));
 
 const homes: string[] = [];
-afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
 
 /** The layout of WorkBuddy 5.11.3: an expert as its expert-manager skill writes and registers it, an agent, the assistant. */
 function workBuddyHome() {
   const home = mkdtempSync(join(tmpdir(), 'gugu-workbuddy-import-'));
   homes.push(home);
+  vi.stubEnv('GUGU_HOME', home);
   const put = (path: string, body: unknown) => {
     const file = join(home, '.workbuddy', path);
     mkdirSync(dirname(file), { recursive: true });
@@ -68,7 +69,7 @@ it('takes memory from signed-in user folders, skills per agent, and MCP servers 
   await importAgentFolders(workBuddySource, 'connectors', chosen(await scanAgentFolders(workBuddySource, 'connectors', here)), { machine: here });
   const apps = readFileSync(join(here.home, 'WorkBuddy Agents', 'workbuddy', 'APPS.md'), 'utf8');
   expect(apps).toContain('- tapd: MCP server https://mcp.tapd.cn/mcp; to fill in: header Authorization');
-  expect(apps).toContain('- files: local MCP server `npx`; to fill in: env TOKEN');
+  expect(apps).toContain('- files: local MCP server; to fill in: env TOKEN');
   expect(apps).not.toMatch(/real-secret-value|real-env-secret/);
 });
 

@@ -170,6 +170,12 @@ export type RegisteredProject = {
   target?: { projectId: string; directory: string };
 };
 
+export async function isImportedProjectRegistered(directory: string): Promise<boolean> {
+  const { getLocalProjectByPath } = await import('../projects/operations/getProjects');
+  const { getProjectOwningAttachedFolder } = await import('../projects/operations/project-folders');
+  return Boolean(await getLocalProjectByPath(directory) ?? await getProjectOwningAttachedFolder(directory));
+}
+
 /** Registers and opens one existing directory as a Gugu project; shared by every source that brings in a project. */
 export async function registerImportedProject(directory: string, name: string, signal?: AbortSignal): Promise<RegisteredProject> {
   const [{ getLocalProjectByPath }, { getProjectOwningAttachedFolder }, { createLocalProject }, { openProject }, { ensureRegisteredProjectGroup }] = await Promise.all([

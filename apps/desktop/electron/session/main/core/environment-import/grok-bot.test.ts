@@ -12,12 +12,12 @@ const scanGrokBot = (category: Parameters<typeof scanAgentFolders>[1], machine: 
 const importGrokBot = (category: Parameters<typeof scanAgentFolders>[1], selection: Parameters<typeof importAgentFolders>[2], options: Parameters<typeof importAgentFolders>[3]) => importAgentFolders(grokBotSource, category, selection, options);
 
 const registered = vi.hoisted(() => [] as { directory: string; name: string }[]);
-vi.mock('./projects', () => ({
+vi.mock('./projects', () => ({ isImportedProjectRegistered: async () => true,
   registerImportedProject: async (directory: string, name: string) => { registered.push({ directory, name }); return { status: 'imported' }; },
 }));
 
 const homes: string[] = [];
-afterEach(() => { registered.length = 0; for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); registered.length = 0; for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
 
 const BOT = {
   name: 'Account Health', title: 'Customer success',
@@ -32,6 +32,7 @@ const BOT = {
 function machine(files: Record<string, unknown>) {
   const home = mkdtempSync(join(tmpdir(), 'gugu-grok-import-'));
   homes.push(home);
+  vi.stubEnv('GUGU_HOME', home);
   mkdirSync(join(home, 'Downloads'));
   for (const [name, body] of Object.entries(files)) writeFileSync(join(home, 'Downloads', name), typeof body === 'string' ? body : JSON.stringify(body));
   return { ...thisMachine(), home };
@@ -56,14 +57,15 @@ it('makes one project folder per Bot, with its instructions and routines, and re
   expect((await scanGrokBot('projects', here)).items.map(item => item.status)).toEqual(['exists']);
 });
 
-it('writes each skill for both skill folders, and never overwrites a file someone changed', async () => {
+it('writes one source-owned library copy and preserves a local edit', async () => {
   const here = machine({ 'grok-bot-export-account-health.json': exportOf(BOT) });
-  await importGrokBot('skills', chosen(await scanGrokBot('skills', here)), { machine: here });
-  const folder = join(here.home, 'Grok Bots', 'account-health');
-  const claude = readFileSync(join(folder, '.claude', 'skills', 'weekly-account-health', 'SKILL.md'), 'utf8');
-  expect(claude).toMatch(/^---\nname: weekly-account-health\ndescription: Score accounts each week\n---\n\n1\. Pull usage\./);
-  expect(readFileSync(join(folder, '.agents', 'skills', 'weekly-account-health', 'SKILL.md'), 'utf8')).toBe(claude);
-  writeFileSync(join(folder, '.claude', 'skills', 'weekly-account-health', 'SKILL.md'), 'edited');
+  const scan = await scanGrokBot('skills', here);
+  await importGrokBot('skills', chosen(scan), { machine: here });
+  const folder = scan.items[0]!.folder;
+  expect(folder).toContain(join('skill-library', 'imported', '.sources', 'grok-bot'));
+  expect(readFileSync(join(folder, 'SKILL.md'), 'utf8')).toContain('1. Pull usage.');
+  expect((await scanGrokBot('skills', here)).items[0]!.status).toBe('exists');
+  writeFileSync(join(folder, 'SKILL.md'), 'edited');
   const again = await scanGrokBot('skills', here);
   expect(again.items.map(item => [item.status, item.reason])).toEqual([['conflict', 'target-differs']]);
   expect(again.count).toBe(0);
@@ -73,9 +75,9 @@ it('lists the apps to connect again, keeping an address only without its key', a
   const here = machine({ 'grok-bot-export-account-health.json': exportOf(BOT) });
   await importGrokBot('connectors', chosen(await scanGrokBot('connectors', here)), { machine: here });
   const apps = readFileSync(join(here.home, 'Grok Bots', 'account-health', 'APPS.md'), 'utf8');
-  expect(apps).toContain('- Linear: MCP server https://mcp.linear.app/mcp?team=x');
+  expect(apps).toContain('- Linear: MCP server https://mcp.linear.app/mcp');
   expect(apps).toContain('- Gmail: connected app');
-  expect(apps).not.toContain('abc');
+  expect(apps).not.toMatch(/abc|team=x/);
 });
 
 it('reports a refused export file and reads the other, joining one Bot across files', async () => {

@@ -172,7 +172,7 @@ export default {
       "app": "Connected app",
       "mcp": "Added by you · {{target}}"
     },
-    "importedFrom": { "chatgpt": "ChatGPT", "unknown": "an outside source" }
+    "importedFrom": { "workbuddy": "WorkBuddy", "grok-bot": "Grok Bot", "chatgpt": "ChatGPT", "unknown": "an outside source" }
   },
   "agentHome": {
   "sourceUnavailable": "The terminal configuration on this machine cannot be read.",
