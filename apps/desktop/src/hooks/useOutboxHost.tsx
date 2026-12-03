@@ -9,7 +9,7 @@ import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useDevicesStore } from '@/store/devicesContext'
 import { getRendererSession } from '@/lib/sessionPublication'
 import { platform } from '@/platform'
-import { SessionInputFailureError } from '@/lib/sessionInput'
+import { type SessionInput, SessionInputFailureError } from '@/lib/sessionInput'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { rendererLogger } from '@/lib/log'
 import { liveDeviceSessions, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
@@ -20,6 +20,14 @@ import { readOutboxKind } from '@/lib/outbox/kinds/read'
 import { importLegacyWrites } from '@/lib/outbox/legacy'
 import { nativeInputFailureNotice, runNativeInputAction } from '@/lib/nativeInputFailureNotice'
 import { sessionInputFailureText } from '@/lib/pendingSessionInput'
+
+function wireRequest(input: SessionInput) {
+  const extras = (['attachments', 'annotations'] as const)
+    .filter(key => input[key]?.length).map(key => [key, input[key]] as const)
+  // A previous client may already have sent this persisted body. Its retry must match the host's receipt.
+  const legacyFiles = 'files' in input && Array.isArray(input.files) ? input.files : undefined
+  return { conversationId: input.sessionId, text: input.text, ...(legacyFiles?.length ? { files: legacyFiles } : {}), ...(input.steerIfBusy ? { steerIfBusy: true as const } : {}), ...Object.fromEntries(extras) }
+}
 
 /** The signed-in account's outbox owns delivery of inputs, read positions and App notices even for unmounted conversations. */
 export function OutboxHost({ accountId }: { accountId: string }) {
@@ -64,7 +72,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
         },
         onSettled: input => clearFailure(input.id),
         send: async input => {
-          const { deviceId, sessionId, id, text, steerIfBusy } = input
+          const { deviceId, sessionId, id, steerIfBusy } = input
           if (steerIfBusy && !sessionInputSteeringAvailable(sessionId)) throw new SessionInputFailureError({ code: 'host-not-ready' })
           const device = hosts.current.find(row => row.device_id === deviceId)
           const remoteId = !deviceId || device?.is_current_device ? null : deviceId
@@ -74,11 +82,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
             const version = nativeInputVersion(remoteId, sessionId)
             if (![1, 2].some(supported => supported === version)) throw new SessionInputFailureError({ code: 'host-not-ready' })
           }
-          const extras = (['attachments', 'annotations'] as const)
-            .filter(key => input[key]?.length).map(key => [key, input[key]] as const)
-          // A previous client may already have sent this persisted body. Its retry must match the host's receipt.
-          const legacyFiles = 'files' in input && Array.isArray(input.files) ? input.files : undefined
-          const request = { conversationId: sessionId, text, ...(legacyFiles?.length ? { files: legacyFiles } : {}), ...(steerIfBusy ? { steerIfBusy: true as const } : {}), ...Object.fromEntries(extras) }
+          const request = wireRequest(input)
           if (phone) {
             const { invokePhoneHost } = await import('@/mobile/local-agent/phoneHostRpc')
             const result = await invokePhoneHost<{ accepted?: boolean }>(device.device_id, 'sessionTimeline.sessionSend', [{ ...request, clientRequestId: id }])

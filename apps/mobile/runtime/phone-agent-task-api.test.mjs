@@ -1,3 +1,4 @@
+import previous from '../../../tests/fixtures/session-input-with-files.json' with { type: 'json' }
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -8,7 +9,6 @@ import { openPhoneAgentStore } from './phone-agent-store.mjs'
 import { createPhoneTaskApi } from './phone-agent-task-api.mjs'
 
 test('replaying an attachment admitted before update confirms the same stored job', async () => {
-  const previous = JSON.parse(await readFile(new URL('../../../tests/fixtures/session-input-with-files.json', import.meta.url), 'utf8'))
   const { ownerId, input, job } = previous
   const store = { state: { jobs: { [job.id]: structuredClone(job) } }, save: async () => {} }
   const api = createPhoneTaskApi({ ownerId, store, admit: () => assert.fail('already admitted') })
