@@ -2,14 +2,14 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
-import { customModelRefFromOption, customModelRuntimeOption, runtimeModelId } from '@gugu/session-core/models/custom-model'
+import { customModelRefFromOption, customModelRuntimeOption, runtimeModelId, subscriptionModelOptionId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model'
 import { runtimeOptionForPlatformModelId } from '@gugu/session-core/acp/platform-model-address'
 import type { applyEmdashSessionModelSelection, ReloadNativeSession } from '../../../../apps/desktop/electron/session/main/embedded-boot'
 
-function loadSelectionForTest() {
+function loadSelectionForTest(runningModel?: string) {
   const setModelOption = vi.fn(async () => ({ success: true, data: { status: 'applied' } }))
   const readSessionOptions = vi.fn(async () => ({ model: { available: [{ id: 'gugu-platform/model-a' }] } }))
-  const select = vi.fn(() => ({ from: () => ({ where: async () => [{ config: {} }] }) }))
+  const select = vi.fn(() => ({ from: () => ({ where: async () => [{ config: { model: runningModel } }] }) }))
   const recordLiveModelSwitch = vi.fn(async () => {})
   const reloadEmdashSession = vi.fn<(_input: unknown) => Promise<{ warning?: string; nativeSession: ReloadNativeSession }>>(async () => ({ nativeSession: 'preserved' }))
   const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/core/sessions/host-model-selection.ts', import.meta.url), 'utf8')
@@ -17,7 +17,7 @@ function loadSelectionForTest() {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   })
   const imports: Record<string, unknown> = {
-    '@gugu/session-core/models/custom-model': { customModelRefFromOption, customModelRuntimeOption, runtimeModelId },
+    '@gugu/session-core/models/custom-model': { customModelRefFromOption, customModelRuntimeOption, runtimeModelId, subscriptionModelRefFromOption },
     '@main/core/acp/controller': { peekAcpRuntimeClient: async () => ({ setModelOption }) },
     '@main/core/session-timeline/live-options': { readSessionOptions },
     '@main/db/client': { db: { select } },
@@ -58,5 +58,16 @@ describe('session host model selection', () => {
     expect(f.reloadEmdashSession).toHaveBeenCalledWith({ sessionId: 'session', reason: 'model-switch', resetModel: true })
     expect(f.setModelOption).not.toHaveBeenCalled()
     expect(f.select).not.toHaveBeenCalled()
+  })
+
+  it('reloads through the selected subscription when both accounts offer the same model', async () => {
+    const f = loadSelectionForTest(subscriptionModelOptionId('personal', 'gpt-6-luna'))
+    const modelId = subscriptionModelOptionId('work', 'gpt-6-luna')
+    await expect(f.selectModel({ sessionId: 'session', runningOn: 'own', selection: { source: 'byok', modelId } }))
+      .resolves.toEqual({ applied: 'reload', nativeSession: 'preserved' })
+    expect(f.setModelOption).not.toHaveBeenCalled()
+    expect(f.reloadEmdashSession).toHaveBeenCalledWith({
+      sessionId: 'session', reason: 'model-switch', model: modelId, modelSource: 'own',
+    })
   })
 })
