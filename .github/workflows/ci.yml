@@ -190,9 +190,11 @@ jobs:
             if load=$(
               set -o pipefail
               api="repos/$GITHUB_REPOSITORY/actions"
-              # The parent run is in progress once its classifier has started, even when its Mac jobs are queued.
-              runs=$(gh api --paginate "$api/workflows/ci.yml/runs?event=pull_request&status=in_progress&per_page=100" \
-                --jq '.workflow_runs[] | [.id, (if (.pull_requests | length) == 1 then .pull_requests[0].number else "-" end)] | @tsv') || exit 1
+              # A run whose only unfinished jobs wait for mac1 reports status queued, so both statuses count.
+              runs=$(for status in queued in_progress; do
+                gh api --paginate "$api/workflows/ci.yml/runs?event=pull_request&status=$status&per_page=100" \
+                  --jq '.workflow_runs[] | [.id, (if (.pull_requests | length) == 1 then .pull_requests[0].number else "-" end)] | @tsv' || exit 1
+              done) || exit 1
               while IFS=$'\t' read -r run pr; do
                 [ -n "$run" ] && [ "$run" != "$GITHUB_RUN_ID" ] || continue
                 # The hosted Route reserves the slot before the Mac jobs are created.

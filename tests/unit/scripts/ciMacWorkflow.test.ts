@@ -26,6 +26,7 @@ function classifyRun(files: string[], env: Record<string, string> = {}, contents
     const api = String.raw`gh() {
       printf '%s\n' "$3" >> "$CLASSIFIER_API_LOG"
       case "$3" in
+        */workflows/ci.yml/runs\?*status=queued*) result=$CLASSIFIER_MAC_QUEUED_RUNS ;;
         */workflows/ci.yml/runs\?*) result=$CLASSIFIER_MAC_RUNS ;;
         */runs/*/jobs\?*) result=$(awk -F '\t' -v route="$3" '$1 == route { print $2 }' <<< "$CLASSIFIER_MAC_JOBS") ;;
         *) return 98 ;;
@@ -46,6 +47,7 @@ function classifyRun(files: string[], env: Record<string, string> = {}, contents
         CLASSIFIER_FILES: files.join('\n'),
         CLASSIFIER_CONTENT: Object.entries(contents).map(([file, content]) => `${file}\t${content}`).join('\n'),
         CLASSIFIER_API_LOG: requests,
+        CLASSIFIER_MAC_QUEUED_RUNS: '',
         CLASSIFIER_MAC_RUNS: '',
         CLASSIFIER_MAC_JOBS: '',
         EVENT_NAME: 'pull_request',
@@ -103,7 +105,7 @@ describe('PR macOS path classification', () => {
   const mac = { 'unit-hosted': 'false', 'unit-mac': 'true', 'policy-hosted': 'false', 'policy-mac': 'true' }
   const hosted = { 'unit-hosted': 'true', 'unit-mac': 'false', 'policy-hosted': 'true', 'policy-mac': 'false' }
   const api = 'repos/GUYI-AI/gugu/actions'
-  const listRuns = `${api}/workflows/ci.yml/runs?event=pull_request&status=in_progress&per_page=100`
+  const listRuns = (status: string) => `${api}/workflows/ci.yml/runs?event=pull_request&status=${status}&per_page=100`
   const listJobs = (run: number) => `${api}/runs/${run}/jobs?per_page=100`
 
   it('counts one active PR across jobs and attempts, skipping the current run', () => {
@@ -113,7 +115,16 @@ describe('PR macOS path classification', () => {
     })
     expect(result.outputs).toMatchObject(mac)
     expect(result.summary).toContain('Active mac1 PRs: 1. Longest mac1 wait (seconds): 60.')
-    expect(result.requests).toEqual([listRuns, listJobs(101), listJobs(102), listJobs(103)])
+    expect(result.requests).toEqual([listRuns('queued'), listRuns('in_progress'), listJobs(101), listJobs(102), listJobs(103)])
+  })
+
+  it('counts PRs whose runs report queued while only their Mac jobs wait', () => {
+    const result = classifyRun(poolTestFile, {
+      CLASSIFIER_MAC_QUEUED_RUNS: '101\t12',
+      CLASSIFIER_MAC_JOBS: `${listJobs(101)}\t61`,
+    })
+    expect(result.outputs).toMatchObject(hosted)
+    expect(result.summary).toContain('Active mac1 PRs: 1. Longest mac1 wait (seconds): 61.')
   })
 
   it('reserves capacity for two already routed PRs before their Mac jobs appear', () => {
