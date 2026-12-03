@@ -52,10 +52,11 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     if (!draft) return
     const run: Run = { abort: new AbortController(), draft, access: createAccess(), userId: getRendererSession()?.user.id, failed: false }
     current.current = run; setBusy(true)
+    const runFailed = (kind: VoiceFailure, reason?: string) => { if (current.current === run) failed(kind, reason) }
     try {
       const journal = await openVoiceJournal(crypto.randomUUID())
       if (current.current !== run) { await journal.clear(); return }
-      const client = new RealtimeTranscription({ connect: () => run.access.connect(), journal, stopCapture: () => run.microphone?.stop() ?? Promise.resolve(), append: text => flushSync(() => draft.append(text)), partial: draft.partial, failure: failed,
+      const client = new RealtimeTranscription({ connect: () => run.access.connect(), journal, stopCapture: () => run.microphone?.stop() ?? Promise.resolve(), append: text => flushSync(() => draft.append(text)), partial: draft.partial, failure: runFailed,
         changed: next => { if (current.current === run) setState(next) },
         completed: () => {
           if (current.current !== run || run.finishing) return
@@ -66,9 +67,10 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       void client.start()
       if (current.current !== run) return
       run.microphone = await captureMicrophone(run.abort.signal, (pcm, level) => {
+        if (current.current !== run) return
         client.audio(pcm)
         setLevels(previous => [...previous.slice(-149), level])
-      }, () => failed('transcription'))
+      }, () => runFailed('transcription'))
       if (current.current !== run) { await run.microphone.stop(); return }
       setDenied(false); setBusy(false)
     } catch (error) {

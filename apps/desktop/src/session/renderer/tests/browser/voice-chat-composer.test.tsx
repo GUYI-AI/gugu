@@ -11,9 +11,9 @@ import '@gugu/session-ui/theme/semantic.css'
 import '@gugu/session-ui/styles/base.css'
 import '@/styles/tokens.css'
 
-const capture = vi.hoisted(() => ({ audio: null as null | ((pcm: Uint8Array, level: number) => void), stop: vi.fn() }))
-vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: async (_signal: AbortSignal, audio: typeof capture.audio) => {
-  capture.audio = audio
+const capture = vi.hoisted(() => ({ audio: null as null | ((pcm: Uint8Array, level: number) => void), failed: undefined as undefined | (() => void), stop: vi.fn() }))
+vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: async (_signal: AbortSignal, audio: typeof capture.audio, failed?: () => void) => {
+  capture.audio = audio; capture.failed = failed
   return { stop: capture.stop }
 } }))
 vi.mock('@/lib/voice/voice-journal', () => ({ openVoiceJournal: async () => ({ save: async () => {}, remove: async () => {}, clear: async () => {} }) }))
@@ -35,7 +35,7 @@ class FakeSocket implements VoiceSocket {
   event(type: string, fields = {}) { this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type, ...fields }) })) }
   close() { this.readyState = 3 }
 }
-afterEach(() => { root?.unmount(); host?.remove(); capture.audio = null; vi.clearAllMocks() })
+afterEach(() => { root?.unmount(); host?.remove(); capture.audio = null; capture.failed = undefined; vi.clearAllMocks() })
 it('voice Send waits for the tail and uses the host callback from the finalized draft render', async () => {
   const sent = vi.fn(), socket = new FakeSocket(), dispose = vi.fn()
   function Host() {
@@ -55,4 +55,30 @@ it('voice Send waits for the tail and uses the host callback from the finalized 
   expect(sent).toHaveBeenCalledExactlyOnceWith('最后一句')
   expect(capture.stop).toHaveBeenCalledOnce(); expect(dispose).toHaveBeenCalledOnce()
   expect(socket.sent).toContain('input_audio_buffer.commit')
+})
+it('ignores cancelled microphone frames and failures after a new recording starts', async () => {
+  const dispose = vi.fn()
+  host = document.body.appendChild(document.createElement('div')); host.style.width = '768px'
+  root = createRoot(host)
+  root.render(<SessionLocalizationProvider><VoiceChatComposer
+    createVoiceAccess={() => ({ connect: async () => ({ socket: new FakeSocket(), release: vi.fn() }), dispose })}
+    onSubmit={vi.fn()} /></SessionLocalizationProvider>)
+  const start = () => host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')
+  const row = () => host!.querySelector('[data-slot="composer-voice-row"]')
+  await until('first microphone control', () => !!start())
+  start()!.click()
+  await until('first capture', () => !!capture.failed)
+  const failed = capture.failed!
+  const audio = capture.audio!
+  row()!.querySelector<HTMLButtonElement>('button')!.click()
+  await until('cancel restored the composer', () => !!start() && !start()!.disabled)
+  start()!.click()
+  await until('new microphone capture', () => !!capture.failed && capture.failed !== failed)
+  audio(new Uint8Array(14400), .9)
+  failed()
+  await new Promise(requestAnimationFrame)
+  await new Promise(requestAnimationFrame)
+  expect(row()).not.toBeNull()
+  expect(row()!.querySelectorAll('[data-slot="voice-waveform"] i')).toHaveLength(0)
+  expect(dispose).toHaveBeenCalledOnce()
 })
