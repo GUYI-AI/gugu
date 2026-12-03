@@ -22,7 +22,7 @@ import { resumeHostUpdate } from './core/agent-status/resume-host-update'
 export { readCurrentActivityInput } from './core/sessions/session-activity-source'
 import '@main/core/activity/collector' // load order only: used by ./boot-services
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
-import { openLink } from './core/apps/gugu-links'
+import { openLink, setSessionOpening } from './core/apps/gugu-links'
 import './core/sessions/spawn-model-selection' // load order only: used by ./agent-session-start
 import './core/automations/actions/deliverToAgent' // load order only: used by ./boot-prepare
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
@@ -30,8 +30,7 @@ import type { LinkOpenOutcome } from '@shared/extensions/open-link'
 import { appsService } from './core/apps/apps-root' // also loaded here for ./core/apps/host-app-management
 import '@shared/extensions/app-identity' // load order only: used by ./core/apps/host-app-management
 import './core/apps/preinstalled-apps' // load order only: used by ./boot-services
-import './core/apps/first-run-apps' // load order only: used by ./boot-prepare
-import './core/apps/first-run-record' // load order only: used by ./boot-prepare
+import './core/apps/first-run-apps' // load order only: used by ./boot-prepare, including first-run-record
 import './core/agents/agent-homes' // load order only: used by ./boot-lifecycle
 import './core/apps/auto-update-apps' // load order only: used by ./boot-services
 import { stopAllAppPrograms } from './core/apps/app-programs' // also loaded here for ./core/apps/host-app-management
@@ -82,15 +81,13 @@ import {
   installAppBridgeRelay, type AppHostWindowChannel,
 } from '@main/core/apps/app-bridge-relay'
 import {
-  notifyAppAgentsChanged, pushAppStateToAllSurfaces, pushContextToAllSurfaces,
-} from '@main/core/apps/app-bridge'
-import './core/apps/app-program-surface' // load order only: used by ./boot-prepare
+  captureSessionpageProjectionViewer, notifyAppAgentsChanged, pushAppStateToAllSurfaces, pushContextToAllSurfaces,
+} from '@main/core/apps/app-bridge' // also loads app-program-surface for ./boot-prepare
 import '@main/core/apps/app-agent-actions' // load order only: used by ./core/apps/host-app-management
-import { heardAgentEvent } from '@main/core/apps/app-agents'
+import { heardAgentEvent, spawnAgentForApp } from '@main/core/apps/app-agents'
 import '@main/core/apps/consent-in-session' // load order only: used by ./core/apps/host-app-management
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/apps/host-app-management
-import { closeCheckPages } from '@main/core/apps/app-check'
-import '@main/core/apps/app-look-picture' // load order only: used by ./core/apps/host-app-management
+import { closeCheckPages } from '@main/core/apps/app-check' // also loads app-look-picture for host App management
 import { stopAllAppBackgrounds } from '@main/core/apps/app-background' // also loaded here for ./boot-services
 import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
@@ -206,8 +203,7 @@ import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppMessage } from '@main/core/apps/app-send'
 import { answerAppCall } from '@main/core/apps/app-call-from-machine'
-export { spawnAgentForApp } from '@main/core/apps/app-agents'
-export { answerAppMessage, answerAppCall, setAgentSessionHost }
+export { answerAppMessage, answerAppCall, spawnAgentForApp, setAgentSessionHost }
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
 import { setLogFileOwner } from '@main/lib/file-logger'
 import '@main/core/sessions/session-message-router' // load order only: used by ./boot-database
@@ -363,7 +359,10 @@ import { initializeSessionHostDatabase } from './boot-database'
 import { prepareSessionHost, type SessionHostBootOptions } from './boot-prepare'
 import { connectSessionHostServices, initializeSessionHostSettings, prepareSessionHostApps } from './boot-services'
 import { createSessionHostShutdown } from './boot-shutdown'
-import { createHostAppManagement, prepareAppHostAtBoot } from './core/apps/host-app-management'
+import {
+  createHostAppManagement, prepareAppHostAtBoot,
+  emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture,
+} from './core/apps/host-app-management'
 import {
   installAppAgentChangeFeed,
   installPlatformCheckpointFeed,
@@ -483,13 +482,13 @@ export { disposeEmdashModule }
  */
 const { runEmdashExtensionAction, emdashExtensionCheckAvailable } = createHostAppManagement(HEADLESS_SERVER)
 export { runEmdashExtensionAction, emdashExtensionCheckAvailable }
-export { emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture } from './core/apps/host-app-management'
+export { emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture }
 
 /**
  * #6387 系统交给咕咕的一条链接(gugu://ext/<扩展>/<tab>/…)。不是扩展链接的原样说「不是」,
  * 宿主据此不理它;失败带原因回去,由宿主按用户语言告诉人 —— 人点了链接正在等。
  */
-export { setSessionOpening } from '@main/core/apps/gugu-links'
+export { setSessionOpening }
 
 export async function openEmdashLink(url: string): Promise<LinkOpenOutcome> {
   return await openLink(url)
@@ -690,7 +689,7 @@ export { emdashSessionpageSessionFacts, sessionpageSessionDigest } from './core/
  * DB / pty / services」那条规矩 —— 伸手进去的代价就是上面这种「读得到、发不出」。
  */
 export { createSessionpageSessionDeviceRpcHandlers } from './core/session-timeline/device-rpc'
-export { captureSessionpageProjectionViewer } from './core/apps/app-bridge'
+export { captureSessionpageProjectionViewer }
 /** #6264 经云端中转的附件:这台机器取中转桶的实现(宿主按自己的登录态拼好交回给上面那组处理器)。 */
 
 export { sessionpageBootFailures, sessionpageVersionSwitchActivity } from './core/sessions/host-activity'
