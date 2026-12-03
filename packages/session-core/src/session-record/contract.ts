@@ -383,10 +383,20 @@ export const TIMELINE_SUBAGENT_STEPS = 200;
  * Absent: a host before this field, or a session no runtime reports on (terminal harnesses, a runtime not attached yet);
  * a reader then reads the turns as before. Every snapshot and batch carries it whole.
  */
+/**
+ * A runtime failure as the timeline carries it: its kind and its words, as the runtime said them. A start failure's
+ * cause keeps its name, message and code but not its `stack` or `data`: diagnostics stay on the session's own failure
+ * path (the session life view, logs), and the timeline is pushed to every reader of the session.
+ */
+export type TimelineFailure =
+  | Extract<SessionFailure, { kind: 'adapter-exit' }>
+  | { kind: 'start-failed'; message: string; error: { type: StartFailure['error']['type']; message?: string; cause?: { name: string; message: string; code?: number | string } } };
+type StartFailure = Extract<SessionFailure, { kind: 'start-failed' }>;
+
 export type TimelineRuntime = {
   lifecycle: SessionLifecycle;
-  /** Structured cause when `lifecycle` is `lost`. */
-  failure?: SessionFailure | null;
+  /** What ended it when `lifecycle` is `lost`, as a summary (`TimelineFailure`). */
+  failure?: TimelineFailure | null;
   /** The timeline turn the runtime is running now (`syncActiveTurn`), or null. */
   activeTurnId: string | null;
   /** Foreground or background work is active. */
@@ -395,6 +405,9 @@ export type TimelineRuntime = {
   backgroundCommandTaskIds?: string[];
   backgroundAgentCount: number;
 };
+
+/** The runtime's state of a session as a timeline is told it (`syncRuntime`): the failure whole; the timeline keeps its summary. */
+export type RuntimeReading = Omit<TimelineRuntime, 'activeTurnId' | 'failure'> & { failure?: SessionFailure | null };
 
 export type TimelineSnapshot = {
   /** Process-local publication refusals: publication UUIDs and existing input aliases, never engine receipts. */
@@ -580,7 +593,7 @@ export interface SessionTimeline {
    * The runtime's own state of this session (`TimelineRuntime` without `activeTurnId`, which comes from `syncActiveTurn`);
    * null when no runtime reports on it.
    */
-  syncRuntime(state: Omit<TimelineRuntime, 'activeTurnId'> | null): void;
+  syncRuntime(state: RuntimeReading | null): void;
 
   /** 一个 item 已由 provider 侧了结（超时、取消）时由宿主调用。终态，❌ 不能再答。 */
   cancelSettlement(itemId: string): void;

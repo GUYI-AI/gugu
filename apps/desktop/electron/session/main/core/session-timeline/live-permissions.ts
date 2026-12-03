@@ -9,7 +9,7 @@ import {
   type SessionState,
   type SessionSummary,
 } from '@gugu/session-core/acp';
-import type { PendingRequest, TimelineRuntime } from '@gugu/session-core/session-record/contract';
+import type { PendingRequest, RuntimeReading } from '@gugu/session-core/session-record/contract';
 import { permissionToPendingRequest } from '@gugu/session-core/session-record/live-requests';
 import { ReplicaState } from '@gugu/session-wire';
 import { z } from 'zod';
@@ -38,8 +38,8 @@ const sessionSummaryListSchema = z.record(z.string(), sessionSummarySchema);
 
 export type SessionStateWatch = { dispose(): void };
 
-/** The runtime's own state of a session, as the timeline carries it (`TimelineRuntime`); null when nothing reports on it. */
-export type RuntimeState = Omit<TimelineRuntime, 'activeTurnId'> | null;
+/** The runtime's own state of a session, as the timeline is told it (`RuntimeReading`); null when nothing reports on it. */
+export type RuntimeState = RuntimeReading | null;
 
 type LiveStateListener = (requests: PendingRequest[], queuedPrompts: QueuedPrompt[], liveReply: SessionLiveReply | null,
   terminals: readonly TerminalState[], activeTurn?: TranscriptTurn | null, runtime?: RuntimeState) => void;
