@@ -39,12 +39,12 @@ export function useNativeConversationRead(deviceId: string | null, sessionId: st
     const turnsNow = readTurns.current()
     const nativeFirst = summary?.nativeUnreadKeys?.[0]
     const imTargets = imFirst ? [...dmMessageIdsByItem(turnsNow)].filter(([, ids]) => ids.includes(imFirst)).map(([id]) => id) : []
-    const aliases = summary?.nativeUnreadAliases
-    const item = turnsNow.flatMap(turn => turn.items).find(({ id }) => {
-      const key = nativeMessageKey(id)
-      return (nativeFirst && (aliases?.[key] ?? key) === nativeFirst) || imTargets.some(imId => imId === id || imId.startsWith(`${id}:`))
-    })
-    if (item && state.view.openItem(item.id, { preserveActivity: true })) state.entering = false
+    for (const { id } of turnsNow.flatMap(turn => turn.items)) {
+      const target = nativeFirst && (summary?.nativeUnreadAliases?.[nativeMessageKey(id)] ?? nativeMessageKey(id)) === nativeFirst ? id : imTargets.find(imId => imId === id || imId.startsWith(`${id}:`))
+      if (!target) continue
+      if (state.view.openItem(target, { preserveActivity: true })) state.entering = false
+      return
+    }
   }, [summary, imFirst])
   useEffect(place, [place, shown])
   // Opening retries until the target renders, from either source, and with or without a native journal on the host.
