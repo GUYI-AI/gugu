@@ -195,10 +195,15 @@ jobs:
                 --jq '.workflow_runs[] | [.id, (if (.pull_requests | length) == 1 then .pull_requests[0].number else "-" end)] | @tsv') || exit 1
               while IFS=$'\t' read -r run pr; do
                 [ -n "$run" ] && [ "$run" != "$GITHUB_RUN_ID" ] || continue
+                # The hosted Route reserves the slot before the Mac jobs are created.
                 # Queued jobs can carry a placeholder started_at equal to created_at.
                 ages=$(gh api --paginate "$api/runs/$run/jobs?per_page=100" --jq '
-                  .jobs[] | select((.status == "queued" or .status == "in_progress") and (.labels | index("gugu-pr")))
-                  | if .status == "queued" and (.started_at == null or .started_at == .created_at)
+                  def mac: .labels | index("gugu-pr");
+                  def route: .name == "macOS unit tests / Route";
+                  .jobs as $jobs | .jobs[]
+                  | select(((.status == "queued" or .status == "in_progress") and (mac or route))
+                    or (route and .conclusion == "success" and all($jobs[]; mac | not)))
+                  | if mac and .status == "queued" and (.started_at == null or .started_at == .created_at)
                     then (now | floor) - (.created_at | fromdateiso8601) else 0 end') || exit 1
                 [ -n "$ages" ] || continue
                 [ "$pr" != - ] || exit 1

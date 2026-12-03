@@ -116,6 +116,16 @@ describe('PR macOS path classification', () => {
     expect(result.requests).toEqual([listRuns, listJobs(101), listJobs(102), listJobs(103)])
   })
 
+  it('reserves capacity for two already routed PRs before their Mac jobs appear', () => {
+    const result = classifyRun(poolTestFile, {
+      CLASSIFIER_MAC_RUNS: '101\t12\n102\t13',
+      // Each hosted Route contributes one busy record with zero time waiting for mac1.
+      CLASSIFIER_MAC_JOBS: `${listJobs(101)}\t0\n${listJobs(102)}\t0`,
+    })
+    expect(result.outputs).toMatchObject(hosted)
+    expect(result.summary).toContain('Active mac1 PRs: 2. Longest mac1 wait (seconds): 0.')
+  })
+
   it.each([
     ['101\t12\n102\t13', [['101', '0'], ['102', '40']], 'At least 2 PRs', 2, 40],
     ['101\t12', [['101', '61']], 'queued for more than 60 seconds', 1, 61],
