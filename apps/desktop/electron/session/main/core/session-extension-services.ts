@@ -16,7 +16,7 @@ export { claimBeforeRequest, releaseBeforeRequest } from './shared/before-reques
 export { applyEmbeddedPagePermissions } from './shared/embedded-page-permissions';
 import './utils/exec';
 export { removeTreeSync } from './utils/remove-tree';
-export { MACHINE_FILE_STREAM } from './files/machine-file-streams';
+export { changedOnItsMachine, MACHINE_FILE_STREAM, machineFileStreams, openStreamVersion, streamedRange, streamGoesOn } from './files/machine-file-streams';
 export { createWorkspaceUploads, inWorkspace, readWorkspaceChunk, streamFileRange, WorkspaceTransferError } from './files/workspace-transfer';
 
 export const getLocalSessionSource = async () => (await import('./session-import/host-source')).getLocalSessionSource();

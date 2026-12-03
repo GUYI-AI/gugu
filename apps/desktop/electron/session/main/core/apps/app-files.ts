@@ -55,7 +55,7 @@ import { workspaceFileText } from '@gugu/core/shared/workspaceUpload.mjs';
 import { renderAppIcon } from '@main/core/apps/app-icon';
 import { fileIconKey } from '@shared/extensions/app-icon';
 import { claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice } from '@shared/extensions/file-openers';
-import { desktopOpenIn, events, fileRuntime, log, remoteMachines, sessionHostLocale } from '../session-extension-services';
+import { changedOnItsMachine, desktopOpenIn, events, fileRuntime, log, machineFileStreams, openStreamVersion, remoteMachines, sessionHostLocale, streamedRange, streamGoesOn } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
@@ -65,7 +65,6 @@ import { folderElsewhereRefusal } from '@shared/extensions/machine-call';
 import { readOneVersion, uploadInParts } from '@shared/extensions/working-copy-upload';
 import type { HandedFile } from '@main/core/apps/working-copy-files';
 import { hearElsewhere, localRootOf } from './app-workspace-location';
-import { changedOnItsMachine, machineFileStreams, openStreamVersion, streamedRange, streamGoesOn } from '@main/core/files/machine-file-streams';
 import { isValidOpenInAppId } from '@shared/openInApps';
 
 /**

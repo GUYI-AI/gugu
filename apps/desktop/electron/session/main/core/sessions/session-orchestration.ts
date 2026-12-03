@@ -32,7 +32,6 @@ import {
 import './session-deferred-messages';
 import './child-harness-default';
 import { platformOptionId } from '@shared/platform-model-id';
-import '../apps/apps-root';
 import {
   listLocalHarnesses,
   listLocalModels,
