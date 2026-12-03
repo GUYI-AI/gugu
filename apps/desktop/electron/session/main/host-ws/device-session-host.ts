@@ -208,7 +208,8 @@ function forwardDeviceWindowFrames(clients: Map<string, ClientLink>, payload: un
   // 这台机器已经不认这条窗口(重启过 / 频道换过):让桌面那边重开一条,❌ 静默吞帧。
   if (!link) return { error: { code: 'not_open', message: 'session host window is not open' } };
   link.receive(body.seq, body.frames);
-  return { result: { ok: true } };
+  // This machine's clock at the answer: the viewer reads this host's turn times against it (hostClocks.ts).
+  return { result: { ok: true, now: Date.now() } };
 }
 
 async function callDeviceSessionHost(host: () => FrameSessionHost | null, payload: unknown) {
@@ -220,7 +221,7 @@ async function callDeviceSessionHost(host: () => FrameSessionHost | null, payloa
   }
   try {
     const value = (await frameHost.invokeOnce(body.channel, body.args, remoteInvokePolicy)) ?? null;
-    return { result: { value, protocol: REMOTE_PROTOCOL_VERSION } };
+    return { result: { value, protocol: REMOTE_PROTOCOL_VERSION, now: Date.now() } };
   } catch (error) {
     const failed = serializeHostWsError(error);
     return { error: { code: failed.code ?? 'call_failed', message: failed.message } };
@@ -258,7 +259,7 @@ export function createSessionHostDeviceRpcHandlers(options: { host?: () => Frame
       // The reader says what it can read packed; one that says nothing is sent every frame as it is.
       const pack = (payload as { pack?: unknown }).pack;
       openDeviceWindow(clients, client, ctx.publishEvent, frameHost, ctx.asker, Array.isArray(pack) && pack.includes(SESSION_HOST_PACK));
-      return { result: { opened: true, protocol: REMOTE_PROTOCOL_VERSION } };
+      return { result: { opened: true, protocol: REMOTE_PROTOCOL_VERSION, now: Date.now() } };
     },
     [SESSION_HOST_RPC.frame]: (payload) => forwardDeviceWindowFrames(clients, payload),
     [SESSION_HOST_RPC.call]: (payload) => callDeviceSessionHost(host, payload),

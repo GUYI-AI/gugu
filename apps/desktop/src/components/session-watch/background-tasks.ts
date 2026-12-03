@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { hostNow } from '@/lib/devices/hostClocks'
 import {
   collectBackgroundCommandRoster,
   collectSubagentRoster,
@@ -37,15 +38,17 @@ function backgroundTaskRosters(
   /** The words for unnamed rows, in the language they are drawn in. */
   translate: SessionTranslate,
   /** Running subagents' own calls from the timeline (#2500); they are not inside the turns. */
-  subagentSteps: readonly SubagentRegistryEntry[] = [],
-  activeTurnId?: string | null,
+  subagentSteps: readonly SubagentRegistryEntry[],
+  activeTurnId: string | null | undefined,
+  /** Now on the session machine's clock, which stamped the tasks (`@@@host-clock`). */
+  now: number,
 ): { commands: BackgroundCommandEntry[]; subagents: SubagentRosterEntry[] } {
   const { settled: committed, active } = splitActiveTurn(turns, activeTurnId)
   const shown = <T extends { id: string }>(rows: T[]) => rows.filter((row) => !isSubagentDismissed(sessionId, row.id))
   return {
     commands: shown(collectBackgroundCommandRoster(committed, active, translate('transcript.backgroundCommand'), runningCommandTaskIds,
       subagentSteps.flatMap((entry) => entry.steps ?? []))),
-    subagents: shown(collectSubagentRoster(committed, active, translate('transcript.subagent'), Date.now(), subagentSteps)),
+    subagents: shown(collectSubagentRoster(committed, active, translate('transcript.subagent'), now, subagentSteps)),
   }
 }
 
@@ -81,7 +84,7 @@ export function usePhoneBackgroundTasks(
   const { translate } = useSessionMessages()
   const activeTurnId = runtime?.activeTurnId
   // 先不筛地算一遍:有没有东西可能在跑,决定要不要去问那台机器。
-  const candidates = useMemo(() => (enabled ? backgroundTaskRosters(sessionId, turns, null, translate, subagentSteps, activeTurnId) : { commands: [], subagents: [] }), [enabled, sessionId, turns, dismissals, subagentSteps, translate, activeTurnId]) // eslint-disable-line react-hooks/exhaustive-deps -- dismissals re-reads the mobx dismissal set
+  const candidates = useMemo(() => (enabled ? backgroundTaskRosters(sessionId, turns, null, translate, subagentSteps, activeTurnId, hostNow(local ? null : deviceId)) : { commands: [], subagents: [] }), [enabled, sessionId, turns, dismissals, subagentSteps, translate, activeTurnId, local, deviceId]) // eslint-disable-line react-hooks/exhaustive-deps -- dismissals re-reads the mobx dismissal set
   const told = runtime?.backgroundCommandTaskIds
   const asking = told === undefined && candidates.commands.length + candidates.subagents.length > 0
   const reading = useReplica(sessionBackgroundTasks, asking ? [deviceId, sessionId, local] : null)
