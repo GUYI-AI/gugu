@@ -105,6 +105,7 @@ interface NativeAppNotificationDeps extends Omit<AppNotificationHostDeps, 'click
   readAppState: () => Record<string, unknown>
   writeAppState: (state: Record<string, unknown>) => void
   reportAuthExpired: (message: string) => void
+  notifyClicked: (chatId: AppNotification['chatId']) => void
 }
 
 export function createNativeAppNotifications(deps: NativeAppNotificationDeps) {
@@ -149,5 +150,13 @@ export function createNativeAppNotifications(deps: NativeAppNotificationDeps) {
     })
   }
 
-  return { maybeShowCloseToTrayHint, showAuthExpiredNotification, notifyPasswordVault }
+  const showNotification = (params: unknown) => showAppNotification(params, {
+    notificationGate, isTestMode, notificationLogger,
+    clickNotification: ({ chatId }) => {
+      deps.mainWindow?.show()
+      deps.mainWindow?.focus()
+      deps.notifyClicked(chatId)
+    },
+  })
+  return { maybeShowCloseToTrayHint, showAuthExpiredNotification, notifyPasswordVault, showNotification }
 }

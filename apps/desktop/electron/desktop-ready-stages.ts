@@ -17,6 +17,8 @@ import { ensureUtf8Locale } from './server/server-locale'
 import { sweepStaleRendezvousSocksNow } from './sessionpage/claude-session-delivery'
 import { startDesktopServerRuntime } from './server/desktop-server-boot'
 
+import type { createSessionpageReadyStages } from './sessionpage-ready-stages'
+
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type PersistedMcpHosts = Parameters<typeof startPersistedMcpHosts>[0]
 type DesktopServer = Parameters<typeof startDesktopServerRuntime>[0]
@@ -92,10 +94,6 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     return true
   }
 
-  function reapStartupEngines(): Promise<void> {
-    return reapDesktopStartupEngines(reapLog)
-  }
-
   function installLocaleAndPasskeys(): void {
     installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
     try {
@@ -103,10 +101,6 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     } catch (error) {
       createLogger('webauthn').error({ err: error }, 'Touch ID 通行密钥没开成,内置浏览器照旧(网站会以为这台电脑没有指纹)')
     }
-  }
-
-  function removeRetiredRuns(): Promise<void> {
-    return removeRetiredDesktopCodexRuns(retiredRunsLog)
   }
 
   function prepareRenderer(): void {
@@ -118,17 +112,6 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     if (isDevtoolsLocked()) devtoolsLockLogger.info('已锁定:DevTools 与重载入口在本包中不可用')
     // Create a hidden window for host broadcasts. Navigate after IPC registration.
     if (!SERVER_MODE) createWindow(false)
-  }
-
-  // @@@4865 The lazy module reads userData at load time. Load it after setting paths and creating the hidden window.
-  // SSH/agent launches and Linux once skipped PATH hydration, making installed CLIs appear missing. Keep the lazy load here: evaluating the 18 MB session chunk before creating the window delayed the first frame by hundreds of milliseconds.
-  function loadSessionModule(): Promise<EmdashBridgeModule> {
-    return import('./sessionpage/emdash-main-bridge')
-  }
-
-  function reportSessionModuleFailure(err: unknown): void {
-    createLogger('sessionpage').error({ err }, 'FAILED to load session page module — session page backend disabled')
-    fatalSessionpageBoot(err)
   }
 
   function configureSessionEnvironment(emdashBridgeModule: EmdashBridgeModule): EmdashBridgeModule | null {
@@ -195,8 +178,37 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     })
   }
 
-  return {
-    installHostServices, reapStartupEngines, installLocaleAndPasskeys, removeRetiredRuns, prepareRenderer,
-    loadSessionModule, reportSessionModuleFailure, configureSessionEnvironment, startHostRuntime, launchServer, launchDesktop,
+  async function startDesktop(
+    sessionpageReady: ReturnType<typeof createSessionpageReadyStages>, setSessionModule: (module: EmdashBridgeModule) => void,
+  ): Promise<void> {
+    if (!installHostServices()) return
+    await reapDesktopStartupEngines(reapLog)
+    installLocaleAndPasskeys()
+    await removeRetiredDesktopCodexRuns(retiredRunsLog)
+    prepareRenderer()
+    let sessionModule: EmdashBridgeModule
+    try {
+      // @@@4865 The session chunk reads userData at load time. Import after paths and the hidden window are ready.
+      sessionModule = await import('./sessionpage/emdash-main-bridge')
+    } catch (error) {
+      createLogger('sessionpage').error({ err: error }, 'FAILED to load session page module — session page backend disabled')
+      fatalSessionpageBoot(error)
+      return
+    }
+    setSessionModule(sessionModule)
+    const emdash = configureSessionEnvironment(sessionModule)
+    let sessionHostBoot: Promise<void> | undefined
+    if (emdash) {
+      const identity = sessionpageReady.installDeliveryAndIdentity(emdash)
+      await sessionpageReady.publishSessionOwner(emdash)
+      const actions = sessionpageReady.installSessionActions(emdash, identity)
+      const boot = sessionpageReady.bootSessionHost(emdash, actions)
+      sessionHostBoot = boot.boot
+      await boot.ready
+    }
+    startHostRuntime(sessionHostBoot)
+    if (SERVER_MODE) await launchServer(sessionHostBoot)
+    else launchDesktop()
   }
+  return startDesktop
 }

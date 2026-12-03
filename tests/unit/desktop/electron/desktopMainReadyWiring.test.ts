@@ -95,15 +95,15 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     sessionpageArchival: undefined, watchOwnerConnections: null, sessionpageLocalSessionSource: null, serverAuth: null,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const marker = 'app.whenReady().then(async () => {'
+  const marker = 'app.whenReady().then(() => startDesktop('
   const start = source.indexOf(marker)
-  const end = source.indexOf('}).catch(createStartupFailureHandler(', start)
+  const end = source.indexOf('.catch(createStartupFailureHandler(', start)
   if (start < 0 || end < 0) throw new Error('Missing desktop ready callback')
-  const wiringStart = source.indexOf('const desktopReady = createDesktopReadyStages(')
+  const wiringStart = source.indexOf('const startDesktop = createDesktopReadyStages(')
   if (wiringStart < 0) throw new Error('Missing desktop ready stage wiring')
   const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
   const ready = readFileSync(new URL('../../../../apps/desktop/electron/desktop-ready-stages.ts', import.meta.url), 'utf8')
-  const readyJs = ts.transpileModule(ready.replace("return import('./sessionpage/emdash-main-bridge')", 'return loadFixtureBridge()'), config).outputText
+  const readyJs = ts.transpileModule(ready.replace("await import('./sessionpage/emdash-main-bridge')", 'await loadFixtureBridge()'), config).outputText
   const createDesktopReadyStages = runInNewContext(`${readyJs}\nexports.createDesktopReadyStages`, {
     ...context, exports: {}, require: () => context, loadFixtureBridge: () => context.loadFixtureBridge(),
   })
@@ -112,8 +112,8 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
   const createSessionpageReadyStages = runInNewContext(`${sessionJs}\nexports.createSessionpageReadyStages`, {
     ...context, exports: {}, require: () => context,
   })
-  const body = source.slice(start + marker.length, end)
-  const { outputText } = ts.transpileModule(`${source.slice(wiringStart, start)}\n;(async () => {${body}})\n`, config)
+  const callback = source.slice(start + 'app.whenReady().then('.length, end - 1)
+  const { outputText } = ts.transpileModule(`${source.slice(wiringStart, start)}\n;(${callback})\n`, config)
   const run = runInNewContext(outputText, Object.assign(context, { createDesktopReadyStages, createSessionpageReadyStages })) as () => Promise<void>
   return { run, calls, context, handlers, windows, sessionOwner, boot }
 }

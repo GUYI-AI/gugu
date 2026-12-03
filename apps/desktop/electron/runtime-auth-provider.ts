@@ -1,3 +1,4 @@
+import { createLogger } from './lib/logger'
 import { RuntimeAuthExpiredError, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 
 /**
@@ -87,5 +88,54 @@ export function createHumanAuthSessionIpc<Mirror extends { access_token: string;
         if (changed) host.changed()
       }
     },
+  }
+}
+
+interface DesktopAccountChangeEffects {
+  notifyPublication: () => void
+  readPushedAuth: () => PushedRuntimeAuth
+  markRendererAccountKnown: () => void
+  resumeClosure: () => void
+  wakeQuestions: () => Promise<unknown>
+  notifyExternalImport: () => void
+  resumeDeclaredUploads: () => void
+  invalidateProjection: () => void
+  sessionModule: () => Pick<typeof import('./sessionpage/emdash-main-bridge'), 'setSessionNameOwner'> | null
+  accountId: () => string | null
+  adoptCloudSessionNames: () => Promise<void> | undefined
+  notifyNativeFiles: (owner: string | null) => Promise<unknown>
+  refreshRealtimeAuth: () => Promise<unknown>
+  notifyDevice: () => void
+  notifyTunnels: () => void
+  notifyProjects: () => void
+  localDeviceId: () => Promise<unknown>
+  handOffWechat: () => void
+  refreshPlatformCredentials: () => void
+}
+
+/** #5906 Rebind the device owner and command wake on auth changes; waiting for reconciliation can take 30 seconds. */
+export function createDesktopAccountChangeHandler(effects: DesktopAccountChangeEffects): () => void {
+  return () => {
+    effects.notifyPublication()
+    if (effects.readPushedAuth() !== undefined) effects.markRendererAccountKnown()
+    effects.resumeClosure()
+    void effects.wakeQuestions()
+    effects.notifyExternalImport()
+    effects.resumeDeclaredUploads()
+    effects.invalidateProjection()
+    void effects.sessionModule()?.setSessionNameOwner(effects.accountId())
+      .then(() => effects.adoptCloudSessionNames())
+      .catch(error => createLogger('sessionpage/names').error({ error: String(error) }, 'Task name owner change failed'))
+    void effects.notifyNativeFiles(effects.accountId()).catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed'))
+    void effects.refreshRealtimeAuth().catch((error: unknown) => {
+      createLogger('device-runtime/auth').warn({ error: String(error) }, 'Realtime account auth update failed')
+    })
+    effects.notifyDevice()
+    effects.notifyTunnels()
+    effects.notifyProjects()
+    // Resolve the local device after sign-in so the window refreshes its device list.
+    void effects.localDeviceId()
+    void effects.handOffWechat()
+    effects.refreshPlatformCredentials()
   }
 }
