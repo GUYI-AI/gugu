@@ -32,7 +32,7 @@ describe('transcription in the output grid', () => {
     try {
       render([user, call, image, steer]);
       await until('pending transcription', phase, value => value === 'running');
-      expect(slot()?.textContent).toContain('Transcribing…');
+      expect(slot()?.querySelector('[data-slot="output-pending"] [role="status"]')?.textContent).toContain('Transcribing…');
       expect(slot()?.querySelector('button')).toBeNull();
       const boundary = host.querySelector('[data-agent-conversation-message="steer"]');
       expect(boundary).not.toBeNull();
@@ -48,6 +48,7 @@ describe('transcription in the output grid', () => {
       render([user, { ...call, status: 'done', rawOutput }, image, steer]);
       await until('ready transcription', phase, value => value === 'ready');
       expect(host.querySelectorAll('[data-transcription-state]')).toHaveLength(1);
+      expect(slot()?.querySelector('[data-slot="output-pending"]')).toBeNull();
       expect(slot()!.compareDocumentPosition(host.querySelector('[data-agent-conversation-message="steer"]')!)
         & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       const button = slot()?.querySelector<HTMLButtonElement>('button');
