@@ -1,7 +1,7 @@
 /** @jsxImportSource solid-js */
 import { createMemo, createResource, For, Show } from 'solid-js';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
-import { FileTile, IconGlobe } from '@session-chat/components/primitives/icons';
+import { FileMark, IconGlobe } from '@session-chat/components/primitives/icons';
 import { defineUnit } from '@session-chat/core/units';
 import type { MeasureCtx } from '@session-chat/core/define';
 import { useChatTranslator } from '@session-chat/localization';
@@ -86,7 +86,7 @@ function OutputTile(props: { output: () => TurnOutput; index: number; animate: b
         <Show when={image()}>{src => <img ref={thumb} class={css.image} src={src()} alt={name()} />}</Show>
         <Show when={look()}>{file => (
           <span class={css.document}>
-            <span><Show when={file().kind === 'page'} fallback={<FileTile name={file().name} />}><IconGlobe /></Show></span>
+            <span><Show when={file().kind === 'page'} fallback={<FileMark name={file().name} ink size={28} />}><IconGlobe /></Show></span>
             <strong>{file().name}</strong>
             <small>{reason() || file().extension || t('transcript.outputWebsite')}</small>
           </span>
