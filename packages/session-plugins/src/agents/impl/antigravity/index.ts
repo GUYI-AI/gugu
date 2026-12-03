@@ -163,7 +163,7 @@ function buildAntigravityCommand(ctx: CommandContext): AgentCommand {
  *
  * 能力声明的读数底座见 `./session-bundle.ts` 抬头。
  */
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'antigravity',
     name: 'Antigravity',

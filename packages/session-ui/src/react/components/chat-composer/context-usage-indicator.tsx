@@ -22,7 +22,7 @@ export interface ContextUsage {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 /** 千/兆的进位判据与压缩行、模型 tooltip 同一份(session-shared);这里只是沿用旧名。 */
-export function formatTokens(n: number): string {
+function formatTokens(n: number): string {
   return formatTokenCount(n);
 }
 

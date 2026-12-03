@@ -169,6 +169,18 @@ export function composerModelFooter(
   };
 }
 
+/** Desktop import counts use the same read-only list as Settings; phone menus keep their existing footer. */
+export function useComposerModelFooter(platformModels: readonly PlatformModelRow[]) {
+  const { translate } = useSessionMessages();
+  const machine = useLibraryHost().remote?.deviceId ?? null;
+  const reading = useReplica(customModels, platform.capabilities.modelSettings ? [machine] : null);
+  if (reading.state !== 'value') return composerModelFooter(platformModels, translate);
+  const pending = reading.value.filter(model => model.pendingImport).length;
+  const review = reading.value.filter(model => !model.pendingImport && !model.confirmedAt).length;
+  return { ...composerModelFooter(platformModels, translate),
+    manageModelsNotice: pending && review ? translate('customModels.importCounts', { pending, review }) : pending ? translate('customModels.pendingCount', { count: pending }) : review ? translate('customModels.reviewCount', { count: review }) : undefined };
+}
+
 /** 一条 option id 指的是哪一路计费。 */
 export interface ComposerModelSelection {
   /** `platform` = 咕咕代付、按积分计费;`own` = 用户自己的凭据。 */

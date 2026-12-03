@@ -42,10 +42,10 @@ export function setAgentScheduleDelivery(deliver: typeof messageSessionDeliveryF
 
 const defaultDeps: AgentScheduleDeliveryDeps = {
   async sessionPresent(sessionId) {
-    const [row] = await db.select({ archivedAt: sessions.archivedAt })
+    const row = (await db.select({ archivedAt: sessions.archivedAt })
       .from(sessions)
       .where(eq(sessions.id, sessionId))
-      .limit(1);
+      .limit(1)).at(0);
     return !!row && row.archivedAt == null;
   },
   async deliver(sessionId, envelope, text, keyScope, receipt, reserveRecovery) {

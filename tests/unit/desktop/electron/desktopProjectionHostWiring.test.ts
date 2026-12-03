@@ -15,7 +15,7 @@ function setup() {
     openPipe: (device: string, asker: string, handlers: object, signal: AbortSignal) => unknown
   }) => ports)
   const globals = {
-    readAuth: getAuth, deviceRuntimeHost, loadEmdashBridge,
+    readAuth: getAuth, state: { deviceRuntimeHost }, loadEmdashBridge,
     captureSessionpageProjectionViewer, createProjectionDeviceRuntime,
     createElectronRealtimeClient: vi.fn(), openProjectionDevicePipe: vi.fn((_ports: { auth: () => Promise<unknown> }, ..._args: unknown[]) => 'pipe'),
     createLogger: () => ({ warn: vi.fn() }),

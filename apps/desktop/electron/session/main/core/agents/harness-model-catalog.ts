@@ -76,12 +76,10 @@ export { setSpawnIdentityResolver } from './harness-model-catalog-identity';
 export { FAILURE_TTL_MS } from './harness-model-catalog-cache-policy';
 export type {
   AcpSpawnSpec,
-  HarnessAuthMethod,
   HarnessCatalogFailure,
   HarnessCatalogLookup,
   HarnessCatalogState,
   HarnessModelChoice,
-  ProbePlatformCredentials,
   ProbePlatformEnvResolver,
 } from './harness-model-catalog-types';
 

@@ -71,6 +71,7 @@ export type AccountRevisionRuntime = {
   start: () => void
   stop: () => void
   wake: (head?: string | null) => void
+  resume: () => void
   whenIdle: () => Promise<void>
 }
 
@@ -281,13 +282,12 @@ export function createAccountRevisionRuntime(
     wakePending = true
     // @@@5649 Keep the highest pending head; only pull again when uncovered or unknown.
     // Unconditional catch-up cost two ~400 ms round trips for a single read receipt.
-    if (draining) {
+    if (draining || retryTimer !== null) {
       if (head === null) unknownHeadPending = true
       else pendingHead = pendingHead === null ? head : maxRevision(pendingHead, head)
       return
     }
     draining = true
-    clearRetryTimer()
     const runGeneration = generation
     const running = drain(runGeneration)
     drainPromise = running
@@ -337,6 +337,11 @@ export function createAccountRevisionRuntime(
       unsubscribeWake = null
     },
     wake: scheduleWake,
+    resume() {
+      clearRetryTimer()
+      retryAttempt = 0
+      scheduleWake()
+    },
     whenIdle() {
       return drainPromise
     },

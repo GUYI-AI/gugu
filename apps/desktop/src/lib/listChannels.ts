@@ -166,7 +166,7 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
   }
 }
 
-export type ListChannels = {
+type ListChannels = {
   /** Subscribe the head channels of exactly these groups. */
   groups: (groupIds: readonly string[]) => void
   stop: () => void

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { refreshFailure, replica, useReplica } from '../../../lib/replica'
 import { useTranslation } from 'react-i18next'
 
-import { SERVER_SSH_INSTALL_CHANNELS, type ServerSshInstallInfo } from '../../../../shared/server-ssh-install'
 import { canOpenNewSessionOnDevice, openNewSessionOnDevice } from '../../../lib/sessionpageNewSessionBridge'
 import { useDevicesStore } from '../../../store/devicesContext'
 import { cn } from '../../../lib/cn'
@@ -28,7 +27,7 @@ const faint = 'text-[var(--faint-fg)]'
 const sshInstallInfo = replica({
   name: 'sshInstallInfo',
   scope: 'device',
-  read: async () => (await desktopIpc()!.invoke(SERVER_SSH_INSTALL_CHANNELS.info)) as ServerSshInstallInfo,
+  read: async () => await desktopIpc()!.rpc['server-ssh-install:info'](),
   persist: { maxBytes: 512, maxEntries: 1 },
 })
 

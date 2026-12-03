@@ -38,8 +38,7 @@ export function watchFirstTurnTaken(input: {
       .screenText()
       .catch(() => [] as string[])
       .then((lines) => input.report({ lines: lines.map(redactScreenLine), alive: input.alive() }));
-  }, input.withinMs ?? FIRST_TURN_WITHIN_MS);
-  timer.unref?.();
+  }, input.withinMs ?? FIRST_TURN_WITHIN_MS).unref();
   return () => {
     done = true;
     clearTimeout(timer);

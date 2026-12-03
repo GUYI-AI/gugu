@@ -9,24 +9,21 @@ import { isWindowMenuCommand } from '../shared/window-menu-commands'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 
-/**
- * What the window-chrome registrations use from main.ts. Its `let`s are read through getters (and written through
- * setters where a handler assigns one), so a handler sees the value at the time it runs, as it did inline.
- */
+/** Handlers read the shared state when the event arrives. */
 interface WindowChromeIpcDeps {
   /** Writes main.ts's `unreadChatMessages`. */
   setUnreadChatMessages: (count: number) => void
   applyUnreadBadge: () => void
-  mainWindow: () => BrowserWindow | null
+  state: {
+    mainWindow: BrowserWindow | null
+    hostThemeColors: Record<string, string> | undefined
+    emdashBridgeModule: EmdashBridgeModule | null
+  }
   applyHostLocale: () => void
   windowMenuLogger: ReturnType<typeof createLogger>
-  hostThemeColors: () => Record<string, string> | undefined
-  setHostThemeColors: (colors: Record<string, string> | undefined) => void
   readWindowTone: () => string
   syncWindowTone: (tone: unknown) => void
   tellHostPresentationChanged: () => void
-  /** main.ts's `emdashBridgeModule`: declared further down main.ts and set once the session page module has loaded. */
-  emdashBridgeModule: () => EmdashBridgeModule | null
 }
 
 /**
@@ -38,15 +35,12 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   const {
     setUnreadChatMessages,
     applyUnreadBadge,
-    mainWindow,
+    state,
     applyHostLocale,
     windowMenuLogger,
-    hostThemeColors,
-    setHostThemeColors,
     readWindowTone,
     syncWindowTone,
     tellHostPresentationChanged,
-    emdashBridgeModule,
   } = deps
 
   // IPC: 渲染层报「未读聊天消息数」,它就是角标的全部(#6433)。
@@ -75,7 +69,7 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   // 眼前那条会话就永远不弹通知、新消息一到就被标成已读(lib/onScreenChat.ts 读的就是这里)。
   const isAppActive = (): boolean => BrowserWindow.getFocusedWindow() !== null
   ipcMain.handle('app:is-active', () => isAppActive())
-  const sendAppActive = (): void => { mainWindow()?.webContents.send('app:active-changed', isAppActive()) }
+  const sendAppActive = (): void => { state.mainWindow?.webContents.send('app:active-changed', isAppActive()) }
   app.on('browser-window-focus', sendAppActive)
   // 「跟随系统」的语言:系统语言可能在咕咕不在前台时变了,回到前台时重新解析一次(变了才动托盘、菜单)。
   app.on('browser-window-focus', () => { if (hostLocaleInstalled()) applyHostLocale() })
@@ -101,8 +95,8 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   // @@@window-tone — 渲染层是主题真值的唯一写入者,落属性时顺带告诉主进程,主进程只被告知。
   ipcMain.on('window:sync-tone', (event, tone: unknown, colors: Record<string, string> | undefined) => {
     // @@@app-theme-colors 主题的配色只听主窗的:别的窗口也发 tone,但它们的文档不带主题样式表。
-    const colorsChanged = event.sender === mainWindow()?.webContents && JSON.stringify(colors) !== JSON.stringify(hostThemeColors())
-    if (colorsChanged) setHostThemeColors(colors)
+    const colorsChanged = event.sender === state.mainWindow?.webContents && JSON.stringify(colors) !== JSON.stringify(state.hostThemeColors)
+    if (colorsChanged) state.hostThemeColors = colors
     const toneBefore = readWindowTone()
     syncWindowTone(tone)
     if (colorsChanged && readWindowTone() === toneBefore) tellHostPresentationChanged()
@@ -119,12 +113,12 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   ipcMain.on(FIRST_FRAME_CHANNEL, (event, request: FirstFrameRequest) => {
     const answer: FirstFrameAnswer = { viewState: null, devicePreferences: null, settled: [] }
     try {
-      answer.viewState = emdashBridgeModule()?.viewStateSnapshot() ?? null
+      answer.viewState = state.emdashBridgeModule?.viewStateSnapshot() ?? null
     } catch (error) {
       createLogger('view-state').error({ error: String(error) }, 'view state snapshot failed; the renderer starts without it')
     }
     try {
-      const preferences = emdashBridgeModule()?.answerDevicePreferences(request.storedPreferences)
+      const preferences = state.emdashBridgeModule?.answerDevicePreferences(request.storedPreferences)
       if (preferences) Object.assign(answer, preferences)
     } catch (error) {
       createLogger('device-preferences').error({ error: String(error) }, 'device preferences could not be read; the renderer reads them later, the old keys stay')

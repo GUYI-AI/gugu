@@ -86,7 +86,7 @@ import {
 } from '@renderer/features/sessions/session-config/effort-options';
 import {
   composerModelSelection,
-  composerModelFooter,
+  useComposerModelFooter,
   composerOwnTierAgentName,
   composerSelectedOptionId,
   composerTierLabel,
@@ -572,6 +572,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     () => Object.keys(store.modelOptions ?? startupOwnOptions ?? {}),
     [store.modelOptions, startupOwnOptions]
   );
+  const modelFooter = useComposerModelFooter(platformCatalog.models);
   const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, runningPlatformModel,
     composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel }));
 
@@ -1169,7 +1170,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         modelUnlock={ownCatalogRetry}
         onModelUnlock={ownCatalogRetry ? harnessCatalog.retry : undefined}
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
-        {...composerModelFooter(platformCatalog.models)}
+        {...modelFooter}
         effortOptions={localizeEffortOptions(sessionEffortOptions, translate)}
         selectedEffort={store.effort ?? undefined}
         defaultEffort={detachedDefaultEffort}

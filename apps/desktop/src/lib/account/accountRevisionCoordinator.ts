@@ -83,8 +83,9 @@ export type AccountRevisionCoordinator = {
    */
   subscribe(events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync: AccountRevisionResync): () => void
   retryPending(): void
-  /** A head-unknown wake: pull from the committed cursor once (the reconcile beat). */
+  /** News waits for a pending retry. Returning online or to the foreground restarts it. */
   wake(head?: string): void
+  resume(): void
   whenIdle(): Promise<void>
 }
 
@@ -302,7 +303,8 @@ export function createAccountRevisionCoordinator(
       }
     },
     retryPending: scheduleDispatch,
-    wake: head => runtime.wake(head),
+    wake: runtime.wake,
+    resume: runtime.resume,
     async whenIdle() {
       await runtime.whenIdle()
       await dispatchPromise

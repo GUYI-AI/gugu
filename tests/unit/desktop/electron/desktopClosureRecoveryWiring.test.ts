@@ -11,10 +11,11 @@ function setup(serverMode = false) {
   const createLogger = vi.fn(() => ({ warn: vi.fn() }))
   const globals = {
     SERVER_MODE: serverMode,
-    desktopClosureBootReady: false,
-    pushedHumanAuth: undefined as undefined | null,
+    state: {
+      desktopClosureBootReady: false, pushedHumanAuth: undefined as undefined | null,
+      mainWindow: { isDestroyed: () => false, webContents: { send } },
+    },
     desktopClosureV2Host,
-    mainWindow: { isDestroyed: () => false, webContents: { send } },
   }
   const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/account-closure-host.ts', import.meta.url), 'utf8')
@@ -37,10 +38,10 @@ describe('desktop closure recovery wiring', () => {
   it('waits for desktop boot and the first renderer account answer', async () => {
     const f = setup()
     f.resume()
-    f.globals.desktopClosureBootReady = true
+    f.globals.state.desktopClosureBootReady = true
     f.resume()
     expect(f.desktopClosureV2Host).not.toHaveBeenCalled()
-    f.globals.pushedHumanAuth = null
+    f.globals.state.pushedHumanAuth = null
     f.resume()
     await vi.waitFor(() => expect(f.send).toHaveBeenCalledExactlyOnceWith('account-closure:v2-changed'))
     expect(f.recover).toHaveBeenCalledExactlyOnceWith('saved-closure')
@@ -48,14 +49,14 @@ describe('desktop closure recovery wiring', () => {
 
   it('skips the server and prevents another desktop recovery while the first is pending', async () => {
     const server = setup(true)
-    server.globals.desktopClosureBootReady = true
-    server.globals.pushedHumanAuth = null
+    server.globals.state.desktopClosureBootReady = true
+    server.globals.state.pushedHumanAuth = null
     server.resume()
     expect(server.desktopClosureV2Host).not.toHaveBeenCalled()
 
     const f = setup()
-    f.globals.desktopClosureBootReady = true
-    f.globals.pushedHumanAuth = null
+    f.globals.state.desktopClosureBootReady = true
+    f.globals.state.pushedHumanAuth = null
     const hold = Promise.withResolvers<{ phase: string; handle: string }>()
     f.discover.mockReturnValueOnce(hold.promise)
     f.resume()

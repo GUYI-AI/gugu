@@ -169,7 +169,7 @@ export function createReconcileSessionpagePlatformOnResume(deps: {
 }
 
 /** What the session-page reap reads from main.ts and from app.whenReady's `if (emdash)` block. */
-export interface RunSessionpageReapDeps {
+interface RunSessionpageReapDeps {
   /** The callback's `const emdash`; its members are read when the reap runs, as before. */
   emdash: EmdashBridgeModule
   /** The callback's `getSessionpageAuth` (`mainAccount.sessionpageAuth`), a const declared before the reap. */

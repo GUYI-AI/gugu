@@ -618,37 +618,22 @@ function decodeStandardSessionUpdate(raw: unknown): NormalizedEvent {
   if (state) return state;
 
   switch (update.sessionUpdate) {
-    case 'user_message_chunk': {
+    case 'user_message_chunk':
+    case 'agent_message_chunk':
+    case 'agent_thought_chunk': {
+      const { content, messageId } = update;
+      const chunk = {
+        messageId: messageId ?? null,
+        text: content.type === 'text' ? content.text : '',
+        content: [content as EntityContent],
+        contentMode: 'append' as const,
+      };
+      if (update.sessionUpdate === 'agent_thought_chunk') return { kind: 'thinking', ...chunk };
+      if (update.sessionUpdate === 'agent_message_chunk') return { kind: 'message', role: 'assistant', ...chunk };
       return {
-        kind: 'message',
-        role: 'user',
-        messageId: update.messageId ?? null,
-        text: update.content.type === 'text' ? update.content.text : '',
-        content: [update.content as EntityContent],
-        contentMode: 'append',
+        kind: 'message', role: 'user', ...chunk,
         ...revertFields(update._meta),
         ...(update._meta?.guguSteering === true ? { steering: true } : {}),
-      };
-    }
-
-    case 'agent_message_chunk': {
-      return {
-        kind: 'message',
-        role: 'assistant',
-        messageId: update.messageId ?? null,
-        text: update.content.type === 'text' ? update.content.text : '',
-        content: [update.content as EntityContent],
-        contentMode: 'append',
-      };
-    }
-
-    case 'agent_thought_chunk': {
-      return {
-        kind: 'thinking',
-        messageId: update.messageId ?? null,
-        text: update.content.type === 'text' ? update.content.text : '',
-        content: [update.content as EntityContent],
-        contentMode: 'append',
       };
     }
 

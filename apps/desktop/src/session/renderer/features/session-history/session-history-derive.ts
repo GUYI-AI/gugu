@@ -33,9 +33,7 @@ export function reachableMachines(
 }
 
 export function sectionsSpanMachines(sections: readonly HistorySection[]): boolean {
-  const spansMachines =
-    new Set(sections.flatMap((section) => [...section.members.map((member) => member.machine), ...section.offlineMachines])).size > 1;
-  return spansMachines;
+  return new Set(sections.flatMap((section) => [...section.members.map((member) => member.machine), ...section.offlineMachines])).size > 1;
 }
 
 export function findIdHit(
@@ -99,6 +97,6 @@ export function indexingProgress(states: readonly DirectoryState[]): {
 } {
   const indexing = states.filter((state) => state?.isIndexing);
   // 只读了缓存的那台还没扫盘,手里的数不是进度:那就先不报数。
-  const progress = indexing.every((state) => state?.progress) ? indexing.map((state) => state!.progress!) : null;
+  const progress = indexing.every((state) => state.progress) ? indexing.map((state) => state.progress!) : null;
   return { indexing, progress };
 }

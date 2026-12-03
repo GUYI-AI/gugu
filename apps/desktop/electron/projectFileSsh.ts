@@ -128,7 +128,7 @@ function streamHead(message: unknown, type: string, stream: string): StreamVersi
  * A link that drops, or a stream that stalls, starts again from the bytes already here, pinned to the head's version.
  * Sequential reads only, as its consumers do.
  */
-export function openLinkStream(line: StreamLine, type: string, request: (offset: number, stream: string, etag?: string) => Record<string, unknown>,
+function openLinkStream(line: StreamLine, type: string, request: (offset: number, stream: string, etag?: string) => Record<string, unknown>,
   pin: { size?: number; etag?: string }, progress?: FileContext['progress'], from = 0): Promise<LinkStream> {
   const pieces: Buffer[] = []
   let version: StreamVersion | null = null

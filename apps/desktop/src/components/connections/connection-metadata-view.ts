@@ -17,7 +17,7 @@ export function connectionMetadataView(items: IntegrationMetadata[], rows: Conne
   for (const item of items) {
     const saved = accounts.filter(row => row.data.providerId === item.id && row.data.configured === true)
     configured[item.id] = saved.length > 0
-    const primary = saved.find(row => row.data.isDefault === true) ?? saved[0]
+    const primary = saved.find(row => row.data.isDefault === true) ?? saved.at(0)
     const metadata = primary?.data.publicMetadata as Record<string, unknown> | undefined
     const accountName = connectionAccountDisplayName(metadata?.displayName) ?? connectionAccountDisplayName(metadata?.login)
       ?? connectionAccountDisplayName(primary?.data.displayName)

@@ -3,7 +3,7 @@ import { anySignal } from '@gugu/core/shared/anySignal';
 import { appSurfaceOptionsSchema, appSurfaceUpdateSchema, type AppSurfaceOptions, type AppSurfaceUpdate, type AppSurfaceEvent } from '@shared/extensions/app-surface';
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import type { BridgeCaller } from './app-bridge';
-import { openAppProgramAccess } from '../sessions/app-session-calls';
+import { openAppProgramAccess } from '../session-extension-services';
 import { ownProgramResource } from './program-resource-lifetime';
 
 interface AppSurfaceNative {

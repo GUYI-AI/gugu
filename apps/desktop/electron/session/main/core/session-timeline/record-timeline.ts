@@ -102,7 +102,8 @@ async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: 
   const checkpoint = timelineArchiveFile(input.sessionId);
   if (!checkpoint) return null;
   try {
-    const archive = await (foldClient ??= createFoldClient((message, detail) => log.warn(message, detail))).fold({
+    const archive = await (foldClient ??= createFoldClient((message, detail) => log.warn(message, detail), undefined,
+      (message, detail) => log.info(message, detail))).fold({
       locator: input.locator,
       sessionId: input.sessionId,
       checkpoint,

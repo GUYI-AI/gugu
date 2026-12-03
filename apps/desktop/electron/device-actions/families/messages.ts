@@ -82,7 +82,7 @@ export const appleNanos = (ms: number) => (BigInt(Math.round(ms - APPLE_EPOCH_MS
 /** message.date 统一成纳秒(秒的乘上去),用来和 appleNanos 比。 */
 const DATE_NS = '(CASE WHEN m.date > 1000000000000 OR m.date < -1000000000000 THEN m.date ELSE m.date * 1000000000 END)'
 
-export function localIso(date: Date | null): string | null {
+function localIso(date: Date | null): string | null {
   if (!date || Number.isNaN(date.getTime())) return null
   const pad = (n: number) => String(Math.trunc(Math.abs(n))).padStart(2, '0')
   const off = -date.getTimezoneOffset()

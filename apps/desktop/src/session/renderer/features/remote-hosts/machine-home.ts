@@ -1,6 +1,5 @@
 // 一台机器的主目录项目:那台上路径 = 主目录的项目(新建时复用它,❌ 另建一个同路径的)。
 import { sameFolder } from '@shared/core/projects/folder-path';
-export { sameFolder } from '@shared/core/projects/folder-path';
 
 type MachineHomeProject = { id: string; path?: string | null };
 

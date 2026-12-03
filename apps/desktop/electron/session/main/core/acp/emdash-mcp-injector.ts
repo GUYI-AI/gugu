@@ -145,7 +145,7 @@ export interface EmdashSessionIdentity {
   projectContext?: { projectId: string; projectName: string; projectPath: string; groupChatId: string; groupName: string; membership?: 'member' | 'unconfirmed' };
 }
 
-export interface EmdashIdentityRequest {
+interface EmdashIdentityRequest {
   sessionId: string;
   sourceSessionId?: string;
   providerId: string;
@@ -156,7 +156,7 @@ export interface EmdashIdentityRequest {
 }
 
 /** The single ACP identity step: bind (or reuse) the session's gugu identity. Throws when it cannot. */
-export type EmdashIdentityProvisioner = (request: EmdashIdentityRequest) => Promise<EmdashSessionIdentity | null>;
+type EmdashIdentityProvisioner = (request: EmdashIdentityRequest) => Promise<EmdashSessionIdentity | null>;
 
 let provisioner: EmdashIdentityProvisioner | null = null;
 

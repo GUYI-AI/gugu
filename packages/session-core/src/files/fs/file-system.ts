@@ -28,7 +28,6 @@ function hasIncompleteUtf8Suffix(bytes: Uint8Array, trim: number): boolean {
   if (trim === 0 || trim > bytes.length) return false;
   const suffix = bytes.subarray(bytes.length - trim);
   const lead = suffix[0];
-  if (lead === undefined) return false;
   const expected =
     lead >= 0xc2 && lead <= 0xdf
       ? 2

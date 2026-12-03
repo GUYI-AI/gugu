@@ -272,7 +272,7 @@ export function createMcpAdapter(shape: McpConfigShape) {
         }
       }
       const existing = getServers(parsed) ?? {};
-      if (typeof existing !== 'object' || existing === null || Array.isArray(existing)) {
+    if (typeof existing !== 'object' || Array.isArray(existing)) {
         throw new Error(`MCP servers at '${shape.configPath}' must be an object`);
       }
       const native = { ...(existing as Record<string, unknown>) };

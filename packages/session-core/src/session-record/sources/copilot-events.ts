@@ -92,9 +92,7 @@ function decode(event: Record<string, unknown>): RecordEntry[] {
     case 'tool.execution_complete': {
       if (data.parentToolCallId !== undefined || typeof data.toolCallId !== 'string') return [];
       const failed = data.success !== true;
-      const text = failed
-        ? (asRecord(data.error)?.message ?? asRecord(data.result)?.content)
-        : asRecord(data.result)?.content;
+      const text = (failed ? asRecord(data.error)?.message : undefined) ?? asRecord(data.result)?.content;
       return [
         {
           key: key(0),

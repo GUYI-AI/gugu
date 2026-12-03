@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 // is how every harness path logs an owner in without driving the OTP form.
 export const SB_KEY = 'sb-main'
 
-export const isMainAppPageUrl = (url: string): boolean =>
+const isMainAppPageUrl = (url: string): boolean =>
   (/^(?:https?|gugu-app):\/\//.test(url) || url.startsWith('file:')) && !/\/widget/i.test(url)
 
 /** Every stop this gate can halt at gets its own name, so a failure reads as itself. */
@@ -14,7 +14,7 @@ export const SESSION_INJECTION_ERROR = {
   lostOnReload: '[session-injection] the session did not survive the reload',
 } as const
 
-export type SessionInjectionBudget = {
+type SessionInjectionBudget = {
   appDocumentMs?: number
   writeMs?: number
   readbackMs?: number

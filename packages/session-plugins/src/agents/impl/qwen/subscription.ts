@@ -49,7 +49,7 @@ function activeProvider(settings: Record<string, unknown>, selectedType: string 
   const list = selectedType && providers && Array.isArray(providers[selectedType]) ? providers[selectedType] : [];
   const models = (list as unknown[]).filter(isRecord);
   const modelName = isRecord(settings.model) && typeof settings.model.name === 'string' ? settings.model.name : undefined;
-  return models.find((entry) => entry.id === modelName) ?? models[0];
+  return models.find((entry) => entry.id === modelName) ?? models.at(0);
 }
 
 async function readQwenPlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReading> {
@@ -68,7 +68,7 @@ async function readQwenPlan(ctx: AgentAuthContext): Promise<SubscriptionPlanRead
   }
 
   const provider = activeProvider(settings, selectedType);
-  const baseUrl = provider?.baseUrl ?? auth.baseUrl ?? ctx.env?.OPENAI_BASE_URL;
+  const baseUrl = provider?.baseUrl ?? auth.baseUrl ?? ctx.env.OPENAI_BASE_URL;
   const envKey = typeof provider?.envKey === 'string' ? provider.envKey : undefined;
   const host = endpointHost(baseUrl)?.toLowerCase();
 

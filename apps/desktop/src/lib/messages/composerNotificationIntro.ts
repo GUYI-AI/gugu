@@ -12,7 +12,7 @@ const KEY = 'composerNotificationIntro'
 const log = rendererLogger('composer-notification-intro')
 
 /** Absent = not seen yet. A malformed value throws: ❌ quietly showing the card again. */
-export function parseComposerNotificationIntroSeen(config: Record<string, unknown>): boolean {
+function parseComposerNotificationIntroSeen(config: Record<string, unknown>): boolean {
   const value = config[KEY]
   if (value === undefined) return false
   if (value !== 'seen') throw new Error('Invalid composer notification intro state')

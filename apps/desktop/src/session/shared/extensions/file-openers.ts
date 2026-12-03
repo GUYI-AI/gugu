@@ -195,7 +195,7 @@ export function openerChoice(
 }
 
 /** A page continuing in its own claiming tab, without consulting the person's default opener. */
-export function ownTabChoice(
+function ownTabChoice(
   fileName: string,
   apps: readonly ExtensionManifest[],
   context: FileOpenContext,

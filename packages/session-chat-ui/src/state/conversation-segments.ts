@@ -68,10 +68,9 @@ export function canBeContinued(turn: TranscriptTurn): boolean {
 
 /** `turn` appended to `previous`: one turn under `previous`'s id, so its process line, fold state and anchors stay put. */
 function joinContinuedTurn(previous: ContinuedTurn, turn: TranscriptTurn): ContinuedTurn {
-  const first = turn.items[0];
   const idle = previous.endedAt !== undefined && turn.startedAt !== undefined ? Math.max(0, turn.startedAt - previous.endedAt) : 0;
   const resumedAfterIdle = new Map(previous.resumedAfterIdle);
-  if (first !== undefined) resumedAfterIdle.set(first.id, idle);
+  resumedAfterIdle.set(turn.items[0].id, idle);
   const terminals = previous.terminals || turn.terminals ? [...(previous.terminals ?? []), ...(turn.terminals ?? [])] : undefined;
   const { endedAt: _endedAt, outcome: _outcome, ...rest } = previous;
   return {

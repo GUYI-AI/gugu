@@ -1,4 +1,7 @@
 // Process exits and native process-group reaping, wired by main.
+import type { App } from 'electron'
+import { classifyFatal, recordFatalSync } from './lib/fatal-triage'
+import { createLogger } from './lib/logger'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { killAllWorkersSync } from '@gugu/session-wire/worker'
@@ -105,4 +108,34 @@ export function createStartupFailureHandler(deps: {
     deps.reap('startup-failure')
     deps.exit(1)
   }
+}
+
+export function watchDesktopChildProcesses(app: App, isQuitting: () => boolean, log: Pick<ReturnType<typeof createLogger>, 'warn'>): void {
+  // GPU / 网络 / 工具进程异常退出:Chromium 自己会重启它们,但不记下来就没有证据 ——
+  // 2026-10-14 小鸟变成「坏画布」白块时,无从判断 GPU 那一侧当时出过什么事。正常收掉的、退出途中被收掉的不记。
+  app.on('child-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit' || isQuitting()) return
+    log.warn(
+      { type: details.type, reason: details.reason, exitCode: details.exitCode, name: details.name, serviceName: details.serviceName },
+      '子进程异常退出',
+    )
+  })
+}
+
+export function installDesktopProcessFailureHandlers(logDir: string, reap: (label: string) => void, flushStorage: () => void): void {
+  // @@@logging(#2382)- 就地升级成结构化,❌ 不另起一对处理器(那会让每次崩溃出现两行两套措辞)。
+  process.on('uncaughtException', createFatalExit({
+    classify: classifyFatal,
+    record: (entry) => recordFatalSync({ dir: logDir, ...entry }),
+    logger: createLogger('process'),
+    reap,
+    flushStorage,
+    exit: (code) => process.exit(code),
+  }))
+  process.on('unhandledRejection', (reason) => {
+    // 不退出(未必致命),仅让原本静默的 rejection 可见(fail loud);引擎清扫留给真正的致命/信号路径。
+    // 落盘同样走 crash 文件:进程重启后主日志会被下次启动轮转掉,而这些拒绝是排障的第一现场。
+    recordFatalSync({ dir: logDir, verdict: classifyFatal(reason), source: 'unhandledRejection', err: reason })
+    createLogger('process').error({ reason }, '未处理的 Promise 拒绝')
+  })
 }

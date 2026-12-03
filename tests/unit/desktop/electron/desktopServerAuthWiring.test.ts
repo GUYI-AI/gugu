@@ -21,13 +21,13 @@ function setup(SERVER_MODE: boolean) {
     createLogger, projectionDeviceRuntime: { invalidate }, process, setTimeout,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('if (SERVER_MODE) {\n  serverAuth =')
-  const end = source.indexOf('// F33 渲染进程推来的会话', start)
+  const start = source.indexOf('if (SERVER_MODE) {\n  state.serverAuth =')
+  const end = source.indexOf('const rendererAccountKnown =', start)
   if (start < 0 || end < 0) throw new Error('Missing server authentication wiring')
   const { outputText } = ts.transpileModule(`
-    let authProvider = null, serverAuth = null
+    const state = { authProvider: null, serverAuth: null }
     ${source.slice(start, end)}
-    ;({ authProvider, serverAuth })
+    ;state
   `, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/server/desktop-server-boot.ts', import.meta.url), 'utf8')
   const { outputText: helperJs } = ts.transpileModule(helper, {

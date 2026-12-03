@@ -15,6 +15,11 @@ type Pending = {
   head?: TimelineArchive;
   expected?: number;
   turns: TranscriptTurn[];
+  queuedAt: number;
+  queueMs: number;
+  startedAt: number | null;
+  fileBytes: number | null;
+  checkpointFailed?: boolean;
 };
 
 export const FOLD_WORKER_RESOURCE_LIMITS = { maxOldGenerationSizeMb: 512, maxYoungGenerationSizeMb: 32 };
@@ -35,7 +40,7 @@ export type FoldClient = {
 export function createFoldClient(warn: (message: string, detail: Record<string, unknown>) => void,
   spawn = (scratch: string) => new Worker(desktopWorkerPath('session-timeline-fold'), {
     name: 'session-timeline-fold', resourceLimits: FOLD_WORKER_RESOURCE_LIMITS, workerData: { recordIndexDirectory: scratch },
-  })): FoldClient {
+  }), info?: (message: string, detail: Record<string, unknown>) => void): FoldClient {
   let worker: Worker | null = null;
   let nextId = 0;
   let active: number | null = null;
@@ -70,6 +75,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     try { own = worker ??= start(); }
     catch (error) { pending.delete(id); request.reject(error as Error); next(); return; }
     active = id;
+    request.queueMs = Date.now() - request.queuedAt;
     own.ref();
     try { own.postMessage({ id, request: request.input }); }
     catch (error) { lost(own, error as Error); }
@@ -100,10 +106,15 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     scratches.set(own, scratch);
     own.on('message', (reply: FoldReply) => {
       if (worker !== own) return;
-      if ('warning' in reply) { warn('sessionTimeline: fold thread', { warning: reply.warning }); return; }
       const request = pending.get(reply.id);
       if (!request || reply.id !== active) return;
-      if ('error' in reply) {
+      if ('warning' in reply) { request.checkpointFailed = true; warn('sessionTimeline: fold thread', { warning: reply.warning }); return; }
+      if ('started' in reply) {
+        request.fileBytes = reply.started.fileBytes;
+        request.startedAt = reply.started.at;
+        info?.('sessionTimeline: fold started', { sessionId: request.input.sessionId, fileBytes: request.fileBytes,
+          workerStartedAt: request.startedAt, queueMs: request.queueMs });
+      } else if ('error' in reply) {
         pending.delete(reply.id);
         request.reject(Object.assign(new Error(reply.error.message), { name: reply.error.name }));
         active = null;
@@ -137,7 +148,15 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       if (disposed) return Promise.reject(new Error('Session timeline fold is shutting down'));
       const id = ++nextId;
       return new Promise((resolve, reject) => {
-        pending.set(id, { input: request, resolve, reject, turns: [] });
+        const finished = (success: boolean, error?: Error) => info?.('sessionTimeline: fold finished', {
+          sessionId: request.sessionId, fileBytes: own.fileBytes, success: success && !own.checkpointFailed,
+          checkpointFailed: own.checkpointFailed,
+          durationMs: own.startedAt === null ? 0 : Date.now() - own.startedAt,
+          started: own.startedAt !== null, errorCode: (error as NodeJS.ErrnoException | undefined)?.code ?? error?.name,
+        });
+        const own: Pending = { input: request, turns: [], queuedAt: Date.now(), queueMs: 0, startedAt: null, fileBytes: null,
+          resolve: archive => { finished(true); resolve(archive); }, reject: error => { finished(false, error); reject(error); } };
+        pending.set(id, own);
         next();
       });
     },

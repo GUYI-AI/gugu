@@ -45,14 +45,12 @@ function workspaceRowExists(runner: WorkspaceRowReader, workspaceId: string): bo
  * 每次打开项目都会过一遍,坏掉的库下一次启动就自己好了,不需要用户做任何事。
  */
 export function ensureRepositoryWorkspace(project: LocalProject, runner: AppDb | DrizzleTx = db): string {
-  const [row] = runner
+  const storedId = runner
     .select({ repositoryWorkspaceId: projects.repositoryWorkspaceId })
     .from(projects)
     .where(eq(projects.id, project.id))
     .limit(1)
-    .all();
-
-  const storedId = row?.repositoryWorkspaceId ?? null;
+    .all().at(0)?.repositoryWorkspaceId;
   if (storedId && workspaceRowExists(runner, storedId)) {
     return storedId;
   }
@@ -61,26 +59,24 @@ export function ensureRepositoryWorkspace(project: LocalProject, runner: AppDb |
 
   return runner.transaction((tx) => {
     // Re-check inside the transaction to avoid races.
-    const [current] = tx
+    const currentId = tx
       .select({ repositoryWorkspaceId: projects.repositoryWorkspaceId })
       .from(projects)
       .where(eq(projects.id, project.id))
       .limit(1)
-      .all();
-
-    const currentId = current?.repositoryWorkspaceId ?? null;
+      .all().at(0)?.repositoryWorkspaceId;
     if (currentId && workspaceRowExists(tx as unknown as WorkspaceRowReader, currentId)) {
       return currentId;
     }
 
     // Check if a workspace with this key already exists (orphan from a previous
     // partial failure or concurrent insert).
-    const [existingWs] = tx
+    const existingWs = tx
       .select({ id: workspaces.id })
       .from(workspaces)
       .where(eq(workspaces.key, key))
       .limit(1)
-      .all();
+      .all().at(0);
 
     // 悬空修复优先沿用记着的那个 id —— 任务行上写的就是它。❌ 别在这里发新 uuid:
     // 发了新的,行是建出来了,可老任务仍然指着那个不存在的 id,一条都救不回来。

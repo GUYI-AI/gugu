@@ -83,4 +83,13 @@ export const rpcRouter = createRPCRouter({
   }),
 });
 
-export type RpcRouter = typeof rpcRouter;
+type DesktopRequest<Handler> = Handler extends (event: never, ...args: infer Payload) => infer Result
+  ? (...args: Payload) => Result : never;
+type DesktopRequests = {
+  'gugu:html-preview-annotation': DesktopRequest<typeof import('../../sessionpage/html-preview-annotation-ipc').handleHtmlPreviewAnnotation>;
+  'content-context-menu:action': DesktopRequest<typeof import('./core/context-menu/content-context-menu').handleContentMenuAction>;
+  'device-actions:connect': (group: string) => Promise<import('../../../shared/device-actions-ipc').DeviceActionsConnectResult>;
+  'device-actions:open-system-settings': (url: string) => Promise<boolean>;
+  'server-ssh-install:info': () => import('../../../shared/server-ssh-install').ServerSshInstallInfo;
+};
+export type RpcRouter<Runtime extends 'session' | 'desktop' = 'session'> = typeof rpcRouter & (Runtime extends 'desktop' ? DesktopRequests : unknown);

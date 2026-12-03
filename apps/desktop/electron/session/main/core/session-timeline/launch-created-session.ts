@@ -1,6 +1,6 @@
 import { isAgentHomeImportCode } from '@gugu/session-core/workspace-server/agent-config';
 
-export type LaunchOutcome =
+type LaunchOutcome =
   | { ok: true }
   | { ok: false; code: 'provision_failed' | 'session_start_failed' | 'AGENT_HOME_NOT_IMPORTED' | 'AGENT_HOME_IMPORT_REQUIRED'; detail: string };
 

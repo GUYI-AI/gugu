@@ -52,7 +52,7 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
         if (!captureFailed) log.warn('Could not watch the task browser tab', { error: String(error) });
         captureFailed = true;
       }
-      if (generation === this.generation) { this.timer = setTimeout(() => { void capture(); }, 250); this.timer.unref?.(); }
+      if (generation === this.generation) { this.timer = setTimeout(() => { void capture(); }, 250); this.timer.unref(); }
     };
     await capture();
   }

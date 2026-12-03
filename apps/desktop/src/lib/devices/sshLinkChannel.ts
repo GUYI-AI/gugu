@@ -451,10 +451,6 @@ export function applyUpgradeEvent(event: SshUpgradeEvent | null): void {
   }
   if (event.phase === 'failed' && event.reinstall) reinstallCommands.set(deviceId, event.reinstall)
   else reinstallCommands.delete(deviceId)
-  applyUpgradePhase(event, deviceId)
-}
-
-function applyUpgradePhase(event: SshUpgradeEvent, deviceId: string): void {
   const { phase } = event
   if (phase === 'updating') {
     patch(upgrades, deviceId, typeof event.percent === 'number' ? event.percent : null)
@@ -464,7 +460,7 @@ function applyUpgradePhase(event: SshUpgradeEvent, deviceId: string): void {
   patch(upgrades, deviceId, undefined)
   // desktopTooOld/unconfirmed belong to the protocol notice, not the connection state.
   if (phase === 'waitingIdle' || phase === 'confirmationRequired') setLinkProblem(deviceId, phase)
-  else setLinkProblem(deviceId, phase === 'done' || phase === 'desktopTooOld' || phase === 'unconfirmed' ? undefined : 'updateFailed')
+  else setLinkProblem(deviceId, ['done', 'desktopTooOld', 'unconfirmed'].includes(phase) ? undefined : 'updateFailed')
   if (phase === 'done') for (const listener of [...signedInListeners]) listener(deviceId)
 }
 

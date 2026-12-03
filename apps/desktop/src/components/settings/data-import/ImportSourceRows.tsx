@@ -1,3 +1,5 @@
+import { useSessionMessages } from '@renderer/localization/use-session-messages'
+import { importJobs } from './import-queue'
 import { AgentHomePreparationStatus } from './AgentHomePreparationStatus'
 import { ENVIRONMENT_IMPORT_CATEGORIES } from '@shared/core/session-import/environment-import'
 import { categoryLabelKey, groupImportProviders } from './environment-import-view'
@@ -127,21 +129,32 @@ function ImportRow({ job, ...row }: SettingsRowProps & { job?: ImportJob }) {
     data-cancellable={job?.state === 'running' || job?.state === 'queued' || undefined} className="gg-import-row" />
 }
 
-export function LocalImportSources({ providers, ownerId, jobs }: RowsProps) {
+export type ModelImports = { count: (source: string) => number; hasSaved?: (source: string) => boolean; open: (source: string) => void; refresh?: () => void }
+
+export function LocalImportSources({ providers, ownerId, jobs, modelImports }: RowsProps & { modelImports?: ModelImports }) {
   const { t } = useTranslation('main')
   const [open, setOpen] = useState<string | null>(null)
+  const { translate } = useSessionMessages()
+  const [afterImports, setAfterImports] = useState<{ source: string; jobs: string[]; ownerId: string } | null>(null)
+  useEffect(() => {
+    if (afterImports && afterImports.ownerId !== ownerId) { setAfterImports(null); return }
+    if (!afterImports || importJobs.getSnapshot().some(job => afterImports.jobs.includes(job.id) && isActiveImport(job))) return
+    setAfterImports(null)
+    modelImports?.open(afterImports.source)
+  }, [afterImports, jobs, modelImports, ownerId])
   const sources = useSources(providers, null, true)
   const groups = groupImportProviders(providers)
   return (
     <SettingsGroup title={t('settings.dataImport.appTab')}>
       {groups.map(group => {
         const rows = group.providers.map(provider => sources.find(source => source.provider.id === provider.id)!)
-        if (rows.every(({ reading }) => reading?.state === 'value' && reading.value === null)) return null
+        const modelCount = modelImports?.count(group.id) ?? 0
+        if (!modelCount && rows.every(({ reading }) => reading?.state === 'value' && reading.value === null)) return null
         const failed = rows.some(({ reading }) => reading?.state === 'error')
         const settled = rows.every(({ reading }) => reading?.state === 'error'
           || (reading?.state === 'value' && (reading.value === null || sourceCount(reading) !== undefined)))
-        const ready = rows.every(({ reading }) => sourceCount(reading) !== undefined)
-        const total = ready ? rows.reduce((sum, { reading }) => sum + sourceCount(reading)!, 0) : undefined
+        const ready = rows.every(({ reading }) => sourceCount(reading) !== undefined || (reading?.state === 'value' && reading.value === null))
+        const total = ready ? modelCount + rows.reduce((sum, { reading }) => sum + (sourceCount(reading) ?? 0), 0) : undefined
         const active = jobs.some(job => isActiveImport(job) && group.providers.some(provider => provider.id === job.provider.id))
         const first = group.providers[0]!
         return (
@@ -152,10 +165,17 @@ export function LocalImportSources({ providers, ownerId, jobs }: RowsProps) {
             onToggle={() => setOpen(open === group.id ? null : group.id)}
             control={
               <Button variant="secondary" size="sm" disabled={!ready || !total || active}
-                onClick={() => rows.forEach(({ provider, reading }) => {
-                  const count = sourceCount(reading)
-                  if (count) enqueueImport(ownerId, { devices: [{ deviceId: null, deviceName: t('settings.dataImport.thisComputer'), count }], provider }, t)
-                })}>{t('settings.dataImport.importAll')}</Button>}>
+                onClick={() => {
+                  rows.forEach(({ provider, reading }) => {
+                    const count = sourceCount(reading)
+                    if (count) enqueueImport(ownerId, { devices: [{ deviceId: null, deviceName: t('settings.dataImport.thisComputer'), count }], provider }, t)
+                  })
+                  if (modelCount) {
+                    const ids = importJobs.getSnapshot().filter(job => job.ownerId === ownerId && isActiveImport(job) && group.providers.some(provider => provider.id === job.provider.id)).map(job => job.id)
+                    if (ids.length) setAfterImports({ source: group.id, jobs: ids, ownerId })
+                    else modelImports?.open(group.id)
+                  }
+                }}>{t('settings.dataImport.importAll')}</Button>}>
             {(first.historyOnly ? ['tasks'] as const : ENVIRONMENT_IMPORT_CATEGORIES).map(category => {
               const source = rows.find(({ provider }) => (provider.category ?? 'tasks') === category)
               const job = source ? findJob(jobs, source.provider.id, null) : undefined
@@ -171,6 +191,9 @@ export function LocalImportSources({ providers, ownerId, jobs }: RowsProps) {
                     : <span className="gg-import-meta">{t('settings.dataImport.categoryUnavailable')}</span>} />
               )
             })}
+            {modelImports && (group.id === 'codex' || group.id === 'claude-code') && <ImportRow title={<>{translate('customModels.modelConfiguration')}{modelCount > 0 && <span className="gg-settings-row-value">{modelCount}</span>}</>}
+              control={modelCount > 0 ? <Button variant="secondary" size="sm" disabled={active} onClick={() => modelImports.open(group.id)}>{t('settings.dataImport.action')}</Button>
+                : <span className="gg-import-progress" role="status">{modelImports.hasSaved?.(group.id) ? t('settings.dataImport.imported') : translate('customModels.noPendingImports')}<Check size={16} /></span>} />}
           </FoldingRow>
         )
       })}

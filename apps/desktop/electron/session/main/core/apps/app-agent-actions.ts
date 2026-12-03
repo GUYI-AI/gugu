@@ -596,7 +596,7 @@ function installNext(
   const chatTab = manifest.contributes.tabs.find((tab) => claimedSuffixes(tab, 'chat').length > 0);
   // 摩擦单 F114① (S23: an App claiming a working copy's TODO.md was never checked on it) A session's file is checked as a group's is.
   const sessionTab = manifest.contributes.tabs.find((tab) => claimedSuffixes(tab, 'session').length > 0);
-  const checked = chatTab ?? sessionTab ?? manifest.contributes.tabs[0];
+  const checked = chatTab ?? sessionTab ?? manifest.contributes.tabs.at(0);
   const parts = leftOut.map((message) => `No agent gets this skill: ${message}`);
   if (checked?.hostPage) {
     parts.push('Open its tab_kind to review the host settings page. Use Check connection there to start its programs and read their actual status.');
@@ -702,9 +702,9 @@ function pinnedNext(result: { id: string; version: string; pinned?: true }, afte
 /** A name rather than an id: the market's own search, taken only when it finds one App. */
 async function onlyMatch(market: Pick<CloudAppMarket, 'list'>, asked: string): Promise<CloudMarketEntry> {
   const listing: CloudMarketListing = await market.list({ search: asked });
-  const [only, ...more] = listing.extensions;
-  if (only && more.length === 0) return only;
+  const only = listing.extensions.at(0);
   if (!only) throw new Error(`app_install: the market has no App "${asked}" — check its name with the person`);
+  if (listing.extensions.length === 1) return only;
   const found = listing.extensions.map((entry) => `${entry.manifest.id} (${entry.manifest.name})`).join(', ');
   throw new Error(
     `app_install: "${asked}" matches ${listing.total} Apps in the market: ${found}${listing.hasMore ? ', …' : ''} — pass market with one of these ids`

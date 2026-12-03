@@ -10,6 +10,7 @@ const native = vi.hoisted(() => ({
   owner: 'owner-a', available: true, publication: null as IOSOwnerPublicationState | null,
   snapshot: null as IOSHostRuntimeSnapshot | null, listeners: new Set<() => void>(),
   retry: vi.fn(), stop: vi.fn(), retryOwner: vi.fn(), androidInstallation: vi.fn(), androidHost: vi.fn(),
+  copy: vi.fn(),
 }))
 vi.mock('@capacitor/core', async original => ({
   ...await original<typeof import('@capacitor/core')>(),
@@ -17,6 +18,7 @@ vi.mock('@capacitor/core', async original => ({
 }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {
   kind: 'capacitor', capabilities: { get phoneAgentHost() { return native.available }, phoneDevice: false },
+  writeClipboardText: native.copy,
 } }))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: native.owner } }) }))
 vi.mock('../../../../apps/desktop/src/mobile/ios-runtime/startIOSOwnerPublication', () => ({
@@ -46,6 +48,7 @@ import { PhoneHostSetupEntry } from '../../../../apps/desktop/src/components/ses
 import { IOSPhoneAgentHostControl } from '../../../../apps/desktop/src/mobile/local-agent/IOSPhoneAgentHostControl'
 import { verifiedPhoneHostBinding } from '../../../../apps/desktop/src/mobile/local-agent/usePhoneHostIdentity'
 import { readPhoneAgentSetup, savePhoneAgentSetup } from '../../../../apps/desktop/src/mobile/local-agent/PhoneAgentSetupState'
+import { IOSAgentError, iosHostFailure } from '../../../../apps/desktop/src/mobile/ios-host/iosAgentClient'
 
 const binding = (ownerId = native.owner, installationId = 'install-a') => ({ ownerId, installationId, deviceId: `phone-${installationId}-${ownerId}` })
 function ready(installationId = 'install-a') {
@@ -135,10 +138,36 @@ describe('iOS reuses the phone setup and host controls', () => {
     setLocalePreference('en-US')
     native.publication = { status: 'failed', binding: null, error: { code: 'auth_check_failed', message: 'native diagnostic' } }
     await h.render(createNode(IOSPhoneAgentHostControl, { ownerId: native.owner, setup: true }))
-    expect(h.container.querySelector('[role="alert"]')?.textContent).toBe('Action could not be completed')
+    expect(h.container.querySelector('[role="alert"]')?.textContent).toContain('native diagnostic (auth_check_failed)')
     expect((element('phone-setup-enable-host') as HTMLButtonElement).disabled).toBe(true)
     await clickElement(element('phone-setup-enable-host'))
     expect(native.retry).not.toHaveBeenCalled()
+  })
+  it.each([true, false])('shows and copies a native failed-state reason in setup=%s', async setup => {
+    setLocalePreference('en-US')
+    native.snapshot = { ...native.snapshot!, host: { ...native.snapshot!.host!, status: 'failed', ready: false,
+      error: 'Phone runtime could not load.', errorCode: 'runtime_load_failed' } }
+    await h.render(createNode(IOSPhoneAgentHostControl, { ownerId: native.owner, setup }))
+    const alert = h.container.querySelector<HTMLElement>('[role="alert"]')!
+    expect(alert.textContent).toContain('Phone runtime could not load. (runtime_load_failed)')
+    await clickElement(alert.querySelector<HTMLButtonElement>('button')!)
+    expect(native.copy).toHaveBeenCalledWith('Phone runtime could not load. (runtime_load_failed)')
+  })
+  it('shows the runtime rejection and replaces it after a successful retry', async () => {
+    setLocalePreference('en-US')
+    native.snapshot = { ...native.snapshot!, phase: 'failed', host: null, error: new IOSAgentError('cloud_http_error', 'Cloud HTTP status 503') }
+    await h.render(createNode(IOSPhoneAgentHostControl, { ownerId: native.owner, setup: true }))
+    expect(h.container.querySelector('[role="alert"]')?.textContent).toContain('Cloud HTTP status 503 (cloud_http_error)')
+    await clickElement(element('phone-setup-enable-host'))
+    ready(); await publish()
+    expect(h.container.querySelector('[role="alert"]')).toBeNull()
+  })
+  it('retains a coded bridge rejection while keeping uncoded exceptions generic', () => {
+    expect(iosHostFailure({ code: 'runtime_load_failed', message: 'ReferenceError: Missing runtime export' })).toMatchObject({
+      code: 'runtime_load_failed', message: 'ReferenceError: Missing runtime export',
+    })
+    expect(iosHostFailure(new Error('arbitrary private input')).message).not.toContain('arbitrary private input')
+    expect(iosHostFailure({ code: 'cloud_http_error', message: 'request failed token=synthetic-private-value' }).message).not.toContain('synthetic-private-value')
   })
   it('keeps a completed installation quiet and hides the entry when the native host is unavailable', async () => {
     savePhoneAgentSetup(native.owner, 'install-a', { step: 'tools', dismissed: true, completed: true })

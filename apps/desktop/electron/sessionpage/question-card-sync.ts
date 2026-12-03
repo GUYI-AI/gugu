@@ -53,7 +53,7 @@ export function createQuestionCardSync(deps: {
       } while (again && !stopped);
     })().catch(error => { waiting = true; deps.failed(error); }).finally(() => {
       flight = null;
-      if (waiting && !stopped) { retry = setTimeout(() => { retry = null; void wake(); },30_000); retry.unref?.(); }
+      if (waiting && !stopped) { retry = setTimeout(() => { retry = null; void wake(); },30_000); retry.unref(); }
     });
     return flight;
   };
