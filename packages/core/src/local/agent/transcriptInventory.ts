@@ -224,8 +224,7 @@ export async function describeTranscript(
   const digest = newDigest()
   for (const line of lines) {
     const entry = parseJsonLine(line)
-    if (!entry) continue
-    const frame = readFrame(spec, entry)
+    const frame = entry && readFrame(spec, entry)
     if (!frame) continue
     if (frame.sidechain) return null // 子 agent 旁支 transcript，整份都不是用户会话
     absorbFrame(digest, frame)
@@ -268,8 +267,7 @@ export async function readLocalTranscript(
   for await (const line of lines) {
     options.signal?.throwIfAborted()
     const entry = parseJsonLine(line)
-    if (!entry) continue
-    const frame = readFrame(spec, entry, options.view)
+    const frame = entry && readFrame(spec, entry, options.view)
     if (!frame) continue
     // 摘录这一路对旁支是**逐条**跳过：混编文件里用户自己那几轮照样导得进来。
     if (frame.sidechain) continue

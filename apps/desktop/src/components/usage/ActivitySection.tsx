@@ -29,7 +29,6 @@ import {
   type HeatMetric,
   type RangePreset,
   type DayRange,
-  type UsageTotals,
 } from '../../lib/usage/derive'
 import { useUsageData, type Loadable } from './useUsageData'
 import { HeatLegend, UsageHeatmap, UsageHeatmapBone } from './UsageHeatmap'
@@ -116,20 +115,6 @@ function Guarded<T>({ state, height = 120, placeholder, children }: { state: Loa
   return <>{children}</>
 }
 
-function previousUsageTotals(data: ReturnType<typeof useUsageData>, usage: UsageDay[] | null, previous: DayRange, preset: RangePreset) {
-  // 对照段:一年档的上一年要单独取(取失败就说取不到,❌ 装成「没有可比数据」);其余档都落在已取回的近一年里。
-  let prev: UsageTotals | null = null
-  let prevFailed = false
-  if (preset === '1y') {
-    if (data.previousYear?.status === 'ready') prev = totalsFor(data.previousYear.value.usage, previous)
-    prevFailed = data.previousYear?.status === 'error'
-  } else if (usage) {
-    prev = totalsFor(usage, previous)
-  }
-
-  return { prev, prevFailed }
-}
-
 function summaryTile(t: TFunction<'settings'>, key: string, label: string, value: string | null, sub: ReactNode, failed: boolean, detail?: string) {
   return (
     <div className="gg-usage-tile gg-settings-surface" data-testid={`usage-tile-${key}`} title={detail}>
@@ -140,18 +125,7 @@ function summaryTile(t: TFunction<'settings'>, key: string, label: string, value
   )
 }
 
-function unknownTokenDetail(now: UsageTotals | null, t: TFunction<'settings'>) {
-  // Token 分两格:走咕咕模型(扣积分)的与走自己账号(BYOK)的。说不清来源的那部分(来源记录出现之前的会话)
-  // 不塞进任何一格,只在悬停里说出来,❌ 猜一边。
-  const unknown = now ? Math.max(0, now.tokens - now.guguTokens - now.byokTokens) : 0
-  return now && unknown > 0 ? t('usage.tiles.tokensUnknown', { value: compact(unknown), count: unknown }) : undefined
-}
-
 type SummaryMetric = 'sessions' | 'guguTokens' | 'byokTokens' | 'runSeconds'
-
-function summaryChange(now: UsageTotals | null, prev: UsageTotals | null, key: SummaryMetric, failed: boolean) {
-  return <Change now={now?.[key] ?? 0} prev={prev?.[key] ?? null} failed={failed} />
-}
 
 function Summary({ data, usage, current, previous, preset }: {
   data: ReturnType<typeof useUsageData>
@@ -162,10 +136,16 @@ function Summary({ data, usage, current, previous, preset }: {
 }) {
   const { t } = useTranslation('settings')
   const now = usage ? totalsFor(usage, current) : null
-  const { prev, prevFailed } = previousUsageTotals(data, usage, previous, preset)
-  const change = (key: SummaryMetric) => summaryChange(now, prev, key, prevFailed)
+  // The one-year view reads the previous year separately; errors stay visible.
+  const previousYear = data.previousYear
+  const previousUsage = preset === '1y' ? previousYear?.status === 'ready' ? previousYear.value.usage : null : usage
+  const prev = previousUsage ? totalsFor(previousUsage, previous) : null
+  const change = (key: SummaryMetric) => <Change now={now?.[key] ?? 0} prev={prev?.[key] ?? null}
+    failed={preset === '1y' && previousYear?.status === 'error'} />
   const failed = data.usage.status === 'error'
-  const detail = unknownTokenDetail(now, t)
+  // Usage predating source records belongs only in the hint. Assigning it to either bucket invents a source.
+  const unknown = now && Math.max(0, now.tokens - now.guguTokens - now.byokTokens)
+  const detail = unknown ? t('usage.tiles.tokensUnknown', { value: compact(unknown), count: unknown }) : undefined
   return (
     <div className="gg-usage-tiles">
       {summaryTile(t, 'sessions', t('usage.tiles.sessions'), now ? plain(now.sessions) : null, change('sessions'), failed)}

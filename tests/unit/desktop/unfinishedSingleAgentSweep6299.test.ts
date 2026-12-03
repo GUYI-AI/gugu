@@ -5,7 +5,7 @@ import {
   continueUnfinishedSingleAgent,
   deleteUnfinishedSingleAgent,
   type UnfinishedSingleAgentSweepDeps,
-} from '../../../apps/desktop/src/lib/unfinishedSingleAgentSweep'
+} from '../../../apps/desktop/src/lib/agents/unfinishedSingleAgentSweep'
 import type { ProvisionResumeRecord, ProvisionResumeStore } from '../../../apps/desktop/src/lib/agentProvision'
 import type { AgentProvision } from '@gugu/core/shared/types/agentProvision'
 import type { CancelTeamProvisionResult } from '../../../apps/desktop/src/lib/teamProvisionSaga'

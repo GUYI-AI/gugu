@@ -29,8 +29,6 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { ContactsAzIndex } from './ContactsLetterPicker'
 import { SelectionCheckbox } from './ContactSearch'
 
-// @@@ui-ruler 移动壳的联系人索引也只吃原语:列 → Pane nav、列头 → PaneHeader、行 → ListRow、
-// 字母分区头 → SectionLabel(加 sticky)。原来这里另写了一套 56/42 行高、11/9 间距、15/13 字号。
 const rowKeyActivate = (activate: () => void) => (event: KeyboardEvent<HTMLDivElement>) => {
   if (event.key !== 'Enter' && event.key !== ' ') return
   event.preventDefault()
@@ -63,52 +61,38 @@ function ContactRow({ contact, currentUserId, selected, multiSelected, selection
   const isAnotherUsersAgent = contact.type === 'agent' && Boolean(contact.owner_user_id) && contact.owner_user_id !== currentUserId
   const canSelect = selectionMode && !isAnotherUsersAgent
   const shownName = useShownAgentName({ name: displayName(contact), agentType: contact.agent_type, createdAt: !selectionMode && contact.type === 'agent' ? contact.created_at ?? undefined : undefined })
-  const hasRowMenu = contactRowHasMenu({ selectionMode, isAnotherUsersAgent, allowsLiveActions, onStartChat, onPin, onToggleNotif, onRemove })
-  return (
-    <>
-      <ListRow
-        role="button"
-        tabIndex={0}
-        data-contact-id={contact.id}
-        data-contact-option={canSelect ? contact.id : undefined}
-        aria-pressed={canSelect ? multiSelected : undefined}
-        selected={selected}
-        pinned={isPinned}
-        mobile={mobile}
-        className="!rounded-none"
-        leading={
-          <>
-            {canSelect ? <SelectionCheckbox checked={multiSelected} /> : null}
-            <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size={mobile ? 'md' : 'sm'} isAgent={contact.type === 'agent'} agentStatus={contact.type === 'agent' ? shownStatus : undefined} />
-          </>
-        }
-        title={shownName}
-        accessory={!allowsLiveActions ? <RemovedAgentContactBadge /> : null}
-        onClick={canSelect ? onToggleSelection : onSelect}
-        onKeyDown={rowKeyActivate(canSelect ? onToggleSelection : onSelect)}
-        onContextMenu={hasRowMenu ? onContextMenu : undefined}
-      />
-      {renderContactRowMenu({ hasRowMenu, menuPos, removeLabel, contact, closeMenu, onRemove, onStartChat, isPinned, notifMuted, onPin, onToggleNotif })}
-    </>
-  )
-}
-
-type ContactRowActions = Pick<ContactRowProps, 'onStartChat' | 'onPin' | 'onToggleNotif' | 'onRemove'>
-
-function contactRowHasMenu({
-  selectionMode, isAnotherUsersAgent, allowsLiveActions, onStartChat, onPin, onToggleNotif, onRemove,
-}: ContactRowActions & { selectionMode: boolean; isAnotherUsersAgent: boolean; allowsLiveActions: boolean }) {
-  return !selectionMode && !isAnotherUsersAgent && allowsLiveActions && Boolean(onStartChat || onPin || onToggleNotif || onRemove)
-}
-
-function renderContactRowMenu({
-  hasRowMenu, menuPos, removeLabel, contact, closeMenu, onRemove, onStartChat, isPinned, notifMuted, onPin, onToggleNotif,
-}: ContactRowActions & Pick<ContactRowProps, 'removeLabel' | 'contact' | 'isPinned' | 'notifMuted'> & {
-  hasRowMenu: boolean
-  menuPos: ReturnType<typeof useRowContextMenu>['menuPos']
-  closeMenu: () => void
-}) {
-  return hasRowMenu && menuPos ? <ContactRowContextMenu x={menuPos.x} y={menuPos.y} removeLabel={removeLabel} contact={contact} onClose={closeMenu} onRemove={() => onRemove?.(contact)} onStartChat={onStartChat ? () => onStartChat(contact) : undefined} isPinned={isPinned} notifMuted={notifMuted} onPin={() => onPin?.(contact)} onToggleNotif={() => onToggleNotif?.(contact)} /> : null
+  const hasRowMenu = canOpenMenu()
+  const activate = canSelect ? onToggleSelection : onSelect
+  function canOpenMenu() {
+    return !selectionMode && !isAnotherUsersAgent && allowsLiveActions && Boolean(onStartChat || onPin || onToggleNotif || onRemove)
+  }
+  return <>
+    <ListRow
+      role="button"
+      tabIndex={0}
+      data-contact-id={contact.id}
+      data-contact-option={canSelect ? contact.id : undefined}
+      aria-pressed={canSelect ? multiSelected : undefined}
+      selected={selected}
+      pinned={isPinned}
+      mobile={mobile}
+      className="!rounded-none"
+      leading={
+        <>
+          {canSelect ? <SelectionCheckbox checked={multiSelected} /> : null}
+          <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size={mobile ? 'md' : 'sm'} isAgent={contact.type === 'agent'} agentStatus={contact.type === 'agent' ? shownStatus : undefined} />
+        </>
+      }
+      title={shownName}
+      accessory={!allowsLiveActions ? <RemovedAgentContactBadge /> : null}
+      onClick={activate}
+      onKeyDown={rowKeyActivate(activate)}
+      onContextMenu={hasRowMenu ? onContextMenu : undefined}
+    />
+    {hasRowMenu && menuPos ? <ContactRowContextMenu x={menuPos.x} y={menuPos.y} removeLabel={removeLabel} contact={contact} onClose={closeMenu}
+      onRemove={() => onRemove?.(contact)} onStartChat={onStartChat ? () => onStartChat(contact) : undefined} isPinned={isPinned} notifMuted={notifMuted}
+      onPin={() => onPin?.(contact)} onToggleNotif={() => onToggleNotif?.(contact)} /> : null}
+  </>
 }
 
 export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mobile = false, contacts, currentUserId, loading, selectedContactId, selectionMode, selectedContactIds, onEnterSelectionMode, onFinishSelectionMode, onToggleContact, onCreateGroupFromSelection, onBack, onAddContact, onCreateAgent, onSelect, onRemoveContact, onStartChat, onPin, onToggleNotif, contactPinned, contactNotifMuted, getContactRemoveLabel, sectionBy }: {
@@ -169,44 +153,43 @@ export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mo
     const index = lines.findIndex((line) => line.kind === 'head' && line.letter === letter)
     if (index >= 0) lineWindowRef.current?.scrollToIndex(index, { align: 'start', behavior: 'smooth' })
   }
-  return (
-    <Pane paneRole="nav" mobile={mobile}>
-      <PaneHeader
-        mobile={mobile}
-        leading={mobile && onBack ? <IconButton aria-label={t('panel.backToContacts')} onClick={onBack}><ChevronLeft /></IconButton> : undefined}
-        title={title}
-        subtitle={subtitle}
-        titleLevel={mobile && !onBack ? 'page' : 'panel'}
-        actions={selectionMode ? <Button variant="ghost" size="sm" data-testid={AUTOMATION_TEST_IDS.contactsSelectModeDoneButton} onClick={onFinishSelectionMode} className="text-[var(--primary)]">{t('panel.selectModeDone')}</Button> : headerActions}
-      />
-      {loading ? <div className="grid flex-1 place-items-center"><LoadingIndicator ariaLabel={t('common.loading')} /></div> : contacts.length === 0 ? <div className="grid flex-1 place-items-center">{sectionBy === 'device' ? <ContactsAgentSectionState isEmpty onCreateAgent={onCreateAgent} align="center" /> : <ContactsPersonSectionState isEmpty onAddContact={onAddContact} align="center" />}</div> : (
-        <div className="relative min-h-0 flex-1">
-          <GrowingList
-            className={cn('h-full overflow-y-auto', showAzRail && !mobile && '!pr-6')}
-            count={lines.length}
-            getKey={(index) => { const line = lines[index]!; return line.kind === 'head' ? `letter:${line.letter}` : line.contact.id }}
-            estimateSize={(index) => (lines[index]!.kind === 'head' ? 28 : 56)}
-            isSticky={(index) => lines[index]!.kind === 'head'}
-            windowRef={(lineWindow) => { lineWindowRef.current = lineWindow }}
-            renderLine={(index) => {
-              const line = lines[index]!
-              if (line.kind === 'head') return <SectionLabel data-letter-section={line.letter} className="bg-[var(--sidebar)]">{line.letter}</SectionLabel>
-              const { contact } = line
-              return <ContactRow contact={contact} currentUserId={currentUserId} selected={!mobile && !selectionMode && contact.id === selectedContactId} multiSelected={selectedContactIds.has(contact.id)} selectionMode={selectionMode} onSelect={() => onSelect(contact)} onToggleSelection={() => onToggleContact(contact)} onRemove={onRemoveContact} onStartChat={onStartChat} onPin={onPin} onToggleNotif={onToggleNotif} isPinned={contactPinned?.get(contact.id) ?? false} notifMuted={contactNotifMuted?.get(contact.id) ?? false} removeLabel={getContactRemoveLabel(contact)} mobile={mobile} />
-            }}
-          />
-          {showAzRail ? <ContactsAzIndex mobile={mobile} present={presentLetters} onPick={jump} /> : null}
-        </div>
-      )}
-      <ContactsListDock
-        mobile={mobile}
-        selectionMode={selectionMode}
-        selectedCount={selectedContactIds.size}
-        summaryLabel={summaryLabel ?? t('panel.contactCountSummary', { count: contacts.length })}
-        canEnterSelectionMode={contacts.length > 0}
-        onEnterSelectionMode={onEnterSelectionMode}
-        onCreateGroupFromSelection={onCreateGroupFromSelection}
-      />
-    </Pane>
-  )
+  // @@@ui-ruler The mobile index uses the shared row and header primitives. Its old local
+  // 56/42 px rows, 11/9 px spacing and 15/13 px type were a separate scale.
+  return <Pane paneRole="nav" mobile={mobile}>
+    <PaneHeader
+      mobile={mobile}
+      leading={mobile && onBack ? <IconButton aria-label={t('panel.backToContacts')} onClick={onBack}><ChevronLeft /></IconButton> : undefined}
+      title={title} subtitle={subtitle}
+      titleLevel={mobile && !onBack ? 'page' : 'panel'}
+      actions={selectionMode ? <Button variant="ghost" size="sm" data-testid={AUTOMATION_TEST_IDS.contactsSelectModeDoneButton} onClick={onFinishSelectionMode} className="text-[var(--primary)]">{t('panel.selectModeDone')}</Button> : headerActions}
+    />
+    {loading ? <div className="grid flex-1 place-items-center"><LoadingIndicator ariaLabel={t('common.loading')} /></div> : contacts.length === 0 ? <div className="grid flex-1 place-items-center">{sectionBy === 'device' ? <ContactsAgentSectionState isEmpty onCreateAgent={onCreateAgent} align="center" /> : <ContactsPersonSectionState isEmpty onAddContact={onAddContact} align="center" />}</div> : (
+      <div className="relative min-h-0 flex-1">
+        <GrowingList
+          className={cn('h-full overflow-y-auto', showAzRail && !mobile && '!pr-6')}
+          count={lines.length}
+          getKey={(index) => { const line = lines[index]!; return line.kind === 'head' ? `letter:${line.letter}` : line.contact.id }}
+          estimateSize={(index) => (lines[index]!.kind === 'head' ? 28 : 56)}
+          isSticky={(index) => lines[index]!.kind === 'head'}
+          windowRef={(lineWindow) => { lineWindowRef.current = lineWindow }}
+          renderLine={(index) => {
+            const line = lines[index]!
+            if (line.kind === 'head') return <SectionLabel data-letter-section={line.letter} className="bg-[var(--sidebar)]">{line.letter}</SectionLabel>
+            const { contact } = line
+            return <ContactRow contact={contact} currentUserId={currentUserId} selected={!mobile && !selectionMode && contact.id === selectedContactId} multiSelected={selectedContactIds.has(contact.id)} selectionMode={selectionMode} onSelect={() => onSelect(contact)} onToggleSelection={() => onToggleContact(contact)} onRemove={onRemoveContact} onStartChat={onStartChat} onPin={onPin} onToggleNotif={onToggleNotif} isPinned={contactPinned?.get(contact.id) ?? false} notifMuted={contactNotifMuted?.get(contact.id) ?? false} removeLabel={getContactRemoveLabel(contact)} mobile={mobile} />
+          }}
+        />
+        {showAzRail ? <ContactsAzIndex mobile={mobile} present={presentLetters} onPick={jump} /> : null}
+      </div>
+    )}
+    <ContactsListDock
+      mobile={mobile}
+      selectionMode={selectionMode}
+      selectedCount={selectedContactIds.size}
+      summaryLabel={summaryLabel ?? t('panel.contactCountSummary', { count: contacts.length })}
+      canEnterSelectionMode={contacts.length > 0}
+      onEnterSelectionMode={onEnterSelectionMode}
+      onCreateGroupFromSelection={onCreateGroupFromSelection}
+    />
+  </Pane>
 }

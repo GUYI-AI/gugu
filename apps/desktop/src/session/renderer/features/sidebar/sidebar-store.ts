@@ -14,7 +14,7 @@ import type { SidebarSnapshot } from '@shared/view-state';
 import type { JoinedGroup } from '@/lib/sidebarJoinedGroups';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import { isRetiredAssistantAgent, isRetiredAssistantSession, launchedByRetiredAssistant } from '@gugu/core/shared/retiredAssistant';
-import { sessionStatusLook } from '@/lib/sessionAgentStatus';
+import { sessionStatusLook } from '@/lib/agents/sessionAgentStatus';
 import type { AgentStatusView } from '@gugu/core/shared/agentStatus';
 import type { AgentStatusPresentation } from '@gugu/core/shared/agentStatusPresentation';
 import { sessionPresentation } from '@/lib/agent-wait/watch-status';

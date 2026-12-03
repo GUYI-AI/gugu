@@ -12,39 +12,26 @@ export function installSessionIntegrationMcp({ getAuthProvider, persistence, log
 }) {
   let integrationMcpHost: IntegrationMcpHost | null = null
   // No credentials in notifications: each request re-reads authenticated connections.
-  providerAccountRegistry.onChanged(() => { void integrationMcpHost?.notifyToolsListChanged() })
-  platformCredentials.onConnectionChanged(() => { void integrationMcpHost?.notifyToolsListChanged() })
+  const notifyToolsChanged = () => { void integrationMcpHost?.notifyToolsListChanged() }
+  providerAccountRegistry.onChanged(notifyToolsChanged)
+  platformCredentials.onConnectionChanged(notifyToolsChanged)
+  const readAuth = () => requireRuntimeAuth(getAuthProvider()!, 'gugu integration MCP bridge')
 
-  /**
-   * 这条会话该带哪些**已连接集成**的 MCP server。
-   *
-   * 集成 ≠ MCP:十二家里只有走托管 MCP 授权的那几家能这样递(见 session-integrations)。
-   * 递过去的地址是咕咕自己的转发口,❌ 不是对方的地址加用户令牌 —— 理由见 integration-mcp-bridge。
-   *
-   * 一家都没连也带常驻 server,以后连接时通知工具变化;取不到身份时不带:agent 少一台 server
-   * 是能用的,起不来是不能用的。
-   */
+  // 登录后始终挂转发 server，连接集成时通知工具变化。对端地址和用户令牌留在宿主。
+  // Only integrations using managed MCP authorization can be forwarded. Other integration families are not MCP servers.
   async function serversFor(grantKey: string, subjectId: string): Promise<AcpMcpServer[]> {
     if (!getAuthProvider()) return []
     try {
-      const entries = await connectedSessionIntegrations()
-      // 一条会话到底带了哪几家,日志里要看得见 —— 「没带」和「带了但对方连不上」是两个不同的故障,
-      // 没有这一行就只剩 agent 那句「没有 Linear 工具」,指不到成因。
-      logger.info(
-        { grantKey, integrations: entries.map((entry) => entry.integrationId) },
-        'integrations available to this session',
-      )
-      const { userId } = await requireRuntimeAuth(getAuthProvider()!, 'gugu integration MCP bridge')
+      const integrations = (await connectedSessionIntegrations()).map(entry => entry.integrationId)
+      // Distinguish an integration that was never supplied from one the agent could not connect to.
+      logger.info({ grantKey, integrations }, 'integrations available to this session')
+      const { userId } = await readAuth()
       return await buildIntegrationBridge(ensureHost(), grantKey, userId, subjectId, async () => {
-        const auth = await requireRuntimeAuth(getAuthProvider()!, 'gugu integration MCP bridge')
-        if (auth.userId !== userId) throw new Error('This session belongs to a different signed-in account.')
+        if ((await readAuth()).userId !== userId) throw new Error('This session belongs to a different signed-in account.')
         return connectedSessionIntegrations()
       })
     } catch (error) {
-      logger.warn(
-        { error: (error as Error).message },
-        'integration MCP bridge skipped for this session',
-      )
+      logger.warn({ error: (error as Error).message }, 'integration MCP bridge skipped for this session')
       return []
     }
   }

@@ -8,7 +8,7 @@ import { DevicesContext } from '../../../../apps/desktop/src/store/devicesContex
 import {
   removeDeviceSessions,
   updateDeviceSessions,
-} from '../../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+} from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { createReactHarness, device, renderWithAppProviders } from '../../../support/testHarness'
 
 vi.mock('@/platform', () => import('../../../support/capacitorPlatformTestDouble'))

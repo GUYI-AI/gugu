@@ -214,7 +214,7 @@ describe('share and invite surfaces use the approved roles without changing acti
     await until('the group is drawn', () => dialog.textContent?.includes(group.name) === true);
     expect(dialog.querySelector('[data-refresh-failed]')).toBeNull();
     lookup.mockRejectedValue(new Error('lookup_public_group failed'));
-    const { publicGroupInvite } = await import('@/lib/publicGroupInvite');
+    const { publicGroupInvite } = await import('@/lib/groups/publicGroupInvite');
     await act(async () => { await publicGroupInvite.refresh(7334).catch(() => undefined); });
     await until('the failed lookup again is said', () => !!dialog.querySelector('[data-refresh-failed]'));
     expect(dialog.textContent).toContain(group.name);

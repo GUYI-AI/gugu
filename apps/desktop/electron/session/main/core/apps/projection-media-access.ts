@@ -1,6 +1,6 @@
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import type { BridgeCaller } from './app-bridge';
-import type { AppProjections } from './app-projections';
+import type { AppProjections } from '../app-pages/projection-resources';
 
 type Access = { pageId: number | string; release(): void };
 type Binding = Readonly<{

@@ -8,7 +8,7 @@ import { canonicalPath, inWorkingCopy } from '@gugu/session-core/files';
 import { events } from '@main/lib/events';
 import { normalizeBrowserUrl } from '@shared/browser';
 import { fileUrlToMachinePath } from '@shared/preview/remote-page-url';
-import { claimedSuffixes, declaredContexts, extensionTabKind, parseExtensionTabKind } from '@shared/extensions/manifest';
+import { claimedSuffixes, declaredContexts, extensionTabKind, parseExtensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest';
 import { fileOpenersFor } from '@shared/extensions/file-openers';
 import {
   sessionOpenBrowserInPaneChannel,
@@ -19,7 +19,6 @@ import {
   sessionOpenFileInPaneChannel,
   sessionOpenFileInPaneResultChannel,
 } from '@shared/events/appEvents';
-import { appsService } from '../../apps/apps-root';
 import { recordSessionOutput } from '../session-outputs';
 import {
   REMOTE_PANE_PAGE_NOT_FILE,
@@ -99,6 +98,8 @@ export function setRemoteSessionViewers(viewers: RemoteSessionViewers | null): v
   remoteSessionViewers = viewers;
 }
 
+let appManifestOf: (id: string) => ExtensionManifest | undefined;
+export const setTabAppManifestReader = (read: typeof appManifestOf): void => { appManifestOf = read; };
 type OpenInTabIntent = 'preview' | 'pinned';
 /** 没人看着、已攒下:tab 下次有人打开这条会话时出现。 */
 type QueuedOpen = { opened: false; queued: true; intent: OpenInTabIntent; note: string };
@@ -196,10 +197,10 @@ export async function openSessionFileForApp(input: { projectId: string; sessionI
 function claimingTab(requestedKind: string, absolutePath: string): string {
   const parsed = parseExtensionTabKind(requestedKind);
   if (!parsed) throw new Error(`app_tab must be "<App id>.<tab name>": ${requestedKind}`);
-  const installed = appsService().list().extensions.find((entry) => entry.manifest.id === parsed.extensionId);
-  if (!installed) throw new Error(`no installed App with id: ${parsed.extensionId}`);
-  if (fileOpenersFor(absolutePath, [installed.manifest], 'session').some((opener) => opener.tabKind === requestedKind)) return requestedKind;
-  const tab = installed.manifest.contributes.tabs.find((entry) => entry.name === parsed.tabName);
+  const manifest = appManifestOf(parsed.extensionId);
+  if (!manifest) throw new Error(`no installed App with id: ${parsed.extensionId}`);
+  if (fileOpenersFor(absolutePath, [manifest], 'session').some((opener) => opener.tabKind === requestedKind)) return requestedKind;
+  const tab = manifest.contributes.tabs.find((entry) => entry.name === parsed.tabName);
   const claims = tab ? claimedSuffixes(tab, 'session') : [];
   throw new Error(`${requestedKind} does not open this file: in a session it opens ${claims.length > 0 ? claims.join(', ') : 'no files'}`);
 }
@@ -331,11 +332,9 @@ export async function openAppInTab(
   if (!parsed) {
     throw new Error(`app_tab must be "<App id>.<tab name>": ${requestedKind}`);
   }
-  const installed = appsService()
-    .list()
-    .extensions.find((entry) => entry.manifest.id === parsed.extensionId);
-  if (!installed) throw new Error(`no installed App with id: ${parsed.extensionId}`);
-  const tab = installed.manifest.contributes.tabs.find((entry) => entry.name === parsed.tabName);
+  const manifest = appManifestOf(parsed.extensionId);
+  if (!manifest) throw new Error(`no installed App with id: ${parsed.extensionId}`);
+  const tab = manifest.contributes.tabs.find((entry) => entry.name === parsed.tabName);
   if (!tab) {
     throw new Error(`App ${parsed.extensionId} contributes no tab named: ${parsed.tabName}`);
   }
@@ -378,11 +377,9 @@ export async function openSessionAppPagesOfApp(
   appId: string,
   signal?: AbortSignal,
 ): Promise<string[]> {
-  const installed = appsService()
-    .list()
-    .extensions.find((entry) => entry.manifest.id === appId);
-  if (!installed) throw new Error(`no installed App with id: ${appId}`);
-  const kinds = installed.manifest.contributes.tabs.filter((tab) => tab.perSession).map((tab) => extensionTabKind(appId, tab.name));
+  const manifest = appManifestOf(appId);
+  if (!manifest) throw new Error(`no installed App with id: ${appId}`);
+  const kinds = manifest.contributes.tabs.filter((tab) => tab.perSession).map((tab) => extensionTabKind(appId, tab.name));
   for (const tabKind of kinds) {
     // #1607 On a Gugu server the desktop showing this task draws it (or gets it when it opens the task).
     // Not bound to the program's call: once handed over, the desktop opens it whether or not that call is still running

@@ -6,7 +6,7 @@ import type {
   SessionpageProjectSummary,
   SessionpageSessionSummary,
 } from '@gugu/session-core/session-record/contract'
-import { sessionListFromDigest } from '@shared/remote-sessions/session-list-sync'
+import { sessionListFromDigest } from './session-list-sync'
 import { useSelect, type Readable } from '@/lib/selectStore'
 
 /**

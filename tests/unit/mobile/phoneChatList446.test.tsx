@@ -24,8 +24,8 @@ vi.mock('../../../apps/desktop/src/hooks/useAgentDisplayStatus', async () => ({
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({
   useDevicesStore: () => ({ devices: [{ device_id: 'mac', is_online: true, projects: [{ localProjectId: 'local', name: 'Planning', createdAt: '2026-10-01', chatId: 'group', folders: [] }] }] }),
 }))
-vi.mock('../../../apps/desktop/src/session/shared/remote-sessions/session-directory', async original => ({
-  ...await original<typeof import('../../../apps/desktop/src/session/shared/remote-sessions/session-directory')>(),
+vi.mock('../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory', async original => ({
+  ...await original<typeof import('../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory')>(),
   useLiveDeviceSessions: () => ({ mac: { projects: [], sessions: state.sessions, cached: false, loading: false, error: null } }),
 }))
 vi.mock('@renderer/lib/ipc', () => ({ events: { on: vi.fn() }, rpc: {}, onMachineEvent: () => () => undefined }))

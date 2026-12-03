@@ -87,8 +87,8 @@ type ShimSets = { variables: Map<string, string>; pathPin?: string; nodePath?: s
 function readShimSets(text: string, shimPath: string): ShimSets | null {
   const sets: ShimSets = { variables: new Map() };
   for (const match of text.matchAll(SHIM_SET)) {
-    const key = (match[1] ?? match[3])!.toLowerCase();
-    const raw = expandShimDirectory((match[2] ?? match[4])!.trim(), shimPath);
+    const key = (match.at(1) ?? match[3]!).toLowerCase();
+    const raw = expandShimDirectory((match.at(2) ?? match[4]!).trim(), shimPath);
     if (key === 'pathext') continue;
     if (key === 'path') {
       const pin = /^([^%;]+);%PATH%$/i.exec(raw)?.[1];
@@ -125,17 +125,17 @@ export function readShimEnv(
     [...Object.keys(env), ...Object.keys(base)].find((key) => key.toLowerCase() === name.toLowerCase());
   const conditional = /^\s*@?IF\b|\)\s*ELSE\b/im.test(text);
   for (const match of text.matchAll(SHIM_SET)) {
-    const name = (match[1] ?? match[3])!;
+    const name = match.at(1) ?? match[3]!;
     if (/^(?:dp0|_prog|pathext)$/i.test(name)) continue;
     if (conditional) return null;
-    let unresolved = false;
-    const value = expandShimDirectory((match[2] ?? match[4])!.trim(), shimPath).replace(/%([^%\r\n]+)%/g, (literal, variable: string) => {
+    const expansion = { unresolved: false };
+    const value = expandShimDirectory((match.at(2) ?? match[4]!).trim(), shimPath).replace(/%([^%\r\n]+)%/g, (literal, variable: string) => {
       const key = keyOf(variable);
       const known = key === undefined ? undefined : env[key] ?? base[key];
-      if (known === undefined) unresolved = true;
+      if (known === undefined) expansion.unresolved = true;
       return known ?? literal;
     });
-    if (unresolved) return null;
+    if (expansion.unresolved) return null;
     env[keyOf(name) ?? name] = value;
   }
   return env;
@@ -156,22 +156,12 @@ function parseWindowsNodeScriptLaunch(
   variables: Map<string, string>
 ): Omit<WindowsNodeScriptLaunch, 'env'> | null {
   const direct = CMD_SHIM_NODE_SCRIPT.exec(text);
-  if (direct) {
-    const nodeMatch = /(?:"([^"\r\n]*\\node(?:\.exe)?)"|\b(node(?:\.exe)?))\s+"/.exec(direct[0]);
-    const node = nodeMatch?.[1] ?? nodeMatch?.[2];
-    if (!node) return null;
-    return {
-      node: resolveShimNode(node, variables, shimPath),
-      entry: windowsNormalize(expandShimDirectory(direct[1]!, shimPath)),
-    };
-  }
-
-  const variable = CMD_SHIM_VARIABLE_SCRIPT.exec(text);
-  if (!variable) return null;
-  return {
-    node: resolveShimNode(variable[1]!, variables, shimPath),
-    entry: windowsNormalize(expandShimDirectory(variable[2]!, shimPath)),
-  };
+  const directNode = direct && /(?:"([^"\r\n]*\\node(?:\.exe)?)"|\b(node(?:\.exe)?))\s+"/.exec(direct[0]);
+  const variable = direct ? null : CMD_SHIM_VARIABLE_SCRIPT.exec(text);
+  const node = directNode?.at(1) ?? directNode?.at(2) ?? variable?.at(1);
+  const entry = direct?.at(1) ?? variable?.at(2);
+  return node && entry ? { node: resolveShimNode(node, variables, shimPath),
+    entry: windowsNormalize(expandShimDirectory(entry, shimPath)) } : null;
 }
 
 /**

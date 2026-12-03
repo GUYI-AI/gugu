@@ -7,7 +7,7 @@ import '@/styles/tokens.css'
 import '@renderer/index.css'
 
 const saved = vi.hoisted(() => ({ put: vi.fn(async () => true), capture: vi.fn(async () => ({ success: true, data: 'data:image/png;base64,fixture' })) }))
-vi.mock('@/lib/widgetSnapshots', async original => ({ ...(await original<object>()),
+vi.mock('@/lib/messages/widgetSnapshots', async original => ({ ...(await original<object>()),
   widgetSnapshots: { capture: () => ({ accountId: 'reader', generation: 1 }), put: saved.put },
   widgetSnapshotWebP: async () => new Blob(['picture'], { type: 'image/webp' }),
 }))

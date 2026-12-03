@@ -53,8 +53,9 @@ export function ConnectionSettingsRows({
 }) {
   const { translate } = useSessionMessages()
   const current = connections?.find((c) => c.current)
-  const name =
-    current?.kind === 'native' ? translate('subscriptions.connections.existing') : current?.name
+  const connectionName = ({ kind, name }: HarnessConnection) =>
+    kind === 'native' ? translate('subscriptions.connections.existing') : name
+  const name = current && connectionName(current)
   const rows = (
     <>
       <SettingsRow
@@ -73,11 +74,7 @@ export function ConnectionSettingsRows({
               </span>
             ) : (
               <Select
-                items={connections?.map((c) => ({
-                  value: c.id,
-                  label:
-                    c.kind === 'native' ? translate('subscriptions.connections.existing') : c.name
-                }))}
+                items={connections?.map((connection) => ({ value: connection.id, label: connectionName(connection) }))}
                 value={current?.id ?? null}
                 open={open}
                 onOpenChange={onOpenChange}

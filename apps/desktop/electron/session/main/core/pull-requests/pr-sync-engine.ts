@@ -1038,6 +1038,27 @@ class PrSyncEngine {
         });
     }
 
+    const updatedFields = {
+      baseRefName: node.baseRefName,
+      baseRefOid: node.baseRefOid,
+      headRepositoryUrl,
+      headRefName: node.headRefName,
+      headRefOid: node.headRefOid,
+      title: node.title,
+      description: node.body ?? null,
+      status,
+      isDraft: node.isDraft ? 1 : 0,
+      authorUserId,
+      additions: node.additions,
+      deletions: node.deletions,
+      changedFiles: node.changedFiles,
+      commitCount: node.commitCount?.totalCount ?? null,
+      mergeableStatus: node.mergeable,
+      mergeStateStatus: node.mergeStateStatus ?? null,
+      reviewDecision: node.reviewDecision ?? null,
+      pullRequestUpdatedAt: node.updatedAt,
+    };
+
     // Upsert PR row
     const [prRow] = await db
       .insert(pullRequests)
@@ -1045,50 +1066,11 @@ class PrSyncEngine {
         url: node.url,
         provider: 'github',
         repositoryUrl: baseRepositoryUrl,
-        baseRefName: node.baseRefName,
-        baseRefOid: node.baseRefOid,
-        headRepositoryUrl,
-        headRefName: node.headRefName,
-        headRefOid: node.headRefOid,
         identifier: `#${node.number}`,
-        title: node.title,
-        description: node.body ?? null,
-        status,
-        isDraft: node.isDraft ? 1 : 0,
-        authorUserId,
-        additions: node.additions,
-        deletions: node.deletions,
-        changedFiles: node.changedFiles,
-        commitCount: node.commitCount?.totalCount ?? null,
-        mergeableStatus: node.mergeable,
-        mergeStateStatus: node.mergeStateStatus ?? null,
-        reviewDecision: node.reviewDecision ?? null,
         pullRequestCreatedAt: node.createdAt,
-        pullRequestUpdatedAt: node.updatedAt,
+        ...updatedFields,
       })
-      .onConflictDoUpdate({
-        target: pullRequests.url,
-        set: {
-          baseRefName: node.baseRefName,
-          baseRefOid: node.baseRefOid,
-          headRepositoryUrl,
-          headRefName: node.headRefName,
-          headRefOid: node.headRefOid,
-          title: node.title,
-          description: node.body ?? null,
-          status,
-          isDraft: node.isDraft ? 1 : 0,
-          authorUserId,
-          additions: node.additions,
-          deletions: node.deletions,
-          changedFiles: node.changedFiles,
-          commitCount: node.commitCount?.totalCount ?? null,
-          mergeableStatus: node.mergeable,
-          mergeStateStatus: node.mergeStateStatus ?? null,
-          reviewDecision: node.reviewDecision ?? null,
-          pullRequestUpdatedAt: node.updatedAt,
-        },
-      })
+      .onConflictDoUpdate({ target: pullRequests.url, set: updatedFields })
       .returning();
 
     if (!prRow) return null;

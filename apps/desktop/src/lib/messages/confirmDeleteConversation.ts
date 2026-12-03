@@ -1,4 +1,4 @@
-import { requestConversationDeleteConfirmation } from '../conversationDeleteConfirmation'
+import { requestConversationDeleteConfirmation } from './conversationDeleteConfirmation'
 import { currentAuthSessionSignal } from '../authSessionLoss'
 
 /** Shared by desktop right-click and phone long-press menus. */

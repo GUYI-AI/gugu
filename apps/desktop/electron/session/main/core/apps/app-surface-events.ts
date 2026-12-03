@@ -2,8 +2,8 @@ import { webContents, type WebContents } from 'electron';
 import { EXTENSION_BRIDGE_EVENT_CHANNEL, type ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
 import { placeKey, sessionWorkspace, type AppPlace } from '@shared/extensions/app-runtime-protocol';
 import { appBackgroundWebContentsId, postAppBackground } from './app-background-registry';
-import { bindings } from './app-surface-bindings';
 import type { SurfaceBinding } from './app-bridge-types';
+import { bindings } from '../app-pages/bindings';
 
 export function sendEvent(contents: WebContents, event: ExtensionHostEvent): void {
   contents.send(EXTENSION_BRIDGE_EVENT_CHANNEL, event);
@@ -93,9 +93,8 @@ export function deliverToApp(
   event: ExtensionHostEvent,
   opened: OpenedPlace | null,
 ): { background: boolean; views: number } {
-  let background = false;
   const backgroundId = appBackgroundWebContentsId(appId);
-  if (backgroundId !== null) background = hearOn(backgroundId)(event);
+  const background = backgroundId !== null && hearOn(backgroundId)(event);
   let views = 0;
   if (opened) {
     const where = whereKey(opened);

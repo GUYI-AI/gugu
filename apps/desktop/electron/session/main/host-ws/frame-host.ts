@@ -372,30 +372,18 @@ export class FrameSessionHost implements HostIpc {
   ): Promise<void> {
     switch (message.t) {
       case 'invoke': {
+        const fail = (error: Extract<HostWsServerMessage, { t: 'result'; ok: false }>['error']) =>
+          connection.send({ t: 'result', id: message.id, ok: false, error });
         if (policy && !policy(message.channel, message.args)) {
-          connection.send({
-            t: 'result',
-            id: message.id,
-            ok: false,
-            error: { name: 'Error', message: refusedMessage(message.channel), code: REMOTE_CALL_REFUSED },
-          });
-          return;
+          return fail({ name: 'Error', message: refusedMessage(message.channel), code: REMOTE_CALL_REFUSED });
         }
         const handler = this.handlers.get(message.channel) ?? this.fallback?.(message.channel);
-        if (!handler) {
-          connection.send({
-            t: 'result',
-            id: message.id,
-            ok: false,
-            error: { name: 'Error', message: `No handler registered for '${message.channel}'` },
-          });
-          return;
-        }
+        if (!handler) return fail({ name: 'Error', message: `No handler registered for '${message.channel}'` });
         try {
           const value = await handler(connection.event(), ...message.args);
           connection.send({ t: 'result', id: message.id, ok: true, value: value ?? null });
         } catch (error) {
-          connection.send({ t: 'result', id: message.id, ok: false, error: serializeHostWsError(error) });
+          fail(serializeHostWsError(error));
         }
         return;
       }

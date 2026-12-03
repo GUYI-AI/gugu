@@ -2,7 +2,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import type { ReactNode } from 'react'
 import { observeLocalDiagnosticRoot } from '../localRendererDiagnostics'
 // Before any root exists: React would otherwise register an animation-iteration listener on it (@@@no-iteration-listener).
-import '../no-animation-iteration-listeners'
+import './no-animation-iteration-listeners'
 // Focus rings follow keyboard navigation only, for every entry (@@@focus-modality).
 import '../focus-modality'
 // A press inside an App or file page closes host menus like any other press outside them (@@@guest-press).

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // 主进程 ↔ 渲染层的取块一问一答:测试里扮演渲染层(answer = 那台机器上的文件;不 answer = 渲染层没接 / 那台机器没应答)。
@@ -22,9 +25,9 @@ const folder = vi.hoisted(() => ({
   files: new Map<string, { kind: 'file'; bytes: Uint8Array; type: string } | { kind: 'text'; text: string; type: string } | { kind: 'offline'; machine: string }>(),
   read: [] as string[],
 }));
-vi.mock('@main/core/apps/app-files', () => ({
-  chatDocumentPlace: async (itemId: string) => (itemId === 'doc-1' ? { chatId: 'chat-1', path: '设计/证据/page.html' } : null),
-  besideChatDocument: async (chatId: string, path: string) => {
+const chatFiles: ChatPreviewFiles = {
+  documentPlace: async (itemId: string) => (itemId === 'doc-1' ? { chatId: 'chat-1', path: '设计/证据/page.html' } : null),
+  besideDocument: async (chatId: string, path: string) => {
     folder.read.push(`${chatId}:${path}`);
     const found = folder.files.get(path);
     if (!found) return null;
@@ -34,10 +37,16 @@ vi.mock('@main/core/apps/app-files', () => ({
     return {
       kind: 'file',
       contentType: found.type,
-      file: { revision: { size_bytes: bytes.byteLength, content_type: found.type }, read: async (offset: number, length: number) => bytes.slice(offset, offset + length), dispose: async () => undefined },
+      file: {
+        status: 'ready', purpose: 'file', reader: { accountId: 'account', actorId: 'account' },
+        revision: { source: 'local', file_name: path, sha256: null, size_bytes: bytes.byteLength, content_type: found.type },
+        read: async (offset, length) => bytes.slice(offset, offset + length),
+        async *stream() { yield bytes; },
+        dispose: async () => undefined,
+      },
     };
   },
-}));
+};
 vi.mock('@main/lib/events', () => ({
   events: {
     on: (channel: { name: string }, cb: (data: unknown) => void) => {
@@ -52,9 +61,11 @@ vi.mock('@main/lib/events', () => ({
 
 import { remotePreviewReadChannel, remotePreviewReadResultChannel } from '@shared/events/appEvents';
 import { REMOTE_WORKSPACE_CHUNK_BYTES } from '@gugu/session-core/session-record/contract';
-import { REMOTE_CHUNK_TIMEOUT_MS, bytesRequestRefused, createBytesPreview, createChatFolderPreview, createDocumentPreview, createPreview, createRemotePreview, handlePreviewRequest, previewAssetsChanged, releasePreview, setPreviewDocument } from './preview-protocol';
+import { REMOTE_CHUNK_TIMEOUT_MS, bytesRequestRefused, createBytesPreview, createDocumentPreview, createPreview, createRemotePreview, handlePreviewRequest, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles } from './preview-protocol';
 import { resolveWorkspace } from '../projects/utils';
 import { previewDocumentHtml } from '@shared/preview/preview-link-script';
+import { createRPCNamespace } from '@shared/lib/ipc/rpc';
+import { createWorkspaceFileSystemController } from './file-system/controller';
 
 const ROOT = '/root/.config/咕咕/task-home';
 const COPY = { unavailable: '没能打开 d22 上的这个网页。', outside: '这里只能打开 d22 上这条会话文件夹里的网页。' };
@@ -501,15 +512,48 @@ it('cancels a timed-out served remote stream and removes its pending reply liste
   } finally { releasePreview(preview.previewId); }
 });
 
+function workspaceFilesFromRpc() {
+  const source = readFileSync(new URL('../../rpc.ts', import.meta.url), 'utf8');
+  const module = ts.createSourceFile('rpc.ts', source, ts.ScriptTarget.Latest, true);
+  const router = module.statements.filter(ts.isVariableStatement)
+    .flatMap(statement => [...statement.declarationList.declarations])
+    .find(declaration => declaration.name.getText(module) === 'rpcRouter')?.initializer;
+  if (!router || !ts.isCallExpression(router)) throw new Error('No session RPC router');
+  const [routes] = router.arguments;
+  if (!routes || !ts.isObjectLiteralExpression(routes)) throw new Error('No session RPC routes');
+  const workspace = routes.properties.filter(ts.isPropertyAssignment)
+    .find(property => property.name.getText(module) === 'workspace');
+  if (!workspace) throw new Error('No workspace RPC namespace');
+  // Run the production workspace registration, with the fixture at the App file provider boundary.
+  const { outputText } = ts.transpileModule(`export const workspace = ${workspace.initializer.getText(module)};`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  });
+  const exports = {} as { workspace: typeof import('../../rpc').rpcRouter.workspace };
+  runInNewContext(outputText, {
+    exports, createRPCNamespace, createWorkspaceFileSystemController,
+    gitWorktreeController: {}, editorBufferController: {},
+    require: (specifier: string) => {
+      if (specifier === './core/apps/app-files') return chatFiles;
+      throw new Error(`Unexpected workspace RPC dependency: ${specifier}`);
+    },
+  });
+  return exports.workspace.files;
+}
+
 describe('a chat folder document previewed with its folder', () => {
   const copy = { unavailable: '这个文件现在取不到。', outside: '只能取到这份文档所在文件夹里的文件。', offline: '在「{machine}」上，设备离线', palette: { surface: 'white', border: 'gray', text: 'black' } };
   const get = (url: string, headers: Record<string, string> = {}) => handlePreviewRequest(new Request(url, { headers }), 'pane');
+  const { createChatFolderPreview } = workspaceFilesFromRpc();
+  const preview = async (itemId: string, html: string) => {
+    const result = await createChatFolderPreview(itemId, html, copy);
+    return result.success ? result.data : null;
+  };
 
   it('gives the document its folder: the files beside it are served, a video by ranges, nothing above the folder', async () => {
     folder.files.clear();
     folder.files.set('设计/证据/shot.png', { kind: 'file', bytes: new Uint8Array([1, 2, 3, 4]), type: 'image/png' });
     folder.files.set('设计/证据/clips/a.mp4', { kind: 'file', bytes: new Uint8Array(Array.from({ length: 100 }, (_, i) => i)), type: 'video/mp4' });
-    const created = await createChatFolderPreview('doc-1', '<img src="shot.png"><video src="clips/a.mp4">', copy);
+    const created = await preview('doc-1', '<img src="shot.png"><video src="clips/a.mp4">');
     expect(created?.url).toMatch(/^gugu-preview:\/\/[0-9a-f]{32}\/page\.html$/);
     const base = created!.url.replace(/page\.html$/, '');
 
@@ -543,7 +587,7 @@ describe('a chat folder document previewed with its folder', () => {
     folder.files.set('设计/证据/shot.png', { kind: 'offline', machine: 'mac1' });
     folder.files.set('设计/证据/a.mp4', { kind: 'offline', machine: 'mac1' });
     bus.reset();
-    const created = await createChatFolderPreview('doc-1', '<img src="shot.png">', copy);
+    const created = await preview('doc-1', '<img src="shot.png">');
     const base = created!.url.replace(/page\.html$/, '');
     const picture = await get(`${base}shot.png`);
     expect(picture.status).toBe(200);
@@ -556,7 +600,7 @@ describe('a chat folder document previewed with its folder', () => {
   });
 
   it('a document someone may not read gets no preview', async () => {
-    expect(await createChatFolderPreview('doc-2', '<p>x</p>', copy)).toBeNull();
+    expect(await preview('doc-2', '<p>x</p>')).toBeNull();
   });
 });
 

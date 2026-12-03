@@ -1,4 +1,4 @@
-import { liveWindowSourcesChanged } from './live-window-source-changes';
+import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
 
 let sequence = 0;
 const sessions = new Map<string, Map<string, number>>();

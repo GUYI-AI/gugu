@@ -3,14 +3,6 @@ import type { JSONRPCMessage, RequestId } from '@modelcontextprotocol/sdk/types.
 import type { PermissionCaller } from './operation'
 import type { PermissionAttempt, ServicePermissionRuntime } from './runtime'
 
-function permissionOutputFailed(message: JSONRPCMessage): boolean {
-  return 'error' in message || 'result' in message && (message.result as { isError?: boolean })?.isError === true
-}
-
-function samePermissionOutput(message: JSONRPCMessage, output: unknown): boolean {
-  return 'result' in message && output === message.result || 'error' in message && output === message.error
-}
-
 /**
  * At the authenticated host transport, before SDK dispatch and before its response reaches the harness.
  * Covers registered tools AND custom App/connected-service handlers, including catalog payloads.
@@ -62,17 +54,15 @@ export function permissionTransport(inner: Transport, runtime: ServicePermission
       await inner.start()
     },
     async send(message, options) {
-      if ('id' in message && message.id !== undefined && !('method' in message)) {
-        const call = calls.get(message.id)
-        if (call?.attempt) {
-          calls.delete(message.id)
-          const failed = permissionOutputFailed(message)
-          const output = await call.attempt.finish('result' in message ? message.result : message.error, failed)
-          if (samePermissionOutput(message, output)) return inner.send(message, options)
-          return inner.send({ jsonrpc: '2.0', id: message.id, result: output } as JSONRPCMessage, options)
-        }
-      }
-      return inner.send(message, options)
+      if (!('id' in message) || message.id === undefined || 'method' in message) return inner.send(message, options)
+      const call = calls.get(message.id)
+      if (!call?.attempt) return inner.send(message, options)
+      calls.delete(message.id)
+      const reply = 'result' in message ? message.result : message.error
+      const failed = 'error' in message || (reply as { isError?: boolean } | null | undefined)?.isError === true
+      const output = await call.attempt.finish(reply, failed)
+      if (('result' in message && output === reply) || ('error' in message && output === message.error)) return inner.send(message, options)
+      return inner.send({ jsonrpc: '2.0', id: message.id, result: output } as JSONRPCMessage, options)
     },
     async close() { abort(); parent.removeEventListener('abort', abort); await inner.close() },
   }

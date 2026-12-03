@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { appDataTooLarge } from '@shared/extensions/app-data';
-import { resolvesInside } from './path-containment';
+import { resolvesInside } from '@shared/extensions/path-containment';
 
 /**
  * One folder per extension that both halves of it share: its tab / background pages

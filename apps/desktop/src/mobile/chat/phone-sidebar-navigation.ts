@@ -1,5 +1,5 @@
 import { APP_SHOW_SESSION_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
-import { directoryDevices, directoryRows, liveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryDevices, directoryRows, liveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 /** Carry this route's entry, never a global last-opened room. Only account directory sessions can open. */
 export function openPhoneSidebarSession(sessionId: string, innerSidebarEntry?: string): boolean {

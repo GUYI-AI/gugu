@@ -8,7 +8,7 @@ import type { ImageViewerRequest } from '@/lib/imageViewer'
 const files = vi.hoisted(() => ({ fileMetadata: vi.fn() }))
 vi.mock('@/lib/fileAccess', async (original) => ({ ...(await original<object>()), fileMetadata: files.fileMetadata }))
 
-const { openAttachmentImage } = await import('@/lib/attachmentBytes')
+const { openAttachmentImage, openViewerFromClick } = await import('@/lib/attachmentBytes')
 const { registerImageViewerHost } = await import('@/lib/imageViewer')
 
 const PIXELS = 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA='
@@ -31,6 +31,12 @@ function drawnThumbnail(): HTMLImageElement {
   return picture
 }
 const ITEM = 'a1111111-2222-4333-8444-555555555551'
+
+it.each([-1, 0.5, NaN, 1])('rejects a click outside the available image indexes (%s)', async index => {
+  await expect(openViewerFromClick([{ url: PIXELS, alt: 'photo', thumb: drawnThumbnail() }], index))
+    .rejects.toThrow('The clicked image is not among the images to open')
+  expect(opened).toHaveLength(0)
+})
 
 it('opens a chat-folder picture out of the thumbnail the click was on, laid out at its record size', async () => {
   const picture = drawnThumbnail()

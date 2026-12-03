@@ -6,7 +6,7 @@ import { addNativeReplies, seeNativeReplies, unreadNativeMessages } from '@gugu/
 import { AgentConversationView } from '@renderer/lib/chat/agent-conversation-view';
 import { loadChatUi } from '@renderer/lib/chat/chat-transcript';
 import { useNativeConversationRead } from '@/hooks/useNativeConversationRead';
-import { updateDeviceSessions, removeDeviceSessions } from '@/session/shared/remote-sessions/session-directory';
+import { updateDeviceSessions, removeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/styles/tokens.css';

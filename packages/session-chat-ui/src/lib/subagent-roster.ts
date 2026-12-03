@@ -67,7 +67,8 @@ export type SubagentRosterEntry = {
   reasoning?: string;
 };
 
-function isSubagent(item: ToolNode): item is Extract<ToolNode, { kind: 'spawn-subagent-tool-call' }> {
+type SubagentNode = Extract<ToolNode, { kind: 'spawn-subagent-tool-call' }>;
+function isSubagent(item: ToolNode): item is SubagentNode {
   return item.kind === 'spawn-subagent-tool-call';
 }
 
@@ -140,7 +141,7 @@ function collectCalls(
  * 名册就少人」,结果 owner 2026-09-06 派三个、面板上出来九张。多出来的六张正是
  * 「调研澳门」自己再派的那六个,它们已经在它爹的时间线里了。
  */
-function walk(items: readonly TranscriptItem[] | readonly ToolNode[], out: ToolNode[]): void {
+function walk(items: readonly TranscriptItem[] | readonly ToolNode[], out: SubagentNode[]): void {
   for (const item of items as readonly ToolNode[]) {
     if (isSubagent(item)) out.push(item);
     const children = 'children' in item && item.children ? item.children : undefined;
@@ -179,7 +180,7 @@ export function collectSubagentRoster(
    */
   registry: readonly SubagentRegistryEntry[] = []
 ): SubagentRosterEntry[] {
-  const found: ToolNode[] = [];
+  const found: SubagentNode[] = [];
   const callsByParent = new Map<string, Map<string, SubagentCall>>();
   const notified = new Set<string>();
   /**
@@ -197,8 +198,7 @@ export function collectSubagentRoster(
     walk(items, found);
     if (fromReplay) {
       for (let i = before; i < found.length; i++) {
-        const node = found[i];
-        if (isSubagent(node)) replayed.add(node.toolCallId);
+        replayed.add(found[i]!.toolCallId);
       }
     }
     collectCalls(items, callsByParent);
@@ -232,7 +232,6 @@ export function collectSubagentRoster(
 
   const byCallId = new Map<string, SubagentRosterEntry>();
   for (const item of found) {
-    if (!isSubagent(item)) continue;
     // ⚠️ 只收**顶层**派发。子智能体自己再派的那一层归它爹管 —— 它已经作为一条调用
     // 出现在它爹的悬浮时间线里了(与「子调用不进主消息列表、只在子智能体那里看」同一条
     // 口径)。把它也提成一张顶层卡,人看到的就是「我派了三个,面板上冒出九个」。
@@ -242,8 +241,7 @@ export function collectSubagentRoster(
     if (item.agentStatus !== undefined) {
       if (item.agentStatus !== 'running') continue;
     } else if (item.background === true) {
-      if (notified.has(item.toolCallId)) continue;
-      if (replayed.has(item.toolCallId)) continue;
+      if (notified.has(item.toolCallId) || replayed.has(item.toolCallId)) continue;
     } else if (item.status !== 'running') {
       continue;
     }

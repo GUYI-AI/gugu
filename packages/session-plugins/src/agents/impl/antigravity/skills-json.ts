@@ -129,10 +129,8 @@ async function listDirs(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
   const out: string[] = [];
   for (const entry of entries) {
-    if (entry.isDirectory()) out.push(entry.name);
-    else if (entry.isSymbolicLink() && (await stat(join(dir, entry.name)).catch(() => null))?.isDirectory()) {
+    if (entry.isDirectory() || (entry.isSymbolicLink() && (await stat(join(dir, entry.name)).catch(() => null))?.isDirectory()))
       out.push(entry.name);
-    }
   }
   return out;
 }

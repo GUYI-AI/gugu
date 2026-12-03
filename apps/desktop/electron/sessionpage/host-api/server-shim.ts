@@ -1,2 +1,2 @@
-// Root server/server-electron-shim.ts reaches the session backend's headless Electron stand-in only through this file (kept apart from server.ts so the desktop app never loads it).
+// Only server/server-electron-shim.ts imports this facade so the desktop app never loads the headless stand-in.
 export * as headless from '../../session/headless/electron-shim'

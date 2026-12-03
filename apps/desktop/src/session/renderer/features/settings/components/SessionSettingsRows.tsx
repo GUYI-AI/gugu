@@ -59,14 +59,12 @@ export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxili
   const ordered = catalog.state === 'value'
     ? [...catalog.value.filter((option) => !option.requiresMembership), ...catalog.value.filter((option) => option.requiresMembership)]
     : null;
-  // 目录还没读到时,模型的名字画占位,❌ 画原始 id;读失败才只剩 id 可写。
+  const modelName = (id: string) => ordered?.find(option => option.id === id)?.displayName ?? id;
+  // 目录还没读到时画占位，读失败才只剩 id。
   const labelOf = (value: string): React.ReactNode =>
     value === TITLE_MODEL_OFF
       ? translate('sessionDefaults.titleModelOff')
-      : ordered !== null
-        ? ordered.find((option) => option.id === value)?.displayName ?? value
-        : catalog.state === 'unknown' ? <Unknown className="w-24" /> : value;
-  const defaultLabel = SESSION_TITLE_DEFAULT_MODEL;
+      : catalog.state === 'unknown' ? <Unknown className="w-24" /> : modelName(value);
 
   return (
     <SettingsRow
@@ -86,7 +84,7 @@ export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxili
               <>
                 {!auxiliary && <ResetToDefaultButton
                   visible={sessions.isFieldOverridden('titleModel')}
-                  defaultLabel={ordered !== null ? ordered.find((option) => option.id === defaultLabel)?.displayName ?? defaultLabel : catalog.state === 'error' ? defaultLabel : undefined}
+                  defaultLabel={catalog.state === 'unknown' ? undefined : modelName(SESSION_TITLE_DEFAULT_MODEL)}
                   onReset={() => sessions.resetField('titleModel')}
                   disabled={sessions.isSaving}
                 />}

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import type { AgentSettingsTab } from './types'
 import { resolveAgentSettingsTab } from './resolveAgentSettingsTab'
@@ -94,177 +93,137 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
     >
       <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden', position: 'relative' }}>
         {/* top bar */}
-        {renderSettingsHeader({ agent, headerMarkTone, headerStatus, mobilePane, mobileShell, requestClose, setMobilePane, t })}
+        {renderSettingsHeader()}
 
         {/* main */}
         <div className={asClass.main}>
           {/* rail — mobile: 全宽单栏列表(nav 层),选中即进详情。 */}
-          {renderSettingsNavigation({ activeTab, messaging, mobilePane, mobileShell, ownsAgent, selectTab, t })}
+          {renderSettingsNavigation()}
 
           {/* body — render active pane; mobile: 详情层全宽 */}
-          {renderSettingsPanes({ activeTab, mobileShell, ownsAgent, showDetail, paneProps })}
+          {renderSettingsPanes()}
         </div>
       </div>
     </Sheet>
   )
-}
 
-function renderSettingsHeader({ agent, headerMarkTone, headerStatus, mobilePane, mobileShell, requestClose, setMobilePane, t }: {
-  agent: ContactUser
-  headerMarkTone: ReturnType<typeof displayStatusOf> | null
-  headerStatus: ReturnType<typeof useAgentHeaderStatus>
-  mobilePane: 'nav' | 'detail'
-  mobileShell: boolean
-  requestClose: () => void
-  setMobilePane: (pane: 'nav' | 'detail') => void
-  t: TFunction<'agents'>
-}) {
-  return (
-    <div className={asClass.top} style={mobileShell ? { padding: '12px 14px' } : undefined}>
-      {/* @@@1787 手机导航规范:左上返回箭头——nav 层=关闭,详情层=回 nav */}
-      {mobileShell ? (
-        <button
-          type="button"
-          className="gg-pressable"
-          aria-label={mobilePane === 'detail' ? t('settings.back') : t('settings.close')}
-          onClick={() => (mobilePane === 'detail' ? setMobilePane('nav') : requestClose())}
-          style={{
-            width: 38,
-            height: 38,
-            border: 'none',
-            borderRadius: 'var(--radius-xl)',
-            background: 'transparent',
-            color: 'var(--muted-fg)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: 'pointer',
-            flexShrink: 0,
-            marginLeft: -8,
-          }}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M15 5l-7 7l7 7"/></svg>
+  function renderSettingsHeader() {
+    return (
+      <div className={asClass.top} style={mobileShell ? { padding: '12px 14px' } : undefined}>
+        {/* @@@1787 手机导航规范:左上返回箭头——nav 层=关闭,详情层=回 nav */}
+        {mobileShell ? (
+          <button
+            type="button"
+            className="gg-pressable"
+            aria-label={mobilePane === 'detail' ? t('settings.back') : t('settings.close')}
+            onClick={() => (mobilePane === 'detail' ? setMobilePane('nav') : requestClose())}
+            style={{
+              width: 38,
+              height: 38,
+              border: 'none',
+              borderRadius: 'var(--radius-xl)',
+              background: 'transparent',
+              color: 'var(--muted-fg)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              flexShrink: 0,
+              marginLeft: -8,
+            }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M15 5l-7 7l7 7"/></svg>
+          </button>
+        ) : null}
+        {/* #1461 收尾(reopen 漏的第 6 处 surface)：标题栏头像统一走 Avatar，只保留 canonical URL；缺失时明确空态。 */}
+        <div className={asClass.topAvatar} style={{ flexShrink: 0 }}>
+          <Avatar
+            name={agent.display_name}
+            avatarUrl={agent.avatar}
+            seed={agent.id}
+            size="sm"
+            isAgent={agent.type === 'agent'}
+          />
+        </div>
+        <div className={asClass.titleBlock}>
+          <span className={asClass.name}>{agent.display_name}</span>
+          {/* 与聊天标题栏同一句「状态 · 在哪台机器 · 引擎」(❌ 写死的「外部 · 本机」「在线 · Local ACP」)。 */}
+          <span
+            className={asClass.status}
+            data-testid="agent-settings-header-status"
+            data-tone={headerStatus.tone ?? undefined}
+          ><AgentContactStatusMark tone={headerMarkTone} />{headerStatus.text}</span>
+        </div>
+        {!mobileShell ? (
+        <button className={asClass.close} onClick={requestClose} aria-label={t('settings.close')}>
+          {/* close X circle */}
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24">
+            <g fill="none" stroke="currentColor" strokeWidth="1.5">
+              <circle cx="12" cy="12" r="10"/>
+              <path strokeLinecap="round" d="m14.5 9.5l-5 5m0-5l5 5"/>
+            </g>
+          </svg>
         </button>
-      ) : null}
-      {/* #1461 收尾(reopen 漏的第 6 处 surface)：标题栏头像统一走 Avatar，只保留 canonical URL；缺失时明确空态。 */}
-      <div className={asClass.topAvatar} style={{ flexShrink: 0 }}>
-        <Avatar
-          name={agent.display_name}
-          avatarUrl={agent.avatar}
-          seed={agent.id}
-          size="sm"
-          isAgent={agent.type === 'agent'}
-        />
+        ) : null}
       </div>
-      <div className={asClass.titleBlock}>
-        <span className={asClass.name}>{agent.display_name}</span>
-        {/* 与聊天标题栏同一句「状态 · 在哪台机器 · 引擎」(❌ 写死的「外部 · 本机」「在线 · Local ACP」)。 */}
-        <span
-          className={asClass.status}
-          data-testid="agent-settings-header-status"
-          data-tone={headerStatus.tone ?? undefined}
-        ><AgentContactStatusMark tone={headerMarkTone} />{headerStatus.text}</span>
-      </div>
-      {!mobileShell ? (
-      <button className={asClass.close} onClick={requestClose} aria-label={t('settings.close')}>
-        {/* close X circle */}
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24">
-          <g fill="none" stroke="currentColor" strokeWidth="1.5">
-            <circle cx="12" cy="12" r="10"/>
-            <path strokeLinecap="round" d="m14.5 9.5l-5 5m0-5l5 5"/>
-          </g>
-        </svg>
-      </button>
-      ) : null}
-    </div>
-  )
-}
+    )
+  }
 
-function renderSettingsNavigation({ activeTab, messaging, mobilePane, mobileShell, ownsAgent, selectTab, t }: {
-  activeTab: AgentSettingsTab
-  messaging: TFunction<'messaging'>
-  mobilePane: 'nav' | 'detail'
-  mobileShell: boolean
-  ownsAgent: boolean
-  selectTab: (tab: AgentSettingsTab) => void
-  t: TFunction<'agents'>
-}) {
-  // @@@1787 mobile rail 行触控放大(全宽列表行 46px)。桌面 tabBase 是 13,移动这一档必须比它大:
-  // 归到 13 等于把放大整个抹掉,还会掉到移动端正文 >=14px 线下;字阶没有 14,所以上到 15。
-  const mobileTabStyle = mobileShell ? { minHeight: 46, fontSize: 'var(--font-title)' } : undefined
-  return (
-    <nav
-      className={asClass.rail}
-      style={mobileShell ? { width: '100%', borderRight: 'none', padding: '8px 14px', display: mobilePane === 'nav' ? 'flex' : 'none' } : undefined}
-    >
-      {/* 资料 */}
-      <button
-        className={agentSettingsTabClass(activeTab === 'profile')}
-        style={mobileTabStyle}
-        onClick={() => selectTab('profile')}
+  function renderSettingsNavigation() {
+    // @@@1787 mobile rail 行触控放大(全宽列表行 46px)。桌面 tabBase 是 13,移动这一档必须比它大:
+    // 归到 13 等于把放大整个抹掉,还会掉到移动端正文 >=14px 线下;字阶没有 14,所以上到 15。
+    const mobileTabStyle = mobileShell ? { minHeight: 46, fontSize: 'var(--font-title)' } : undefined
+    const tabProps = (tab: AgentSettingsTab) => ({
+      className: agentSettingsTabClass(activeTab === tab), style: mobileTabStyle, onClick: () => selectTab(tab),
+    })
+    return (
+      <nav
+        className={asClass.rail}
+        style={mobileShell ? { width: '100%', borderRight: 'none', padding: '8px 14px', display: mobilePane === 'nav' ? 'flex' : 'none' } : undefined}
       >
-        {/* profile linear */}
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-il">
-          <g fill="none" stroke="currentColor" strokeWidth="1.5">
-            <circle cx="12" cy="6" r="4"/>
-            <ellipse cx="12" cy="17" rx="7" ry="4"/>
-          </g>
-        </svg>
-        {/* profile filled */}
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-if">
-          <circle cx="12" cy="6" r="4" fill="currentColor"/>
-          <ellipse cx="12" cy="17" fill="currentColor" rx="7" ry="4"/>
-        </svg>
-        {t('settings.nav.profile')}
-      </button>
 
-      {/* 分享 */}
-      <button
-        className={agentSettingsTabClass(activeTab === 'share-act')}
-        style={mobileTabStyle}
-        onClick={() => selectTab('share-act')}
-      >
-        {/* share linear */}
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-il">
-          <g fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.5">
-            <path d="M4 12a8 8 0 1 0 16 0"/>
-            <path strokeLinejoin="round" d="M12 14V4m0 0l3 3m-3-3L9 7"/>
-          </g>
-        </svg>
-        {/* share filled */}
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-if">
-          <path fill="currentColor" fillRule="evenodd" d="M8.845 7.905a.75.75 0 0 0 1.06 0l1.72-1.72v8.19a.75.75 0 0 0 1.5 0v-8.19l1.72 1.72a.75.75 0 1 0 1.06-1.06l-3-3a.75.75 0 0 0-1.06 0l-3 3a.75.75 0 0 0 0 1.06" clipRule="evenodd"/>
-          <path fill="currentColor" d="M12.375 20.375a8 8 0 0 0 8-8h-3.75c-.943 0-1.414 0-1.707.293s-.293.764-.293 1.707a2.25 2.25 0 0 1-4.5 0c0-.943 0-1.414-.293-1.707s-.764-.293-1.707-.293h-3.75a8 8 0 0 0 8 8"/>
-        </svg>
-        {t('settings.nav.share')}
-      </button>
+        <button {...tabProps('profile')}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-il">
+            <g fill="none" stroke="currentColor" strokeWidth="1.5">
+              <circle cx="12" cy="6" r="4"/>
+              <ellipse cx="12" cy="17" rx="7" ry="4"/>
+            </g>
+          </svg>
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-if">
+            <circle cx="12" cy="6" r="4" fill="currentColor"/>
+            <ellipse cx="12" cy="17" fill="currentColor" rx="7" ry="4"/>
+          </svg>
+          {t('settings.nav.profile')}
+        </button>
 
-      {/* 定时任务 */}
-      <button
-        className={agentSettingsTabClass(activeTab === 'tasks')}
-        style={mobileTabStyle}
-        onClick={() => selectTab('tasks')}
-      >
-        {/* tasks linear */}
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-il">
-          <g fill="none" stroke="currentColor" strokeWidth="1.5">
-            <path d="M2 12c0-4.714 0-7.071 1.464-8.536C4.93 2 7.286 2 12 2s7.071 0 8.535 1.464C22 4.93 22 7.286 22 12s0 7.071-1.465 8.535C19.072 22 16.714 22 12 22s-7.071 0-8.536-1.465C2 19.072 2 16.714 2 12Z"/>
-            <path strokeLinecap="round" strokeLinejoin="round" d="m8.5 12.5l2 2l5-5"/>
-          </g>
-        </svg>
-        {/* tasks filled */}
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-if">
-          <path fill="currentColor" fillRule="evenodd" d="M12 22c-4.714 0-7.071 0-8.536-1.465C2 19.072 2 16.714 2 12s0-7.071 1.464-8.536C4.93 2 7.286 2 12 2s7.071 0 8.535 1.464C22 4.93 22 7.286 22 12s0 7.071-1.465 8.535C19.072 22 16.714 22 12 22m4.03-13.03a.75.75 0 0 1 0 1.06l-5 5a.75.75 0 0 1-1.06 0l-2-2a.75.75 0 1 1 1.06-1.06l1.47 1.47l4.47-4.47a.75.75 0 0 1 1.06 0" clipRule="evenodd"/>
-        </svg>
-        {t('settings.nav.tasks')}
-      </button>
+        <button {...tabProps('share-act')}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-il">
+            <g fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.5">
+              <path d="M4 12a8 8 0 1 0 16 0"/>
+              <path strokeLinejoin="round" d="M12 14V4m0 0l3 3m-3-3L9 7"/>
+            </g>
+          </svg>
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-if">
+            <path fill="currentColor" fillRule="evenodd" d="M8.845 7.905a.75.75 0 0 0 1.06 0l1.72-1.72v8.19a.75.75 0 0 0 1.5 0v-8.19l1.72 1.72a.75.75 0 1 0 1.06-1.06l-3-3a.75.75 0 0 0-1.06 0l-3 3a.75.75 0 0 0 0 1.06" clipRule="evenodd"/>
+            <path fill="currentColor" d="M12.375 20.375a8 8 0 0 0 8-8h-3.75c-.943 0-1.414 0-1.707.293s-.293.764-.293 1.707a2.25 2.25 0 0 1-4.5 0c0-.943 0-1.414-.293-1.707s-.764-.293-1.707-.293h-3.75a8 8 0 0 0 8 8"/>
+          </svg>
+          {t('settings.nav.share')}
+        </button>
 
-        {/* AI 模型 */}
-        <button
-          className={agentSettingsTabClass(activeTab === 'aimodel')}
-          style={mobileTabStyle}
-          onClick={() => selectTab('aimodel')}
-        >
+        <button {...tabProps('tasks')}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-il">
+            <g fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d="M2 12c0-4.714 0-7.071 1.464-8.536C4.93 2 7.286 2 12 2s7.071 0 8.535 1.464C22 4.93 22 7.286 22 12s0 7.071-1.465 8.535C19.072 22 16.714 22 12 22s-7.071 0-8.536-1.465C2 19.072 2 16.714 2 12Z"/>
+              <path strokeLinecap="round" strokeLinejoin="round" d="m8.5 12.5l2 2l5-5"/>
+            </g>
+          </svg>
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-if">
+            <path fill="currentColor" fillRule="evenodd" d="M12 22c-4.714 0-7.071 0-8.536-1.465C2 19.072 2 16.714 2 12s0-7.071 1.464-8.536C4.93 2 7.286 2 12 2s7.071 0 8.535 1.464C22 4.93 22 7.286 22 12s0 7.071-1.465 8.535C19.072 22 16.714 22 12 22m4.03-13.03a.75.75 0 0 1 0 1.06l-5 5a.75.75 0 0 1-1.06 0l-2-2a.75.75 0 1 1 1.06-1.06l1.47 1.47l4.47-4.47a.75.75 0 0 1 1.06 0" clipRule="evenodd"/>
+          </svg>
+          {t('settings.nav.tasks')}
+        </button>
+
+        <button {...tabProps('aimodel')}>
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" className="gg-as-il">
             <g fill="none" stroke="currentColor" strokeWidth="1.5">
               <path d="M7 10c0-1.414 0-2.121.44-2.56C7.878 7 8.585 7 10 7h4c1.414 0 2.121 0 2.56.44c.44.439.44 1.146.44 2.56v4c0 1.414 0 2.121-.44 2.56c-.439.44-1.146.44-2.56.44h-4c-1.414 0-2.121 0-2.56-.44C7 16.122 7 15.415 7 14z"/>
@@ -279,43 +238,38 @@ function renderSettingsNavigation({ activeTab, messaging, mobilePane, mobileShel
           {t('settings.nav.aiModel')}
         </button>
 
-      {ownsAgent && <Button variant="ghost" className={cx(agentSettingsTabClass(activeTab === 'webhooks'), 'justify-start')} style={mobileTabStyle}
-        data-testid="agent-settings-webhooks" onClick={() => selectTab('webhooks')}>
-        <Plug size={16} />{messaging('group.webhooks.title')}
-      </Button>}
-    </nav>
-  )
-}
+        {ownsAgent && <Button variant="ghost" className={cx(agentSettingsTabClass(activeTab === 'webhooks'), 'justify-start')} style={mobileTabStyle}
+          data-testid="agent-settings-webhooks" onClick={() => selectTab('webhooks')}>
+          <Plug size={16} />{messaging('group.webhooks.title')}
+        </Button>}
+      </nav>
+    )
+  }
 
-function renderSettingsPanes({ activeTab, mobileShell, ownsAgent, showDetail, paneProps }: {
-  activeTab: AgentSettingsTab
-  mobileShell: boolean
-  ownsAgent: boolean
-  showDetail: boolean
-  paneProps: { agent: ContactUser; onClose: () => void }
-}) {
-  return (
-    <div
-      className={asClass.body}
-      data-active-tab={activeTab}
-      style={mobileShell ? { padding: '20px 16px max(24px, env(safe-area-inset-bottom))', display: showDetail ? (activeTab === 'profile' ? 'flex' : 'block') : 'none' } : undefined}
-    >
-      <div className={cx(agentSettingsPaneClass(activeTab === 'profile'), 'gg-as-pane-profile')}>
-        <AgentProfilePane {...paneProps} />
-      </div>
-      <div className={agentSettingsPaneClass(activeTab === 'share-act')}>
-        <AgentSharePane {...paneProps} />
-      </div>
+  function renderSettingsPanes() {
+    return (
+      <div
+        className={asClass.body}
+        data-active-tab={activeTab}
+        style={mobileShell ? { padding: '20px 16px max(24px, env(safe-area-inset-bottom))', display: showDetail ? (activeTab === 'profile' ? 'flex' : 'block') : 'none' } : undefined}
+      >
+        <div className={cx(agentSettingsPaneClass(activeTab === 'profile'), 'gg-as-pane-profile')}>
+          <AgentProfilePane {...paneProps} />
+        </div>
+        <div className={agentSettingsPaneClass(activeTab === 'share-act')}>
+          <AgentSharePane {...paneProps} />
+        </div>
 
-      <div className={agentSettingsPaneClass(activeTab === 'tasks')}>
-        <AgentTasksPane {...paneProps} />
-      </div>
+        <div className={agentSettingsPaneClass(activeTab === 'tasks')}>
+          <AgentTasksPane {...paneProps} />
+        </div>
 
-      <div className={agentSettingsPaneClass(activeTab === 'aimodel')}>
-        <AgentAiModelPane {...paneProps} />
-      </div>
-      {ownsAgent && activeTab === 'webhooks' && showDetail && <AgentWebhookPane key={paneProps.agent.id} agent={paneProps.agent} />}
+        <div className={agentSettingsPaneClass(activeTab === 'aimodel')}>
+          <AgentAiModelPane {...paneProps} />
+        </div>
+        {ownsAgent && activeTab === 'webhooks' && showDetail && <AgentWebhookPane key={paneProps.agent.id} agent={paneProps.agent} />}
 
-    </div>
-  )
+      </div>
+    )
+  }
 }

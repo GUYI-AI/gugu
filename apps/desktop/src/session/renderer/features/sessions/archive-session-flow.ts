@@ -23,7 +23,7 @@ const ARCHIVE_UNDO_DWELL_MS = 8000;
 /**
  * 「归档 Agent」的唯一路径 —— spec session-graph(界面上一个会话就叫 Agent)。
  *
- * **一个动作,这几处入口**:会话列表行尾 hover 浮出的按钮、各处会话菜单(session/shared/session-menu.ts:页签、侧栏行、
+ * **一个动作,这几处入口**:会话列表行尾 hover 浮出的按钮、各处会话菜单(session/renderer/lib/session-menu.ts:页签、侧栏行、
  * 聊天列表里我的 agent 那一行、手机会话菜单)、命令面板(Mod+Shift+E)、键盘导航连按两次 ⌃X、引擎丢失页的那颗按钮;
  * 通讯录与 agent 设置经 lib/archiveOwnedAgent 走同一个确认框(`confirmArchive`)。
  * 人这一侧收起会话只有归档(#6949,owner 2026-10-06「那就改」):删除入口已经全部换成这一条,与 agent 的

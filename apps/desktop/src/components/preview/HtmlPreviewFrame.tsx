@@ -1,5 +1,5 @@
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { readOnce } from '@/lib/replica';
 import { Button } from '@/components/ui/Button';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -37,33 +37,6 @@ interface HtmlPreviewFrameProps {
   annotation?: HtmlPreviewAnnotationContext;
 }
 
-function schedulePreviewUpdate(
-  preview: Extract<HtmlPreviewRegistration, { ok: true }> | null,
-  rawContent: string,
-  registeredContentRef: RefObject<string | null>,
-  setUrl: (url: string) => void,
-  setFailed: (message: string | null) => void,
-) {
-  if (!preview) return;
-  // 登记时那一份已经发过去了,这里不重复推一遍 —— 否则每次打开预览都要白加载两次。
-  if (registeredContentRef.current === rawContent) return;
-  let cancelled = false;
-  const timer = setTimeout(() => {
-    void preview.update(rawContent).then((nextUrl) => {
-      if (cancelled) return;
-      registeredContentRef.current = rawContent;
-      setFailed(null);
-      setUrl(nextUrl);
-    }).catch((error: unknown) => {
-      if (!cancelled) setFailed(error instanceof Error ? error.message : 'Preview unavailable');
-    });
-  }, 200);
-  return () => {
-    cancelled = true;
-    clearTimeout(timer);
-  };
-}
-
 /**
  * 预览本体:本机与 #6264 别的机器上的「文件」页签共用 —— 两边只差「登记走哪条」「链接开到哪」,
  * 这两样由调用方注入;地址、沙箱、改字即见、链接拦截只写这一份。
@@ -87,23 +60,19 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
     let registered: Extract<HtmlPreviewRegistration, { ok: true }> | null = null;
     setPreview(null);
     setFailed(null);
-    void (async () => {
-      const content = rawContentRef.current;
-      // A registration that comes up after the frame closed is released just below.
-      const result = await readOnce(async () => {
-        const result = await register(content);
-        if (!result.ok) throw new Error(result.message);
-        return result;
-      }, { retry: 3 });
-      if (cancelled) {
-        if (result.ok) result.release();
-        return;
-      }
+    const content = rawContentRef.current;
+    void readOnce(async () => {
+      const result = await register(content);
+      if (!result.ok) throw new Error(result.message);
+      return result;
+    }, { retry: 3 }).then((result) => {
+      // A mount closed during registration still owns its eventual release.
+      if (cancelled) return result.release();
       registered = result;
       registeredContentRef.current = content;
       setUrl(result.url);
       setPreview(result);
-    })().catch((error: unknown) => {
+    }).catch((error: unknown) => {
       if (!cancelled) setFailed(error instanceof Error ? error.message : 'Preview unavailable');
     });
     return () => {
@@ -115,31 +84,44 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
   // 预览看的是**编辑器缓冲区**,不是磁盘那一份:改一个字、切到预览就该看见,不必先保存。
   // 更新后的地址由适配给出:协议追加版本,srcdoc 换一版正文的名字;frame 不判断平台。
   const [revision, setRevision] = useState(0);
+  const reload = useCallback(() => {
+    // A different host may only have been briefly unavailable. Retry registration instead of leaving a recoverable failure on screen.
+    if (failed) setAttempt((n) => n + 1);
+    else { registeredContentRef.current = null; setRevision((n) => n + 1); }
+  }, [failed]);
   useEffect(() => {
     if (!subscribeChanges || (!preview?.assetsChanged && !failed)) return;
-    const queue = previewReloadQueue(preview?.assetsChanged ?? (async () => true), () => {
-      if (failed) setAttempt((n) => n + 1);
-      else { registeredContentRef.current = null; setRevision((n) => n + 1); }
-    }, (error) => log.error({ error: String(error) }, 'Could not check preview dependencies'));
+    const queue = previewReloadQueue(preview?.assetsChanged ?? (async () => true), reload,
+      (error) => log.error({ error: String(error) }, 'Could not check preview dependencies'));
     const off = subscribeChanges(queue.changed);
     return () => { off(); queue.dispose(); };
-  }, [preview, subscribeChanges, failed]);
-  useEffect(
-    () => schedulePreviewUpdate(preview, rawContent, registeredContentRef, setUrl, setFailed),
-    [preview, rawContent, revision],
-  );
+  }, [preview, subscribeChanges, failed, reload]);
+  useEffect(() => {
+    // The registered text is already loaded. Only push edits and explicit refreshes.
+    if (!preview || registeredContentRef.current === rawContent) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void preview.update(rawContent).then((nextUrl) => {
+        if (cancelled) return;
+        registeredContentRef.current = rawContent;
+        setFailed(null);
+        setUrl(nextUrl);
+      }).catch((error: unknown) => {
+        if (!cancelled) setFailed(error instanceof Error ? error.message : 'Preview unavailable');
+      });
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [preview, rawContent, revision]);
 
   const seenReloadKey = useRef(reloadKey);
   useEffect(() => {
     if (seenReloadKey.current === reloadKey) return;
     seenReloadKey.current = reloadKey;
-    // 上次没登记上(别的机器上的页面:那台机器一时没应答):重新登记,❌ 一直停在那句失败上。
-    if (failed) setAttempt((n) => n + 1);
-    else {
-      registeredContentRef.current = null;
-      setRevision((n) => n + 1);
-    }
-  }, [reloadKey, failed]);
+    reload();
+  }, [reloadKey, reload]);
 
   if (failed) {
     return (

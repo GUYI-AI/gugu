@@ -122,11 +122,9 @@ export function FoldingRow({ label, open, onToggle, children, control, className
   )
 }
 
-function ImportRow({ label, job, children }: { label: ReactNode; job?: ImportJob; children: ReactNode }) {
-  return (
-    <SettingsRow title={label} control={children}
-      data-cancellable={job?.state === 'running' || job?.state === 'queued' || undefined} className="gg-import-row" />
-  )
+function ImportRow({ job, ...row }: SettingsRowProps & { job?: ImportJob }) {
+  return <SettingsRow {...row}
+    data-cancellable={job?.state === 'running' || job?.state === 'queued' || undefined} className="gg-import-row" />
 }
 
 export function LocalImportSources({ providers, ownerId, jobs }: RowsProps) {
@@ -163,15 +161,14 @@ export function LocalImportSources({ providers, ownerId, jobs }: RowsProps) {
               const job = source ? findJob(jobs, source.provider.id, null) : undefined
               const count = sourceCount(source?.reading)
               return (
-                <ImportRow key={category} label={<>{t(first.historyOnly ? 'settings.dataImport.sessions' : categoryLabelKey(category))}<span className="gg-settings-row-value">{count === undefined ? '' : count}</span></>} job={job}>
-                  {source ? source.reading?.state === 'error' ? (
+                <ImportRow key={category} title={<>{t(first.historyOnly ? 'settings.dataImport.sessions' : categoryLabelKey(category))}<span className="gg-settings-row-value">{count === undefined ? '' : count}</span></>} job={job}
+                  control={source ? source.reading?.state === 'error' ? (
                     <Button variant="secondary" size="sm" title={importFailureDescription(source.reading.error) ?? t('settings.dataImport.readFailed')} onClick={retryOf(source.reading)}>
                       {t('settings.dataImport.refresh')}
                     </Button>
                   ) : <SourceAction provider={source.provider} reading={source.reading} ownerId={ownerId} deviceId={null}
                     deviceName={t('settings.dataImport.thisComputer')} job={job} />
-                    : <span className="gg-import-meta">{t('settings.dataImport.categoryUnavailable')}</span>}
-                </ImportRow>
+                    : <span className="gg-import-meta">{t('settings.dataImport.categoryUnavailable')}</span>} />
               )
             })}
           </FoldingRow>
@@ -214,9 +211,8 @@ function RemoteImportDevice({ machine, providers, ownerId, jobs }: RowsProps & {
       {visible.map(({ provider, reading }) => {
         const job = findJob(jobs, provider.id, machine.id)
         return (
-          <SettingsRow key={provider.id} leading={<span className="gg-import-icon"><AgentIcon id={provider.iconId} size={18} /></span>}
+          <ImportRow key={provider.id} job={job} leading={<span className="gg-import-icon"><AgentIcon id={provider.iconId} size={18} /></span>}
             title={provider.label} description={sourceDescription(t, reading)}
-            data-cancellable={job?.state === 'running' || job?.state === 'queued' || undefined} className="gg-import-row"
             control={<SourceAction provider={provider} reading={reading} ownerId={ownerId} deviceId={machine.id} deviceName={machine.label} job={job} />} />
         )
       })}

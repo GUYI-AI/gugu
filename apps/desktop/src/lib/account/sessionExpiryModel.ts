@@ -21,12 +21,11 @@ const SESSION_WRITE_BLOCKED_GRACE_MS = 60_000
 export function isSessionPastExpiry(
   session: { expires_at?: number | null } | null | undefined,
   nowMs: number,
-  graceMs: number = SESSION_WRITE_BLOCKED_GRACE_MS,
 ): boolean {
   // expires_at 缺失 = 这份会话没说过它什么时候到期。「不知道」不是「已过期」,
   // 不能凭空给用户一条「登录已失效」。
   if (!session || typeof session.expires_at !== 'number') return false
-  return nowMs >= session.expires_at * 1000 + graceMs
+  return nowMs >= session.expires_at * 1000 + SESSION_WRITE_BLOCKED_GRACE_MS
 }
 
 // @@@4395 「该不该出声」的纯判定。owner 拍板:**可恢复期不出声,失效才出声**
@@ -51,13 +50,11 @@ export function nextWriteBlockedState(
   memo: WriteBlockedMemo,
   pastExpiry: boolean,
   nowMs: number,
-  quietMs: number = SESSION_RECOVERY_QUIET_MS,
-  suspendGapMs: number = SESSION_SUSPEND_GAP_MS,
 ): { memo: WriteBlockedMemo; blocked: boolean } {
   // 挂起过 → 之前那段「救不回来」不算数,重新开始给机会。
-  const suspended = nowMs - memo.lastSeenAt > suspendGapMs
+  const suspended = nowMs - memo.lastSeenAt > SESSION_SUSPEND_GAP_MS
   let strugglingSince = suspended ? null : memo.strugglingSince
   if (!pastExpiry) return { memo: { strugglingSince: null, lastSeenAt: nowMs }, blocked: false }
   if (strugglingSince === null) strugglingSince = nowMs
-  return { memo: { strugglingSince, lastSeenAt: nowMs }, blocked: nowMs - strugglingSince >= quietMs }
+  return { memo: { strugglingSince, lastSeenAt: nowMs }, blocked: nowMs - strugglingSince >= SESSION_RECOVERY_QUIET_MS }
 }

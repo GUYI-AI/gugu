@@ -28,7 +28,7 @@ import {
   type AppDisclosureLevel,
 } from '@renderer/features/apps/installed-apps';
 import { useReplica, refreshFailure } from '@/lib/replica';
-import { writeOver } from '@/lib/replicaWrite';
+import { writeOver } from '../../../../../lib/messages/replicaWrite';
 import { Unknown } from '@/components/ui/Unknown';
 import { NEW_SESSION_DRAFT_KEY, composerDrafts } from '@renderer/features/sessions/composer-drafts';
 import { toast } from '@renderer/lib/hooks/use-toast';

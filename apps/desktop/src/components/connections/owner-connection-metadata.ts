@@ -11,11 +11,6 @@ export async function readOwnerConnectionMetadata(store: ConnectionMetadataStore
   return ownerConnectionMetadataView(snapshot,locale)
 }
 
-export function peekOwnerConnectionMetadata(store: ConnectionMetadataStore, locale: string) {
-  const snapshot = store.peekSnapshot?.()
-  return snapshot ? ownerConnectionMetadataView(snapshot,locale) : undefined
-}
-
 export function ownerConnectionMetadataView(snapshot: ConnectionMetadataSnapshot,locale: string) {
   const rows = connectionMetadataCollection(snapshot)
   const published = parseConnectionIntegrations(rows,snapshot,locale).items

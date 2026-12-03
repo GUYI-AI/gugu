@@ -46,6 +46,15 @@ function projectNotFound(projectId: string): ProjectFolderNotFound {
   return { type: 'not-found', message: `没有这个项目:${projectId}` };
 }
 
+function projectRootConflict(project: { id: string; name: string }): AttachProjectFolderError {
+  return {
+    type: 'is-project-root',
+    projectId: project.id,
+    projectName: project.name,
+    message: `这个文件夹就是项目「${project.name}」的根目录`,
+  };
+}
+
 /**
  * 根目录 → `root`;挂在这个项目下 → `attached`(带上它的路径,会话就在那里开工);都不是 → null。
  * 根目录只认 `projects.repositoryWorkspaceId` 这一个 id,与新建会话一直以来的口径一致。
@@ -175,14 +184,7 @@ export async function attachProjectFolder(
   }
 
   const rootOwner = await getLocalProjectByPath(path);
-  if (rootOwner && !rootOwner.rootFolderDetached) {
-    return err({
-      type: 'is-project-root',
-      projectId: rootOwner.id,
-      projectName: rootOwner.name,
-      message: `这个文件夹就是项目「${rootOwner.name}」的根目录`,
-    });
-  }
+  if (rootOwner && !rootOwner.rootFolderDetached) return err(projectRootConflict(rootOwner));
 
   const key = computeWorkspaceKey(path);
   const attachedAt = new Date().toISOString();
@@ -212,17 +214,7 @@ export async function attachProjectFolder(
         .where(and(eq(projects.repositoryWorkspaceId, existing.id), eq(projects.rootFolderDetached, false)))
         .limit(1)
         .all();
-      if (rootOf) {
-        return {
-          kind: 'conflict',
-          error: {
-            type: 'is-project-root',
-            projectId: rootOf.id,
-            projectName: rootOf.name,
-            message: `这个文件夹就是项目「${rootOf.name}」的根目录`,
-          },
-        };
-      }
+      if (rootOf) return { kind: 'conflict', error: projectRootConflict(rootOf) };
 
       const existingPath = existing.path ?? path;
       if (existing.projectId === projectId) {

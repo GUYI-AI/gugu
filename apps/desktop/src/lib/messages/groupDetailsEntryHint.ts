@@ -1,5 +1,5 @@
 import { readDevicePreferences, useDevicePreferences, writeDevicePreferences } from '../devicePreferences'
-import { readLastSeenVersion } from '../releaseNotes'
+import { readLastSeenVersion } from '../devices/releaseNotes'
 
 /** Run before release notes record this launch's version. The answer is then just a device preference. */
 export function initializeGroupDetailsEntryHint(): void {

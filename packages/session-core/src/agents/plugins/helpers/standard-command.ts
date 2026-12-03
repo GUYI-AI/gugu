@@ -138,35 +138,18 @@ export type StandardCommandSpec = {
 export function buildStandardCommand(ctx: CommandContext, spec: StandardCommandSpec): AgentCommand {
   validateForkRequest(ctx, spec);
 
-  const args: string[] = [];
+  const args = [...(spec.defaultArgs ?? [])];
   const env: Record<string, string> = { ...spec.extraEnv };
-
-  // Default args (e.g. kiro's ['chat', '--agent', 'gugu'])
-  if (spec.defaultArgs?.length) {
-    args.push(...spec.defaultArgs);
-  }
-
   appendSessionFlags(args, ctx, spec);
-
   const autoApproved = appendPermissionFlags(args, ctx, spec);
+  if (spec.modelFlag && ctx.model) appendFlagValue(args, spec.modelFlag, ctx.model);
+  if (spec.effortFlag && ctx.effort) appendFlagValue(args, spec.effortFlag, ctx.effort);
+  args.push(...(ctx.extraArgs ?? []));
 
-  // Model selection
-  if (spec.modelFlag && ctx.model) {
-    appendFlagValue(args, spec.modelFlag, ctx.model);
+  const initial = ctx.isResuming ? undefined : ctx.initialPrompt;
+  if (initial && !spec.initialPromptViaStdinPipe && spec.initialPromptFlag !== undefined) {
+    args.push(...splitFlag(spec.initialPromptFlag), initial);
   }
-
-  // Reasoning effort
-  if (spec.effortFlag && ctx.effort) {
-    appendFlagValue(args, spec.effortFlag, ctx.effort);
-  }
-
-  // User extra args
-  if (ctx.extraArgs?.length) {
-    args.push(...ctx.extraArgs);
-  }
-
-  appendInitialPrompt(args, ctx, spec);
-
   const finalArgs = spec.deduplicateFlags?.length ? dedupeFlags(args, spec.deduplicateFlags) : args;
 
   // 只在**真的推了** flag 时写这一格:没推 = 字段缺席 = 保守的那一侧。
@@ -179,12 +162,7 @@ export function buildStandardCommand(ctx: CommandContext, spec: StandardCommandS
     ...(spec.forkHandledByHost && ctx.forkFromProviderSessionId ? { forkHandledByHost: true } : {}),
   };
 
-  // Wrap with stdin pipe if needed
-  if (!ctx.isResuming && ctx.initialPrompt && spec.initialPromptViaStdinPipe) {
-    return wrapWithStdinPipe(command, ctx.initialPrompt);
-  }
-
-  return command;
+  return initial && spec.initialPromptViaStdinPipe ? wrapWithStdinPipe(command, initial) : command;
 }
 
 function validateForkRequest(ctx: CommandContext, spec: StandardCommandSpec): void {
@@ -207,13 +185,8 @@ function appendSessionFlags(args: string[], ctx: CommandContext, spec: StandardC
   // If providerSessionId is absent, validSessionId will be undefined → fallback flags apply.
   // For all other providers, the session-page session UUID (sessionId) is used.
   const rawCliSessionId = spec.cliSessionIdOnResumeOnly ? ctx.providerSessionId : ctx.cliSessionId;
-  const hasCliSessionId = !!rawCliSessionId;
-  const validCliSessionId =
-    hasCliSessionId && spec.validateProviderSessionId
-      ? spec.validateProviderSessionId(rawCliSessionId!)
-        ? rawCliSessionId!
-        : undefined
-      : rawCliSessionId;
+  const validCliSessionId = rawCliSessionId && spec.validateProviderSessionId && !spec.validateProviderSessionId(rawCliSessionId)
+    ? undefined : rawCliSessionId;
 
   if (ctx.isResuming) {
     appendResumeFlags(args, ctx, spec, validCliSessionId);
@@ -285,21 +258,6 @@ function appendPermissionFlags(args: string[], ctx: CommandContext, spec: Standa
   if (mode === 'ai-review' && !permissionFlag) throw new Error('This harness cannot route approvals to an AI reviewer');
   if (permissionFlag) args.push(...splitFlag(permissionFlag));
   return autoApproved;
-}
-
-function appendInitialPrompt(args: string[], ctx: CommandContext, spec: StandardCommandSpec): void {
-  // Initial prompt — only on fresh sessions
-  if (!ctx.isResuming && ctx.initialPrompt) {
-    if (spec.initialPromptViaStdinPipe) {
-      // Handled later by caller via wrapWithStdinPipe
-    } else if (spec.initialPromptFlag !== undefined) {
-      if (spec.initialPromptFlag === '') {
-        args.push(ctx.initialPrompt);
-      } else {
-        args.push(...splitFlag(spec.initialPromptFlag), ctx.initialPrompt);
-      }
-    }
-  }
 }
 
 function splitFlag(flag: string): string[] {

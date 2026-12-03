@@ -10,7 +10,7 @@ import { IconButton } from '@/components/ui/IconButton'
 import { ChevronDown, ChevronUp, MoreHorizontal } from '@/lib/icons'
 import { Sheet } from '@/components/ui/Sheet'
 import { confirmArchive } from '@/session/renderer/features/sessions/archive-session-flow'
-import { sessionMenu, type SessionMenuAction } from '@/session/shared/session-menu'
+import { sessionMenu, type SessionMenuAction } from '@renderer/lib/session-menu'
 import { MenuTableItems } from '@/components/MenuTableItems'
 import { isImeComposing } from '@/lib/ime'
 
@@ -24,7 +24,7 @@ import { ScheduleMetaPart } from './schedule-meta'
 import { useShownAgentStatus } from '@/components/chat/useAgentsOnCloudComputer'
 import { sessionPresentation } from '@/lib/agent-wait/watch-status'
 import { cancelPhoneSessionTurn, updateSession } from './sessionpage-rpc'
-import { rowOpens } from '@/session/shared/remote-sessions/session-directory'
+import { rowOpens } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { useLongPress } from '@/hooks/useLongPress'
 import './session-flow-catalog'
 
@@ -75,7 +75,7 @@ export function SessionActions({
       .then((next) => { if (next.archived) onArchived?.() })
       .catch(failed)
   }
-  // The session menu: the one table (session/shared/session-menu.ts) the desktop tab and rows draw from.
+  // The session menu: the one table (session/renderer/lib/session-menu.ts) the desktop tab and rows draw from.
   const phoneMenuRun = (target: { deviceId: string; session: SessionpageSessionSummary }): Partial<Record<SessionMenuAction, () => void>> => ({
     pin: () => update(target, { pinned: !target.session.isPinned }),
     rename: () => { setDraftTitle(target.session.title); setError(null); setRenaming(target) },

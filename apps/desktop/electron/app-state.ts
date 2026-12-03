@@ -1,4 +1,5 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 /**
  * 宿主自己的那一格小状态(windowTone、close-to-tray 提示),落成 userData 下的一个 JSON。
@@ -28,4 +29,12 @@ export function writeStateFile(file: string, state: Record<string, unknown>): vo
   const temp = `${file}.${process.pid}.tmp`
   writeFileSync(temp, JSON.stringify(state), 'utf8')
   renameSync(temp, file)
+}
+
+export function createAppState(userData: () => string) {
+  const file = () => join(userData(), 'app-state.json')
+  return {
+    readAppState: () => readStateFile(file()),
+    writeAppState: (state: Record<string, unknown>) => writeStateFile(file(), state),
+  }
 }

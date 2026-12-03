@@ -1057,21 +1057,12 @@ export class AppsService {
     delete variants[appId];
     this.variantsFile.write(variants);
     removeTreeSync(path.dirname(this.variantDirectory(appId, 'upstream')));
-    const origins = this.origins();
-    if (origins[appId]) {
-      delete origins[appId];
-      this.originsFile.write(origins);
-    }
-    const publishers = this.publishers();
-    if (publishers[appId]) {
-      delete publishers[appId];
-      this.publishersFile.write(publishers);
-    }
-    const marketSources = this.marketSourcesFile.read();
-    if (marketSources[appId]) {
-      delete marketSources[appId];
-      this.marketSourcesFile.write(marketSources);
-    }
+    const { [appId]: origin, ...origins } = this.origins();
+    if (origin) this.originsFile.write(origins);
+    const { [appId]: publisher, ...publishers } = this.publishers();
+    if (publisher) this.publishersFile.write(publishers);
+    const { [appId]: marketSource, ...marketSources } = this.marketSourcesFile.read();
+    if (marketSource) this.marketSourcesFile.write(marketSources);
     // Same reason: "off" was a decision about something that no longer exists,
     // and a reinstall must not arrive switched off.
     // #6984 Pruned here, not through setEnabled / setDisclosure: those read the manifest first, and an App

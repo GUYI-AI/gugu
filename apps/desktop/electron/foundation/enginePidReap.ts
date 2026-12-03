@@ -324,13 +324,9 @@ function isProcessGroupAliveReal(pgid: number): boolean {
   }
 }
 
-async function waitForGroupTerminalReal(
-  pgid: number,
-  platform: NodeJS.Platform,
-  timeoutMs = 1_000,
-): Promise<boolean> {
+async function waitForGroupTerminalReal(pgid: number, platform: NodeJS.Platform): Promise<boolean> {
   const isAlive = platform === 'win32' ? isPidAliveReal : isProcessGroupAliveReal
-  const deadline = Date.now() + timeoutMs
+  const deadline = Date.now() + 1_000
   while (Date.now() <= deadline) {
     if (!isAlive(pgid)) return true
     await new Promise<void>((resolve) => setTimeout(resolve, 20))

@@ -1,5 +1,5 @@
 import { historyTime } from '@gugu/core/shared/conversationHistoryTime'
-import { directoryDevices, directoryRows, liveDeviceSessions, subscribeDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
+import { directoryDevices, directoryRows, liveDeviceSessions, subscribeDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { readSelfIdentityBridge } from '../selfIdentityBridge'
 
 type State = { floors: Map<string, Map<string, string>>; bindings: Map<string, Map<string, string>>; listeners: Set<() => void> }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { usePinchZoom, type PinchPoint } from '@/hooks/usePinchZoom';
 import { ContainedImage } from '@renderer/lib/ui/contained-image';
 import { useFileZoom, zoomForCommand } from '@/components/preview/file-content-zoom';
@@ -24,19 +24,6 @@ type ZoomAnchor = { clientX: number; clientY: number; fractionX: number; fractio
 /** 与外层 `p-4` 一致:算「适合窗格」时要扣掉这圈留白。 */
 const VIEWPORT_PADDING_PX = 16;
 
-function restoreZoomAnchor(
-  viewportRef: RefObject<HTMLDivElement | null>, anchorRef: RefObject<ZoomAnchor | null>,
-): void {
-  const viewport = viewportRef.current;
-  const image = viewport?.querySelector('img');
-  const anchor = anchorRef.current;
-  if (!viewport || !image || !anchor) return;
-  anchorRef.current = null;
-  const rect = image.getBoundingClientRect();
-  viewport.scrollLeft += anchorScrollDelta(rect.left, rect.width, anchor.fractionX, anchor.clientX);
-  viewport.scrollTop += anchorScrollDelta(rect.top, rect.height, anchor.fractionY, anchor.clientY);
-}
-
 /**
  * Renders raster image files (png, jpg, gif, webp, ico, bmp).
  *
@@ -45,7 +32,7 @@ function restoreZoomAnchor(
  * ❌ 缩放整个界面:只缩放这张图(#669)。
  */
 export function ImageRenderer({ file, onError }: ImageRendererProps) {
-  const fileName = file.path.split('/').pop() ?? file.path;
+  const fileName = file.path.slice(file.path.lastIndexOf('/') + 1);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Size>({ width: 0, height: 0 });
   // 两样都按图片来源记:换了一张图,上一张的原始尺寸和缩放就不算数了。
@@ -77,8 +64,7 @@ export function ImageRenderer({ file, onError }: ImageRendererProps) {
   const fitScale = natural ? imageFitScale(natural, box) : 1;
   const maxScale = imageMaxScale(fitScale);
   // 没捏过就一直是「适合窗格」,跟着窗格大小走;捏过就钉在那个比例上(仍落在当前的上下限里)。
-  const scale =
-    clampZoom(fitScale * zoom, fitScale, maxScale);
+  const scale = clampZoom(fitScale * zoom, fitScale, maxScale);
 
   const zoomTo = (next: number, point: PinchPoint) => {
     const viewport = viewportRef.current;
@@ -99,17 +85,23 @@ export function ImageRenderer({ file, onError }: ImageRendererProps) {
     setZoom(next / fitScale);
   };
 
-  usePinchZoom(viewportRef, (deltaY, point) => {
-    zoomTo(pinchZoom(scale, deltaY, fitScale, maxScale), point);
-  });
+  usePinchZoom(viewportRef, (deltaY, point) => zoomTo(pinchZoom(scale, deltaY, fitScale, maxScale), point));
 
   // 比例一变,量一次图片新画在哪,把图片上同一点滚回指针下。
-  useLayoutEffect(() => restoreZoomAnchor(viewportRef, anchorRef), [scale]);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const image = viewport?.querySelector('img');
+    const anchor = anchorRef.current;
+    if (!viewport || !image || !anchor) return;
+    anchorRef.current = null;
+    const rect = image.getBoundingClientRect();
+    viewport.scrollLeft += anchorScrollDelta(rect.left, rect.width, anchor.fractionX, anchor.clientX);
+    viewport.scrollTop += anchorScrollDelta(rect.top, rect.height, anchor.fractionY, anchor.clientY);
+  }, [scale]);
 
   const onDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
-    const viewport = viewportRef.current;
-    if (!viewport || !natural) return;
-    const rect = viewport.getBoundingClientRect();
+    if (!natural) return;
+    const rect = event.currentTarget.getBoundingClientRect();
     const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
     // 放大着就回到适合窗格;适合窗格时放到原图 100%(本来就是原大的小图放到 2 倍)。
     zoomTo(scale > fitScale ? fitScale : clampZoom(Math.max(1, fitScale * 2), fitScale, maxScale), point);
@@ -130,15 +122,9 @@ export function ImageRenderer({ file, onError }: ImageRendererProps) {
           alt={fileName}
           draggable={false}
           onError={onError}
-          onLoad={(event) =>
-            setLoaded({
-              src: file.content,
-              size: {
-                width: event.currentTarget.naturalWidth,
-                height: event.currentTarget.naturalHeight,
-              },
-            })
-          }
+          onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => {
+            setLoaded({ src: file.content, size: { width, height } });
+          }}
           className={natural ? 'max-w-none' : 'max-h-full max-w-full'}
           style={
             natural

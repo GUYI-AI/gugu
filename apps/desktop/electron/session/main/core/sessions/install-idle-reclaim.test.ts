@@ -17,7 +17,6 @@ vi.mock('./idle-reclaim', async (original) => {
 });
 vi.mock('@main/core/acp/agent-status-bridge', () => ({ acpAgentStatusBridge: { current: () => new Map() } }));
 vi.mock('./session-life', () => ({ sessionLife: () => ({ running: () => [] }) }));
-vi.mock('@main/core/apps/app-bridge', () => ({ currentOrLastSession: () => null }));
 vi.mock('@main/core/execution-context/local-execution-context', () => ({ LocalExecutionContext: class {} }));
 vi.mock('@main/core/pty/pty-session-registry', () => ({ ptySessionRegistry: { listActiveSessions: () => state.ptys } }));
 vi.mock('@main/core/pty/tmux-session-name', async (original) => ({
@@ -34,12 +33,12 @@ vi.mock('@main/db/client', () => ({ db: {
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('./session-transport-stop', () => ({ stopExactSessionpageSession: vi.fn(async () => true) }));
-vi.mock('./sessions-on-screen', () => ({ sessionOnScreen: () => false }));
 vi.mock('./tui-resume-exactness', () => ({ tuiResumesExactly: () => true }));
 vi.mock('./utils', () => ({ mapSessionRowToSession: (row: unknown) => row }));
 
 import { makeTmuxSessionName } from '@main/core/pty/tmux-session-name';
 import { installIdleReclaim } from './install-idle-reclaim';
+import { rememberSessionOnScreen, setSessionsOnScreen } from './sessions-on-screen';
 import { stopExactSessionpageSession } from './session-transport-stop';
 
 describe('idle reclaim resource enumeration', () => {
@@ -65,6 +64,19 @@ describe('idle reclaim resource enumeration', () => {
     state.tmux.add(makeTmuxSessionName('p:agent:terminal'));
     expect(await state.deps!.listLive()).toEqual([{ projectId: 'p', sessionId: 'agent', runtime: 'pty' }]);
     expect(state.deps!.sessionsWithLiveTerminals()).toEqual(new Set(['agent']));
+  });
+
+  it('keeps sessions on screen and the last session the person viewed', () => {
+    setSessionsOnScreen(['detached-window']);
+    rememberSessionOnScreen('last-viewed');
+
+    expect(state.deps!.onScreen('detached-window')).toBe(true);
+    expect(state.deps!.onScreen('last-viewed')).toBe(true);
+    expect(state.deps!.onScreen('hidden')).toBe(false);
+
+    setSessionsOnScreen([]);
+    expect(state.deps!.onScreen('detached-window')).toBe(false);
+    expect(state.deps!.onScreen('last-viewed')).toBe(true);
   });
 
   it('rechecks native idleness before stopping', async () => {

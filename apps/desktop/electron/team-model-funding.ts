@@ -41,19 +41,17 @@ export function parseTeamTaskFunding(value: unknown): TeamTaskFunding {
   if (row.kind !== 'team' || row.unit_version !== 2 || !Number.isFinite(Date.parse(text(row.locked_at)))) throw new TeamFundingError('team_identity_required')
   return { kind: 'team', team_id: text(row.team_id), member_id: text(row.member_id), task_id: text(row.task_id), unit_version: 2, locked_at: text(row.locked_at) }
 }
-export function assertSameTeamFunding(actual: TeamTaskFunding, expected: TeamTaskFunding) {
+export function assertSameTeamFunding(actual: TeamTaskFunding, expected: Partial<Record<keyof TeamTaskFunding, unknown>>) {
   if (actual.team_id !== expected.team_id || actual.member_id !== expected.member_id || actual.task_id !== expected.task_id
     || actual.unit_version !== expected.unit_version || actual.locked_at !== expected.locked_at) throw new TeamFundingError('team_identity_required')
 }
 export function assertTeamTaskActor(auth: RuntimeAuth, expected?: TeamTaskIdentity) {
   if (expected && (auth.userId !== expected.actorUserId || teamAccountTokenHint(auth.accessToken) !== 'team')) throw new TeamFundingError('team_identity_required')
 }
-/** The access token claims as decoded: each one is checked before use. */
-interface AccessTokenClaims { sub?: unknown; session_id?: unknown }
 /** A local binding hint from already verified runtime Auth. The server independently verifies the live Auth session. */
 export function teamAuthSessionId(auth: RuntimeAuth): string {
   try {
-    const claims: AccessTokenClaims = JSON.parse(Buffer.from(auth.accessToken.split('.')[1], 'base64url').toString('utf8'))
+    const claims: { sub?: unknown; session_id?: unknown } = JSON.parse(Buffer.from(auth.accessToken.split('.')[1], 'base64url').toString('utf8'))
     if (claims.sub === auth.userId && typeof claims.session_id === 'string' && claims.session_id
       && ![...claims.session_id].some(value => /\s/.test(value) || value.charCodeAt(0) < 32 || value.charCodeAt(0) === 127)) return claims.session_id
   } catch { /* Missing session binding is refused below, including old local tickets. */ }
@@ -94,15 +92,14 @@ export async function teamIssueContext(auth: RuntimeAuth, taskId: string, fetchI
   return context
 }
 
-/** The local conversation is unchanged. A recorded account migration starts a
- * distinct funding task; past requests keep their immutable payer and history. */
+/** Account migration starts a distinct funding task while preserving earlier payer and history. */
 export function identityFundingTaskId(auth: RuntimeAuth, taskId: string): string {
-  let claims: Record<string, unknown>
+  let claims: Record<string, unknown> | null
   try { claims = JSON.parse(Buffer.from(auth.accessToken.split('.')[1], 'base64url').toString('utf8')) }
   catch { return taskId } // ordinary legacy principals retain the existing path
-  const metadata = claims?.app_metadata
+  const { app_metadata: metadata, sub } = claims ?? {}
   const generation = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>).gugu_identity_generation : undefined
   if (generation === undefined || generation === 0) return taskId
-  if (claims.sub !== auth.userId || typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1) throw new TeamFundingError('team_identity_required')
+  if (sub !== auth.userId || typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1) throw new TeamFundingError('team_identity_required')
   return 'gim-' + createHash('sha256').update(JSON.stringify([auth.userId, generation, taskId])).digest('hex')
 }
