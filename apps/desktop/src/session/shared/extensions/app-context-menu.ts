@@ -26,8 +26,7 @@ const pick = z.object({ ...selectionPick, places: selectionPick.places.optional(
 const place = selectionPick.places.element.omit({ label: true });
 
 export function appContextMenuOf(args: Record<string, unknown>): { x: number; y: number; items: ContentMenuItem[]; file?: AppFileMenu } {
-  const { x, y, items: rows } = args;
-  if (typeof x !== 'number' || !Number.isFinite(x) || typeof y !== 'number' || !Number.isFinite(y) || !Array.isArray(rows)) {
+  if (typeof args.x !== 'number' || !Number.isFinite(args.x) || typeof args.y !== 'number' || !Number.isFinite(args.y) || !Array.isArray(args.items)) {
     throw new Error('showContextMenu needs finite x/y and an items array');
   }
   const { placed, picked } = fileSelectionOf(args);
@@ -55,9 +54,9 @@ export function appContextMenuOf(args: Record<string, unknown>): { x: number; y:
       ...(item.items === undefined ? {} : { items: itemsOf(item.items as unknown[]) }),
     };
   });
-  const menu = { x, y, items: itemsOf(rows) };
-  if (args.file === undefined) return menu;
-  return { ...menu, file: {
+  const items = itemsOf(args.items);
+  if (args.file === undefined) return { x: args.x, y: args.y, items };
+  return { x: args.x, y: args.y, items, file: {
     ref: fileRefOf(args.file),
     ...(Number.isSafeInteger(version) && (version as number) > 0 ? { version: version as number } : {}),
     pick: picked?.data ? { ...picked.data, places: picked.data.places ?? [] } : null,

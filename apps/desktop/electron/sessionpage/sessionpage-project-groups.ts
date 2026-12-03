@@ -40,9 +40,6 @@ interface Mapping {
   rosterMigrated?: true
 }
 
-const ownerProjects = ({ owners }: Mapping, ownerId: string): ProjectMap | undefined => owners[ownerId]
-const mappedGroup = (projects: ProjectMap | undefined, id: string): string | undefined => projects?.[id]
-
 function readProjectMap(source: unknown): ProjectMap {
   const out: ProjectMap = {}
   if (!source || typeof source !== 'object' || Array.isArray(source)) return out
@@ -69,12 +66,17 @@ function parseMapping(parsed: unknown): Mapping {
 
 /** The file as it is. Only a first run (no file) reads as empty; any other failure throws (❌ an empty mapping). */
 async function loadMapping(env: NodeJS.ProcessEnv): Promise<Mapping> {
-  const path = filePath(env)
+  let text: string
   try {
-    return parseMapping(JSON.parse(await readFile(path, 'utf8')) as unknown)
+    text = await readFile(filePath(env), 'utf8')
   } catch (error) {
     if ((error as { code?: string } | null)?.code === 'ENOENT') return { owners: {}, unowned: {} }
-    throw new Error(`project group mapping ${path} is unreadable`, { cause: error })
+    throw new Error(`project group mapping ${filePath(env)} is unreadable`, { cause: error })
+  }
+  try {
+    return parseMapping(JSON.parse(text) as unknown)
+  } catch (error) {
+    throw new Error(`project group mapping ${filePath(env)} is unreadable`, { cause: error })
   }
 }
 
@@ -185,7 +187,7 @@ export async function readProjectGroupId(
   const id = projectId.trim()
   if (!id) return null
   const mapping = await readMapping(env)
-  return mappedGroup(ownerProjects(mapping, ownerUserId), id) ?? mappedGroup(mapping.unowned, id) ?? null
+  return mapping.owners[ownerUserId]?.[id] ?? mapping.unowned[id] ?? null
 }
 
 /** 记住「这个账号名下,项目 → 群」。同一项目重复写入同一个群是幂等的;认领走的是 v1 条目就顺手清掉它。 */
@@ -199,7 +201,7 @@ export async function rememberProjectGroupId(
   const chat = chatId.trim()
   if (!id || !chat || !ownerUserId) return
   await mutateMapping(env, async (mapping) => {
-    const mine = ownerProjects(mapping, ownerUserId) ?? {}
+    const mine = mapping.owners[ownerUserId] ?? {}
     const adopted = mapping.unowned[id] === chat
     if (mine[id] === chat && !adopted) return
     mine[id] = chat
@@ -219,8 +221,10 @@ export async function forgetProjectGroupId(
   const id = projectId.trim()
   if (!id) return
   await mutateMapping(env, async (mapping) => {
-    const mine = ownerProjects(mapping, ownerUserId)
-    if (!(mine && id in mine) && !(id in mapping.unowned)) return
+    const mine = mapping.owners[ownerUserId]
+    const hadMine = Boolean(mine && id in mine)
+    const hadUnowned = id in mapping.unowned
+    if (!hadMine && !hadUnowned) return
     // This device's file versions under the project stay cached: they are unreadable while it is unbound (keptFor) and
     // readable again once it is bound to the same chat (project_restore_device keeps files).
     if (mine) delete mine[id]
@@ -232,7 +236,7 @@ export async function forgetProjectGroupId(
 
 /** A revision this device keeps for its chat: under a project still bound to that chat, or in its device store (no binding). */
 function keptFor(mapping: Mapping, ownerId: string, revision: FileRevision): boolean {
-  return revision.host_project_id === DEVICE_STORE || mappedGroup(ownerProjects(mapping, ownerId), revision.host_project_id!) === revision.chat_id
+  return revision.host_project_id === DEVICE_STORE || mapping.owners[ownerId]?.[revision.host_project_id!] === revision.chat_id
 }
 
 /** The fields of a version record this device keeps and answers with (roots are resolved from the project registry at read time). */
@@ -263,7 +267,8 @@ function putRevision(mapping: Mapping, ownerId: string, revision: FileRevision):
 /** Keep a version record of this device's in the cache (the newest one per item). */
 function cacheRevision(revision: FileRevision, ownerId: string, env: NodeJS.ProcessEnv): Promise<void> {
   return mutateMapping(env, async (mapping) => {
-    const cached = cachedRecord(mapping, ownerId, revision.item_id!)
+    const mine = mapping.files?.[ownerId]
+    const cached = mine && Object.hasOwn(mine, revision.item_id!) ? mine[revision.item_id!] : undefined
     if (cached && cached.version! >= revision.version!) return
     putRevision(mapping, ownerId, revision)
     await writeMapping(mapping, env)
@@ -290,6 +295,7 @@ export async function findProjectFileByName(chat: string, name: string, ownerId:
 /** The database's record of one version of a file (its current one when no version is named). */
 export type ProjectFileVersionLookup = (ref: { item_id: string; version?: number }) => Promise<FileRevision | null>
 
+/** The account's cached version record of an item, if the cache has one. */
 function cachedRecord(mapping: Mapping, ownerId: string, itemId: string): FileRevision | undefined {
   const mine = mapping.files?.[ownerId]
   return mine && Object.hasOwn(mine, itemId) ? mine[itemId] : undefined
@@ -339,5 +345,5 @@ export async function listProjectGroupIds(
 ): Promise<Array<{ projectId: string; chatId: string }>> {
   if (!ownerUserId) return []
   const mapping = await readMapping(env)
-  return Object.entries(ownerProjects(mapping, ownerUserId) ?? {}).map(([projectId, chatId]) => ({ projectId, chatId }))
+  return Object.entries(mapping.owners[ownerUserId] ?? {}).map(([projectId, chatId]) => ({ projectId, chatId }))
 }
