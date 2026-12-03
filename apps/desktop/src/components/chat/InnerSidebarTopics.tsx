@@ -178,7 +178,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
   const menu = useRowContextMenu()
   const preview = useChatPreviewHover(topicColumnPreviewCard, topic)
   const calls = chatAttention(topic).callsYou
-  const unread = <TopicAttention calls={calls} unread={chatHasUnread(topic)} />
+  const unread = <TopicAttention calls={calls} unread={chatHasUnread(topic)} latest={topic.latest_call} />
   // 拖进聊天区 = 开成一块(startChatDrag);行里那枚按钮因此放开原生拖拽。
   return (
     <>

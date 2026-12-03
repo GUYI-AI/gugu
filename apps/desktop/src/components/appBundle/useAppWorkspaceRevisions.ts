@@ -29,6 +29,12 @@ const log = rendererLogger('chat/extension-workspace-revisions')
 export function useAppWorkspaceRevisions(): void {
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   useEffect(() => {
+    // Skipped revisions (a snapshot replaced the replay) name no file or member: the open files' names and every page's
+    // files and members are read again.
+    const skipped = async () => {
+      void refreshFolderFiles([...openFileIds()])
+      if (platform.capabilities.agentRuntime) await rpc.extensions.accountRevisionsSkipped()
+    }
     const workspace = subscribeAccountRevision('workspace_changed', async (operations) => {
       const changes = readWorkspaceChanges(operations.map((operation) => operation.payload))
       if (changes.length === 0) return
@@ -48,7 +54,7 @@ export function useAppWorkspaceRevisions(): void {
         // No App store on the web: no App names a file there (a fact of the platform, not a list unread).
         updateFileNames(files, HERE_HOST ? (await fetchInstalledApps(HERE_HOST)).manifests : [])
       }))
-    })
+    }, skipped)
     // 摩擦单 F36: who is in the chat is part of an App page's context; the same bus says when a member row changed, and
     // who and whether they left — main reads the members again only when that moved who is there (`rosterMoved`).
     const members = subscribeAccountRevision('chat_members_changed', (operations) => {
@@ -58,7 +64,7 @@ export function useAppWorkspaceRevisions(): void {
       void rpc.extensions.chatMembersChanged({ changes }).catch((error: unknown) => {
         log.warn({ error: error instanceof Error ? error.message : String(error) }, 'telling App pages their chat members changed failed')
       })
-    })
+    }, () => undefined) // `skipped` (workspace_changed) reads the members too
     // A name or face is the person's, not a member row's: no chat_members_changed comes for it (`MemberChange.renamed`).
     const renamed = subscribeAccountRevision('agent_changed', (operations) => {
       const renamed = readRenamedMembers(operations.map((operation) => operation.payload))
@@ -66,7 +72,7 @@ export function useAppWorkspaceRevisions(): void {
       void rpc.extensions.chatMembersChanged({ renamed }).catch((error: unknown) => {
         log.warn({ error: error instanceof Error ? error.message : String(error) }, 'telling App pages a member was renamed failed')
       })
-    })
+    }, () => undefined) // `skipped` (workspace_changed) reads the members too
     return () => {
       workspace()
       members()

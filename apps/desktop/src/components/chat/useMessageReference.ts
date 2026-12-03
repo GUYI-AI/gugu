@@ -41,7 +41,7 @@ function useAccountRead<Q, T>(model: Replica<[Q], T>, request: Q, chatOf: (reque
     // Not yet known (a widget quote before its first read): any change may be its.
     const members = subscribeAccountRevision('chat_members_changed', operations => {
       if (!chatId || operations.some(operation => (operation.payload as { chat_id?: unknown } | null)?.chat_id === chatId)) refresh()
-    })
+    }, refresh)
     const gone = subscribeMessageGone((goneChat, goneSeq) => { if (seq !== null && (!chatId || (goneChat === chatId && (seq === undefined || goneSeq === undefined || goneSeq === seq)))) refresh() })
     return () => { members(); gone() }
   }, [subscribeAccountRevision, chatId, seq, model, key])
