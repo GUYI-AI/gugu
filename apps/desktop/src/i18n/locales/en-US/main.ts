@@ -1047,6 +1047,10 @@ export default {
     "features": "Features",
     "feedback": "Send feedback",
     "imagePreview": {
+      "thumbnails": "Thumbnails",
+      "fit": "Fit to window",
+      "more": "More",
+      "rotate": "Rotate left",
       "close": "Close",
       "copied": "Image copied",
       "copy": "Copy image",
