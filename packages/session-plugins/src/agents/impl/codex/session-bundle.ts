@@ -902,6 +902,11 @@ function configureCodexAcpDefaults(
   if (bundle.mcpServers.some((server) => server.alwaysLoad)) {
     env[GUGU_CODEX_DIRECT_TOOL_NAMESPACES_ENV] = JSON.stringify(codexDirectNamespaces(bundle));
   }
+  const modelWindow = bundle.model?.contextWindow;
+  const window = contextWindowOverride(bundle.env, modelWindow);
+  const threshold = contextThresholdTokens(bundle.env, window ?? modelWindow);
+  if (threshold) env[CONTEXT_THRESHOLD_ENV] = String(threshold);
+  if (window) env[CONTEXT_WINDOW_OVERRIDE_ENV] = String(window);
 }
 
 type CodexThreadConfigEntry = readonly [string, unknown];
@@ -928,10 +933,12 @@ function appendCodexAppServerMcpEntries(
 
 function codexAppServerThreadConfig(
   bundle: SessionCapabilityBundle, env: Record<string, string>,
-  threshold: number | undefined, toggleDirective: CodexSessionMcpToggle,
+  toggleDirective: CodexSessionMcpToggle,
 ) {
   const entries: CodexThreadConfigEntry[] = [['tools.update_plan.enabled', true]];
-  const window = contextWindowOverride(bundle.env, bundle.model?.contextWindow);
+  const modelWindow = bundle.model?.contextWindow;
+  const window = contextWindowOverride(bundle.env, modelWindow);
+  const threshold = contextThresholdTokens(bundle.env, window ?? modelWindow);
   if (window) entries.push(['model_context_window', window]);
   if (threshold) entries.push(['model_auto_compact_token_limit', threshold]);
   appendCodexAppServerMcpEntries(entries, bundle, env);
@@ -1022,12 +1029,8 @@ export function materializeCodexSessionBundle(
   const skillRoot = extensionSkillRoot(bundle);
   if (ctx.surface === 'acp') configureCodexAcpDefaults(bundle, env, skillRoot);
   const usesAcpChannel = ctx.surface === 'acp';
-  const window = contextWindowOverride(bundle.env, bundle.model?.contextWindow);
-  const threshold = contextThresholdTokens(bundle.env, window ?? bundle.model?.contextWindow);
-  if (usesAcpChannel && threshold) env[CONTEXT_THRESHOLD_ENV] = String(threshold);
-  if (usesAcpChannel && window) env[CONTEXT_WINDOW_OVERRIDE_ENV] = String(window);
   const threadConfig = ctx.surface === 'app-server'
-    ? codexAppServerThreadConfig(bundle, env, threshold, toggleDirective)
+    ? codexAppServerThreadConfig(bundle, env, toggleDirective)
     : undefined;
   const prompt = codexSessionPrompt(ctx, bundle);
   const threadPermission = codexThreadPermission(bundle);

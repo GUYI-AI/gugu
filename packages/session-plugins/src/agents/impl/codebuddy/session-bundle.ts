@@ -173,19 +173,11 @@ function platformSettingsEnv(bundle: SessionCapabilityBundle): Record<string, st
   return env && Object.keys(env).length > 0 ? (env as Record<string, string>) : null;
 }
 
-export function materializeCodebuddySessionBundle(
+function codebuddyRunSettings(
   ctx: SessionMaterializationContext,
-  bundle: SessionCapabilityBundle
-): SessionMaterialization {
-  if (ctx.surface !== 'acp' && ctx.surface !== 'tui') {
-    throw new Error(`CodeBuddy session adapter does not support surface '${ctx.surface}'`);
-  }
-  const env = definedEnv(bundle.env);
-  const argsAppend: string[] = [];
-  const artifacts: GeneratedArtifact[] = [];
-  let runHome: string | undefined;
-  const runFile = (name: string) => join((runHome ??= sessionRunHome(bundle, 'CodeBuddy', 'codebuddy-capability-runs')), name);
-
+  bundle: SessionCapabilityBundle,
+  env: Record<string, string>,
+) {
   const settingsEnv = platformSettingsEnv(bundle);
   /**
    * 终端腿:这条会话的工作目录按次标成可信,只进这份会话文档(与 codex 的 `codexProjectTrustArgs` 同一个做法)。
@@ -210,10 +202,26 @@ export function materializeCodebuddySessionBundle(
   if (threshold) {
     settingsDocEnv.CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE = String((threshold.tokens + 0.5) / (threshold.tokens + threshold.reserve) * 100);
   }
-  const settings = {
+  return {
     ...(settingsEnv || threshold || window ? { env: settingsDocEnv } : {}),
     ...(ctx.surface === 'tui' ? { trustedDirectories: [realpathSync(ctx.cwd)] } : {}),
   };
+}
+
+export function materializeCodebuddySessionBundle(
+  ctx: SessionMaterializationContext,
+  bundle: SessionCapabilityBundle
+): SessionMaterialization {
+  if (ctx.surface !== 'acp' && ctx.surface !== 'tui') {
+    throw new Error(`CodeBuddy session adapter does not support surface '${ctx.surface}'`);
+  }
+  const env = definedEnv(bundle.env);
+  const argsAppend: string[] = [];
+  const artifacts: GeneratedArtifact[] = [];
+  let runHome: string | undefined;
+  const runFile = (name: string) => join((runHome ??= sessionRunHome(bundle, 'CodeBuddy', 'codebuddy-capability-runs')), name);
+
+  const settings = codebuddyRunSettings(ctx, bundle, env);
   if (Object.keys(settings).length > 0) {
     const path = runFile(SETTINGS_FILE);
     // 传**路径**不传内联 JSON:进程表人人可读。0600 是因为里面有用户的工作目录与咕咕网关地址。

@@ -49,6 +49,16 @@ function parseContextThreshold(text: string, minimum: number, maximum: number | 
   return Number.isSafeInteger(tokens) && tokens >= minimum && (maximum === undefined || tokens <= maximum) ? tokens : null;
 }
 
+function contextInputBounds(threshold: ContextThreshold, chooseWindow: boolean, limits?: AutoCompactLimits) {
+  if (chooseWindow) return {
+    min: threshold.windowMinimum ?? threshold.minimum + 1,
+    max: threshold.windowMaximum,
+  };
+  const maximum = threshold.maximum;
+  const ceiling = limits?.ceiling;
+  return { min: threshold.minimum, max: maximum ? Math.min(maximum - 1, ceiling ?? maximum - 1) : ceiling };
+}
+
 export function ContextThresholdChoices({ threshold, onCommit, lengths, defaultLength, effort, autoCompact }: {
   threshold: ContextThreshold;
   onCommit: () => void;
@@ -67,11 +77,9 @@ export function ContextThresholdChoices({ threshold, onCommit, lengths, defaultL
   const presets = PRESETS.filter(value => value >= minimum && value < maximum && value <= (autoCompact?.ceiling ?? value) && value !== defaultValue);
   if (!lengths && current != null && current !== defaultValue && !presets.includes(current)) presets.push(current);
   const options = lengths ?? presets.sort((a, b) => a - b);
-  const largest = lengths ? Math.max(...lengths) : undefined;
+  const largest = Math.max(...options);
   const inputLabel = translate(lengths ? 'composer.contextWindowCustom' : 'composer.autoCompactCustom');
-  const inputMinimum = lengths ? threshold.windowMinimum ?? minimum + 1 : minimum;
-  const inputMaximum = lengths ? threshold.windowMaximum
-    : maximum ? Math.min(maximum - 1, autoCompact?.ceiling ?? maximum - 1) : autoCompact?.ceiling;
+  const { min: inputMinimum, max: inputMaximum } = contextInputBounds(threshold, Boolean(lengths), autoCompact);
   const commit = async (value: number | null) => {
     if (saving) return;
     setSaving(true);

@@ -260,6 +260,23 @@ function mimocodeCredentialLifecycle(surface: HarnessSessionSurface) {
   return lifecycle;
 }
 
+function configureMimocodeCompaction(
+  bundle: SessionCapabilityBundle,
+  config: Record<string, unknown>,
+  env: Record<string, string>,
+): boolean {
+  const modelWindow = bundle.model?.contextWindow;
+  const window = contextWindowOverride(bundle.env, modelWindow);
+  const threshold = contextCompactionSettings(bundle.env, window ?? modelWindow);
+  if (threshold) {
+    // MiMo floors working window times the trigger ratio, including one-token boundaries.
+    env.MIMOCODE_COMPACTION_TRIGGER_RATIO = String((threshold.tokens + 0.5) / (threshold.tokens + threshold.reserve));
+  }
+  if (!window) return false;
+  config.compaction = { ...config.compaction as Record<string, unknown> | undefined, max_context: window };
+  return true;
+}
+
 /**
  * `toolKeys` 从 MiMo-Code `packages/core/src/v1/config/permission.ts` 逐字转录
  * （2026-08-25 核对 @mimo-ai/cli@0.1.13）。
@@ -349,21 +366,12 @@ export function materializeMimocodeSessionBundle(
   );
 
   const env = definedEnv(bundle.env);
-  const window = contextWindowOverride(bundle.env, bundle.model?.contextWindow);
-  const threshold = contextCompactionSettings(bundle.env, window ?? bundle.model?.contextWindow);
-  const overrides = window
-    ? { compaction: { ...config.compaction as Record<string, unknown> | undefined, max_context: window } }
-    : {};
-  if (threshold) {
-    // MiMo floors working window times the trigger ratio, including one-token boundaries.
-    env.MIMOCODE_COMPACTION_TRIGGER_RATIO = String((threshold.tokens + 0.5) / (threshold.tokens + threshold.reserve));
-  }
-  // 四样（模型 / 权限 / MCP / 指令）全空 ⇒ 这次会话咕咕没有任何东西要投递，
-  // ❌ 那就别改调用方已经放在环境里的那份配置。
+  const changedWindow = configureMimocodeCompaction(bundle, config, env);
+  // 没有会话能力要交付时，保留调用方环境中的原配置文档。
   const ownsConfig =
     Boolean(bundle.model) || Boolean(bundle.autonomy)
-    || bundle.mcpServers.length > 0 || Boolean(instructionsPath) || window !== undefined;
-  if (ownsConfig) env[MIMOCODE_CONFIG_ENV] = JSON.stringify({ ...config, ...overrides });
+    || bundle.mcpServers.length > 0 || Boolean(instructionsPath) || changedWindow;
+  if (ownsConfig) env[MIMOCODE_CONFIG_ENV] = JSON.stringify(config);
   if (instructionsPath) {
     // ⚠️ 少了这一行，上面那份 `instructions` 一个字都不会进系统提示，而且不报错。
     //    见 units.promptBlocks 的注释：整个加载器关在这个 gate 后面。
