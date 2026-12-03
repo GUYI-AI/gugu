@@ -146,8 +146,20 @@ export class AppProjectionBridge {
       return source.handle.present(args.presentation);
     }
     if (method === 'projectionClose') return await this.source(caller, args.id).handle.close();
-    if (method === 'projectionClosed') return this.finishSourceClose(caller, args);
-    if (method === 'projectionInputResult') return this.finishSourceInput(caller, args);
+    if (method === 'projectionClosed') {
+      const { closed } = this.source(caller, args.id);
+      if (!closed) throw new Error('Projection is not closing');
+      if (typeof args.error === 'string') closed.reject(new Error(args.error.slice(0, 1000)));
+      else closed.resolve();
+      return;
+    }
+    if (method === 'projectionInputResult') {
+      const source = this.source(caller, args.id);
+      const pending = typeof args.requestId === 'string' ? this.inputs.get(args.requestId) : undefined;
+      if (!pending || pending.source !== source) throw new Error('Unknown projection input');
+      if (typeof args.error === 'string') return pending.reject(new Error(args.error.slice(0, 1000)));
+      return pending.resolve(projectionInputOutcome(args.outcome));
+    }
     const key = this.watchKey(caller, args.watchId);
     if (method === 'projectionWatch') return this.watchProjection(caller, key, args);
     const viewer = this.viewers.get(key);
@@ -166,7 +178,26 @@ export class AppProjectionBridge {
     const hear = (event: ProjectionSourceEvent) => caller.hear({ type: 'projectionSource', event });
     const handle = this.resources.open({ extensionId: caller.extensionId, sessionId: caller.callingSession, projectId }, {
       refresh: () => hear({ type: 'refresh', id: handle.id }),
-      close: () => this.closeSource(source, handle.id, hear),
+      close: () => {
+        const { id } = handle;
+        for (const [requestId, pending] of this.inputs) {
+          if (pending.source !== source) continue;
+          this.inputs.delete(requestId);
+          pending.reject(new Error('Projection closed'));
+        }
+        if (!source.alive) { this.sources.delete(id); return; }
+        return new Promise<void>((resolve, reject) => {
+          const finish = (error?: Error) => {
+            clearTimeout(timer);
+            this.sources.delete(id);
+            if (error) reject(error); else resolve();
+          };
+          const timer = setTimeout(() => finish(new Error('Projection cleanup timed out')), 10_000);
+          source.closed = { resolve: () => finish(), reject: finish };
+          try { hear({ type: 'close', id }); }
+          catch (error) { finish(error instanceof Error ? error : new Error(String(error))); }
+        });
+      },
       input: (input, { frame, signal, viewer }) => this.command(source,
         { type: 'input', viewer, input, frame: { sequence: frame.sequence, width: frame.width, height: frame.height } }, signal),
       disconnect: async viewer => {
@@ -176,42 +207,6 @@ export class AppProjectionBridge {
     const source: Source = { pageId: caller.pageId, extensionId: caller.extensionId, handle, alive: true, hear };
     this.sources.set(handle.id, source);
     return { id: handle.id };
-  }
-
-  private closeSource(source: Source, id: string, hear: Source['hear']) {
-    for (const [requestId, pending] of this.inputs) {
-      if (pending.source === source) {
-        this.inputs.delete(requestId);
-        pending.reject(new Error('Projection closed'));
-      }
-    }
-    if (!source.alive) { this.sources.delete(id); return; }
-    return new Promise<void>((resolve, reject) => {
-      const finish = (error?: Error) => {
-        clearTimeout(timer);
-        this.sources.delete(id);
-        if (error) reject(error); else resolve();
-      };
-      const timer = setTimeout(() => finish(new Error('Projection cleanup timed out')), 10_000);
-      source.closed = { resolve: () => finish(), reject: finish };
-      try { hear({ type: 'close', id }); }
-      catch (error) { finish(error instanceof Error ? error : new Error(String(error))); }
-    });
-  }
-
-  private finishSourceClose(caller: BridgeCaller, args: Record<string, unknown>) {
-    const source = this.source(caller, args.id);
-    if (!source.closed) throw new Error('Projection is not closing');
-    if (typeof args.error === 'string') source.closed.reject(new Error(args.error.slice(0, 1000)));
-    else source.closed.resolve();
-  }
-
-  private finishSourceInput(caller: BridgeCaller, args: Record<string, unknown>) {
-    const source = this.source(caller, args.id);
-    const pending = typeof args.requestId === 'string' ? this.inputs.get(args.requestId) : undefined;
-    if (!pending || pending.source !== source) throw new Error('Unknown projection input');
-    if (typeof args.error === 'string') pending.reject(new Error(args.error.slice(0, 1000)));
-    else pending.resolve(projectionInputOutcome(args.outcome));
   }
 
   private async watchProjection(caller: BridgeCaller, key: string, args: Record<string, unknown>) {
@@ -232,26 +227,21 @@ export class AppProjectionBridge {
       if (epoch !== (this.epochs.get(caller.pageId) ?? 0) || workspaceSession(caller.binding) !== sessionId
         || this.watches.get(key) !== token) throw new Error('Projection page changed');
       const machine = knownSessionMachine(sessionId)?.deviceId;
-      const deliver = (packet: ProjectionHostPacket) => this.deliverProjection(caller, key, token, args, packet);
+      const deliver = (packet: ProjectionHostPacket) => {
+        if (packet.type === 'state' && packet.state === 'closed' && this.watches.get(key) === token) {
+          this.viewers.delete(key); this.watches.delete(key);
+        }
+        caller.hear({ type: 'projection', watchId: args.watchId as string, packet });
+      };
       const viewer = machine ? await this.watchElsewhere(caller.extensionId, machine, sessionId, args.id, deliver, args.presentation === 1) : this.resources.connect({ extensionId: caller.extensionId, sessionId }, args.id, {
         transport: 'local', presentation: args.presentation === 1, send: deliver, onClose: () => () => {},
       });
       if (epoch !== (this.epochs.get(caller.pageId) ?? 0) || this.watches.get(key) !== token) { viewer.close(); throw new Error('Projection page changed'); }
       this.viewers.set(key, { pageId: caller.pageId, sessionId, epoch, ...viewer });
-      return;
     } catch (error) {
       if (this.watches.get(key) === token) this.watches.delete(key);
       throw error;
     }
-  }
-
-  private deliverProjection(
-    caller: BridgeCaller, key: string, token: string, args: Record<string, unknown>, packet: ProjectionHostPacket,
-  ) {
-    if (packet.type === 'state' && packet.state === 'closed' && this.watches.get(key) === token) {
-      this.viewers.delete(key); this.watches.delete(key);
-    }
-    caller.hear({ type: 'projection', watchId: args.watchId as string, packet });
   }
 
   private async sendProjection(caller: BridgeCaller, key: string, args: Record<string, unknown>, viewer: Viewer | undefined) {
@@ -309,12 +299,11 @@ export class AppProjectionBridge {
       if (viewer.pageId === pageId) { viewer.close(); this.viewers.delete(key); }
     }
     for (const source of this.sources.values()) {
-      if (source.pageId === pageId) {
-        source.alive = false;
-        for (const pending of this.inputs.values()) if (pending.source === source) pending.reject(new Error('Projection producer closed'));
-        source.closed?.resolve();
-        void source.handle.close().catch(() => undefined);
-      }
+      if (source.pageId !== pageId) continue;
+      source.alive = false;
+      for (const pending of this.inputs.values()) if (pending.source === source) pending.reject(new Error('Projection producer closed'));
+      source.closed?.resolve();
+      void source.handle.close().catch(() => undefined);
     }
   }
 }

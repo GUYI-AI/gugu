@@ -33,12 +33,9 @@ function releaseBoundary(session: ActivitySession) {
   delete session.releaseBoundary;
 }
 
-/** A v1 receipt follows the first provider event or RPC result. A missing session before admission rejects the receipt. */
-// ACP v1 reports only request activity; this is neither native acceptance nor proof of autonomous foreground work.
-export function createRequestActivity(
-  agent: RequestActivityAgent, emit: AcpClient['sessionEvent'],
-  options: { interruptAtToolBoundary?: boolean } = {},
-) {
+// ACP v1 receipts follow the first provider event or RPC result, without proving native acceptance or foreground work.
+export function createRequestActivity(agent: RequestActivityAgent, emit: AcpClient['sessionEvent'],
+  options: { interruptAtToolBoundary?: boolean } = {}) {
   const sessions = new Map<string, ActivitySession>();
   const observe = (sessionId: string, event: { kind: string; toolCallId?: string; status?: string | null }) => {
     const session = sessions.get(sessionId);
