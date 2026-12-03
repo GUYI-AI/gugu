@@ -1,4 +1,3 @@
-import { useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsEntryHint'
 import { useGroupNotificationRules } from './chat/groupNotificationRules'
 import { PhoneConversationHeading } from '../mobile/chat/PhoneConversationHeading'
 import { PhoneGroupAgentCreation } from '../mobile/chat/PhoneNewSession'
@@ -190,7 +189,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     const info = infoTabOf(activeChatId)
     return { page: full, chatUp: inBlock ? !full : focused?.kind !== 'panel', infoShown: inBlock ? Boolean(info?.shown) : focused?.kind === 'info' }
   }, [activeChatId, inBlock])
-  useGroupDetailsEntryHintCompletion(surfaceVisible && activeChat?.kind === 'group' && tabs.infoShown)
   const handleOpenFolder = useCallback(() => {
     if (activeChatId) {
       closeRightSurfaces()
@@ -428,6 +426,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // 群信息 / 会话信息(owner 10-26):成员、公告、设置合成一枚页签,和群文件夹同一套;从成员钮开就落在成员那一页。
   const infoPage = () => activeChat && activeChatId ? (
     <GroupRenameContext.Provider value={groupRename}><ChatSettingsPanel
+      visible={surfaceVisible && tabs.infoShown}
       key={infoTabOf(activeChatId)?.info.at}
       initialPage={infoTabOf(activeChatId)?.info.page}
       activeChat={activeChat}
