@@ -50,10 +50,9 @@ export function createErrorSummaryConsentStore(deps: {
   const blocked = new Set<string>()
   const snapshot = (): ErrorSummaryConsentSnapshot => {
     const scope = deps.scope()
-    const eligible = deps.eligible && scope !== undefined
-    if (!eligible || scope === undefined) return { eligible, context: scope ?? null, decision: 'unknown' }
-    if (record === null || blocked.has(scope)) return { eligible, context: scope, decision: 'unknown' }
-    return { eligible, context: scope, decision: record.denied[scope] ? 'denied' : 'allowed' }
+    if (!deps.eligible || scope === undefined) return { eligible: false, context: scope ?? null, decision: 'unknown' }
+    if (record === null || blocked.has(scope)) return { eligible: true, context: scope, decision: 'unknown' }
+    return { eligible: true, context: scope, decision: record.denied[scope] ? 'denied' : 'allowed' }
   }
   return {
     snapshot,
