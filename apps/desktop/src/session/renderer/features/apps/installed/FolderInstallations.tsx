@@ -6,7 +6,7 @@ import { useReplica, useReplicas } from '@/lib/replica'
 import { keepLibraryHost, useLibraryHost } from '@renderer/features/library/library-host'
 import { SkillFileView, skillIcon, useAgentNames } from './InstalledSkills'
 import type { InstalledGroupHead } from './InstalledItems'
-import type { InstalledItem } from './installed-item'
+import { connectorTarget, type InstalledItem } from './installed-item'
 import { libraryProjects, projectMcp, projectSkills } from './use-skill-library'
 
 type Render = (items: readonly InstalledItem[], state?: {
@@ -62,7 +62,7 @@ function DeviceFolderRows({ owners, hostKey, section, children, render }: Props 
         icon: size => <span className="gg-installed-connector-icon" style={{ width: size, height: size }}><Plug size={Math.round(size * .55)} /></span>,
         open: () => setDetail(<div className="gg-installed-connector-detail">
           <Button variant="ghost" size="sm" onClick={() => setDetail(null)}><ChevronLeft size={16} />{t('installedManager.sectionsBack')}</Button>
-          <h3>{server.name}</h3><p>{folder.path}</p><p>{version}</p><p>{server.transport}</p>
+          <h3>{server.name}</h3><p>{folder.path}</p><p>{version}</p><p>{t('installedManager.source.mcp', { target: connectorTarget(server) })}</p>
         </div>),
       })
     }
