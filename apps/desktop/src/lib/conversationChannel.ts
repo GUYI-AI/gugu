@@ -91,13 +91,13 @@ type ConversationPorts = {
  * stand again (after a long time offline that waits behind every other channel's join), and once more when it stands.
  */
 /** Each attached conversation, by viewer and chat: the number its events are applied through (null: not opened yet). */
-const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<void> | undefined }>()
+const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<boolean> | undefined }>()
 /** Every event of the conversation up to this number is in the store; null when its channel is not attached and open. */
 export const heldConversationEv = (viewerId: string, chatId: string): number | null => attached.get(`${viewerId}:${chatId}`)?.held() ?? null
 /** Settles when an attached conversation's first open has answered (or failed, or it was stopped); at once if not attached. */
 export const conversationOpened = (viewerId: string, chatId: string): Promise<void> => attached.get(`${viewerId}:${chatId}`)?.opened ?? Promise.resolve()
-/** Only a subscribed channel with a failed open needs its cursor restored; other refreshes keep their page read. */
-export const reopenConversation = (viewerId: string, chatId: string): Promise<void> | undefined => attached.get(`${viewerId}:${chatId}`)?.reopen()
+/** After the first open settles, restore a failed subscribed cursor; other refreshes keep their page read. */
+export const reopenConversation = (viewerId: string, chatId: string): Promise<boolean> | undefined => attached.get(`${viewerId}:${chatId}`)?.reopen()
 
 export function attachConversationChannel<Handle>(chatId: string, viewerId: string, topics: TopicPort<Handle>,
   ports: ConversationPorts): { stop: () => void; reopen: () => void } {
@@ -181,7 +181,8 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
   let subscribedOnce = false
   const key = `${viewerId}:${chatId}`
   const reopen = () => subscribedOnce ? serial(async () => { pending.clear(); held = null; await open() }) : Promise.resolve()
-  const entry = { held: () => held, opened, reopen: () => subscribedOnce && held === null ? reopen() : undefined }
+  const entry = { held: () => held, opened, reopen: () => subscribedOnce
+    ? opened.then(() => held === null ? reopen().then(() => true) : false) : undefined }
   attached.set(key, entry)
   /** What the channel carried while it was down, read from the number held. */
   const catchUp = () => serial(async () => {
