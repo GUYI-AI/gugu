@@ -550,6 +550,7 @@ export function ChatRoot(props: ChatRootProps) {
     aboveResidue: 0,
     lastTopUnitIndex: -1,
     skipped: false,
+    announcedScrollTop: null,
     smoothScrolling: false,
     smoothScrollTarget: undefined,
     lastUserScrollAt: 0,
@@ -1350,6 +1351,9 @@ export function ChatRoot(props: ChatRootProps) {
       frame.expectedScrollTop = el.scrollTop;
       frame.needsProject = true;
     }
+    // Read before this frame moves the scroller itself (above-compensation): the reader's position is the one announced.
+    const announced = frame.announcedScrollTop !== null && Math.abs(el.scrollTop - frame.announcedScrollTop) <= USER_SCROLL_EPSILON;
+    frame.announcedScrollTop = null;
     foldHeldOutOfView();
     for (const id of pendingBubbleMeasures) {
       const index = unitIndexOf(id);
@@ -1384,7 +1388,16 @@ export function ChatRoot(props: ChatRootProps) {
       return;
     }
 
-    recordReaderScroll(st, userDelta);
+    // @@@unannounced-scroll — the browser announces every scroll, the reader's included, with a scroll event before the
+    // frame that reads it, at the position read here. A scroller taken out of the page and put back (the host moving a
+    // retained conversation between its boxes when the reader switches) comes back at 0 without one. Like a skipped scroller's, that offset is the
+    // browser's: taken as written, with the intent projected again. Read as the reader's, it turned the tail into an
+    // anchor on the first row, and the conversation opened at its top from then on.
+    if (announced) recordReaderScroll(st, userDelta);
+    else if (Math.abs(userDelta) > USER_SCROLL_EPSILON) {
+      frame.expectedScrollTop = st;
+      frame.needsProject = true;
+    }
     requestOlderPage(st);
     schedulePrefetch();
   };
@@ -1822,7 +1835,7 @@ export function ChatRoot(props: ChatRootProps) {
       props.controls.onMounted?.();
     }
 
-    const onScroll = () => scheduler.request();
+    const onScroll = () => { frame.announcedScrollTop = el.scrollTop; scheduler.request(); };
     el.addEventListener('scroll', onScroll, { passive: true });
     onCleanup(() => {
       el.removeEventListener('scroll', onScroll);
