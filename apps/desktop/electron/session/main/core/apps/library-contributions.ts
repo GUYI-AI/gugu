@@ -1,3 +1,4 @@
+export { appsController } from './controller';
 import { join } from 'node:path';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { programName } from '@shared/extensions/manifest';

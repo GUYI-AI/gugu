@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 import { formatDeliveryTimestamp } from '@gugu/core/local/agent/deliveryEnvelope';
 import { openFixture } from '@tooling/utils/db';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -16,6 +19,7 @@ import { resumeHostUpdate } from '../agent-status/resume-host-update';
 import { sessionBootTasks } from '../boot-tasks';
 import { setSessionMessageRouter } from './session-message-router';
 import { setSessionHostLocale } from '../host-locale';
+import { appsService } from '../apps/apps-root';
 
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
@@ -238,8 +242,15 @@ import {
 } from '../session-timeline/remote-pane';
 import { setSessionNamer } from './session-name';
 
+// Run the boot registration against the test's installed App catalog and the real Session tab reader.
+const bootSource = readFileSync(new URL('../../embedded-boot.ts', import.meta.url), 'utf8');
+const bootModule = ts.createSourceFile('embedded-boot.ts', bootSource, ts.ScriptTarget.Latest, true);
+const manifestReaderRegistration = bootModule.statements.filter(ts.isExpressionStatement)
+  .find(statement => ts.isCallExpression(statement.expression)
+    && statement.expression.expression.getText(bootModule) === 'setTabAppManifestReader');
+runInNewContext(manifestReaderRegistration?.getText(bootModule) ?? '', { appsService, setTabAppManifestReader });
+
 // Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
-beforeEach(() => setTabAppManifestReader((id) => mocks.installedExtensions.find(({ manifest }) => manifest.id === id)?.manifest as import('@shared/extensions/manifest').ExtensionManifest | undefined));
 beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
 afterEach(() => setSessionNamer(null));
 
@@ -2404,6 +2415,7 @@ describe('session orchestration', () => {
 
   it('opens an installed extension tab, which installing alone never puts on screen', async () => {
     mocks.installedExtensions = [
+      { manifest: { id: 'other-app', contributes: { tabs: [{ name: 'other-tab' }] } } },
       { manifest: { id: 'notes', contributes: { tabs: [{ name: 'board' }, { name: 'inbox' }] } } },
     ];
 

@@ -18,12 +18,12 @@ interface AppFileMenuTarget {
  */
 export async function showAppContextMenu(pageId: number, menu: ReturnType<typeof appContextMenuOf>, target?: AppFileMenuTarget): Promise<string | null> {
   const file: AppFileMenu | undefined = target && menu.file;
+  const [captureEditableContext, showContentContextMenu] = await Promise.all([appEditableContext(), appContentMenu()]);
   const page = webContents.fromId(pageId);
   if (!page || page.isDestroyed()) throw new Error('App menu page is unavailable');
   const host = page.hostWebContents;
   const window = host ? BrowserWindow.fromWebContents(host) : null;
   if (!host || !window) throw new Error('App menu host window is unavailable');
-  const [captureEditableContext, showContentContextMenu] = await Promise.all([appEditableContext(), appContentMenu()]);
   const offset = await host.mainFrame.executeJavaScript(`(() => {
     const view=[...document.querySelectorAll('webview')].find(view=>view.getWebContentsId()===${pageId});
     return view?.getBoundingClientRect().toJSON();

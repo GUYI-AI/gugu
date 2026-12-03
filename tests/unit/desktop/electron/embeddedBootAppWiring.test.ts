@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -24,9 +25,11 @@ function setup(headless: boolean) {
     options.requestInstallConsent('install request'))
   const askInstallInSession = vi.fn(async () => 'session decision')
   const requestAppInstallConsent = vi.fn(async () => 'window decision')
-  const runHumanTool = vi.fn(async (_id: string, _tool: string, signal: AbortSignal | undefined, work: (signal?: AbortSignal) => Promise<unknown>, _pending: () => unknown) =>
-    work(signal))
-  const humanToolPending = vi.fn()
+  const toolResults = {
+    saveHumanToolRecord: vi.fn(),
+    prepareHumanToolResult: (record: object, result: unknown) => ({ ...record, result }),
+    reportHumanToolDelivery: vi.fn(),
+  }
   const globals = {
     ...path.posix, createHash,
     process: { env: {} }, app: { getPath: () => '/profile' },
@@ -40,9 +43,7 @@ function setup(headless: boolean) {
     localAgentForSession: vi.fn(async () => ({ name: 'Agent Here', gugu_user_id: 'agent-1' })),
     agentIdsBySession: async () => new Map([['session-1', 'agent-1']]),
     runAppAgentAction, askInstallInSession, requestAppInstallConsent,
-    checkAppSurface: vi.fn(), runHumanTool, humanToolPending,
-    runHumanToolAction: (id: string, tool: string, signal: AbortSignal | undefined, work: (signal?: AbortSignal) => Promise<unknown>) =>
-      runHumanTool(id, tool, signal, work, humanToolPending),
+    checkAppSurface: vi.fn(),
   }
   const core = new URL('../../../../apps/desktop/electron/session/main/core/', import.meta.url)
   function load<T>(file: string, require: (path: string) => unknown): T {
@@ -51,14 +52,23 @@ function setup(headless: boolean) {
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
     })
-    runInNewContext(outputText, { process: globals.process, exports, require })
+    runInNewContext(outputText, { process: globals.process, AbortController, queueMicrotask, exports, require })
     return exports
   }
-  const services = load('session-extension-services.ts', () => globals)
+  const toolWaitDependencies: Record<string, unknown> = {
+    'node:async_hooks': { AsyncLocalStorage },
+    'node:crypto': { randomUUID },
+    './human-tool-results': toolResults,
+    '@main/lib/logger': globals,
+  }
+  const toolWait = load<typeof import('../../../../apps/desktop/electron/session/main/core/asks/human-tool-wait')>(
+    'asks/human-tool-wait.ts', (module) => toolWaitDependencies[module],
+  )
+  const services = load('session-extension-services.ts', (module) => module === './asks/human-tool-wait' ? toolWait : globals)
   const exports = load<typeof import('../../../../apps/desktop/electron/session/main/core/apps/host-app-management')>(
     'apps/host-app-management.ts', (path) => path === '../session-extension-services' ? services : globals,
   )
-  return { ...globals, ...exports, ...exports.createHostAppManagement(headless) }
+  return { ...globals, ...exports, ...toolWait, ...toolResults, ...exports.createHostAppManagement(headless) }
 }
 
 describe('embedded session host extension wiring', () => {
@@ -81,12 +91,36 @@ describe('embedded session host extension wiring', () => {
     const signal = new AbortController().signal
     const action = { kind: 'install' }
     await expect(f.runEmdashExtensionAction(action, { sessionId: 'session-1', signal })).resolves.toBe('session decision')
-    expect(f.runHumanTool).toHaveBeenCalledExactlyOnceWith('session-1', 'app_install', signal, expect.any(Function), f.humanToolPending)
-    expect(f.askInstallInSession).toHaveBeenCalledExactlyOnceWith('session-1', 'install request', { name: 'Agent Here', agentUserId: 'agent-1' }, undefined, signal)
+    expect(f.askInstallInSession).toHaveBeenCalledExactlyOnceWith('session-1', 'install request', { name: 'Agent Here', agentUserId: 'agent-1' }, undefined, expect.any(AbortSignal))
     const [[, options]] = f.runAppAgentAction.mock.calls
     await expect(options.notifyInstalledChanged?.()).resolves.toBeUndefined()
     expect(f.requestAppInstallConsent).not.toHaveBeenCalled()
     await expect(f.runEmdashExtensionAction(action)).resolves.toBe('window decision')
-    expect(f.runHumanTool).toHaveBeenCalledOnce()
+    expect(f.askInstallInSession).toHaveBeenCalledOnce()
+  })
+
+  it('answers pending for the registered App install if a new message interrupts its wait', async () => {
+    const f = setup(true)
+    const consent = Promise.withResolvers<string>()
+    const waiting = Promise.withResolvers<void>()
+    f.askInstallInSession.mockImplementationOnce(async () => {
+      const unregister = f.registerHumanToolAsk('session-1', 'approval-1')
+      waiting.resolve()
+      try { return await consent.promise } finally { unregister() }
+    })
+    const answer = f.runEmdashExtensionAction({ kind: 'install' }, { sessionId: 'session-1' })
+    try {
+      await waiting.promise
+      f.yieldHumanToolWaits('session-1')
+      await expect(answer).resolves.toEqual(f.humanToolPending('approval-1'))
+      expect(f.saveHumanToolRecord).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        sessionId: 'session-1', tool: 'app_install', requestId: 'approval-1',
+      }))
+    } finally {
+      consent.resolve('session decision')
+    }
+    await vi.waitFor(() => expect(f.reportHumanToolDelivery).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      sessionId: 'session-1', requestId: 'approval-1', result: 'session decision',
+    })))
   })
 })
