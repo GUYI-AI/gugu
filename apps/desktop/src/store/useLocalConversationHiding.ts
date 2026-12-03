@@ -9,9 +9,10 @@ type Entry = { mark: string }
 const hiddenOf = (accountId: string, chatId: string): ViewPanel => ({ conversation: chatId, panel: 'hidden', account: accountId })
 
 // The server-side hide, its undo and clear-history of older versions kept their pending operations and notices in
-// localStorage (`conversation-hide`, `conversation-clear`, `conversation-hide:…`, `conversation-hide-undo:…`). The server
-// no longer has those operations: nothing to move, the keys just go.
-takeLegacyLocalStorage((key) => /^conversation-(hide|clear|hide-undo)(:|$)/.test(key), () => {})
+// localStorage (`conversation-hide`, `conversation-clear`, `conversation-hide:…`, `conversation-hide-undo:…`); the server
+// no longer has those operations. A development build kept device-local hides there too (`conversation-hides:<account>`),
+// never released. Nothing to move: the keys just go.
+takeLegacyLocalStorage((key) => /^conversation-(hide|hides|clear|hide-undo)(:|$)/.test(key), () => {})
 
 function readHides(accountId: string | null): LocalConversationHides {
   const hides: Record<string, string> = {}

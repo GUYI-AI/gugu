@@ -117,7 +117,7 @@ it('with no account known at the start (signed out, or a version that kept no la
 })
 
 it('the server hide, its undo and clear-history of older versions: their pending operations and notices just go', async () => {
-  const keys = ['conversation-hide', 'conversation-clear', 'conversation-hide:acc:c1', 'conversation-hide-undo:op-1']
+  const keys = ['conversation-hide', 'conversation-clear', 'conversation-hide:acc:c1', 'conversation-hide-undo:op-1', 'conversation-hides:acc']
   await start({ ...Object.fromEntries(keys.map((key) => [key, '{}'])), 'conversation-hidden-elsewhere': 'kept' },
     () => import('../../../apps/desktop/src/store/useLocalConversationHiding'))
   expect(left(...keys)).toEqual([])
