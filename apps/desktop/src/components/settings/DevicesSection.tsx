@@ -450,7 +450,10 @@ function DeviceRow({
   const { link, ssh, sshAddress, signInPending, signedOutText } = describeSignIn()
   const recovery = recoveryState()
   const restartTarget = restartableUpdate()
-  const restarting = isRestarting()
+  const outcome = device.capabilities.server_update_outcome ?? update?.lastOutcome
+  // Once the server reports the target version it is running again.
+  const restarting = outcome?.kind === 'waiting' && !!update && update.version !== model.version
+  const retryInProgress = retrying || restarting
   if (asking && !asking.sending && !restartTarget) setAsking(null)
 
   function restartableUpdate() {
@@ -460,11 +463,6 @@ function DeviceRow({
       && canRestartServerUpdate(update, device.capabilities) ? update : null
   }
 
-  function isRestarting() {
-    const outcome = device.capabilities.server_update_outcome ?? update?.lastOutcome
-    // Once the server reports the target version it is running again.
-    return outcome?.kind === 'waiting' && !!update && update.version !== model.version
-  }
   const summaryRef = useRef<HTMLButtonElement>(null)
   const focusedDetail = useRef<Element | null>(null)
   useLayoutEffect(() => {
@@ -644,9 +642,9 @@ function DeviceRow({
   )
 
   const renderUpdateFailure = () => failedUpdate !== null && (
-    <span className={retrying || restarting ? undefined : 'text-[var(--danger-fg)]'} data-testid="settings-device-match-failed">
-      {retrying || restarting ? t('devices.loginState.matchRetrying') : t('devices.loginState.matchFailed')}
-      {!retrying && !restarting && bootFailed && restartTarget && onRestartVersionNow && asking === null && (
+    <span className={retryInProgress ? undefined : 'text-[var(--danger-fg)]'} data-testid="settings-device-match-failed">
+      {retryInProgress ? t('devices.loginState.matchRetrying') : t('devices.loginState.matchFailed')}
+      {!retryInProgress && bootFailed && restartTarget && onRestartVersionNow && asking === null && (
         <>{' '}<InlineAction onClick={askRestart} testId="settings-device-match-restart-now">{t('devices.update.updateNow')}</InlineAction></>
       )}
       {!retrying && !bootFailed && onRetryVersionMatch && (
