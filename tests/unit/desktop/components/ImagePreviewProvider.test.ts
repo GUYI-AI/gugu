@@ -408,6 +408,20 @@ describe('ImagePreviewProvider', () => {
     expect(byTestId(AUTOMATION_TEST_IDS.imagePreviewPrev)).not.toBeNull()
   })
 
+  it('selects the last image from the thumbnail strip and updates both navigation controls', async () => {
+    await openViewer()
+    const toggle = document.querySelector<HTMLButtonElement>('.gg-image-viewer__bar button[aria-expanded]')!
+    await clickElement(toggle)
+    const thumbnails = document.querySelectorAll<HTMLButtonElement>('.gg-image-viewer__gallery button')
+    expect(thumbnails).toHaveLength(2)
+    expect(thumbnails[0].getAttribute('aria-current')).toBe('true')
+    await clickElement(thumbnails[1])
+    await waitForCondition(() => thumbnails[1].getAttribute('aria-current') === 'true', 'selected thumbnail did not change')
+    expect(thumbnails[0].hasAttribute('aria-current')).toBe(false)
+    expect((byTestId(AUTOMATION_TEST_IDS.imagePreviewPrev) as HTMLButtonElement).disabled).toBe(false)
+    expect((byTestId(AUTOMATION_TEST_IDS.imagePreviewNext) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('手机形态:左上是返回(先于占位),操作钮都是触控尺寸,没有左右箭头', async () => {
     platformMock.platform.kind = 'capacitor'
     await openViewer()

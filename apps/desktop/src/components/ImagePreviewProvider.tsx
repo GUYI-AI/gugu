@@ -534,9 +534,9 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
       {readStatus()}
       {mobile && !showGallery && counter}
       {showGallery && <div className="gg-image-viewer__gallery" aria-label={t('shell.imagePreview.thumbnails')}>
-        {items.map((item, i) => <button type="button" key={i} aria-label={item.file?.name || item.alt || String(i + 1)} aria-current={i === index ? 'true' : undefined} onClick={() => pswp.goTo(i)}>
+        {items.map((item, i) => <Button variant="ghost" key={i} aria-label={item.file?.name || item.alt || String(i + 1)} aria-current={i === index ? 'true' : undefined} onClick={() => pswp.goTo(i)}>
           {item.url ? <img src={item.url} alt="" loading="lazy" /> : i + 1}
-        </button>)}
+        </Button>)}
       </div>}
     </div>
   )
