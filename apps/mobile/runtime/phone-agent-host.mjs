@@ -498,12 +498,18 @@ async function summarizePhoneSession(host, agent) {
   catch (error) { return { ...row, unsupportedReason: error.message } }
 }
 
+/** The agent an input for `agentUserId` is admitted to: one this phone runs now (not archived, still its owner's). */
+function admissionTarget(host, agentUserId) {
+  const target = host.agents().find((row) => row.agentUserId === agentUserId)
+  if (!target) throw new SessionInputAdmissionError('The agent has no active task on this phone', 'rejected', 'SESSION_NOT_FOUND')
+  return target
+}
+
 async function admitPhoneInput(host, input, signal) {
   const { store, deviceId } = host
   signal?.throwIfAborted()
   if (host.stopped || host.signingOut) throw new Error('The phone host is stopping; the new input was not accepted')
-  const target = host.agents().find((row) => row.agentUserId === input.agentUserId)
-  if (!target) throw new SessionInputAdmissionError('The agent has no active task on this phone', 'rejected', 'SESSION_NOT_FOUND')
+  const target = admissionTarget(host, input.agentUserId)
   const proof = input.inputDataProof
   let admitted = input
   if (proof && !store.state.jobs[input.id]) {
@@ -1047,7 +1053,9 @@ async function deliverPhoneSessionMessages(host, caller, action, requestId, sour
   const content = withSessionAttachments(required(action.text, 'text'), action.attachments)
   if (!Array.isArray(action.session_ids) || !action.session_ids.length) throw new Error('session_ids is required')
   if (action.delivery === 'defer') throw new Error('The phone host does not support defer messages yet')
-  const targets = action.session_ids.map(host.findSession)
+  // Every recipient is checked before any is admitted: one that cannot take it refuses the whole send, so a retry
+  // never delivers twice to the ones before it.
+  const targets = action.session_ids.map(id => admissionTarget(host, host.findSession(id).agentUserId))
   const recipients = []
   for (const agent of targets) {
     const id = action.client_message_id ? uuid(action.client_message_id,'client_message_id') : stableId('phone-session-message', requestId, agent.sessionId)
