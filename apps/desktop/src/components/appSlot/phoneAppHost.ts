@@ -546,7 +546,7 @@ export function hostAppFrame(
           }, appItems) : appItems
         const picked = await showRendererContentMenu(items, { x: rect.x + menu.x, y: rect.y + menu.y })
         const item = picked === null ? undefined : findContentMenuItem(items, picked)
-        if (item?.enabled !== false) await item?.click?.()
+        if (item && item.enabled !== false) await item.click?.()
         // A pick is the person's input in this App, as a tap on one of its commands is (@@@command-gesture).
         if (answer !== null) commandGestureUntil = performance.now() + ACTIVATION_LIFETIME_MS
         return answer
