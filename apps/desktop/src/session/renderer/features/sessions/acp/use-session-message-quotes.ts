@@ -3,7 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import type { ChatCommands, TranscriptTurn } from '@gugu/session-chat-ui';
 import type { PromptEditorRef } from '@gugu/session-ui/react/components';
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
-import { withoutFileImages } from '@gugu/session-core/acp/inline-file-images';
+import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
 import { showRendererContentMenu, showRendererMessageMenu } from '@/lib/contentContextMenu';
 import { openSentFile } from '@renderer/lib/chat/sent-message-open';
 import { rendererLogger } from '@/lib/log';
@@ -13,7 +13,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AcpChatStore } from './acp-chat-store';
 import { selectedMessageText, sessionMessageQuoteSource } from './session-message-quote';
-import { restoreSessionQuote, setSessionQuote, turnFileAttachment } from './session-quote-draft';
+import { linkedFileAttachment, restoreSessionQuote, setSessionQuote } from './session-quote-draft';
 import { sessionForwardPieces } from './session-message-forward';
 import { openForward } from '@/components/chat/forwardToChats';
 import { bindMessageQuoteTouchMenu } from './message-quote-touch-menu';
@@ -86,7 +86,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const unavailable = sentBody?.querySelector('[data-attachment-unavailable]');
       const file = carried?.content_type === 'attachment' ? parseAttachmentContent(carried.content, carried.session_file
         ? { ...carried, session_file: { ...carried.session_file, session_id: sessionId } } : carried) : null;
-      const quotedFiles = selection !== undefined ? [] : file ? [file] : (message.files ?? []).map(turnFileAttachment);
+      const quotedFiles = selection !== undefined ? [] : file ? [file] : readFileLinkLines(message.text).files.map(linkedFileAttachment);
       return { carried, file, quotedFiles, unavailable };
     };
     const open = (event: MouseEvent) => {
@@ -129,8 +129,8 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
           onCopy: usable(() => copy(text)),
           // Phone selections are copied only. Quotes need a durable source.
           ...(source && (selection === undefined || !acts.phone) ? { onQuoteToComposer: usable(() => {
-            // A picture placed in the words is one of the files: the card shows it, so its place in the words goes.
-            const words = selection ?? withoutFileImages(text, id => quotedFiles.some(quoted => quoted.source.kind === 'item' && quoted.source.itemId === id)).trim();
+            // The files linked after the words are the quote's files: the card shows them, so their lines go.
+            const words = selection ?? (quotedFiles.length && !file ? readFileLinkLines(text).text : text).trim();
             setSessionQuote(current, { source, text: words, sender: sender ?? '', ...(quotedFiles.length ? { files: quotedFiles } : {}) });
             editor.current?.focus('end');
           }) } : {}),

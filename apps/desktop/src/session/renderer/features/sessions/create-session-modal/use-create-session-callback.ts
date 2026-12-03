@@ -20,7 +20,7 @@ import { shellPort } from '@renderer/lib/shell-port';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { buildInitialSession } from './build-create-session-params';
 import { firstTurnTransportOf } from './first-turn-transport';
-import type { TurnFile } from '@gugu/session-core/session-record/contract';
+import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import type { CreateSessionState } from './use-create-session-state';
 import { composerDrafts, type PendingCreationMessage, type SubmittedComposerDraft } from '../composer-drafts';
 import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
@@ -68,7 +68,7 @@ function retainNewerInput(submitted: string, current: string): string {
 }
 
 /** Where a person puts files for a session: a chat's folder, as themselves. */
-async function turnFileTarget(chatId: () => Promise<string>) {
+async function folderFileTarget(chatId: () => Promise<string>) {
   const owner = getRendererSession()?.user.id;
   if (!owner) throw new Error('attachments: not signed in');
   return { chatId: await chatId(), owner };
@@ -76,15 +76,15 @@ async function turnFileTarget(chatId: () => Promise<string>) {
 
 /**
  * The first turn sent as the session's first input, once the session exists: its files go into the agent's DM folder
- * first (the same placement as the task page's), then the turn is sent with them. A file that did not go in says so on
+ * first (the same placement as the task page's), then the turn is sent with their links after the words. A file that did not go in says so on
  * its chip; the turn is not sent without it. Each file that went in is recorded (`files.byFile`): a retry places only
  * the others. Once all are in they are the message's (`placed`): their chips leave the composer, and a
  * send that fails is retried with them.
  */
-async function sendOrdinaryMessage(message: PendingMessage, input: InitialSessionState, placed: (files: TurnFile[]) => void): Promise<void> {
+async function sendOrdinaryMessage(message: PendingMessage, input: InitialSessionState, placed: (files: LinkedFolderFile[]) => void): Promise<void> {
   let files = message.placed ?? [];
   if (message.files && !message.placed) {
-    const placing = await input.placeAttachments(() => turnFileTarget(async () =>
+    const placing = await input.placeAttachments(() => folderFileTarget(async () =>
       (await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId })).chatId), message.files.byFile);
     if (!placing) {
       toast({ title: translateSessionMessage('composer.attachmentUploadFailed'), tier: 'warning' });
@@ -98,8 +98,7 @@ async function sendOrdinaryMessage(message: PendingMessage, input: InitialSessio
     projectId: message.projectId,
     sessionId: message.sessionId,
     clientMessageId: message.clientMessageId,
-    text: message.files?.as === 'after-words' ? [message.text, ...files.map(file => file.promptText)].filter(Boolean).join('\n\n') : message.text,
-    ...(message.files?.as === 'beside' && files.length ? { delivery: { queue: true as const, files } } : {}),
+    text: withFileLinkLines(message.text, files),
   });
   if (result.status === 'outcome-unknown') {
     throw new Error(`Message ${message.clientMessageId} has an outcome-unknown dispatch`);
@@ -108,7 +107,7 @@ async function sendOrdinaryMessage(message: PendingMessage, input: InitialSessio
 
 /** The pending message's files went into the agent's folder: it keeps them for a retry; the composer does not get them back. */
 function keepPlacedFiles(message: PendingMessage, submission: Submission | undefined, setPendingMessage: (message: PendingMessage) => void) {
-  return (placed: TurnFile[]) => {
+  return (placed: LinkedFolderFile[]) => {
     setPendingMessage({ ...message, placed });
     if (submission) submission.filesUnsent = false;
   };
@@ -169,7 +168,7 @@ export function useCreateSessionCallback({
     else { creatingRef.current = value; setLocalIsCreating(value); }
   }, [draft]);
   const pendingMessage = useCallback(() => draft ? draft.pendingMessage : pendingMessageRef.current, [draft]);
-  const localCardFiles = useRef(new Map<string, Map<File, TurnFile>>());
+  const localCardFiles = useRef(new Map<string, Map<File, LinkedFolderFile>>());
   const cardFilesIn = useCallback((chatId: string) => {
     if (draft) return draft.cardFilesIn(chatId);
     let files = localCardFiles.current.get(chatId);
@@ -243,7 +242,7 @@ export function useCreateSessionCallback({
     submission.uploads.clear();
   }, [draft]);
 
-  const createSessionNow = useCallback((cardFiles: readonly TurnFile[], submission?: Submission) => {
+  const createSessionNow = useCallback((cardFiles: readonly LinkedFolderFile[], submission?: Submission) => {
     const input = submission?.input ?? initialSession;
     const submittedPrompt = input.prompt;
 
@@ -292,10 +291,8 @@ export function useCreateSessionCallback({
     const filesAfterCreation = pendingAttachmentCount > 0 && cardFiles.length === 0;
     const queued = firstTurnTransport === 'startup' && !filesAfterCreation;
     const prepareTurn = () => {
-      const files = [...cardFiles];
-      // ACP keeps the person's words, the files beside them. A terminal reads one text: the files' lines after the words.
-      const text = baseSession.type === 'acp' ? input.prompt.trim()
-        : [input.prompt.trim(), ...files.map(file => file.promptText)].filter(Boolean).join('\n\n');
+      // The card's files are linked after the words (`fileLinkLines`).
+      const text = withFileLinkLines(input.prompt.trim(), cardFiles);
       // #2569 Context handed over with this draft rides beside the words where the first turn has room for host context (an
       // ACP startup queue), as mention context does. Every other first turn carries the person's words only: the context is
       // left out, ❌ appended to what the person sees as their message (#2589). The sample's files are in the project folder.
@@ -310,8 +307,8 @@ export function useCreateSessionCallback({
         ? {
             ...baseSession,
             ...startup,
-            initialQueue: text || files.length ? [{
-              text, ...(files.length ? { files } : {}), ...(hiddenContext ? { hiddenContext } : {}), origin: 'manual' as const,
+            initialQueue: text ? [{
+              text, ...(hiddenContext ? { hiddenContext } : {}), origin: 'manual' as const,
             }] : undefined,
           }
         : { ...baseSession, ...startup, initialPrompt: text || undefined };
@@ -337,7 +334,7 @@ export function useCreateSessionCallback({
             clientMessageId: crypto.randomUUID(),
             prompt: submittedPrompt,
             text,
-            ...(filesAfterCreation ? { files: { as: baseSession.type === 'acp' ? 'beside' as const : 'after-words' as const, byFile: new Map<File, TurnFile>() } } : {}),
+            ...(filesAfterCreation ? { files: { byFile: new Map<File, LinkedFolderFile>() } } : {}),
           } satisfies PendingMessage
         : null;
       const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
@@ -453,7 +450,7 @@ export function useCreateSessionCallback({
     // A first turn that lands as a card in a chat carries its files into that chat's folder first; a file already there
     // from an earlier try that did not create the task is not placed again (`cardFilesIn`).
     const card = firstTurnTransport === 'startup' && agentCardChatId && input.prompt.trim() && input.attachments.length > 0 ? agentCardChatId : null;
-    void Promise.resolve().then(() => card ? input.placeAttachments(() => turnFileTarget(async () => card), cardFilesIn(card)) : []).then((cardFiles) => {
+    void Promise.resolve().then(() => card ? input.placeAttachments(() => folderFileTarget(async () => card), cardFilesIn(card)) : []).then((cardFiles) => {
       if (!cardFiles) throw new Error('Not every attachment went into the chat\'s folder');
       createSessionNow(cardFiles, submission);
     }).catch((error: unknown) => {

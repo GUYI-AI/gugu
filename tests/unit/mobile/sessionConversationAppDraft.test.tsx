@@ -47,6 +47,7 @@ import * as attachmentEndpoint from '../../../apps/desktop/src/lib/attachmentsEn
 import * as sessionPublication from '../../../apps/desktop/src/lib/sessionPublication'
 import { chatService } from '../../../apps/desktop/src/lib/chat'
 import { translateSessionMessage } from '../../../apps/desktop/src/session/renderer/localization/locale-store'
+const UPLOADED = '83f78a54-dd2e-464e-a3f2-63830653f64c'
 let harness: ReturnType<typeof createReactHarness>
 let core: ReturnType<typeof installOutboxCore> | undefined
 const oldScroll = Element.prototype.scrollTo
@@ -127,7 +128,7 @@ it('keeps later edits in the composer when the earlier submission commits', asyn
   await waitForCondition(() => !!field(), 'task composer ready')
   await act(async () => writeComposer(field(), 'first input'))
   await act(async () => harness.container.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!.click())
-  expect(onSend).toHaveBeenCalledExactlyOnceWith('first input', [], undefined)
+  expect(onSend).toHaveBeenCalledExactlyOnceWith('first input', undefined)
   await act(async () => writeComposer(field(), 'next input'))
   await act(async () => { commit.resolve() })
   expect(readComposer(field())).toBe('next input')
@@ -138,9 +139,9 @@ it('rechecks the current send guard for the same task after its attachment finis
   vi.spyOn(sessionPublication, 'getRendererSession').mockReturnValue({ user: { id: 'owner' } } as NonNullable<ReturnType<typeof sessionPublication.getRendererSession>>)
   vi.spyOn(chatService, 'getOrCreateDM').mockResolvedValue('agent-dm')
   const upload = Promise.withResolvers<void>()
-  const place = vi.spyOn(attachmentEndpoint, 'placeTurnFile').mockImplementation(async file => {
+  const place = vi.spyOn(attachmentEndpoint, 'placeFolderFile').mockImplementation(async file => {
     await upload.promise
-    return { itemId: 'uploaded', name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` }
+    return { itemId: UPLOADED, name: file.name }
   })
   const onSend = vi.fn(async () => {}), before = vi.fn()
   const props = {
@@ -271,8 +272,8 @@ it('adding a file creates a new submission without settling the earlier text-onl
   Object.assign(state(), { accountId: 'owner', valid: () => true })
   vi.spyOn(sessionPublication, 'getRendererSession').mockReturnValue({ user: { id: 'owner' } } as NonNullable<ReturnType<typeof sessionPublication.getRendererSession>>)
   vi.spyOn(chatService, 'getOrCreateDM').mockResolvedValue('agent-dm')
-  vi.spyOn(attachmentEndpoint, 'placeTurnFile').mockImplementation(async file => ({ itemId: 'uploaded', name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` }))
-  const onSend = vi.fn<(text: string, files?: import('@gugu/session-core/session-record/contract').TurnFile[]) => Promise<void>>()
+  vi.spyOn(attachmentEndpoint, 'placeFolderFile').mockImplementation(async file => ({ itemId: UPLOADED, name: file.name }))
+  const onSend = vi.fn<(text: string) => Promise<void>>()
     .mockRejectedValueOnce(new Error('first refused')).mockResolvedValue(undefined)
   await renderWithAppProviders(harness, createNode(SessionConversation, {
     timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId: 'attachment-intent', agentUserId: 'agent', agentName: 'Test agent', sessionRuntime: 'acp',
@@ -288,7 +289,7 @@ it('adding a file creates a new submission without settling the earlier text-onl
   Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['new attachment'], 'new.txt', { type: 'text/plain' })] })
   await act(async () => picker.dispatchEvent(new Event('change', { bubbles: true })))
   await send()
-  expect(onSend.mock.calls[1][1]).toEqual([expect.objectContaining({ name: 'new.txt' })])
+  expect(onSend.mock.calls[1][0]).toBe(`unchanged words\n\n[new.txt](gugu-file://${UPLOADED})`)
   expect(sendNotices.size).toBe(1)
 })
 

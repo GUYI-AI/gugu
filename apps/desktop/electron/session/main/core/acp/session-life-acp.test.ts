@@ -47,7 +47,7 @@ vi.mock('./runtime-process/host', () => ({
   provisionStartIdentity: async (input: { cwd: string }) => { h.identityCwd = input.cwd; return h.identity; },
   withEmdashPlatformInjection: h.platformInjection,
   withHostResolvedCli: h.resolvedCli,
-  withEmdashMcpInjection: async (command: { input: { sessionId: string } }, _lifecycle: unknown, _facts: unknown, _identity: unknown, _text: unknown, _files: unknown, apply?: (write: () => Promise<void>) => Promise<void>) => {
+  withEmdashMcpInjection: async (command: { input: { sessionId: string } }, _lifecycle: unknown, _facts: unknown, _identity: unknown, _text: unknown, apply?: (write: () => Promise<void>) => Promise<void>) => {
     if (apply) {
       h.piPrepared(command.input.sessionId);
       await apply(() => h.piWrites(command.input.sessionId));
@@ -570,13 +570,3 @@ describe('session-life ACP leg', () => {
   });
 });
 
-it('a turn\'s files go to the agent as sent: each with the lines it reads, nothing fetched or prepared on the host', async () => {
-  const adapter = await boundAdapter();
-  const files = [{ itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt (text/plain)\n[Not on this computer. To read or change it: download_file {file: "gugu-file://brief"}]' }];
-  h.inject.mockResolvedValue({ outcome: 'queued', turnId: 't', completion: Promise.resolve({ success: true, data: undefined }) });
-  const pending = { ...(row as object), message: { id: 'm-file', text: 'original caption', delivery: { queue: true, origin: 'manual', files } }, turn: { kind: 'prompt' } } as never;
-  await expect(adapter.dispatch({} as StageOut, pending, ctx())).resolves.toMatchObject({ result: 'accepted' });
-  expect(h.inject).toHaveBeenLastCalledWith('s', 'original caption', expect.objectContaining({ files }));
-  expect(h.inject.mock.lastCall?.[2]).not.toHaveProperty('attachments');
-  expect((pending as { message: { text: string } }).message.text).toBe('original caption');
-});

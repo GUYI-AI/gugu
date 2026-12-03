@@ -124,10 +124,10 @@ function Probe({
   return null;
 }
 
-const turnFile = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3,
-  promptText: '[附件] brief.txt (text/plain)\n[Folder file gugu-file://brief — show it again: message_send {file: "gugu-file://brief"}]' };
+const folderFile = { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'brief.txt' };
+const fileLine = '[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)';
 function attachFirstFile() {
-  const ref = turnFile;
+  const ref = folderFile;
   const chip = { id: 'file', name: ref.name, kind: 'file' as const };
   initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
   initialSession.attachments = [chip];
@@ -260,8 +260,8 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('a first turn with files: the session is made with none queued, the files go into the agent\'s DM once it exists, then the turn is sent with them', async () => {
-    const { ref } = attachFirstFile();
+  it('a first turn with files: the session is made with none queued, the files go into the agent\'s DM once it exists, then the turn is sent linking them', async () => {
+    attachFirstFile();
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());
@@ -270,14 +270,15 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(initial.origin).toEqual({ kind: 'create', firstUtterance: 'make one task' });
     expect(await placedIn()).toEqual({ chatId: 'agent-dm', owner: 'owner' });
     expect(mocks.ensureAddress).toHaveBeenCalledWith({ projectId: 'project-1', sessionId: initial.id });
-    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: initial.id, text: 'make one task', delivery: { queue: true, files: [ref] } }));
+    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: initial.id, text: `make one task\n\n${fileLine}` }));
+    expect(mocks.localSendMessage.mock.calls[0]![0]).not.toHaveProperty('delivery');
     expect(initialSession.dropAttachment).toHaveBeenCalledWith('file');
     expect(latest?.deliveryError).toBeNull();
     expect(mocks.navigate).toHaveBeenCalled();
   });
 
   it('a file that does not go in: the turn is not sent; sending again places the files again into the same session', async () => {
-    const { ref } = attachFirstFile();
+    attachFirstFile();
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
     vi.mocked(initialSession.placeAttachments).mockResolvedValueOnce(null);
     await act(async () => root.render(React.createElement(Probe)));
@@ -290,7 +291,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => latest?.handleCreateSession());
     expect(mocks.createSession).toHaveBeenCalledOnce();
     expect(initialSession.placeAttachments).toHaveBeenCalledTimes(2);
-    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ delivery: { queue: true, files: [ref] } }));
+    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
   });
 
   // ⭐ #5597 —— 创建这一层**不许**替用户改档。此前它拿 `unattended` 把 composer 选中的档
@@ -385,8 +386,8 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.localSendMessage).not.toHaveBeenCalled();
   });
 
-  it('PTY startup with a card in a chat: the files go into that chat before creation and their lines follow the words', async () => {
-    const { ref } = attachFirstFile();
+  it('PTY startup with a card in a chat: the files go into that chat before creation and their links follow the words', async () => {
+    attachFirstFile();
     initialSession.sessionView = 'code';
     initialSession.sessionpage = { 'tui': { identity: 'addressable', messageTransport: 'local-session' } };
     initialSession.promptCapability = { kind: 'argv', startupDelivery: 'startup-prompt' };
@@ -396,14 +397,14 @@ describe('useCreateSessionCallback ordinary messaging', () => {
       expect(await placedIn()).toEqual({ chatId: 'chat-target', owner: 'owner' });
       expect(vi.mocked(initialSession.placeAttachments).mock.invocationCallOrder[0]).toBeLessThan(mocks.createSession.mock.invocationCallOrder[0]!);
       const initial = mocks.createSession.mock.calls.at(-1)?.[0].sessionConfig.initialSession;
-      expect(initial.initialPrompt).toBe(`make one task\n\n${ref.promptText}`);
+      expect(initial.initialPrompt).toBe(`make one task\n\n${fileLine}`);
       expect(initial.taskChatId).toBe('chat-target');
       expect(mocks.localSendMessage).not.toHaveBeenCalled();
     } finally { initialSession.attachments = []; initialSession.placeAttachments = async () => []; }
   });
 
-  it('PTY startup without a card: created with no first prompt; the turn, its files\' lines after the words, is sent once the DM has them', async () => {
-    const { ref } = attachFirstFile();
+  it('PTY startup without a card: created with no first prompt; the turn, its files\' links after the words, is sent once the DM has them', async () => {
+    attachFirstFile();
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
     initialSession.sessionView = 'code';
     initialSession.sessionpage = { 'tui': { identity: 'addressable', messageTransport: 'local-session' } };
@@ -413,7 +414,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
       await act(async () => latest?.handleCreateSession());
       expect(mocks.createSession.mock.calls.at(-1)?.[0].sessionConfig.initialSession).not.toHaveProperty('initialPrompt');
       expect(await placedIn()).toEqual({ chatId: 'agent-dm', owner: 'owner' });
-      expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${ref.promptText}` }));
+      expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
       expect(mocks.localSendMessage.mock.calls[0]![0]).not.toHaveProperty('delivery');
     } finally { initialSession.attachments = []; initialSession.placeAttachments = async () => []; }
   });
@@ -591,7 +592,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     initialSession.promptCapability = { kind: 'keystroke' };
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());
-    expect(mocks.localSendMessage.mock.calls[0]?.[0].text).toContain('[Folder file gugu-file://brief —');
+    expect(mocks.localSendMessage.mock.calls[0]?.[0].text).toBe(`original caption\n\n${fileLine}`);
     expect(initialSession.prompt).toBe('');
   });
 

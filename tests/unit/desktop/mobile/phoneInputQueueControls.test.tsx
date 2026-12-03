@@ -54,7 +54,7 @@ afterEach(() => {
 })
 
 it('exposes all controls on the first local queue frame and edits in place without losing attachments', async () => {
-  await installed.outbox.edit('first', { ...held('first', 1), files: [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] })
+  await installed.outbox.edit('first', { ...held('first', 1), attachments: [{ type: 'attachment', id: 'file', mimeType: 'image/png' }] })
   vi.useFakeTimers()
   await render()
   expect(queue.props.queuedPrompts.map(prompt => [prompt.id, prompt.locked])).toEqual([['first', undefined], ['second', undefined]])
@@ -65,7 +65,7 @@ it('exposes all controls on the first local queue frame and edits in place witho
   await act(async () => { queue.props.onFinishQueuedPromptEdit('changed in main editor') })
   expect(read('first').text).toBe('changed in main editor')
   expect(read('first').sendQueue?.edit).toBeUndefined()
-  expect(read('first').files?.[0]?.itemId).toBe('file')
+  expect(read('first').attachments?.[0]).toMatchObject({ id: 'file' })
   expect(deliver).not.toHaveBeenCalled()
   expect(remote).not.toHaveBeenCalled()
 })

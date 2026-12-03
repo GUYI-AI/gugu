@@ -136,8 +136,8 @@ import { useSessionAgentCreationTools } from '@renderer/lib/chat/use-session-age
 import { useSessionMentionDrop } from '@renderer/lib/chat/use-session-mention-drop';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useComposerFileUploads } from '@renderer/features/sessions/acp/use-composer-file-uploads';
-import type { TurnFileTarget } from '@/lib/attachmentsEndpoint';
-import type { TurnFile } from '@gugu/session-core/session-record/contract';
+import type { FolderFileTarget } from '@/lib/attachmentsEndpoint';
+import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import { guguReasonInText } from '@gugu/session-core/session-record/contract';
 import type { ComposerDraft, DraftContextSelection, SubmittedComposerDraft } from '../composer-drafts';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
@@ -324,7 +324,7 @@ export type InitialSessionState = {
    * (那一件的 chip 上写着,能重试)。`placed` 是已经放进那个会话的(按文件本身,❌ 按 chip id:改过的图还是那枚
    * chip,却是另一份文件):里面有的不再放第二遍,新放进去的一件一件记进去。
    */
-  placeAttachments: (to: () => Promise<TurnFileTarget>, placed: Map<File, TurnFile>) => Promise<TurnFile[] | null>;
+  placeAttachments: (to: () => Promise<FolderFileTarget>, placed: Map<File, LinkedFolderFile>) => Promise<LinkedFolderFile[] | null>;
   pendingAttachmentFiles: () => Array<{ id: string; file: File }>;
   dropAttachment: (id: string) => void;
   /** 点了失败 chip 上的「重试」。 */
@@ -384,9 +384,9 @@ function useInitialDraftAttachmentPlacement(
   setAttachmentsState: Dispatch<SetStateAction<ComposerAttachment[]>>,
   translate: InitialSessionTranslate,
 ) {
-  const placeTarget = useRef<() => Promise<TurnFileTarget>>(() => Promise.reject(new Error('no task to attach to yet')));
+  const placeTarget = useRef<() => Promise<FolderFileTarget>>(() => Promise.reject(new Error('no task to attach to yet')));
   const placements = useComposerFileUploads({ to: () => placeTarget.current(), setAttachments: setAttachmentsState, translate });
-  const placeAttachments = useCallback(async (to: () => Promise<TurnFileTarget>, placed: Map<File, TurnFile>) => {
+  const placeAttachments = useCallback(async (to: () => Promise<FolderFileTarget>, placed: Map<File, LinkedFolderFile>) => {
     placeTarget.current = to;
     const entries = [...pendingAttachmentFilesRef.current].flatMap(([id, file]) => {
       const chip = attachmentsRef.current.find((attachment) => attachment.id === id);

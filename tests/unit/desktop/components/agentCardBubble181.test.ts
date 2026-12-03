@@ -6,6 +6,7 @@ import { ComposerCardView } from '../../../../apps/desktop/src/components/chat/C
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageBubble } from '../../../../apps/desktop/src/components/chat/MessageBubble'
 import { serializeComposerCard, type AgentCard } from '../../../../packages/core/src/shared/ui/agentCardModels'
+import { withFileLinkLines } from '../../../../packages/core/src/shared/ui/fileLinkLines'
 import { createNode, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../support/testHarness'
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '../../../../apps/desktop/src/lib/identityDirectoryBridge'
@@ -50,6 +51,7 @@ const CARD: AgentCard = {
   v: 1, type: 'task', text: '用一句话介绍你自己', agentUserId: 'agent-1', agentName: 'Codex 1', agentType: 'codex',
   sessionId: 'session-1', projectId: 'project-1', deviceId: 'device-1', machineLabel: 'This computer',
 }
+const BRIEF = 'b1f6e0c2-5a3e-4a1d-9c0e-2f4b7c9d8e11'
 const bubble = (msg: ReturnType<typeof message>, compactMobile = false) => createNode(MessageBubble, {
   msg, compactMobile, onReaction: vi.fn(), memberReadSeqs: {}, onQuote: vi.fn(), onForward: vi.fn(), onDelete: vi.fn(),
   showReadReceipt: true, readReceiptRead: 0, readReceiptTotal: 1,
@@ -270,10 +272,9 @@ describe('Agent card resource access', () => {
   })
 
   it('names the other owner and says it cannot be viewed, without opening a task', async () => {
-    await renderCard(false, { ...CARD, files: [
-      { itemId: 'brief', name: 'brief.pdf', mimeType: 'application/pdf', sizeBytes: 12 },
-      { itemId: 'notes', name: 'notes.txt', mimeType: 'text/plain', sizeBytes: 4 },
-    ] })
+    await renderCard(false, { ...CARD, text: withFileLinkLines(CARD.text, [
+      { itemId: BRIEF, name: 'brief.pdf' }, { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'notes.txt' },
+    ]) })
     const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
     expect(card.tagName).toBe('DIV')
     expect(card.textContent).toContain('无法查看 Colleague 的 Agent')
@@ -315,9 +316,9 @@ describe('Agent card resource access', () => {
   // A task's attachments are files in its agent's DM folder: the phone opens them by id, as it opens any chat file.
   it('opens a task attachment with the chat file opener, by its id, without opening the topic', async () => {
     const onOpenTopic = vi.fn(), onOpenFile = vi.fn()
-    const files = [{ itemId: 'brief', name: 'brief.csv', mimeType: 'text/csv', sizeBytes: 12 }]
+    const files = [{ itemId: BRIEF, name: 'brief.csv' }]
     await renderWithAppProviders(harness, createNode(MessageBubble, {
-      msg: message({ id: 'card-1', is_mine: true, content_type: 'card', content: serializeComposerCard({ ...CARD, files }) }),
+      msg: message({ id: 'card-1', is_mine: true, content_type: 'card', content: serializeComposerCard({ ...CARD, text: withFileLinkLines(CARD.text, files) }) }),
       onReaction: vi.fn(), memberReadSeqs: {}, onQuote: vi.fn(), onForward: vi.fn(), onDelete: vi.fn(), compactMobile: true, onOpenTopic, onOpenFile,
     }))
     const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
@@ -325,7 +326,7 @@ describe('Agent card resource access', () => {
     const file = card.querySelector<HTMLElement>('[data-testid="agent-card-file"]')!
     expect(file.textContent).toBe('brief.csv')
     await act(async () => { file.click() })
-    expect(onOpenFile).toHaveBeenCalledWith({ kind: 'file', fileName: 'brief.csv', mimeType: 'text/csv', sizeBytes: 12, source: { kind: 'item', itemId: 'brief' } })
+    expect(onOpenFile).toHaveBeenCalledWith({ kind: 'file', fileName: 'brief.csv', mimeType: 'text/csv', sizeBytes: 0, source: { kind: 'item', itemId: BRIEF } })
     expect(onOpenTopic).not.toHaveBeenCalled()
     await act(async () => { card.click() })
     expect(onOpenTopic).toHaveBeenCalledWith('card-1')

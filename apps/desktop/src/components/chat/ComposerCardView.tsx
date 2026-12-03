@@ -4,7 +4,9 @@ import { useTranslation } from 'react-i18next'
 import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation'
 import type { ComposerCard, QuestionCard, AgentCard } from '@gugu/core/shared/ui/agentCardModels'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
-import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
+import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
+import { attachmentKind } from '@gugu/core/shared/ui/attachmentType'
+import { readFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { composerCardCopy } from '../../lib/composerCardCopy'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { Check, Clock, Sparkles } from '@/lib/icons'
@@ -72,6 +74,8 @@ export function ComposerCardView({ card, isMine, isGroup, chatId, senderName, ti
   const place = useAgentCardPlace(session, owned, agent?.ownerDisplayName || senderName)
   const join = useMyAgentJoin(agentCardJoinChat(chatId, owned, isGroup, agent), session?.agentUserId ?? null)
   const status = useAgentDisplayStatuses(session ? [session.agentUserId] : [])[session?.agentUserId ?? '']
+  // A task's files are folder files linked after its words (`fileLinkLines`): drawn under the words, not as them.
+  const words = readFileLinkLines(card.text)
   return (
     <ComposerCardFrame
       cardType={card.type}
@@ -79,11 +83,11 @@ export function ComposerCardView({ card, isMine, isGroup, chatId, senderName, ti
       mark={agentCardMark(session)}
       title={agentCardTitle(card, t)}
       time={time}
-      text={card.text}
+      text={words.text}
       onOpen={agentCardOpenAction(session, owned, place.local, onOpenTopic)}
       links={!!onOpenFile}
     >
-      {agentCardFiles(session, onOpenFile)}
+      {agentCardFiles(session ? words.files : [], onOpenFile)}
       {agentCardRecipient(session, owned, place.label, identity, agentName, join, status, t)}
     </ComposerCardFrame>
   )
@@ -127,11 +131,12 @@ function agentCardOpenAction(session: AgentCard | null, owned: boolean, local: b
   return openable ? () => (onOpenTopic ? onOpenTopic() : openAgentCardSession(session, local === true)) : undefined
 }
 
-function agentCardFiles(session: AgentCard | null, onOpenFile?: (file: ParsedAttachment) => void) {
-  return session?.files?.length ? (
+function agentCardFiles(files: readonly LinkedFolderFile[], onOpenFile?: (file: ParsedAttachment) => void) {
+  return files.length ? (
     <span className="flex flex-col break-words text-[var(--font-caption)] text-[var(--muted-fg)]">
-      {session.files.map(file => {
-        const open = onOpenFile && (() => onOpenFile({ kind: isRenderableImage(file.name, file.mimeType) ? 'image' : 'file', fileName: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes, source: { kind: 'item', itemId: file.itemId } }))
+      {files.map(file => {
+        const mimeType = resolveFileMimeType({ name: file.name })
+        const open = onOpenFile && (() => onOpenFile({ kind: attachmentKind({ fileName: file.name, mimeType }), fileName: file.name, mimeType, sizeBytes: 0, source: { kind: 'item', itemId: file.itemId } }))
         return open
           ? <span key={file.itemId} role="link" tabIndex={0} data-testid="agent-card-file" className="cursor-pointer hover:underline"
             onClick={event => { event.stopPropagation(); open() }} onKeyDown={event => { if (event.key === 'Enter') { event.stopPropagation(); open() } }}>{file.name}</span>

@@ -6,7 +6,8 @@ import { AttachmentsError, commitAttachment, forwardAttachment, shareAttachment,
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import { attachmentsEndpoint, commitPreparedChatAttachment, prepareChatAttachment, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
-import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
+import { parseAttachmentContent, resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
+import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import { topicService, type CreateTopicInput, type CreatedTopic } from '../lib/topics'
 // @@@send-outbox (#1762 洞③/#1941) — outbox 与 chat store 的接线层(卫星,参照 chatRealtimeMutations
 // 的 mutators-bag 抽法):乐观行构造、状态迁移落 UI、送达连带动作(水位/预览/agent 运行态点亮)、
@@ -504,11 +505,13 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       await outbox.enqueue(record)
       io.appendMessage(outboxRecordToMessage(record, io.user()!))
       const card = !file && source.content_type === 'card' ? parseComposerCard(source.content) : null
-      if (card?.type !== 'task' || !card.files?.length) return
+      // A task's files are folder files linked after its words: each goes along as a copy, like a forwarded file.
+      const cardFiles = card?.type === 'task' ? readFileLinkLines(card.text).files.map(file => ({ ...file, mimeType: resolveFileMimeType({ name: file.name }) })) : []
+      if (!cardFiles.length) return
       const [{ resolveFile, fileReader, fileReadSignal }, { snapshotBlob }, { placeholderRow }] = await Promise.all([
         import('../lib/fileAccess'), import('@gugu/core/shared/fileResolver'), import('../components/chat/sendAttachmentBatch'),
       ])
-      for (const ref of card.files) {
+      for (const ref of cardFiles) {
         let row: Awaited<ReturnType<typeof placeholderRow>> | undefined
         try {
           const resolved = await resolveFile({ item_id: ref.itemId }, fileReader(senderUserId), { signal: fileReadSignal() })

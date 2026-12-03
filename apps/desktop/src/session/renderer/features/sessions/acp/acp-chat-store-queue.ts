@@ -51,7 +51,7 @@ function queuedPromptModels(store: QueueHost): QueuedPrompt[] {
   return [...store.session?.sessionState.current().queuedPrompts ?? [],
     ...store._senderInputs.filter(input => input.sendQueue).sort((a, b) => a.sendQueue!.order - b.sendQueue!.order).map(input => ({
       id: input.id, text: input.text, origin: 'manual' as const, createdAt: input.createdAt, updatedAt: input.createdAt,
-      ...(input.files ? { files: input.files } : {}), ...(input.attachments ? { attachments: input.attachments } : {}),
+      ...(input.attachments ? { attachments: input.attachments } : {}),
       ...(input.annotations ? { annotations: input.annotations } : {}),
       ...(input.sendQueue!.edit ? { queueEdit: input.sendQueue!.edit } : {}),
     }))];

@@ -6,13 +6,12 @@ import type { TranscriptTurn } from '../acp/models/turns/turn';
 import { HOST_PROMPT_HASH, nativePromptMeta, type HostPrompt } from '../acp/native-prompt';
 import { createSessionRecordSource, createSessionTimeline } from './index';
 
-// What the host sends for a task turn with a picture (`cell.ts`): the picture, the person's words if any, and the lines
-// the agent reads of the file sent with it (`attachmentPromptText`).
-const HINT = '[附件] shot.png (image/png)\n[Size] 4\n[Kind] image\n[Folder file gugu-file://item — show it again: message_send {file: "gugu-file://item"}]\n[Not on this computer. To read or change it: download_file {file: "gugu-file://item"}]';
-const FILE = { itemId: 'item', name: 'shot.png', mimeType: 'image/png', sizeBytes: 4 };
+// What the host sends for a task turn with a picture (`cell.ts`): the picture, the person's words if any, and host
+// context the person did not write (`hiddenContext`, such as a mentioned issue).
+const HINT = '[Issue #12 — read it with issue_view {number: 12}]';
 const PNG = 'iVBORw0KGgo=';
 const sent = (words: string) => [{ type: 'image', data: PNG, mimeType: 'image/png' }, ...(words ? [{ type: 'text', text: words }] : []), { type: 'text', text: HINT }];
-const receipt = (words: string): [string, HostPrompt] => [nativePromptMeta(sent(words))[HOST_PROMPT_HASH]!, { text: words, files: [FILE] }];
+const receipt = (words: string): [string, HostPrompt] => [nativePromptMeta(sent(words))[HOST_PROMPT_HASH]!, { text: words }];
 
 const THREAD = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
 const SESSION = '11111111-2222-4333-8444-555555555555';
@@ -51,7 +50,7 @@ async function record(harness: 'codex' | 'claude', prompts: string[], running = 
 }
 
 const users = (turns: readonly TranscriptTurn[]) => turns.flatMap((turn) => turn.items.flatMap((item) =>
-  item.kind === 'message' && item.role === 'user' ? [{ text: item.text, files: item.files?.map((file) => file.name) }] : []));
+  item.kind === 'message' && item.role === 'user' ? [{ text: item.text }] : []));
 
 describe.each(['codex', 'claude'] as const)('a %s record shows what the person sent with a picture', (harness) => {
   const providerSessionId = harness === 'codex' ? THREAD : SESSION;
@@ -63,8 +62,8 @@ describe.each(['codex', 'claude'] as const)('a %s record shows what the person s
       { sessionId: 'S', hostPrompts: (digest) => kept.get(digest) });
     try {
       const turns = timeline.getSnapshot({ limit: 100 }).turns;
-      expect(users(turns)).toEqual([{ text: '', files: ['shot.png'] }, { text: 'look at this', files: ['shot.png'] }]);
-      expect(JSON.stringify(turns)).not.toContain('download_file');
+      expect(users(turns)).toEqual([{ text: '' }, { text: 'look at this' }]);
+      expect(JSON.stringify(turns)).not.toContain('issue_view');
     } finally { timeline.dispose(); }
   });
 
@@ -90,9 +89,9 @@ describe.each(['codex', 'claude'] as const)('a %s record shows what the person s
 });
 
 describe('a running turn that sent only a picture', () => {
-  // The runtime's copy: the person's (empty) words and the file, with the receipt of what was sent (`cell.ts`).
+  // The runtime's copy: the person's (empty) words, with the receipt of what was sent (`cell.ts`).
   const runtime = { id: 'S:turn:live', seq: 0, initiator: 'user', items: [{ kind: 'message', id: 'S:turn:live:message:client-1', seq: 0,
-    role: 'user', text: '', files: [FILE], _meta: { guguClientMessageId: 'client-1', ...nativePromptMeta(sent('')) } }] } as TranscriptTurn;
+    role: 'user', text: '', _meta: { guguClientMessageId: 'client-1', ...nativePromptMeta(sent('')) } }] } as TranscriptTurn;
 
   it('is shown once, as the runtime holds it, and its record copy reads as sent once it ends', async () => {
     const root = await record('codex', [''], true);
@@ -101,7 +100,7 @@ describe('a running turn that sent only a picture', () => {
       timeline.syncActiveTurn(runtime);
       expect(timeline.getSnapshot({ limit: 100 }).turns.map((turn) => turn.id)).toEqual(['S:turn:live']);
       timeline.syncActiveTurn(null);
-      expect(users(timeline.getSnapshot({ limit: 100 }).turns)).toEqual([{ text: '', files: ['shot.png'] }]);
+      expect(users(timeline.getSnapshot({ limit: 100 }).turns)).toEqual([{ text: '' }]);
     } finally { timeline.dispose(); }
   });
 

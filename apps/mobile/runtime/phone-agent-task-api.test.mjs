@@ -25,25 +25,27 @@ test('local history remains readable without live identity ownership while mutat
   assert.equal(admitted, 0)
 })
 
-test('admission keeps the caption and the files as sent, each with the lines its agent reads; replays and following text', async () => {
+test('admission sends the words as written (file links included); a legacy client\'s file lines follow its words; replays and following text', async () => {
   const store = { state: { jobs: {} }, save: async () => {} }
   const agent = { sessionId: randomUUID(), agentUserId: randomUUID() }
   const inputs = []
   const api = createPhoneTaskApi({ ownerId: randomUUID(), store, findSession: () => agent, verifyAgent: async () => {},
     admit: async input => { if (!store.state.jobs[input.id]) { store.state.jobs[input.id] = input; inputs.push(input) } },
   })
-  const file = { itemId: randomUUID(), name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt (text/plain)' }
-  const input = { conversationId: agent.sessionId, text: 'original caption', clientRequestId: randomUUID(), files: [file] }
+  const itemId = randomUUID()
+  const input = { conversationId: agent.sessionId, text: `original caption\n\n[brief.txt](gugu-file://${itemId})`, clientRequestId: randomUUID() }
   const first = await api('sessionTimeline.sessionSend', [input], randomUUID())
   assert.deepEqual(Object.keys(first.value).sort(), ['accepted', 'admission', 'messageId'])
-  assert.equal(inputs[0].prompt, 'original caption')
-  assert.deepEqual(inputs[0].files, input.files)
+  assert.equal(inputs[0].prompt, input.text)
+  assert.equal('files' in inputs[0], false)
   assert.equal(inputs[0].clientMessageId, input.clientRequestId)
   assert.deepEqual(await api('sessionTimeline.sessionSend', [input], randomUUID()), first)
+  const legacy = { conversationId: agent.sessionId, text: 'old caption', clientRequestId: randomUUID(), files: [{ itemId, name: 'brief.txt', promptText: '[附件] brief.txt (text/plain)' }] }
+  const old = await api('sessionTimeline.sessionSend', [legacy], randomUUID())
+  assert.equal(inputs[1].prompt, 'old caption\n\n[附件] brief.txt (text/plain)')
+  assert.deepEqual(await api('sessionTimeline.sessionSend', [legacy], randomUUID()), old)
   await api('sessionTimeline.sessionSend', [{ conversationId: agent.sessionId, text: 'following text', clientRequestId: randomUUID() }], randomUUID())
-  assert.equal(inputs[1].prompt, 'following text')
-  await assert.rejects(api('sessionTimeline.sessionSend', [{ ...input, clientRequestId: randomUUID(), files: [{ itemId: file.itemId }] }], randomUUID()), { code: 'invalid_args' })
-  assert.equal(await api('sessionTimeline.prefetchFiles', [{ conversationId: agent.sessionId, files: [file] }], randomUUID()), null)
+  assert.equal(inputs[2].prompt, 'following text')
 })
 
 test('admission keeps comments beside the words, refuses a malformed one, and a replay with other comments is not the same input', async () => {

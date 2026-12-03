@@ -4,21 +4,31 @@ import { stableId, uuid } from './phone-agent-store.mjs'
 import { SessionInputAdmissionError } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 import { retryInterruptedPhoneJob } from './phone-agent-retry.mjs'
 import { turnAnnotationSchema } from '../../../packages/session-core/src/acp/models/turn-annotations.ts'
-import { turnFileSchema } from '../../../packages/session-core/src/acp/models/turn-files.ts'
 
 const failure = (code, message) => new SessionInputAdmissionError(message, 'rejected', code)
 const timelineReads = { sessionSnapshot: 'snapshot', sessionAfter: 'after', sessionOlder: 'older' }
 const methods = new Set([...Object.keys(timelineReads), 'sessionQueue', 'sessionSend', 'sessionRetry', 'sessionRespond', 'sessionOptions', 'sessionSetOption', 'sessionReloadModel'])
 
 const inputId = (ownerId, sessionId, clientId) => stableId('phone-task-input', ownerId, sessionId, clientId)
-// Comments join the fingerprint only when sent, so inputs admitted before them keep their fingerprints.
-const inputFingerprint = (text, files, annotations = []) => stableId('phone-task-input-body', JSON.stringify([text.trim(), files.map((file) => file.itemId),
+// Comments join the fingerprint only when sent, so inputs admitted before them keep their fingerprints. The empty list
+// stands where a turn's files were listed before they were linked in its words: inputs without files keep theirs too.
+const inputFingerprint = (text, annotations = []) => stableId('phone-task-input-body', JSON.stringify([text.trim(), [],
   ...(annotations.length ? [{ annotations }] : [])]))
+/**
+ * @@@legacy-shim - a client released before a turn's files were linked in its words sends them beside the words
+ * (`files`), each with the lines its agent reads (`promptText`): those lines go after the words, as such a host read
+ * them. Remove with the desktop host's `withLegacyTurnFiles`, once clients from before this change are under 5% of
+ * 14-day heartbeats.
+ */
+const inputText = (input) => {
+  const lines = Array.isArray(input.files) ? input.files.flatMap((file) => typeof file?.promptText === 'string' && file.promptText.trim() ? [file.promptText] : []) : []
+  return lines.length ? [input.text.trim(), ...lines].filter(Boolean).join('\n\n') : input.text
+}
 /** Only a matching actual input job proves admission; a renderer upload flag cannot. */
 export function phoneTaskInputReceipt(store, ownerId, agentUserId, input) {
   const existing = store.state.jobs[inputId(ownerId, input.conversationId, input.clientRequestId)]
   if (!existing) return null
-  return existing.agentUserId === agentUserId && existing.inputFingerprint === inputFingerprint(input.text, input.files ?? [], input.annotations ?? []) ? 'accepted' : 'uncertain'
+  return existing.agentUserId === agentUserId && existing.inputFingerprint === inputFingerprint(inputText(input), input.annotations ?? []) ? 'accepted' : 'uncertain'
 }
 
 /** Task-page methods share the native and remote taskhost.call transport. No DM or workspace
@@ -27,18 +37,18 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
   const admitting = new Map()
   const send = async (input, requestId) => {
     if (input.steerIfBusy) throw failure('unsupported', '手机任务当前不支持立即插话，请保留排队消息或取消后再发送')
-    if (input.files !== undefined && !turnFileSchema.array().safeParse(input.files).success) throw failure('invalid_args', '附件无效')
-    const files = input.files ?? []
     if (input.annotations !== undefined && !turnAnnotationSchema.array().safeParse(input.annotations).success) throw failure('invalid_args', '评论无效')
     const annotations = input.annotations ?? []
-    if (typeof input.text !== 'string' || (!input.text.trim() && !files.length && !annotations.length)) throw failure('invalid_args', '请先填写任务内容')
+    if (typeof input.text !== 'string') throw failure('invalid_args', '请先填写任务内容')
+    const text = inputText(input)
+    if (!text.trim() && !annotations.length) throw failure('invalid_args', '请先填写任务内容')
     let clientId, sessionId
     try {
       clientId = input.clientRequestId ? uuid(input.clientRequestId, 'clientRequestId') : requestId ?? randomUUID()
       sessionId = uuid(typeof input.conversationId === 'string' ? input.conversationId.replace(/^session:/, '') : input.conversationId, 'session_id')
     } catch (error) { throw failure('invalid_args', error.message) }
     const id = inputId(ownerId, sessionId, clientId)
-    const fingerprint = inputFingerprint(input.text, files, annotations)
+    const fingerprint = inputFingerprint(text, annotations)
     const pending = admitting.get(id)
     if (pending) {
       if (pending.fingerprint !== fingerprint) throw new SessionInputAdmissionError('原消息尚在确认，不能更换内容', 'uncertain', 'invalid_args')
@@ -55,8 +65,8 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
       } else {
         const agent = findSession(sessionId)
         await verifyAgent(agent.agentUserId)
-        // The person's words, and the files sent with them: each carries the lines the agent reads (`promptText`).
-        await admit({ id, agentUserId: agent.agentUserId, clientMessageId: clientId, inputFingerprint: fingerprint, prompt: input.text.trim(), ...(files.length ? { files } : {}), ...(annotations.length ? { annotations: structuredClone(annotations) } : {}), route: { kind: 'task', senderUserId: ownerId, personalAdmission: 'owner-input' } })
+        // The person's words; the files sent with them are linked in them (`fileLinkLines`).
+        await admit({ id, agentUserId: agent.agentUserId, clientMessageId: clientId, inputFingerprint: fingerprint, prompt: text.trim(), ...(annotations.length ? { annotations: structuredClone(annotations) } : {}), route: { kind: 'task', senderUserId: ownerId, personalAdmission: 'owner-input' } })
       }
       return { accepted: true, messageId: id, admission: 'accepted' }
     })()

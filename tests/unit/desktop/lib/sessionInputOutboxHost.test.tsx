@@ -10,7 +10,6 @@ import { SessionInputQueue } from '../../../../apps/desktop/src/components/chat/
 import { updateDeviceSessions } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { messageQuoteText, readMessageQuote } from '@gugu/core/shared/ui/messageQuote'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
-import { SESSION_ATTACHMENT_PROTOCOL } from '@gugu/session-core/session-record/contract'
 import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 
@@ -28,7 +27,7 @@ vi.mock('../../../../apps/desktop/src/components/session-watch/sessionpage-rpc',
   if (!reply.ok) throw new SessionInputAdmissionError(reply.error.message, sessionInputAdmission(reply.error), reply.error.code)
   return reply.value
 } }))
-vi.mock('../../../../apps/desktop/src/mobile/local-agent/phoneHostRpc', () => ({ invokePhoneHost: async (_device: string, _channel: string, [request]: [{ conversationId: string; text: string; clientRequestId: string; files?: unknown[] }]) => {
+vi.mock('../../../../apps/desktop/src/mobile/local-agent/phoneHostRpc', () => ({ invokePhoneHost: async (_device: string, _channel: string, [request]: [{ conversationId: string; text: string; clientRequestId: string }]) => {
   await scope.send(request)
   return { accepted: true }
 } }))
@@ -37,7 +36,7 @@ vi.mock('../../../../apps/desktop/src/hooks/useLocalSessionDirectory', () => ({ 
 vi.mock('../../../../apps/desktop/src/lib/sessionSendQueueHost', () => ({ watchSessionSendQueues: () => () => {} }))
 // The host also registers the App-notice kind; its cloud client is another subject.
 vi.mock('../../../../apps/desktop/src/lib/outbox/legacy', () => ({ importLegacyWrites: async () => {} }))
-vi.mock('../../../../apps/desktop/src/session/renderer/localization/locale-store', async original => ({ ...await original<object>(), translateSessionMessage: (key: string, values?: { count: number }) => key === 'composer.attachmentHostUpdateRequired' ? 'Update the task host to send attachments' : key === 'composer.annotationHostUpdateRequired' ? 'Update the task host to send comments' : key === 'composer.attachmentsNotSent' ? `(${values!.count} attachments could not be included after the upgrade. Please send them again.)` : 'Waiting for host; sends automatically' }))
+vi.mock('../../../../apps/desktop/src/session/renderer/localization/locale-store', async original => ({ ...await original<object>(), translateSessionMessage: (key: string) => key === 'composer.attachmentHostUpdateRequired' ? 'Update the task host to send attachments' : key === 'composer.annotationHostUpdateRequired' ? 'Update the task host to send comments' : 'Waiting for host; sends automatically' }))
 let harness: ReturnType<typeof createReactHarness>
 let core: ReturnType<typeof installOutboxCore> | undefined
 /** The window's one outbox for the case's account (the app's comes from the replica); OutboxHost registers the kinds. */
@@ -163,135 +162,72 @@ describe('native input shell lifecycle', () => {
     expect(status!.querySelector('button')).not.toBeNull()
     expect(harness.container.querySelector('[data-native-input-id="unanswered"] [data-send-state="waiting"]')).toBeNull()
   })
-  it.each([[1, REMOTE_PROTOCOL_VERSION]])('refuses enqueue when the online host advertises input %s and protocol %s', async (version, protocol) => {
-    signIn(`attachment-version-${version}-${protocol}`)
-    scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: { remote_protocol: protocol } }]
-    updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'attachment-session', nativeInputVersion: version } as never] })
-    await harness.render(<><SessionInputOutboxHost accountId={scope.owner} /><SessionInputQueue sessionId="attachment-session" waitingForConnection={false} /></>)
-    await act(async () => { await expect(enqueueSessionInput({ deviceId: 'host-a', sessionId: 'attachment-session', text: 'read the file', files: [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }] })).rejects.toThrow('Update the task host to send attachments') })
-    expect(rows()).toEqual([])
-    expect(scope.send).not.toHaveBeenCalled()
-  })
-
-  it.each(['electron', 'web'])('sends desktop files with explicit input v2 despite missing or stale heartbeat protocol (%s)', async platform => {
+  it.each(['electron', 'web'])('sends to a desktop with explicit input v2 despite missing or stale heartbeat protocol (%s)', async platform => {
     scope.platform = platform
     signIn(`desktop-files-${platform}`)
     scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: {} }]
     scope.send.mockImplementation(async (request: { clientMessageId: string }) => ({ ok: true, value: { accepted: 'started', clientMessageId: request.clientMessageId } }))
     updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'desktop-files', nativeInputVersion: 2 } as never] })
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    const files = [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }]
+    const caption = 'caption\n\n[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)'
     await act(async () => {
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'desktop-files', text: 'caption', files })
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'desktop-files', text: caption })
       await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'desktop-files', text: 'following text' })
       await kick()
     })
-    expect(scope.send.mock.calls.map(([request]) => request.text)).toEqual(['caption', 'following text'])
-    expect(scope.send.mock.calls[0][0].files).toEqual(files)
+    expect(scope.send.mock.calls.map(([request]) => request.text)).toEqual([caption, 'following text'])
     expect(rows()).toEqual([])
     scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: { remote_protocol: REMOTE_PROTOCOL_VERSION - 1 } }]
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    await act(async () => { await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'desktop-files', text: 'after host upgrade', files }); await kick() })
-    expect(scope.send.mock.calls[2][0].files).toEqual(files)
+    await act(async () => { await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'desktop-files', text: 'after host upgrade' }); await kick() })
+    expect(scope.send.mock.calls[2][0].text).toBe('after host upgrade')
   })
 
-  it('waits for the desktop input advertisement, then drains files and later text when v2 arrives', async () => {
+  it('waits for the desktop input advertisement, then drains the input and later text when v2 arrives', async () => {
     signIn('desktop-input-advertisement')
     scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: {} }]
     scope.send.mockImplementation(async (request: { clientMessageId: string }) => ({ ok: true, value: { accepted: 'started', clientMessageId: request.clientMessageId } }))
     updateDeviceSessions('host-a', { cached: false, sessions: [] })
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    const files = [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }]
+    const caption = 'caption\n\n[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)'
     await act(async () => {
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'unknown-input', text: 'caption', files })
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'unknown-input', text: caption })
       await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'unknown-input', text: 'following text' })
       await kick()
     })
     expect(scope.send).not.toHaveBeenCalled()
     updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'unknown-input', nativeInputVersion: 2 } as never] })
     await act(async () => { await kick() })
-    expect(scope.send.mock.calls.map(([request]) => request.text)).toEqual(['caption', 'following text'])
-    expect(scope.send.mock.calls[0][0].files).toEqual(files)
+    expect(scope.send.mock.calls.map(([request]) => request.text)).toEqual([caption, 'following text'])
     expect(rows()).toEqual([])
   })
 
-  it.each([undefined, SESSION_ATTACHMENT_PROTOCOL - 1])('drains queued files as caption plus count when a phone returns with protocol %s', async protocol => {
-    signIn(`old-phone-${protocol}`)
-    scope.devices = []
-    scope.phones = [{ device_id: 'phone', is_online: false, capabilities: { host_kind: 'phone' } }]
-    scope.send.mockResolvedValue(undefined)
-    await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    await act(async () => {
-      await enqueueSessionInput({ deviceId: 'phone', sessionId: 'phone-task', text: 'phone caption', files: [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }] })
-      await enqueueSessionInput({ deviceId: 'phone', sessionId: 'phone-task', text: 'following text' })
-    })
-    scope.phones = [{ device_id: 'phone', is_online: true, capabilities: { host_kind: 'phone', ...(protocol !== undefined ? { remote_protocol: protocol } : {}) } }]
-    await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    await act(async () => { await kick() })
-    expect(scope.send.mock.calls[0][0].text).toMatch(/^phone caption\n\n.*1 attachments/)
-    expect(scope.send.mock.calls[0][0]).not.toHaveProperty('files')
-    expect(scope.send.mock.calls[1][0].text).toBe('following text')
-    expect(rows()).toEqual([])
-  })
-
-  it('keeps phone task files compatible at protocol 16 when the desktop learns resumable uploads', async () => {
-    signIn('phone-stable-attachment-protocol')
-    scope.devices = [{ device_id: 'phone-16', is_online: true, capabilities: { host_kind: 'phone', remote_protocol: SESSION_ATTACHMENT_PROTOCOL } }];
-    scope.phones = scope.devices as typeof scope.phones;
-    await harness.render(<SessionInputOutboxHost accountId={scope.owner} />);
-    const files = [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }];
-    await act(async () => { scope.send.mockResolvedValue({ accepted: true }); await enqueueSessionInput({ deviceId: 'phone-16', sessionId: 'phone-task', text: 'phone caption', files }); await kick(); });
-    expect(scope.send.mock.calls[0][0]).toMatchObject({ text: 'phone caption', files });
-  });
-
-  it('hands files to the reconnecting host, preserving its caption and draining later text', async () => {
+  it('hands a queued input to the reconnecting host, preserving its words and draining later text', async () => {
     signIn('expired-attachment-owner')
     scope.devices = [{ device_id: 'host-a', is_online: false, capabilities: {} }]
-    scope.send.mockImplementation(async (request: { clientMessageId: string; text: string; files?: unknown[] }) => ({ ok: true, value: { accepted: 'started', clientMessageId: request.clientMessageId } }))
+    scope.send.mockImplementation(async (request: { clientMessageId: string; text: string }) => ({ ok: true, value: { accepted: 'started', clientMessageId: request.clientMessageId } }))
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
     await act(async () => {
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'expired-task', text: 'original caption', files: [{ itemId: 'gone', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }] })
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'expired-task', text: 'caption\n\n[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)' })
       await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'expired-task', text: 'following text' })
     })
     scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: { remote_protocol: REMOTE_PROTOCOL_VERSION } }]
     updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'expired-task', nativeInputVersion: 2 } as never] })
     await act(async () => { await harness.render(<SessionInputOutboxHost accountId={scope.owner} />); await kick() })
-    expect(scope.send.mock.calls.map(([request]) => request.text)).toEqual(['original caption', 'following text'])
+    expect(scope.send.mock.calls.map(([request]) => request.text)).toEqual(['caption\n\n[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)', 'following text'])
     expect(rows()).toEqual([])
     expect(toast).not.toHaveBeenCalled()
   })
 
-  it('sends the caption and omission count on reconnect to an old host, then drains following text', async () => {
-    signIn('attachment-reconnect-owner')
-    scope.devices = [{ device_id: 'host-a', is_online: false, capabilities: {} }]
-    scope.send.mockImplementation(async (request: { clientMessageId: string; text: string }) => ({ ok: true, value: { accepted: 'started', clientMessageId: request.clientMessageId } }))
-    await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    await act(async () => {
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'reconnected-task', text: 'read the file', files: [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }] })
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'reconnected-task', text: 'following text' })
-    })
-    expect(scope.send).not.toHaveBeenCalled()
-    scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: {} }]
-    updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'reconnected-task', nativeInputVersion: 1 } as never] })
-    await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    await vi.waitFor(() => expect(scope.send).toHaveBeenCalledTimes(2))
-    const sent = scope.send.mock.calls.map(call => call[0])
-    expect(sent[0].text).toMatch(/^read the file\n\n.*1 attachments/)
-    expect(sent[0]).not.toHaveProperty('files')
-    expect(sent[1].text).toBe('following text')
-    await vi.waitFor(async () => expect(rows()).toEqual([]))
-  })
-
-  it('retains files and the typed host refusal while custody has not been acknowledged', async () => {
+  it('retains the input and the typed host refusal while custody has not been acknowledged', async () => {
     signIn('attachment-failure-owner')
     scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: { remote_protocol: REMOTE_PROTOCOL_VERSION } }]
     updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'attachment-failure', nativeInputVersion: 2 } as never] })
     scope.send.mockResolvedValue({ ok: false, error: { message: '2 件附件没取到，请重试' } })
     await harness.render(<><SessionInputOutboxHost accountId={scope.owner} /><SessionInputQueue sessionId="attachment-failure" waitingForConnection={false} /></>)
-    const files = ['a', 'b'].map(itemId => ({ itemId, name: `${itemId}.txt`, mimeType: 'text/plain', sizeBytes: 3, promptText: `[附件] ${itemId}.txt` }))
-    await act(async () => { await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'attachment-failure', text: 'read the files', files }) })
-    await vi.waitFor(async () => expect(rows()[0]).toMatchObject({ files, failure: { code: 'send-failed', message: '2 件附件没取到，请重试' } }))
-    expect(scope.send).toHaveBeenCalledWith(expect.objectContaining({ files }))
+    await act(async () => { await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'attachment-failure', text: 'read the files' }) })
+    await vi.waitFor(async () => expect(rows()[0]).toMatchObject({ failure: { code: 'send-failed', message: '2 件附件没取到，请重试' } }))
+    expect(scope.send).toHaveBeenCalledWith(expect.objectContaining({ text: 'read the files' }))
     expect(rows()[0]?.text).toBe('read the files')
   })
   // A session on this computer may be named by this computer's own device id (the assistant task pane does): its own

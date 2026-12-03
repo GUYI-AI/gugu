@@ -26,7 +26,7 @@ export async function changeConversationQueue(sessionId: string, action: Session
   if (!prompt) throw new Error('The queued message is no longer available');
   if (action.kind === 'edit') {
     if (!action.text.trim()) throw new Error('The queued message is empty');
-    return requireSuccess(client.editQueuedPrompt({ sessionId, id: prompt.id, input: { text: editedConversationQueueText(prompt.text, action.text), hiddenContext: prompt.hiddenContext, attachments: prompt.attachments, files: prompt.files, annotations: prompt.annotations, origin: prompt.origin }, queueEdit: action.queueEdit ?? null }));
+    return requireSuccess(client.editQueuedPrompt({ sessionId, id: prompt.id, input: { text: editedConversationQueueText(prompt.text, action.text), hiddenContext: prompt.hiddenContext, attachments: prompt.attachments, annotations: prompt.annotations, origin: prompt.origin }, queueEdit: action.queueEdit ?? null }));
   }
   const target = { sessionId, id: prompt.id };
   if (action.kind === 'delete') return requireSuccess(client.deleteQueuedPrompt(target));

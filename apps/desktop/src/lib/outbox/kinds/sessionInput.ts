@@ -47,8 +47,6 @@ function inputOf(item: OutboxItem<SessionSend>): SessionInput {
 }
 
 export function sessionInputKind(deps: {
-  /** Before each attempt: the input as this host can take it (files it cannot receive become a note in the text). */
-  prepare(input: SessionInput): Promise<SessionInput>
   /** Hands the input to its host; throws SessionInputFailureError / an admission error when it is not taken. */
   send(input: SessionInput): Promise<void>
   onState?(input: SessionInput, state: OutboxItem['state']): void
@@ -62,9 +60,6 @@ export function sessionInputKind(deps: {
     name: SESSION_INPUT,
     lane: (send) => `session:${send.deviceId ?? 'local'}/${send.sessionId}`,
     timeoutMs: HOST_ANSWER_MS,
-    async prepare(item) {
-      return { ...item, payload: sendOf(await deps.prepare(inputOf(item))) }
-    },
     async send(item) {
       // A host that took the input and failed afterwards (a notification) still took it.
       try { await deps.send(inputOf(item)) } catch (error) { if (sessionInputAdmission(error) !== 'accepted') throw error }
@@ -120,14 +115,14 @@ function write<T>(operation: () => Promise<T>): Promise<T> {
 }
 const sessionRows = (sessionId: string) => state().rows.filter(row => row.sessionId === sessionId)
 
-/** Checked before an input is taken (a host too old for its files refuses here, before it is queued). */
-let beforeEnqueue: (input: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'files' | 'attachments' | 'annotations'>) => void = () => {}
+/** Checked before an input is taken (a host too old for its comments refuses here, before it is queued). */
+let beforeEnqueue: (input: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations'>) => void = () => {}
 export function setSessionInputEnqueueCheck(check: typeof beforeEnqueue): () => void {
   beforeEnqueue = check
   return () => { if (beforeEnqueue === check) beforeEnqueue = () => {} }
 }
 
-export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'files' | 'attachments' | 'annotations' | 'queued' | 'baseline' | 'afterTurnId' | 'sendQueue'> & { composer?: true }): Promise<SessionInput> {
+export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations' | 'queued' | 'baseline' | 'afterTurnId' | 'sendQueue'> & { composer?: true }): Promise<SessionInput> {
   return write(async () => {
     beforeEnqueue(target)
     const { composer, ...body } = target

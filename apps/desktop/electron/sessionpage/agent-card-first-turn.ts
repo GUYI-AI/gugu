@@ -28,7 +28,6 @@ interface AgentCardFirstTurnInput {
   chatId: string
   messageId: string
   text: string
-  files?: import('@gugu/session-core/session-record/contract').TurnFile[]
   deviceId: string
   machineLabel: string
   senderIdentities: Map<string, GuguIdentity>
@@ -71,7 +70,6 @@ async function writeAgentCard(input: AgentCardFirstTurnInput, chat: AgentCardCha
       v: 1,
       type: 'task',
       text,
-      ...(input.files?.length ? { files: input.files } : {}),
       agentUserId: input.agentUserId,
       agentName: agent.name,
       agentType: agent.agent_type,

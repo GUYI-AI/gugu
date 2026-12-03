@@ -39,11 +39,12 @@ import { connectionStateOf } from '@/components/connection/connectionState'
 import { IconButton } from '@/components/ui/IconButton'
 import { RefreshCw } from '@/lib/icons'
 import { useCloudComputerWake } from '../../hooks/useWakeCloudComputer'
-import { guguReasonInText, remoteFailureKind, type TurnFile } from '@gugu/session-core/session-record/contract'
+import { guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-record/contract'
+import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { guguReasonText } from '@renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { SessionpageRpcError, createSession, createPhoneSession, ensureAgentChatOn } from '../../components/session-watch/sessionpage-rpc'
-import { placeTurnFile, type TurnFileTarget } from '@/lib/attachmentsEndpoint'
+import { placeFolderFile, type FolderFileTarget } from '@/lib/attachmentsEndpoint'
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { enqueueSessionInput } from '@/lib/outbox/kinds/sessionInput'
 import { refreshFailure, useReplica } from '@/lib/replica'
@@ -92,7 +93,7 @@ function describe(err: unknown): string {
  * that went into the DM: that send places only the others, ❌ these again.
  */
 const createdAwaitingFiles = new Map<string, {
-  deviceId: string; request: SessionpageSessionCreateRequest; result: SessionpageSessionCreateResult; placed: Map<File, TurnFile>
+  deviceId: string; request: SessionpageSessionCreateRequest; result: SessionpageSessionCreateResult; placed: Map<File, LinkedFolderFile>
 }>()
 
 /** The machine a draft's session was made on while its first turn waits for its files; none, no such session. */
@@ -105,9 +106,9 @@ function awaitingDeviceId(draftKey: string | null): string | null {
  * attachment id: an edited picture keeps its id and is a new file); a file it has is not placed again. Every placement
  * settles before a failure is said, so each that went in is recorded.
  */
-async function placeTurnFiles(files: readonly File[], to: TurnFileTarget, placed: Map<File, TurnFile>): Promise<TurnFile[]> {
+async function placeFolderFiles(files: readonly File[], to: FolderFileTarget, placed: Map<File, LinkedFolderFile>): Promise<LinkedFolderFile[]> {
   const placing = await Promise.allSettled(files.map(async (file) => {
-    if (!placed.has(file)) placed.set(file, await placeTurnFile(file, to))
+    if (!placed.has(file)) placed.set(file, await placeFolderFile(file, to))
   }))
   const failed = placing.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected')
   if (failed) throw failed.reason
@@ -121,14 +122,14 @@ async function placeTurnFiles(files: readonly File[], to: TurnFileTarget, placed
  */
 async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, owner, request, result, awaiting, files, text }: {
   draftKey: string | null; deviceId: string; phone: boolean; owner: string; request: SessionpageSessionCreateRequest
-  result: SessionpageSessionCreateResult; awaiting: { placed: Map<File, TurnFile> } | undefined; files: readonly File[]; text: string
+  result: SessionpageSessionCreateResult; awaiting: { placed: Map<File, LinkedFolderFile> } | undefined; files: readonly File[]; text: string
 }): Promise<{ id: string }> {
-  const placed = awaiting?.placed ?? new Map<File, TurnFile>()
+  const placed = awaiting?.placed ?? new Map<File, LinkedFolderFile>()
   if (draftKey) createdAwaitingFiles.set(draftKey, { deviceId, request, result, placed })
   const chatId = phone ? result.chatId : await ensureAgentChatOn(deviceId, { projectId: result.projectId, sessionId: result.conversationId })
   if (!chatId) throw new Error('The agent chat of this session is not available')
-  const turnFiles = await placeTurnFiles(files, { chatId, owner }, placed)
-  const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text, files: turnFiles })
+  const placedFiles = await placeFolderFiles(files, { chatId, owner }, placed)
+  const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text: withFileLinkLines(text, placedFiles) })
   if (draftKey) createdAwaitingFiles.delete(draftKey)
   return sent
 }
@@ -364,7 +365,7 @@ function CreateOnMachine({
         // created with none (`fileNames`), the files go into the DM, then the turn goes as any later one.
         const card = !phone && agentCardGroup && text && originals.length ? agentCardGroup.chatId : null
         const cardFiles = card
-          ? await placeTurnFiles(originals, { chatId: card, owner: ownerId! }, creationDraft ? creationDraft.cardFilesIn(card) : new Map())
+          ? await placeFolderFiles(originals, { chatId: card, owner: ownerId! }, creationDraft ? creationDraft.cardFilesIn(card) : new Map())
           : []
         const later = originals.length > 0 && !card
         // Created before, its first turn not sent yet (its files did not all go in): the same session, not another.
@@ -375,7 +376,7 @@ function CreateOnMachine({
           ...(phone && options.projects[0] ? { projectId: options.projects[0].id } : {}),
           ...(cwd ? { cwd } : {}),
           harness: selection.harness!,
-          prompt: text,
+          prompt: withFileLinkLines(text, cardFiles),
           // The host admits the first prompt under this id; the page's optimistic first bubble uses the same one.
           initialMessageId: crypto.randomUUID(),
           ...(selection.model ? { model: selection.model } : {}),
@@ -383,7 +384,6 @@ function CreateOnMachine({
           ...(selection.effort ? { effort: selection.effort } : {}),
           ...(creationThinking(models, selection).fastMode !== undefined ? { fastMode: creationThinking(models, selection).fastMode } : {}),
           ...(agentCardGroup ? { chatId: agentCardGroup.chatId, taskChatId: agentCardGroup.chatId } : {}),
-          ...(cardFiles.length ? { files: cardFiles } : {}),
           ...(later ? { fileNames: originals.map((file) => file.name || 'file') } : {}),
         }
         if (phone && !awaiting) {

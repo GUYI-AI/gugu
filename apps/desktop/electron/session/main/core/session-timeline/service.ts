@@ -1,7 +1,7 @@
 import { buildSessionPermissionOptions, PERMISSION_OPTIONS_UNREADABLE } from '@shared/session-permission-options';
 import { nativePublicationFailures, nativePublicationResult } from '../sessions/native-publication-host';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
-import { turnAnnotationSchema, promptAttachmentSchema, turnFileSchema } from '@gugu/session-core/acp/client';
+import { turnAnnotationSchema, promptAttachmentSchema } from '@gugu/session-core/acp/client';
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
 import { priorInputAdmission, sameInput, type InputAdmissionPayload } from './input-admission';
 import { resetAsks, respond as respondAsk, respondQuestion as respondAskQuestion, withdrawAll } from '../asks/ask';
@@ -764,17 +764,16 @@ export async function send(input: InputAdmissionPayload, admissionFence?: () => 
 
 type InputRequestError = { code: string; message: string };
 
-function invalidSendInput({ clientMessageId, text, files, attachments, annotations, steerIfBusy }: InputAdmissionPayload): InputRequestError | undefined {
+function invalidSendInput({ clientMessageId, text, attachments, annotations, steerIfBusy }: InputAdmissionPayload): InputRequestError | undefined {
   if (steerIfBusy !== undefined && steerIfBusy !== true) return { code: 'invalid_request', message: '插话意图无效' };
-  if ((files !== undefined && !turnFileSchema.array().safeParse(files).success)
-    || (attachments !== undefined && !promptAttachmentSchema.array().safeParse(attachments).success)) {
+  if (attachments !== undefined && !promptAttachmentSchema.array().safeParse(attachments).success) {
     return { code: 'invalid_request', message: '附件引用无效' };
   }
   if (annotations !== undefined && !turnAnnotationSchema.array().safeParse(annotations).success) return { code: 'invalid_request', message: '评论无效' };
   if (clientMessageId !== undefined && (!clientMessageId.trim() || clientMessageId.length > 256)) {
     return { code: 'invalid_request', message: '消息标识无效' };
   }
-  if (!text.trim() && !files?.length && !attachments?.length && !annotations?.length) {
+  if (!text.trim() && !attachments?.length && !annotations?.length) {
     return { code: 'empty_text', message: '消息是空的' };
   }
 }
@@ -793,13 +792,13 @@ function checkSendAdmission(input: InputAdmissionPayload, rejection?: InputReque
 }
 
 function sendToRuntimeFork(
-  { conversationId, text, clientMessageId, files, attachments, annotations, steerIfBusy }: InputAdmissionPayload,
+  { conversationId, text, clientMessageId, attachments, annotations, steerIfBusy }: InputAdmissionPayload,
   admissionFence?: () => void,
 ): InputAdmissionResult {
   try {
     admissionFence?.();
     sessionLife().enqueue({ sessionId: conversationId, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'ordinary',
-      delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(files?.length ? { files } : {}), ...(attachments?.length ? { attachments } : {}),
+      delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
         ...(annotations?.length ? { annotations } : {}) } });
     return { ok: true, value: { accepted: 'queued', admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
   } catch (error) {

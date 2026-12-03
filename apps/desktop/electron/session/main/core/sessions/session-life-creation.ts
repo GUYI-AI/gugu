@@ -56,7 +56,6 @@ export function enqueueCreationTurns(session: CreationTurns, context: NativePubl
     life.enqueue({
       sessionId: session.id, messageId, text: turn.text, kind: turn.kind ?? 'ordinary',
       ...(context && !landsFirst && !turn.kind && (!turn.origin || turn.origin === 'manual') ? { personalPublication: context } : {}),
-      ...(turn.files?.length ? { delivery: { queue: true, files: turn.files } } : {}),
       turn: index === 0 && landsFirst ? { kind: 'chat-page-first-turn' }
         : { kind: 'prompt', origin: turn.origin, ...(turn.hiddenContext ? { hiddenContext: turn.hiddenContext } : {}) },
     });

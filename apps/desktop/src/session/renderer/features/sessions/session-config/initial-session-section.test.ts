@@ -88,7 +88,7 @@ const mocks = vi.hoisted(() => ({
   /** 访达拖进来的那条真路径;粘贴进来的是空串(Chromium 给不出路径)。 */
   droppedPath: '',
   /** 放进会话文件夹那一步(P3):只在发首轮时由 placeAttachments 发起。 */
-  placeTurnFile: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` })),
+  placeFolderFile: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, name: file.name })),
   editorText: '',
   editorApi: {
     focus: vi.fn(),
@@ -547,7 +547,7 @@ vi.mock('@renderer/lib/ipc', () => {
   };
 });
 
-vi.mock('@/lib/attachmentsEndpoint', () => ({ placeTurnFile: mocks.placeTurnFile }));
+vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: mocks.placeFolderFile }));
 
 vi.mock('@renderer/utils/logger', () => ({
   log: { warn: vi.fn(), error: vi.fn() },
@@ -1073,8 +1073,7 @@ describe('useInitialSessionState', () => {
     await act(async () => latestCreation?.handleCreateSession());
     expect(mocks.createSession).toHaveBeenCalledOnce();
     expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
-    expect(mocks.sendMessage.mock.calls.map(([message]) => message.text)).toEqual(['original caption', 'original caption']);
-    expect(mocks.sendMessage.mock.calls[1]?.[0].delivery.files).toHaveLength(1);
+    expect(mocks.sendMessage.mock.calls.map(([message]) => message.text)).toEqual(Array(2).fill('original caption\n\n[original.txt](gugu-file://item-original.txt)'));
     expect(latestState?.prompt).toBe('new caption');
     expect(mocks.created).toHaveBeenCalledOnce();
   });
@@ -1097,26 +1096,27 @@ describe('useInitialSessionState', () => {
     expect(mocks.createSession).toHaveBeenCalledOnce();
     expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
     expect(mocks.sendMessage.mock.calls[1]?.[0].sessionId).toBe(mocks.sendMessage.mock.calls[0]?.[0].sessionId);
-    expect(mocks.sendMessage.mock.calls[1]?.[0].delivery.files).toHaveLength(1);
+    expect(mocks.sendMessage.mock.calls[1]?.[0].text).toBe('[image.png](gugu-file://item-image.png)');
     expect(latestState?.prompt).toBe('retry this image');
   });
 
-  /** placeTurnFile as the fixture has it, except that the named file fails the first time it is placed. */
+  /** placeFolderFile as the fixture has it, except that the named file fails the first time it is placed. */
   function failFirstPlacementOf(name: string) {
-    const place = mocks.placeTurnFile.getMockImplementation()!;
+    const place = mocks.placeFolderFile.getMockImplementation()!;
     let fail = true;
-    mocks.placeTurnFile.mockImplementation(async (file: File) => {
+    mocks.placeFolderFile.mockImplementation(async (file: File) => {
       if (file.name === name && fail) { fail = false; throw new Error('fixture-place-failed'); }
       return place(file);
     });
-    return () => mocks.placeTurnFile.mockImplementation(place);
+    return () => mocks.placeFolderFile.mockImplementation(place);
   }
   /** Each placement as [file name, chat id], in the order they were asked for. */
-  const placedInto = () => mocks.placeTurnFile.mock.calls.map((call) => {
+  const placedInto = () => mocks.placeFolderFile.mock.calls.map((call) => {
     const [file, to] = call as unknown as [File, { chatId: string }];
     return [file.name, to.chatId];
   });
-  const cardTurnFiles = () => mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession.initialQueue[0].files;
+  const cardTurnText = () => mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession.initialQueue[0].text;
+  const bothFiles = '[first.txt](gugu-file://item-first.txt)\n[second.txt](gugu-file://item-second.txt)';
 
   it('a first turn whose second file did not go in places only that one on retry and sends both once', async () => {
     const key = 'partial-placement-retry';
@@ -1130,16 +1130,14 @@ describe('useInitialSessionState', () => {
       await act(async () => latestState?.enqueueAttachments([first, second]));
       await act(async () => latestCreation?.handleCreateSession());
       await act(async () => pending.resolve());
-      expect(mocks.placeTurnFile.mock.calls.map(([file]) => file)).toEqual([first, second]);
+      expect(mocks.placeFolderFile.mock.calls.map(([file]) => file)).toEqual([first, second]);
       expect(mocks.sendMessage).not.toHaveBeenCalled();
       expect(latestState?.attachments.map(({ name }) => name)).toEqual(['first.txt', 'second.txt']);
       await act(async () => latestCreation?.handleCreateSession());
       expect(mocks.createSession).toHaveBeenCalledOnce();
-      expect(mocks.placeTurnFile.mock.calls.map(([file]) => file)).toEqual([first, second, second]);
+      expect(mocks.placeFolderFile.mock.calls.map(([file]) => file)).toEqual([first, second, second]);
       expect(mocks.sendMessage).toHaveBeenCalledOnce();
-      expect(mocks.sendMessage.mock.calls[0]?.[0].delivery.files).toEqual([
-        expect.objectContaining({ itemId: 'item-first.txt' }), expect.objectContaining({ itemId: 'item-second.txt' }),
-      ]);
+      expect(mocks.sendMessage.mock.calls[0]?.[0].text).toBe(`two files\n\n${bothFiles}`);
     } finally {
       restore();
     }
@@ -1160,9 +1158,7 @@ describe('useInitialSessionState', () => {
       await act(async () => pending.resolve());
       expect(placedInto()).toEqual([['first.txt', 'chat-1'], ['second.txt', 'chat-1'], ['second.txt', 'chat-1']]);
       expect(mocks.createSession).toHaveBeenCalledOnce();
-      expect(cardTurnFiles()).toEqual([
-        expect.objectContaining({ itemId: 'item-first.txt' }), expect.objectContaining({ itemId: 'item-second.txt' }),
-      ]);
+      expect(cardTurnText()).toBe(`two files on a card\n\n${bothFiles}`);
     } finally {
       restore();
     }
@@ -1185,9 +1181,7 @@ describe('useInitialSessionState', () => {
         ['first.txt', 'chat-1'], ['second.txt', 'chat-1'], ['first.txt', 'chat-2'], ['second.txt', 'chat-2'],
       ]);
       expect(mocks.createSession).toHaveBeenCalledOnce();
-      expect(cardTurnFiles()).toEqual([
-        expect.objectContaining({ itemId: 'item-first.txt' }), expect.objectContaining({ itemId: 'item-second.txt' }),
-      ]);
+      expect(cardTurnText()).toBe(`two files on a card\n\n${bothFiles}`);
     } finally {
       restore();
     }
@@ -1207,12 +1201,10 @@ describe('useInitialSessionState', () => {
     expect(latestState?.attachments).toEqual([]);
     await act(async () => latestCreation?.handleCreateSession());
     expect(mocks.createSession).toHaveBeenCalledOnce();
-    expect(mocks.placeTurnFile.mock.calls.map(([file]) => file)).toEqual([first, second]);
+    expect(mocks.placeFolderFile.mock.calls.map(([file]) => file)).toEqual([first, second]);
     expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
     for (const [message] of mocks.sendMessage.mock.calls) {
-      expect(message.delivery.files).toEqual([
-        expect.objectContaining({ itemId: 'item-first.txt' }), expect.objectContaining({ itemId: 'item-second.txt' }),
-      ]);
+      expect(message.text).toBe(`two files\n\n${bothFiles}`);
     }
   });
 
@@ -1537,19 +1529,19 @@ describe('useInitialSessionState', () => {
 
     it('附件在发首轮之前只是 chip:发的时候才放进那个会话的文件夹(P3),交回这一轮带的文件', async () => {
       await renderRemote(true);
-      mocks.placeTurnFile.mockClear();
+      mocks.placeFolderFile.mockClear();
       await act(async () => {
         await latestState?.enqueueAttachments([new File(['x'], 'notes.txt', { type: 'text/plain' })]);
       });
       expect(latestState?.attachments.map((chip) => chip.name)).toEqual(['notes.txt']);
-      expect(mocks.placeTurnFile).not.toHaveBeenCalled();
+      expect(mocks.placeFolderFile).not.toHaveBeenCalled();
       let files: unknown;
       await act(async () => {
         files = await latestState?.placeAttachments(async () => ({ chatId: 'dm-1', owner: 'owner-1' }), new Map());
       });
-      expect(mocks.placeTurnFile).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { chatId: 'dm-1', owner: 'owner-1' },
+      expect(mocks.placeFolderFile).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { chatId: 'dm-1', owner: 'owner-1' },
         { signal: expect.any(AbortSignal), onProgress: expect.any(Function) });
-      expect(files).toEqual([expect.objectContaining({ itemId: 'item-notes.txt', promptText: '[附件] notes.txt' })]);
+      expect(files).toEqual([{ itemId: 'item-notes.txt', name: 'notes.txt' }]);
     });
 
     it('本机新建照常走本机附件通道', async () => {

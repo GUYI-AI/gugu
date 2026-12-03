@@ -1,7 +1,7 @@
 import { projectRejectedSessionInputs } from '@/lib/pendingSessionInput';
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice';
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice';
-import type { Settlement, TurnFile } from '@gugu/session-core/session-record/contract';
+import type { Settlement } from '@gugu/session-core/session-record/contract';
 import type {
   ChatContext,
   ChatState,
@@ -1006,7 +1006,7 @@ export class AcpChatStore {
     // Same origin as the turn that takes this row over (`SessionCell`): the send, or the end of the turn it waited behind.
     const row = view!.pending.items.find(item => item.messageId === head.id)!;
     const sentAt = row.sentAt === undefined ? undefined : Math.max(row.sentAt, this.chatState.transcript.state.committedTurns.at(-1)?.endedAt ?? 0);
-    session.setPendingPrompt({ id: head.id, text: head.text, ...(row.files?.length ? { files: row.files } : {}),
+    session.setPendingPrompt({ id: head.id, text: head.text,
       ...(row.annotations?.length ? { annotations: row.annotations } : {}), ...(sentAt !== undefined ? { sentAt } : {}), starting, held: true });
     this._syncMessageCount();
   }
@@ -1356,12 +1356,12 @@ export class AcpChatStore {
    * Both sends take the one custody path (sender outbox → host session_pending), persisted session or side chat;
    * the host decides whether the input runs now or queues.
    */
-  async submitPrompt(text: string, attachments: AcpPromptAttachment[] = [], files: TurnFile[] = [], submissionId: string = crypto.randomUUID(), annotations: TurnAnnotation[] = []): Promise<void> {
+  async submitPrompt(text: string, attachments: AcpPromptAttachment[] = [], submissionId: string = crypto.randomUUID(), annotations: TurnAnnotation[] = []): Promise<void> {
     const failure = messageFailureNotice(['acp', machineRegistry.machineOf(this.runtimeSessionId) ?? 'local', this.runtimeSessionId, submissionId]);
     const attempt = failure.begin();
     try {
       if (this.reverting || this.messageEdit) throw new Error('A message is being edited; send or cancel the edit first');
-      await sendThroughCustody(this, text, attachments, files, annotations);
+      await sendThroughCustody(this, text, attachments, annotations);
       attempt.succeeded();
     } catch (error) {
       // The one toast of a failed send; the caller keeps its words.
