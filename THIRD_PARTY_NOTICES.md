@@ -419,7 +419,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 - Used in: the Grok Bot import. Copied from `shared/grok-import.ts`, `shared/redact.ts`, `server/grok-local.ts`,
   `server/grok-history.ts`, `server/setup-import.ts` (its file reader only), `server/testing/grok-cache.ts` and their tests, into
   `apps/desktop/src/session/shared/core/session-import/grok-bot/` and
-  `apps/desktop/electron/session/main/core/environment-import/grok-bot/`. Each copied file says at its top what was changed.
+  `apps/desktop/electron/session/main/core/environment-import/grok-bot/`. Shared helpers also live in `session-import/redact.ts`, `session-import/import-text.ts` and `environment-import/setup-machine.ts`.
 
 OpenMausBot's NOTICE for these files:
 

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { importAgentFolders, scanAgentFolders } from './agent-folders';
-import { thisMachine } from './grok-bot/setup-machine';
+import { thisMachine } from './setup-machine';
 import { workBuddySource } from './workbuddy';
 
 vi.mock('./projects', () => ({ isImportedProjectRegistered: async () => true, registerImportedProject: async () => ({ status: 'imported' }) }));
@@ -84,4 +84,16 @@ it('is absent without WorkBuddy, and never follows a link', async () => {
   symlinkSync(secret, join(linked.home, '.workbuddy', 'agents', 'weekly-report.md'));
   const names = (await scanAgentFolders(workBuddySource, 'projects', linked)).items.map(item => item.name);
   expect(names).not.toContain('weekly-report');
+});
+
+it('reports malformed marketplace data and frontmatter while keeping unrelated agents', async () => {
+  const here = workBuddyHome();
+  const root = join(here.home, '.workbuddy');
+  writeFileSync(join(root, 'plugins', 'marketplaces', 'my-experts', '.codebuddy-plugin', 'marketplace.json'), '{');
+  writeFileSync(join(root, 'agents', 'weekly-report.md'), '---\nname: [\n---\nUnusable');
+  const scan = await scanAgentFolders(workBuddySource, 'projects', here);
+  expect(scan.items.filter(row => row.status === 'skipped').map(row => row.reason).sort()).toEqual([
+    'import-invalid-metadata:marketplace.json', 'import-invalid-metadata:weekly-report.md',
+  ]);
+  expect(scan.items.find(row => row.name === 'WorkBuddy')?.status).toBe('ready');
 });

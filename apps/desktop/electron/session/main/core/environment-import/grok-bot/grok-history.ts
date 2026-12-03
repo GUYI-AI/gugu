@@ -1,7 +1,7 @@
 // Copied from OpenMausBot (https://github.com/milind-soni/OpenMausBot, Apache-2.0), server/grok-history.ts at
 // c92fe04905bc91ab85f3ff93358b9b59d2ce1304. Modified for Gugu: grokChatMessages is kept as written; importGrokHistory (OpenMausBot's store write) is removed and Message is declared here. See THIRD_PARTY_NOTICES.md.
 //
-import { redactSecretsInText } from "@shared/core/session-import/grok-bot/redact";
+import { redactSecretsInText } from "@shared/core/session-import/redact";
 
 /** The fields of an OpenMausBot store message that grokChatMessages fills. */
 export type Message = { id: string; kind: "text"; role: "user" | "bot"; text: string; at: number; parentId: string | null };

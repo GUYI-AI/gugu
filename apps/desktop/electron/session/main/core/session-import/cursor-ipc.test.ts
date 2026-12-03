@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { externalImportChannels as channels } from '../../../../../src/session/shared/core/session-import/external-conversation-import'
 const deps = vi.hoisted(() => ({ run: vi.fn(), has: vi.fn(() => false), importRow: vi.fn(), list: vi.fn(() => []) }))
 vi.mock('electron', () => ({ app: { getPath: () => '/isolated-profile', on: vi.fn() }, dialog: {} }))
-vi.mock('../../../../external-import/cursor-process', () => ({ runCursorProcess: deps.run }))
+vi.mock('../../../../external-import/history-process', () => ({ runHistoryProcess: deps.run }))
 vi.mock('../../../../external-import/store', () => ({ ExternalHistoryStore: class { has = deps.has; import = deps.importRow; list = deps.list } }))
 vi.mock('../../worker-manifest', () => ({ desktopWorkerPath: () => '/cursor-worker.js' }))
 import { registerExternalImportIpc } from '../../../../external-import/ipc'

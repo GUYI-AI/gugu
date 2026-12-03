@@ -12,15 +12,15 @@
 import { join } from "node:path";
 
 import { GROK_EXPORT_FILE, GROK_EXPORT_MAX_CHARS, type GrokHistoryReason } from "@shared/core/session-import/grok-bot/grok-import";
-import { redactSecretsInText } from "@shared/core/session-import/grok-bot/redact";
-import { plainHomePath, type SetupMachine } from "./setup-machine";
+import { redactSecretsInText } from "@shared/core/session-import/redact";
+import { plainHomePath, historyVersion, historySizeError, MAX_HISTORY_BYTES, type SetupMachine } from "../setup-machine";
 
 const USER_DATA_FOLDERS = [["Library", "Application Support", "Grok Bot"], ["AppData", "Roaming", "Grok Bot"], [".config", "Grok Bot"]];
 const CACHE_FOLDER = "sand-client-persistence";
 const SLICE_PREFIX = "sand.client.slice.account.";
 const ROSTER_SLICE = "roster.last-roster";
 const CHAT_SLICE = "transcript.replicas.";
-const MAX_SLICE_BYTES = 32 * 1024 * 1024;
+
 const MAX_EXPORT_FILES = 20;
 const MAX_EXPORT_BYTES = 16 * 1024 * 1024;
 const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -69,7 +69,7 @@ function sliceKind(id: string | null): string | null {
 
 function sliceValue(machine: SetupMachine, path: string): Record<string, unknown> | null {
   if (!plainHomePath(machine, path)) return null;
-  const raw = machine.fs.read(path, MAX_SLICE_BYTES, false, true);
+  const raw = machine.fs.read(path, MAX_HISTORY_BYTES, false, true);
   if (!raw) return null;
   try {
     const envelope: unknown = JSON.parse(raw.toString("utf8"));
@@ -134,14 +134,15 @@ function rosterRow(bots: Array<Record<string, unknown>>, exportName: string): Re
 export type GrokChat = { entries: unknown[] } | { reason: GrokHistoryReason };
 
 /** The import preview counts matching transcript files without opening a conversation. */
-export function availableGrokChats(machine: SetupMachine, names: string[]): string[] {
+export function availableGrokChats(machine: SetupMachine, names: string[]) {
   const cache = appCache(machine);
   if (!cache) return [];
-  return names.filter(name => {
+  return names.flatMap(name => {
     const bot = rosterRow(cache.bots, name);
     const path = typeof bot !== 'string' && cache.pathFor(`${CHAT_SLICE}${bot.id as string}`);
     const info = path && machine.fs.lstat(path);
-    return !!info && info.isFile() && info.nlink === 1 && info.size <= MAX_SLICE_BYTES;
+    return info && info.isFile() && info.nlink === 1
+      ? [{ sourceId: name.toLowerCase(), title: name, version: historyVersion(info), error: historySizeError(info.size) }] : [];
   });
 }
 
@@ -162,7 +163,7 @@ function readExportFiles(machine: SetupMachine): GrokFoundFile[] {
   const found = (machine.fs.readdir(folder) ?? []).filter((name) => GROK_EXPORT_FILE.test(name)).flatMap((name) => {
     const stats = machine.fs.lstat(join(folder, name));
     return stats?.isFile() && stats.size <= GROK_EXPORT_MAX_CHARS ? [{ name, modifiedAt: stats.mtimeMs, size: stats.size }] : [];
-  }).sort((a, b) => b.modifiedAt - a.modifiedAt).slice(0, MAX_EXPORT_FILES);
+  }).sort((a, b) => b.modifiedAt - a.modifiedAt || (a.name < b.name ? -1 : Number(a.name > b.name))).slice(0, MAX_EXPORT_FILES);
   let budget = MAX_EXPORT_BYTES;
   return found.flatMap(({ name, modifiedAt, size }) => {
     if (size > budget) return [];

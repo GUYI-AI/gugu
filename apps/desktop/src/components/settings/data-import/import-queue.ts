@@ -121,7 +121,7 @@ async function runNext(): Promise<void> {
         Object.assign(result.attempts, read.attempts)
         result.existing += read.existing
         result.failed += read.failed
-        failureDescription ??= read.details?.filter(item => item.status === 'failed')
+        failureDescription ??= read.details?.filter(item => item.reason)
           .map(item => importFailureDescription(item.reason)).find(Boolean)
       } catch (error) {
         failureDescription ??= importFailureDescription(error)
@@ -147,8 +147,8 @@ async function runNext(): Promise<void> {
     if (ownsImport() && (!job.automatic || count > 0 || failed > 0)) {
       notify({
         key,
-        tier: failed > 0 ? 'warning' : 'success',
-        description: !cancelled && failed > 0 ? failureDescription : undefined,
+        tier: failed > 0 || failureDescription ? 'warning' : 'success',
+        description: cancelled ? undefined : failureDescription,
         title: cancelled ? t('settings.dataImport.cancelledSummary', { count }) :
           failed > 0 ? t('settings.dataImport.partialSummary', { count, failed }) :
             count === 0 && result.existing > 0 ? t('settings.dataImport.alreadyImported', { count: result.existing }) :

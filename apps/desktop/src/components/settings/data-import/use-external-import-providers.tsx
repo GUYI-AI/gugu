@@ -69,6 +69,10 @@ function localHistoryProvider(source: 'cursor' | 'grok-bot' | 'workbuddy', label
           const next = await ipc.invoke(channels.next, batch.id) as ExternalImportBatch
           result.imported.push(...next.imported)
           result.existing += next.alreadyImported
+          for (const issue of next.issues ?? []) {
+            (result.details ??= []).push({ id: issue.sourceId, title: issue.title, category: 'tasks',
+              status: issue.partial ? 'imported' : 'failed', reason: issue.reason })
+          }
           result.failed += next.failed
           done = next.done
           onProgress(done, batch.total)

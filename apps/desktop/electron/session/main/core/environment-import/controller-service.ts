@@ -20,7 +20,7 @@ import { scanCodexMemories, importCodexMemories } from './memories';
 import { importAgentFolders, scanAgentFolders, type AgentSource } from './agent-folders';
 import { grokBotSource } from './grok-bot';
 import { workBuddySource } from './workbuddy';
-import { thisMachine } from './grok-bot/setup-machine';
+import { thisMachine } from './setup-machine';
 
 /** Apps whose agents come over as agent folders; the ChatGPT (Codex) source reads its own home instead. */
 const AGENT_SOURCES: Record<Exclude<EnvironmentImportSource, 'codex'>, AgentSource> = { 'grok-bot': grokBotSource, workbuddy: workBuddySource };

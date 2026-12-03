@@ -1,3 +1,4 @@
+import type { HistorySelection } from './history-selection'
 import type { LibraryConfig, Session } from 'cursor-history'
 import type {
   ExternalConversation, ExternalMessage, ExternalImportBatch,
@@ -19,15 +20,14 @@ function cursorConversation(session: Session, title: string | null): ExternalCon
   return { sourceId: session.id, title: title?.trim() || messages[0].text.trim().slice(0, 120), messages }
 }
 
-export type CursorSelection = { rows: { sourceId: string; title: string | null; path?: string }[]; failed: number }
 type Options = Pick<LibraryConfig, 'dataPath' | 'sqliteDriver'>
 
 /** Summary catalog only. In particular, do not hydrate getSession just to count conversations. */
-export async function scanCursorHistory(signal: AbortSignal, { dataPath, sqliteDriver = 'better-sqlite3' }: Options = {}): Promise<CursorSelection> {
+export async function scanCursorHistory(signal: AbortSignal, { dataPath, sqliteDriver = 'better-sqlite3' }: Options = {}): Promise<HistorySelection> {
   const cursor = await import('cursor-history')
   const options = { dataPath, signal, sqliteDriver }
   const readContext = cursor.createSessionReadContext(options)
-  const result: CursorSelection = { rows: [], failed: 0 }
+  const result: HistorySelection = { rows: [], failed: 0 }
   try {
     const summaries = await cursor.listSessionSummaries({ ...options, readContext })
     for (const summary of summaries.data) {
@@ -43,7 +43,7 @@ export async function scanCursorHistory(signal: AbortSignal, { dataPath, sqliteD
 
 /** Hydrate only the requested batch, persist in this child, and return metadata rather than bodies. */
 export async function importCursorHistoryBatch(
-  { owner, selection, offset, size }: { owner: string; selection: CursorSelection; offset: number; size: number },
+  { owner, selection, offset, size }: { owner: string; selection: HistorySelection; offset: number; size: number },
   store: Pick<ExternalHistoryStore, 'has' | 'import'>,
   signal: AbortSignal,
   { dataPath, sqliteDriver = 'better-sqlite3' }: Options = {},

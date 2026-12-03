@@ -1,10 +1,11 @@
+import { importedSkillDirectory, publishImportedSkill } from '../skill-library/publish';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, promises as fs } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { stringify } from 'yaml';
-import { clip, oneLine, shortHash, uniqueSlug } from '@shared/core/session-import/grok-bot/grok-import';
+import { clip, oneLine, shortHash, slug, uniqueSlug } from '@shared/core/session-import/import-text';
 import type { EnvironmentImportCategory, EnvironmentImportSelection } from '@shared/core/session-import/environment-import';
-import type { SetupMachine } from './grok-bot/setup-machine';
+import type { SetupMachine } from './setup-machine';
 import { importedSkillsRoot } from '../skill-library/plan';
 import { isImportedProjectRegistered, registerImportedProject } from './projects';
 
@@ -52,9 +53,14 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 
 /** ASCII folder names: a non-ASCII cwd breaks some agent CLIs' own config files (see session-home-dir.ts). */
 function agentFolders(source: AgentSource, home: string, agents: readonly ImportedAgent[]): Map<ImportedAgent, string> {
-  const taken = new Set<string>();
-  return new Map(agents.map(agent => [agent, join(home, source.folder,
-    uniqueSlug(agent.name, `agent-${shortHash(agent.name).toString(16).padStart(8, '0')}`, taken, 48))]));
+  return new Map(agents.map(agent => {
+    const identity = agent.name.toLowerCase();
+    const simple = /^[a-z0-9]+(?: [a-z0-9]+)*$/.test(identity) && identity.length <= 45;
+    const stem = slug(identity, 45);
+    const folder = !stem ? 'agent-' + shortHash(agent.name).toString(16).padStart(8, '0')
+      : simple ? stem : stem + '--' + hash(identity).slice(0, 12);
+    return [agent, join(home, source.folder, folder)];
+  }));
 }
 
 function agentsFile(source: AgentSource, agent: ImportedAgent): string {
@@ -126,8 +132,11 @@ async function fileState(path: string, text: string): Promise<'missing' | 'same'
 
 async function withStatus(item: Omit<AgentItem, 'fingerprint' | 'status'>, root: string, category: Category): Promise<AgentItem> {
   const fingerprint = hash(JSON.stringify([item.folder, item.files]));
-  if (!await usableFolder(root, item.folder, false)) return { ...item, fingerprint, status: 'conflict', reason: 'target-differs' };
-  const present = await Promise.all(Object.entries(item.files).map(([path, text]) => fileState(join(item.folder, path), text)));
+  const parent = category === 'skills' ? dirname(item.folder) : item.folder;
+  const safeParent = await usableFolder(root, parent, false);
+  const folder = safeParent && category === 'skills' ? await importedSkillDirectory(item.folder) : item.folder;
+  if (!safeParent || !folder) return { ...item, fingerprint, status: 'conflict', reason: 'target-differs' };
+  const present = await Promise.all(Object.entries(item.files).map(([path, text]) => fileState(join(folder, path), text)));
   if (present.includes('differs')) return { ...item, fingerprint, status: 'conflict', reason: 'target-differs' };
   const complete = present.every(state => state === 'same')
     && (category !== 'projects' || await isImportedProjectRegistered(item.folder));
@@ -145,7 +154,7 @@ export async function scanAgentFolders(source: AgentSource, category: Category, 
   const folders = agentFolders(source, machine.home, agents);
   const items = await Promise.all(agents.flatMap(agent => itemsFor(source, category, agent, folders.get(agent)!)).map(item => withStatus(item, targetRoot(machine, category), category)));
   if (category === 'projects') items.push(...refused.map(({ file, code }) => ({ localSourceId: `${source.id}:file:${file}`,
-    name: file, fingerprint: null, status: 'skipped' as const, reason: `${source.id}-${code}`, folder: '', files: {}, agentName: '' })));
+    name: file, fingerprint: null, status: 'skipped' as const, reason: source.id === 'workbuddy' ? code : `${source.id}-${code}`, folder: '', files: {}, agentName: '' })));
   return { count: items.filter(item => item.status === 'ready').length, items };
 }
 
@@ -165,13 +174,17 @@ export async function importAgentFolders(source: AgentSource, category: Category
     }
     try {
       const root = targetRoot(options.machine, category);
-      if (!await usableFolder(root, item.folder, true)) throw new Error('Import folder changed');
       if (category === 'skills') {
-        // Record provenance before publishing SKILL.md. A failed or interrupted write remains retryable.
+        if (!item.sourcePath || !await usableFolder(root, dirname(item.folder), true)) throw new Error('Invalid skill location');
         const { skillLibraryService } = await import('../skill-library/service');
-        await skillLibraryService.recordImported([{ dir: item.folder, from: source.id,
-          path: item.sourcePath ?? join(options.machine.home, 'Downloads') }]);
+        await publishImportedSkill(item.folder, async temporary => {
+          await fs.writeFile(join(temporary, 'SKILL.md'), item.files['SKILL.md']!, { flag: 'wx', mode: 0o600 });
+          await skillLibraryService.recordImported([{ dir: item.folder, from: source.id, path: item.sourcePath! }]);
+        });
+        results.push({ ...item, status: 'imported' });
+        continue;
       }
+      if (!await usableFolder(root, item.folder, true)) throw new Error('Import folder changed');
       for (const [path, text] of Object.entries(item.files)) {
         const target = join(item.folder, path);
         if (await fileState(target, text) === 'same') continue;

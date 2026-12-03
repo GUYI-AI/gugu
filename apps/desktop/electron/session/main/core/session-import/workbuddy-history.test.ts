@@ -1,10 +1,10 @@
 import Database from 'better-sqlite3'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, truncateSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { workBuddyConversation, workBuddySessions } from '../../../../external-import/workbuddy'
-import { thisMachine } from '../environment-import/grok-bot/setup-machine'
+import { thisMachine } from '../environment-import/setup-machine'
 
 const homes: string[] = []
 afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }) })
@@ -23,6 +23,7 @@ it('imports visible turns of catalogued live sessions and leaves deleted session
     const add = db.prepare('INSERT INTO sessions VALUES(?, ?, null, ?, ?)')
     add.run(live, 'fixture', 'Desk', null)
     add.run(deleted, 'fixture', 'Discarded', 123)
+    add.run('00000000-0000-4000-8000-000000000003', '', 'No account', null)
   } finally { db.close() }
   const message = (type: string, role: string, text: string) =>
     JSON.stringify({ sessionId: live, type, role, content: [{ type: 'text', text }], timestamp: 123 })
@@ -38,4 +39,14 @@ it('imports visible turns of catalogued live sessions and leaves deleted session
   expect(workBuddyConversation(rows[0]!, machine)).toEqual({ sourceId: live, title: 'Desk', messages: [
     { role: 'user', text: 'Question', at: 123 }, { role: 'assistant', text: 'Answer', at: 123 },
   ] })
+  const path = rows[0]!.path!
+  appendFileSync(path, '\n{"type":')
+  expect(workBuddyConversation(workBuddySessions(machine).rows[0]!, machine)).toMatchObject({
+    messages: [{ text: 'Question' }, { text: 'Answer' }], warning: 'history-partial-line:',
+  })
+  expect(workBuddySessions(machine).rows[0]!.version).not.toBe(rows[0]!.version)
+  appendFileSync(path, '\n' + message('message', 'user', 'After corruption'))
+  expect(() => workBuddyConversation(rows[0]!, machine)).toThrow('transcript-unreadable')
+  truncateSync(path, 32 * 1024 * 1024 + 1)
+  expect(workBuddySessions(machine).rows[0]!.error).toBe('history-too-large:')
 })

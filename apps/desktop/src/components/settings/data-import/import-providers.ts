@@ -27,7 +27,7 @@ export type ImportProvider = {
   historyOnly?: boolean
   /** A source that keeps nothing on this computer until asked: the message the person sends it to write its data out. */
   exportMessage?: string
-  scan(deviceId: string | null): Promise<{ count: number; pending: boolean } | null>
+  scan(deviceId: string | null): Promise<{ count: number; pending: boolean; warning?: string } | null>
   openImportedSession?(session: ImportedSession, deviceId: string | null): Promise<void>
   listHistory?(deviceId: string | null): Promise<Array<ImportedSession & { importedAt: number }>>
   importAll(

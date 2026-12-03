@@ -24,6 +24,13 @@ const IMPORT_ERROR_COPY = {
   'codex-import-copy-changed': 'sessionImport.error.codexCopyChanged',
   'codex-import-task-failed': 'sessionImport.error.codexTaskFailed',
   'codex-import-source-unreadable': 'sessionImport.error.codexSourceUnreadable',
+  'history-prefix-changed': 'sessionImport.error.historyPrefixChanged',
+  'import-permission-denied': 'sessionImport.error.importPermissionDenied',
+  'history-partial-line': 'sessionImport.error.historyPartialLine',
+  'history-too-large': 'sessionImport.error.historyTooLarge',
+  'import-invalid-metadata': 'sessionImport.error.importInvalidMetadata',
+  'history-multiple-accounts': 'sessionImport.error.historyMultipleAccounts',
+  'history-unidentified-account': 'sessionImport.error.historyUnidentifiedAccount',
 } as const satisfies Record<ImportErrorCode, SessionMessageLookupKey>;
 
 /**

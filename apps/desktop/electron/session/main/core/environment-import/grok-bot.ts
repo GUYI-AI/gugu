@@ -1,27 +1,37 @@
+import { join } from 'node:path';
+import { oneLine, serverAddress } from '@shared/core/session-import/import-text';
 import {
-  GrokImportError, memoryNotes, mergeGrokBots, oneLine, parseGrokExport, serverAddress,
+  GrokImportError, memoryNotes, mergeGrokBots, parseGrokExport,
   type GrokBot, type GrokRoutine,
 } from '@shared/core/session-import/grok-bot/grok-import';
 import type { ExternalConversation } from '@shared/core/session-import/external-conversation-import';
 import type { AgentSource, ImportedAgent } from './agent-folders';
 import { grokChatMessages } from './grok-bot/grok-history';
 import { availableGrokChats, lookForGrokBot, readGrokChat } from './grok-bot/grok-local';
-import { thisMachine, type SetupMachine } from './grok-bot/setup-machine';
+import { thisMachine, type SetupMachine } from './setup-machine';
 
 /**
  * Grok Bot keeps a Bot in its own cloud account; the Bot writes its own export (the message in grok-import.ts) into
  * Downloads. Each Bot there becomes one agent folder (agent-folders.ts); its chat, from the Grok Bot app's cache on this
  * computer, becomes read-only history (readGrokChats).
  */
-function readBots(machine: SetupMachine): { bots: GrokBot[]; refused: { file: string; code: string }[] } {
+function readBots(machine: SetupMachine) {
   const refused: { file: string; code: string }[] = [];
+  const skillFiles = new Map<string, string>();
   const bots = lookForGrokBot(machine).files.flatMap(file => {
-    try { return parseGrokExport(file.text); } catch (error) {
+    try {
+      const parsed = parseGrokExport(file.text);
+      for (const bot of parsed) for (const skill of bot.skills) {
+        const key = JSON.stringify([bot.name.toLowerCase(), skill]);
+        if (!skillFiles.has(key)) skillFiles.set(key, join(machine.home, 'Downloads', file.name));
+      }
+      return parsed;
+    } catch (error) {
       refused.push({ file: file.name, code: error instanceof GrokImportError ? error.code : 'unreadable' });
       return [];
     }
   });
-  return { bots: mergeGrokBots(bots).sort((a, b) => a.name.localeCompare(b.name)), refused };
+  return { bots: mergeGrokBots(bots).sort((a, b) => a.name.localeCompare(b.name)), refused, skillFiles };
 }
 
 function routineLines(routine: GrokRoutine): string[] {
@@ -36,7 +46,7 @@ function routineLines(routine: GrokRoutine): string[] {
   ];
 }
 
-function asAgent(bot: GrokBot): ImportedAgent {
+function asAgent(bot: GrokBot, skillFiles: Map<string, string>): ImportedAgent {
   const routines = bot.routines.filter(routine => routine.instruction);
   const memory = memoryNotes(bot);
   return {
@@ -45,7 +55,7 @@ function asAgent(bot: GrokBot): ImportedAgent {
       'These ran in Grok Bot. Nothing here starts them on its own: set up again the ones that are still wanted.', '',
       ...routines.flatMap(routineLines)].join('\n')] : [],
     memory: memory.text ? { count: memory.count, text: memory.text } : null,
-    skills: bot.skills.map(skill => ({ name: skill.name, description: skill.description, body: skill.instructions })),
+    skills: bot.skills.map(skill => ({ name: skill.name, description: skill.description, body: skill.instructions, path: skillFiles.get(JSON.stringify([bot.name.toLowerCase(), skill]))! })),
     apps: bot.apps.map(app => {
       const address = app.mcpUrl ? serverAddress(app.mcpUrl) : null;
       const where = address ? `MCP server ${address}` : app.mcpUrl ? 'MCP server (address left out: it carried a key)' : 'connected app';
@@ -57,8 +67,8 @@ function asAgent(bot: GrokBot): ImportedAgent {
 export const grokBotSource: AgentSource = {
   id: 'grok-bot', label: 'Grok Bot', folder: 'Grok Bots',
   read(machine) {
-    const { bots, refused } = readBots(machine);
-    return { agents: bots.map(asAgent), refused };
+    const { bots, refused, skillFiles } = readBots(machine);
+    return { agents: bots.map(bot => asAgent(bot, skillFiles)), refused };
   },
 };
 
@@ -67,8 +77,7 @@ export const grokBotSource: AgentSource = {
  * here. Only the roster and the chat slices of the exported Bots are opened (grok-local.ts).
  */
 export function scanGrokChats(machine: SetupMachine = thisMachine()) {
-  return availableGrokChats(machine, readBots(machine).bots.map(bot => bot.name))
-    .map(title => ({ sourceId: title.toLowerCase(), title }));
+  return availableGrokChats(machine, readBots(machine).bots.map(bot => bot.name));
 }
 
 export function readGrokChats(machine: SetupMachine = thisMachine(), selected?: ReadonlySet<string>): ExternalConversation[] | null {

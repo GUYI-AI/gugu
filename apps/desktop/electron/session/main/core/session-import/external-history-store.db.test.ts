@@ -77,3 +77,23 @@ it('reads during a child write transaction and sees its commit without reopening
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+it.each(['grok-bot', 'workbuddy'] as const)('appends only new turns to an existing %s snapshot across reopen and retry', source => {
+  const directory = mkdtempSync(join(tmpdir(), 'external-history-append-'))
+  const store = new ExternalHistoryStore(directory)
+  const reopened = new ExternalHistoryStore(directory)
+  const row = { sourceId: 'continued', title: 'Original', messages: [{ role: 'user' as const, text: 'First', at: 1 }] }
+  try {
+    const first = store.import('owner', source, row)!
+    store.close()
+    expect(reopened.has('owner', source, row.sourceId, 'v2')).toBe(false)
+    const continued = { ...row, messages: [...row.messages, { role: 'assistant' as const, text: 'Second', at: 2 }] }
+    expect(reopened.import('owner', source, continued, 'v2')?.sessionId).toBe(first.sessionId)
+    expect(reopened.import('owner', source, continued, 'v2')).toBeNull()
+    expect(reopened.has('owner', source, row.sourceId, 'v2')).toBe(true)
+    expect(() => reopened.import('owner', source, row, 'v3')).toThrow('history-prefix-changed')
+    expect(reopened.has('owner', source, row.sourceId, 'v3')).toBe(false)
+    expect(reopened.list('owner', source)).toEqual([first])
+    expect(reopened.read('owner', first.sessionId, 0)?.messages).toEqual(continued.messages)
+  } finally { store.close(); reopened.close(); rmSync(directory, { recursive: true, force: true }) }
+})

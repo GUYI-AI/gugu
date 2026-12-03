@@ -1,20 +1,20 @@
 import { fork } from '@gugu/core/local/childProcess'
 import type { ExternalImportBatch, LocalHistorySource } from '../../src/session/shared/core/session-import/external-conversation-import'
-import type { CursorSelection } from './cursor'
+import type { HistorySelection } from './history-selection'
 
-export type CursorRequest = { source: LocalHistorySource } & ({ action: 'scan' } | {
+export type HistoryRequest = { source: LocalHistorySource } & ({ action: 'scan' } | {
   action: 'import'
   owner: string
   directory: string
-  selection: CursorSelection
+  selection: HistorySelection
   offset: number
   size: number
 })
-export type CursorResponse = { action: 'scan'; result: CursorSelection } | { action: 'import'; result: ExternalImportBatch }
-type Reply = CursorResponse | { error: string }
+export type HistoryResponse = { action: 'scan'; result: HistorySelection } | { action: 'import'; result: ExternalImportBatch }
+type Reply = HistoryResponse | { error: string }
 
 /** One operation per child: native SQLite and conversation bodies never enter the UI process. */
-export function runCursorProcess(entry: string, request: CursorRequest, signal: AbortSignal): Promise<CursorResponse> {
+export function runHistoryProcess(entry: string, request: HistoryRequest, signal: AbortSignal): Promise<HistoryResponse> {
   signal.throwIfAborted()
   return new Promise((resolve, reject) => {
     const child = fork(entry, [], {
@@ -37,7 +37,7 @@ export function runCursorProcess(entry: string, request: CursorRequest, signal: 
       if (failure) reject(failure)
       else if (code !== 0 || !reply) reject(new Error(`History import process exited (${exitSignal ?? code})`))
       else if ('error' in reply) reject(new Error(reply.error))
-      else if (reply.action !== request.action) reject(new Error('Invalid Cursor import response'))
+      else if (reply.action !== request.action) reject(new Error('Invalid history import response'))
       else resolve(reply)
     })
     try { child.send(request, error => { if (error) { failure = error; child.kill('SIGKILL') } }) }

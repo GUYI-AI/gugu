@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { GROK_EXPORT_FORMAT } from '@shared/core/session-import/grok-bot/grok-import';
-import { thisMachine } from './grok-bot/setup-machine';
+import { thisMachine } from './setup-machine';
 import { grokSlice } from './grok-bot/grok-cache.testing';
 import { importAgentFolders, scanAgentFolders } from './agent-folders';
 import { grokBotSource, readGrokChats } from './grok-bot';
@@ -66,7 +66,7 @@ it('writes one source-owned library copy and preserves a local edit', async () =
   await importGrokBot('skills', chosen(scan), { machine: here });
   const folder = scan.items[0]!.folder;
   expect(folder).toContain(join('skill-library', 'imported', 'grok-bot-weekly-account-health'));
-  expect(recordImported).toHaveBeenCalledWith([{ dir: folder, from: 'grok-bot', path: join(here.home, 'Downloads') }]);
+  expect(recordImported).toHaveBeenCalledWith([{ dir: folder, from: 'grok-bot', path: join(here.home, 'Downloads', 'grok-bot-export-account-health.json') }]);
   expect(readFileSync(join(folder, 'SKILL.md'), 'utf8')).toContain('1. Pull usage.');
   expect((await scanGrokBot('skills', here)).items[0]!.status).toBe('exists');
   writeFileSync(join(folder, 'SKILL.md'), 'edited');

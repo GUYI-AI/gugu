@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { lookForGrokBot, readGrokChat } from "./grok-local";
-import { thisMachine, type SetupFs, type SetupMachine } from "./setup-machine";
+import { thisMachine, type SetupFs, type SetupMachine } from "../setup-machine";
 import { base32, GROK_CACHE as CACHE, grokSlice as slice } from "./grok-cache.testing";
 
 const homes: string[] = [];

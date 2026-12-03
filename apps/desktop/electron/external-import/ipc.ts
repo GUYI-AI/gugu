@@ -9,15 +9,15 @@ import {
   type LocalHistorySource,
   type ExternalImportSource,
 } from '../../src/session/shared/core/session-import/external-conversation-import'
-import type { CursorSelection } from './cursor'
-import { runCursorProcess } from './cursor-process'
+import type { HistorySelection } from './history-selection'
+import { runHistoryProcess } from './history-process'
 import { desktopWorkerPath } from '../sessionpage/host-api/external-import'
 import { ExternalHistoryStore } from './store'
 
 type ImportRun = {
   id: string
   source: LocalHistorySource
-  selection: CursorSelection
+  selection: HistorySelection
   offset: number
   controller: AbortController
   pending?: boolean
@@ -25,9 +25,9 @@ type ImportRun = {
 
 type Scope = {
   owner: string
-  selections: Map<LocalHistorySource, CursorSelection>
+  selections: Map<LocalHistorySource, HistorySelection>
   controller: AbortController
-  scans: Map<LocalHistorySource, Promise<CursorSelection>>
+  scans: Map<LocalHistorySource, Promise<HistorySelection>>
   runs: Map<string, ImportRun>
 }
 
@@ -79,15 +79,17 @@ export function registerExternalImportIpc(input: {
     const state = scope(event)
     if (!state) return null
     const source = localSource(value)
-    const scan = state.scans.get(source) ?? runCursorProcess(desktopWorkerPath('cursor-import'), { action: 'scan', source }, state.controller.signal)
-      .then(reply => { if (reply.action !== 'scan') throw new Error('Invalid Cursor scan response'); return reply.result })
+    const scan = state.scans.get(source) ?? runHistoryProcess(desktopWorkerPath('external-history-import'), { action: 'scan', source }, state.controller.signal)
+      .then(reply => { if (reply.action !== 'scan') throw new Error('Invalid history scan response'); return reply.result })
       .finally(() => { state.scans.delete(source) })
     state.scans.set(source, scan)
     const selected = await scan
     if (scope(event) !== state) return null
     state.selections.set(source, selected)
     if (!selected.rows.length) return null
-    return { count: selected.rows.filter(row => !history().has(state.owner, source, row.sourceId)).length, pending: false }
+    const warning = selected.rows.find(row => row.error)?.error
+    return { count: selected.rows.filter(row => !row.error && !history().has(state.owner, source, row.sourceId, row.version)).length,
+      pending: false, ...(warning && { warning }) }
   })
 
   input.ipc.handle(channels.start, (event, value: unknown = 'cursor') => {
@@ -107,7 +109,7 @@ export function registerExternalImportIpc(input: {
     if (run.pending) throw new Error('Import batch is already running')
     run.pending = true
     try {
-      const reply = await runCursorProcess(desktopWorkerPath('cursor-import'), {
+      const reply = await runHistoryProcess(desktopWorkerPath('external-history-import'), {
         action: 'import', source: run.source, owner: state.owner, directory: historyDirectory(), selection: run.selection,
         offset: run.offset, size: BATCH_SIZE,
       }, anySignal([state.controller.signal, run.controller.signal]))

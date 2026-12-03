@@ -32,6 +32,13 @@ export const IMPORT_ERROR_CODES = [
   'codex-import-copy-changed',
   'codex-import-task-failed',
   'codex-import-source-unreadable',
+  'history-prefix-changed',
+  'import-permission-denied',
+  'history-partial-line',
+  'history-too-large',
+  'import-invalid-metadata',
+  'history-multiple-accounts',
+  'history-unidentified-account',
 ] as const;
 
 export type ImportErrorCode = (typeof IMPORT_ERROR_CODES)[number];

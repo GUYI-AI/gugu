@@ -1,7 +1,8 @@
+import { inside } from './setup-machine';
 import { createHash } from 'node:crypto';
 import { constants, promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import {
@@ -39,10 +40,6 @@ type Options = { home: ResolvedAgentHome; signal?: AbortSignal };
 type FileState = { path: string; hash: string; contentHash: string; targetHash?: string };
 type Candidate = { item: CodexMemoryItem; files: FileState[] };
 
-function inside(root: string, path: string): boolean {
-  const part = relative(root, path);
-  return !part || (part !== '..' && !part.startsWith(`..${sep}`) && !isAbsolute(part));
-}
 const realpathOrResolved = (path: string) => disk.realpath(path).catch((error: unknown) => {
   if (missing(error)) return resolve(path);
   throw error;

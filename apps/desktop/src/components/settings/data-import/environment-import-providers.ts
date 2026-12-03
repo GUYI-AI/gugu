@@ -26,7 +26,8 @@ function categoryProvider(source: EnvironmentImportSource, category: Exclude<Env
     async scan(deviceId) {
       if (deviceId) return null
       preview = await rpcOn(null).sessionImport.scanEnvironmentImport(category, source)
-      return preview.absent ? null : { count: preview.count, pending: false }
+      const warning = preview.items.find(item => item.status === 'skipped' && item.reason?.includes(':'))?.reason
+      return preview.absent ? null : { count: preview.count, pending: false, ...(warning && { warning }) }
     },
     capture(seen) {
       // Freeze the preview when queued, rather than importing a later scan.

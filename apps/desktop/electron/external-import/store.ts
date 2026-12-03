@@ -1,3 +1,4 @@
+import { importError } from '../../src/session/shared/core/session-import/import-error-code'
 import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -36,6 +37,10 @@ export class ExternalHistoryStore {
           title TEXT NOT NULL,
           importedAt INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS external_history_version (
+          historyId TEXT PRIMARY KEY REFERENCES external_history(id) ON DELETE CASCADE,
+          version TEXT NOT NULL
+        );
         CREATE INDEX IF NOT EXISTS external_history_by_owner ON external_history (owner, source, importedAt);
         CREATE TABLE IF NOT EXISTS external_history_message (
           historyId TEXT NOT NULL REFERENCES external_history(id) ON DELETE CASCADE,
@@ -58,23 +63,41 @@ export class ExternalHistoryStore {
     return createHash('sha256').update(JSON.stringify([owner, source, sourceId])).digest('hex')
   }
 
-  has(owner: string, source: ExternalImportSource, sourceId: string): boolean {
+  has(owner: string, source: ExternalImportSource, sourceId: string, version?: string): boolean {
+    if (version !== undefined) return this.database().prepare('SELECT 1 FROM external_history_version WHERE historyId = ? AND version = ?')
+      .get(this.historyId(owner, source, sourceId), version) !== undefined
     return this.database().prepare('SELECT 1 FROM external_history WHERE id = ?').get(this.historyId(owner, source, sourceId)) !== undefined
   }
 
-  import(owner: string, source: ExternalImportSource, row: ExternalConversation): ExternalImportHistoryEntry | null {
+  import(owner: string, source: ExternalImportSource, row: ExternalConversation, version?: string): ExternalImportHistoryEntry | null {
     const db = this.database()
     const sessionId = this.historyId(owner, source, row.sourceId)
     const importedAt = Date.now()
     const add = db.transaction(() => {
       const added = db.prepare('INSERT INTO external_history (id, owner, source, title, importedAt) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING')
         .run(sessionId, owner, source, row.title, importedAt)
-      if (!added.changes) return null
+      let offset = 0
+      if (!added.changes) {
+        if (version === undefined) return null
+        const previous = db.prepare('SELECT role, text, at FROM external_history_message WHERE historyId = ? ORDER BY seq')
+        for (const stored of previous.iterate(sessionId) as Iterable<ExternalMessage>) {
+          const incoming = row.messages[offset++]
+          if (!incoming || stored.role !== incoming.role || stored.text !== incoming.text || stored.at !== incoming.at) {
+            throw importError('history-prefix-changed')
+          }
+        }
+      }
       const insert = db.prepare('INSERT INTO external_history_message (historyId, seq, role, text, at) VALUES (?, ?, ?, ?, ?)')
-      row.messages.forEach((item, seq) => insert.run(sessionId, seq, item.role, item.text, item.at))
+      for (let seq = offset; seq < row.messages.length; seq++) {
+        const item = row.messages[seq]!
+        insert.run(sessionId, seq, item.role, item.text, item.at)
+      }
+      if (version !== undefined) db.prepare('INSERT INTO external_history_version VALUES (?, ?) ON CONFLICT(historyId) DO UPDATE SET version = excluded.version')
+        .run(sessionId, version)
+      if (!added.changes && offset === row.messages.length) return null
       return { sessionId, projectId: null, title: row.title, importedAt }
     })
-    return add()
+    return add.immediate()
   }
 
   list(owner: string, source: ExternalImportSource): ExternalImportHistoryEntry[] {

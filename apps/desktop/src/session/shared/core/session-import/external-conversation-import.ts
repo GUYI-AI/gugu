@@ -11,6 +11,7 @@ export interface ExternalMessage {
 export interface ExternalConversation {
   sourceId: string
   title: string
+  warning?: string
   messages: ExternalMessage[]
 }
 
@@ -22,6 +23,7 @@ export interface ExternalImportHistoryEntry {
 }
 
 export interface ExternalImportScan {
+  warning?: string
   count: number
   pending: boolean
 }
@@ -34,6 +36,7 @@ export interface ExternalImportPage {
 
 export interface ExternalImportBatch {
   imported: ExternalImportHistoryEntry[]
+  issues?: { sourceId: string; title: string; reason: string; partial: boolean }[]
   alreadyImported: number
   failed: number
   done: number

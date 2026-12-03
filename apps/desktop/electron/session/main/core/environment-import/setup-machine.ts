@@ -2,7 +2,8 @@
 // c92fe04905bc91ab85f3ff93358b9b59d2ce1304. Only SetupFs, SetupMachine, its node:fs reader and thisMachine are taken; the rest of that file (other tools' setup) is not. See THIRD_PARTY_NOTICES.md.
 //
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync, type Stats } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { importError, importErrorMessage } from '@shared/core/session-import/import-error-code';
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { homedir } from "node:os";
 
 export interface SetupFs {
@@ -22,18 +23,38 @@ export interface SetupMachine {
 }
 
 
+function missingOrThrow(error: unknown, path: string): null {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+  if (code === 'EACCES' || code === 'EPERM') throw importError('import-permission-denied', basename(path));
+  throw importError('transcript-unreadable', basename(path));
+}
+
+export function inside(root: string, path: string): boolean {
+  const part = relative(root, path);
+  return !isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep);
+}
+
+export function multipleSourceAccounts(ids: readonly (string | null)[]): boolean {
+  return new Set(ids.map(id => id?.trim()).filter(Boolean)).size > 1;
+}
+
+export const historyVersion = (stat: Stats): string => [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
+export const MAX_HISTORY_BYTES = 32 * 1024 * 1024;
+export const historySizeError = (size: number) => size > MAX_HISTORY_BYTES ? importErrorMessage('history-too-large') : undefined;
+
 const nodeFs: SetupFs = {
   lstat: (path) => {
-    try { return lstatSync(path); } catch { return null; }
+    try { return lstatSync(path); } catch (error) { return missingOrThrow(error, path); }
   },
   readdir: (path) => {
-    try { return readdirSync(path); } catch { return null; }
+    try { return readdirSync(path); } catch (error) { return missingOrThrow(error, path); }
   },
   readlink: (path) => {
-    try { return readlinkSync(path).replace(/^\\\\\?\\/, ""); } catch { return null; }
+    try { return readlinkSync(path).replace(/^\\\\\?\\/, ""); } catch (error) { return missingOrThrow(error, path); }
   },
   realpath: (path) => {
-    try { return realpathSync(path); } catch { return null; }
+    try { return realpathSync(path); } catch (error) { return missingOrThrow(error, path); }
   },
   read: (path, max, follow = true, oneLink = false) => {
     let fd: number | null = null;
@@ -54,8 +75,8 @@ const nodeFs: SetupFs = {
         offset += count;
       }
       return buffer.subarray(0, offset);
-    } catch {
-      return null;
+    } catch (error) {
+      return missingOrThrow(error, path);
     } finally {
       if (fd !== null) {
         try { closeSync(fd); } catch {}
@@ -72,5 +93,5 @@ export function thisMachine(): SetupMachine {
 export function plainHomePath(machine: SetupMachine, path: string): boolean {
   const suffix = relative(machine.home, path);
   const home = machine.fs.realpath(machine.home);
-  return !!home && !isAbsolute(suffix) && !suffix.startsWith('..') && machine.fs.realpath(path) === join(home, suffix);
+  return !!home && inside(machine.home, path) && machine.fs.realpath(path) === join(home, suffix);
 }

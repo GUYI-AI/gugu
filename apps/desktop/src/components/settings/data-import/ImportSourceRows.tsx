@@ -81,6 +81,7 @@ function sourceCount(reading?: SourceReading): number | undefined {
 }
 
 function sourceDescription(t: ReturnType<typeof useTranslation<'main'>>['t'], reading?: SourceReading) {
+  if (reading?.state === 'value' && reading.value?.warning) return importFailureDescription(reading.value.warning) ?? t('settings.dataImport.sourceIncomplete')
   if (reading?.state === 'error') return importFailureDescription(reading.error) ?? t('settings.dataImport.readFailed')
   const count = sourceCount(reading)
   return count === undefined ? t('settings.dataImport.reading') : t('settings.dataImport.available', { count })
@@ -150,6 +151,8 @@ export function LocalImportSources({ providers, ownerId, jobs }: RowsProps) {
         const rows = group.providers.map(provider => sources.find(source => source.provider.id === provider.id)!)
         if (rows.every(({ reading }) => reading?.state === 'value' && reading.value === null)) return null
         const failed = rows.some(({ reading }) => reading?.state === 'error')
+        const diagnostic = rows.map(({ reading }) => reading?.state === 'error' ? importFailureDescription(reading.error)
+          : reading?.state === 'value' && reading.value?.warning ? importFailureDescription(reading.value.warning) : undefined).find(Boolean)
         const settled = rows.every(({ reading }) => reading?.state === 'error'
           || (reading?.state === 'value' && (reading.value === null || sourceCount(reading) !== undefined)))
         // A category this computer has no source for (scan answered null) neither blocks nor adds to the total.
@@ -161,7 +164,7 @@ export function LocalImportSources({ providers, ownerId, jobs }: RowsProps) {
         return (
           <FoldingRow key={group.id} label={group.label} title={group.label} className="gg-import-source"
             description={!settled ? t('settings.dataImport.reading')
-              : failed ? t('settings.dataImport.sourceIncomplete') : total === undefined ? t('settings.dataImport.categoryUnavailable') : t(first.historyOnly ? 'settings.dataImport.readOnlyHistory' : 'settings.dataImport.environmentAvailable', { count: total })}
+              : diagnostic ?? (failed ? t('settings.dataImport.sourceIncomplete') : total === undefined ? t('settings.dataImport.categoryUnavailable') : t(first.historyOnly ? 'settings.dataImport.readOnlyHistory' : 'settings.dataImport.environmentAvailable', { count: total }))}
             leading={<ImportSourceIcon provider={first} />} open={open === group.id}
             onToggle={() => setOpen(open === group.id ? null : group.id)}
             control={
