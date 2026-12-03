@@ -85,10 +85,11 @@ export type ConversationPorts = {
 }
 
 /**
- * Subscribe `chat:<id>` and keep the conversation current. The conversation is read once the channel stands (a read
- * before would miss what arrives until then), and its events are numbered from what that read answered. What the
- * channel missed is read with events_since from the number held: when the app wakes, without waiting for the channel to
- * stand again (after a long time offline that waits behind every other channel's join), and once more when it stands.
+ * Subscribe `chat:<id>` and keep the conversation current. The conversation is read once the channel stands, or
+ * earlier when the app wakes, and its events are numbered from what that read answered. What the channel missed is read
+ * with events_since from the number held: when the app wakes, without waiting for the channel to stand again (after a
+ * long time offline that waits behind every other channel's join), and once more when it stands. With no number held
+ * (not opened yet, or a failed read dropped it), the wake opens the conversation instead of waiting for the channel.
  */
 /** Each attached conversation, by viewer and chat: the number its events are applied through (null: not opened yet). */
 const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<void> | undefined }>()
@@ -183,23 +184,27 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
   const reopen = () => subscribedOnce ? serial(async () => { pending.clear(); held = null; await open() }) : Promise.resolve()
   const entry = { held: () => held, opened, reopen: () => subscribedOnce && held === null ? reopen() : undefined }
   attached.set(key, entry)
-  /** What the channel carried while it was down, read from the number held. */
-  const catchUp = () => serial(async () => {
-    if (held === null) return
+  /**
+   * Bring the conversation current: read it from the number held (what the channel carried while it was down), or open
+   * it when nothing is held — not opened yet, or a failed read dropped the number. Both the app waking and the channel
+   * standing call this, whichever comes first; the second finds the number held and reads only what came between.
+   */
+  const refresh = () => serial(async () => {
+    if (held === null) { await open(); return }
     const since = await ports.eventsSince(held)
     if (stopped || held === null) return
     if (since.truncated) { pending.clear(); held = null; await open(); return }
     for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
     await drain()
   })
-  const stopWake = ports.wake(() => { if (!stopped && held !== null) void catchUp() })
+  const stopWake = ports.wake(() => { if (!stopped) void refresh() })
   const topic = chatChannel(chatId)
   const handles = CHAT_EVENTS.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
     // One bus per topic: the first listener hears the subscription for all of them.
     onSubscribed: index !== 0 ? () => undefined : () => {
       if (stopped) return
-      if (!subscribedOnce || held === null) { subscribedOnce = true; serial(open); return }
-      void catchUp()
+      subscribedOnce = true
+      void refresh()
     },
   }))
   return {
