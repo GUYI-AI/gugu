@@ -276,7 +276,7 @@ export function probeBusNameHasOwner(options: {
 
     socket.on('connect', () => {
       // 协议要求先发一个 NUL 字节,再走 SASL 文本握手。
-      socket?.write(Buffer.concat([Buffer.from([0]), Buffer.from(externalAuthLine(options.uid), 'ascii')]))
+      socket.write(Buffer.concat([Buffer.from([0]), Buffer.from(externalAuthLine(options.uid), 'ascii')]))
     })
 
     socket.on('data', (chunk: Buffer) => {
@@ -294,16 +294,16 @@ export function probeBusNameHasOwner(options: {
         authorized = true
         pending = pending.subarray(lineEnd + 2)
         helloSerial = 1
-        socket?.write(Buffer.from('BEGIN\r\n', 'ascii'))
+        socket.write(Buffer.from('BEGIN\r\n', 'ascii'))
         // Hello 是规范要求的第一条消息,拿到 unique name 之后才能发别的调用。
-        socket?.write(encodeMethodCall({
+        socket.write(encodeMethodCall({
           serial: helloSerial,
           path: '/org/freedesktop/DBus',
           iface: 'org.freedesktop.DBus',
           member: 'Hello',
           destination: 'org.freedesktop.DBus',
         }))
-        socket?.write(encodeMethodCall({
+        socket.write(encodeMethodCall({
           serial: helloSerial + 1,
           path: '/org/freedesktop/DBus',
           iface: 'org.freedesktop.DBus',

@@ -87,7 +87,7 @@ export function registerErrorSummaryReporting(deps: {
   const metadata = () => ({ version: app.getVersion(), system: process.platform, time: new Date().toISOString() })
   const captureScope = () => {
     const current = context()
-    return current.eligible && current.allowed ? current.scope : undefined
+    return current.allowed ? current.scope : undefined
   }
   const reportError = (error: unknown, type?: string) => safely(() => {
     if (captureScope() === undefined) return

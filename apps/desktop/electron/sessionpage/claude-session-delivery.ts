@@ -613,9 +613,8 @@ class ClaudeSessionDeliveryRegistry {
       if (backoffMs === undefined) break
       await wait(backoffMs)
     }
-    const error = last.ok ? '未知原因' : last.error
-    const message = `[sessionpage] claude 投递失败:session=${sessionId}:attempts=${attempted}:${error}`
-    if (!last.ok && last.unavailable) throw new ClaudeSessionUnavailableError(message)
+    const message = `[sessionpage] claude 投递失败:session=${sessionId}:attempts=${attempted}:${last.error}`
+    if (last.unavailable) throw new ClaudeSessionUnavailableError(message)
     throw new Error(message)
   }
 
