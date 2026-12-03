@@ -28,7 +28,6 @@ import { InstallationOverrideCard } from './InstallationOverrideCard';
 import { canUninstallManagedSource, managedInstallOption, resolveManagedSourceUpdate } from './agent-source-actions';
 import { ManagedVersionsRow } from './ManagedVersionsRow';
 import { useLibraryHost } from '@renderer/features/library/library-host';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AgentInstallErrorPresentation } from './agent-install';
 import { InstallProgressRow } from './InstallProgressRow';
 
@@ -81,7 +80,6 @@ export const InstallSection = observer(function InstallSection({
 }: InstallSectionProps) {
   const vm = useAgentInstallationStatus(agentId, agentPayload);
   const host = useLibraryHost();
-  const { translate } = useSessionMessages();
   const hasRegistryOptions = installOptions.some((option) => option.registry !== undefined);
   /**
    * 只展示各源版本和平台可用性。选源属于实际安装，不依赖设置页是否打开过。
