@@ -12,6 +12,10 @@
 /** @type {readonly TypedIdKind[]} */
 export const TYPED_ID_KINDS = Object.freeze(['session', 'msg', 'agent', 'user', 'chat', 'gugu', 'extension', 'device', 'schedule', 'post', 'reply'])
 
+// Kinds no tool writes any more, whose ids stay in stored text (old envelopes, links): still read as typed ids of another
+// kind, never as a bare id, and never wrapped again.
+const RETIRED_KINDS = Object.freeze(['project'])
+
 /**
  * A storage id is opaque text: a message the host writes itself can carry a structured key
  * (`turn-failure:batch:<hash>`), so a colon alone does not make an id typed. Only a known kind
@@ -26,7 +30,7 @@ export function encodeTypedId(kind, raw) {
   if (typeof raw !== 'string' || raw.length === 0) {
     throw new Error(`cannot encode an empty ${kind} id`)
   }
-  if ([...TYPED_ID_KINDS, 'aid'].some((typed) => raw.startsWith(`${typed}:`))) {
+  if ([...TYPED_ID_KINDS, ...RETIRED_KINDS, 'aid'].some((typed) => raw.startsWith(`${typed}:`))) {
     throw new Error(`refusing to double-encode "${raw}" as a ${kind}: id`)
   }
   return `${kind}:${raw}`
@@ -77,7 +81,7 @@ export function readTypedIdLenient(kind, value) {
   const separator = trimmed.indexOf(':')
   if (separator === -1) return trimmed
   const prefix = trimmed.slice(0, separator)
-  if (!TYPED_ID_KINDS.includes(/** @type {TypedIdKind} */ (prefix))) return trimmed
+  if (!TYPED_ID_KINDS.includes(/** @type {TypedIdKind} */ (prefix)) && !RETIRED_KINDS.includes(prefix)) return trimmed
   if (prefix !== kind) return null
   const raw = trimmed.slice(separator + 1)
   return raw.length > 0 ? raw : null
