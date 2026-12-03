@@ -38,8 +38,8 @@ export type AgentWatchTimeline = {
   recentActions: readonly string[]
   /** 最近一次已知动作的 provider 时间;没有动作时为 null。 */
   lastActionAt: number | null
-  /** 已发出、还排着没被 agent 接走的输入:那台机器上的队列,与桌面「Queued prompts」同一份。只读投影。 */
   nativePublicationFailures?: readonly string[]
+  /** 已发出、还排着没被 agent 接走的输入:那台机器上的队列,与桌面「Queued prompts」同一份。只读投影。 */
   queuedPrompts: NonNullable<TimelineSnapshot['queuedPrompts']>
   liveReply: SessionLiveReply | null
   terminals: NonNullable<TimelineSnapshot['terminals']>
