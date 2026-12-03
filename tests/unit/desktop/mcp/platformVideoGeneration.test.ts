@@ -3,10 +3,11 @@ import { platformVideoGenerationForSession } from '../../../../apps/desktop/elec
 
 const ports = vi.hoisted(() => ({
   invoke: vi.fn(),
+  delay: vi.fn(),
   capability: vi.fn(),
   session: vi.fn(),
 }))
-vi.mock('node:timers/promises', () => ({ setTimeout: async () => undefined }))
+vi.mock('node:timers/promises', () => ({ setTimeout: ports.delay }))
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({ invokeVideoModelAccess: ports.invoke }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model', () => ({
   heldPlatformModelForSession: ports.capability,
@@ -38,13 +39,40 @@ describe('platform video generation', () => {
       .mockResolvedValueOnce({ jobId: 'video-job', status: 'queued' })
       .mockResolvedValueOnce({ jobId: 'video-job', status: 'publishing' })
       .mockResolvedValueOnce({ jobId: 'video-job', status: 'completed', artifact })
-    const promise = platformVideoGenerationForSession('conversation').run(input, auth, new AbortController().signal)
+    const { signal } = new AbortController()
+    const promise = platformVideoGenerationForSession('conversation').run(input, auth, signal)
     await expect(promise).resolves.toEqual(artifact)
+    expect(ports.invoke.mock.calls.map(([, , requestSignal]) => requestSignal)).toEqual([signal, signal, signal])
+    expect(ports.delay).toHaveBeenLastCalledWith(2500, undefined, { signal })
     expect(ports.invoke.mock.calls.map(([, body]) => body)).toEqual([
       { action: 'generate_video', session_id: 'ticket-1', chat_id: 'room', call_id: expect.stringMatching(/^[a-f0-9]{64}$/), prompt: input.prompt, durationSeconds: 5 },
       { action: 'video_status', session_id: 'ticket-2', job_id: 'video-job' },
       { action: 'video_status', session_id: 'ticket-2', job_id: 'video-job' },
     ])
+  })
+
+  test('stops polling on the session signal without starting a new job', async () => {
+    grantVideo()
+    const controller = new AbortController()
+    const stopped = new Error('session stopped')
+    ports.invoke.mockResolvedValueOnce({ jobId: 'video-job', status: 'running' })
+    ports.delay.mockImplementationOnce(async (_ms, _value, { signal }) => {
+      controller.abort(stopped)
+      signal.throwIfAborted()
+    })
+    await expect(platformVideoGenerationForSession('conversation').run(input, auth, controller.signal))
+      .rejects.toBe(stopped)
+    expect(ports.invoke).toHaveBeenCalledOnce()
+  })
+
+  test('surfaces the cloud timeout for the existing job', async () => {
+    grantVideo()
+    ports.invoke
+      .mockResolvedValueOnce({ jobId: 'video-job', status: 'running' })
+      .mockResolvedValueOnce({ jobId: 'video-job', status: 'failed', error: { code: 'generation_timeout' } })
+    await expect(platformVideoGenerationForSession('conversation').run(input, auth, new AbortController().signal))
+      .rejects.toThrow('video-job ended with status failed (generation_timeout)')
+    expect(ports.invoke.mock.calls.map(([, body]) => body.action)).toEqual(['generate_video', 'video_status'])
   })
 
   test('leaves an ambiguous submission alone', async () => {
