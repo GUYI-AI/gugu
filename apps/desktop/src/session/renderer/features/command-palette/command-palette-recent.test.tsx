@@ -280,7 +280,10 @@ describe('palette search reading', () => {
     Reflect.deleteProperty(Element.prototype, 'checkVisibility');
     try {
       await import('@/lib/engine-polyfills');
-      await typed('>');
+      await typed('');
+      const input = host.querySelector('input')!;
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      await act(async () => { setValue.call(input, '>'); input.dispatchEvent(new Event('input', { bubbles: true })); });
       expect(host.querySelector('input')?.value).toBe('>');
       expect(host.querySelector('[role="option"][data-value="session.switchModel"]')).not.toBeNull();
     } finally {
