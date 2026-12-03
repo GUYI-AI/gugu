@@ -226,6 +226,26 @@ it('reads a named Antigravity connection through agy, and the harness itself thr
   expect(reads).toEqual(['antigravity-cli', undefined, undefined]);
 });
 
+it('removing an Antigravity account cancels the agy sign-in it started, and a key connection’s own sign-in', async () => {
+  const account = await createHarnessConnection({ providerId: 'antigravity', kind: 'account', name: 'Antigravity 1' });
+  const other = await createHarnessConnection({ providerId: 'mimocode', kind: 'account', apiKey: 'other-secret' });
+  const cancelled: Array<{ providerId: string; program?: string; connectionId?: string }> = [];
+  worker.cancelLogin = (async (input: { providerId: string; program?: string; connectionId?: string }) => {
+    cancelled.push(input);
+    return { success: true, data: undefined };
+  }) as typeof worker.cancelLogin;
+  try {
+    expect(await host.removeConnection({ providerId: 'antigravity', connectionId: account.id })).toEqual({ success: true, data: undefined });
+    expect(await host.removeConnection({ providerId: 'mimocode', connectionId: other.id })).toEqual({ success: true, data: undefined });
+  } finally {
+    worker.cancelLogin = async () => ({ success: true, data: undefined });
+  }
+  expect(cancelled).toEqual([
+    { providerId: 'antigravity', connectionId: account.id, program: 'antigravity-cli' },
+    { providerId: 'mimocode', connectionId: other.id },
+  ]);
+});
+
 it('removing the only, current key goes through the switch: refused while a session is busy, then falls back to native', async () => {
   const keyId = await selectKey('mimocode', 'mimo-secret');
   state.switches = [];

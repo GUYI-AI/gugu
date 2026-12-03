@@ -255,7 +255,7 @@ export function withHostResolvedCli(
         await switchSubscription(input.providerId, 'native', nativeEnv, { stopBusySessions });
       }
       await removeHarnessConnection(input.providerId, input.connectionId, { nativeEnv });
-      const cancelled = await client.cancelLogin(input);
+      const cancelled = await client.cancelLogin(connectionSignIn(input));
       if (!cancelled.success) throw new Error('Connection removed, but its sign-in process could not be cancelled');
       if (!current) return;
       // 主读数跟着选择走(同 `selectConnection`)。
@@ -316,7 +316,8 @@ async function connectionOperation<T>(operation: () => Promise<T>): Promise<Resu
 /**
  * A named connection's sign-in is the one its plugin's declared subscription program holds (Antigravity: `agy`, not
  * the ACP server). Every connection-scoped status read — account rows, the switch gate — asks it here, so a row shown
- * signed in is the row that can be switched to. A read that names a program, or no connection, is unchanged.
+ * signed in is the row that can be switched to, and removing a connection cancels the sign-in it started. A call that
+ * names a program, or no connection, is unchanged.
  */
 function connectionSignIn<T extends { providerId: string; program?: string; connectionId?: string }>(input: T): T {
   return input.program === undefined && input.connectionId !== undefined
