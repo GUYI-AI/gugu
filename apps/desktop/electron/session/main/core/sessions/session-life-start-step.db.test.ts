@@ -67,3 +67,29 @@ it('shows the step the leg reports inside channel, and drops it once the session
   await r.owner.signOut();
   expect(r.unsubscribed).toHaveBeenCalled();
 });
+
+it('says whether a start continues the engine session, re-read as each run starts', async () => {
+  const r = rig(); await r.owner.signIn('A');
+  expect(r.owner.read('s').resumes).toBe(false);
+  // The first start records the engine's own session id (the ACP leg persists it as the channel opens).
+  fixture.sqlite.exec("UPDATE sessions SET provider_session_id = 'native-1' WHERE id = 's'");
+  r.owner.enqueue({ sessionId: 's', messageId: 'm', text: 'hi', kind: 'ordinary' });
+  await vi.waitFor(() => expect(r.owner.read('s').stage?.at).toBe('channel'));
+  expect(r.owner.read('s').resumes).toBe(true);
+  expect(r.owner.status('s').resumes).toBe(true);
+  expect(r.published.at(-1)?.resumes).toBe(true);
+  r.channel.resolve();
+  await r.owner.quiescent('s');
+  await r.owner.signOut();
+});
+
+it('keeps the step a channel start failed on in its failure', async () => {
+  const r = rig(); await r.owner.signIn('A');
+  r.owner.enqueue({ sessionId: 's', messageId: 'm', text: 'hi', kind: 'ordinary' });
+  await vi.waitFor(() => expect(r.owner.read('s').stage?.at).toBe('channel'));
+  r.report({ at: 'opening-session', since: 2000 });
+  r.channel.reject(new Error('handshake closed'));
+  await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('failed'));
+  expect(r.owner.read('s').failure).toMatchObject({ at: 'channel', step: 'opening-session', message: 'handshake closed' });
+  await r.owner.signOut();
+});

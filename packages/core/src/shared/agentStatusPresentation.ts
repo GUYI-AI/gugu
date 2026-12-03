@@ -18,6 +18,7 @@ const AGENT_STATUS_TONES = [
   'removed',
   'pending',
   'starting',
+  'resuming',
   'none',
 ] as const
 export type AgentStatusTone = (typeof AGENT_STATUS_TONES)[number]
@@ -42,6 +43,7 @@ export const AGENT_STATUS_LABELS = [
   'removed',
   'pending',
   'starting',
+  'resuming',
   'none',
 ] as const
 export type AgentStatusLabel = (typeof AGENT_STATUS_LABELS)[number]
@@ -74,8 +76,9 @@ type AgentStatusInput = {
   reading: AgentStatusView | null
   reachability?: AgentReachability
   unseen?: boolean
-  /** A session-life session's lifecycle word, as `displayStatus` composed it; it answers before the reading. */
-  lifecycle?: 'starting' | 'archived' | 'offline' | null
+  /** A session-life session's lifecycle word, as `displayStatus` composed it (a start that continues the engine's own
+   * session is said as resuming); it answers before the reading. */
+  lifecycle?: 'starting' | 'resuming' | 'archived' | 'offline' | null
 }
 
 const WAIT_LABEL: Readonly<Record<AgentWaitKind, AgentStatusLabel>> = {

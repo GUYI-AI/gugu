@@ -234,7 +234,7 @@ export function AgentCardHandedTo({ agentName, agentAvatar, agentUserId, note, m
  */
 export function SessionStatusMark({ status }: { status: AgentDisplayStatus | undefined }) {
   const { t } = useTranslation('common')
-  if (!status || status === 'pending' || status === 'starting' || status === 'removed' || status === 'archived' || status === 'offline') return null
+  if (!status || status === 'pending' || status === 'starting' || status === 'resuming' || status === 'removed' || status === 'archived' || status === 'offline') return null
   if (status === 'idle') return <Check role="img" aria-label={t('agentStatus.idle')} size={14} className="text-[var(--muted-fg)]" />
   const presentation = presentAgentStatus({
     reading: status === 'parked' ? { status: 'working', detail: 'parked' } : { status, detail: null },

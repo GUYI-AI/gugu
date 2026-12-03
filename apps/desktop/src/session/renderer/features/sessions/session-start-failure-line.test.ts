@@ -8,9 +8,16 @@ const translate = ((key: string, params?: Record<string, unknown>) => `${key}${p
 const raw = "EPERM: operation not permitted, symlink 'C:\\Users\\a\\.copilot\\skills\\x' -> 'C:\\Users\\a\\.gugu\\y' (token sk-abc123)";
 
 describe('the line a failed start shows', () => {
-  it('says the stage and the error exactly as raised', () => {
-    expect(sessionStartFailureLine({ message: raw }, 'capabilities', translate))
-      .toBe(`sessionError.startFailedAtError${JSON.stringify({ stage: 'capabilities', error: raw })}`);
+  it('says the stage in the start words and the error exactly as raised', () => {
+    expect(sessionStartFailureLine({ message: raw }, { at: 'capabilities' }, translate))
+      .toBe(`sessionError.startFailedAtError${JSON.stringify({ stage: 'transcript.startWord.prepare', error: raw })}`);
+  });
+
+  it('names the engine step a channel failure stopped on, and the model service for platform', () => {
+    expect(sessionStartFailureLine({ message: raw }, { at: 'channel', step: 'opening-session' }, translate))
+      .toBe(`sessionError.startFailedAtError${JSON.stringify({ stage: 'transcript.startWord.session', error: raw })}`);
+    expect(sessionStartFailureLine({ message: raw }, { at: 'platform' }, translate))
+      .toBe(`sessionError.startFailedAtError${JSON.stringify({ stage: 'transcript.connecting', error: raw })}`);
   });
 
   it('says the error alone when no stage is known', () => {
@@ -18,7 +25,7 @@ describe('the line a failed start shows', () => {
   });
 
   it('keeps the plain retry line only when the error has no words', () => {
-    expect(sessionStartFailureLine({ message: '  ' }, 'workspace', translate)).toBe('sessionError.startFailedRetry');
+    expect(sessionStartFailureLine({ message: '  ' }, { at: 'workspace' }, translate)).toBe('sessionError.startFailedRetry');
   });
 
   it('shows a session that could not start its error as is on the start page too', () => {
