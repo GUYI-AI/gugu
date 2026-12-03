@@ -60,7 +60,7 @@ export function openCodeFamilyConfigContent(
   const models: Record<string, unknown> = {}
   for (const { id: rawId, contextWindow: window } of platformModels) {
     const id = rawId.trim()
-    if (id) models[id] = modelEntry(id, window ?? (id === selectedModel ? contextWindow : null))
+    if (id) models[id] = modelEntry(id, id === selectedModel ? contextWindow ?? window : window)
   }
   // 选中的那个必须在表里 —— 目录与令牌之间有任何时序差时,至少这一轮跑得动。
   if (!models[selectedModel]) models[selectedModel] = modelEntry(selectedModel, contextWindow)
@@ -92,7 +92,7 @@ function openCodeFamilyModelEntry(
   window: number | null | undefined,
 ) {
   const custom = model.customModels?.entries.find((entry) => entry.id === id)
-  const context = custom?.contextWindow ?? window
+  const context = id === model.model ? window ?? custom?.contextWindow : custom?.contextWindow ?? window
   const reasoningEntry = !model.customModels ? openCodeFamilyReasoningEntry(reasoning, model.reasoningEffort) : {};
   const catalog = custom?.effortCatalog;
   const variants = reasoning.reasoningVariants;

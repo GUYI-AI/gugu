@@ -228,8 +228,8 @@ const dataImportSettingsSchema = z.object({
 const tokenCount = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const contextThresholdsSchema = z.record(z.string().max(500), z.object({
   tokens: tokenCount,
-  maximum: tokenCount,
-}).refine(({ tokens, maximum }) => tokens < maximum));
+  maximum: tokenCount.optional(),
+}).refine(({ tokens, maximum }) => maximum === undefined || tokens < maximum));
 
 export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => value is AgentProviderId) {
   /**
