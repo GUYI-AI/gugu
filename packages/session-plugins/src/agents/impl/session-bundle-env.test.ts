@@ -134,3 +134,29 @@ it('uses MiMo’s window budget, leaving other compaction options intact', () =>
   expect(JSON.parse(env.MIMOCODE_CONFIG_CONTENT!).compaction).toEqual({ auto: false, max_context: 300_000 });
   expect(Math.floor(Number(env.MIMOCODE_COMPACTION_TRIGGER_RATIO) * 300_000)).toBe(150_000);
 });
+
+it('gives Qwen the window and threshold in its session settings overlay', () => {
+  const input = bundle();
+  input.env = {
+    ...input.env, [CONTEXT_THRESHOLD_ENV]: '150000', [CONTEXT_WINDOW_ENV]: '300000', [CONTEXT_WINDOW_OVERRIDE_ENV]: '300000',
+  };
+  const { jsonOverlays } = pluginRegistry.get('qwen')!.behavior.sessionBundle!
+    .materialize({ surface: 'acp', lifecycle: 'resume', cwd: CWD }, input);
+  expect(jsonOverlays?.[0]?.patch).toMatchObject({
+    model: { generationConfig: { contextWindowSize: 300_000 } },
+    context: { autoCompactThreshold: expect.closeTo(0.5, 5) },
+  });
+});
+
+it('uses a launch-local settings file for CodeBuddy budget and compaction', () => {
+  const input = bundle();
+  input.env = {
+    ...input.env, [CONTEXT_THRESHOLD_ENV]: '150000', [CONTEXT_WINDOW_ENV]: '300000', [CONTEXT_WINDOW_OVERRIDE_ENV]: '300000',
+  };
+  const { argsAppend, artifacts } = pluginRegistry.get('codebuddy')!.behavior.sessionBundle!
+    .materialize({ surface: 'acp', lifecycle: 'resume', cwd: CWD }, input);
+  expect(argsAppend).toEqual(['--settings', artifacts[0]?.path]);
+  const settings = JSON.parse(artifacts[0]!.content);
+  expect(settings.env.CODEBUDDY_CONTEXT_WINDOW).toBe('300000');
+  expect(Number(settings.env.CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE)).toBeCloseTo(50, 3);
+});

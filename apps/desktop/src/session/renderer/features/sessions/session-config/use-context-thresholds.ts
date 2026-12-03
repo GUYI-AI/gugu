@@ -24,7 +24,8 @@ export function useContextThresholds(
     const selectedWindow = ownChoice?.window;
     const limit = selectedWindow ?? maximum ?? 0;
     const needsWindow = limit === 0 && !supportsAbsoluteContextThreshold(harness);
-    const canSetWindow = supportsContextWindow(harness, model);
+    const canSetWindow = supportsContextWindow(harness, model)
+      && (windowMaximum === undefined || windowMaximum >= windowMinimum);
     const windowDisabledReason = harness === 'kiro' ? 'composer.kiroContextWindowLimited'
       : harness === 'copilot' ? 'composer.copilotContextWindowLimited'
         : harness === 'kilocode' ? 'composer.kiloContextWindowLimited' : 'composer.contextSettingUnsupported';
@@ -46,7 +47,8 @@ export function useContextThresholds(
     };
     if (reading.state !== 'value' || needsWindow || (limit > 0 && limit <= minimum)) return {
       ...windowControl, value: null,
-      ...(needsWindow && { thresholdDisabledReason: 'composer.setContextWindowFirst' }),
+      ...(needsWindow && { thresholdDisabledReason: canSetWindow
+        ? 'composer.setContextWindowFirst' : 'composer.contextWindowNotReported' }),
       ...(limit > 0 && limit <= minimum && { thresholdDisabledReason: 'composer.contextWindowTooSmall' }),
     };
     const key = contextThresholdKey(harness, model);

@@ -26,8 +26,8 @@ export function contextThresholdMinimum(harness: string): number {
 export function contextWindowMinimum(harness: string): number {
   if (harness === 'codebuddy') return 32_000;
   if (harness === 'hermes') return 64_000;
-  // The platform DeepSeek adapter reserves 32,000 output and the default compressor reserves 65,536.
-  if (harness === 'dsh') return 97_537;
+  // DeepSeek requires a pressure budget above its 16% retained tail after 32K output and 65,536 headroom.
+  if (harness === 'dsh') return 110_020;
   return contextThresholdMinimum(harness) + 1;
 }
 
