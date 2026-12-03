@@ -92,7 +92,7 @@ function recordMoved(cached: TimelineEntry, providerSessionId: string | undefine
   return cached.recordPath !== recordPath || Boolean(cached.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId);
 }
 
-export async function acquire(conversationId: string): Promise<SessionTimelineResult<TimelineEntry>> {
+export async function acquire(conversationId: string, { cachedOnly = false } = {}): Promise<SessionTimelineResult<TimelineEntry>> {
   const row = readSessionRow(conversationId);
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
   let cached = entries.get(conversationId);
@@ -108,6 +108,8 @@ export async function acquire(conversationId: string): Promise<SessionTimelineRe
     retainCachedEntry(cached);
     return { ok: true, value: cached };
   }
+
+  if (cachedOnly) return fail('timeline_unavailable', 'The session timeline is not loaded.');
 
   const location = locateRow(row);
   // An ACP session's journal holds the turns gugu adds to it, and all its turns when its agent keeps no record gugu reads.
@@ -293,9 +295,10 @@ export function release(entry: TimelineEntry): void {
 
 export async function withTimeline<T>(
   conversationId: string,
-  use: (timeline: SessionTimeline) => T | Promise<T>
+  use: (timeline: SessionTimeline) => T | Promise<T>,
+  options?: { cachedOnly?: boolean },
 ): Promise<SessionTimelineResult<T>> {
-  const acquired = await acquire(conversationId);
+  const acquired = await acquire(conversationId, options);
   if (!acquired.ok) return acquired;
   try {
     return { ok: true, value: await use(acquired.value.timeline) };

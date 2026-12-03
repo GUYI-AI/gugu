@@ -126,10 +126,13 @@ export type ChatCommands = {
   onViewAttachment?: (arg: {
     attachment: ChatAttachment;
     itemId: string;
-    source: 'user-message';
+    source: 'user-message' | 'tool-output';
     /** 被点的那张缩略图(文件 chip 没有)。 */
     thumb?: HTMLElement;
   }) => void;
+
+  /** Fetch a tool result image from its own conversation record without loading the other media. */
+  readToolImage?: (itemId: string, index: number) => Promise<{ mimeType: string; data: string } | null>;
 
   /**
    * Resolve an attachment id to a displayable data URL. Used for committed

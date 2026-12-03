@@ -583,6 +583,11 @@ function useSessionTranscriptCommands(
     classifyLink: classifyFileLink, onOpenLink: followConversationLink, onOpenSender: openMessageSender,
     onOpenFile: ({ path, source }) => openFile(path, source),
     // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
+    readToolImage: async (itemId, index) => {
+      const result = await machineRpc(deviceId, local).sessionTimeline.sessionToolImageRead({ conversationId: sessionId, itemId, index })
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    },
     conversationClock: () => hostNow(local ? null : deviceId),
     conversationAgentSession: () => sessionId, conversationAgentUserId: () => agentUserId ?? null, readConversationFile: input => readConversationFile(local, deviceId, input),
     ...quotes.commands,

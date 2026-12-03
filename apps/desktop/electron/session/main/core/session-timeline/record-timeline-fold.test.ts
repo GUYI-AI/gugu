@@ -12,7 +12,7 @@ vi.mock('./fold-client', () => ({ createFoldClient: () => ({ fold: state.fold })
 vi.mock('./session-rows', () => ({ readSessionRow: vi.fn() }));
 vi.mock('./turn-handovers', () => ({}));
 vi.mock('@gugu/session-core/session-record', () => ({ createSessionRecordSource: state.source,
-  createSessionTimeline: state.timeline, emptyRecordSource: vi.fn() }));
+  createSessionTimeline: state.timeline, emptyRecordSource: vi.fn(), readRecordImage: vi.fn() }));
 
 import { timelineFactory } from './record-timeline';
 
