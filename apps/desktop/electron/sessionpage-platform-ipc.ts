@@ -20,7 +20,7 @@ interface SessionpagePlatformIpcDeps {
   handleShellChannel: (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => void
   desktopAuthProvider: () => RuntimeAuthProvider
   readAuth: () => Promise<RuntimeAuth | null>
-  desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'resolveAccount' | 'publish' | 'forgetFile'>
+  desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'resolveAccount' | 'uploadKept' | 'publish' | 'forgetFile'>
 }
 
 /**
