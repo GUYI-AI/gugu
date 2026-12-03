@@ -98,6 +98,14 @@ export function useOwnedAgentConversationEntry(input: {
         if (!isCurrent()) superseded()
         else receipt?.resolve()
       }
+      if (!state.mobile && !place && !sourceChatId && !purpose && !file && !text && carried.length === 0) {
+        const [{ machineCodec }, { raiseWindowOf }] = await Promise.all([import('@renderer/lib/machine-routing'), import('@renderer/app/screen-layout-actions')])
+        if (!isCurrent()) return superseded()
+        const content = target.kind === 'local'
+          ? { kind: 'session' as const, projectId: target.projectId, sessionId: target.sessionId }
+          : { kind: 'session' as const, projectId: machineCodec(target.deviceId).inbound(target.session.projectId), sessionId: target.session.conversationId }
+        if (raiseWindowOf(content)) { finish(); return }
+      }
       const requestArgs = groupArgs()
       if (place === 'window') {
         const [{ machineCodec }, { openInWindow }] = await Promise.all([import('@renderer/lib/machine-routing'), import('@renderer/app/screen-layout-actions')])

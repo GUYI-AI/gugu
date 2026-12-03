@@ -35,6 +35,8 @@ export function isBlockWindow(content: AuxWindowContent): content is WindowableC
 export type AuxWindow = {
   id: string;
   content: AuxWindowContent;
+  /** The conversation that opened this window owns its group column as its content changes. */
+  entry: AuxWindowContent;
   /** 浏览器给的那扇窗;打开成功之前是 null。 */
   handle: Window | null;
   /** 拖到窗口外松手的那一点(屏幕坐标):窗开在那里。 */
@@ -78,7 +80,7 @@ class AuxWindowStore {
 
   add(content: AuxWindowContent, at?: AuxWindow['at'], bounds?: AuxWindowBounds): string {
     const id = `w${nextWindow++}`;
-    this.windows.set(id, { id, content, handle: null, drawn: false, ...(at ? { at } : {}), ...(bounds ? { bounds } : {}) });
+    this.windows.set(id, { id, content, entry: content, handle: null, drawn: false, ...(at ? { at } : {}), ...(bounds ? { bounds } : {}) });
     return id;
   }
 
