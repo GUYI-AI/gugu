@@ -12,11 +12,15 @@ import { ChatTabChip } from '@renderer/features/chats/chat-tabs/chat-panes';
 import { ChatWorkspaceTabContext } from '@renderer/features/tabs/chat-workspace-context';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
-import { writeDevicePreferences } from '@/lib/devicePreferences';
+import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences';
+
+import { initializeGroupDetailsEntryHint } from '@/lib/messages/groupDetailsEntryHint';
+import { publishChatSummaries } from '@/lib/chatSummariesBridge';
+import { closeInfoTab, infoTabOf } from '@renderer/features/chats/chat-tabs/chat-layouts';
 
 let harness: ReturnType<typeof createReactHarness>;
 beforeEach(() => writeDevicePreferences({ groupDetailsEntryHint: false }));
-afterEach(() => { harness?.cleanup(); writeDevicePreferences({ groupDetailsEntryHint: false }); });
+afterEach(() => { harness?.cleanup(); closeInfoTab(chat.id); publishChatSummaries([]); writeDevicePreferences({ groupDetailsEntryHint: false }); });
 
 const chat = { id: 'chat-1', kind: 'group', name: 'w' } as unknown as ChatItem;
 
@@ -58,12 +62,35 @@ it.each(['group', 'dm', 'topic'] as const)('entry hints only decorate groups: %s
   expect(!!row.querySelector('.group-details-entry-label')).toBe(kind === 'group');
   if (kind === 'group') {
     expect(getComputedStyle(row, '::after').animationIterationCount).toBe('1');
-    // It is one sweep per opening, not an acknowledgement or a view-count dismissal.
+    // Opening only the title popover does not complete the Details tour.
     await userEvent.keyboard('{Escape}');
     await waitFor(() => !document.querySelector('[data-testid="conversation-card"]'));
     await userEvent.click(trigger);
     const reopened = await waitFor(() => document.querySelector<HTMLElement>('.group-details-entry-row'));
     expect(reopened.querySelector('.group-details-entry-label')).not.toBeNull();
+  }
+});
+
+it.each(['group', 'dm', 'topic'] as const)('visiting Details completes the device hint only for a group: %s', async kind => {
+  publishChatSummaries([{ id: chat.id, kind, name: 'w', calls: 0, first_unread: null }]);
+  writeDevicePreferences({ groupDetailsEntryHint: true });
+  harness = createReactHarness();
+  await renderWithAppProviders(harness, <Capsule kind={kind} />);
+  await userEvent.click(document.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')!);
+  // The actual card action opens the shared Details tab; just opening its popover above leaves the preference on.
+  expect(readDevicePreferences().groupDetailsEntryHint).toBe(true);
+  await userEvent.click(await waitFor(() => document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]')));
+  expect(infoTabOf(chat.id)?.shown).toBe(true);
+  await waitFor(() => readDevicePreferences().groupDetailsEntryHint === (kind !== 'group'));
+  initializeGroupDetailsEntryHint(); // A later launch must not enable the completed tour again.
+  expect(readDevicePreferences().groupDetailsEntryHint).toBe(kind !== 'group');
+  if (kind === 'group') {
+    expect(document.querySelector('[data-testid="group-details-entry-dot"]')).toBeNull();
+    await userEvent.click(document.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')!);
+    const row = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]'));
+    expect(row.querySelector('.group-details-entry-label')).toBeNull();
+    writeDevicePreferences({ groupDetailsEntryHint: true });
+    await waitFor(() => document.querySelector('[data-testid="group-details-entry-dot"]'));
   }
 });
 
