@@ -218,6 +218,8 @@ const enUSCoreMessages = {
   // ── extensions: sandboxed tab surfaces ─────────────────────────────────
   'apps.preparing': 'Preparing App',
   'apps.activationFailed': 'This App could not be started',
+  'apps.editLost': 'A change made offline may not have been saved',
+  'apps.editLostHint': 'A file was closed before the change reached the service, and the service did not confirm it. Open the file to check.',
   'apps.title': 'Apps',
   'apps.appsSection': 'Apps',
   'apps.install': 'Install',
@@ -1651,6 +1653,8 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   // ── extensions: sandboxed tab surfaces ─────────────────────────────────
   'apps.preparing': '正在准备应用',
   'apps.activationFailed': '此应用无法启动',
+  'apps.editLost': '离线时做的修改可能没有存上',
+  'apps.editLostHint': '文件在修改送达之前就关掉了，重新联网后也没有确认存上。请打开文件核对一下。',
   'apps.title': '市场',
   'apps.appsSection': '应用',
   'apps.install': '安装',

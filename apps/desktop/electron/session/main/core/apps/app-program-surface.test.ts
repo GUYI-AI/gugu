@@ -134,7 +134,7 @@ beforeEach(() => {
 
 describe('an App program as a caller of its App (F16)', () => {
   it.each([null, 'files:read', 'files:write'] as const)('ending one call preserves another agent\'s pending stored read (grant %s)', async needs => {
-    const relay = new FileSyncRelay({ serviceUrl: () => '', token: async () => null, connect: vi.fn(), hasCapability: () => true, warn: vi.fn() });
+    const relay = new FileSyncRelay({ serviceUrl: () => '', token: async () => null, connect: vi.fn(), hasCapability: () => true, warn: vi.fn(), editLost: vi.fn() });
     fileSync.attachPort.mockImplementationOnce((id, appId, port) => relay.attachPage(id, appId, { ...port, close: () => {} }));
     fileSync.revoke.mockImplementationOnce((id, reason, predicate) => relay.revoke(id, reason, predicate));
     fileSync.revoke.mockImplementationOnce((id, reason, predicate) => relay.revoke(id, reason, predicate));

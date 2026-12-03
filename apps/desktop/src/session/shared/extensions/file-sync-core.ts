@@ -123,6 +123,11 @@ export interface FileSyncPlatform {
   token(): Promise<string | null>;
   hasCapability(appId: string, capability: ExtensionCapability): boolean;
   warn(message: string, data?: Record<string, unknown>): void;
+  /**
+   * What a closed page wrote while the service was out of reach (a will) was refused, or not confirmed in time: the person
+   * is told, since nobody else is left who knows it was written.
+   */
+  editLost(docName: string): void;
   /** One line per step of a page's way into its open files (hello → up, the connection's open / close): 摩擦单 F28. */
   note?(message: string, data?: Record<string, unknown>): void;
 }
@@ -859,6 +864,7 @@ export class FileSyncRelay {
           this.platform.warn('File sync: an unsaved change was not confirmed in time', { docName });
           socket.send(encodeCloseFrame(key));
           socket.release(key);
+          this.platform.editLost(docName);
         }, WILL_TIMEOUT_MS),
       };
       socket.own(key, { kind: 'will', will });
@@ -874,6 +880,7 @@ export class FileSyncRelay {
       this.platform.warn('File sync: an unsaved change was refused', { docName: will.docName, reason: auth.reason });
       clearTimeout(will.timer);
       socket.release(will.key);
+      this.platform.editLost(will.docName);
       return;
     }
     const status = readSyncStatus(frame);

@@ -239,8 +239,7 @@ async function uploadedRevision(providers: FileProviders, revision: FileRevision
 
 /**
  * Authorization is already resolved; this is the sole byte selection: this machine, then (a file kept by a device of this
- * account, whether or not the cloud holds a copy) that device here or over its SSH link, then the cloud — a kept file with
- * no cloud copy is uploaded by its device first, and a
+ * account) that device here or over its SSH link, then the cloud — a kept file is uploaded by its device first, and a
  * text document's bytes are its text, which the cloud answers inline.
  */
 export async function openFileBytes(providers: FileProviders, revision: FileRevision, context: FileContext,
@@ -254,10 +253,10 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
   if (local) return consume(await local.open())
   const kept = revision.sha256 ? await providers.here?.(revision.sha256, context) : null
   if (kept) return consume(kept)
-  // A file a device of this account keeps is read on that device first, here or over its SSH link: also while the cloud
-  // holds a copy of it, which the server answers as that copy with where the device keeps it alongside (GUYI-AI/gugu-dev#2115).
-  const onDevice = revision.host_device_id && context.actor.accountId === revision.host_account_id
-    ? (revision.source === 'local' ? revision : { ...revision, source: 'local' as const }) : null
+  // A file a device of this account keeps is read on that device, here or over its SSH link. Once its device uploaded it,
+  // it is an ordinary stored file, read from the cloud: a file is kept in one place, never on a device and in the cloud.
+  const onDevice = revision.source === 'local' && revision.host_device_id && context.actor.accountId === revision.host_account_id
+    ? revision : null
   if (onDevice) {
     // The file's own id, however it was asked for (a message, an attachment): this device keeps files by item. Without it
     // an agent's read of a file on this very disk would miss, and have its own device upload it.

@@ -129,7 +129,8 @@ describe('a file kept on a device: here, then over its SSH link, then asked of i
   const sha = '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81'
   const kept: FileRevision = { ...revision, sha256: sha, source: 'local', host_account_id: 'reader-account', host_device_id: 'studio',
     host_project_id: 'project', host_root: '/srv/project', relative_path: 'sample.png', host_label: 'Studio', host_online: true }
-  const stored: FileRevision = { ...kept, source: 'managed-object' }
+  // Uploaded by its device, the file is a stored file: no longer where a device keeps it.
+  const stored: FileRevision = { ...revision, sha256: sha, source: 'managed-object' }
   const bytes = () => ({ size: content.length, read: async (offset: number, length: number) => content.subarray(offset, offset + length), dispose: async () => {} })
   const read = async (source: FileProviders, reader = actor) => {
     const file = await createFileResolver(source)(ref, reader)
@@ -174,29 +175,12 @@ describe('a file kept on a device: here, then over its SSH link, then asked of i
     expect(source.local).not.toHaveBeenCalled(); expect(source.ssh).not.toHaveBeenCalled()
   })
 
-  it('a kept file with a cloud copy is still read over this account\'s SSH link first, as the device keeps it', async () => {
-    const ssh = vi.fn(async () => bytes())
-    const source = providers({ ssh, metadata: vi.fn(async () => ({ status: 'ready' as const, revision: stored })) })
-    expect(await read(source)).toEqual(content)
-    expect(source.local).toHaveBeenCalledWith(expect.anything(), kept)
-    expect(ssh).toHaveBeenCalledWith(kept, expect.objectContaining({ actor: { accountId: 'reader-account', actorId: 'reader-account' } }))
-    expect(source.managed).not.toHaveBeenCalled()
-  })
-
-  it('a kept file with a cloud copy and no SSH link downloads the copy, asking nothing of its device', async () => {
+  it('once its device uploaded it, the account that kept it reads the stored file from the cloud, asking no device', async () => {
     const managed = vi.fn(async () => bytes())
     const source = providers({ managed, metadata: vi.fn(async () => ({ status: 'ready' as const, revision: stored })) })
     expect(await read(source)).toEqual(content)
-    expect(source.ssh).toHaveBeenCalledOnce()
-    expect(source.requestUpload).not.toHaveBeenCalled()
+    expect(source.ssh).not.toHaveBeenCalled(); expect(source.requestUpload).not.toHaveBeenCalled()
     expect(managed).toHaveBeenCalledExactlyOnceWith(stored, expect.anything())
-  })
-
-  it('another account reads the cloud copy of a kept file at once', async () => {
-    const theirs = { ...stored, host_account_id: 'someone-else' }
-    const source = providers({ metadata: vi.fn(async () => ({ status: 'ready' as const, revision: theirs })), managed: vi.fn(async () => bytes()) })
-    expect(await read(source)).toEqual(content)
-    expect(source.local).not.toHaveBeenCalled(); expect(source.ssh).not.toHaveBeenCalled(); expect(source.requestUpload).not.toHaveBeenCalled()
   })
 
   it('says the device is offline, by its name, when the server answers so, and reads nothing', async () => {

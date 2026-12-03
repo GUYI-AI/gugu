@@ -18,6 +18,7 @@ import { peekInstalledApps, PHONE_HOST, type InstalledApps } from '../../session
 import { fileIconKey } from '../../session/shared/extensions/app-icon'
 import { phoneApps } from './phoneApps'
 import { rendererFileServiceUrl } from '../../lib/chatFolder'
+import { notifyEditLost } from '../../lib/files/editLost'
 import { AppModalSessions } from '../../session/shared/extensions/app-modal'
 import { closeAppModal } from '../appModal/appModal'
 
@@ -89,6 +90,7 @@ export const relay = new FileSyncRelay({
   hasCapability: (appId, capability) =>
     [...frames.values()].some((hosted) => hosted.binding.extensionId === appId && hosted.binding.capabilities.includes(capability)),
   warn: (message, data) => log.warn(data ?? {}, message),
+  editLost: () => notifyEditLost(),
 })
 
 /** What is installed, as an App's call is answered (one moment): a call meeting it unread is refused loudly. */
