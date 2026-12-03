@@ -10,13 +10,14 @@ export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess
 }) {
   const latest = useRef(props)
   latest.current = props
+  const { editorApiRef } = props
   const editor = useRef<PromptEditorRef | null>(null)
   const { voice, finish, active } = useVoiceInput(editor, createVoiceAccess, voiceEnabled)
   const receive = useCallback((handle: PromptEditorRef | null) => {
     editor.current = handle
-    if (typeof props.editorApiRef === 'function') props.editorApiRef(handle)
-    else if (props.editorApiRef) props.editorApiRef.current = handle
-  }, [props.editorApiRef])
+    if (typeof editorApiRef === 'function') editorApiRef(handle)
+    else if (editorApiRef) editorApiRef.current = handle
+  }, [editorApiRef])
   const submitting = useRef(false)
   const send = async (text: string, working = false) => {
     if (submitting.current) return

@@ -11,36 +11,59 @@ export interface VoiceAccess {
 export type VoiceAccessInvoke = (body: Record<string, unknown>) => Promise<Record<string, unknown>>
 interface Ticket { session_id: string; token: string; ws_url: string; expires_at: string; renew_at: string }
 
+function readTimes(result: { expires_at?: unknown; renew_at?: unknown }) {
+  const { expires_at, renew_at } = result
+  if (typeof expires_at !== 'string' || typeof renew_at !== 'string'
+    || !Number.isFinite(Date.parse(expires_at)) || !Number.isFinite(Date.parse(renew_at))
+    || Date.parse(renew_at) >= Date.parse(expires_at)) throw new VoiceAccessError('internal')
+  if (Date.parse(expires_at) <= Date.now()) throw new VoiceAccessError('session_ended', true)
+  return { expires_at, renew_at }
+}
+
+function readTicket(result: Record<string, unknown>, sessionId: string) {
+  const ticket = result as unknown as Ticket
+  if (ticket.session_id !== sessionId || typeof ticket.token !== 'string' || !ticket.token
+    || typeof ticket.ws_url !== 'string') throw new VoiceAccessError('internal')
+  readTimes(ticket)
+  const url = new URL(ticket.ws_url)
+  if (url.protocol !== 'wss:' || url.username || url.password || url.hash || !url.pathname.endsWith('/v1/realtime')
+    || url.search !== '?model=gpt-4o-transcribe') throw new VoiceAccessError('internal')
+  return { ticket, url }
+}
+
 /** One recording owns its tickets. A lost issue response retries the same UUID, never an Agent's ticket. */
 export function createVoiceAccess(invoke: VoiceAccessInvoke, socketFactory: (url: string, protocols: string[]) => VoiceSocket = (url, protocols) => new WebSocket(url, protocols)): VoiceAccess {
   let sessionId = crypto.randomUUID()
   let released = false
-  let issuing = false
+  let attemptedIssue = false
   let held: { ticket: Ticket; socket: VoiceSocket; timer?: ReturnType<typeof setTimeout> } | undefined
   const request = (action: string, id: string) => invoke({ action, purpose: 'voice_transcription', session_id: id })
   const release = (current = held) => {
     if (!current || current !== held) return
     held = undefined
+    attemptedIssue = false
     clearTimeout(current.timer)
     sessionId = crypto.randomUUID()
     // The service revokes on logout/expiry too. A failed release never leaves a live client connection.
     void request('revoke', current.ticket.session_id).catch(() => {})
   }
-  const renew = (current: NonNullable<typeof held>) => {
-    const delay = Math.max(1000, Date.parse(current.ticket.renew_at) - Date.now())
+  const renew = (current: NonNullable<typeof held>, retryAfter?: number) => {
+    const delay = Math.max(1000, retryAfter ?? Date.parse(current.ticket.renew_at) - Date.now())
     current.timer = setTimeout(async () => {
       if (held !== current || released) return
+      if (Date.parse(current.ticket.expires_at) <= Date.now()) { current.socket.close(); release(current); return }
       try {
         const result = await request('renew', current.ticket.session_id)
         if (held !== current || released) return
         if (result.spend_blocked) throw new VoiceAccessError('credits_exhausted')
-        if (typeof result.expires_at !== 'string' || typeof result.renew_at !== 'string'
-          || !Number.isFinite(Date.parse(result.renew_at)) || Date.parse(result.expires_at) <= Date.now()
-          || Date.parse(result.renew_at) >= Date.parse(result.expires_at)) throw new VoiceAccessError('internal')
-        current.ticket.expires_at = result.expires_at; current.ticket.renew_at = result.renew_at
+        Object.assign(current.ticket, readTimes(result))
         renew(current)
-      } catch {
+      } catch (error) {
         if (held === current) {
+          if (error instanceof VoiceAccessError && error.retryable && Date.parse(current.ticket.expires_at) > Date.now()) {
+            renew(current, Math.min(5000, Date.parse(current.ticket.expires_at) - Date.now()))
+            return
+          }
           // Closing causes the transcription client to reconnect with a newly issued ticket; unfinished audio remains local.
           current.socket.close(); release()
         }
@@ -51,43 +74,37 @@ export function createVoiceAccess(invoke: VoiceAccessInvoke, socketFactory: (url
     async connect() {
       if (released) throw new DOMException('Cancelled', 'AbortError')
       let result: Record<string, unknown>
-      issuing = true
+      attemptedIssue = true
       try { result = await request('issue', sessionId) }
       catch (error) {
         if (error instanceof VoiceAccessError && error.reason === 'session_ended') sessionId = crypto.randomUUID()
         throw error
-      } finally { issuing = false }
-      const ticket = result as unknown as Ticket
+      }
       if (released) {
         void request('revoke', sessionId).catch(() => {})
         throw new DOMException('Cancelled', 'AbortError')
       }
       if (result.spend_blocked) {
         void request('revoke', sessionId).catch(() => {})
+        attemptedIssue = false
         throw new VoiceAccessError('credits_exhausted')
       }
       try {
-        if (ticket.session_id !== sessionId || typeof ticket.token !== 'string' || !ticket.token
-        || typeof ticket.ws_url !== 'string' || !Number.isFinite(Date.parse(ticket.expires_at))
-        || !Number.isFinite(Date.parse(ticket.renew_at))) throw new VoiceAccessError('internal')
-        if (Date.parse(ticket.expires_at) <= Date.now()) throw new VoiceAccessError('session_ended', true)
-        if (Date.parse(ticket.renew_at) >= Date.parse(ticket.expires_at)) throw new VoiceAccessError('internal')
-        const url = new URL(ticket.ws_url)
-        if (url.protocol !== 'wss:' || url.username || url.password || url.hash || !url.pathname.endsWith('/v1/realtime')
-        || url.search !== '?model=gpt-4o-transcribe') throw new VoiceAccessError('internal')
+        const { ticket, url } = readTicket(result, sessionId)
         const socket = socketFactory(url.href, ['realtime', `openai-insecure-api-key.${ticket.token}`])
         const current = { ticket, socket }; held = current
         renew(current)
         return { socket, release: () => release(current) }
       } catch (error) {
         void request('revoke', sessionId).catch(() => {})
+        attemptedIssue = false
         sessionId = crypto.randomUUID()
         throw error instanceof VoiceAccessError ? error : new VoiceAccessError('internal')
       }
     },
     dispose() {
       released = true
-      if (issuing) void request('revoke', sessionId).catch(() => {})
+      if (attemptedIssue && !held) void request('revoke', sessionId).catch(() => {})
       held?.socket.close(); release()
     },
   }

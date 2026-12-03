@@ -30,6 +30,8 @@ interface Turn { id: string; audio: Uint8Array; sealed: boolean }
 const TURN_BYTES = 24000 * 2 * 2
 const MIN_TURN_BYTES = 24000 * 2 / 10
 export const OFFLINE_LIMIT_MS = 120000
+const isTranscriptText = (event: Record<string, unknown>) => event.content_index === 0 && typeof event.item_id === 'string'
+  && (event.type === 'conversation.item.input_audio_transcription.delta' || event.type === 'conversation.item.input_audio_transcription.completed')
 
 export class RealtimeTranscription {
   private turns: Turn[] = []
@@ -148,8 +150,7 @@ export class RealtimeTranscription {
   }
   private receive(event: Record<string, unknown>) {
     const flight = this.inFlight
-    if (flight && !flight.item && event.content_index === 0 && typeof event.item_id === 'string'
-      && (event.type === 'conversation.item.input_audio_transcription.delta' || event.type === 'conversation.item.input_audio_transcription.completed')) {
+    if (flight && !flight.item && isTranscriptText(event)) {
       this.earlyTranscription.push(event)
       return
     }

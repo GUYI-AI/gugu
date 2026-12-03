@@ -1,4 +1,4 @@
-/* global AudioWorkletProcessor, sampleRate, registerProcessor */
+/* global sampleRate */
 /* Loaded by AudioWorklet, never on the UI thread. Fractional sample phase survives render quanta. */
 class DictationPcm extends AudioWorkletProcessor {
   constructor() {

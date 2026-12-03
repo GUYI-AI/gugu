@@ -54,3 +54,28 @@ it('does not connect when the ticket is spend-blocked or has an unsafe URL', asy
   }
   expect(factory).not.toHaveBeenCalled()
 })
+it('releases the request UUID on cancel even when its issue response was lost', async () => {
+  const invoke = vi.fn<VoiceAccessInvoke>(async body => {
+    if (body.action === 'issue') throw new VoiceAccessError('gateway_unreachable', true)
+    return { revoked: true }
+  })
+  const access = createVoiceAccess(invoke, () => socket())
+  await expect(access.connect()).rejects.toMatchObject({ retryable: true })
+  access.dispose()
+  expect(invoke.mock.calls.map(([body]) => body.action)).toEqual(['issue', 'revoke'])
+  expect(invoke.mock.calls[0][0].session_id).toBe(invoke.mock.calls[1][0].session_id)
+})
+it('keeps a valid ticket and connection through a temporary renewal failure', async () => {
+  vi.useFakeTimers()
+  let renewals = 0
+  const invoke = vi.fn<VoiceAccessInvoke>(async body => {
+    if (body.action === 'renew' && ++renewals === 1) throw new VoiceAccessError('gateway_busy', true)
+    return body.action === 'revoke' ? { revoked: true } : issue(body)
+  })
+  const ws = socket(), access = createVoiceAccess(invoke, () => ws)
+  await access.connect(); await vi.advanceTimersByTimeAsync(300000)
+  expect(ws.close).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(invoke.mock.calls.map(([body]) => body.action)).toEqual(['issue', 'renew', 'renew'])
+  access.dispose()
+})
