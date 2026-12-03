@@ -248,6 +248,7 @@ function memberOperationKeys(chatId: string, entityId: string | null, own?: bool
 
 function relationOperationKeys(event: string, entityId: string | null): EntityKey[] {
   switch (event) {
+    // @@@legacy-shim - maps the journal's presence_changed row to that agent's presence key; agent_presence_changed (C1) is the replacement. Delete with S1c, once clients with C1 are covered (stable pin contains it and < 5% of 7-day active devices run an older release).
     case 'presence_changed':
       if (!entityId) throw new Error(`${event} revision requires entity_id`)
       return [entityKey('presence', entityId)]
