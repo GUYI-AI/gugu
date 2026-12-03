@@ -53,6 +53,21 @@ describe('transcriptionOutputs', () => {
       .toBe('ready');
   });
 
+  it('opens the published transcript when the provider keeps only the text block', () => {
+    const parser = new AcpTranscriptParser({ sessionId: 'transcription-text-block' });
+    parser.pushEvent(decodeV2SessionUpdate({
+      sessionUpdate: 'tool_call', toolCallId: 'fixture', title: 'mcp__gugu__transcribe_audio', kind: 'other', status: 'in_progress',
+    }), 1000);
+    parser.pushEvent(decodeV2SessionUpdate({
+      sessionUpdate: 'tool_call_update', toolCallId: 'fixture', status: 'completed',
+      content: [{ type: 'content', content: { type: 'text', text: JSON.stringify(receipt) } }],
+    }), 2000);
+    const completed = parser.activeTurn?.items[0];
+    if (completed?.kind !== 'mcp-tool-call') throw new Error('MCP result did not enter the transcript');
+    expect(completed.rawOutput).toBeUndefined();
+    expect(transcriptionOutputs(completed, true, false)[0]).toMatchObject({ status: 'ready', file: { filename: 'Interview.md' } });
+  });
+
   it('uses explicit failure and cancellation and reports a missing result', () => {
     expect(transcriptionOutputs({ ...call, status: 'error' }, true, false)[0]?.status).toBe('failed');
     expect(transcriptionOutputs(call, true, true)[0]?.status).toBe('cancelled');

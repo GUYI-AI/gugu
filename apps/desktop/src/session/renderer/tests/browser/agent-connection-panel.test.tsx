@@ -2,7 +2,11 @@ import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { followRendererSession, queryClient, refreshTag } from '@/lib/replica'
 import { createRoot, type Root } from 'react-dom/client'
 import { useState } from 'react'
-import { ComposerModelMenu } from '@gugu/session-ui/react/components'
+import { ChatComposer } from '@gugu/session-ui/react/components'
+import { composerModelOptions } from '@renderer/features/sessions/session-config/platform-model-options'
+import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon'
+import { ThemeProvider } from '@gugu/session-ui/react/primitives'
+import { i18n, setLocalePreference } from '@/i18n'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import type { AgentPayload } from '@shared/core/agents/agent-payload'
@@ -13,12 +17,15 @@ import { SUBSCRIPTIONS, connectionDetails } from '@renderer/features/settings/su
 // A provider's subscription readings on this machine (the replicas' keys: [model, device, machine, provider, …]).
 const readingsOf = (id: string) => ({ predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[2] === null && q.queryKey[3] === id })
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
-import { setLocalePreference } from '@/i18n'
 import { modalStore } from '@renderer/lib/modal/modal-store'
 import { ModalRenderer } from '@renderer/lib/modal/modal-renderer'
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 import { runInAction } from 'mobx'
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
+import '@gugu/session-ui/styles/global'
+import '@gugu/session-ui/theme/theme.css'
+import '@gugu/session-ui/theme/semantic.css'
+import '@gugu/session-ui/styles/base.css'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
@@ -313,35 +320,54 @@ function SessionDraft({ id = 'codex', machine = null }: { id?: string; machine?:
   return (
     <>
       <input aria-label="Task draft" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-      <ComposerModelMenu
-        panel={{ kind: 'shown', modelRow: 'list' }}
-        modelItems={[]}
-        effortItems={[]}
-        modelUnlock={{ groupLabel: `Your ${NAMES[id]} models`, label: 'Go sign in' }}
-        onModelUnlock={(anchor) => panel.show(agent(id), machine, anchor)}
-      />
+      <button type="button" onClick={event => panel.show(agent(id), machine, event.currentTarget)}>
+        Manage connection
+      </button>
       {panel.panel}
     </>
   )
 }
 
-it('with nothing configured, Codex opens the account form directly and keeps the draft', async () => {
-  render(<SessionDraft id="codex" />)
-  const href = location.href
-  await userEvent.fill(page.getByRole('textbox', { name: 'Task draft' }), 'Keep this draft')
-  await userEvent.click(page.getByTestId('composer-model-trigger'))
-  await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
-  const dialog = page.getByRole('dialog', { name: 'Add a Codex account', exact: true })
-  await expect.element(dialog).toBeVisible()
-  expect(document.querySelector('[data-testid="connection-native"]')).toBeNull()
-  expect(methodButtons()).toEqual([])
-  await userEvent.click(dialog.getByRole('button', { name: 'Add and sign in', exact: true }))
-  await until('the new account sign-in opens', () => modalStore.activeModalId === 'agentSignInModal')
-  expect(document.querySelector('[data-testid="connection-native"]')).toBeNull()
-  await expect.element(page.getByRole('textbox', { name: 'Task draft' })).toHaveValue('Keep this draft')
-  expect(location.href).toBe(href)
-  expect(control.created).toMatchObject({ providerId: 'codex', kind: 'account' })
-  expect(control.created).not.toHaveProperty('apiKey')
+it.each(['light', 'dark'] as const)('%s: lists configured models without a vendor sign-in row', async theme => {
+  await page.viewport(1024, 640)
+  setLocalePreference('zh-CN')
+  await i18n.changeLanguage('zh-CN')
+  const html = document.documentElement
+  const previousTheme = html.getAttribute('data-theme')
+  html.dataset.theme = theme
+  host.className = `gugu-skin em${theme}`
+  host.style.cssText = 'position:fixed;inset:0;display:flex;align-items:end;justify-content:center;padding:48px;background:var(--bg)'
+  const select = vi.fn()
+  try {
+    const models = composerModelOptions(null, [
+      { id: 'claude-sonnet-4.6', displayName: 'Claude Sonnet 4.6', creditMultiplier: 1.5, contextWindow: 200_000 },
+      { id: 'claude-opus-4.6', displayName: 'Claude Opus 4.6', creditMultiplier: 3, contextWindow: 200_000 },
+    ], { icon: modelProviderIcon })
+    render(<ThemeProvider theme={theme}><ChatComposer
+      modelOptions={models}
+      selectedModel="platform:claude-sonnet-4.6"
+      onModelChange={select}
+      onManageModels={vi.fn()}
+      onSubmit={vi.fn()}
+    /></ThemeProvider>)
+    await userEvent.click(page.getByTestId('composer-model-trigger'))
+    const choice = page.getByRole('option', { name: /Claude Opus 4.6/ })
+    await expect.element(choice).toBeVisible()
+    const popup = choice.element().closest<HTMLElement>('[data-slot="combobox-content"]')!
+    expect(popup.querySelector('[data-testid="composer-model-unlock"]')).toBeNull()
+    expect(popup.textContent).not.toMatch(/你的 Claude Code 模型|登录 Claude Code|sign in/i)
+    if (import.meta.env.VITE_MODEL_MENU_CAPTURE === '1') {
+      await untilStable('the model menu has settled', () => box(popup))
+      await page.screenshot({ element: popup, path: `model-menu-no-sign-in-${theme}.png` })
+    }
+    await userEvent.click(choice)
+    expect(select).toHaveBeenCalledWith('platform:claude-opus-4.6')
+  } finally {
+    if (previousTheme === null) html.removeAttribute('data-theme')
+    else html.setAttribute('data-theme', previousTheme)
+    setLocalePreference('en-US')
+    await i18n.changeLanguage('en-US')
+  }
 })
 
 // 面板(新建任务、会话里打开的那份)同一条:第一把 key 被「在忙」拒了,菜单打开,里面同一句、同一个「关掉并切换」。
@@ -349,8 +375,7 @@ it('a task panel shows the busy refusal of its first vendor key with Close and s
   control.rejectSelect = true
   control.busy = true
   render(<SessionDraft id="kilocode" />)
-  await userEvent.click(page.getByTestId('composer-model-trigger'))
-  await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
+  await userEvent.click(page.getByRole('button', { name: 'Manage connection', exact: true }))
   await expect.element(page.getByRole('dialog', { name: 'Add a Kilo Code account', exact: true })).toBeVisible()
   expect(document.querySelector('.subscription-connection-form input[type="url"], .subscription-connection-form input[name="models"]')).toBeNull()
   await userEvent.fill(page.getByLabelText('API Key', { exact: true }), 'fixture-key')
@@ -369,8 +394,7 @@ it('a rejected task connection remains visible with its cause and keeps the orig
   control.rejectSelect = true
   control.connections.push({ id: 'api', kind: 'account', name: 'Saved API', current: false })
   render(<SessionDraft />)
-  await userEvent.click(page.getByTestId('composer-model-trigger'))
-  await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
+  await userEvent.click(page.getByRole('button', { name: 'Manage connection', exact: true }))
   await userEvent.click(page.getByTestId('connection-use-api'))
   await until('the host refused the switch', () => control.selected === 'rejected')
   await until(
@@ -452,8 +476,7 @@ it('working sessions refuse a task connection switch with a calm status and keep
   control.busy = true
   control.connections.push({ id: 'api', kind: 'account', name: 'Saved API', current: false })
   render(<SessionDraft />)
-  await userEvent.click(page.getByTestId('composer-model-trigger'))
-  await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
+  await userEvent.click(page.getByRole('button', { name: 'Manage connection', exact: true }))
   await userEvent.click(page.getByTestId('connection-use-api'))
   await until(
     'the busy refusal is rendered',
@@ -513,9 +536,6 @@ it.each([800, 1440])(
 
 // #2507 owner 2026-11-12:「pi 还是没地方登录或者用 apikey」「你非得每个都不一样干嘛」——每一家的详情都由同一块渲染。
 // owner 2026-11-30 批的简化稿:只能登 CLI 自己那一个号的家,那一块是一行状态加「登录」,点了直接是它的登录窗口。
-const methodButtons = () =>
-  [...document.querySelectorAll('.subscription-connection-form [role="tab"]')].map((b) => b.textContent)
-
 it('OpenCode detail is one account row whose Sign in runs its own CLI login', async () => {
   control.connections = [{ id: 'native', kind: 'native', name: '', current: true }]
   render(<AgentDetailModal agentId="opencode" onClose={vi.fn()} />)
@@ -550,8 +570,7 @@ it('a task on another machine signs in that machine\'s own CLI from Add connecti
   )
   try {
     render(<SessionDraft id="opencode" machine="dev-walk" />)
-    await userEvent.click(page.getByTestId('composer-model-trigger'))
-    await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
+    await userEvent.click(page.getByRole('button', { name: 'Manage connection', exact: true }))
     await expect.element(page.getByRole('dialog', { name: 'Add a OpenCode account', exact: true })).toBeVisible()
     await userEvent.click(page.getByRole('button', { name: 'Sign in', exact: true }))
     expect(modalStore.activeModalId).toBe('agentSignInModal')

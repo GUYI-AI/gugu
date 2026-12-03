@@ -40,7 +40,7 @@ function readTranscriptFile(rawOutput: string | undefined): TranscriptFile | und
 export function transcriptionOutputs(item: ChatItem, active: boolean, cancelled: boolean): readonly TranscriptionOutput[] {
   if (item.kind !== 'mcp-tool-call' || item.tool !== 'transcribe_audio' || item.parentToolCallId) return [];
   const tile = { kind: 'transcription', id: `${item.id}:transcription:0`, startedAt: item.at, completedAt: item.completedAt } as const;
-  const file = readTranscriptFile(item.rawOutput);
+  const file = readTranscriptFile(item.rawOutput) ?? readTranscriptFile(item.outputText);
   if (file) return [{ ...tile, status: 'ready', file }];
   if (item.status === 'error') return [{ ...tile, status: 'failed' }];
   if (item.status === 'running' && cancelled) return [{ ...tile, status: 'cancelled' }];
