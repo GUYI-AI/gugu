@@ -1,7 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { TimelineArchive } from '@gugu/session-core/session-record';
 import { createFoldClient, FOLD_TOO_LARGE, FOLD_WORKER_RESOURCE_LIMITS, type FoldClient } from './fold-client';
 import type { FoldRequest } from './fold';
 
@@ -59,7 +58,7 @@ it('does not resolve a partially transferred archive when its worker exits', asy
   const client = createFoldClient(vi.fn(), () => worker as unknown as Worker);
   clients.push(client);
   const result = expect(client.fold(input('interrupted'))).rejects.toThrow('exited');
-  worker.emit('message', { id: 1, head: { parser: { transcript: { committed: [] } } } as TimelineArchive, turns: 2 });
+  worker.emit('message', { id: 1, head: { parser: { transcript: { committed: [] } } }, turns: 2 });
   worker.emit('message', { id: 1, turns: [{ id: 'one', items: [] }] });
   worker.emit('exit', 1);
   await result;
