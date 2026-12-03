@@ -5,7 +5,7 @@ import { page } from 'vitest/browser'
 import { PasswordRequestCard } from '../components/rows/message/PasswordRequestCard'
 import type { PasswordBetaUi, PasswordSaveRequest, PasswordUiCommand, PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
 import { createPasswordCardKey, openPasswordCard, sealPasswordCard } from '@gugu/core/shared/passwordCardCipher'
-import { remotePasswordSaveCard } from '../../../../apps/desktop/src/lib/passwordSaveCards'
+import { remotePasswordSaveCard } from '../../../../apps/desktop/src/lib/diagnostics/passwordSaveCards'
 vi.mock('../../../../apps/desktop/src/lib/deviceRpc', () => ({ callDeviceRpc: vi.fn() }))
 const request: PasswordSaveRequest = { kind: 'save', requestId: '11111111-1111-4111-8111-111111111111',
   origin: 'https://example.com', agent: 'agent', agentName: '研究助理', sessionTitle: '研究助理', sessionId: 'session', deviceId: 'desktop',

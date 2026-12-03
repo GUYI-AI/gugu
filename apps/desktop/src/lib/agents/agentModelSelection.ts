@@ -20,7 +20,7 @@ import {
 } from '@gugu/core/shared/agentModelSelection'
 import type { AgentType } from '@gugu/core/agentTypes'
 import { platformWireProtocol } from '@gugu/session-plugins/agents/platform-protocols'
-import { edgeFunctionError } from '../edgeFunctionError'
+import { edgeFunctionError } from '../account/edgeFunctionError'
 import { identityDb, dataClient } from '../supabase'
 import { modelContextLengths } from "@gugu/session-core/models/context-threshold"
 import { PLATFORM_MODELS_CHANGED_EVENT, parsePlatformCreditMultipliers, parsePlatformReasoningEfforts, platformDefaultReasoningEffort } from '@/session/shared/core/agents/platform-model'

@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { toast as sonner } from 'sonner'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
-import { TOAST_DWELL_MS, type ToastTier } from './toastTiers'
+import { TOAST_DWELL_MS, type ToastTier } from './messages/toastTiers'
 import { rendererLogger } from './log'
 import { requestToasterId } from '@renderer/app/aux-layers'
 

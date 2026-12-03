@@ -3,7 +3,7 @@ import { archiveIdentity } from '@gugu/core/cloud/agentIdentityRemoval'
 import { getLocaleSnapshot } from '@/i18n'
 import { identityDb, getCurrentAuthUserId } from '../supabase'
 import { chatService } from '../chat'
-import { listDevicesOnceIdentified } from '../listDevicesOnceIdentified'
+import { listDevicesOnceIdentified } from '../devices/listDevicesOnceIdentified'
 import { platform } from '../../platform'
 import { ensureSshMachineUsable } from '../sshLinkChannel'
 import type {

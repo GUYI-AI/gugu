@@ -30,7 +30,7 @@ import { groupSettings } from '../chat/useGroupChatSettings'
 import { groupRoster } from '../../hooks/useRoomCollab'
 import { useReplica, retryOf } from '../../lib/replica'
 import { RefreshFailed } from '../ui/RefreshFailed'
-import { publicGroupInvite } from '../../lib/publicGroupInvite'
+import { publicGroupInvite } from '../../lib/groups/publicGroupInvite'
 
 /** The group card's invite actions (copy link and QR code). */
 export function GroupInviteRow({ group }: { group: ContactGroupChat }) {

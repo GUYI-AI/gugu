@@ -24,7 +24,7 @@ vi.mock('../../../apps/desktop/src/components/toastContext', () => ({ useToast: 
 vi.mock('../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ error: vi.fn() }) }))
 vi.mock('../../../apps/desktop/src/lib/userFacingError', () => ({ messageForUser: String }))
 vi.mock('../../../apps/desktop/src/lib/agentProvision', () => ({ defaultResumeStore: { list: (owner: string) => [{ operationId: `op-${owner}`, blueprint: { kind: 'single', members: [{ display_name: owner }] } }] } }))
-vi.mock('../../../apps/desktop/src/lib/unfinishedSingleAgentSweep', () => ({
+vi.mock('../../../apps/desktop/src/lib/agents/unfinishedSingleAgentSweep', () => ({
   sweepUnfinishedSingleAgents: state.sweep,
   continueUnfinishedSingleAgent: state.resume,
   deleteUnfinishedSingleAgent: state.remove,

@@ -37,7 +37,7 @@ import {
 import { SetupFormShell } from './SetupFormShell';
 import type { SetupIntegrationType } from './types';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
-import { openAuthorizationLink } from '@/lib/openAuthorizationLink';
+import { openAuthorizationLink } from '@/lib/account/openAuthorizationLink';
 import { CliInstallProgress } from './CliInstallProgress';
 
 type IntegrationSetupModalArgs = {

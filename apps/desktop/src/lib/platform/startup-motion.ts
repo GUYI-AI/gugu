@@ -1,6 +1,6 @@
 import { isAnimationWindowVisible, subscribeAnimationWindowVisibility } from '@gugu/session-shared/animation-visibility'
 import motionDocument from '../startup-motion.html?raw'
-import { mountStartupSlogan } from '../startup-slogan'
+import { mountStartupSlogan } from './startup-slogan'
 
 type StartupMotionOptions = {
   initialPhase?: 'assemble' | 'settled'
