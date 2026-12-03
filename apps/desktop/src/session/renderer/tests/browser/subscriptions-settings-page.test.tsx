@@ -49,7 +49,7 @@ vi.mock('@renderer/lib/ipc', async (importOriginal) => {
       ...(control.detectedPlan ? [{ id: 'copilot', name: 'Copilot', reading: 'installed', status: 'available', capabilities: { ...CLAUDE.capabilities, subscription: true } }] : []),
       ...(control.keyed ? [QWEN, KIRO, MIMO] : []),
       ...(control.antigravity ? [{ id: 'antigravity', name: 'Antigravity', reading: 'installed', status: 'available', capabilities: {
-        subscription: true, auth: { kind: 'supported', connections: { kind: 'managed' }, methods: [{ kind: 'acp-authenticate', id: 'google', name: 'Google', methodId: 'oauth-personal' }],
+        subscription: true, subscriptionProgram: 'antigravity-cli', auth: { kind: 'supported', connections: { kind: 'managed' }, methods: [{ kind: 'acp-authenticate', id: 'google', name: 'Google', methodId: 'oauth-personal' }],
           programs: { 'antigravity-cli': { methods: [{ kind: 'cli-login', id: 'google', name: 'Google', args: ['acp', '--login'], headlessArgs: ['acp', '--login'] }] } } },
       } }] : []),
     ].map(agent => ({
