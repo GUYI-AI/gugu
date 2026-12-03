@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   emits: [] as Array<{ name: string; data: unknown; topic?: string }>,
   pushes: new Map<string, (event: unknown) => void>(),
   legacyStarts: vi.fn(),
+  readToolImage: vi.fn(),
   unsubscribe: vi.fn(),
   unsubscribeSessions: vi.fn(),
   /** 设了就让订阅停在「等底」那一步,直到测试放行。 */
@@ -24,6 +25,7 @@ vi.mock('./create-session', () => ({
 }));
 vi.mock('./service', () => ({
   nativeAttachment: vi.fn(),
+  readToolImage: state.readToolImage,
   snapshot: async () => ({ ok: true, value: { cursor: { epoch: 'e', seq: 1 }, turns: [turnWith(HUGE)], settlements: [], hasOlder: false } }),
   // A cursor of another epoch (the host restarted): the answer is a reset with a new snapshot.
   after: async () => ({ ok: true, value: { ok: false, reset: 'epoch_changed', snapshot: { cursor: { epoch: 'e2', seq: 1 }, turns: [turnWith(HUGE)], settlements: [], hasOlder: false } } }),
@@ -64,12 +66,21 @@ beforeEach(() => {
   state.emits = [];
   state.pushes.clear();
   state.legacyStarts.mockClear();
+  state.readToolImage.mockReset();
   state.unsubscribe = vi.fn();
   state.unsubscribeSessions = vi.fn();
   state.gate = null;
 });
 
 describe('会话时间线路由(本机、别的电脑、手机同一张)', () => {
+  it('reads a tool image using the owning conversation and call item', async () => {
+    const request = { conversationId: 'c1', itemId: 'screenshot', index: 0 };
+    const response = { ok: true, value: { mimeType: 'image/png', data: 'aGVsbG8=' } };
+    state.readToolImage.mockResolvedValue(response);
+    await expect(call(1, 'sessionToolImageRead', request)).resolves.toEqual(response);
+    expect(state.readToolImage).toHaveBeenCalledExactlyOnceWith(request);
+  });
+
   it('preserves the existing cross-connection legacy reconnect selection', async () => {
     const input = { conversationId: 'legacy', subscriptionId: 'legacy-reconnect', cursor: null };
     await expect(call(812, 'sessionSubscribe', input)).resolves.toMatchObject({ ok: true });

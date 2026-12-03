@@ -167,27 +167,26 @@ export function oneListAgentRows(
   return agents
 }
 
-/** The list's agent homes while the one list is on; null = the list keeps today's rules. */
+/** Where my agents live, for every list of conversations (desktop sidebar, phone Messages and session sidebar, web). */
 export function useAgentHomes(
-  enabled: boolean,
   chats: readonly ChatItem[],
   pins: readonly Pick<SidebarPinnedAgent, 'agentUserId'>[],
-): AgentHomes | null {
+): AgentHomes {
   const devices = useDirectoryDevices()
   const directory = useLiveDeviceSessions()
   // A group read as dissolved is gone before the chat list drops it (archivedGroupsRead): its agents get their own row.
   const archivedGroups = useSyncExternalStore(subscribeArchivedGroups, readArchivedGroups)
   const sessions = useMemo(
-    () => (enabled ? agentTaskHomes(devices.map((device) => deviceSessionsOf(device, directory))) : null),
-    [enabled, devices, directory],
+    () => agentTaskHomes(devices.map((device) => deviceSessionsOf(device, directory))),
+    [devices, directory],
   )
   return useMemo(
-    () => sessions && {
+    () => ({
       withTopLevelSession: sessions.withTopLevelSession,
       onlyForks: sessions.onlyForks,
       inGroups: agentsInGroups(chats, sessions.bornIn, archivedGroups),
       pinned: new Set(pins.map((pin) => pin.agentUserId)),
-    },
+    }),
     [sessions, chats, archivedGroups, pins],
   )
 }

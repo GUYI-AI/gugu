@@ -146,7 +146,8 @@ export function ChatListPanel({
   // Agents pinned to it (固定到左侧栏) are published by the task page, which knows the sessions and where they live.
   const sidebarPins = useSidebarPinnedAgents()
   const oneList = inSidebar && !mobile && sidebarView.oneList === true
-  const agentHomes = useAgentHomes(oneList, chats, sidebarPins)
+  // One rule for which conversations are rows, on every list (desktop sidebar, phone Messages, web): oneListShows.
+  const agentHomes = useAgentHomes(chats, sidebarPins)
   // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
   // the peers of the private chats. A group row draws none, so its agent members are not followed here.
   const agentStatuses = useAgentDisplayStatuses(membership.agentIds)
@@ -206,13 +207,12 @@ export function ChatListPanel({
   const isListed = (chat: ChatItem) =>
     (hasSearchQuery || visibleIds.has(chat.id))
       && chat.id !== shownAsLead
-      && (agentHomes ? oneListShows(chat, listedByActivity(chat), agentHomes, isOwnedAgentPeer)
-        : chat.kind !== 'topic' && listedByActivity(chat))
+      && oneListShows(chat, listedByActivity(chat), agentHomes, isOwnedAgentPeer)
   // A topic is never a row of this list: the desktop one list leaves it to the inner column (oneListShows), the phone to
   // the conversation's own picker (#446); its calls are counted on its source row (chatLineCalls).
   const isTopLevel = (c: ChatItem) => isListed(c) && matchesSearch(c)
   // #2548 one list: the pinned agents' DM rows sit at the very top, newest interaction first, above the pinned conversations.
-  const sidebarPinned = agentHomes ? sidebarPinnedRows(chats.filter((chat) => chat.id !== shownAsLead), sidebarPins, hasSearchQuery ? matchesSearch : null) : []
+  const sidebarPinned = oneList ? sidebarPinnedRows(chats.filter((chat) => chat.id !== shownAsLead), sidebarPins, hasSearchQuery ? matchesSearch : null) : []
   const pinOf = new Map(sidebarPinned.map(({ chat, pin }) => [chat.id, pin]))
   // B3: while the pointer is over the list a row does not move out from under it; the newest-first order returns on leaving.
   const pinnedChats = useHeldOrder(sidebarPinned.map(({ chat }) => chat).concat(chats.filter((c) => c.is_pinned && isTopLevel(c) && !pinOf.has(c.id)).sort(byTime)), chatIdOf, pointer.held)
@@ -223,7 +223,7 @@ export function ChatListPanel({
   // 键盘上下走的次序与画出来的一致:并过组之后的次序。
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
   // #2574 my agents drawn as rows of their own: a standalone agent's inner column opens only on these (one rule, the list's).
-  usePublishOneListAgentRows(agentHomes ? oneListAgentRows(shownChats, new Map([...pinOf].filter(([, pin]) => pin.home)), isOwnedAgentPeer, identitiesById) : null)
+  usePublishOneListAgentRows(oneList ? oneListAgentRows(shownChats, new Map([...pinOf].filter(([, pin]) => pin.home)), isOwnedAgentPeer, identitiesById) : null)
   const visibleChats = shownChats
   const visibleChatIds = useMemo(() => visibleChats.map((chat) => chat.id), [visibleChats])
 
@@ -374,7 +374,7 @@ export function ChatListPanel({
 
   // ⌘↑/⌘↓ walk the list that is on screen: the IM page's on 消息; with the desktop sidebar as one list (#2548) the task
   // page's copy, whose rows are the sidebar's conversations (the task page's own key chain then holds none of them).
-  const walksListKeys = inSidebar ? agentHomes !== null && tasksShown : chatsShown
+  const walksListKeys = inSidebar ? oneList && tasksShown : chatsShown
   // The keys are commands (session.next/previous, chat.select1–9) answered by the one dispatcher; this list is their
   // handler while it is the one on screen. A key the list has nothing to do with right now returns false and passes on.
   // #2548 the one list's order: its pinned agents, these rows, then its tasks without an agent and the sample (the task page

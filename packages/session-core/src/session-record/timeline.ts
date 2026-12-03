@@ -103,6 +103,7 @@ export type TurnPublishArchive = {
 };
 
 export type SessionTimelineDeps = {
+  readRecordImage?: (ref: RecordImageRef) => Promise<string | null>;
   onError?: (error: unknown) => void;
   /** 进 reducer 的 turn id 前缀。同一份记录用同一个值，turn id 才在重开之间稳定。 */
   sessionId: string;
@@ -520,6 +521,36 @@ class RecordTimeline implements SessionTimeline {
 
   get epoch(): string {
     return this.epochValue;
+  }
+
+  async readToolImage(itemId: string, index: number): Promise<ToolImage | null> {
+    if (typeof itemId !== 'string' || !Number.isSafeInteger(index) || index < 0) return null;
+    const find = (items: readonly TranscriptItem[]): TranscriptItem | undefined => {
+      for (const item of items) {
+        if (item.id === itemId) return item;
+        if (item.kind === 'tool-group') {
+          const child = find(item.children);
+          if (child) return child;
+        }
+      }
+    };
+    for (const turn of this.currentTurns()) {
+      const item = find(turn.items);
+      if (!item || !('toolCallId' in item)) continue;
+      const inline = 'images' in item ? item.images?.[index] : undefined;
+      if (inline) return inline.data.length <= 8 * 1024 * 1024 ? inline : null;
+      const image = 'imageRefs' in item ? item.imageRefs?.[index] : undefined;
+      if (!image) return null;
+      let ref = this.archivedImages.get(itemId)?.[index];
+      if (!ref && image.record) {
+        const path = await this.source.recordPath?.();
+        if (path) ref = { ...image.record, path, chars: image.chars };
+      }
+      if (!ref) return null;
+      const data = await this.deps.readRecordImage?.(ref);
+      return data == null ? null : { mimeType: image.mimeType, data };
+    }
+    return null;
   }
 
   getCursor(): RecordCursor { return { epoch: this.epochValue, seq: this.seq }; }
