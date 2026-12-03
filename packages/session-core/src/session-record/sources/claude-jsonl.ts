@@ -96,7 +96,10 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private events: SessionRecordSourceEvents | null = null;
   private reader: TailReader | null = null;
   private again: Promise<void> | null = null;
-  private holding = true;
+  private preparing = true;
+  private treeOnly = false;
+  private opening = true;
+  private preindexedThrough = 0;
   /** 定位出来的那份主文件（分叉链的头）。续读点靠它判「还是不是同一条会话」。 */
   private primaryPath: string | null = null;
   /** 链条当前的末端记录。分叉串联只认它，所以要显式跟着走，❌ 别指望从 Set 里"最后一个"捞。 */
@@ -108,10 +111,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private inherited = 0;
   private ownIncrement = false;
   private consumedFiles = new Map<string, number>();
-  private consumedBytes = 0;
 
   private rememberConsumed(path: string, bytes: number): void {
-    this.consumedBytes += bytes - (this.consumedFiles.get(path) ?? 0);
     this.consumedFiles.set(path, bytes);
   }
 
@@ -124,6 +125,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
   }
 
   async start(events: SessionRecordSourceEvents, resume?: SessionRecordResume): Promise<void> {
+    this.opening = true;
+    this.preindexedThrough = 0;
     this.events = events;
     const path = await resolveSessionFile(this.locator, this.nativeChild);
     this.index?.close();
@@ -133,7 +136,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     try {
       this.primaryPath = path;
       this.openReader(path, this.events!);
-      this.holding = true;
+      this.preparing = true;
       const resumed = this.options?.readMode !== 'snapshot' && resume ? await this.resumeRead(path, resume) : false;
       if (this.stopped) return;
       if (!resumed || this.index!.fresh) {
@@ -142,30 +145,33 @@ class ClaudeJsonlSource implements SessionRecordSource {
         if (resume) events.onReset('source_replaced');
         await this.readWhole(path);
       }
-      await this.index!.drain(entries => events.onEntries(entries), () => this.stopped);
-      if (!this.stopped) { this.index!.discardEntries(); this.holding = false; }
       if (this.stopped) return;
       if (this.options?.readMode === 'snapshot') {
         if (!this.nativeChild && this.options.parentLineage && this.inherited === 0) throw new SessionRecordForkDivergedError();
       } else this.reader!.start();
+      this.opening = false;
     } catch (error) { this.stop(); throw error; }
   }
 
-  /** Buffer on disk until every fork is known; another pass forgets abandoned branches without holding their entries. */
+  /** Learn the final branch first, then deliver bodies directly from their native record. */
   private async readWhole(path: string): Promise<void> {
     for (;;) {
-      this.openReader(path, this.events!);
-      this.resetTree();
-      this.holding = true;
-      // Forget decoded entries and metadata, keeping only the forks this index already learned.
-      this.compaction = null;
-      await this.fullRead(path);
+      this.preparing = this.treeOnly = true;
+      do { await this.readPass(path); } while (this.index!.fresh && !this.stopped);
+      if (this.stopped) return;
+      this.preparing = this.treeOnly = false;
+      await this.readPass(path, [...this.consumedFiles]);
       if (!this.index!.fresh || this.stopped) return;
+      this.events!.onReset('source_replaced');
     }
   }
 
-  private resetTree(): void {
-    this.index!.reset(true);
+  private async readPass(path: string, files?: Array<[string, number]>): Promise<void> {
+    this.openReader(path, this.events!);
+    this.preindexedThrough = files ? this.index!.revision : 0;
+    this.index!.reset(true, Boolean(files));
+    this.compaction = null;
+    await this.fullRead(path, files);
   }
 
   /** A live tail met a fork: what was handed out is wrong, so read the record again knowing it. */
@@ -187,8 +193,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
           // 不清的话每一条都会撞上 seenUuids 被丢掉 —— 订阅者拿到一条空时间线。
           this.compaction = null;
           this.lastUuid = null;
+          this.preindexedThrough = 0;
           this.consumedFiles.clear();
-          this.consumedBytes = 0;
           this.index!.reset();
           events.onReset(reason);
         }
@@ -211,7 +217,6 @@ class ClaudeJsonlSource implements SessionRecordSource {
     if (this.index!.restored) {
       this.restoreState(data.state ?? this.index!.state<{ state: ClaudeFillState }>().state);
       this.consumedFiles = new Map(files.map(([file, bytes]) => [file, bytes]));
-      this.consumedBytes = files.reduce((sum, [, bytes]) => sum + bytes, 0);
       if (data.state) this.index!.restoreForks();
     } else {
       if (this.options?.indexFile && !this.options.repairIndex) throw sourceIndexUnavailable();
@@ -220,7 +225,20 @@ class ClaudeJsonlSource implements SessionRecordSource {
     if (this.stopped) return false;
     const tailPath = await this.chainForks(data.tailPath).catch(() => null);
     if (tailPath !== data.tailPath) return false;
-    this.index!.discardEntries();
+    return this.resumeSuffix(data);
+  }
+
+  private async resumeSuffix(data: ClaudeResumeData): Promise<boolean> {
+    this.openReader(data.tailPath, this.events!);
+    const before = this.decoderState();
+    this.treeOnly = true;
+    const ready = await this.reader!.resumeFrom(data.tail, (lines, offsets) => this.emitLines(lines, offsets));
+    this.treeOnly = false;
+    if (!ready || this.stopped || this.index!.fresh) return false;
+    this.preindexedThrough = this.index!.revision;
+    this.index!.rewind(before.revision);
+    this.restoreState(before);
+    this.preparing = false;
     this.openReader(data.tailPath, this.events!);
     return this.reader!.resumeFrom(data.tail, (lines, offsets) => this.emitLines(lines, offsets));
   }
@@ -228,9 +246,9 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private async rebuildDecoder(files: Array<[string, number, string?]>): Promise<void> {
     // A lost generation is repaired once on the fold worker; ordinary opens never scan this prefix.
     for (;;) {
-      this.resetTree();
+      this.index!.reset(true);
       this.compaction = null; this.lastUuid = null;
-      this.consumedFiles.clear(); this.consumedBytes = 0;
+      this.consumedFiles.clear();
       for (const [file, bytes] of files) {
         this.openReader(file, this.events!);
         await this.reader!.readPrefix(bytes, (lines, offsets) => this.emitLines(lines, offsets));
@@ -339,13 +357,13 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.index?.close();
   }
 
-  private async fullRead(path: string): Promise<void> {
+  private async fullRead(path: string, files?: Array<[string, number]>): Promise<void> {
     this.consumedFiles.clear();
-    this.consumedBytes = 0;
     this.lastUuid = null;
     this.lineageValid = true;
     this.inherited = 0;
     this.ownIncrement = false;
+    if (files) return this.readIndexedFiles(files);
     await this.reader!.readPrefix((await stat(path)).size, (lines, offsets) => this.emitLines(lines, offsets), { openTail: true });
     if (this.stopped) return;
     this.rememberConsumed(path, this.reader!.consumedBytes);
@@ -356,6 +374,15 @@ class ClaudeJsonlSource implements SessionRecordSource {
     if (tailPath !== path) this.reader!.retarget(tailPath);
   }
 
+  private async readIndexedFiles(files: Array<[string, number]>): Promise<void> {
+    for (const [file, bytes] of files) {
+      this.openReader(file, this.events!);
+      await this.reader!.readPrefix(bytes, (lines, offsets) => this.emitLines(lines, offsets), { openTail: this.options?.readMode !== 'snapshot' && file === files.at(-1)![0] });
+      if (this.stopped) return;
+      this.rememberConsumed(file, this.reader!.consumedBytes);
+    }
+  }
+
   /** `offsets` 只有尾读器读的行才有(分叉文件整份读进来的没有):有它才给工具图记原文位置。 */
   private emitLines(lines: string[], offsets?: number[]): void {
     if (this.stopped || !this.events) return;
@@ -363,7 +390,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       Math.max(this.consumedFiles.get(this.reader.currentPath) ?? 0, this.reader.consumedBytes));
     const events = this.events;
     const path = this.reader?.currentPath;
-    emitJsonLines(lines, 'claude', this.warn, (entries) => this.holding ? this.index!.append(entries) : events.onEntries(entries), this.options?.fill ? (record) => {
+    emitJsonLines(lines, 'claude', this.warn, (entries) => { if (!this.preparing) events.onEntries(entries); }, this.options?.fill ? (record) => {
       // A fill read: every entry carries the state its line was decoded from, so a later read can start at that line.
       const before = this.decoderState();
       const entries = this.decodeLine(record);
@@ -373,7 +400,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       offsets && path ? (entries, index) => locateImages(entries, lines[index], offsets[index], path) : undefined,
       // Positions are places in the primary record (`startingAt`); a continuation file's lines have none.
       path === this.primaryPath ? offsets : undefined);
-    if (!this.holding && this.index!.fresh && !this.again) {
+    if (!this.opening && this.index!.fresh && !this.again) {
       this.again = this.readAgain(events).catch((error: unknown) => this.warn('重读失败', { path, error: (error as Error).message }))
         .finally(() => { this.again = null; });
     }
@@ -381,9 +408,15 @@ class ClaudeJsonlSource implements SessionRecordSource {
 
   private decodeLine(record: Record<string, unknown>): RecordEntry[] {
     // A uuid already read (a continuation file copies its ancestors' lines) is not a new tree line.
-    const fresh = typeof record.uuid === 'string' && this.index!.visit(record.uuid);
+    const uuid = typeof record.uuid === 'string' ? record.uuid : null;
+    const fresh = uuid !== null && this.index!.visit(uuid, this.index!.revision < this.preindexedThrough);
     const line = fresh ? claudeLine(record, this.index!.set('marks')) : null;
     const kept = line?.node ? this.index!.keep(line.node) : true;
+    if (fresh && uuid) {
+      if (this.lastUuid === null || record.subtype === 'compact_boundary') this.index!.put('anchors', uuid);
+      this.lastUuid = uuid;
+    }
+    if (this.treeOnly) return [];
     const entries = fresh ? this.decodeRecord(record) : [];
     if (!kept || line?.own) return [];
     return line?.node ? markTurn(withRevertPoint(entries, line.node), line.node) : entries;
@@ -446,8 +479,6 @@ class ClaudeJsonlSource implements SessionRecordSource {
     const uuid = typeof record.uuid === 'string' ? record.uuid : null;
     // A continuation copies ancestor UUIDs unchanged.
     if (!uuid) return [];
-    if (this.lastUuid === null || record.subtype === 'compact_boundary') this.index!.put('anchors', uuid);
-    this.lastUuid = uuid;
     if (!this.nativeChild && record.isSidechain === true) return [];
     if (!this.recordSnapshotLineage(record, uuid)) return [];
     const content = asRecord(record.message)?.content;

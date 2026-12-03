@@ -10,6 +10,7 @@ import type { RecordEntry, SessionRecordSource, SessionTimeline, TimelineAfterRe
 import { createSessionTimeline } from '../timeline';
 import { createClaudeJsonlSource } from './claude-jsonl';
 import { TailReader } from './tail-reader';
+import { RecordDiskIndex } from './record-disk-index';
 import { readQuestion } from './question-tools';
 import { SessionRecordForkDivergedError, SessionRecordNotFoundError } from './shared';
 
@@ -72,6 +73,18 @@ function start(source: SessionRecordSource): Promise<ContentEntry[]> {
 }
 
 describe('claude jsonl 记录源', () => {
+  it('pre-scans the branch and delivers native root bodies without a temporary body copy', async () => {
+    const { root } = await stage();
+    const append = vi.spyOn(RecordDiskIndex.prototype, 'append').mockImplementation(() => { throw new Error('Root bodies must not be spooled'); });
+    const prefix = vi.spyOn(TailReader.prototype, 'readPrefix');
+    try {
+      const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }, { tailDriver: 'external' });
+      expect((await start(source)).length).toBeGreaterThan(0);
+      expect(append).not.toHaveBeenCalled();
+      expect(prefix).toHaveBeenCalledTimes(2);
+    } finally { append.mockRestore(); prefix.mockRestore(); }
+  });
+
   it('commits a decoder generation before immediate disposal and warms without reading its native prefix', async () => {
     const { root, file } = await stage();
     const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };

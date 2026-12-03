@@ -77,7 +77,13 @@ export class RecordDiskIndex {
   has(scope: string, key: string): boolean {
     return Boolean(this.query('SELECT 1 FROM facts WHERE scope=? AND key=? AND revision<=? LIMIT 1').get(scope, key, this.revision));
   }
-  visit(key: string): boolean {
+  visit(key: string, replay = false): boolean {
+    if (replay && key) {
+      const row = this.query("SELECT revision FROM facts WHERE scope='seen' AND key=? ORDER BY revision LIMIT 1").get(key) as { revision: number } | undefined;
+      if (!row || row.revision > this.revision + 1) throw sourceIndexUnavailable();
+      if (row.revision <= this.revision) return false;
+      this.revision++; return true;
+    }
     const fresh = !key || this.query(`INSERT OR REPLACE INTO facts SELECT 'seen',?,'true',? WHERE NOT EXISTS
       (SELECT 1 FROM facts WHERE scope='seen' AND key=? AND revision<=?)`).run(key, this.revision + 1, key, this.revision).changes > 0;
     if (fresh) { this.revision++; this.dirty = true; }
@@ -90,11 +96,17 @@ export class RecordDiskIndex {
   set(scope: string): { has(key: string): boolean; add(key: string): unknown } {
     return { has: key => this.has(scope, key), add: key => { this.put(scope, key); return this.set(scope); } };
   }
-  reset(keepForks = false): void {
+  reset(keepForks = false, keepSeen = false): void {
     this.dirty = true; this.discardEntries();
-    this.db.exec(`DELETE FROM facts; ${keepForks ? 'UPDATE forks SET met=0, opened=0' : 'DELETE FROM forks'};`);
+    this.db.exec(`DELETE FROM facts ${keepSeen ? "WHERE scope!='seen'" : ''}; ${keepForks ? 'UPDATE forks SET met=0, opened=0' : 'DELETE FROM forks'};`);
     if (!keepForks) this.branched = false;
     this.leaf = null; this.fresh = false; this.revision = 0;
+  }
+  rewind(revision: number): void {
+    if (revision === this.revision) return;
+    this.db.prepare("DELETE FROM facts WHERE revision>? AND scope!='seen'").run(revision);
+    this.revision = revision; this.dirty = true;
+    this.restoreForks();
   }
   restoreForks(): void {
     this.db.prepare(`UPDATE forks SET
