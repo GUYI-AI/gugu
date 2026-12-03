@@ -535,7 +535,6 @@ async function resolveAccountHarnessConnection(
   const selectedModel = providerId === 'codex' ? sessionSubscriptionModel(input.sessionId, input.sourceSessionId) : null;
   const requestedId = selectedModel?.connectionId ?? (!input.sessionId ? input.connectionId : undefined);
   const selectedId = providerId === 'codex' && requestedId ? canonicalCodexConnectionId(requestedId) : requestedId;
-  const forSession = Boolean(input.sessionId) || !selectedId;
   const scope = namespace(providerId);
   if (isCodexAccountDraft(providerId, selectedId)) {
     const root = vaultRoot('codex', selectedId);
@@ -551,9 +550,15 @@ async function resolveAccountHarnessConnection(
   if (account?.meta?.harnessConnection?.migratedTo) account = await registry.getAccount(scope, 'native');
   if (!account) throw new Error(`The session’s subscription connection is unavailable (${scope}/${input.connectionId ?? 'default'})`);
   const id = account.accountId;
-  if (providerId === 'codex') return resolveCodexConnection(id, account.meta?.harnessConnection, input);
-  const unset = account.meta?.harnessConnection?.kind === 'account' ? { unsetEnv: [...CLAUDE_CONNECTION_UNSET_ENV] } : {};
-  if (forSession || (await claudeConnectionCredentialRoot(id, input.nativeEnv)) === 'native') {
+  const details = account.meta?.harnessConnection;
+  return providerId === 'codex' ? resolveCodexConnection(id, details, input) : resolveClaudeConnection(id, details, input);
+}
+
+async function resolveClaudeConnection(
+  id: string, details: StoredConnection, input: HarnessConnectionInput,
+): Promise<Partial<AgentRunContext>> {
+  const unset = details?.kind === 'account' ? { unsetEnv: [...CLAUDE_CONNECTION_UNSET_ENV] } : {};
+  if (input.sessionId || !input.connectionId || (await claudeConnectionCredentialRoot(id, input.nativeEnv)) === 'native') {
     return { connectionId: id, ...unset };
   }
   await ensureClaudeVault(vaultRoot('claude', id));
