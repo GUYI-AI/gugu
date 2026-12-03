@@ -394,10 +394,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   }
 
   // 块的页签条最后那枚之后的「+」(gugu-dev#181 第 ⑥ 步);页签本身由会话页的页签引擎画(chat-tabs)。
-  const blockTabs = blockHost?.tabs ? createPortal(<TabBarAddMenu chatId={activeChatId} />, blockHost.tabs) : null
+  const blockTabs = blockHost?.tabs && activeChatId ? createPortal(<TabBarAddMenu chatId={activeChatId} />, blockHost.tabs) : null
   const isTopic = activeChat.kind === 'topic'
   const sourceName = isTopic && sourceChat ? chatDisplayName(sourceChat, null) : null
-  const showRunningStatus = isRoomChatSurface && !chrome?.hideRunningStatus
   const headerActions = (
     <>
       <ChatHeaderActions
@@ -413,11 +412,11 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           onReload: loadGroupCollab,
         } : undefined}
         moreButtonRef={moreButtonRef}
-        onSearch={() => searchInChat(activeChatId)}
+        onSearch={() => { if (activeChatId) searchInChat(activeChatId) }}
         onCreateAgent={mobile && isGroupChat ? () => requestGroupAgentCreation(activeChat.id) : undefined}
         onOpenFolder={handleOpenFolder}
-        onOpenInfo={(page) => openInfoTab(activeChatId, page)}
-        onCloseInfo={() => closeInfoTab(activeChatId)}
+        onOpenInfo={(page) => { if (activeChatId) openInfoTab(activeChatId, page) }}
+        onCloseInfo={() => { if (activeChatId) closeInfoTab(activeChatId) }}
         onToggleHeaderMenu={() => setShowHeaderMenu((v) => !v)}
         onCloseHeaderMenu={() => setShowHeaderMenu(false)}
       />
@@ -425,7 +424,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   )
 
   // 群信息 / 会话信息(owner 10-26):成员、公告、设置合成一枚页签,和群文件夹同一套;从成员钮开就落在成员那一页。
-  const infoPage = () => (
+  const infoPage = () => activeChat && activeChatId ? (
     <GroupRenameContext.Provider value={groupRename}><ChatSettingsPanel
       key={infoTabOf(activeChatId)?.info.at}
       initialPage={infoTabOf(activeChatId)?.info.page}
@@ -447,7 +446,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       onDissolveGroup={() => deleteChat(activeChat.id, true)}
       mobile={mobile}
     /></GroupRenameContext.Provider>
-  )
+  ) : null
 
   // 手机输入框上的话题条:群里是群的话题,话题里是来源线的话题(当前这条选中;选「群」= 回到群)。
   const roomId = isTopic ? activeChat.source_chat_id : activeChat.id
@@ -543,7 +542,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
       {/* #7199 没读出来 ≠ 没聊过:读失败时说读不到 + 重试,❌ 往下落进首次对话欢迎页 / 「暂无消息」。 */}
       {messagesError && !(loadingMessages && chatListRows.length === 0) && (
-        <MessageLoadFailure error={messagesError} inline={chatListRows.length > 0} newestId={messages.at(-1)?.id} onRetry={() => refreshMessages(activeChatId)} />
+        <MessageLoadFailure error={messagesError} inline={chatListRows.length > 0} newestId={messages.at(-1)?.id} onRetry={() => refreshMessages(activeChatId ?? undefined)} />
       )}
 
       {chatListRows.length === 0 && (loadingMessages || !messagesError) && (
@@ -577,10 +576,11 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
       {/* @@@1506 - Agent 运行状态：输入框上方的轻量浮动文字（owner #1506：无重白板，打字时也能瞥见）。群聊列出在跑的 agent（可点 → @mention）；
           单聊是运行中/思考中（流式正文仍留消息流）。运行条那一行是固定高的一行(群、agent 私聊才有),没有底,消息从它后面滚过;运行条出现、消失不改变布局。 */}
-      <ChatBottomDock reserve={chatListRows.length === 0} running={showRunningStatus && groupRunTokens.length > 0} above={showRunningStatus && <RunningBarSlot>
-        {/* @@@1696 群聊运行态：横排单行「运行 token」(流光动词) + cap +N。数据 = 在跑(transient)的 agent，
-            stateKey 由 presence recentActions 的最新 kind 派生，展示文案由 RunningTokenBar 翻译；
-            toolCount 近似用近 5 分钟 actions.length。onTokenClick 仍 @mention。 */}
+      <ChatBottomDock reserve={chatListRows.length === 0} running={isRoomChatSurface && !chrome?.hideRunningStatus && groupRunTokens.length > 0} above={isRoomChatSurface && !chrome?.hideRunningStatus && <RunningBarSlot>
+      {!chrome?.hideRunningStatus && (
+        // @@@1696 群聊运行态：横排单行「运行 token」(流光动词) + cap +N。数据 = 在跑(transient)的 agent，
+        // stateKey 由 presence recentActions 的最新 kind 派生，展示文案由 RunningTokenBar 翻译；
+        // toolCount 近似用近 5 分钟 actions.length。onTokenClick 仍 @mention。
         <RunningTokenBar
           testId="group-agent-running-status"
           // @@@6357 悬浮 token = MessagePreview(它最近在做的事,不按 chat 过滤,#6573)。
@@ -592,7 +592,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
             if (agent) setMentionToInsert({ id: agent.id, name: identitiesById[agent.id]?.display_name ?? '' })
           }}
         />
-      </RunningBarSlot>}>
+      )}</RunningBarSlot>}>
       {/* #2115 — 普通 ACP 回合终态失败条（运行条同槽位;重试=CAS error→pending 重排原命令,详见 Slot）。 */}
       <AgentConversationNoticeSlot sessionpageNotices={null} failureExplained={false} chatId={activeChatId} threadRootId={threadScope.rootId} profiles={messageMemberProfiles} />
       {/* Input area — white card with rounded border floating in gray.
@@ -668,7 +668,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         onWhisper={(target) => setWhisperTarget({ userId: target.id, displayName: target.displayName })}
       />
       <ReadReceiptPopover handle={readReceiptHandle} receiptOf={receiptOf} testId="message-read-receipt-panel" />
-      {forwardMessages.length > 0 ? (
+      {forwardMessages.length > 0 && activeChatId ? (
         <LiveForwardMessageDialog
           messages={forwardMessages}
           // 被转发的消息知道自己从哪条 chat 来:排掉的是它自己那条线。
