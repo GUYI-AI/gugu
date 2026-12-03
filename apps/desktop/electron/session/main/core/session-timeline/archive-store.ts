@@ -6,7 +6,7 @@
  * checkpoint is derived data: deleting one only costs the next open a whole fold, on that thread.
  */
 import { readdir, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { app } from 'electron';
 
@@ -49,7 +49,9 @@ export { fileFor as timelineArchiveFile };
 export async function dropTimelineArchive(sessionId: string): Promise<void> {
   const file = fileFor(sessionId);
   if (!file) return;
-  await rm(file, { force: true }).catch(() => {});
+  const names = await readdir(dirname(file)).catch(() => [] as string[]);
+  await Promise.all([file, ...names.filter(name => name.startsWith(`${basename(file)}.source-index`)).map(name => join(dirname(file), name))]
+    .map(path => rm(path, { force: true }).catch(() => {})));
 }
 
 /**
@@ -66,7 +68,7 @@ export async function pruneTimelineArchives(): Promise<void> {
     const files: { path: string; bytes: number; atime: number }[] = [];
     let total = 0;
     for (const name of names) {
-      if (!name.endsWith('.json')) continue;
+      if (!name.endsWith('.json') && !name.endsWith('.sqlite')) continue;
       const path = join(dir, name);
       const info = await stat(path).catch(() => null);
       if (!info) continue;

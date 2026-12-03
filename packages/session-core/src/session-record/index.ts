@@ -48,6 +48,7 @@ export { permissionToPendingRequest } from './live-requests';
 
 export {
   SessionRecordNotFoundError,
+  SOURCE_INDEX_UNAVAILABLE,
   type RecordSourceWarn,
   type SessionRecordSourceOptions
 } from './sources/shared';

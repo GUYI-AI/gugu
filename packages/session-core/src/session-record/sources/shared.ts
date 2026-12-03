@@ -3,6 +3,8 @@ import type { EntityContent } from '../../acp/models/entity-content';
 import type { ToolImage } from '../../acp/models/turns/tool-calls';
 import { hasRecordedAnswers, serializePayload, toolOutputText } from '../../acp/models/tool-payload';
 
+export const SOURCE_INDEX_UNAVAILABLE = 'ERR_SESSION_RECORD_INDEX_UNAVAILABLE';
+
 export type RecordContentBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
 import { RECORD_KEY_BOUNDARY_SUFFIX, type RecordBoundary, type RecordEntry, type RecordLineageNode } from '../contract';
@@ -24,6 +26,11 @@ export type RecordSourceWarn = (message: string, detail?: Record<string, unknown
 export type SessionRecordSourceOptions = {
   /** The record source owns an event driver; TailReader must not start a watcher or polling timer. */
   tailDriver?: 'external';
+  /** Trusted checkpoint-derived decoder cache; only the fold worker may rebuild a missing generation. */
+  indexFile?: string;
+  /** Worker-owned scratch root, reclaimed by its parent even after OOM. */
+  indexWorkDir?: string;
+  repairIndex?: boolean;
   /** A bounded historical read; compressed archives are never followed as live files. */
   readMode?: 'snapshot';
   /**

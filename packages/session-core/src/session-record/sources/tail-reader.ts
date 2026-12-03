@@ -235,10 +235,11 @@ export class TailReader {
   /** 此刻的续读点。文件还没读过（或读不到）时返回 null。 */
   async resumePoint(): Promise<TailResume | null> {
     if (this.ino === null) return null;
+    const ino = this.ino, lineOffset = this.lineOffset;
     try {
       const info = await stat(this.path);
-      if (info.ino !== this.ino) return null;
-      return { ino: this.ino, size: info.size, mtimeMs: info.mtimeMs, lineOffset: this.lineOffset };
+      if (info.ino !== ino) return null;
+      return { ino, size: info.size, mtimeMs: info.mtimeMs, lineOffset };
     } catch {
       return null;
     }

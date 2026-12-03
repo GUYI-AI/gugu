@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { readFirstLines } from '@gugu/core/local/agent/transcriptInventory';
@@ -37,15 +38,17 @@ import {
 import { TailReader, type TailResume } from './tail-reader';
 import { claudeLine } from './claude-branches';
 import { hasEvent, markTurn, type RecordNode } from './record-tree';
-import { RecordDiskIndex } from './record-disk-index';
+import { RecordDiskIndex, sourceIndexUnavailable } from './record-disk-index';
 import { withSubagentSources } from './subagent-sources';
 
 
-/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读。8: 读出压缩和 `/compact` 那一轮。9: 压缩的摘要和被拒的 `/compact`（`withCompaction`）。10: 续读只存文件边界，索引从有界前缀重建。 */
-const CLAUDE_RESUME_VERSION = 10;
+/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读。8: 读出压缩和 `/compact` 那一轮。9: 压缩的摘要和被拒的 `/compact`（`withCompaction`）。11: 原子持久化 decoder generation，正常续读不重扫前缀。 */
+const CLAUDE_RESUME_VERSION = 11;
 type Launch = { name: string; input: unknown };
 type ClaudeResumeData = {
   version: number;
+  generation?: string;
+  state?: ClaudeFillState;
   primaryPath: string;
   tailPath: string;
   tail: TailResume;
@@ -74,7 +77,7 @@ export function createClaudeJsonlSource(
     (id) => {
       const roots = root.childRoot(id);
       if (!roots) throw new Error(`Native child ${id} has no recorded launch`);
-      return createClaudeJsonlSource({ ...locator, providerSessionId: id, roots }, options && { ...options, fill: undefined }, true);
+      return createClaudeJsonlSource({ ...locator, providerSessionId: id, roots }, options && { ...options, fill: undefined, indexFile: options.indexFile && `${options.indexFile}-${createHash('sha256').update(id).digest('hex').slice(0, 16)}` }, true);
     },
     () => createClaudeJsonlSource(locator, options, nativeChild),
     options,
@@ -82,7 +85,8 @@ export function createClaudeJsonlSource(
 }
 
 /** The decoder state a fill read notes before each line (`RecordEntry.state`) and a fill from there restores. */
-type ClaudeFillState = { revision: number };
+type ClaudeFillState = { revision: number; leaf: string | null; lastUuid: string | null; compaction: RecordEntry | null;
+  lineageValid: boolean; inherited: number; ownIncrement: boolean };
 
 class ClaudeJsonlSource implements SessionRecordSource {
   private readonly warn: RecordSourceWarn;
@@ -123,15 +127,17 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.events = events;
     const path = await resolveSessionFile(this.locator, this.nativeChild);
     this.index?.close();
-    this.index = new RecordDiskIndex();
+    const data = resume?.data as ClaudeResumeData | undefined;
+    try { this.index = new RecordDiskIndex(this.options?.indexFile, this.options?.indexFile ? data?.generation : undefined, this.options?.indexWorkDir); }
+    catch { if (!this.options?.repairIndex) throw sourceIndexUnavailable(); this.index = new RecordDiskIndex(this.options.indexFile, undefined, this.options.indexWorkDir); }
     try {
       this.primaryPath = path;
       this.openReader(path, this.events!);
-      this.resetTree();
       this.holding = true;
       const resumed = this.options?.readMode !== 'snapshot' && resume ? await this.resumeRead(path, resume) : false;
       if (this.stopped) return;
       if (!resumed || this.index!.fresh) {
+        if (this.options?.indexFile && !this.options.repairIndex) throw sourceIndexUnavailable();
         // Invalidate a saved timeline before rereading so its dedupe cannot drop the replacement history.
         if (resume) events.onReset('source_replaced');
         await this.readWhole(path);
@@ -196,13 +202,31 @@ class ClaudeJsonlSource implements SessionRecordSource {
   // A changed fork tail means history may have been rewritten. Continuing at the old offset can silently omit the middle of the record.
   private async resumeRead(path: string, resume?: SessionRecordResume): Promise<boolean> {
     const data = resume?.data as ClaudeResumeData | undefined;
-    if (!data || data.version !== CLAUDE_RESUME_VERSION) return false;
+    if (data?.version !== CLAUDE_RESUME_VERSION) return false;
     if (data.primaryPath !== path) return false;
     const info = await stat(data.tailPath).catch(() => null);
     if (!info || info.ino !== data.tail.ino || info.size < data.tail.size || info.mtimeMs < data.tail.mtimeMs) return false;
     const files = data.consumedFiles ?? [[path, data.tail.lineOffset] as [string, number]];
     for (const [file, , signature] of files) if (signature && file !== data.tailPath && await fileSignature(file) !== signature) return false;
-    // Rebuild only decoder/index state from sealed native prefixes, never a serialized UUID/body collection.
+    if (this.index!.restored) {
+      this.restoreState(data.state ?? this.index!.state<{ state: ClaudeFillState }>().state);
+      this.consumedFiles = new Map(files.map(([file, bytes]) => [file, bytes]));
+      this.consumedBytes = files.reduce((sum, [, bytes]) => sum + bytes, 0);
+      if (data.state) this.index!.restoreForks();
+    } else {
+      if (this.options?.indexFile && !this.options.repairIndex) throw sourceIndexUnavailable();
+      await this.rebuildDecoder(files);
+    }
+    if (this.stopped) return false;
+    const tailPath = await this.chainForks(data.tailPath).catch(() => null);
+    if (tailPath !== data.tailPath) return false;
+    this.index!.discardEntries();
+    this.openReader(data.tailPath, this.events!);
+    return this.reader!.resumeFrom(data.tail, (lines, offsets) => this.emitLines(lines, offsets));
+  }
+
+  private async rebuildDecoder(files: Array<[string, number, string?]>): Promise<void> {
+    // A lost generation is repaired once on the fold worker; ordinary opens never scan this prefix.
     for (;;) {
       this.resetTree();
       this.compaction = null; this.lastUuid = null;
@@ -214,12 +238,6 @@ class ClaudeJsonlSource implements SessionRecordSource {
       }
       if (!this.index!.fresh || this.stopped) break;
     }
-    if (this.stopped) return false;
-    const tailPath = await this.chainForks(data.tailPath).catch(() => null);
-    if (tailPath !== data.tailPath) return false;
-    this.index!.discardEntries();
-    this.openReader(data.tailPath, this.events!);
-    return this.reader!.resumeFrom(data.tail, (lines, offsets) => this.emitLines(lines, offsets));
   }
 
   async resumePoint(budget?: RecordArchiveBudget): Promise<SessionRecordResume | null> {
@@ -230,12 +248,16 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.rememberConsumed(reader.currentPath, Math.max(this.consumedFiles.get(reader.currentPath) ?? 0, reader.consumedBytes));
     const consumedBytes = this.consumedBytes;
     if (budget && (budget.remainingBytes -= consumedBytes) < 0) return null;
-    const tail = await reader.resumePoint();
+    // Capture offset and decoder generation in the same turn, before either stat can yield or stop can close the index.
+    const pending = reader.resumePoint();
+    const generation = this.index!.save(this.decoderState());
+    const tail = await pending;
     if (!tail) return null;
     this.rememberConsumed(reader.currentPath, Math.max(this.consumedFiles.get(reader.currentPath) ?? 0, tail.lineOffset));
     if (budget && (budget.remainingBytes -= this.consumedBytes - consumedBytes) < 0) return null;
     const data: ClaudeResumeData = {
       version: CLAUDE_RESUME_VERSION,
+      generation,
       primaryPath: this.primaryPath,
       tailPath: reader.currentPath,
       tail,
@@ -243,7 +265,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     };
     return {
       data,
-      fingerprint: `claude:${this.primaryPath}:${tail.ino}:${tail.size}:${tail.mtimeMs}`
+      fingerprint: `claude:${this.primaryPath}:${tail.ino}:${tail.size}:${tail.mtimeMs}:${generation ?? ''}`
     };
   }
 
@@ -257,12 +279,13 @@ class ClaudeJsonlSource implements SessionRecordSource {
    * resume-tail: `position` is a place in the primary record (`RecordEntry.position`), `at` the decoder state there
    * (`ClaudeFillState`). A uuid is written once in a primary record, so a read from there needs no earlier uuids.
    */
-  async startingAt(position: number): Promise<SessionRecordResume | null> {
+  async startingAt(position: number, at?: unknown): Promise<SessionRecordResume | null> {
+    const generation = this.index!.save(this.decoderState());
     const path = position > 0 ? await resolveSessionFile(this.locator, this.nativeChild).catch(() => null) : null;
     if (!path) return null;
     const info = await stat(path);
     const tail: TailResume = { ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, lineOffset: position };
-    const data: ClaudeResumeData = { version: CLAUDE_RESUME_VERSION, primaryPath: path, tailPath: path, tail,
+    const data: ClaudeResumeData = { version: CLAUDE_RESUME_VERSION, generation, state: at as ClaudeFillState | undefined, primaryPath: path, tailPath: path, tail,
       consumedFiles: [[path, position]] };
     return { data, fingerprint: `claude:${path}:${tail.ino}:${tail.size}:${tail.mtimeMs}` };
   }
@@ -292,6 +315,16 @@ class ClaudeJsonlSource implements SessionRecordSource {
       if (child) children += `|${name}:${child.size}:${child.mtimeMs}`;
     }
     return `${path}:${info.ino}:${info.size}:${info.mtimeMs}${children}`;
+  }
+
+  private decoderState(): ClaudeFillState {
+    return { revision: this.index!.revision, leaf: this.index!.leaf, lastUuid: this.lastUuid, compaction: this.compaction,
+      lineageValid: this.lineageValid, inherited: this.inherited, ownIncrement: this.ownIncrement };
+  }
+  private restoreState(state: ClaudeFillState): void {
+    this.index!.revision = state.revision; this.index!.leaf = state.leaf;
+    this.lastUuid = state.lastUuid; this.compaction = state.compaction; this.lineageValid = state.lineageValid;
+    this.inherited = state.inherited; this.ownIncrement = state.ownIncrement;
   }
 
   childRoot(id: string) { return this.index!.get<string[]>('children', id); }
@@ -332,7 +365,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     const path = this.reader?.currentPath;
     emitJsonLines(lines, 'claude', this.warn, (entries) => this.holding ? this.index!.append(entries) : events.onEntries(entries), this.options?.fill ? (record) => {
       // A fill read: every entry carries the state its line was decoded from, so a later read can start at that line.
-      const before: ClaudeFillState = { revision: this.index!.revision };
+      const before = this.decoderState();
       const entries = this.decodeLine(record);
       for (const entry of entries) entry.state = before;
       return entries;
@@ -349,9 +382,10 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private decodeLine(record: Record<string, unknown>): RecordEntry[] {
     // A uuid already read (a continuation file copies its ancestors' lines) is not a new tree line.
     const fresh = typeof record.uuid === 'string' && !this.index!.has('seen', record.uuid);
+    if (fresh) this.index!.revision++;
     const line = fresh ? claudeLine(record, this.index!.set('marks')) : null;
     const kept = line?.node ? this.index!.keep(line.node) : true;
-    const entries = this.decodeRecord(record);
+    const entries = fresh ? this.decodeRecord(record) : [];
     if (!kept || line?.own) return [];
     return line?.node ? markTurn(withRevertPoint(entries, line.node), line.node) : entries;
   }
@@ -412,10 +446,9 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private decodeRecord(record: Record<string, unknown>): RecordEntry[] {
     const uuid = typeof record.uuid === 'string' ? record.uuid : null;
     // A continuation copies ancestor UUIDs unchanged.
-    if (!uuid || this.index!.has('seen', uuid)) return [];
+    if (!uuid) return [];
     if (!this.index!.has('seen') || record.subtype === 'compact_boundary') this.index!.put('anchors', uuid);
     this.index!.put('seen', uuid);
-    this.index!.revision++;
     this.lastUuid = uuid;
     if (!this.nativeChild && record.isSidechain === true) return [];
     if (!this.recordSnapshotLineage(record, uuid)) return [];

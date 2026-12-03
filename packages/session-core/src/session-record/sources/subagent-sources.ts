@@ -115,7 +115,7 @@ export function withSubagentSources(
       }, stored ? stored.root : resume);
       initializing = false;
       if (!childIds.size || stopped) return;
-      spool = new RecordDiskIndex();
+      spool = new RecordDiskIndex(undefined, undefined, options?.indexWorkDir);
       held = new Map(Array.from(childIds, id => [id, { delivered: 0 }]));
       try {
         await Promise.all(Array.from(held.keys(), ensureChild));

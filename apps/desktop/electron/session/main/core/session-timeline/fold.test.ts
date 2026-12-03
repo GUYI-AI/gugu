@@ -1,4 +1,4 @@
-import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,6 +58,19 @@ describe('fold off the main thread', () => {
     const restored = shown(await open(locator, grown.archive));
     expect(restored).toEqual(shown(await open(locator)));
     expect(JSON.stringify(restored)).toContain('one more');
+  });
+
+  it('commits a repaired decoder generation even when native bytes did not change', async () => {
+    const { locator, checkpoint } = await stage();
+    await (await foldRecord({ locator, sessionId: 'session', checkpoint })).write();
+    const before = JSON.parse(await readFile(checkpoint, 'utf8'));
+    for (const name of await readdir(join(checkpoint, '..'))) if (name.endsWith('.sqlite')) await rm(join(checkpoint, '..', name));
+    const repaired = await foldRecord({ locator, sessionId: 'session', checkpoint });
+    await repaired.write();
+    const after = JSON.parse(await readFile(checkpoint, 'utf8'));
+    expect(after.sourceBytes).toBe(before.sourceBytes);
+    expect(after.resume.fingerprint).not.toBe(before.resume.fingerprint);
+    expect(shown(await open(locator, repaired.archive))).toEqual(shown(await open(locator)));
   });
 
   it('removes a checkpoint that does not parse and reads the record whole', async () => {

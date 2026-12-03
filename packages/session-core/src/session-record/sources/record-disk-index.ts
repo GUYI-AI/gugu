@@ -1,23 +1,59 @@
 import Database from 'better-sqlite3';
+import { randomUUID } from 'node:crypto';
+import { constants, copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+export function sourceIndexUnavailable(): Error { return Object.assign(new Error('Record decoder index needs rebuilding'), { code: SOURCE_INDEX_UNAVAILABLE }); }
 import type { RecordEntry } from '../contract';
 import type { RecordNode } from './record-tree';
-import { deliverInSlices, readSlices } from './shared';
+import { deliverInSlices, readSlices, SOURCE_INDEX_UNAVAILABLE } from './shared';
 
-/** Disposable, file-backed scratch: SQLite unlinks it on close, including failed/aborted opens. */
+/** Private working metadata; immutable generations commit beside the timeline checkpoint. Bodies stay in a separate scratch. */
 export class RecordDiskIndex {
-  private readonly db = new Database('');
+  private readonly db!: Database.Database;
+  private readonly work: string;
+  private spool: Database.Database | null = null;
+  private generation?: string;
+  private dirty = false;
   private readonly statements = new Map<string, Database.Statement>();
   leaf: string | null = null;
   fresh = false;
   revision = 0;
-  constructor() {
-    try { this.db.exec(`PRAGMA cache_size=-1024; PRAGMA temp_store=FILE; PRAGMA mmap_size=0;
-      PRAGMA journal_mode=OFF;
-      CREATE TABLE facts(scope TEXT, key TEXT, value TEXT, revision INTEGER, PRIMARY KEY(scope,key));
-      CREATE TABLE forks(at TEXT PRIMARY KEY, parent TEXT, met INTEGER DEFAULT 0, opened INTEGER DEFAULT 0);
-      CREATE INDEX fork_parent ON forks(parent);
-      CREATE TABLE entries(id INTEGER PRIMARY KEY, owner TEXT, value TEXT); CREATE INDEX entry_owner ON entries(owner,id); BEGIN;`);
-    } catch (error) { this.close(); throw error; }
+  constructor(private readonly file?: string, generation?: string, workDir = tmpdir()) {
+    mkdirSync(workDir, { recursive: true });
+    const work = this.work = mkdtempSync(join(workDir, 'record-index-'));
+    try {
+      const path = join(work, 'index.sqlite');
+      if (generation) {
+        if (!file || !/^[0-9a-f-]{36}$/.test(generation)) throw sourceIndexUnavailable();
+        copyFileSync(`${file}.${generation}.sqlite`, path, constants.COPYFILE_FICLONE);
+      }
+      this.db = new Database(path);
+      this.db.exec(`PRAGMA cache_size=-1024; PRAGMA temp_store=FILE; PRAGMA mmap_size=0;
+        PRAGMA journal_mode=OFF; PRAGMA locking_mode=EXCLUSIVE;`);
+      if (!generation) this.db.exec(`CREATE TABLE facts(scope TEXT, key TEXT, value TEXT, revision INTEGER, PRIMARY KEY(scope,key,revision));
+        CREATE TABLE forks(at TEXT PRIMARY KEY, parent TEXT, met INTEGER DEFAULT 0, opened INTEGER DEFAULT 0);
+        CREATE INDEX fork_parent ON forks(parent); CREATE TABLE checkpoint(value TEXT);`);
+      else if (this.state<{ generation: string }>().generation !== generation) throw sourceIndexUnavailable();
+      this.generation = generation;
+      this.db.exec('BEGIN');
+    } catch (error) { this.db?.close(); rmSync(work, { recursive: true, force: true }); throw error; }
+  }
+  state<T>(): T { return JSON.parse((this.db.prepare('SELECT value FROM checkpoint').get() as { value: string }).value) as T; }
+  get restored(): boolean { return Boolean(this.generation); }
+  save(state: unknown): string | undefined {
+    if (!this.file) return undefined;
+    if (!this.dirty && this.generation) return this.generation;
+    const generation = randomUUID(), target = `${this.file}.${generation}.sqlite`, temporary = `${target}.tmp`;
+    mkdirSync(dirname(target), { recursive: true });
+    this.db.prepare('DELETE FROM checkpoint').run();
+    this.db.prepare('INSERT INTO checkpoint VALUES (?)').run(JSON.stringify({ generation, state }));
+    this.db.exec('COMMIT');
+    try { this.db.prepare('VACUUM INTO ?').run(temporary); renameSync(temporary, target); }
+    finally { this.db.exec('BEGIN'); rmSync(temporary, { force: true }); }
+    this.generation = generation; this.dirty = false;
+    return generation;
   }
   private query(sql: string) {
     let statement = this.statements.get(sql);
@@ -25,28 +61,36 @@ export class RecordDiskIndex {
     return statement;
   }
   put(scope: string, key: string, value: unknown = true): void {
-    this.query('INSERT INTO facts VALUES (?,?,?,?) ON CONFLICT(scope,key) DO UPDATE SET value=excluded.value,revision=MIN(facts.revision,excluded.revision)').run(scope, key, JSON.stringify(value), this.revision);
+    this.dirty = true;
+    this.query('INSERT OR REPLACE INTO facts VALUES (?,?,?,?)').run(scope, key, JSON.stringify(value), this.revision);
   }
   get<T>(scope: string, key: string): T | undefined {
-    const row = this.query('SELECT value FROM facts WHERE scope=? AND key=?').get(scope, key) as { value: string } | undefined;
+    const row = this.query('SELECT value FROM facts WHERE scope=? AND key=? AND revision<=? ORDER BY revision DESC LIMIT 1').get(scope, key, this.revision) as { value: string } | undefined;
     return row ? JSON.parse(row.value) as T : undefined;
   }
   has(scope: string, key?: string): boolean {
-    return Boolean(key === undefined ? this.query('SELECT 1 FROM facts WHERE scope=? LIMIT 1').get(scope)
-      : this.query('SELECT 1 FROM facts WHERE scope=? AND key=?').get(scope, key));
+    return Boolean(key === undefined ? this.query('SELECT 1 FROM facts WHERE scope=? AND revision<=? LIMIT 1').get(scope, this.revision)
+      : this.query('SELECT 1 FROM facts WHERE scope=? AND key=? AND revision<=? LIMIT 1').get(scope, key, this.revision));
   }
   keys(scope: string, revision = this.revision): string[] {
-    return (this.query('SELECT key FROM facts WHERE scope=? AND revision<=? ORDER BY rowid').all(scope, revision) as { key: string }[]).map(row => row.key);
+    return (this.query('SELECT key FROM facts WHERE scope=? AND revision<=? GROUP BY key ORDER BY MIN(rowid)').all(scope, revision) as { key: string }[]).map(row => row.key);
   }
   values<T>(scope: string): T[] { return this.keys(scope).map(key => this.get<T>(scope, key)!); }
   set(scope: string): { has(key: string): boolean; add(key: string): unknown } {
     return { has: key => this.has(scope, key), add: key => { this.put(scope, key); return this.set(scope); } };
   }
   reset(keepForks = false): void {
-    this.db.exec(`DELETE FROM facts; DELETE FROM entries; ${keepForks ? 'UPDATE forks SET met=0, opened=0' : 'DELETE FROM forks'};`);
+    this.dirty = true; this.discardEntries();
+    this.db.exec(`DELETE FROM facts; ${keepForks ? 'UPDATE forks SET met=0, opened=0' : 'DELETE FROM forks'};`);
     this.leaf = null; this.fresh = false; this.revision = 0;
   }
+  restoreForks(): void {
+    this.db.prepare(`UPDATE forks SET met=EXISTS(SELECT 1 FROM facts WHERE scope='seen' AND key=forks.parent AND revision<=?),
+      opened=EXISTS(SELECT 1 FROM facts WHERE scope='seen' AND key=forks.parent AND revision<=?)
+      AND NOT EXISTS(SELECT 1 FROM facts WHERE scope='seen' AND key=forks.at AND revision<=?)`).run(this.revision, this.revision, this.revision);
+  }
   keep(node: RecordNode): boolean {
+    this.dirty = true;
     for (const fork of this.query('SELECT at,parent,met FROM forks WHERE at=? OR parent=?').iterate(node.id, node.parent) as Iterable<{ at: string; parent: string; met: number }>) {
       if (fork.at === node.id) this.query('UPDATE forks SET opened=0 WHERE at=?').run(fork.at);
       else if (!fork.met) this.query('UPDATE forks SET met=1,opened=1 WHERE at=?').run(fork.at);
@@ -60,12 +104,15 @@ export class RecordDiskIndex {
     return true;
   }
   append(entries: RecordEntry[], owner = ''): void {
-    if (entries.length) this.query('INSERT INTO entries(owner,value) VALUES (?,?)').run(owner, JSON.stringify(entries));
+    if (!entries.length) return;
+    if (!this.spool) { this.spool = new Database(''); this.spool.exec(`PRAGMA cache_size=-1024; PRAGMA temp_store=FILE;
+      PRAGMA journal_mode=OFF; CREATE TABLE entries(id INTEGER PRIMARY KEY, owner TEXT, value TEXT); CREATE INDEX entry_owner ON entries(owner,id); BEGIN;`); }
+    this.spool.prepare('INSERT INTO entries(owner,value) VALUES (?,?)').run(owner, JSON.stringify(entries));
   }
-  discardEntries(): void { this.db.exec('DELETE FROM entries'); }
+  discardEntries(): void { this.spool?.close(); this.spool = null; }
   *batches(owner = '', after = 0, stopped = () => false): Generator<[number, RecordEntry[]]> {
-    while (!stopped()) {
-      const row = this.query('SELECT id,value FROM entries WHERE owner=? AND id>? ORDER BY id LIMIT 1').get(owner, after) as { id: number; value: string } | undefined;
+    while (this.spool && !stopped()) {
+      const row = this.spool.prepare('SELECT id,value FROM entries WHERE owner=? AND id>? ORDER BY id LIMIT 1').get(owner, after) as { id: number; value: string } | undefined;
       if (!row) return;
       after = row.id;
       yield [after, JSON.parse(row.value) as RecordEntry[]];
@@ -80,5 +127,5 @@ export class RecordDiskIndex {
     }
     return after;
   }
-  close(): void { if (this.db.open) this.db.close(); }
+  close(): void { if (this.db.open) { this.discardEntries(); this.db.close(); rmSync(this.work, { recursive: true, force: true }); } }
 }
