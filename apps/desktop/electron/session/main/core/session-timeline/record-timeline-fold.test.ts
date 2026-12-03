@@ -38,7 +38,7 @@ it('repairs an evicted decoder generation on the fold worker and opens the repla
   const first = { resume: { fingerprint: 'missing' } }, repaired = { resume: { fingerprint: 'repaired' } };
   state.fold.mockResolvedValueOnce(first).mockResolvedValueOnce(repaired);
   state.timeline.mockRejectedValueOnce(Object.assign(new Error('missing decoder index'), { code: 'ERR_SESSION_RECORD_INDEX_UNAVAILABLE' })).mockResolvedValueOnce(timeline);
-  const locator = { harness: 'claude', providerSessionId: 'repaired', roots: [] };
+  const locator = { harness: 'claude' as const, providerSessionId: 'repaired', roots: [] };
   await expect(timelineFactory!({ conversationId: 'repaired', locator })).resolves.toBe(timeline);
   expect(state.timeline.mock.calls.slice(-2).map(([, options]) => options.archive)).toEqual([first, repaired]);
   expect(state.source).toHaveBeenCalledWith(locator, expect.objectContaining({ indexFile: 'checkpoint.source-index' }));
