@@ -5,8 +5,3 @@ export function normalizePath(path: string | undefined) {
   const absolutePath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
   return absolutePath === '/' ? absolutePath : absolutePath.replace(/\/+$/, '');
 }
-
-export function parentPath(path: string) {
-  if (path === '/') return '/';
-  return path.split('/').slice(0, -1).join('/') || '/';
-}

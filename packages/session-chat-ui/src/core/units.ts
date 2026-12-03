@@ -256,11 +256,6 @@ export function defineUnit<D, V extends Record<string, number> = {}>(
   return def;
 }
 
-/** Identity factory for ItemSegmenter — enables TypeScript inference. */
-export function defineSegmenter(seg: ItemSegmenter): ItemSegmenter {
-  return seg;
-}
-
 // ── unit() helper ─────────────────────────────────────────────────────────────
 
 /**

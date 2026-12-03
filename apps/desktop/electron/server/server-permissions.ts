@@ -92,13 +92,7 @@ export function tightenServerTree(home: string, options: TightenOptions = {}): P
   const changes: PermissionChange[] = []
 
   const walk = (dir: string, depth: number): void => {
-    let entries: fs.Dirent[]
-    try {
-      entries = io.readdirSync(dir, { withFileTypes: true }) as fs.Dirent[]
-    } catch {
-      return
-    }
-    for (const entry of entries) {
+    for (const entry of safeList(io, dir)) {
       if (budget-- <= 0) return
       const full = path.join(dir, entry.name)
       if (entry.isSymbolicLink()) continue

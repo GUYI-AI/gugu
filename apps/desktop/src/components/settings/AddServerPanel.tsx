@@ -1,8 +1,7 @@
 import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
 import { replica, useReplica } from '../../lib/replica'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type Dispatch, type KeyboardEvent, type RefObject, type SetStateAction } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import {
   SERVER_SSH_INSTALL_CHANNELS,
   type ServerSshInstallAnswer,
@@ -65,7 +64,14 @@ const sshConfigHosts = replica({
 /** 添加完成:哪台机器,以及要不要给它起名(只在从 ~/.ssh/config 挑了别名、且是这次新出现的机器时才有)。 */
 export type AddedServer = { deviceId: string | null; name: string | null }
 
-interface AddServerPanelProps {
+export function AddServerPanel({
+  method,
+  onMethodChange,
+  onClose,
+  onAdded,
+  onUpgrade,
+  relogin,
+}: {
   method: AddServerMethod
   onMethodChange: (method: AddServerMethod) => void
   onClose: () => void
@@ -77,22 +83,142 @@ interface AddServerPanelProps {
    * 已经装好的机器上,同一套流程跳过下载与注册、只做登录(behavior:SSH 机器可一键重登)。
    */
   relogin?: { deviceId: string; address: string }
-}
-
-export function AddServerPanel({
-  method,
-  onMethodChange,
-  onClose,
-  onAdded,
-  onUpgrade,
-  relogin,
-}: AddServerPanelProps) {
+}) {
   const { t } = useTranslation('settings')
-  const { regionRef, target, setTarget, hosts, state, landing, landed, start, finish, answer, cancel, backToInput,
-    inputProblem, setInputProblem } = useAddServerSetup(method, relogin, onAdded)
-  const problemText = sshInputProblemMessage(inputProblem, t)
+  const { devices } = useDevicesStore()
+  const [target, setTarget] = useState(relogin?.address ?? '')
+  const hostsReading = useReplica(sshConfigHosts, desktopIpc() ? [] : null)
+  const hosts = hostsReading.state === 'value' ? hostsReading.value : null
+  const [runId, setRunId] = useState<string | null>(null)
+  const [states, setStates] = useState<Record<string, ServerSshInstallState>>({})
+  const [inputProblem, setInputProblem] = useState<InputProblem | null>(null)
+  const runIdRef = useRef<string | null>(null)
+  /** 这次要给新机器起的名字(从配置里挑的别名);填的是地址就不起,照默认的「Linux 1」这类名字。 */
+  const nameRef = useRef<string | null>(null)
+  const finishedRef = useRef(false)
+  // 展开时已有的机器:装好的那台不在其中 = 这次新加的(给它起别名);在其中 = 重新接上的老机器(名字不动)。
+  const knownDeviceIds = useRef<Set<string> | null>(null)
+  if (knownDeviceIds.current === null) knownDeviceIds.current = new Set(devices.map((d) => d.device_id))
 
-  return (
+  // 展开(或换一种装法)就把焦点放进这一块:远程 SSH 落在地址框上,远程隧道先落在这块本身、命令到了再落到「复制」上
+  // (OneLineInstall)。❌ 指望「添加一台机器」的菜单关上时把焦点还回来 —— 那颗按钮已经卸掉了,焦点会掉到 body,
+  // 甚至被还到设置窗口背后的会话页输入框上。焦点已在这块里(比如 autoFocus 先到了)就不动。
+  const regionRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const region = regionRef.current
+    if (!region || region.contains(region.ownerDocument.activeElement)) return
+    const initial = region.querySelector<HTMLElement>('[data-add-server-initial-focus]')
+    ;(initial ?? region).focus()
+  }, [method])
+
+  useEffect(() => {
+    const electron = desktopIpc()
+    if (!electron) return
+    // 状态可能先于 start 的返回值到达:按 runId 全收着,展示时再按当前这次取。
+    return electron.eventOn(SERVER_SSH_INSTALL_CHANNELS.state, (value) => {
+      const state = value as ServerSshInstallState | null | undefined
+      if (state?.runId) setStates((prev) => ({ ...prev, [state.runId]: state }))
+    })
+  }, [])
+
+  const state = runId ? states[runId] ?? null : null
+  const result = state?.result ?? null
+  // 装好 ≠ 出现:登录成功之后,那台机器上的 server 接上账号、发出第一下心跳才有设备行(实测约 6 秒)。
+  // 这段时间里就在这块里等着说「正在等它上线」,❌ 一装好就收起 —— 那样列表里几秒钟什么都没有,看着像没加上。
+  const landed = result ? landedDevice(result.deviceId, knownDeviceIds.current, devices) : null
+  const awaitingLanding = Boolean(state?.finished && result && !landed)
+  const [landingSlow, setLandingSlow] = useState(false)
+  useEffect(() => {
+    setLandingSlow(false)
+    if (!awaitingLanding) return
+    const timer = setTimeout(() => setLandingSlow(true), LANDING_SLOW_MS)
+    return () => clearTimeout(timer)
+  }, [awaitingLanding])
+  const landing: InstallLanding | null = !result ? null : landed ? 'online' : landingSlow ? 'slow' : 'waiting'
+
+  // 收起时还在装 ⇒ 当作取消,❌ 让它在看不见的地方继续问密码。
+  useEffect(() => () => {
+    const id = runIdRef.current
+    if (id) void desktopIpc()?.invoke(SERVER_SSH_INSTALL_CHANNELS.cancel, id)
+  }, [])
+
+  const finish = useCallback(() => {
+    if (finishedRef.current || !result) return
+    finishedRef.current = true
+    runIdRef.current = null
+    const deviceId = result.deviceId ?? landed?.device_id ?? null
+    const fresh = Boolean(deviceId && !knownDeviceIds.current?.has(deviceId))
+    onAdded({ deviceId, name: fresh ? nameRef.current : null })
+  }, [result, landed, onAdded])
+
+  // 装好、它已经出现在列表里并在线、没有要人处理的提醒 ⇒ 当场收起。有提醒(比如要管理员开 linger)就留着让人看完再点「完成」。
+  // 「下次免密」还在装 ⇒ 等它;没做成 ⇒ 同提醒一样留着(说清为什么、下次还会问密码)。
+  const keyInstall = state?.keyInstall?.status ?? null
+  useEffect(() => {
+    if (keyInstall === 'working' || keyInstall === 'failed') return
+    if (state?.finished && result && landed && state.warnings.length === 0) finish()
+  }, [state?.finished, state?.warnings.length, result, landed, finish, keyInstall])
+
+  const start = useCallback(async (value: string, remembered?: string) => {
+    const electron = desktopIpc()
+    if (!electron || !value.trim()) return
+    setInputProblem(null)
+    finishedRef.current = false
+    const alias = value.trim()
+    nameRef.current = !remembered && hosts !== null && hosts.some((host) => host.alias === alias) ? alias : null
+    const request: ServerSshInstallStartRequest = remembered ? { deviceId: remembered } : { target: value }
+    const response = (await electron.invoke(SERVER_SSH_INSTALL_CHANNELS.start, request)) as ServerSshInstallStartResponse
+    if ('error' in response) {
+      setInputProblem(
+        response.problem === 'unsupportedOption'
+          ? { key: 'unsupportedOption', option: response.option }
+          : response.problem === 'command'
+            ? { key: 'targetHasCommand' }
+            : { key: 'invalidTarget' },
+      )
+      return
+    }
+    runIdRef.current = response.runId
+    setStates((prev) => ({ [response.runId]: prev[response.runId] ?? response.state }))
+    setRunId(response.runId)
+  }, [hosts])
+
+  // 「重新登录」:展开就开始,一次。
+  const reloginStarted = useRef(false)
+  useEffect(() => {
+    if (!relogin || reloginStarted.current) return
+    reloginStarted.current = true
+    void start(relogin.address, relogin.deviceId)
+  }, [relogin, start])
+
+  const answer = useCallback((value: string | null, extra?: { installKey?: boolean }) => {
+    if (!state?.prompt) return
+    const request: ServerSshInstallAnswer = {
+      runId: state.runId,
+      promptId: state.prompt.id,
+      value,
+      ...(extra?.installKey ? { installKey: true } : {}),
+    }
+    void desktopIpc()?.invoke(SERVER_SSH_INSTALL_CHANNELS.answer, request)
+  }, [state])
+
+  const cancel = useCallback(() => {
+    if (runId) void desktopIpc()?.invoke(SERVER_SSH_INSTALL_CHANNELS.cancel, runId)
+  }, [runId])
+
+  const backToInput = useCallback(() => {
+    runIdRef.current = null
+    setRunId(null)
+  }, [])
+
+  const canSwitchToTunnel = (): boolean => REMOTE_TUNNEL_OPEN
+  const problemText = () => inputProblem
+    ? inputProblem.key === 'unsupportedOption'
+      ? t('devices.addServer.unsupportedOption', { option: inputProblem.option ?? '' })
+      : t(`devices.addServer.${inputProblem.key}`)
+    : null
+
+  const panel = () => (
     <div
       ref={regionRef}
       tabIndex={-1}
@@ -113,9 +239,7 @@ export function AddServerPanel({
       </div>
       {method === 'tunnel' ? (
         <OneLineInstall
-          onAdded={(deviceId) => {
-            onAdded({ deviceId, name: null })
-          }}
+          onAdded={(deviceId) => onAdded({ deviceId, name: null })}
           onUpgrade={onUpgrade}
           onRemoveMachine={onClose}
         />
@@ -134,7 +258,7 @@ export function AddServerPanel({
             finish()
             if (deviceId) openNewSessionOnDevice(deviceId)
           }}
-          onSwitchToTunnel={REMOTE_TUNNEL_OPEN ? () => { backToInput(); onMethodChange('tunnel') } : undefined}
+          onSwitchToTunnel={canSwitchToTunnel() ? () => { backToInput(); onMethodChange('tunnel') } : undefined}
           onUpgrade={onUpgrade}
           onRemoveMachine={onClose}
         />
@@ -142,7 +266,7 @@ export function AddServerPanel({
         <SshTargetForm
           target={target}
           hosts={hosts}
-          problem={problemText}
+          problem={problemText()}
           onTargetChange={(value) => { setTarget(value); setInputProblem(null) }}
           onSubmit={(value) => { setTarget(value); void start(value) }}
           onClose={onClose}
@@ -150,214 +274,7 @@ export function AddServerPanel({
       )}
     </div>
   )
-}
-
-function useAddServerSetup(
-  method: AddServerMethod,
-  relogin: AddServerPanelProps['relogin'],
-  onAdded: AddServerPanelProps['onAdded'],
-) {
-  const { devices } = useDevicesStore()
-  const [target, setTarget] = useState(relogin?.address ?? '')
-  const hostsReading = useReplica(sshConfigHosts, desktopIpc() ? [] : null)
-  const hosts = hostsReading.state === 'value' ? hostsReading.value : null
-  const [runId, setRunId] = useState<string | null>(null)
-  const [states, setStates] = useState<Record<string, ServerSshInstallState>>({})
-  const [inputProblem, setInputProblem] = useState<InputProblem | null>(null)
-  const runIdRef = useRef<string | null>(null)
-  /** 这次要给新机器起的名字(从配置里挑的别名);填的是地址就不起,照默认的「Linux 1」这类名字。 */
-  const nameRef = useRef<string | null>(null)
-  const finishedRef = useRef(false)
-  // 展开时已有的机器:装好的那台不在其中 = 这次新加的(给它起别名);在其中 = 重新接上的老机器(名字不动)。
-  const knownDeviceIds = useRef<Set<string> | null>(null)
-  if (knownDeviceIds.current === null) knownDeviceIds.current = new Set(devices.map((d) => d.device_id))
-
-  const regionRef = useAddServerFocus(method)
-
-  useSshInstallEvents(setStates)
-
-  const state = runId ? states[runId] ?? null : null
-  const result = state?.result ?? null
-  const { landed, landing } = useSshInstallLanding(state, result, knownDeviceIds.current, devices)
-
-  const finish = useSshInstallCompletion(
-    { state, result, landed, onAdded, finishedRef, runIdRef, knownDeviceIds, nameRef },
-  )
-
-  const start = useCallback(async (value: string, remembered?: string) => {
-    const electron = desktopIpc()
-    if (!electron || !value.trim()) return
-    setInputProblem(null)
-    finishedRef.current = false
-    const alias = value.trim()
-    nameRef.current = sshInstallAlias(alias, remembered, hosts)
-    const request = sshInstallStartRequest(value, remembered)
-    const response = (await electron.invoke(SERVER_SSH_INSTALL_CHANNELS.start, request)) as ServerSshInstallStartResponse
-    if ('error' in response) {
-      setInputProblem(sshInstallStartProblem(response))
-      return
-    }
-    runIdRef.current = response.runId
-    setStates((prev) => ({ [response.runId]: prev[response.runId] ?? response.state }))
-    setRunId(response.runId)
-  }, [hosts])
-
-  // 「重新登录」:展开就开始,一次。
-  const reloginStarted = useRef(false)
-  useEffect(() => {
-    if (!relogin || reloginStarted.current) return
-    reloginStarted.current = true
-    void start(relogin.address, relogin.deviceId)
-  }, [relogin, start])
-
-  const { answer, cancel, backToInput } = useSshInstallActions(state, runId, runIdRef, setRunId)
-  return { regionRef, target, setTarget, hosts, state, landing, landed, start, finish, answer, cancel, backToInput,
-    inputProblem, setInputProblem }
-}
-
-function useAddServerFocus(method: AddServerMethod) {
-  // 展开(或换一种装法)就把焦点放进这一块:远程 SSH 落在地址框上,远程隧道先落在这块本身、命令到了再落到「复制」上
-  // (OneLineInstall)。❌ 指望「添加一台机器」的菜单关上时把焦点还回来 —— 那颗按钮已经卸掉了,焦点会掉到 body,
-  // 甚至被还到设置窗口背后的会话页输入框上。焦点已在这块里(比如 autoFocus 先到了)就不动。
-  const regionRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const region = regionRef.current
-    if (!region || region.contains(region.ownerDocument.activeElement)) return
-    const initial = region.querySelector<HTMLElement>('[data-add-server-initial-focus]')
-    ;(initial ?? region).focus()
-  }, [method])
-  return regionRef
-}
-
-function useSshInstallEvents(setStates: Dispatch<SetStateAction<Record<string, ServerSshInstallState>>>) {
-  useEffect(() => {
-    const electron = desktopIpc()
-    if (!electron) return
-    // 状态可能先于 start 的返回值到达:按 runId 全收着,展示时再按当前这次取。
-    return electron.eventOn(SERVER_SSH_INSTALL_CHANNELS.state, (value) => {
-      const state = value as ServerSshInstallState
-      if (state?.runId) setStates((prev) => ({ ...prev, [state.runId]: state }))
-    })
-  }, [setStates])
-}
-
-function useSshInstallLanding(
-  state: ServerSshInstallState | null,
-  result: ServerSshInstallState['result'],
-  knownDeviceIds: ReadonlySet<string>,
-  devices: ReturnType<typeof useDevicesStore>['devices'],
-) {
-  // 装好 ≠ 出现:登录成功之后,那台机器上的 server 接上账号、发出第一下心跳才有设备行(实测约 6 秒)。
-  // 这段时间里就在这块里等着说「正在等它上线」,❌ 一装好就收起 —— 那样列表里几秒钟什么都没有,看着像没加上。
-  const landed = result ? landedDevice(result.deviceId, knownDeviceIds, devices) : null
-  const awaitingLanding = Boolean(state?.finished && result && !landed)
-  const [landingSlow, setLandingSlow] = useState(false)
-  useEffect(() => {
-    setLandingSlow(false)
-    if (!awaitingLanding) return
-    const timer = setTimeout(() => setLandingSlow(true), LANDING_SLOW_MS)
-    return () => clearTimeout(timer)
-  }, [awaitingLanding])
-  const landing: InstallLanding | null = !result ? null : landed ? 'online' : landingSlow ? 'slow' : 'waiting'
-  return { landed, landing }
-}
-
-function useSshInstallCompletion({
-  state, result, landed, onAdded, finishedRef, runIdRef, knownDeviceIds, nameRef,
-}: {
-  state: ServerSshInstallState | null
-  result: ServerSshInstallState['result']
-  landed: ReturnType<typeof landedDevice>
-  onAdded: AddServerPanelProps['onAdded']
-  finishedRef: RefObject<boolean>
-  runIdRef: RefObject<string | null>
-  knownDeviceIds: RefObject<Set<string> | null>
-  nameRef: RefObject<string | null>
-}) {
-  // 收起时还在装 ⇒ 当作取消,❌ 让它在看不见的地方继续问密码。
-  useEffect(() => () => {
-    const id = runIdRef.current
-    if (id) void desktopIpc()?.invoke(SERVER_SSH_INSTALL_CHANNELS.cancel, id)
-  }, [runIdRef])
-
-  const finish = useCallback(() => {
-    if (finishedRef.current || !result) return
-    finishedRef.current = true
-    runIdRef.current = null
-    const deviceId = result.deviceId ?? landed?.device_id ?? null
-    const fresh = Boolean(deviceId && !knownDeviceIds.current?.has(deviceId))
-    onAdded({ deviceId, name: fresh ? nameRef.current : null })
-  }, [result, landed, onAdded, finishedRef, runIdRef, knownDeviceIds, nameRef])
-
-  useFinishSshInstallWhenReady(state, result, landed, finish)
-  return finish
-}
-
-function useFinishSshInstallWhenReady(
-  state: ServerSshInstallState | null,
-  result: ServerSshInstallState['result'],
-  landed: ReturnType<typeof landedDevice>,
-  finish: () => void,
-) {
-  // 装好、它已经出现在列表里并在线、没有要人处理的提醒 ⇒ 当场收起。有提醒(比如要管理员开 linger)就留着让人看完再点「完成」。
-  // 「下次免密」还在装 ⇒ 等它;没做成 ⇒ 同提醒一样留着(说清为什么、下次还会问密码)。
-  const keyInstall = state?.keyInstall?.status ?? null
-  useEffect(() => {
-    if (keyInstall === 'working' || keyInstall === 'failed') return
-    if (state?.finished && result && landed && state.warnings.length === 0) finish()
-  }, [state?.finished, state?.warnings.length, result, landed, finish, keyInstall])
-}
-
-function sshInstallAlias(alias: string, remembered: string | undefined, hosts: readonly SshConfigHost[] | null): string | null {
-  return !remembered && hosts !== null && hosts.some((host) => host.alias === alias) ? alias : null
-}
-
-function sshInstallStartRequest(value: string, remembered?: string): ServerSshInstallStartRequest {
-  return remembered ? { deviceId: remembered } : { target: value }
-}
-
-function sshInstallStartProblem(response: Extract<ServerSshInstallStartResponse, { error: string }>): InputProblem {
-  return response.problem === 'unsupportedOption'
-    ? { key: 'unsupportedOption', option: response.option }
-    : response.problem === 'command'
-      ? { key: 'targetHasCommand' }
-      : { key: 'invalidTarget' }
-}
-
-function useSshInstallActions(
-  state: ServerSshInstallState | null,
-  runId: string | null,
-  runIdRef: RefObject<string | null>,
-  setRunId: Dispatch<SetStateAction<string | null>>,
-) {
-  const answer = useCallback((value: string | null, extra?: { installKey?: boolean }) => {
-    if (!state?.prompt) return
-    const request: ServerSshInstallAnswer = {
-      runId: state.runId,
-      promptId: state.prompt.id,
-      value,
-      ...(extra?.installKey ? { installKey: true } : {}),
-    }
-    void desktopIpc()?.invoke(SERVER_SSH_INSTALL_CHANNELS.answer, request)
-  }, [state])
-
-  const cancel = useCallback(() => {
-    if (runId) void desktopIpc()?.invoke(SERVER_SSH_INSTALL_CHANNELS.cancel, runId)
-  }, [runId])
-
-  const backToInput = useCallback(() => {
-    runIdRef.current = null
-    setRunId(null)
-  }, [runIdRef, setRunId])
-  return { answer, cancel, backToInput }
-}
-
-function sshInputProblemMessage(inputProblem: InputProblem | null, t: TFunction<'settings'>) {
-  return inputProblem
-    ? inputProblem.key === 'unsupportedOption'
-      ? t('devices.addServer.unsupportedOption', { option: inputProblem.option ?? '' })
-      : t(`devices.addServer.${inputProblem.key}`)
-    : null
+  return panel()
 }
 
 /** 装好之后等多久还没上线,就改口说「还没上线,可以先关掉;一直不出现怎么查」。 */
@@ -367,7 +284,6 @@ export const LANDING_SLOW_MS = 30_000
 function hostAddress(host: SshConfigHost): string {
   return [host.user ? `${host.user}@` : '', host.hostname ?? '', host.port ? `:${host.port}` : ''].join('')
 }
-
 
 /**
  * 一个输入框 + 打字时出现的配置主机建议(照 VS Code Remote-SSH 的 quick pick):
@@ -404,17 +320,31 @@ function SshTargetForm({
 
   useEffect(() => {
     if (highlight < 0) return
-    listRef.current?.querySelector<HTMLElement>(`[data-index="${highlight}"]`)?.scrollIntoView?.({ block: 'nearest' })
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${highlight}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [highlight])
 
-  const pick = (host: SshConfigHost) => {
-    setOpen(false)
-    setHighlight(-1)
-    onSubmit(host.alias)
-  }
+  const closeSuggestions = () => { setOpen(false); setHighlight(-1) }
+  const pick = (host: SshConfigHost) => { closeSuggestions(); onSubmit(host.alias) }
 
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) =>
-    handleSshTargetKey(event, { open, highlight, suggestions, showList, setOpen, setHighlight, pick, onClose })
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(event)) return
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      if (!open) { setOpen(true); setHighlight(0); return }
+      if (suggestions.length) setHighlight((h) => (h + 1) % suggestions.length)
+    } else if (event.key === 'ArrowUp' && suggestions.length > 0) {
+      event.preventDefault()
+      setHighlight((h) => (h <= 0 ? suggestions.length - 1 : h - 1))
+    } else if (event.key === 'Enter' && showList && highlight >= 0 && suggestions[highlight]) {
+      event.preventDefault()
+      pick(suggestions[highlight])
+    } else if (event.key === 'Escape') {
+      // 只收起自己这一层,❌ 连设置窗口一起关掉。
+      event.preventDefault()
+      event.stopPropagation()
+      if (showList) closeSuggestions(); else onClose()
+    }
+  }
 
   return (
     <form
@@ -448,10 +378,10 @@ function SshTargetForm({
               setHighlight(0)
             }}
             onKeyDown={onKeyDown}
-            onBlur={() => { setOpen(false); setHighlight(-1) }}
+            onBlur={closeSuggestions}
             data-testid="add-server-target"
           />
-          <Popover.Root open={showList} modal={false} onOpenChange={(next) => { if (!next) { setOpen(false); setHighlight(-1) } }}>
+          <Popover.Root open={showList} modal={false} onOpenChange={(next) => { if (!next) closeSuggestions() }}>
             <Popover.Portal>
               <Popover.Positioner
                 anchor={inputRef}
@@ -523,35 +453,4 @@ function SshTargetForm({
       </div>
     </form>
   )
-}
-
-function handleSshTargetKey(event: KeyboardEvent<HTMLInputElement>, {
-  open, highlight, suggestions, showList, setOpen, setHighlight, pick, onClose,
-}: {
-  open: boolean
-  highlight: number
-  suggestions: readonly SshConfigHost[]
-  showList: boolean
-  setOpen: (open: boolean) => void
-  setHighlight: Dispatch<SetStateAction<number>>
-  pick: (host: SshConfigHost) => void
-  onClose: () => void
-}) {
-  if (isImeComposing(event)) return
-  if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    if (!open) { setOpen(true); setHighlight(0); return }
-    if (suggestions.length) setHighlight((h) => (h + 1) % suggestions.length)
-  } else if (event.key === 'ArrowUp' && suggestions.length > 0) {
-    event.preventDefault()
-    setHighlight((h) => (h <= 0 ? suggestions.length - 1 : h - 1))
-  } else if (event.key === 'Enter' && showList && highlight >= 0 && suggestions[highlight]) {
-    event.preventDefault()
-    pick(suggestions[highlight])
-  } else if (event.key === 'Escape') {
-    // 只收起自己这一层,❌ 连设置窗口一起关掉。
-    event.preventDefault()
-    event.stopPropagation()
-    if (showList) { setOpen(false); setHighlight(-1) } else onClose()
-  }
 }

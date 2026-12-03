@@ -256,10 +256,7 @@ function paintImages({ root, gugu, options }: Rendered): void {
           }
           Object.assign(picture, read, { settled: true });
           if (picture.chat) watchChat(gugu, picture.chat);
-          for (const root of document.querySelectorAll(`[${ROOT_MARK}]`)) {
-            const entry = byRoot.get(root);
-            if (entry) paintImages(entry);
-          }
+          repaint(paintImages);
         });
     }
     fill(slot, pictures.get(key));
@@ -297,11 +294,11 @@ function paint(entry: Rendered): void {
   paintImages(entry);
 }
 
-/** Every document on the page, drawn again. */
-function repaint(): void {
+/** Repaint all attached markdown roots, either fully or for a settled image. */
+function repaint(draw: (entry: Rendered) => void = paint): void {
   for (const root of document.querySelectorAll(`[${ROOT_MARK}]`)) {
     const entry = byRoot.get(root);
-    if (entry) paint(entry);
+    if (entry) draw(entry);
   }
 }
 
@@ -309,7 +306,7 @@ let themeWatch: MutationObserver | null = null;
 /** A diagram is drawn for the page's theme: when the person switches it, the documents on the page are drawn again. */
 function watchTheme(): void {
   if (themeWatch) return;
-  themeWatch = new MutationObserver(repaint);
+  themeWatch = new MutationObserver(() => repaint());
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-gugu-theme'] });
 }
 

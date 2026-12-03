@@ -15,7 +15,6 @@ export const OLDER_PAGE = 60
 export const INITIAL_PAGE = 30
 // @@@msg-cache-incremental (#621) - max NEW messages fetched in one incremental gap-heal (seq > maxSeq).
 // A chat away for a long time could accrue many; page ceiling matches the older-history page.
-export const NEWER_PAGE = 200
 
 export function trimToMessageWindow(messages: MessageItem[]): MessageItem[] {
   if (messages.length <= MESSAGE_WINDOW) return messages

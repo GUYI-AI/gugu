@@ -3,7 +3,7 @@ import { anySignal } from '@gugu/core/shared/anySignal';
 import { createPageProtocol, type PageProtocol } from './page-protocol';
 import { LeasedPageInput } from './leased-page-input';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
-import { appPresentation } from '../apps/app-bridge-host';
+import { appPresentation } from '../app-pages/bridge-host';
 
 /** Fence undispatched commands, release dispatched controls, then let the owner detach the protocol. */
 export function leasePageProtocol(contents: WebContents, options: { ready: Promise<void>; capture(params: Record<string, unknown>): Promise<unknown> }) {

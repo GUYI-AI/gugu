@@ -36,9 +36,9 @@ export type TokenScanStats = {
  */
 export function configRootsFor(
   nativeHome: NativeHome,
-  agentHome: { root: string; env: Record<string, string> },
-  processEnv: NodeJS.ProcessEnv = process.env
+  agentHome: { root: string; env: Record<string, string> }
 ): string[] {
+  const processEnv = process.env;
   const roots = [
     agentHome.env[nativeHome.envVar],
     ...nativeHomeRoots(nativeHome, processEnv, agentHome.root || homedir()),

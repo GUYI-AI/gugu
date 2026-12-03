@@ -7,7 +7,7 @@ import type { SessionAppPageScreenTarget, SessionAppPageScreenFrame } from './se
 import { acquireBrowserPage, type BrowserPageLease } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
-import { appPresentation } from '../apps/app-bridge-host';
+import { appPresentation } from '../app-pages/bridge-host';
 
 /** A person's existing desktop tab watched from their phone; its native layout and owner stay in place. */
 class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageScreenTarget {

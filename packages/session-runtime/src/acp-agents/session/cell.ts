@@ -142,6 +142,10 @@ type PromptAttempt = {
   logReceipt: (receipt: Record<string, unknown>) => void;
 };
 
+const transcriptEventKinds = new Set<NormalizedEvent['kind']>([
+  'message', 'thinking', 'tool_call', 'tool_update', 'subagent', 'search', 'mcp_tool', 'web_fetch', 'plan',
+]);
+
 export class SessionCell {
   private readonly promptEchoes = new PromptEchoes();
   readonly machine: SessionMachine;
@@ -2863,10 +2867,8 @@ export class SessionCell {
 
   private settleRunningAgents(scope: 'turn' | 'all', status: 'completed' | 'failed'): void {
     // 一轮结束只替「活在这一轮里」的子智能体收尾,能比这一轮活得久的由它自己报结局(见 `outlivesTurn`)。
-    const runningAgents = this.transcript.agents.filter((agent) => {
-      if (agent.status !== 'running') return false;
-      return scope === 'all' || !outlivesTurn(agent);
-    });
+    const runningAgents = this.transcript.agents.filter(
+      (agent) => agent.status === 'running' && (scope === 'all' || !outlivesTurn(agent)));
 
     for (const agent of runningAgents) {
       this.push({
@@ -2946,11 +2948,9 @@ export class SessionCell {
       dispatchPending: this.promptEchoes.admissionClosed || this.activeTurnCompletion !== null
         || [...this.requests.values()].some(request => !request.steered && !request.accepted && !request.dispatched),
       modeIds: this.config.modeOptions?.available.map((mode) => mode.id) ?? [],
-      configOptionIds: [
-        ...(['model', 'effort', 'fast'] as const)
-          .map((dimension) => this.configIdForDimension(dimension))
-          .filter((configId): configId is string => configId !== null),
-      ],
+      configOptionIds: (['model', 'effort', 'fast'] as const)
+        .map((dimension) => this.configIdForDimension(dimension))
+        .filter((configId): configId is string => configId !== null),
     };
   }
 
@@ -2984,20 +2984,7 @@ export class SessionCell {
   }
 
   private isTranscriptEvent(event: NormalizedEvent): boolean {
-    switch (event.kind) {
-      case 'message':
-      case 'thinking':
-      case 'tool_call':
-      case 'tool_update':
-      case 'subagent':
-      case 'search':
-      case 'mcp_tool':
-      case 'web_fetch':
-      case 'plan':
-        return true;
-      default:
-        return false;
-    }
+    return transcriptEventKinds.has(event.kind);
   }
 
   private isIdleAgentTranscriptEvent(event: NormalizedEvent): boolean {

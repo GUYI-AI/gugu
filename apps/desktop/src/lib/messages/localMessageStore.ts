@@ -1,9 +1,8 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ImMessageBatch, ImMessagePage, ImMessagePageResult, ImMessageWrite, MessageStore } from '../../session/shared/core/im-messages'
 import { chatsOfBatch, messageStoreOperations, requireId, type AgentSender, type ChatAccessRow, type MessageStoreAdapter, type SeqRange } from '../../session/shared/core/im-message-store'
-import { createIndexedDbHandle } from '../indexedDbHandle'
+import { createIndexedDbHandle, requestResult, transactionDone } from '../indexedDbHandle'
 import { MAX_WINDOW } from '../../store/chatMessageWindow'
-import { requestResult, transactionDone } from '../indexedDbHandle'
 
 // @@@client-state-model - the phone's adapter of the one message storage contract (session/shared/core/im-message-store).
 // The contract runs synchronously over this account's rows held in memory; each batch then commits to IndexedDB in one
@@ -227,12 +226,13 @@ async function loadAccountMessages(handle: ReturnType<typeof createIndexedDbHand
       const db = await handle.get()
       const transaction = db.transaction(['messages', 'ranges', 'tombstones', 'overlays'], 'readonly')
       const one = missing.length === 1 ? missing[0] : null
+      const range = one ? chatRange(rows.accountId, one) : accountRange(rows.accountId)
       const [messages, ranges, tombstones, overlays] = await Promise.all([
         requestResult(one ? transaction.objectStore('messages').index('chat').getAll([rows.accountId, one])
-          : transaction.objectStore('messages').getAll(accountRange(rows.accountId))) as Promise<MessageRecord[]>,
-        requestResult(transaction.objectStore('ranges').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<RangeRecord[]>,
-        requestResult(transaction.objectStore('tombstones').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<TombstoneRecord[]>,
-        requestResult(transaction.objectStore('overlays').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<OverlayRecord[]>,
+          : transaction.objectStore('messages').getAll(range)) as Promise<MessageRecord[]>,
+        requestResult(transaction.objectStore('ranges').getAll(range)) as Promise<RangeRecord[]>,
+        requestResult(transaction.objectStore('tombstones').getAll(range)) as Promise<TombstoneRecord[]>,
+        requestResult(transaction.objectStore('overlays').getAll(range)) as Promise<OverlayRecord[]>,
       ])
       const byChat = <T extends { chatId: string }>(records: T[]) => {
         const grouped = new Map<string, T[]>()
@@ -272,13 +272,12 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
   const loads = new Map<string, Promise<void>>()
 
   const account = (accountId: string) => openAccountRows(handle, accounts, accountId)
-  const load = (rows: AccountRows, chatIds: Iterable<string>) => loadAccountMessages(handle, loads, rows, chatIds)
 
   /** Runs the contract in memory, then commits its writes in one IndexedDB transaction. Any failure drops the memory copy. */
   async function run<T>(accountId: string, chatIds: (rows: AccountRows) => Iterable<string>, body: (rows: AccountRows) => T,
     write = false, allowRetired = false): Promise<T> {
     const rows = await account(accountId)
-    await load(rows, chatIds(rows))
+    await loadAccountMessages(handle, loads, rows, chatIds(rows))
     rows.operations = []
     try {
       const db = await handle.get()
@@ -305,7 +304,7 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       return result
     } catch (error) {
       // Memory may hold half of a batch, or a batch IndexedDB refused: it is a cache of disk, so read disk again.
-      if (accounts.get(accountId) !== undefined) accounts.delete(accountId)
+      accounts.delete(accountId)
       throw error
     }
   }

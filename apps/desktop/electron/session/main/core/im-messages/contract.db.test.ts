@@ -6,7 +6,7 @@ import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessageWrite } from '@shared/core/im-messages'
 import { createImMessageStore } from './store'
-import { createLocalMessageStore } from '../../../../../src/lib/localMessageStore'
+import { createLocalMessageStore } from '../../../../../src/lib/messages/localMessageStore'
 
 vi.mock('@main/db/client', () => ({ db: {}, sqlite: {} }))
 

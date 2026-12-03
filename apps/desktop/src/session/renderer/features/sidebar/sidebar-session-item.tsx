@@ -15,7 +15,7 @@ import { requestArchiveSession } from '@renderer/features/sessions/archive-sessi
 import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent-flow';
 import { startSessionFork } from '@renderer/features/sessions/fork-session';
 import { copySessionId } from '@renderer/features/sessions/copy-session-id';
-import { sessionMenu, type SessionMenuAction } from '@/session/shared/session-menu';
+import { sessionMenu, type SessionMenuAction } from '@renderer/lib/session-menu';
 import { MenuTableItems } from '@/components/MenuTableItems';
 import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-session-in-session';
 import { focusedSessionId } from '@renderer/features/sessions/pane-selectors';
@@ -222,7 +222,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
     isPinnedToSidebar: row.isPinnedToSidebar,
   });
 
-  // The row's session menu: the one table (session/shared/session-menu.ts) the tab, the chat list and the phone draw from.
+  // The row's session menu: the one table (session/renderer/lib/session-menu.ts) the tab, the chat list and the phone draw from.
   const menuRun: Partial<Record<SessionMenuAction, () => void>> = {
     pin: () => setPinned(!isPinned),
     'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin'),

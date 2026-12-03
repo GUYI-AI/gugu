@@ -114,7 +114,7 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow'
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings'
 import { SidebarSessionItem } from '@renderer/features/sidebar/sidebar-session-item'
-import { removeDeviceSessions, updateDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { removeDeviceSessions, updateDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { sidebarIdentityCard } from '@renderer/features/sidebar/sidebar-identity-card'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { translateSessionMessage } from '@renderer/localization/locale-store'

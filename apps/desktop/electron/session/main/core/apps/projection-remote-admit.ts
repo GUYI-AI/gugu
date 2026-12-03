@@ -2,7 +2,7 @@ import type { ProjectionHostPacket } from '@shared/extensions/projection-protoco
 import { agentSessionContext } from './app-agent-context';
 import { appsService } from './apps-root';
 import { appProjections } from './app-projection-bridge';
-import type { ProjectionRemoteAppWatch } from './projection-remote-host';
+import type { ProjectionRemoteAppWatch } from '../app-pages/projection-remote-host';
 
 /**
  * A page on another of the person's computers watches this App's projection in a session on this machine

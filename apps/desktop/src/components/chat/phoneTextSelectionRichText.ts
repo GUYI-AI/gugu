@@ -6,7 +6,6 @@ const EXCLUDED = 'button,svg,script,style,img,video,audio,iframe,object,embed,li
 const PARAGRAPH = 'p,h1,h2,h3,h4,h5,h6,pre,li'
 const px = (value: string) => Number.parseFloat(value) || 0
 
-
 function paragraphOwner(element: HTMLElement, root: HTMLElement): HTMLElement {
   for (let parent: HTMLElement | null = element; parent && parent !== root; parent = parent.parentElement) {
     if (parent.matches(PARAGRAPH) || /^(block|flex|grid|table|list-item)$/.test(getComputedStyle(parent).display)) return parent
@@ -22,6 +21,12 @@ function listMarker(item: HTMLLIElement): string {
   const first = list.hasAttribute('start') ? list.start : list.reversed ? siblings.length : 1
   const index = siblings.indexOf(item)
   return `${item.hasAttribute('value') ? item.value : first + index * (list.reversed ? -1 : 1)}.`
+}
+
+function backgroundWithin(element: HTMLElement, root: HTMLElement, color: (value: string) => NativeRichColor): NativeRichColor {
+  let background = color(getComputedStyle(element).backgroundColor)
+  for (let parent = element.parentElement; background.alpha === 0 && parent && parent !== root; parent = parent.parentElement) background = color(getComputedStyle(parent).backgroundColor)
+  return background
 }
 
 /** Keep the exact captured text; styling ranges never reconstruct or omit message content. */
@@ -54,15 +59,13 @@ export function phoneTextSelectionRichText(source: PhoneTextSelectionSource): Na
     const coverage = new Uint8Array(source.text.length)
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
     let cursor = 0
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    textNodes: for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const element = node.parentElement
       if (!element || element.closest(EXCLUDED)) continue
-      let hidden = false
       for (let parent: HTMLElement | null = element; parent && root.contains(parent); parent = parent.parentElement) {
         const style = getComputedStyle(parent)
-        if (style.display === 'none' || style.visibility === 'hidden') { hidden = true; break }
+        if (style.display === 'none' || style.visibility === 'hidden') continue textNodes
       }
-      if (hidden) continue
       const style = getComputedStyle(element)
       const raw = node.textContent ?? ''
       const preserve = /pre|break-spaces/.test(style.whiteSpace)
@@ -77,16 +80,12 @@ export function phoneTextSelectionRichText(source: PhoneTextSelectionSource): Na
       if (!preserve && /\s$/.test(raw) && source.text[end] === ' ') end++
       cursor = end
       coverage.fill(1, start, end)
-      let background: NativeRichColor | undefined
       // Block backgrounds are drawn once by the native layout; only inline code needs a run background.
-      if (element.closest('code') && !element.closest('pre')) for (let parent: HTMLElement | null = element; parent && parent !== root; parent = parent.parentElement) {
-        const next = color(getComputedStyle(parent).backgroundColor)
-        if (next.alpha > 0) { background = next; break }
-      }
+      const background = element !== root && element.closest('code') && !element.closest('pre') && backgroundWithin(element, root, color)
       const link = element.closest('a')
       runs.push({ start, end, fontSize: px(style.fontSize), weight: style.fontWeight === 'bold' ? 700 : px(style.fontWeight) || 400,
         italic: /italic|oblique/.test(style.fontStyle), underline: style.textDecorationLine.includes('underline') || !!link && getComputedStyle(link).textDecorationLine.includes('underline'),
-        monospace: /mono|menlo|consolas|courier/i.test(style.fontFamily), color: color(style.color), ...(background ? { background } : {}),
+        monospace: /mono|menlo|consolas|courier/i.test(style.fontFamily), color: color(style.color), ...(background && background.alpha > 0 ? { background } : {}),
       })
       const owner = paragraphOwner(element, root)
       const previous = paragraphs.get(owner)
@@ -107,23 +106,21 @@ export function phoneTextSelectionRichText(source: PhoneTextSelectionSource): Na
       const firstBreak = source.text[range.end - 1] === '\n' ? 0 : 1
       const blanks = /^\n+$/.test(separator) ? Math.max(0, separator.length - firstBreak) : 0
       const indent = Math.max(0, bounds.left - rootBounds.left)
-      const list = element.closest('li') as HTMLLIElement | null
-      const marker = list && !marked.has(list) ? listMarker(list) : undefined
-      if (list) marked.add(list)
       const fontSize = px(style.fontSize)
-      const markerStyle = marker && list ? getComputedStyle(list, '::marker') : undefined
       let lineHeight = px(style.lineHeight) || fontSize * 1.2
       if (element !== root && !element.matches(PARAGRAPH) && !source.text.slice(range.start, range.end).includes('\n')) lineHeight = Math.max(lineHeight, bounds.height)
-      return { ...range, lineHeight, before: 0, after: Math.max(0, gap - blanks * 0.5), indent,
-        firstLineIndent: marker ? Math.max(0, indent - fontSize * 1.25) : indent,
-        ...(marker && markerStyle ? { marker, markerStyle: {
+      const paragraph = { ...range, lineHeight, before: 0, after: Math.max(0, gap - blanks * 0.5), indent, firstLineIndent: indent }
+      const list = element.closest('li') as HTMLLIElement | null
+      if (!list || marked.has(list)) return paragraph
+      marked.add(list)
+      const markerStyle = getComputedStyle(list, '::marker')
+      return { ...paragraph, firstLineIndent: Math.max(0, indent - fontSize * 1.25), marker: listMarker(list), markerStyle: {
           fontSize: px(markerStyle.fontSize) || fontSize,
           weight: px(markerStyle.fontWeight) || 400,
           italic: /italic|oblique/.test(markerStyle.fontStyle),
           monospace: /mono|menlo|consolas|courier/i.test(markerStyle.fontFamily),
           color: color(markerStyle.color),
-        } } : {}),
-      }
+      } }
     })
     // Preserve copied breaks; paragraph metrics handle blank spacing without introducing another font size.
     for (let index = 0; index < entries.length - 1; index++) {
@@ -146,8 +143,7 @@ export function phoneTextSelectionRichText(source: PhoneTextSelectionSource): Na
       const bounds = paired.get(element)!.getBoundingClientRect()
       const first = paired.get(range.first)!.getBoundingClientRect()
       const last = paired.get(range.last)!.getBoundingClientRect()
-      let background = color(getComputedStyle(element).backgroundColor)
-      for (let parent = element.parentElement; background.alpha === 0 && parent && parent !== root; parent = parent.parentElement) background = color(getComputedStyle(parent).backgroundColor)
+      const background = backgroundWithin(element, root, color)
       return { start: range.start, end: range.end, background, insetLeft: Math.max(0, bounds.left - rootBounds.left), insetRight: Math.max(0, rootBounds.right - bounds.right),
         paddingTop: Math.max(0, first.top - bounds.top), paddingBottom: Math.max(0, bounds.bottom - last.bottom), radius: px(getComputedStyle(element).borderTopLeftRadius),
         trailingSpacing: result.find(paragraph => paragraph.end === range.end)?.after ?? 0,

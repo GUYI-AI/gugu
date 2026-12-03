@@ -1,7 +1,6 @@
 import { messageForUser } from '@/lib/userFacingError';
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { messageFileRefOf, parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
-import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import { Download } from '@/lib/icons'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { subscribeMessageArrivals } from '../../lib/messageArrivals'
@@ -23,21 +22,7 @@ import { useAppWorkspaceRevisions } from './useAppWorkspaceRevisions'
 
 const log = rendererLogger('chat/extension-forward')
 
-function refreshArrivedAppPackage(arrival: MessageArrival, userId: string): void {
-  if (arrival.content_type !== 'attachment' || !isAppBundle({ fileName: arrival.preview, mimeType: '' })) return
-  void chatService.getMessageById(arrival.id, userId).then((message) => {
-    const meta = message?.content_type === 'attachment' && typeof message.content === 'string' ? parseAttachmentContent(message.content, messageFileRefOf(message)) : null
-    if (!message || !meta || !isAppBundle(meta)) return
-    void sharedAppPackages.refresh(message.chat_id)
-    if (meta.source.kind !== 'gone') void updateUnasked(installPackageOf({ source: meta.source, messageId: message.id }))
-  }).catch((error: unknown) => log.error({ messageId: arrival.id, error: String(error) }, 'reading a shared App package failed'))
-}
-
-interface AppForwardRequest {
-  extensionId: string
-  name: string
-  version: string
-}
+type AppForwardRequest = { extensionId: string; name: string; version: string }
 
 /**
  * #6646 「转发」 an installed extension: the chat's own forward page. Picking chats packs it and sends it to each like
@@ -57,7 +42,16 @@ export function AppForwardHost() {
     if (!appsHere || !userId) return undefined
     return subscribeMessageArrivals((accountId, arrivals) => {
       if (accountId !== userId) return
-      for (const arrival of arrivals) refreshArrivedAppPackage(arrival, userId)
+      for (const arrival of arrivals) {
+        if (arrival.content_type !== 'attachment' || !isAppBundle({ fileName: arrival.preview, mimeType: '' })) continue
+        void chatService.getMessageById(arrival.id, userId).then((message) => {
+          if (message?.content_type !== 'attachment' || typeof message.content !== 'string') return
+          const meta = parseAttachmentContent(message.content, messageFileRefOf(message))
+          if (!meta || !isAppBundle(meta)) return
+          void sharedAppPackages.refresh(message.chat_id)
+          if (meta.source.kind !== 'gone') void updateUnasked(installPackageOf({ source: meta.source, messageId: message.id }))
+        }).catch((error: unknown) => log.error({ messageId: arrival.id, error: String(error) }, 'reading a shared App package failed'))
+      }
     })
   }, [userId])
   const [request, setRequest] = useState<AppForwardRequest | null>(null)

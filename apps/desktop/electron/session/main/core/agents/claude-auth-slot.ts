@@ -80,8 +80,7 @@ async function readJson(path: string): Promise<Json | null> {
 /** 账号身份:`oauthAccount.accountUuid`。 */
 function claudeAccountIdentity(config: Json | null): string | null {
   const account = config?.oauthAccount;
-  if (!isObject(account)) return null;
-  const uuid = account.accountUuid;
+  const uuid = isObject(account) ? account.accountUuid : null;
   return typeof uuid === 'string' && uuid ? uuid : null;
 }
 
@@ -100,10 +99,9 @@ const retryOptions = (retries: number) => ({ retries, minTimeout: 100, maxTimeou
 const ignoreCompromise = () => undefined;
 
 function lockBusy(error: unknown): Error {
-  if ((error as { code?: unknown })?.code === 'ELOCKED') {
-    return new Error('Claude is updating its sign-in right now; try switching again in a moment');
-  }
-  return error as Error;
+  return (error as { code?: unknown })?.code === 'ELOCKED'
+    ? new Error('Claude is updating its sign-in right now; try switching again in a moment')
+    : error as Error;
 }
 
 /**
@@ -114,9 +112,7 @@ function lockBusy(error: unknown): Error {
 async function lockLikeClaude(lockfilePath: string, retries: number, timing: { stale: number; update: number }): Promise<() => Promise<void>> {
   const release = await lockfile
     .lock(lockfilePath, { realpath: false, lockfilePath, ...timing, retries: retryOptions(retries), onCompromised: ignoreCompromise })
-    .catch((error: unknown) => {
-      throw lockBusy(error);
-    });
+    .catch((error: unknown) => { throw lockBusy(error); });
   return () => release().catch(() => undefined);
 }
 
@@ -397,7 +393,7 @@ export async function ensureClaudeVault(root: string): Promise<void> {
 }
 
 function restoredVaultAccountMismatch(saved: Account | null, recorded: LiveState): boolean {
-  return (saved && saved.identity !== recorded.identity) || (!saved && !recorded.nativeVaultCleanup);
+  return saved ? saved.identity !== recorded.identity : !recorded.nativeVaultCleanup;
 }
 
 async function cleanRestoredClaudeVault(paths: ClaudeAuthSlotPaths, recorded: LiveState): Promise<boolean> {
@@ -444,8 +440,7 @@ export async function restoreClaudeTerminalForMigration(paths: ClaudeAuthSlotPat
     const legacyVaultUnverified = await cleanRestoredClaudeVault(paths, recorded);
     return { terminalNeedsSignIn: recorded.identity === '', relogin: null, ...(legacyVaultUnverified ? { legacyVaultUnverified } : {}) };
   }
-  if (!ids.includes(recorded.connectionId)) return { terminalNeedsSignIn: false, relogin: recorded.connectionId };
-  if ((await readAccount(paths.nativeGlobalConfig))?.identity !== recorded.identity) {
+  if (!ids.includes(recorded.connectionId) || (await readAccount(paths.nativeGlobalConfig))?.identity !== recorded.identity) {
     return { terminalNeedsSignIn: false, relogin: recorded.connectionId };
   }
   await activateClaudeAccount(paths, ids, NATIVE, recorded.connectionId, undefined, { expectedIdentity: recorded.identity });

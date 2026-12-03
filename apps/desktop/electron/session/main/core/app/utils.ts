@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { onErrorEvent } from '@gugu/session-shared';
-import { buildExternalToolEnv } from '@main/utils/childProcessEnv';
+import { buildExternalToolEnv } from '../../../../foundation/external-tool-env';
 import { log } from '@main/lib/logger';
 
 const UNKNOWN_VERSION = 'unknown';

@@ -48,7 +48,7 @@ const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
       host={host}
       ctx={ctx}
       label={label}
-      preSlot={<SessionAgentIcon providerId={providerId} isAcp size={16} />}
+      preSlot={<SessionAgentIcon providerId={providerId} isAcp />}
       statusSlot={
         session ? (
           <AgentStatusIndicator status={session.indicatorStatus} detail={session.detail} disableTooltip />
@@ -90,7 +90,7 @@ const AcpChatTabBarItemDragPreview = observer(function AcpChatTabBarItemDragPrev
 
   return (
     <GenericTabDragPreview
-      preSlot={<SessionAgentIcon providerId={providerId} isAcp size={16} />}
+      preSlot={<SessionAgentIcon providerId={providerId} isAcp />}
       label={label}
     />
   );

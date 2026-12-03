@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { log } from '@main/lib/logger';
-import { listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from '@main/lib/stable-endpoint';
+import { listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from '../../../../foundation/stable-endpoint';
 
 export interface RawHookRequest {
   ptyId: string;

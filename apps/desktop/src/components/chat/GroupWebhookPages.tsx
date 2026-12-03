@@ -14,7 +14,7 @@ import { WebhookTargetChecklist, WebhookTargetsSummary } from './WebhookTargets'
 import { SettingsToggleRow } from './groupSettingsUi'
 import { settingsDangerRowStyle, settingsErrorStyle, settingsReadOnlyBoxStyle, settingsRowSubtitleStyle, settingsRowTitleStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { copyTextWithFeedback } from '../../lib/copyTextWithFeedback'
-import { GROUP_WEBHOOK_NAME_MAX, GROUP_WEBHOOK_TARGET_MAX, groupWebhookUrl, pickableTargets, type GroupWebhook, type WebhookMember } from '../../lib/groupWebhooks'
+import { GROUP_WEBHOOK_NAME_MAX, GROUP_WEBHOOK_TARGET_MAX, groupWebhookUrl, pickableTargets, type GroupWebhook, type WebhookMember } from '../../lib/groups/groupWebhooks'
 import type { GroupWebhooksState } from './useGroupWebhooks'
 
 // #3934 群管理 → 外部通知 → Webhook:列表一页、每个 Webhook 一页(设计 gugu-dev#1529 的界面稿)。

@@ -3,7 +3,7 @@ import type { DeviceRpcAskerContext, DeviceRpcHandlerContext } from '@gugu/core/
 import { createProjectionHostIdentity } from '../../../../projection-host-identity';
 import { projectionControlSigner } from '../../../../foundation/projection-control-auth';
 import { createProjectionDeviceHost } from './projection-device-host';
-import { AppProjections } from './app-projections';
+import { AppProjections } from '../app-pages/projection-resources';
 import { ProjectionMediaAccess } from './projection-media-access';
 import { projectionVideoFeed } from './projection-video-feed';
 import { createProjectionDeviceClient } from '../../../../projection-device-client';

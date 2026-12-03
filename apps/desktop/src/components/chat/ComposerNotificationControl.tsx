@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { Popover } from '@/components/ui/Popover'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useDevicePreferences } from '@/lib/devicePreferences'
-import { markComposerNotificationIntroSeen, useComposerNotificationIntroSeen } from '@/lib/composerNotificationIntro'
+import { markComposerNotificationIntroSeen, useComposerNotificationIntroSeen } from '../../lib/messages/composerNotificationIntro'
 import type { ComposerNotification, NotificationMember } from './composerNotificationModel'
 import './composer-notification.css'
 

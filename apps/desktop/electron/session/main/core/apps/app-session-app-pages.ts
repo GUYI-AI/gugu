@@ -1,16 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { liveWindowSourcesChanged } from './live-window-source-changes';
-import { log } from '@main/lib/logger';
+import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
+import { appPageProtocol, isSupportedBrowserNavigationUrl, log } from '../session-extension-services';
+import type { PageProtocol } from '../browser/page-protocol';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import type { SessionAppPageEvent, SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
-import type { PageProtocol } from '../browser/page-protocol';
-import { isSupportedBrowserNavigationUrl } from '../browser/browser-navigation';
-import { openAppProgramAccess } from './app-program-access';
+import { openAppProgramAccess } from '../sessions/app-session-calls';
 import type { BridgeCaller } from './app-bridge';
 import { ownProgramResource } from './program-resource-lifetime';
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { ownAppPageResource } from './app-page-resources';
-import { pageProtocolMaintenance } from '../browser/page-protocol-maintenance';
 import type { SessionAppPageFilePayload } from '@shared/extensions/session-app-page-files';
 
 export type SessionAppPageRect = { x: number; y: number; width: number; height: number };
@@ -206,6 +204,7 @@ export class SessionAppPages {
   }
 
   async maintain(caller: BridgeCaller, args: Record<string, unknown>): Promise<unknown> {
+    const [, { pageProtocolMaintenance }] = await appPageProtocol();
     const page = this.resource(caller, args.id);
     if (typeof args.method !== 'string' || !args.method || args.method.length > 128
       || args.params !== undefined && (!args.params || typeof args.params !== 'object' || Array.isArray(args.params))

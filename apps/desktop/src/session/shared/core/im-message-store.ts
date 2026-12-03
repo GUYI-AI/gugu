@@ -151,14 +151,17 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       fromSeq: tail !== null && tail < message.seq ? tail + 1 : message.seq, toSeq: message.seq, ev })
   }
 
+  function updateRangeEvents(chatId: string, root: string, matches: (range: SeqRange) => boolean, ev: number): void {
+    const ranges = store.ranges(chatId, root)
+    if (ranges.some(matches)) store.setRanges(chatId, root, ranges.map(range => matches(range) ? { ...range, ev } : range))
+  }
+
   /** What changed in this span since each range's own number was read and applied: the range is as of `span.ev`. */
   function verify(span: ImMessageRange): void {
     requireId(span.chatId)
     if (!Number.isSafeInteger(span.ev) || span.ev < 0) throw new Error('Invalid message coverage event number')
-    const root = span.threadRootId ?? ''
-    const ranges = store.ranges(span.chatId, root)
-    const inside = (range: SeqRange) => range.fromSeq >= span.fromSeq && range.toSeq <= span.toSeq && range.ev < span.ev
-    if (ranges.some(inside)) store.setRanges(span.chatId, root, ranges.map(range => inside(range) ? { ...range, ev: span.ev } : range))
+    updateRangeEvents(span.chatId, span.threadRootId ?? '',
+      range => range.fromSeq >= span.fromSeq && range.toSeq <= span.toSeq && range.ev < span.ev, span.ev)
   }
 
   /** The conversation's events (from, to] all applied: what was as of `from` is now as of `to`. */
@@ -168,10 +171,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       throw new Error('Invalid conversation event span')
     }
     for (const root of store.rangeRoots(channel.chatId)) {
-      const ranges = store.ranges(channel.chatId, root)
-      if (ranges.some(range => range.ev === channel.from)) {
-        store.setRanges(channel.chatId, root, ranges.map(range => range.ev === channel.from ? { ...range, ev: channel.to } : range))
-      }
+      updateRangeEvents(channel.chatId, root, range => range.ev === channel.from, channel.to)
     }
   }
 
@@ -261,8 +261,8 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     const viewChanged = access.viewV !== undefined && access.viewV !== (old?.viewV ?? null)
     if (access.viewV !== undefined && (!Number.isSafeInteger(access.viewV) || access.viewV < 0)) throw new Error('Invalid conversation view version')
     store.putAccess({ chatId: access.chatId, sourceChatId: source, ownMember: member, membershipRevoked: revoked, archived,
-      membershipRevision: membership ? stamp ?? old?.membershipRevision ?? null : old?.membershipRevision ?? null,
-      chatRevision: chat ? stamp ?? old?.chatRevision ?? null : old?.chatRevision ?? null,
+      membershipRevision: (membership ? stamp : undefined) ?? old?.membershipRevision ?? null,
+      chatRevision: (chat ? stamp : undefined) ?? old?.chatRevision ?? null,
       historyClearedAt: old?.historyClearedAt ?? null, viewV: access.viewV ?? old?.viewV ?? null })
     // Observer reads do not receive every revision. Joining starts a new coverage baseline.
     if (membership && member === true && old?.ownMember !== true) store.dropRanges(access.chatId)
@@ -374,7 +374,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     // stored. Whether that end is the conversation's tail is the reader's call, by the number it holds (@@@range-ev).
     const reachesEnd = !!range && (newer ? ranges.every(other => other.fromSeq <= range.fromSeq) : range.fromSeq === 1)
     const covered = !!range && (rows.length === options.limit || reachesEnd)
-    return { rows: folded(rows), covered, ev: covered && range ? range.ev : null }
+    return { rows: folded(rows), covered, ev: covered ? range.ev : null }
   }
 
   return {
@@ -407,12 +407,8 @@ export function chatsOfBatch(batch: ImMessageBatch, children: (chatId: string) =
   source: (chatId: string) => string | null): Set<string> {
   const chats = new Set<string>()
   const visit = (write: ImMessageWrite) => {
-    if (write.type === 'put') chats.add(write.message.chat_id)
-    else if (write.type === 'chatAccess') {
-      chats.add(write.access.chatId)
-      if (write.access.sourceChatId) chats.add(write.access.sourceChatId)
-    }
-    else chats.add(write.chatId)
+    chats.add(writtenChat(write))
+    if (write.type === 'chatAccess' && write.access.sourceChatId) chats.add(write.access.sourceChatId)
   }
   for (const write of batch.writes) visit(write)
   for (const page of batch.revisions) for (const write of page.writes) visit(write)

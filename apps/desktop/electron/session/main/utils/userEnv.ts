@@ -42,10 +42,9 @@ function pathEntryExists(entry: string): boolean {
  * 若只判"存在就跳过"，它会留在末尾，被 `~/.local/bin` 里的旧副本重新遮住——正是 #4271
  * 那一幕：更新成功、版本不变。
  */
-export function ensureUserBinDirsInPath(
-  candidates: string[] = userBinDirs(),
-  trailing: string[] = vendorInstallDirs()
-): string[] {
+export function ensureUserBinDirsInPath(): string[] {
+  const candidates = userBinDirs();
+  const trailing = vendorInstallDirs();
   const currentPath = process.env.PATH ?? '';
   const entries = currentPath.split(path.delimiter).filter(Boolean);
 

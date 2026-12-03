@@ -5,23 +5,19 @@ import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { SshLinkFailure, SshLinkState } from '../../../shared/ssh-link'
 
-function outsideSshUpdate(problem: SshLinkFailure | null): boolean {
-  return problem !== 'outdated' && problem !== 'waitingIdle' && problem !== 'confirmationRequired' && problem !== 'updating'
-}
-
 // An update already observed on the host takes precedence over a pending local protocol probe.
 // Authentication, transport errors and explicit attempt failures keep their own cause.
-export function reportedSshUpdate(device: Pick<Device, 'status' | 'capabilities'>, problem: SshLinkFailure | null): SshLinkFailure | null {
+export function reportedSshUpdate({ status, capabilities: caps }: Pick<Device, 'status'> & { capabilities?: Device['capabilities'] | null }, problem: SshLinkFailure | null): SshLinkFailure | null {
   // status is the cloud observation; the device list also marks retryable SSH hosts is_online.
-  if (!isDeviceOnline(device.status) || outsideSshUpdate(problem)) return problem
-  const caps = device.capabilities
-  const update = caps?.server_update
+  if (!caps || !isDeviceOnline(status)) return problem
+  if (problem !== 'outdated' && problem !== 'waitingIdle' && problem !== 'confirmationRequired' && problem !== 'updating') return problem
+  const update = caps.server_update
   if (update && update.version !== caps.app_version) {
     if (update.state === 'ready') return 'waitingIdle'
     if (update.state === 'downloading' || update.state === 'switching') return 'updating'
     if (update.state === 'failed') return 'updateFailed'
   }
-  const outcome = caps?.server_update_outcome ?? update?.lastOutcome
+  const outcome = caps.server_update_outcome ?? update?.lastOutcome
   if (outcome?.kind === 'switched' && typeof caps.remote_protocol === 'number' && !serverProtocolTooOld(caps.remote_protocol)) return null
   return problem
 }
@@ -46,8 +42,7 @@ export function remoteLinkFacts(
   problem: SshLinkFailure | null,
   cloudOnline: boolean,
 ): { isOnline: boolean; sshLink?: SshLinkState | null; linkUnknown?: true } {
-  if (sshMachines === null) return { isOnline: cloudOnline, linkUnknown: true }
-  return sshLinkFacts(sshMachines.has(deviceId), problem, cloudOnline)
+  return sshMachines ? sshLinkFacts(sshMachines.has(deviceId), problem, cloudOnline) : { isOnline: cloudOnline, linkUnknown: true }
 }
 
 /** 设备列表里远程 SSH 的那几行:在线与否换成设备连接的读数(所有读 useDevicesStore 的面同一个说法)。 */

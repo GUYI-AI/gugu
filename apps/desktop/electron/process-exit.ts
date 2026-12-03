@@ -1,5 +1,4 @@
-// Leaving the process when it must not linger: the native-leg reap (every process group Desktop owns), the fatal
-// exception exit, and the stop on a lost installation lock. main wires these to its own legs and loggers.
+// Process exits and native process-group reaping, wired by main.
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { killAllWorkersSync } from '@gugu/session-wire/worker'
@@ -14,14 +13,9 @@ interface ExitLogger {
 /** One native leg Desktop owns, reaped by name. */
 type NativeLeg = readonly [leg: string, run: () => void]
 
-/**
- * 回收点:按「Desktop 拥有的原生腿」逐条同步收(host 进程组在最前,其余由 main 列出),加一条腿就在 main 的
- * 清单里加一行,❌ 不要再让某条腿只靠自己的 exit 钩子。某条腿收失败只记一笔,不挡后面的腿。
- *
- * @@@5163 回收点必须留下一条**同步**痕迹。用 logger 记不行 —— 它是异步写,而这里离进程真正死掉只剩几毫秒,
- * 那行日志永远 flush 不到盘(#4965 上吃过同一个亏)。所以 appendFileSync 一行:它在 kill(2) 之前落地,
- * 能回答「这个回收点有没有被调到」。
- */
+// Reap host processes first, then main's native legs, continuing after a failed leg.
+// #5163 Append the probe synchronously so it survives immediate process exit.
+// ❌ A native leg cannot rely on its own exit hook. Add it to the central reap list, and keep processing the list if one leg fails.
 export function createNativeLegReap(deps: { logDir: string; serverMode: boolean; logger: ExitLogger; legs: () => readonly NativeLeg[] }): (label: string) => void {
   return (label) => {
     const reap = (leg: string, run: () => void) => {
@@ -31,17 +25,18 @@ export function createNativeLegReap(deps: { logDir: string; serverMode: boolean;
         deps.logger.error({ err, label, leg }, 'native leg process-group reap failed')
       }
     }
-    try {
-      appendFileSync(join(deps.logDir, 'reap-probe.log'), `${new Date().toISOString()} reap-begin label=${label}\n`)
-    } catch { /* 探针不许反噬关停 */ }
+    const writeProbe = (phase: 'begin' | 'done') => {
+      try {
+        appendFileSync(join(deps.logDir, 'reap-probe.log'), `${new Date().toISOString()} reap-${phase.padEnd(5)} label=${label}\n`)
+      } catch { /* 探针不许反噬关停 */ }
+    }
+    writeProbe('begin')
     deps.logger.info({ label }, 'native leg reap: begin')
     reap('host-processes', () => killAllWorkersSync(pids => deps.serverMode
       ? killServerDescendantsSync(pids) : signalProcessDescendantsSync(pids, 'SIGKILL')))
     for (const [leg, run] of deps.legs()) reap(leg, run)
     deps.logger.info({ label }, 'native leg reap: done')
-    try {
-      appendFileSync(join(deps.logDir, 'reap-probe.log'), `${new Date().toISOString()} reap-done  label=${label}\n`)
-    } catch { /* 同上 */ }
+    writeProbe('done')
   }
 }
 
@@ -101,17 +96,13 @@ export function createStartupFailureHandler(deps: {
   reap: (label: string) => void
   exit: (code: number) => void
 }): (error: unknown) => void {
-  // @@@3890⑦ 启动链的终结兜底。少了它,这段两百多步的 async 启动里**任何**一次 throw 都只换来
-  // 全局 unhandledRejection 的一行日志,进程却继续活着:窗口没建、托盘没建、activate 没挂,
-  // 单实例锁还占着 —— 用户看到「双击图标没反应」,连重开都没用。
-  // 分两种:界面还没开始加载 = 没有可挽救的东西,收掉引擎组、非零退出,把单实例锁交出去,下一次启动才可能
-  // 自然可用;界面已经在了 = 别把用户正在用的界面炸掉,只响亮记账。
-  // ❌ 不按「有没有窗口」判:那个隐藏的空主窗口也算一个窗口,按它判就留下看不见的活死人(#6295)。
+  // #3890 Release the singleton lock on a failed boot when there is no usable UI yet.
+  // #6295 A hidden window only counts after loading its contents.
+  // Without this handler a boot rejection only logged, leaving an unusable process holding the singleton lock. Another launch could not recover it.
   return (error) => {
     deps.logger().error({ err: error }, '启动链失败')
-    if (!deps.contentsRequested()) {
-      deps.reap('startup-failure')
-      deps.exit(1) // fail loud:非零退出 + 释放单实例锁,❌ 不留活死人进程
-    }
+    if (deps.contentsRequested()) return
+    deps.reap('startup-failure')
+    deps.exit(1)
   }
 }

@@ -1,7 +1,6 @@
 import type { RuntimeAuthProvider } from '@gugu/core'
 import type { resolveGuguIds } from '@gugu/core/local/agent/deviceCommandRuntime'
 
-/** App contexts read the same account identity row used by delivery envelopes. */
 export async function lookupOwnGuguNumber(
   userId: string,
   readAuth: RuntimeAuthProvider['getAuth'],
@@ -14,15 +13,9 @@ export async function lookupOwnGuguNumber(
   return identity.guguNumber
 }
 
-/**
- * The signed-in account's own 咕咕号, read synchronously by App contexts (`operator.guguNumber`).
- *
- * Looked up once per account from the identity table (the lookup the delivery envelope already uses), the first time a
- * page asks. Until then the answer is `undefined`; when it arrives `changed` re-sends every page its context. A failed
- * lookup answers `null` and is said through `failed`; it is tried again on an ask a minute later.
- */
 export const SELF_GUGU_NUMBER_RETRY_MS = 60_000
-
+/** Reads the delivery identity for `operator.guguNumber` on demand. Pending is `undefined`.
+ * Failures return `null` and retry on the first read after a minute. */
 export function createSelfGuguNumber(deps: {
   userId: () => string | null
   lookup: (userId: string) => Promise<number | null>
@@ -38,8 +31,8 @@ export function createSelfGuguNumber(deps: {
     const userId = deps.userId()
     if (!userId) return undefined
     if (known?.userId === userId) return known.guguNumber
-    const failedHere = failure?.userId === userId
-    if (pending !== userId && !(failedHere && now() - failure!.at < SELF_GUGU_NUMBER_RETRY_MS)) {
+    const failedHere = failure?.userId === userId ? failure : null
+    if (pending !== userId && !(failedHere && now() - failedHere.at < SELF_GUGU_NUMBER_RETRY_MS)) {
       pending = userId
       deps.lookup(userId).then(
         (guguNumber) => {
@@ -49,14 +42,11 @@ export function createSelfGuguNumber(deps: {
           deps.changed()
         },
         (error: unknown) => {
-          const first = !failedHere
           failure = { userId, at: now() }
           deps.failed(error)
-          if (first) deps.changed()
+          if (!failedHere) deps.changed()
         },
-      ).finally(() => {
-        if (pending === userId) pending = null
-      })
+      ).finally(() => { if (pending === userId) pending = null })
     }
     return failedHere ? null : undefined
   }

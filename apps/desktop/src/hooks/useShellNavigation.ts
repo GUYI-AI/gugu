@@ -3,8 +3,8 @@ import {
   ShellNavigationHistory,
   type ShellLocation,
   type ShellLocationReachable,
-} from '../lib/shellNavigationHistory'
-import { sessionpageHistoryBridge, type SessionpageHistory } from '../lib/sessionpageHistoryBridge'
+} from '../lib/session/shellNavigationHistory'
+import { sessionpageHistoryBridge, type SessionpageHistory } from '../lib/session/sessionpageHistoryBridge'
 import { useSelect } from '../lib/selectStore'
 
 export interface ShellNavigation {

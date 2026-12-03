@@ -20,7 +20,7 @@ import {
 } from '@gugu/core/shared/agentModelSelection'
 import type { AgentType } from '@gugu/core/agentTypes'
 import { platformWireProtocol } from '@gugu/session-plugins/agents/platform-protocols'
-import { edgeFunctionError } from '../edgeFunctionError'
+import { edgeFunctionError } from '../account/edgeFunctionError'
 import { identityDb, dataClient } from '../supabase'
 import { modelContextLengths } from "@gugu/session-core/models/context-threshold"
 import { PLATFORM_MODELS_CHANGED_EVENT, parsePlatformCreditMultipliers, parsePlatformReasoningEfforts, platformDefaultReasoningEffort } from '@/session/shared/core/agents/platform-model'
@@ -85,23 +85,23 @@ export async function fetchPlatformModelCatalog(): Promise<PlatformCatalogModel[
     const id = typeof row.id === 'string' ? row.id.trim() : ''
     const displayName = typeof row.display_name === 'string' ? row.display_name.trim() : ''
     const protocols = Array.isArray(row.protocols) ? row.protocols.filter(isModelAccessProtocol) : []
-    return id && displayName && protocols.length > 0
-      ? [{
-          id,
-          displayName,
-          protocols,
-          enabled: row.enabled === true,
-          requiresMembership: row.requires_membership === true,
-          hidden: row.hidden === true,
-          creditMultiplier: typeof row.credit_multiplier === 'number' ? row.credit_multiplier : null,
-          creditMultipliers: parsePlatformCreditMultipliers(row.credit_multipliers),
-          contextWindow: typeof row.context_window === 'number' ? row.context_window : null,
-          reasoningEfforts: parsePlatformReasoningEfforts(row.reasoning_efforts),
-          ...platformDefaultReasoningEffort(row.default_reasoning_effort, parsePlatformReasoningEfforts(row.reasoning_efforts)),
-          ...modelContextLengths(row.context_lengths, row.default_context_length,
-            typeof row.context_window === "number" ? row.context_window : null),
-        }]
-      : []
+    if (!id || !displayName || protocols.length === 0) return []
+    const reasoningEfforts = parsePlatformReasoningEfforts(row.reasoning_efforts)
+    const contextWindow = typeof row.context_window === 'number' ? row.context_window : null
+    return [{
+      id,
+      displayName,
+      protocols,
+      enabled: row.enabled === true,
+      requiresMembership: row.requires_membership === true,
+      hidden: row.hidden === true,
+      creditMultiplier: typeof row.credit_multiplier === 'number' ? row.credit_multiplier : null,
+      creditMultipliers: parsePlatformCreditMultipliers(row.credit_multipliers),
+      contextWindow,
+      reasoningEfforts,
+      ...platformDefaultReasoningEffort(row.default_reasoning_effort, reasoningEfforts),
+      ...modelContextLengths(row.context_lengths, row.default_context_length, contextWindow),
+    }]
   })
 }
 
@@ -128,10 +128,8 @@ export async function readAgentModelSelection(agentUserId: string): Promise<Agen
     .maybeSingle()
   if (error) throw new Error(error.message)
   const row = data as { desired: unknown; applied: unknown; applied_at: unknown; apply_error: unknown } | null
-  if (!row) {
-    // 从没设过 = 沿用 Agent 自己的配置。这不是「读不到」，是明确的默认态。
-    return { desired: { source: 'default' }, applied: null, appliedAt: null, applyError: null }
-  }
+  // 从没设过 = 沿用 Agent 自己的配置。
+  if (!row) return { desired: { source: 'default' }, applied: null, appliedAt: null, applyError: null }
   return {
     desired: normalizeAgentModelSelection(row.desired),
     applied: row.applied == null ? null : normalizeAgentModelSelection(row.applied),
@@ -165,13 +163,12 @@ export async function setAgentModelSelection(
     p_selection: selection,
   })
   if (error) throw new Error(error.message)
-  const commandId = typeof data === 'string' ? data : null
-  if (!commandId) throw new Error('set_agent_model_selection returned no command id')
+  if (typeof data !== 'string' || !data) throw new Error('set_agent_model_selection returned no command id')
   // pollDeviceCommandUntilDone：done → 返回；error → throw 设备原话；超时 → throw 'Device command timed out'。
   // 两种 throw 都是「没落下」，都要如实带回；❌ 不把超时吞成成功（desired 已在云里，但设备还没动）。
   let command: Awaited<ReturnType<typeof chatService.waitForDeviceCommand>>
   try {
-    command = await chatService.waitForDeviceCommand(commandId, options.timeoutMs ?? 60_000)
+    command = await chatService.waitForDeviceCommand(data, options.timeoutMs ?? 60_000)
   } catch (cause) {
     return { ok: false, error: cause instanceof Error ? cause.message : String(cause) }
   }

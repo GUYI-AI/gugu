@@ -84,9 +84,8 @@ export const CreateAutomationView = observer(function CreateAutomationView({
     const agentConfig = buildAgentConfig();
     if (!agentConfig) return;
     try {
-      const trimmedName = name.trim();
       const saved = await create.mutateAsync({
-        name: trimmedName,
+        name: name.trim(),
         triggerConfig,
         agentConfig,
         sessionConfig,

@@ -20,8 +20,7 @@ export function resolveConversationMessageReference(turns: readonly TranscriptTu
       if (messageReferenceId(turn, item.id) === reference) nativeMatches.push(item.id);
       continue;
     }
-    if (item.id === reference) return item.id;
-    if (/:sent:([^:]+)$/.exec(item.id)?.[1] === id) return item.id;
+    if (item.id === reference || /:sent:([^:]+)$/.exec(item.id)?.[1] === id) return item.id;
     if (readDeliveryEnvelope(item.text)?.segments.some(segment => segment.facts?.messageId?.replace(/^msg:/, '') === id)) return item.id;
   }
   return nativeMatches.length === 1 ? nativeMatches[0]! : null;
@@ -76,11 +75,11 @@ export function conversationMessages(turns: readonly TranscriptTurn[]): Transcri
     } };
     const reply = readDeliveryEnvelope(item.text)?.segments[0]?.facts?.replyTo;
     const quoted = reply?.messageId.replace(/^msg:/, '') ?? (item as ChatMessage).sentReplyTo;
-    const original = quoted ? messages.get(quoted) : undefined;
-    if (!original) return quoted ? { ...data, conversationReply: { itemId: quoted, text: reply?.preview ?? '', unloaded: true,
-      ...(reply?.from ? { from: reply.from } : {}), ...(reply?.fromId ? { fromId: reply.fromId } : {}) } } : data;
-    const conversationReply = { itemId: original.item.id, messageId: quoted, text: conversationQuoteText(original.text), ...(original.from ? { from: original.from } : {}),
-      ...(original.fromId ? { fromId: original.fromId } : {}), ...(original.self ? { self: true } : {}), ...(original.chatId ? { chatId: original.chatId } : {}) };
-    return { ...data, conversationReply };
+    if (!quoted) return data;
+    const original = messages.get(quoted);
+    if (!original) return { ...data, conversationReply: { itemId: quoted, text: reply?.preview ?? '', unloaded: true,
+      ...(reply?.from ? { from: reply.from } : {}), ...(reply?.fromId ? { fromId: reply.fromId } : {}) } };
+    return { ...data, conversationReply: { itemId: original.item.id, messageId: quoted, text: conversationQuoteText(original.text), ...(original.from ? { from: original.from } : {}),
+      ...(original.fromId ? { fromId: original.fromId } : {}), ...(original.self ? { self: true } : {}), ...(original.chatId ? { chatId: original.chatId } : {}) } };
   }) }));
 }

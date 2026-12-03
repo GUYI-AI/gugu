@@ -1,6 +1,6 @@
 import { handoffNativeComposer } from '../nativeComposerHandoff'
 import { APP_COMPOSE_EVENT, APP_SHOW_SESSION_EVENT, type AppComposeDetail } from '@/session/shared/extensions/app-runtime-protocol'
-import type { SessionDirectoryRow } from '@/session/shared/remote-sessions/session-directory'
+import type { SessionDirectoryRow } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { readMobileShell } from '@/hooks/useMobileShell'
 
 export function composeChatDraft(detail: AppComposeDetail) {

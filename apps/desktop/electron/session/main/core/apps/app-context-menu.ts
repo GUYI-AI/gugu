@@ -1,11 +1,9 @@
 import { BrowserWindow, clipboard, webContents } from 'electron';
-import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
-import { captureEditableContext } from '@main/core/context-menu/editable-context-menu';
 import { hostCopy } from '../../../../foundation/host-locale-store';
 import { APP_FILE_MENU_METHOD, appFileMenuItems, appMenuEntries, type AppFileMenu, type appContextMenuOf } from '@shared/extensions/app-context-menu';
 import type { FileReference } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
-import { log } from '@main/lib/logger';
+import { appContentMenu, appEditableContext, log } from '../session-extension-services';
 
 /** What the bridge knows of the file an App's menu is about (API 68): where its quotes go and the name it is read by. */
 interface AppFileMenuTarget {
@@ -20,6 +18,7 @@ interface AppFileMenuTarget {
  */
 export async function showAppContextMenu(pageId: number, menu: ReturnType<typeof appContextMenuOf>, target?: AppFileMenuTarget): Promise<string | null> {
   const file: AppFileMenu | undefined = target && menu.file;
+  const [captureEditableContext, showContentContextMenu] = await Promise.all([appEditableContext(), appContentMenu()]);
   const page = webContents.fromId(pageId);
   if (!page || page.isDestroyed()) throw new Error('App menu page is unavailable');
   const host = page.hostWebContents;

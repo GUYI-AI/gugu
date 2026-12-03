@@ -32,34 +32,3 @@ export function inspectCreationInputCustody(expected: InputAdmissionPayload, row
     && isDeepStrictEqual(source.attachments ?? [], expected.attachments ?? [])
     && delivery.steerIfBusy === expected.steerIfBusy ? 'custody' : 'conflict';
 }
-
-export type CreationRecoveryFacts = {
-  admissionProtocol: { version: number } | null;
-  prepared: { placementKey: string } | null;
-  admitting: { initialMessageId: string; placementKey: string } | null;
-  admitted: { initialMessageId: string } | null;
-};
-export type CreationRecoveryDecision = 'verify-first' | 'claim-required' | 'confirm-custody' | 'unknown' | 'conflict';
-
-/** Pure policy, not a send permit. `claim-required` still requires a successful exclusive durable append.
- * A pre-claim rejection can verify/claim again. Once a claim exists, absence of a receipt is UNKNOWN.
- * No marker is deleted, no TTL invents a retry, and legacy prepared never gets a retroactive permit.
- */
-export function creationRecoveryDecision(
-  expected: { initialMessageId: string; placementKey: string }, facts: CreationRecoveryFacts, evidence: CreationCustodyEvidence,
-): CreationRecoveryDecision {
-  if (!expected.initialMessageId.trim() || !expected.placementKey) return 'conflict';
-  if (facts.admissionProtocol !== null && facts.admissionProtocol.version !== 2) return 'conflict';
-  if (facts.admitting && (!facts.prepared || facts.admissionProtocol === null)) return 'conflict';
-  if (facts.prepared && facts.prepared.placementKey !== expected.placementKey) return 'conflict';
-  if (facts.admitting && (facts.admitting.initialMessageId !== expected.initialMessageId
-    || facts.admitting.placementKey !== expected.placementKey)) return 'conflict';
-  if (facts.admitted && facts.admitted.initialMessageId !== expected.initialMessageId) return 'conflict';
-  if (evidence === 'conflict') return 'conflict';
-  if (evidence === 'unavailable') return 'unknown';
-  if (evidence === 'custody' || facts.admitted) return 'confirm-custody';
-  if (facts.admitting) return 'unknown';
-  if (!facts.prepared) return 'verify-first';
-  if (facts.admissionProtocol?.version !== 2) return 'unknown';
-  return 'claim-required';
-}

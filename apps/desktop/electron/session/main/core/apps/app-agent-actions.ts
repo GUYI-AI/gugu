@@ -24,7 +24,6 @@ import {
 import type { CloudMarketEntry } from '@shared/extensions/market';
 import { APP_RUNTIME_GLUE_MODULE } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
-import { sessionHostLocale } from '@main/core/host-locale';
 import { installPlan } from './install-plan';
 import { windowNoteOf, requestAppInstallConsent } from './app-bridge-relay';
 import type { AppInstallConsentRequest, AppInstallConsentResult } from '@shared/extensions/host-actions';
@@ -34,8 +33,8 @@ import { installAppFromMarket } from './app-market-install';
 import { createAppFork, prepareForkVariant } from './app-forks';
 import { appVariants, removeAppVariant, prepareVariant, switchAppVariant } from './app-variants';
 import { installPrepared, notGivenNoteOf } from './install-prepared';
-import { resolvesInside } from './path-containment';
-import { readAppSkills } from './app-skills';
+import { resolvesInside } from '@shared/extensions/path-containment';
+import { readAppSkills, sessionHostLocale } from '../session-extension-services';
 import { appLine, skillLine, skillUseLine } from './app-agent-lines';
 import { EXTENSION_ARCHIVE_MIME, APP_ARCHIVE_SUFFIX, packAppArchive, packInstalledApp, unpackAppArchive } from './app-archive';
 import type { CloudAppMarket, CloudMarketListing } from './market-catalog';

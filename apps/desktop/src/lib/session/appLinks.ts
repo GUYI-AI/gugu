@@ -1,20 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 
 // @@@app-links - shared deploy-time download links. QR codes and share links point at the official site instead (qrPayload.ts @@@short-qr).
-const GUGU_ANDROID_DOWNLOAD_URL =
-  'https://download.gugu.nextmind.space/releases/android/latest/gugu-android.apk'
-
-/**
- * #7199「连接更多设备」的下载地址:正式通道 latest(与官网下载菜单同一组,10-15 逐个实测 200)。
- * 只列真出包的平台;没有包的平台不显示连接入口,❌ 编一个地址。
- */
-export const GUGU_DOWNLOAD_URLS = {
-  macArm64: 'https://download.gugu.nextmind.space/releases/mac/latest/gugu-mac-arm64.dmg',
-  macX64: 'https://download.gugu.nextmind.space/releases/mac/latest/gugu-mac-x64.dmg',
-  windowsX64: 'https://download.gugu.nextmind.space/releases/windows/latest/gugu-windows-x64.exe',
-  linuxX64: 'https://download.gugu.nextmind.space/releases/linux/latest/gugu-linux-x86_64.AppImage',
-  android: GUGU_ANDROID_DOWNLOAD_URL,
-} as const
 
 /**
  * 顾客自助面板:买会员、买加量包、兑礼品码、看购买记录与申请退款,全在这里。

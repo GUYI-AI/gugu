@@ -45,7 +45,7 @@ vi.mock('../../../apps/desktop/src/lib/sshLinkChannel', () => ({
 vi.mock('../../../apps/desktop/src/lib/remoteSessionHost', () => ({ openMachineSessionHostPipe: vi.fn() }))
 vi.mock('../../../apps/desktop/src/lib/cloudVersionMatch', () => ({ requestCloudVersionMatch: fixture.cloudUpgrade }))
 vi.mock('../../../apps/desktop/src/lib/serverVersionRetry', () => ({ retryServerVersionMatch: fixture.otherUpgrade }))
-vi.mock('../../../apps/desktop/src/lib/listDevicesOnceIdentified', () => ({ listDevicesOnceIdentified: vi.fn(async () => []) }))
+vi.mock('../../../apps/desktop/src/lib/devices/listDevicesOnceIdentified', () => ({ listDevicesOnceIdentified: vi.fn(async () => []) }))
 vi.mock('../../../apps/desktop/src/session/renderer/lib/machine-clients', () => ({ reconnectMachine: vi.fn() }))
 
 function device(id: string, extra: Partial<Device> = {}): Device {

@@ -49,13 +49,6 @@ type SessionMenuState = {
 }
 
 /**
- * What 置顶 pins: the row this agent shows as in the left list. A session with a row in a project's list is pinned in
- * that list (the session's pin); an agent that only shows as a chat-list row is pinned among the conversations (the
- * chat's pin). One 置顶 per menu, whichever entry opened it (#2548: 置顶 orders a row first within the list it is in).
- */
-export type SessionMenuPin = 'session' | 'chat'
-
-/**
  * The actions an entry leaves out, each with its reason. A test pins that every reason is non-empty; an entry with no
  * handler for an action that is not listed here throws when the menu is built — fail loud, ❌ silently missing.
  */

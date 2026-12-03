@@ -21,12 +21,12 @@ export async function readJsonlWindow(source: WindowByteSource, options: {
   if (page.kind === 'reset') return page;
   const records: JsonlRecordSlice[] = [];
   const { bytes, snapshot } = page;
-  let end = trimmedEnd(bytes);
+  let end = endWithoutLineFeed(bytes);
   let before = page.start + end;
   let headFragment: JsonlWindow['headFragment'] = null;
   while (end > 0 && records.length < limit) {
     options.signal?.throwIfAborted();
-    const lf = lastLineFeed(bytes, end);
+    const lf = bytes.lastIndexOf(10, end - 1);
     if (lf < 0 && page.start !== 0) {
       headFragment = { recordEnd: page.start + end, scanBefore: page.start };
       before = headFragment.recordEnd;
@@ -43,29 +43,14 @@ export async function readJsonlWindow(source: WindowByteSource, options: {
   }
   if (end === 0 && !headFragment) before = page.start;
   options.signal?.throwIfAborted();
-  return windowOf(snapshot, records, headFragment, before);
-}
-
-function trimmedEnd(bytes: Uint8Array): number {
-  let end = bytes.length;
-  // A terminal LF closes the last record; it is not an empty record at EOF.
-  if (end > 0 && bytes[end - 1] === 10) {
-    end -= 1;
-    if (end > 0 && bytes[end - 1] === 13) end -= 1;
-  }
-  return end;
-}
-
-function lastLineFeed(bytes: Uint8Array, end: number): number {
-  let lf = end - 1;
-  while (lf >= 0 && bytes[lf] !== 10) lf -= 1;
-  return lf;
-}
-
-function windowOf(snapshot: SourceSnapshot, records: JsonlRecordSlice[], headFragment: JsonlWindow['headFragment'], before: number): JsonlWindow {
-  // An unknown start is not a consumable byte-page cursor. E's reverse locator owns
-  // continuation from scanBefore; returning before=recordEnd would repeat this page.
+  // The reverse locator continues a fragment at scanBefore, since recordEnd would repeat the page.
   return { kind: headFragment ? 'pending_record' : 'records', snapshot, records, headFragment,
     older: !headFragment && before > 0 ? { sourceId: snapshot.sourceId, sourceInstance: snapshot.sourceInstance,
       snapshotRevision: snapshot.snapshotRevision, before } : null };
+}
+
+/** A terminal LF closes the last record. */
+function endWithoutLineFeed(bytes: Uint8Array): number {
+  const end = bytes.length;
+  return bytes[end - 1] === 10 ? end - (bytes[end - 2] === 13 ? 2 : 1) : end;
 }

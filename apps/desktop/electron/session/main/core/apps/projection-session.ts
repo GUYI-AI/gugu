@@ -1,11 +1,8 @@
-import { eq } from 'drizzle-orm';
-import { db } from '@main/db/client';
-import { sessions } from '@main/db/schema';
+import * as sessionServices from '../session-extension-services';
 
 /** A late program callback cannot open a new resource for an already-ended task. */
 export async function projectionSessionProject(sessionId: string): Promise<string> {
-  const [session] = await db.select({ projectId: sessions.projectId, archivedAt: sessions.archivedAt })
-    .from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+  const session = await sessionServices.sessionProject(sessionId);
   if (!session || session.archivedAt !== null) throw new Error('Projection task has ended');
   return session.projectId;
 }

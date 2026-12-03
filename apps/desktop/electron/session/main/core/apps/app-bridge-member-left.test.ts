@@ -1,3 +1,4 @@
+import { setAppBridgeHost } from '../app-pages/bridge-host';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 // A reader taken out of a chat is cut off at once (read-contract §2.5): its page there is revoked — what it read goes
@@ -16,7 +17,7 @@ vi.mock('electron', () => ({
       id === 7 ? { id, isDestroyed: () => false, hostWebContents: { id: 42 }, session: {}, once: () => undefined, on: () => undefined, send: () => undefined } : undefined,
   },
 }));
-vi.mock('@main/core/apps/app-session', () => ({ appIdForSession: () => 'workspace', isAppSessionConfigured: () => true }));
+vi.mock('../app-pages/partitions', () => ({ appIdForSession: () => 'workspace', isAppSessionConfigured: () => true }));
 vi.mock('@main/core/apps/app-background-registry', () => ({ appBackgroundWebContentsId: () => null }));
 vi.mock('@main/core/apps/apps-root', () => ({
   appsService: () => ({ grantedCapabilities: () => ['files:read'], hasCapability: () => true, get: () => ({ manifest: { name: 'Workspace' } }) }),
@@ -35,7 +36,7 @@ vi.mock('@main/core/apps/file-sync', async (load) => {
   return { ...real, fileSync: new Proxy(real.fileSync, { get: (target, key) => (key === 'revoke' ? hooks.revoke : Reflect.get(target, key)) }) };
 });
 
-const { bindAppSurface, chatMembersChanged, setAppBridgeHost } = await import('./app-bridge');
+const { bindAppSurface, chatMembersChanged } = await import('./app-bridge');
 
 beforeEach(async () => {
   hooks.revoke.mockClear(); hooks.endCallsIn.mockClear();

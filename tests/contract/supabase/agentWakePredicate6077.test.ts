@@ -145,7 +145,7 @@ describe('#6077 chat.message_wakes_agent 真值表(纯谓词,无夹具)', () => 
   ]
   it.each(cases)('%s', async (_name, args, expected) => {
     const { rows } = await db.query<{ wakes: boolean | null }>(
-      `SELECT chat.message_wakes_agent($1,$2,$3,$4,$5,$6,$7,$8::text[],$9,$10) AS wakes`, args)
+      `SELECT chat.message_wakes_agent($1,$2,$3,$4,$5,$6,$7,$8::text[],$9,$10,$11) AS wakes`, [...args, null])
     expect(rows[0]?.wakes).toBe(expected)
   })
 })
@@ -230,7 +230,7 @@ describe('#6077 push 与 pull 对同一条消息给出同一个收件集', () =>
     await db.query(`CREATE OR REPLACE FUNCTION chat.message_wakes_agent(
         p_agent_user_id TEXT, p_listen_mode TEXT, p_notification_level TEXT, p_chat_kind TEXT,
         p_sender_user_id TEXT, p_sender_is_agent BOOLEAN, p_sender_is_creator BOOLEAN,
-        p_to_user_ids TEXT[], p_is_whisper BOOLEAN, p_reply_target TEXT)
+        p_to_user_ids TEXT[], p_is_whisper BOOLEAN, p_reply_target TEXT, p_client_message_id TEXT)
       RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS 'SELECT true'`)
     const toA = await post(room.group, room.peer, { to: [room.a] })
     expect(await pushed(toA)).toEqual(sorted(room.a, room.b, room.p))

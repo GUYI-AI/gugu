@@ -3,7 +3,7 @@ import { attachmentBytes, localAttachmentCopy, sourceKeyOf } from '../../lib/att
 import { chatService } from '../../lib/chat'
 import type { AttachmentPackage } from '../../session/shared/extensions/attachment-install'
 import { rendererLogger } from '../../lib/log'
-import { newestPackageOf } from '../../session/shared/extensions/app-card-state'
+import { newestPackageOf } from '@renderer/lib/apps/app-card-state'
 import type { ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { summarizeAppBundle, type AppBundleSummary } from './summarizeAppBundle'
 

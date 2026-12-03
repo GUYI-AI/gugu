@@ -1,3 +1,4 @@
+import { setAppBridgeHost } from '../app-pages/bridge-host';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
@@ -58,7 +59,7 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (name: string, fn: (event: unknown, raw: unknown) => Promise<unknown>) => handlers.set(name, fn), on: vi.fn() },
   webContents: { fromId: (id: number) => ({ id, isDestroyed: () => false, hostWebContents: { id: 42 }, session: {}, once: vi.fn(), on: vi.fn(), send: vi.fn() }) },
 }));
-vi.mock('@main/core/apps/app-session', () => ({ appIdForSession: () => 'workspace', isAppSessionConfigured: () => true }));
+vi.mock('../app-pages/partitions', () => ({ appIdForSession: () => 'workspace', isAppSessionConfigured: () => true }));
 vi.mock('@main/core/apps/app-background-registry', () => ({ appBackgroundWebContentsId: () => null }));
 vi.mock('@main/core/apps/apps-root', () => ({ appsService: () => ({
   grantedCapabilities: () => [],
@@ -71,7 +72,7 @@ vi.mock('@main/core/apps/app-bridge-relay', async (original) => {
   return { ...(await original<object>()), invokeInEmbedder: (...args: unknown[]) => state.invoke(...args) };
 });
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-const { bindAppSurface, unbindAppSurface, registerAppBridge, setAppBridgeHost } = await import('./app-bridge');
+const { bindAppSurface, unbindAppSurface, registerAppBridge } = await import('./app-bridge');
 const { EXTENSION_BRIDGE_CHANNEL } = await import('@shared/extensions/bridge-protocol');
 registerAppBridge();
 

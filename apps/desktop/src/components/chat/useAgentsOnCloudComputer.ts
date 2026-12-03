@@ -4,7 +4,7 @@ import type { AgentStatusPresentation } from '@gugu/core/shared/agentStatusPrese
 import type { AgentDisplayStatus, Device } from '@gugu/core/shared/types/chat'
 import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import { readIdentityDirectoryBridge, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge'
-import { directoryDevices, subscribeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryDevices, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 type ReclaimedAgents = ReadonlyMap<string, Exclude<CloudComputerPresence, 'awake'>>
 

@@ -46,10 +46,7 @@ function inUseTestHook(): InUseTestHook | null {
 }
 
 const defaults: ConsentInSessionDependencies = {
-  timeline: async () => {
-    const [a, s] = await Promise.all([import('@main/core/asks'), import('@main/core/session-timeline/service')]);
-    return { ask: a.ask, respond: s.respond };
-  },
+  timeline: async () => (await import('../session-extension-services')).consentTimeline(),
   idleSeconds: () => inUseTestHook()?.idleSeconds ?? powerMonitor.getSystemIdleTime(),
   // A Gugu server (GUGU_SERVER_MODE, embedded-boot's HEADLESS_SERVER) has no window to draw it in.
   window: process.env.GUGU_SERVER_MODE === '1'

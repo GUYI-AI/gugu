@@ -58,85 +58,6 @@ interface SessionpagePlatformRecoveryDeps {
   currentGeneration?(sessionId: string): string | null
 }
 
-/** A `failed` state left by an older generation, which this non-failing observation of a newer one retires. */
-function isStaleFailure(
-  current: SessionpagePlatformRecoveryState | undefined,
-  observation: PlatformCredentialRuntimeObservation,
-): boolean {
-  return current?.status === 'failed'
-    && current.credentialGeneration !== observation.generation
-    && observation.outcome !== 'failure'
-}
-
-type RecoveryOperation = 'issue' | 'reopen'
-
-/**
- * Admission of a reopened lease: the target is still mapped, a new generation is current and unexpired, and this run
- * still owns the session. Throws the same errors the recovery reports; returns the target and generation it admitted.
- */
-function admittedLease(
-  deps: SessionpagePlatformRecoveryDeps,
-  runs: Map<string, symbol>,
-  target: SessionpagePlatformRecoveryTarget,
-  run: symbol,
-  expectedGeneration: string | undefined,
-  admittedGeneration: string | undefined,
-  resolvedTarget: SessionpagePlatformRecoveryTarget | null,
-) {
-  if (expectedGeneration && !resolvedTarget) throw new Error('platform credential recovery target was released')
-  const refreshedTarget = resolvedTarget ?? target
-  const generation = deps.currentGeneration
-    ? deps.currentGeneration(target.sessionId)
-    : refreshedTarget.credentialGeneration
-  if (expectedGeneration && (!generation || generation === expectedGeneration)) {
-    throw new Error('platform credential recovery did not establish a new lease generation')
-  }
-  if (expectedGeneration && deps.isExpired(target.sessionId)) {
-    throw new Error('platform credential recovery established an already-expired lease')
-  }
-  if (runs.get(target.sessionId) !== run || generation !== admittedGeneration) {
-    throw new Error('platform credential recovery was superseded during admission')
-  }
-  return { refreshedTarget, generation }
-}
-
-/** The `live` state an admitted recovery publishes, with its observation when a generation is current. */
-function admittedState(
-  generation: string | null | undefined,
-  refreshedTarget: SessionpagePlatformRecoveryTarget,
-  operation: RecoveryOperation,
-): SessionpagePlatformRecoveryState {
-  const observation = generation ? {
-      generation,
-      source: 'recovery',
-      observedAt: new Date().toISOString(),
-      leaseExpiresAt: refreshedTarget.expiresAt ?? null,
-      operation,
-      outcome: 'success',
-      classification: 'admitted',
-    } satisfies PlatformCredentialRuntimeObservation : null
-  return observation ? { status: 'live', observation } : { status: 'live' }
-}
-
-/** The terminal `failed` state a failed recovery publishes, with its observation when a generation is current. */
-function failedState(
-  message: string,
-  generation: string | null | undefined,
-  target: SessionpagePlatformRecoveryTarget,
-  operation: RecoveryOperation,
-): SessionpagePlatformRecoveryState {
-  const observation = generation ? {
-      generation,
-      source: 'recovery',
-      observedAt: new Date().toISOString(),
-      leaseExpiresAt: target.expiresAt ?? null,
-      operation,
-      outcome: 'failure',
-      classification: operation === 'issue' ? 'refresh-failed' : 'reopen-failed',
-    } satisfies PlatformCredentialRuntimeObservation : null
-  return observation ? { status: 'failed', error: message, observation } : { status: 'failed', error: message }
-}
-
 /**
  * Host-owned wall-clock credential recovery state machine.
  *
@@ -200,7 +121,9 @@ export class SessionpagePlatformRecoveryCoordinator {
     // generation it replaced: the credential that failed is gone, a valid one is current, so the state goes back to
     // `live` instead of only gaining an observation under a still-`failed` status. ❌ a `failure` observation never
     // clears failed, and a same-generation `failed` is untouched (that lease really did fail — retry owns it).
-    const staleFailure = isStaleFailure(current, observation)
+    const staleFailure = current?.status === 'failed'
+      && current.credentialGeneration !== observation.generation
+      && observation.outcome !== 'failure'
     const nextTarget = staleFailure && target.credentialGeneration !== observation.generation
       ? { ...target, credentialGeneration: observation.generation }
       : target
@@ -343,38 +266,58 @@ export class SessionpagePlatformRecoveryCoordinator {
     run: symbol,
     lifecycle: SessionCredentialLifecycle | null,
   ): Promise<SessionpageSessionReadyResult> {
-    const expectedGeneration = target.credentialGeneration
+    const { sessionId, credentialGeneration: expectedGeneration } = target
+    const generationFor = (stored?: string) => this.deps.currentGeneration ? this.deps.currentGeneration(sessionId) : stored
     let admittedGeneration = expectedGeneration
     const operation = lifecycle?.originalProcessRefresh === 'supported' ? 'issue' : 'reopen'
+    const observationFor = (
+      current: SessionpagePlatformRecoveryTarget, generation: string | null | undefined,
+      outcome: 'success' | 'failure', classification: string,
+    ): PlatformCredentialRuntimeObservation | undefined => generation ? {
+      generation, source: 'recovery', observedAt: new Date().toISOString(),
+      leaseExpiresAt: current.expiresAt ?? null, operation, outcome, classification,
+    } : undefined
+    const admittedTarget = (resolvedTarget: SessionpagePlatformRecoveryTarget | null) => {
+      if (expectedGeneration && !resolvedTarget) throw new Error('platform credential recovery target was released')
+      const refreshedTarget = resolvedTarget ?? target
+      const generation = generationFor(refreshedTarget.credentialGeneration)
+      if (expectedGeneration && (!generation || generation === expectedGeneration)) {
+        throw new Error('platform credential recovery did not establish a new lease generation')
+      }
+      if (expectedGeneration && this.deps.isExpired(sessionId)) {
+        throw new Error('platform credential recovery established an already-expired lease')
+      }
+      if (this.runs.get(sessionId) !== run || generation !== admittedGeneration) {
+        throw new Error('platform credential recovery was superseded during admission')
+      }
+      return { refreshedTarget, generation }
+    }
     this.publish(target, { status: 'reopening' })
     try {
-      if (lifecycle?.originalProcessRefresh === 'supported') {
+      if (operation === 'issue') {
         if (!this.deps.refresh) throw new Error('platform credential recovery has no original-process refresh entry')
         await this.deps.refresh(target)
       } else {
         await this.deps.reopen(target)
       }
-      if (this.runs.get(target.sessionId) !== run) throw new Error('platform credential recovery was released')
+      if (this.runs.get(sessionId) !== run) throw new Error('platform credential recovery was released')
       admittedGeneration = this.deps.currentGeneration
-        ? this.deps.currentGeneration(target.sessionId) ?? undefined
-        : (await this.deps.resolveTarget(target.sessionId))?.credentialGeneration
+        ? this.deps.currentGeneration(sessionId) ?? undefined
+        : (await this.deps.resolveTarget(sessionId))?.credentialGeneration
       if (expectedGeneration && !this.deps.waitUntilReady) {
         throw new Error('platform credential recovery has no native owner admission waiter')
       }
       await this.deps.waitUntilReady?.(target)
-      const resolvedTarget = await this.deps.resolveTarget(target.sessionId)
-      const { refreshedTarget, generation } = admittedLease(
-        this.deps, this.runs, target, run, expectedGeneration, admittedGeneration, resolvedTarget,
-      )
-      this.targets.set(target.sessionId, refreshedTarget)
-      this.publish(refreshedTarget, admittedState(generation, refreshedTarget, operation))
+      const resolvedTarget = await this.deps.resolveTarget(sessionId)
+      const { refreshedTarget, generation } = admittedTarget(resolvedTarget)
+      this.targets.set(sessionId, refreshedTarget)
+      const observation = observationFor(refreshedTarget, generation, 'success', 'admitted')
+      this.publish(refreshedTarget, observation ? { status: 'live', observation } : { status: 'live' })
       return { status: 'ready' }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      const generation = this.deps.currentGeneration
-        ? this.deps.currentGeneration(target.sessionId)
-        : admittedGeneration
-      if (this.runs.get(target.sessionId) !== run) {
+      const generation = generationFor(admittedGeneration)
+      if (this.runs.get(sessionId) !== run) {
         return { status: 'failed', error: message }
       }
       // A current run that created a lease but lost admission to a newer rotation is not a
@@ -382,7 +325,8 @@ export class SessionpagePlatformRecoveryCoordinator {
       // is removed. Publish a terminal failure for the generation that is actually current;
       // the next user action can retry against that generation.
       const failedTarget = { ...target, credentialGeneration: generation ?? undefined }
-      this.publish(failedTarget, failedState(message, generation, target, operation))
+      const observation = observationFor(target, generation, 'failure', operation === 'issue' ? 'refresh-failed' : 'reopen-failed')
+      this.publish(failedTarget, observation ? { status: 'failed', error: message, observation } : { status: 'failed', error: message })
       return { status: 'failed', error: message }
     }
   }
