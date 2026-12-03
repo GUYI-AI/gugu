@@ -135,8 +135,8 @@ describe('the forms it opens', () => {
     expect(document.querySelector('[aria-label="Show key"]')).not.toBeNull()
     expect(q('custom-model-picker')).not.toBeNull()
     expect(q('custom-model-name')).toBeNull()
-    expect(q('custom-model-custom-protocol')).not.toBeNull()
-    expect(q('custom-model-tool-call')).toBeNull()
+    expect(q('custom-model-advanced')).toBeNull()
+    expect(q('custom-model-custom-protocol')).toBeNull()
     expect(button('custom-model-test').disabled).toBe(true)
     expect(button('custom-model-save').disabled).toBe(false)
     await advance(1_000)
@@ -149,6 +149,7 @@ describe('the forms it opens', () => {
     expect(providerName()).toBe('Zhipu Open Platform')
     expect(q('custom-model-address-0')).toBeNull()
     expect(q('custom-model-picker')).not.toBeNull()
+    expect(q('custom-model-advanced')).toBeNull()
     expect(field('custom-model-key').required).toBe(true)
   })
 
