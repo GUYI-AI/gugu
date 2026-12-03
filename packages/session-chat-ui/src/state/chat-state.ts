@@ -84,6 +84,7 @@ export type ChatSessionState = {
   setPermissions(permissions: readonly AcpPermissionRequest[]): void;
   setPlan(plan: SessionPlans | null): void;
   setPendingPrompt(prompt: PendingPrompt | null): void;
+  setNativePublicationFailures(ids: readonly string[]): void;
   setPendingMessages(messages: readonly PendingPrompt[]): void;
   setTerminals(terminals: readonly TerminalState[]): void;
   setGenerating(generating: boolean): void;
@@ -107,6 +108,7 @@ export type ChatSessionSnapshot = {
   readonly plan: SessionPlans | null;
   readonly pendingToolCallIds: Set<string>;
   readonly pendingPrompt: PendingPrompt | null;
+  readonly nativePublicationFailures?: ReadonlySet<string>;
   readonly pendingMessages: readonly PendingPrompt[];
   /**
    * 会话还在忙(#4981):在流式、agent 自发的 cycle 没收口、或还有后台子智能体在跑。
@@ -325,6 +327,9 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
   const [permissions, setPermissions] = createSignal<readonly AcpPermissionRequest[]>([]);
   const [plan, setPlan] = createSignal<SessionPlans | null>(null);
   const [pendingPrompt, setPendingPrompt] = createSignal<PendingPrompt | null>(null);
+  const [nativePublicationFailures, setNativePublicationFailures] = createSignal<ReadonlySet<string>>(new Set(), {
+    equals: (before, next) => before.size === next.size && [...before].every(id => next.has(id)),
+  });
   const [pendingMessages, setPendingMessages] = createSignal<readonly PendingPrompt[]>([]);
   const [generating, setGenerating] = createSignal(false);
   const [condition, setCondition] = createSignal<SessionCondition | null>(null);
@@ -364,6 +369,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     get condition() {
       return condition();
     },
+    get nativePublicationFailures() { return nativePublicationFailures(); },
     get deliveredMessages() { return deliveredMessages(); },
     bodySize: (messageId) => bodySizes().get(messageId),
     get backgroundTasks() {
@@ -380,6 +386,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     setPlan,
     setPendingPrompt,
     setPendingMessages,
+    setNativePublicationFailures: ids => setNativePublicationFailures(new Set(ids)),
     setGenerating,
     setCondition,
     setBackgroundTasks,

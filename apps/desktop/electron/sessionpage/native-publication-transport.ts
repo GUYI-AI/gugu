@@ -65,11 +65,11 @@ export function createNativePublicationTransport(deps: {
       await requireContext(entry);
       const auth = await deps.getAuth();
       if (auth?.userId !== entry.ownerUserId) throw new Error('Native publication account changed before publishing');
-      const { data, error }: { data: Record<string, unknown> | null; error: { message: string } | null } = await makeChatClient(auth.accessToken).rpc('publish_native_conversation_message', {
+      const { data, error }: { data: Record<string, unknown> | null; error: { code: string; message: string } | null } = await makeChatClient(auth.accessToken).rpc('publish_native_conversation_message', {
         p_device_id: entry.deviceId, p_agent_user_id: entry.agentUserId, p_session_id: entry.sessionId,
         p_message_id: entry.id, p_chat_id: entry.chatId, p_occurred_at: entry.occurredAt,
       });
-      if (error) throw new Error(`Native personal-message publication failed: ${error.message}`);
+      if (error) throw new Error(`Native personal-message publication failed: ${error.message}`, { cause: error });
       if (!data || data.chat_id !== entry.chatId || typeof data.already !== 'boolean'
         || typeof data.account_revision !== 'string' || !/^(0|[1-9][0-9]*)$/.test(data.account_revision)) throw new Error('Invalid native publication receipt');
       return { accountRevision: data.account_revision, already: data.already };

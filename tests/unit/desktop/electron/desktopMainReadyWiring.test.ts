@@ -71,7 +71,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     getSessionpageAuth: noop, localDeviceId: noop, appPresence: {}, notifyPasswordVault: noop,
     startSessionpageAgentArchivalSync: () => ({ stop: noop }), installDesktopSessionIdentity: () => ({ provisionDeps: {} }),
     tellRenamedAgentsSession: noop, accountId: () => 'owner',
-    startSessionIdentityPublication: () => { record('publish-identity'); return { adoptSessionNames: noop, nativeInbox: { dispose: noop } } },
+    startSessionIdentityPublication: () => { record('publish-identity'); return { adoptSessionNames: noop, nativeInbox: { dispose: noop, identityChanged: () => record('publication-identity-changed') } } },
     createDesktopOwnerConnectionRuntime: () => ({ watch: noop, dispose: noop }),
     createDesktopSessionAdmission: () => noop, desktopClosureHost: noop, revokeAgentCards: noop,
     installSessionpagePlatformRecovery: () => ({ sessionpagePlatformHooks: {}, reconcile: noop }),
@@ -91,7 +91,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     updateChecks: { startAutomatic: () => record('auto-update') }, signalExit: { stopping: noop }, killEnginesOnCrash: noop,
     trayHost: { startTray: () => record('start-tray') },
     mainWindow: null, crossMachineRequester: null, primaryGuguMcpHost: null, integrationMcp: { ensureHost: noop },
-    emdashBridge: null, desktopClosureBootReady: false, adoptCloudSessionNames: null, reconcileSessionpagePlatformOnResume: null,
+    emdashBridge: null, desktopClosureBootReady: false, notifyNativePublicationIdentityChanged: null as (() => void) | null, adoptCloudSessionNames: null, reconcileSessionpagePlatformOnResume: null,
     sessionpageArchival: undefined, watchOwnerConnections: null, sessionpageLocalSessionSource: null, serverAuth: null,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
@@ -152,6 +152,8 @@ describe('desktop main ready lifecycle', () => {
       'session-continuation', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads',
       'auto-update', 'sweepDesktopStartupSettings', 'start-tray', 'register:activate',
     ])
+    f.context.notifyNativePublicationIdentityChanged?.()
+    expect(f.calls.filter(call => call === 'publication-identity-changed')).toHaveLength(1)
     const activate = f.handlers.get('activate')
     activate?.()
     expect(f.calls.at(-1)).toBe('focusMainWindow')

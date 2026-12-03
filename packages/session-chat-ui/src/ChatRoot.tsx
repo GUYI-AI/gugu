@@ -580,6 +580,7 @@ export function ChatRoot(props: ChatRootProps) {
     state: ChatState;
     source: readonly TranscriptTurn[];
     folds: Record<string, boolean>;
+    publicationFailures?: ReadonlySet<string>;
     units: ReturnType<typeof flattenTier>;
     indexById: ReadonlyMap<string, number>;
     dayKey: string | undefined;
@@ -588,7 +589,7 @@ export function ChatRoot(props: ChatRootProps) {
 
   function canAppendCommitted(previous: CommittedBuild, next: readonly TranscriptTurn[], ctx: SegmentCtx, folds: CommittedBuild['folds']): boolean {
     const old = previous.source;
-    if (folds !== previous.folds || next.length <= old.length) return false;
+    if (ctx.nativePublicationFailures !== previous.publicationFailures || folds !== previous.folds || next.length <= old.length) return false;
     const last = old.at(-1);
     // A new turn can move the acknowledgement or join the preceding turn's fold.
     if (last && (next[old.length - 1] !== last || isEmptyAgentTurn(last))) return false;
@@ -622,7 +623,7 @@ export function ChatRoot(props: ChatRootProps) {
       const indexById = new Map(prev.indexById);
       indexCommittedUnits(newUnits, indexById, prevUnits.length);
       return {
-        state: s, source: next, folds, units: appendActivityUnits(prevUnits, newUnits), indexById,
+        state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units: appendActivityUnits(prevUnits, newUnits), indexById,
         dayKey: trailingDayKey(tail, prev.dayKey, ctx.latestTurnId), reseed: false,
       };
     }
@@ -632,7 +633,7 @@ export function ChatRoot(props: ChatRootProps) {
     const indexById = new Map<string, number>();
     indexCommittedUnits(units, indexById);
     return {
-      state: s, source: next, folds, units, indexById,
+      state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units, indexById,
       dayKey: trailingDayKey(next, undefined, ctx.latestTurnId),
       // Folding, prepending and tail replacement can all move units between numeric slots.
       reseed: prevUnits.some((unit, index) => units[index]?.id !== unit.id),

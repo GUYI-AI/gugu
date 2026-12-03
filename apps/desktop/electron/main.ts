@@ -781,6 +781,7 @@ handleShellChannel(SESSIONPAGE_SESSION_RELOAD_CHANNEL, createSessionReloadHandle
 registerClipboardNotificationIpcHandlers({ showAppNotification })
 // #5906 —— 登录态的变化是**事件**,设备 runtime 靠它当场重新确立 owner 边界 / 订上命令 wake / 登出时撤订阅。
 // 宿主不再有 2 秒一轮的 tick 去「碰巧发现」登录了;不通知的话,要等一个对账周期(30 s)设备才跟上。
+let notifyNativePublicationIdentityChanged: (() => void) | null = null
 let adoptCloudSessionNames: (() => Promise<void>) | null = null
 
 const externalImport = SERVER_MODE ? null : registerExternalImportIpc({
@@ -790,6 +791,7 @@ const externalImport = SERVER_MODE ? null : registerExternalImportIpc({
 })
 
 function onHumanAuthSessionChanged(): void {
+  notifyNativePublicationIdentityChanged?.()
   if (pushedHumanAuth !== undefined) rendererAccountKnown.resolve()
   resumeAccountClosureV2()
   void questionCardSync.wake()
@@ -1322,6 +1324,7 @@ const sessionpageReady = createSessionpageReadyStages({
     get sessionpagePlatformRecoveryHooks() { return sessionpagePlatformRecoveryHooks },
     set sessionpagePlatformRecoveryHooks(hooks) { sessionpagePlatformRecoveryHooks = hooks },
     set watchOwnerConnections(watch: typeof watchOwnerConnections) { watchOwnerConnections = watch },
+    set notifyNativePublicationIdentityChanged(notify: typeof notifyNativePublicationIdentityChanged) { notifyNativePublicationIdentityChanged = notify },
     set adoptCloudSessionNames(adopt: typeof adoptCloudSessionNames) { adoptCloudSessionNames = adopt },
     set reconcileSessionpagePlatformOnResume(reconcile: typeof reconcileSessionpagePlatformOnResume) { reconcileSessionpagePlatformOnResume = reconcile },
     set sessionpageArchival(archival: typeof sessionpageArchival) { sessionpageArchival = archival },

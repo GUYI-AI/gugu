@@ -62,6 +62,7 @@ interface SessionReadyState {
   sessionpagePlatformRecoveryHooks: SessionpagePlatformHooks | null
   desktopClosureBootReady: boolean
   watchOwnerConnections: (() => void) | null
+  notifyNativePublicationIdentityChanged: (() => void) | null
   adoptCloudSessionNames: (() => Promise<void>) | null
   reconcileSessionpagePlatformOnResume: (() => Promise<void>) | null
   sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
@@ -204,6 +205,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   function installSessionActions(emdash: EmdashBridgeModule, identity: ReturnType<typeof installDeliveryAndIdentity>) {
     const { bootOwnerWithin, sessionpageIdentityHost, sessionpageIdentityDeps } = identity
     const { adoptSessionNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
+    state.notifyNativePublicationIdentityChanged = nativeInbox.identityChanged
     const ownerConnections = createDesktopOwnerConnectionRuntime({
       emdash, getSessionpageAuth, getDeviceRuntimeHost: () => state.deviceRuntimeHost, localDeviceId,
     })

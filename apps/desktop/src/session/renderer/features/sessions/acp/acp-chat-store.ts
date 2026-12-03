@@ -2301,6 +2301,7 @@ export class AcpChatStore {
   private _seedFromTimeline(): void {
     if (!this._history || !this._historyDrawn || this._transcriptReleased || this._visualEvidenceOverride) return;
     runInAction(() => batch(() => {
+      this.chatState.session.setNativePublicationFailures(this._history!.state.nativePublicationFailures ?? []);
       const transcript = this.chatState.transcript;
       const frame = transcript.state.activeTurnSnapshot;
       const live = this.session?.activeTurn.current() ?? null;
