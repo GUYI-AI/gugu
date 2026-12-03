@@ -139,6 +139,27 @@ describe('claude jsonl 记录源', () => {
     expect(recordProjection(entries)).toEqual(recordProjection(whole.filter(item => (item.position ?? -1) >= entry.position!)));
   });
 
+  it.each(['claude-rewound-session', 'claude-revert-noresend', 'claude-revert-resend'])('keeps %s branches identical across a persistent warm open and an earlier fill', async name => {
+    const lines = (await readFile(fileURLToPath(new URL(`../__fixtures__/${name}.jsonl`, import.meta.url)), 'utf8')).trim().split('\n');
+    const { root } = await stage(lines);
+    const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
+    const options = { tailDriver: 'external' as const, fill: true, indexFile: join(root, 'decoder') };
+    const source = createClaudeJsonlSource(locator, { ...options, repairIndex: true });
+    const whole = await startAll(source), point = await source.resumePoint!();
+    const warm = createClaudeJsonlSource(locator, options); disposers.push(() => warm.stop());
+    const resumed: RecordEntry[] = [];
+    await warm.start({ onEntries: batch => resumed.push(...batch), onReset: () => { throw new Error('branch reset'); } }, point!);
+    expect(resumed).toEqual([]);
+    for (const entry of whole.filter(item => (item.position ?? 0) > 0 && item.event?.kind === 'message')) {
+      const at = await source.startingAt!(entry.position!, entry.state);
+      const fill = createClaudeJsonlSource(locator, options); disposers.push(() => fill.stop());
+      const suffix: RecordEntry[] = [];
+      await fill.start({ onEntries: batch => suffix.push(...batch), onReset: () => { throw new Error('branch fill reset'); } }, at!);
+      expect(recordProjection(suffix)).toEqual(recordProjection(whole.filter(item => (item.position ?? -1) >= entry.position!)));
+      fill.stop();
+    }
+  });
+
   it('keeps the resume point small and reconstructs decoder metadata before reading only the new suffix', async () => {
     const row = (id: string, parent: string | null, text: string) => JSON.stringify({ type: 'user', uuid: id, parentUuid: parent,
       sessionId: SESSION_ID, message: { role: 'user', content: text } });

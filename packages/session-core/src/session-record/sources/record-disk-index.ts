@@ -35,7 +35,10 @@ export class RecordDiskIndex {
       if (!generation) this.db.exec(`CREATE TABLE facts(scope TEXT, key TEXT, value TEXT, revision INTEGER, PRIMARY KEY(scope,key,revision));
         CREATE TABLE forks(at TEXT PRIMARY KEY, parent TEXT, met INTEGER DEFAULT 0, opened INTEGER DEFAULT 0);
         CREATE INDEX fork_parent ON forks(parent); CREATE TABLE checkpoint(value TEXT);`);
-      else if (this.state<{ generation: string }>().generation !== generation) throw sourceIndexUnavailable();
+      else {
+        const saved = this.state<{ generation: string; state?: { revision: number } }>();
+        if (saved.generation !== generation || !Number.isSafeInteger(saved.state?.revision)) throw sourceIndexUnavailable();
+      }
       this.generation = generation;
       this.db.exec('BEGIN');
     } catch (error) { this.db?.close(); rmSync(work, { recursive: true, force: true }); throw error; }
@@ -85,15 +88,19 @@ export class RecordDiskIndex {
     this.leaf = null; this.fresh = false; this.revision = 0;
   }
   restoreForks(): void {
-    this.db.prepare(`UPDATE forks SET met=EXISTS(SELECT 1 FROM facts WHERE scope='seen' AND key=forks.parent AND revision<=?),
-      opened=EXISTS(SELECT 1 FROM facts WHERE scope='seen' AND key=forks.parent AND revision<=?)
-      AND NOT EXISTS(SELECT 1 FROM facts WHERE scope='seen' AND key=forks.at AND revision<=?)`).run(this.revision, this.revision, this.revision);
+    this.db.prepare(`UPDATE forks SET
+      met=COALESCE(json_extract((SELECT value FROM facts WHERE scope='forks' AND key=forks.at AND revision<=? ORDER BY revision DESC LIMIT 1),'$.met'),0),
+      opened=COALESCE(json_extract((SELECT value FROM facts WHERE scope='forks' AND key=forks.at AND revision<=? ORDER BY revision DESC LIMIT 1),'$.opened'),0)`).run(this.revision, this.revision);
   }
   keep(node: RecordNode): boolean {
     this.dirty = true;
-    for (const fork of this.query('SELECT at,parent,met FROM forks WHERE at=? OR parent=?').iterate(node.id, node.parent) as Iterable<{ at: string; parent: string; met: number }>) {
-      if (fork.at === node.id) this.query('UPDATE forks SET opened=0 WHERE at=?').run(fork.at);
-      else if (!fork.met) this.query('UPDATE forks SET met=1,opened=1 WHERE at=?').run(fork.at);
+    for (let after: string | null = null;;) {
+      const fork = this.query('SELECT at,met FROM forks WHERE (at=? OR parent=?) AND (? IS NULL OR at>?) ORDER BY at LIMIT 1')
+        .get(node.id, node.parent, after, after) as { at: string; met: number } | undefined;
+      if (!fork) break;
+      after = fork.at;
+      if (fork.at === node.id) { this.query('UPDATE forks SET opened=0 WHERE at=?').run(fork.at); this.put('forks', fork.at, { met: fork.met, opened: 0 }); }
+      else if (!fork.met) { this.query('UPDATE forks SET met=1,opened=1 WHERE at=?').run(fork.at); this.put('forks', fork.at, { met: 1, opened: 1 }); }
     }
     if (this.query('SELECT 1 FROM forks WHERE opened=1 LIMIT 1').get()) return false;
     if (node.kind !== 'line' && node.parent !== null && this.leaf !== null && node.parent !== this.leaf
