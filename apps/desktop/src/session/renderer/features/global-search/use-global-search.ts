@@ -3,9 +3,11 @@ import { chatActor } from '@renderer/lib/chat/actor-identity'
 import { chatDisplayName } from '@renderer/lib/chat/chat-name'
 import { readChatSummary, resolveChatId, useChatSummaries } from '@/lib/chatSummariesBridge'
 import { translateSessionMessage } from '../../localization/locale-store'
-import { readSignal, refreshFailure, replica, useReplica, valueOf, type Reading } from '@/lib/replica'
+import { readSignal, refreshFailure, replica, replicaAccount, useReplica, valueOf, type Reading } from '@/lib/replica'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
+import { subscribeMessageGone } from '@/lib/messageGone'
+import { visibleMessageRows } from '@/lib/messageIngest'
 import { chatDb } from '@/lib/supabase'
 import { rpc } from '@renderer/lib/ipc'
 import { excerpt, type SessionTurnHit, type SessionTurnIndexStatus } from '@shared/core/search'
@@ -50,14 +52,24 @@ export interface SearchView {
 const messageSearch = replica({
   name: 'messageSearch',
   scope: 'account',
-  read: async (_owner, query: string, chatId: string | null): Promise<MessageRow[]> => {
+  read: async (owner, query: string, chatId: string | null): Promise<MessageRow[]> => {
     // Words typed on leave this search unshown: its request stops, and the database stops running it.
     const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT }).abortSignal(readSignal())
     if (error) throw new Error(error.message)
-    return data as MessageRow[]
+    return visibleMessageRows(owner, data as MessageRow[])
   },
   fresh: 5_000,
   keep: 30_000,
+})
+
+// A cached search can be opened again before its next read. Remove the hidden hit from that answer as soon as the device commits the hide.
+subscribeMessageGone((_chatId, _seq, local) => {
+  if (!local || replicaAccount().id !== local.accountId) return
+  for (const { args, reading } of messageSearch.entries()) {
+    if (reading.state === 'value' && reading.value.some(row => row.id === local.messageId)) {
+      messageSearch.set(args, reading.value.filter(row => row.id !== local.messageId))
+    }
+  }
 })
 
 const sessionTurnSearch = replica({
@@ -93,10 +105,19 @@ export function messageKinds(row: Pick<MessageRow, 'content_type' | 'content' | 
 export async function firstMessageOn(chatId: string, day: string): Promise<string | null> {
   const from = new Date(`${day}T00:00:00`)
   if (Number.isNaN(from.getTime())) throw new Error(`Not a date: ${day}`)
-  const { data, error } = await chatDb.from('messages_view').select('id').eq('chat_id', chatId).is('deleted_at', null).is('thread_root_id', null)
-    .neq('content_type', 'system').gte('created_at', from.toISOString()).order('seq', { ascending: true }).limit(1)
-  if (error) throw new Error(error.message)
-  return (data as { id: string }[] | null)?.[0]?.id ?? null
+  const accountId = replicaAccount().id
+  if (!accountId) throw new Error('Date search requires an account')
+  let after = 0
+  for (;;) {
+    const { data, error } = await chatDb.from('messages_view').select('id,chat_id,seq').eq('chat_id', chatId)
+      .is('deleted_at', null).not('deleted_for_user_ids', 'cs', JSON.stringify([accountId])).is('thread_root_id', null)
+      .neq('content_type', 'system').gte('created_at', from.toISOString()).gt('seq', after).order('seq', { ascending: true }).limit(SEARCH_LIMIT)
+    if (error) throw new Error(error.message)
+    const rows = (data ?? []) as { id: string; chat_id: string; seq: number }[]
+    const [first] = await visibleMessageRows(accountId, rows)
+    if (first || rows.length < SEARCH_LIMIT) return first?.id ?? null
+    after = rows[rows.length - 1]!.seq
+  }
 }
 
 /** Milliseconds of a hit's time: cloud messages are ISO; local task turns are SQLite CURRENT_TIMESTAMP (UTC, no zone). */

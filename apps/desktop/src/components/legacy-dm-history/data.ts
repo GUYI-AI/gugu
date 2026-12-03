@@ -1,3 +1,4 @@
+import { visibleMessageRows } from '../../lib/messageIngest';
 import { messageItemFromRow, MESSAGES_VIEW_SELECT, type RawMessageRow } from '@gugu/core/cloud/messageItem';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { ASSISTANT_APP_ID } from '@gugu/core/shared/retiredAssistant';
@@ -102,7 +103,7 @@ export async function readLegacyDmMessages(scope: LegacyDmScope, chatId: string,
     if (!message) throw new Error('A legacy message could not be decoded');
     return message;
   }).reverse();
-  return { rows, beforeSeq: raw.length > PAGE_SIZE ? rows[0].seq : null };
+  return { rows: await visibleMessageRows(scope.ownerUserId, rows), beforeSeq: raw.length > PAGE_SIZE ? rows[0].seq : null };
 }
 
 export function mergeLegacyMessages(older: readonly MessageItem[], current: readonly MessageItem[]): MessageItem[] {

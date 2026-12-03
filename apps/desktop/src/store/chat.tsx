@@ -7,6 +7,7 @@ import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
 import { topicService } from '../lib/topics'
 import type { ConversationViewport } from './chatWindowCache'
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type SetStateAction } from 'react'
+import { announceMessageGone } from '../lib/messageGone'
 import { chatService } from '../lib/chat'
 import { isLifecycleCancellation } from '../lib/authBoundedFetch'
 import { useAuth } from './auth'
@@ -603,11 +604,12 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       await outboxRef.current.outbox.discard(messageId)
       return
     }
-    const { chatId } = await chatService.deleteMessage(messageId)
-    invalidateMessageSnapshots(chatId)
-    removeMessage(messageId, chatId)
-    await loadChats()
-  }, [invalidateMessageSnapshots, loadChats, removeMessage])
+    if (!userId || !targetChatId) throw new Error('Deleting a message requires an open conversation')
+    await chatService.deleteMessage(messageId, targetChatId, userId)
+    invalidateMessageSnapshots(targetChatId)
+    setThreadMessagesFor(targetChatId, rows => rows.filter(row => row.id !== messageId))
+    announceMessageGone(targetChatId, undefined, { accountId: userId, messageId })
+  }, [invalidateMessageSnapshots, setThreadMessagesFor, userId])
 
   const appendMessage = useCallback((msg: MessageItem) => {
     // @@@threads (#1114) — route replies only to their open thread; realtime owns reply counts, mainline stays separate.
