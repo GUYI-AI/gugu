@@ -34,10 +34,6 @@ export type SessionTransport = 'acp' | 'pty'
 // 参数从哪来只在一处写(上下文工程第一批 P5):session_id 在 session_get 上,device 在 session_spawn 上。
 const SESSION_ID_DESCRIPTION = 'session:<id>.'
 const sessionIdSchema = z.string().min(1)
-const arrayArgument = (value: unknown) => {
-  if (typeof value !== 'string' || !value.trim().startsWith('[')) return value
-  try { return JSON.parse(value) as unknown } catch { return value }
-}
 
 /** agent 的 session_* 跨机器(owner 2026-09-30 拍板):「在哪台机器上做」—— 只给还没有地址的动作;有地址的会话自己带路。 */
 const DEVICE_DESCRIPTION = 'device:<id> from session_devices; omit for this machine.'
@@ -119,6 +115,10 @@ const presentSessionList = (result: unknown): unknown => {
   if (!result || typeof result !== 'object' || !Array.isArray((result as { items?: unknown }).items)) return result
   return { ...(result as Record<string, unknown>), items: (result as { items: unknown[] }).items.map(presentSession) }
 }
+
+/** session_message carries no files (gugu-dev#2033): what a call that still passes them is told instead. */
+export const SESSION_MESSAGE_NO_FILES = 'session_message no longer carries files; nothing was sent. On the same computer, put the file\'s local path in text. '
+  + 'For another machine, use SSH, or file_put the file into a group you are both in and send its gugu-file:// link in text (no group message needed).'
 
 export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   {
@@ -217,7 +217,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_message',
-    description: 'Message sessions across devices: session:<id>, aid:<Agent ID>, gugu:<number> from session_peers. Resumes stopped recipients (to stop one: catalog session_stop); reports delivery. Owner sees task exchanges. Chat members: message_send.',
+    description: 'Message sessions across devices: session:<id>, aid:<Agent ID>, gugu:<number> from session_peers. Resumes stopped recipients (to stop one: catalog session_stop); reports delivery. Owner sees task exchanges. Chat members: message_send. Files: write a path on the same computer; else file_put into a group you share and send its link.',
     schema: z.strictObject({
       // ACP XML/JSON bridges sometimes serialize array parameters as JSON strings。协议边界兼容是
       // im-mcp spec 的既有合同(「合法的 JSON 序列化数组继续在协议边界兼容,裸字符串或非法 JSON
@@ -247,7 +247,6 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
       // 地址写法顶层描述已列,拒绝时 refine 的原话再说一遍 —— 字段上不重复(#7335 预算)。
       ),
       text: z.string().min(1),
-      files: z.preprocess(arrayArgument, z.array(z.object({ file_path: z.string().min(1), file_name: z.string().optional(), mime_type: z.string().optional() }).strict()).min(1).max(8)).optional(),
       source_link: sourceLinkSchema.optional(),
       // owner 10-17:发信方自己说发完以后去向,收件方在信封上读到(then="…")。是协议,不是程序推出的状态。
       then: z.enum(SESSION_MESSAGE_THEN).describe('Your next step as sender: continue/wait/stop; this never stops recipients.').optional(),
@@ -257,11 +256,13 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
         'reply_to_message_id must be a delivery\'s msg: id, whole or its first 8+ characters').optional(),
     }, {
       // #4562 破坏要响:旧的单数 session_id 入参被明确拒绝并说清新形状,❌ 不悄悄猜成 to:[x]。
-      error: (issue) => issue.code === 'unrecognized_keys'
-        ? ((issue as { keys?: string[] }).keys?.includes('session_id')
-            ? 'session_message no longer takes session_id — pass to: an array of typed addresses, e.g. {to:["session:<id>"], text:"..."}, {to:["aid:<Agent ID>"], text:"..."} or {to:["gugu:<number>"], text:"..."}'
-            : undefined)
-        : undefined,
+      // owner 12-02(gugu-dev#2033):会话之间不再传文件,带 files 的旧调用整条拒收,说清替代做法,❌ 静默丢掉附件照发。
+      error: (issue) => issue.code !== 'unrecognized_keys' ? undefined
+        : (issue as { keys?: string[] }).keys?.includes('session_id')
+          ? 'session_message no longer takes session_id — pass to: an array of typed addresses, e.g. {to:["session:<id>"], text:"..."}, {to:["aid:<Agent ID>"], text:"..."} or {to:["gugu:<number>"], text:"..."}'
+          : (issue as { keys?: string[] }).keys?.includes('files')
+            ? SESSION_MESSAGE_NO_FILES
+            : undefined,
     }),
     action: 'message',
   },

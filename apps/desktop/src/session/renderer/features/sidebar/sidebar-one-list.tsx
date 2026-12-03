@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { publishOneListEnds, type OneListEndRow } from '@/lib/sidebarChatsBridge';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge';
-import { oneListTail, pinsWithoutChat } from '@/lib/sidebarOneList';
+import { oneListTail, withoutAgentDm } from '@/lib/sidebarOneList';
 import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
 import { sidebarStore } from '@renderer/lib/stores/app-state';
 import { OneListSessionRow, oneListSessionLit } from './one-list-session-row';
@@ -14,16 +14,18 @@ import { SidebarChatsSection } from './sidebar-chats-section';
 
 /**
  * GUYI-AI/gugu#2548 the left sidebar as one list: the chat list drawn into its slot holds my standalone agents, groups
- * and people (lib/sidebarOneList). A standalone task whose session has no 咕咕 identity, and the sample project, come after
- * every conversation row (oneListTail), so none of them goes missing. The conversation rows are walked by the chat list
- * itself (⌘↑/⌘↓).
+ * and people (lib/sidebarOneList). A standalone task whose agent has no conversation in the chat list (none yet, or no
+ * identity at all), and the sample project, come after every conversation row (oneListTail), so none of them goes
+ * missing: a new agent's task keeps its row there until its conversation reaches the chat list. The conversation rows
+ * are walked by the chat list itself (⌘↑/⌘↓).
  */
 
 export const SidebarOneList = observer(function SidebarOneList() {
   const sample = useSampleProject();
-  const pinned = pinsWithoutChat(useSidebarPinnedAgents(), useChatSummaries().values());
+  const chats = useChatSummaries();
+  const pinned = withoutAgentDm(useSidebarPinnedAgents(), chats.values());
   const pinnedIds = new Set(pinned.map((pin) => pin.sessionId));
-  const tail = oneListTail(sidebarStore.sessionsWithoutAgent.filter((session) => !pinnedIds.has(session.sessionId)), sample.shown && sample.owner !== null);
+  const tail = oneListTail(withoutAgentDm(sidebarStore.standaloneSessions, chats.values()).filter((session) => !pinnedIds.has(session.sessionId)), sample.shown && sample.owner !== null);
   // The rows above and after the chat list's, for the one order ⌘↑/⌘↓ walk (the chat list walks; sidebarChatsBridge).
   const sessionRow = (projectId: string, sessionId: string): OneListEndRow =>
     ({ id: `task:${sessionId}`, lit: () => oneListSessionLit(sessionId), open: () => openSidebarSession(projectId, sessionId) });

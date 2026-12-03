@@ -78,6 +78,18 @@ describe('common automatic installation execution', () => {
     expect((await runMiseOperation({ mise: { target, operation: 'install', source: automatic } })).success).toBe(false);
     expect(mocks.run.mock.calls.filter((c) => c[1][0] === 'install')).toHaveLength(2);
   });
+  it("hands mise's own cause and its log, not the raw stderr, to the failure", async () => {
+    const { MiseCommandError } = await import('./mise-process');
+    const original = mocks.run.getMockImplementation()!;
+    mocks.run.mockImplementation(async (command, args, options) => {
+      if (args[0] === 'install') throw new MiseCommandError('Failed to install http:gugu-agent@1: No space left on device (os error 28)', 'ERROR Failed to install http:gugu-agent@1: No space left on device (os error 28)');
+      return original(command, args, options);
+    });
+    const result = await runMiseOperation({ mise: { target, operation: 'install' } });
+    expect(result).toMatchObject({ success: false, error: { type: 'command-failed',
+      cause: 'Failed to install http:gugu-agent@1: No space left on device (os error 28)',
+      output: 'ERROR Failed to install http:gugu-agent@1: No space left on device (os error 28)' } });
+  });
   it.each(['cleanup', 'verification', 'cancel'] as const)('%s failure does not retry', async (failure) => {
     const original = mocks.run.getMockImplementation()!;
     const controller = new AbortController();

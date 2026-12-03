@@ -7,7 +7,7 @@ const failures = [
   { type: 'cancelled', message: 'stopped', output: '' },
   { type: 'stalled', message: 'no progress', output: '', idleMs: 30_000 },
   { type: 'permission-denied', message: 'denied', output: '' },
-  { type: 'command-failed', message: 'exit 1', output: 'npm ERR!' },
+  { type: 'command-failed', message: 'exit 1', cause: 'Failed to install: Permission denied (os error 13)', output: 'ERROR Failed to install' },
 ] as const;
 
 describe('installCommandErrorSchema artifacts', () => {

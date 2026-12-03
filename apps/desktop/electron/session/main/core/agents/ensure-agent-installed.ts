@@ -36,27 +36,6 @@ export class AgentInstallFailedError extends Error {
   }
 }
 
-/** npm / mise 的输出里夹着 ANSI 与盲文进度点阵,挑一行能说明原因的给人看(完整输出进日志)。 */
-function causeLine(output: string | undefined): string | null {
-  if (!output) return null;
-  const lines = output
-    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
-    .replace(/[\u2800-\u28ff]+/g, ' ')
-    .split('\n')
-    .map((line) => line.replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
-  // 越具体越优先:系统错误码 / 权限 / 网络 → 安装器自己的 ERROR 行 → 任意 fail/error 行 → 最后一行。
-  // 错误码按大小写认(`/i` 下 `\bE[A-Z]+` 会命中任何 e 开头的词,比如包名 earendil —— 实测挑错过一次)。
-  const specific = lines.find(
-    (line) =>
-      /\bE(?:ACCES|PERM|NOENT|NOSPC|NOTFOUND|CONNRESET|CONNREFUSED|TIMEDOUT|AI_AGAIN|EXIST)\b/.test(line) ||
-      /permission denied|os error \d+|network|timed out|certificate/i.test(line),
-  );
-  const installerError = lines.find((l) => /\bERROR\b/.test(l) && !/\bVersion:|--verbose/.test(l));
-  const line = specific ?? installerError ?? lines.find((l) => /fail|error/i.test(l)) ?? lines[lines.length - 1];
-  return line ? line.slice(0, 300) : null;
-}
-
 /**
  * 装失败的那句人话 —— 中文在前、英文在后,因为这句话要经设备 RPC 送回发起方(手机、另一台电脑),
  * 那边的界面原样显示它,而这台机器不知道对面是什么语言。
@@ -86,7 +65,8 @@ export function describeAgentInstallFailure(provider: string, error: DependencyI
         return '安装命令出错 / install command failed';
     }
   })();
-  const detail = 'output' in error ? causeLine(error.output) : null;
+  // The installer's own words (mise's error chain); the full output stays in the log.
+  const detail = error.type === 'command-failed' ? error.cause : null;
   const stuck = 'lastProgress' in error && error.lastProgress ? describeStuckAt(error.lastProgress) : null;
   return [`${head}: ${reason}`, stuck, detail].filter(Boolean).join(' — ');
 }

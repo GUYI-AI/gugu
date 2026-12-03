@@ -149,20 +149,18 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
   }
 
   /**
-   * #2548 top-level tasks whose session has no 咕咕 identity (never driven, or an engine that cannot be
-   * addressed), newest first. The one list draws a standalone task as its agent's conversation; these have none, so each
-   * is a row of its own (oneListTail). This machine's identities not read yet = none, rather than rows about to move.
+   * #2548 top-level tasks outside every group, newest first, with the 咕咕 identity their session drives (null = none:
+   * never driven, or an engine that cannot be addressed). The one list draws such a task as its agent's conversation once
+   * that conversation is in the chat list, and as a row of its own until then (withoutAgentDm, oneListTail), so a new
+   * agent's row never leaves the list while its conversation is still on the way. A task born in a group is drawn there
+   * (chat-agents), never here. This machine's identities not read yet = none, rather than rows about to move.
    */
-  get sessionsWithoutAgent(): { projectId: string; sessionId: string }[] {
+  get standaloneSessions(): { projectId: string; sessionId: string; agentUserId: string | null }[] {
     if (!sessionAgentBindings.isLoaded) return [];
     return this.placement.entries
-      .filter(
-        (entry) =>
-          !entry.parentSessionId &&
-          !sessionAgentBindings.bindingFor(entry.id) &&
-          !this.remoteSession(entry.projectId, entry.id)?.summary.agent?.userId
-      )
-      .map(({ projectId, id }) => ({ projectId, sessionId: id }));
+      .filter((entry) => !entry.parentSessionId && !entry.bornInChatId)
+      .map(({ projectId, id }) => ({ projectId, sessionId: id,
+        agentUserId: sessionAgentBindings.bindingFor(id)?.agentUserId ?? this.remoteSession(projectId, id)?.summary.agent?.userId ?? null }));
   }
 
   /** Conversation entries of a project's visible tasks, newest interaction first. */

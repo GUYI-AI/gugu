@@ -143,9 +143,10 @@ export function isLifeSession(sessionId: string): boolean {
 
 export const lifeStore: LifeStore = {
   read(sessionId) {
-    const row = db.select({ archivedAt: sessions.archivedAt, hold: sessions.lifeHold }).from(sessions).where(eq(sessions.id, sessionId)).get();
+    const row = db.select({ archivedAt: sessions.archivedAt, hold: sessions.lifeHold, providerSessionId: sessions.providerSessionId, config: sessions.config })
+      .from(sessions).where(eq(sessions.id, sessionId)).get();
     if (!row) throw new Error(`Session ${sessionId} not found`);
-    return { archived: row.archivedAt !== null, hold: row.hold };
+    return { archived: row.archivedAt !== null, hold: row.hold, resumes: !!(row.providerSessionId || (row.config?.type === 'acp' && row.config.forkFromProviderSessionId)) };
   },
   pending(sessionId) {
     return lifePending(sessionId).get(sessionId) ?? { queued: [], dispatching: [] };

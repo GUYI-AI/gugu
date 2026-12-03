@@ -89,6 +89,8 @@ export type {
   AcpPermissionRequest,
   PlanState,
   SessionPlans,
+  StartPhase,
+  StartWord,
 } from './model';
 
 // ── Transcript API ────────────────────────────────────────────────────────────

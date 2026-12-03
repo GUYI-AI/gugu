@@ -13,6 +13,7 @@ import {
   pickLastInstallSuccessAt,
   pickLastUpdateError,
 } from '@renderer/features/settings/agents-page/agent-install';
+import { InstallFailureDetails } from '@renderer/features/settings/agents-page/InstallFailureDetails';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useLibraryHost, type LibraryAgentsRpc } from '@renderer/features/library/library-host';
@@ -215,35 +216,16 @@ export function useAgentInstallationStatuses() {
    * 什么都不知道(既不知道是没有安装命令、还是命令跑挂了、还是装完探测不到)。
    * 文案由 `getAgentInstallErrorPresentation` 按错误类型写,这里把它接上。
    */
-  /**
-   * 失败文案要回答「那个路径上是谁」，就得拿到这次失败时本机枚举到的副本。读缓存而不是
-   * 闭包捕获：`invalidate()` 只把数据标脏、不清空，所以这里读到的仍是命令跑之前那份枚举，
-   * 正是要用来解释这次失败的那份。
-   */
-  const installationsOf = (id: string): Installation[] | undefined => {
-    const statuses = agentInstallationStatus.peek(machine);
-    return statuses.state === 'value' ? statuses.value.find((s) => s.id === id)?.installations : undefined;
-  };
-
   const failureToast = (title: string, description: ReactNode) =>
     toast({ title, description, variant: 'destructive' });
 
-  const diagnosticToastDescription = (presentation: {
-    message: string;
-    diagnostic: string | null;
-  }): ReactNode => {
-    if (!presentation.diagnostic) return presentation.message;
-    return createElement(
-      'details',
+  const diagnosticToastDescription = (presentation: AgentInstallErrorPresentation): ReactNode =>
+    createElement(
+      'div',
       { className: 'max-w-[min(32rem,calc(100vw-3rem))]' },
-      createElement('summary', { className: 'cursor-pointer' }, presentation.message),
-      createElement(
-        'pre',
-        { className: 'mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs' },
-        presentation.diagnostic,
-      ),
+      createElement('p', { className: 'm-0 whitespace-pre-line break-words' }, presentation.message),
+      createElement(InstallFailureDetails, { failure: presentation }),
     );
-  };
 
   const installMutation = useMutation<
     AgentInstallResult,
@@ -262,10 +244,7 @@ export function useAgentInstallationStatuses() {
         failureToast(
           translate('agentsPage.installFailedTitle', { name }),
           diagnosticToastDescription(
-            getAgentInstallErrorPresentation(result.error, {
-              installations: installationsOf(vars.id),
-              translate,
-            }),
+            getAgentInstallErrorPresentation(result.error, { translate }),
           ),
         );
       }
@@ -316,10 +295,7 @@ export function useAgentInstallationStatuses() {
         failureToast(
           translate('agentsPage.updateFailedTitle', { name }),
           diagnosticToastDescription(
-            getAgentUpdateErrorPresentation(result.error, {
-              installations: installationsOf(vars.id),
-              translate,
-            }),
+            getAgentUpdateErrorPresentation(result.error, { translate }),
           ),
         );
       }
@@ -529,7 +505,7 @@ export function useAgentInstallationStatus(
     filters: { mutationKey: opKey('install', host.key) },
     select: selectOpState,
   });
-  const errorContext = { installations, translate };
+  const errorContext = { translate };
   const lastInstallError = pickLastInstallError(settledInstalls, id, isInstalling, errorContext);
   const lastInstallSucceededAt = pickLastInstallSuccessAt(settledInstalls, id);
   // 更新失败与安装失败同一条路子(#6101):留在卡里,❌ 不只活 6 秒。

@@ -4,12 +4,13 @@ import { sessions, workspaces } from '@main/db/schema';
 import { readProjects } from '../projects/operations/getProjects';
 import { log } from '@main/lib/logger';
 import type { Session } from '@shared/core/sessions/sessions';
-import type {
-  CommandPaletteQuery,
-  SearchItem,
-  SearchItemKind,
-  SessionTurnHit,
-  WorkspaceFileHit,
+import {
+  normalizeMentionKey,
+  type CommandPaletteQuery,
+  type SearchItem,
+  type SearchItemKind,
+  type SessionTurnHit,
+  type WorkspaceFileHit,
 } from '@shared/core/search';
 import type { Project } from '@shared/projects';
 import { sessionEvents } from '../sessions/session-events';
@@ -41,6 +42,12 @@ const LOCAL_PROJECTS_ONLY = `NOT EXISTS (SELECT 1 FROM projects p
   WHERE p.id = COALESCE(search_index.project_id,
     CASE WHEN search_index.item_type = 'project' THEN search_index.item_id END)
     AND p.workspace_provider != 'local')`;
+
+/** What a row is found by: its name and keywords folded as @ matching folds them (normalizeMentionKey); `title` stays as
+ *  shown. The query's words are folded the same way, so case, width and punctuation never decide a match. */
+function nameKeys(title: string, keywords: string): string {
+  return `${normalizeMentionKey(title)} ${normalizeMentionKey(keywords)}`;
+}
 
 class SearchService {
   taskTurnIndexStatus() { return taskTurnIndexStatus(); }
@@ -75,7 +82,8 @@ class SearchService {
   search({ query }: CommandPaletteQuery): SearchItem[] {
     if (!query.trim()) return this.recents();
 
-    const condition = textCondition(query, 'search_index', ['title', 'keywords']);
+    // Each word folded as the index folds names (normalizeMentionKey): an IME's 「你好？」 finds 「你好?」.
+    const condition = textCondition(query.split(/\s+/).map(normalizeMentionKey).join(' '), 'search_index', ['keywords']);
     if (!condition) return [];
     let rows: FtsRow[];
     try {
@@ -179,7 +187,7 @@ class SearchService {
     sqlite.transaction(() => {
       sqlite.prepare('DELETE FROM search_index WHERE item_id = ? AND item_type = ?').run(itemId, itemType);
       sqlite.prepare('INSERT INTO search_index(item_type, item_id, project_id, title, keywords) VALUES (?, ?, ?, ?, ?)')
-        .run(itemType, itemId, projectId, title, keywords);
+        .run(itemType, itemId, projectId, title, nameKeys(title, keywords));
     })();
   }
 
@@ -225,11 +233,11 @@ class SearchService {
       // name change arrives as `session:renamed` and is reindexed above.
       sqlite.transaction(() => {
         for (const p of allProjects) {
-          upsertStmt.run('project', p.id, null, p.name, p.path);
+          upsertStmt.run('project', p.id, null, p.name, nameKeys(p.name, p.path));
         }
         for (const c of allSessions) {
           const keywords = [c.branchName, c.linkedIssue?.identifier, c.linkedIssue?.title].filter(Boolean).join(' ');
-          upsertStmt.run('session', c.id, c.projectId, sessionName(c), keywords);
+          upsertStmt.run('session', c.id, c.projectId, sessionName(c), nameKeys(sessionName(c), keywords));
         }
       })();
 

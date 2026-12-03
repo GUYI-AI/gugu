@@ -4,10 +4,6 @@
 // senderBinding, localSessionsOfAgents, remoteCaller, resolvePrefixes and unifiedSessionMessage as local consts built
 // from these factories, at the places they stood inside app.whenReady's `if (emdash)`.
 import { listAgents, listReapedAgents, type RuntimeAuth } from '@gugu/core'
-import { accountAttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
-import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
-import type { SessionFileInput } from '@gugu/core/cloud/sessionAttachments'
-import { uploadSessionFiles } from '@gugu/core/local/agent/sessionFileHandoff'
 import type { RemoteSessionCaller } from '@gugu/session-core/session-record/contract'
 import type { SessionMessage } from '@shared/core/sessions/sessions'
 import { createLogger } from './lib/logger'
@@ -20,7 +16,6 @@ import {
 } from './sessionpage/session-injection'
 import type { LocalSessionPeer } from './sessionpage/emdash-agent-registry'
 import { resolveSessionpageSenderBinding } from './sessionpage/session-addressing'
-import { guguAgentUserIdForSession } from './sessionpage/sessionpage-session-agent'
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
 // 仅类型:编译期擦除,不会把会话页主进程图提升到 app.setPath 之前(运行时加载见 whenReady 里的动态 import)。
 import type { SessionAction } from './sessionpage/emdash-main-bridge'
@@ -165,7 +160,6 @@ export interface UnifiedSessionMessageDeps {
   crossMachine: () => CrossMachineSessions
   localSessionPeers: (emdash: EmdashBridgeModule, auth: RuntimeAuth, sessionId?: string) => Promise<LocalSessionPeer[]>
   /** The callback's local helpers declared above this one. */
-  senderBinding: ReturnType<typeof createSenderBinding>
   remoteCaller: ReturnType<typeof createRemoteCaller>
   localSessionsOfAgents: ReturnType<typeof createLocalSessionsOfAgents>
   resolvePrefixes: ReturnType<typeof createResolvePrefixes>
@@ -174,7 +168,7 @@ export interface UnifiedSessionMessageDeps {
 // #4562 —— 本机直投唯一入口 session_message 的宿主收敛点。寻址解析在 unified-session-message.ts(可单测);
 // 投递只有一条:会话页后端编排的 message 动作(身份写法先换成它那条会话)。
 export function createUnifiedSessionMessage(deps: UnifiedSessionMessageDeps) {
-  const { emdash, crossMachine, localSessionPeers, senderBinding, remoteCaller, localSessionsOfAgents, resolvePrefixes } = deps
+  const { emdash, crossMachine, localSessionPeers, remoteCaller, localSessionsOfAgents, resolvePrefixes } = deps
   return async (
     auth: RuntimeAuth,
     context: LocalSessionBridgeContext,
@@ -182,31 +176,7 @@ export function createUnifiedSessionMessage(deps: UnifiedSessionMessageDeps) {
     signal: AbortSignal,
   ): Promise<unknown> => {
     signal.throwIfAborted()
-    const prepareFiles = async (files: SessionFileInput[], targets: Array<{sessionId: string; deviceId?: string; agentId?: string}>) => {
-        await crossMachine().assertFileHandoffSupported(targets.flatMap(target => target.deviceId && !target.agentId ? [target.deviceId] : []))
-        const sender = await senderBinding(context, auth.userId)
-        if (!sender.guguAgentUserId || !auth.accessToken) throw new Error('Session file handoff requires an Agent identity')
-        const caller = await remoteCaller(auth, context)
-        const recipients: string[] = []
-        for (const target of targets) {
-          let agentId: string | null = target.agentId ?? null
-          if (agentId) { recipients.push(agentId); continue }
-          if (!target.deviceId) agentId = await guguAgentUserIdForSession(target.sessionId, process.env)
-          else {
-            const peers = await crossMachine().runOnDevice(target.deviceId, caller, { action: 'peers', session_id: target.sessionId }, signal) as Array<Record<string, unknown>>
-            const peer = peers.find(row => row.sessionId === target.sessionId || row.session_id === target.sessionId)
-            const identity = peer?.identity as { users?: { id?: string } } | undefined
-            agentId = typeof peer?.agentUserId === 'string' ? peer.agentUserId : typeof peer?.agent_user_id === 'string' ? peer.agent_user_id.replace(/^user:/, '') : identity?.users?.id ?? null
-          }
-          if (!agentId) throw new Error(`Session attachment recipient has no Agent identity: session:${target.sessionId}`)
-          recipients.push(agentId)
-        }
-        const endpoint = await accountAttachmentsEndpoint({ supabaseUrl: getSupabaseUrl(), anonKey: getSupabaseAnonKey(), getAccessToken: async () => auth.accessToken })
-        signal.throwIfAborted()
-        return uploadSessionFiles(endpoint, files, { agentId: sender.guguAgentUserId, sessionId: context.sessionId, recipients, beforeCommit: async () => signal.throwIfAborted() })
-    }
     return handleUnifiedSessionMessage(record, {
-      prepareFiles,
       graphMessage: async (sessionIds, text, said) => await emdash.runSessionAction(
         context,
         { action: 'message', session_ids: sessionIds, text, ...said } as SessionAction,
