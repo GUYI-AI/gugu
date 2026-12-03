@@ -479,7 +479,7 @@ export type TurnOutcomeItem = {
   endedAt?: number;
 };
 
-export type TurnOutput = { id: string } & (
+export type TurnOutput = { id: string; generated?: true } & (
   | { kind: 'opened'; output: OpenedOutput }
   | { kind: 'image'; dataUrl: string }
   | { kind: 'image-ref'; itemId: string; index: number }

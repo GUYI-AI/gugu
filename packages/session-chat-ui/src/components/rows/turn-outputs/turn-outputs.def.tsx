@@ -60,7 +60,7 @@ function OutputTile(props: { output: () => TurnOutput; index: number; animate: b
   };
   const status = () => {
     switch (result().kind) {
-      case 'pending': return t('transcript.outputWorking');
+      case 'pending': return t(result().generated ? 'transcript.outputGeneratingImage' : 'transcript.outputWorking');
       case 'failed': return t('transcript.failed');
       case 'cancelled': return t('transcript.interrupted');
       case 'unavailable': return t('transcript.outputUnavailableImage');
@@ -78,12 +78,14 @@ function OutputTile(props: { output: () => TurnOutput; index: number; animate: b
     else if (output && !reason()) commands().onOpenOutput?.({ output, itemId: id });
   };
   return (
-    <div class={css.tile} data-output-id={result().id} data-state={result().kind} data-animate={props.animate ? '' : undefined} style={{ '--output-delay': `${Math.min(props.index, 4) * 65}ms` }}>
+    <div class={css.tile} data-output-id={result().id} data-state={result().kind} data-generated={result().generated ? '' : undefined}
+      data-animate={props.animate ? '' : undefined} style={{ '--output-delay': `${Math.min(props.index, 4) * 65}ms` }}>
       <button data-pane-opener="" class={css.surface} type="button" disabled={!canOpen()}
         title={reason() || status() || name()}
         aria-label={canOpen() ? t('transcript.outputOpenLabel', { name: name() }) : undefined} onClick={open}>
         <Show when={result().kind === 'pending'}><span class={css.ink} /><span class={css.inkSecondary} /><span class={css.scan} /><span class={css.ring} /></Show>
         <Show when={image()}>{src => <img ref={thumb} class={css.image} src={src()} alt={name()} />}</Show>
+        <Show when={result().generated && props.animate && image()}><span class={css.finishScan} aria-hidden="true" /></Show>
         <Show when={look()}>{file => (
           <span class={css.document}>
             <span><Show when={file().kind === 'page'} fallback={<FileMark name={file().name} ink size={28} />}><IconGlobe /></Show></span>

@@ -12,6 +12,8 @@ import { execFile } from '../../../../packages/core/src/local/childProcess.ts'
 import { randomUUID } from 'node:crypto'
 import { codexSpawnDiagnostic, codexVersionFromUserAgent } from '../../../../packages/core/src/local/codex-spawn-diagnostic.mjs'
 import { appendFileSync, readFileSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { createJsonlReader, jsonlParseError } from './jsonl-reader.mjs'
 import { CODEX_PREPARATION_PREFIX, retryCodexPreparation, codexBackfillWaiting } from '../../../../packages/core/src/local/codex-initialize.mjs'
 import { fileURLToPath } from 'node:url'
@@ -27,6 +29,7 @@ import { planDirectSpawn } from '../../../../packages/session-core/src/exec/wind
 import { codexReasoningText } from '../../../../packages/core/src/shared/reasoningText.mjs'
 import { isRenderableImage, mimeTypeFromName } from '../../../../packages/core/src/shared/imageMime.mjs'
 import { codexFilePatches } from '../../../../packages/session-core/src/acp/transport/codex-file-patches.ts'
+import { CODEX_IMAGE_TOOL, codexGeneratedImage } from '../../../../packages/session-core/src/acp/transport/codex-generated-image.ts'
 import { codexMcpCall } from '../../../../packages/session-core/src/acp/transport/codex-mcp-call.ts'
 import { isCodexKeyRefusal, withCodexHttpStatus } from '../../../../packages/session-core/src/acp/transport/codex-http-status.ts'
 import { createCodexSubagents } from './codex-subagents.mjs'
@@ -1229,6 +1232,7 @@ function imageViewTool(item) {
 }
 /** @typedef {HistoryItem & Parameters<typeof codexMcpCall>[0] & Parameters<typeof codexFilePatches>[0] & {
  * command?: string, cwd?: string, clientId?: string, processId?: RpcId, aggregatedOutput?: string, exitCode?: number | null,
+ * savedPath?: unknown, revisedPrompt?: unknown,
  * durationMs?: number | null, result?: {content?: unknown, isError?: boolean} | null}} NativeItem */
 /** @param {NativeItem} item @param {RpcId | undefined} terminalId */
 function commandExecutionTool(item, terminalId) {
@@ -1255,6 +1259,15 @@ function mcpToolRow(item) {
 function itemTool(item, terminalId = item?.id) {
   const type = String(item?.type ?? '')
   if (type === 'imageView') return imageViewTool(item)
+  if (type === 'imageGeneration') {
+    const image = item.status === 'completed' && codexGeneratedImage(item.result, item.savedPath,
+      process.env.CODEX_HOME || join(homedir(), '.codex'), sessionId ?? '', String(item.id ?? ''))
+    return {
+      name: CODEX_IMAGE_TOOL, title: CODEX_IMAGE_TOOL, kind: 'other',
+      ...(item.revisedPrompt ? { rawInput: { prompt: item.revisedPrompt } } : {}),
+      ...(image ? { content: [{ type: 'content', content: image }] } : {}),
+    }
+  }
   if (type === 'commandExecution') return commandExecutionTool(item, terminalId)
   if (type === 'fileChange') {
     const content = codexFilePatches(item)

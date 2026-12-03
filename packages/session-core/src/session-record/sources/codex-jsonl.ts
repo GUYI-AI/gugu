@@ -1,9 +1,10 @@
 import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { codexRolloutPath, codexRolloutRoot } from '@gugu/core/local/codex-rollout-path';
 
 import { codexFilePatches } from '../../acp/transport/codex-file-patches';
+import { CODEX_IMAGE_TOOL, codexGeneratedImage } from '../../acp/transport/codex-generated-image';
 import { codexMcpCall } from '../../acp/transport/codex-mcp-call';
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
 import { readCodexRecord, type CodexRecord, type CodexRecordItem } from '@gugu/core/local/agent/transcriptSources/codex';
@@ -71,7 +72,8 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     // 11: a fork reads its parent's prefix (history_base in a plainly named rollout); state saved before that never did.
     // 12: outputs are held until Codex completes them as items (`@@@codex-output-items`).
     // 13: messages carry Codex's own item ids (`@@@codex-user-item`).
-    resumeVersion: 13,
+    // 14: a native image generation keeps its original slot and explicit terminal status.
+    resumeVersion: 14,
     resolve: () => options?.readMode === 'snapshot' || nativeChild ? resolveRolloutFile(locator, options?.readMode === 'snapshot') : resolveLiveRollout(locator),
     watch: (failed) => new CodexRecordEvents({ ...locator, roots: threadRoots(locator) }, failed),
     continuesElsewhere: true,
@@ -139,7 +141,7 @@ function decodeCodexLine(
   if (peer) return peer;
   const completed = decodeCodexCompletion(codex, key, ordinals);
   if (completed) return completed;
-  return decodeCodexItem(codex, key, ordinals, released);
+  return decodeCodexItem(codex, key, ordinals, released, locator);
 }
 
 function decodeCodexCompletion(codex: CodexRecord, key: string, ordinals: Ordinals): RecordEntry[] | null {
@@ -213,8 +215,8 @@ function codexChildEntries(
   } }, ...done];
 }
 
-function decodeCodexItem(codex: CodexRecord, key: string, ordinals: Ordinals, released: RecordEntry[]): RecordEntry[] {
-  const entry = decode(codex, key);
+function decodeCodexItem(codex: CodexRecord, key: string, ordinals: Ordinals, released: RecordEntry[], locator: SessionRecordLocator): RecordEntry[] {
+  const entry = decode(codex, key, locator);
   const event = entry?.event;
   const output = codex.item?.kind === 'thinking' || (codex.item?.kind === 'text' && codex.item.role === 'assistant') ? codex.item : null;
   if (entry && output?.id && ordinals.outputItems && !ordinals.completed.includes(output.id)) {
@@ -273,7 +275,7 @@ function finalAnswer(record: Record<string, unknown>, children: Record<string, C
   return reply === undefined ? null : { child, text: reply };
 }
 
-function decode(record: CodexRecord, key: string): RecordEntry | null {
+function decode(record: CodexRecord, key: string, locator: SessionRecordLocator): RecordEntry | null {
   const at = parseTimestamp(record.timestamp);
   if (record.end) {
     return boundaryEntry(
@@ -289,7 +291,7 @@ function decode(record: CodexRecord, key: string): RecordEntry | null {
   if (!record.item) return null;
   // Codex's own id for a reply or a reasoning: the item it completes it as, which the app-server streams it under.
   const own = record.item.kind === 'thinking' || (record.item.kind === 'text' && record.item.role === 'assistant') ? record.item.id : undefined;
-  return { key, ...(at !== undefined ? { at } : {}), event: toEvent(record.item, own ?? key) };
+  return { key, ...(at !== undefined ? { at } : {}), event: toEvent(record.item, own ?? key, locator) };
 }
 
 // ─── 定位 ────────────────────────────────────────────────────────────────────
@@ -437,7 +439,7 @@ async function findRollout(root: string, matches: (name: string) => boolean): Pr
 // ─── 映射 ────────────────────────────────────────────────────────────────────
 // 一行记录是什么意思由 core 的 `readCodexRecord` 读（导入清单读的是同一份）；这里只解码成领域事件。
 
-function toEvent(item: CodexRecordItem, messageId: string): NormalizedEvent {
+function toEvent(item: CodexRecordItem, messageId: string, locator: SessionRecordLocator): NormalizedEvent {
   switch (item.kind) {
     case 'text':
       return item.text ? { kind: 'message', role: item.role, messageId, text: item.text } : { kind: 'ignored' };
@@ -451,6 +453,14 @@ function toEvent(item: CodexRecordItem, messageId: string): NormalizedEvent {
       return { ...toolCallResult(item.id, item.failed ? 'failed' : 'completed', { contentBlocks: codexFilePatches(item) }), title: 'apply_patch', toolKind: 'edit' };
     case 'tool_call':
       return toolCallStart(item.id, item.name, codexToolKind(item.name), item.input);
+    case 'image_generation': {
+      const images = item.status === 'completed' ? threadRoots(locator).flatMap(root => {
+        if (basename(root) !== 'sessions') return [];
+        const image = codexGeneratedImage(item.result, item.savedPath, dirname(root), locator.providerSessionId, item.id);
+        return image ? [image] : [];
+      }).slice(0, 1) : [];
+      return { ...toolCallResult(item.id, item.status, { images }), title: CODEX_IMAGE_TOOL, toolKind: 'other' };
+    }
     case 'mcp_call': {
       // Read as the live bridge reads the same app-server item (codexMcpCall): a send's receipt is its text, and the task
       // page draws the sent message from it once the turn is read back from the record.

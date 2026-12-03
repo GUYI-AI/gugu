@@ -82,6 +82,7 @@ const fallbackMessages = {
   'transcript.outputDocument': 'Document',
   'transcript.outputImage': 'Image',
   'transcript.outputWorking': 'Working…',
+  'transcript.outputGeneratingImage': 'Generating image…',
   'transcript.outputReading': 'Loading image…',
   'transcript.outputUnavailableImage': 'Image unavailable',
   'transcript.outputPage': 'Web page',
