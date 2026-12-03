@@ -16,7 +16,7 @@ it('queries the same SSH device again after switching accounts', async () => {
     state: userId === 'owner-a' ? 'signedIn' : 'signedOut',
   }))
   registerSshMachinesIpc({
-    ipcMain: { handle } as Electron.IpcMain,
+    ipcMain: { handle } as unknown as Electron.IpcMain,
     getWindow: () => null,
     store: { list, remember: vi.fn(), forget: vi.fn(), onChange: vi.fn(() => vi.fn()) },
     currentUserId,
