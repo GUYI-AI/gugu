@@ -38,8 +38,13 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     if (!run) return
     if (kind === 'offline-timeout') { if (!run.microphone) run.abort.abort() }
     else { run.failed = true; cancel(false) }
+    const descriptionKey = kind === 'offline-timeout' ? 'voice.offlineTimeout'
+      : reason === 'credits_exhausted' || reason === 'no_credits' ? 'transcript.creditsExhaustedReadonly'
+      : reason === 'signed_out' ? 'guguCatalog.reason.signed-out'
+      : reason === 'membership_required' ? 'guguCatalog.reason.membership-required'
+      : reason === 'forbidden' ? 'voice.personalIdentity' : 'voice.failedDescription'
     notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.failed'),
-      description: () => translate(kind === 'offline-timeout' ? 'voice.offlineTimeout' : reason === 'credits_exhausted' || reason === 'no_credits' ? 'transcript.creditsExhaustedReadonly' : reason === 'signed_out' ? 'guguCatalog.reason.signed-out' : reason === 'membership_required' ? 'guguCatalog.reason.membership-required' : reason === 'forbidden' ? 'voice.personalIdentity' : 'voice.failedDescription') })
+      description: () => translate(descriptionKey) })
   }, [cancel])
   const start = useCallback(async () => {
     if (!enabled || current.current) return
