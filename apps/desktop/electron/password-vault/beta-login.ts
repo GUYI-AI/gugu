@@ -51,7 +51,7 @@ interface BetaLoginHost {
   assertCurrent(): void
   changed(): void
   describe(agentId: string, sessionId: string): { agentName: string; sessionTitle: string }
-  /** Grant subjects that identify the caller (its Agent, its project). */
+  /** Grant subjects that identify the caller (its Agent). */
   subjects(agentId: string, sessionId: string): string[]
   denied(): boolean
   deliver(sessionId: string, requestId: string, status: string): Promise<void>
