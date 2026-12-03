@@ -24,7 +24,7 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     let composing = false;
     const measure = () => {
       if (composing) return;
-      const text = !!editor.textContent?.trim();
+      const text = !!editor.textContent.trim();
       const line = Number.parseFloat(getComputedStyle(editor).lineHeight);
       // The expanded editor itself fills the panel. Its paragraph boxes describe the actual text lines.
       const boxes = Array.from(editor.children).map((child) => child.getBoundingClientRect()).filter((box) => box.height > 0);
