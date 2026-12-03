@@ -138,11 +138,7 @@ export class BrowserWebContentsRegistry {
   }
 
   get registeredPartitions(): ReadonlySet<string> {
-    const partitions = new Set<string>();
-    for (const registered of this.sessionsByBrowserId.values()) {
-      partitions.add(registered.partition);
-    }
-    return partitions;
+    return new Set(Array.from(this.sessionsByBrowserId.values(), ({ partition }) => partition));
   }
 
   /** 这个页签登记过、用的是这份配置(建网页之前核对:网页只开在登记过的页签与配置里)。 */
@@ -211,7 +207,6 @@ export class BrowserWebContentsRegistry {
       if (registered.sessionId !== sessionId) continue;
       const webContents = this.webContentsByBrowserId.get(browserId);
       if (!webContents || webContents.isDestroyed()) continue;
-      if (webContents.isDestroyed()) continue;
       found.push({ browserId, webContents, at: this.lastActiveAt.get(browserId) ?? 0 });
     }
     return found.sort((a, b) => b.at - a.at).map(({ browserId, webContents }) => ({ browserId, webContents }));
@@ -242,7 +237,6 @@ export class BrowserWebContentsRegistry {
   openDevTools(browserId: string): boolean {
     const webContents = this.webContentsByBrowserId.get(browserId);
     if (!webContents || webContents.isDestroyed()) return false;
-    if (webContents.isDestroyed()) return false;
     webContents.openDevTools({ mode: 'detach' });
     return true;
   }
@@ -250,7 +244,6 @@ export class BrowserWebContentsRegistry {
   async captureScreenshotToClipboard(browserId: string): Promise<boolean> {
     const webContents = this.webContentsByBrowserId.get(browserId);
     if (!webContents || webContents.isDestroyed()) throw new Error('Browser is no longer available');
-    if (webContents.isDestroyed()) throw new Error('the browser tab was closed');
     const image = await webContents.capturePage();
     if (webContents.isDestroyed()) throw new Error('the browser tab was closed');
     if (image.isEmpty()) throw new Error('Browser screenshot is empty');
@@ -306,10 +299,7 @@ export class BrowserWebContentsRegistry {
     placement: BrowserPlacement
   ): void {
     webContents.setWindowOpenHandler((details) => {
-      if (webContents.isDestroyed()) { return { action: 'deny' }; }
-      if (!isSupportedBrowserNavigationUrl(details.url)) {
-        return { action: 'deny' };
-      }
+      if (webContents.isDestroyed() || !isSupportedBrowserNavigationUrl(details.url)) return { action: 'deny' };
       if (details.disposition === 'new-window' && isAllowedAuthPopupUrl(details.url)) {
         // window.open popups (OAuth sign-in flows) need a real child window in
         // the same partition so window.opener/postMessage keep working.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ComposerPermissionRequest } from '@gugu/session-ui/react/components';
-import type { AskSource, RecordCursor, Settlement, SessionpageSessionEvent, TimelineAfterResult } from '@gugu/session-core/session-record/contract';
+import type { AskSource, RecordCursor, Settlement, SessionpageSessionEvent } from '@gugu/session-core/session-record/contract';
 import { sessionpageSessionTimelineChannel } from '@shared/core/session-timeline/sessionTimelineEvents';
 import { appInstallAskOf } from '@shared/extensions/host-actions';
 import { deviceCapabilityAskOf } from '@shared/device-capability-ask';
@@ -12,11 +12,9 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { log } from '@renderer/utils/logger';
 import { answerAppInstall, answeredTooLate, appInstallWords, sessionWaitsOnApproval } from './app-install-approval';
 import { deviceCapabilityWords } from './device-capability-approval';
-import { latestAgentQuestion } from '@/lib/agentQuestion';
+import { latestAgentQuestion } from '../../../../lib/agents/agentQuestion';
 import { batchDiscontinuity, mergeSettlements } from '@/components/session-watch/agent-watch-store';
 
-const pendingHostAsk = (settlements: Readonly<Record<string, Settlement>>, sources: readonly AskSource[]): Settlement | null =>
-  Object.values(settlements).find((settlement) => settlement.origin && sources.includes(settlement.origin.source) && settlement.state === 'pending') ?? null;
 /** The host's approvals the band answers (an agent's question has its own card). */
 const HOST_APPROVALS: readonly AskSource[] = ['app-install', 'device-capability'];
 
@@ -36,11 +34,9 @@ export function useSessionHostAsk(
   held?: Readonly<Record<string, Settlement>> | null,
 ): Settlement | null {
   const [ask, setAsk] = useState<Settlement | null>(null);
-  const following = held === undefined || held === null;
-  const heldAsk = useMemo(
-    () => (following || !sessionId ? null : askOf(held, sources, includeDiscussion)),
-    [following, sessionId, held, sources, includeDiscussion],
-  );
+  const following = held == null;
+  const heldAsk = useMemo(() => held && sessionId ? askOf(held, sources, includeDiscussion) : null,
+    [sessionId, held, sources, includeDiscussion]);
   useEffect(() => {
     setAsk(null);
     if (!sessionId || !following) return;
@@ -51,10 +47,8 @@ export function useSessionHostAsk(
     };
     const there = rpcOn(machineRegistry.machineOf(sessionId));
     let close = () => undefined as void;
-    // @@@host-ask-reread - one snapshot + subscription per timeline generation. A batch that does not continue what is held
-    // (`batchDiscontinuity`: another epoch — a new session's stand-in replaced by its real record — or skipped seqs) is
-    // read again, by the same rule as the session page's own timeline (agent-watch-store `applyBatch`). A generation
-    // closed before its snapshot or subscription lands takes nothing, and closes the subscription it opened late.
+    // @@@host-ask-reread: one snapshot and subscription per epoch. Read again on skipped seqs or an epoch reset.
+    // A closed epoch drops its late snapshot and closes its late subscription.
     const open = () => {
       close();
       const subscriptionId = crypto.randomUUID();
@@ -62,7 +56,7 @@ export function useSessionHostAsk(
       let cursor: RecordCursor | null = null;
       // Listen first: an ask between the snapshot and the subscription must not slip past.
       const off = events.on(sessionpageSessionTimelineChannel, (event: SessionpageSessionEvent) => {
-        const result = event.result as TimelineAfterResult;
+        const result = event.result;
         if (!result.ok) {
           cursor = result.snapshot.cursor;
           take(mergeSettlements({}, result.snapshot.settlements));
@@ -102,9 +96,10 @@ export function useSessionHostAsk(
 }
 
 function askOf(settlements: Readonly<Record<string, Settlement>>, sources: readonly AskSource[], includeDiscussion: boolean): Settlement | null {
+  const matches = ({ origin }: Settlement) => origin && sources.includes(origin.source);
   return includeDiscussion
-    ? latestAgentQuestion(Object.fromEntries(Object.entries(settlements).filter(([, item]) => item.origin && sources.includes(item.origin.source))))
-    : pendingHostAsk(settlements, sources);
+    ? latestAgentQuestion(Object.fromEntries(Object.entries(settlements).filter(([, item]) => matches(item))))
+    : Object.values(settlements).find((item) => matches(item) && item.state === 'pending') ?? null;
 }
 
 /**
@@ -141,42 +136,30 @@ export function useHostAskBand(
           if (answeredTooLate(result)) toast({ title: translate('apps.consentNoLongerWaiting') });
         })
         .catch((error: unknown) => {
-          const title = hostAskResponseErrorTitle(error, translate, machine);
+          const title = error instanceof Error
+            ? 'code' in error && error.code === 'session_not_found'
+              ? translate('remoteHost.condition.sessionGone', { device: machine ?? translate('session.deviceLocal') })
+              : error.message
+            : String(error);
           toast({ title, variant: 'destructive' });
         });
     },
     [sessionId, itemId, install, capability, machine, translate]
   );
-  const request = hostAskRequest(ask, install, capability, translate, machine);
-  return request ? { request, resolve } : null;
-}
-
-type HostAskTranslate = ReturnType<typeof useSessionMessages>['translate'];
-
-function hostAskResponseErrorTitle(error: unknown, translate: HostAskTranslate, machine: string | undefined): string {
-  return error instanceof Error && 'code' in error && error.code === 'session_not_found'
-    ? translate('remoteHost.condition.sessionGone', { device: machine ?? translate('session.deviceLocal') })
-    : error instanceof Error ? error.message : String(error);
-}
-
-function hostAskRequest(
-  ask: Settlement | null,
-  install: ReturnType<typeof appInstallAskOf>,
-  capability: ReturnType<typeof deviceCapabilityAskOf>,
-  translate: HostAskTranslate,
-  machine: string | undefined,
-): ComposerPermissionRequest | null {
   if (!ask || (!install && !capability)) return null;
   const words = install ? appInstallWords(install, translate, machine) : deviceCapabilityWords(capability!, translate, machine);
   return {
-    requestId: ask.itemId,
-    title: words.title,
-    statusLabel: translate('composer.awaitingApproval'),
-    options: (ask.options ?? []).map((option) => ({
-      optionId: option.optionId,
-      name: option.name,
-      kind: option.kind ?? '',
-      label: words.label(option.optionId),
-    })),
+    resolve,
+    request: {
+      requestId: ask.itemId,
+      title: words.title,
+      statusLabel: translate('composer.awaitingApproval'),
+      options: (ask.options ?? []).map((option) => ({
+        optionId: option.optionId,
+        name: option.name,
+        kind: option.kind ?? '',
+        label: words.label(option.optionId),
+      })),
+    },
   };
 }

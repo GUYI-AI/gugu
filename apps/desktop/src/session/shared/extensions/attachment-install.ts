@@ -26,14 +26,13 @@ export interface AttachmentPackage {
 }
 
 /** The columns of the card's message an install reads (the phone reads them from `chat.messages_view`, as the person). */
-export const PACKAGE_MESSAGE_SELECT = 'id,sender_user_id,content,file_item_id,file_version,file_blob_id';
+export const PACKAGE_MESSAGE_SELECT = 'id,sender_user_id,content,file_item_id,file_blob_id';
 export interface PackageMessageRow {
   id: string;
   /** null once the sender deleted their account (gugu-supabase 20260721100000). */
   sender_user_id: string | null;
   content: string;
   file_item_id: string | null;
-  file_version: number | null;
   file_blob_id: string | null;
 }
 
@@ -220,9 +219,10 @@ function consentPlanFor(installed: InstalledApp | undefined, publisher: string, 
 
 /** What the consent sheet says of a chat package (both hosts): who sent it, and what installed here it would replace. */
 export function attachmentSheetSource(publisherName: string | null | undefined, plan: AttachmentInstallPlan): AttachmentSheetSource {
+  const { replaces, over } = plan.kind === 'ask' ? plan : {};
   return {
     from: publisherName ?? '',
-    ...(plan.kind === 'ask' && plan.replaces !== undefined ? { replaces: plan.replaces } : {}),
-    ...(plan.kind === 'ask' && plan.over ? { over: plan.over } : {}),
+    ...(replaces !== undefined ? { replaces } : {}),
+    ...(over ? { over } : {}),
   };
 }

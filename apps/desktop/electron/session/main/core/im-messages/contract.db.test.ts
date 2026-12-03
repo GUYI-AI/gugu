@@ -6,7 +6,7 @@ import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessageWrite } from '@shared/core/im-messages'
 import { createImMessageStore } from './store'
-import { createLocalMessageStore } from '../../../../../src/lib/localMessageStore'
+import { createLocalMessageStore } from '../../../../../src/lib/messages/localMessageStore'
 
 vi.mock('@main/db/client', () => ({ db: {}, sqlite: {} }))
 
@@ -288,18 +288,6 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     expect(ids((await store.page(account, { chatId: 'observer', limit: 10 })).rows)).toEqual(['observer-history'])
     await store.ingest(account, { writes: [], revisions: [{ revision: '7', writes: [{ type: 'deleteChat', chatId: 'source' }] }] })
     expect((await store.page(account, { chatId: 'observer', limit: 10 })).rows).toEqual([])
-  })
-
-  it('clears one account history durably without admitting an older in-flight page', async () => {
-    await setup()
-    await store.ingest(account, batch(message('old', 'orchid old', 1), message('new', 'orchid new', 2, { created_at: '2026-11-14T00:00:01Z' })))
-    await store.ingest('peer', batch(message('peer-old', 'orchid old', 1)))
-    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', clearedAt: '2026-11-14T00:00:00Z', revision: '9007199254740993' } }], revisions: [] })
-    expect(ids((await store.page(account, { chatId: 'chat-a', limit: 20 })).rows)).toEqual(['new'])
-    expect(ids((await store.page('peer', { chatId: 'chat-a', limit: 20 })).rows)).toEqual(['peer-old'])
-    const reopened = rig.reopen()
-    await reopened.ingest(account, batch(message('late-old', 'orchid resurrected', 3)))
-    expect(ids(await reopened.windows(account, ['chat-a'], 20))).toEqual(['new'])
   })
 
   // @@@range-ev

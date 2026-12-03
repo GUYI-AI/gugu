@@ -4,7 +4,7 @@ import '@gugu/core/shared/ui/chatModels';
 import '@gugu/core/local/state/agentFileBoundary';
 import './session-name';
 import '@main/core/host-locale';
-import '@main/core/apps/app-program-access';
+import './app-session-calls';
 import { isActivityAction, runActivityAction } from '../activity/actions';
 import './tab-hygiene';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
@@ -32,7 +32,6 @@ import {
 import './session-deferred-messages';
 import './child-harness-default';
 import { platformOptionId } from '@shared/platform-model-id';
-import '../apps/apps-root';
 import {
   listLocalHarnesses,
   listLocalModels,
@@ -81,6 +80,7 @@ export {
   openSessionAppPagesOfApp,
   setRemotePaneOpener,
   setRemoteSessionViewers,
+  setTabAppManifestReader,
   showSessionAppPageOnDesktop,
 } from './orchestration/tab-actions';
 export { messageSessionDeliveryFrom, messageSessionFrom } from './orchestration/message-delivery';

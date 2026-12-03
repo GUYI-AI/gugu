@@ -1,3 +1,4 @@
+import { setAppBridgeHost } from '../app-pages/bridge-host';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 
@@ -8,7 +9,7 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (name: string, fn: (event: unknown, raw: unknown) => Promise<unknown>) => handlers.set(name, fn), on: vi.fn() },
   webContents: { fromId: (id: number) => ({ id, isDestroyed: () => false, hostWebContents: { id: 42 }, session: {}, once: vi.fn(), on: vi.fn(), send: vi.fn() }) },
 }));
-vi.mock('@main/core/apps/app-session', () => ({ appIdForSession: () => 'workspace', isAppSessionConfigured: () => true }));
+vi.mock('../app-pages/partitions', () => ({ appIdForSession: () => 'workspace', isAppSessionConfigured: () => true }));
 vi.mock('@main/core/apps/app-background-registry', () => ({ appBackgroundWebContentsId: () => null }));
 vi.mock('@main/core/apps/apps-root', () => ({ appsService: () => ({
   grantedCapabilities: () => [], hasCapability: () => false, isEnabled: () => true,
@@ -16,7 +17,7 @@ vi.mock('@main/core/apps/apps-root', () => ({ appsService: () => ({
 }) }));
 vi.mock('@main/core/apps/app-files', () => ({ resourceChatOf: async (id: string) => id }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-const { bindAppSurface, registerAppBridge, setAppBridgeHost } = await import('./app-bridge');
+const { bindAppSurface, registerAppBridge } = await import('./app-bridge');
 const { EXTENSION_BRIDGE_CHANNEL } = await import('@shared/extensions/bridge-protocol');
 const { HOST_CALLS } = await import('@shared/extensions/host-calls');
 registerAppBridge();

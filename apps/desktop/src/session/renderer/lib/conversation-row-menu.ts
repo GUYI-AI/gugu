@@ -116,15 +116,15 @@ export function hasUnreadInRows(rows: readonly Pick<ChatItem, 'first_unread' | '
   return rows.some(chatHasUnread)
 }
 
-/** Personal list actions do not archive the task, leave its group or remove its contact. */
+/** Hiding a row is this device's own; it does not archive the task, leave its group or remove its contact. */
 export function conversationCanHide(kind: string | null): boolean {
   return kind === 'dm' || kind === 'group' || kind === 'topic'
 }
-export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window' | 'delete-chat'
-/** `agent`: the DM's peer is an Agent, whose history is its task's: no clearing. `canArchive`: it is my active Agent. */
+export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window'
+/** `canArchive`: it is my active Agent. */
 export type PersonalConversationMenuState = {
-  canDelete: boolean; pinned?: boolean; pinnedToSidebar?: boolean; notificationsMuted?: boolean
-  hasUnread: boolean; agent?: boolean; canRenameAgent?: boolean; canArchive?: boolean
+  canHide: boolean; pinned?: boolean; pinnedToSidebar?: boolean; notificationsMuted?: boolean
+  hasUnread: boolean; canRenameAgent?: boolean; canArchive?: boolean
   /** The conversation is a block of a split screen: 取消并排 takes it off the screen (session-menu.ts has the same row). */
   inSplit?: boolean
   /** The conversation can open in a window of its own (screen-layout openInWindow; desktop rows only). */
@@ -137,7 +137,7 @@ export function personalConversationMenu(state: PersonalConversationMenuState): 
     { id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read', disabled: !state.hasUnread },
     { id: 'notifications', label: messaging(state.notificationsMuted ? 'chatList.enableNotifications' : 'chatList.disableNotifications'), icon: 'bell' },
   ]
-  if (state.canDelete) items.push({ id: 'hide-chat', label: messaging('chatList.hide'), icon: 'hide' })
+  if (state.canHide) items.push({ id: 'hide-chat', label: messaging('chatList.hide'), icon: 'hide' })
   if (state.canRenameAgent) items.push({ id: 'rename-agent', label: { ns: 'contacts', key: 'agentName.editAction' }, icon: 'rename' })
   // The agent's archive, as its tab, sidebar row and contacts row name it (session-menu.ts).
   if (state.canArchive) items.push({ id: 'archive', label: { ns: 'session', key: 'session.archiveTaskTitle' }, icon: 'archive' })
@@ -145,6 +145,5 @@ export function personalConversationMenu(state: PersonalConversationMenuState): 
   // A window of its own: now and then, to keep an eye on a conversation beside the main window — the same row as a task's
   // (session-menu.ts). A topic's only entry to it (design 12-02: a click opens the topic in place, so no double-click).
   if (state.canOpenWindow) items.push({ id: 'open-window', label: { ns: 'session', key: 'screen.openInWindow' }, icon: 'window', fold: true })
-  if (state.canDelete && !state.agent) items.push({ id: 'delete-chat', label: messaging('chatList.clearHistory'), icon: 'trash', danger: true })
   return items
 }

@@ -16,7 +16,7 @@ import { AVATAR_PALETTE, avatarColorIndex, type AvatarTheme } from '@gugu/core/s
 import { agentBeamSvg, isLookAvatarUrl } from '@gugu/core/shared/ui/agentFace.mjs'
 import { normalizeAvatarUrl, reportInvalidAvatarUrl } from '@gugu/core/shared/ui/avatarUrl'
 import { readAvatarTheme } from '../avatarTheme'
-import { withoutBlend } from '../notionistsBlend'
+import { withoutBlend } from '../people/notionistsBlend'
 
 type FaceIdentity = {
   id: string | null | undefined

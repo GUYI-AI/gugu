@@ -52,15 +52,14 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
   }
   await reconcile()
 
+  const requirePermit = (permit) => {
+    if (!permit?.ok) throw failure(permit?.code ?? 'not_granted', permit?.message ?? 'Phone capability permission has changed')
+  }
   const check = async (agent, groups, signal, requirements = []) => {
-    if (!groups.length && !requirements.length) return
-    const permit = await nativeCall('permissions.check', { groups: [...new Set(groups)], requirements }, signal, { ownerId, sessionId: agent.sessionId })
-    if (!permit?.ok) throw failure(permit?.code ?? 'not_granted', permit?.message ?? 'Phone capability permission has changed')
+    if (groups.length || requirements.length) requirePermit(await nativeCall('permissions.check', { groups: [...new Set(groups)], requirements }, signal, { ownerId, sessionId: agent.sessionId }))
   }
-  const preflight = async (agent, groups, signal) => {
-    const permit = await nativeCall('permissions.preflight', { groups: [...new Set(groups)] }, signal, { ownerId, sessionId: agent.sessionId })
-    if (!permit?.ok) throw failure(permit?.code ?? 'not_granted', permit?.message ?? 'Phone capability permission has changed')
-  }
+  const preflight = async (agent, groups, signal) =>
+    requirePermit(await nativeCall('permissions.preflight', { groups: [...new Set(groups)] }, signal, { ownerId, sessionId: agent.sessionId }))
   const input = (name, raw) => {
     const action = phoneActionByName(name)
     if (!action) throw failure('unknown_action', `This phone has no ${name} action`)

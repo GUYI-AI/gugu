@@ -271,8 +271,8 @@ describe('Agent card resource access', () => {
 
   it('names the other owner and says it cannot be viewed, without opening a task', async () => {
     await renderCard(false, { ...CARD, files: [
-      { itemId: 'brief', version: 1, name: 'brief.pdf', mimeType: 'application/pdf', sizeBytes: 12 },
-      { itemId: 'notes', version: 2, name: 'notes.txt', mimeType: 'text/plain', sizeBytes: 4 },
+      { itemId: 'brief', name: 'brief.pdf', mimeType: 'application/pdf', sizeBytes: 12 },
+      { itemId: 'notes', name: 'notes.txt', mimeType: 'text/plain', sizeBytes: 4 },
     ] })
     const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
     expect(card.tagName).toBe('DIV')
@@ -312,10 +312,10 @@ describe('Agent card resource access', () => {
     expect(cardOpen.open).not.toHaveBeenCalled()
   })
 
-  // A task's attachments are versions in its agent's DM folder: the phone opens them by id, as it opens any chat file.
-  it('opens a task attachment with the chat file opener, by its id and version, without opening the topic', async () => {
+  // A task's attachments are files in its agent's DM folder: the phone opens them by id, as it opens any chat file.
+  it('opens a task attachment with the chat file opener, by its id, without opening the topic', async () => {
     const onOpenTopic = vi.fn(), onOpenFile = vi.fn()
-    const files = [{ itemId: 'brief', version: 2, name: 'brief.csv', mimeType: 'text/csv', sizeBytes: 12 }]
+    const files = [{ itemId: 'brief', name: 'brief.csv', mimeType: 'text/csv', sizeBytes: 12 }]
     await renderWithAppProviders(harness, createNode(MessageBubble, {
       msg: message({ id: 'card-1', is_mine: true, content_type: 'card', content: serializeComposerCard({ ...CARD, files }) }),
       onReaction: vi.fn(), memberReadSeqs: {}, onQuote: vi.fn(), onForward: vi.fn(), onDelete: vi.fn(), compactMobile: true, onOpenTopic, onOpenFile,
@@ -325,7 +325,7 @@ describe('Agent card resource access', () => {
     const file = card.querySelector<HTMLElement>('[data-testid="agent-card-file"]')!
     expect(file.textContent).toBe('brief.csv')
     await act(async () => { file.click() })
-    expect(onOpenFile).toHaveBeenCalledWith({ kind: 'file', fileName: 'brief.csv', mimeType: 'text/csv', sizeBytes: 12, source: { kind: 'item', itemId: 'brief', version: 2 } })
+    expect(onOpenFile).toHaveBeenCalledWith({ kind: 'file', fileName: 'brief.csv', mimeType: 'text/csv', sizeBytes: 12, source: { kind: 'item', itemId: 'brief' } })
     expect(onOpenTopic).not.toHaveBeenCalled()
     await act(async () => { card.click() })
     expect(onOpenTopic).toHaveBeenCalledWith('card-1')

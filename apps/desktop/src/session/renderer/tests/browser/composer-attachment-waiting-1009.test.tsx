@@ -65,3 +65,34 @@ it('keeps screenshot quality on the second line, stops preview propagation and l
   await until('quality action locked', () => quality.disabled);
   quality.click(); expect(changed).toHaveBeenCalledTimes(1);
 });
+
+// Read-only is decided when a message is sent: each chip has a 「只读」 toggle, off until pressed, that never opens the preview.
+it('gives each attachment a read-only toggle, off by default, that says what it means and stops preview propagation', async () => {
+  host = document.createElement('div'); host.className = 'gugu-skin'; host.style.width = '400px'; document.body.appendChild(host); root = createRoot(host);
+  const toggled = vi.fn(), viewed = vi.fn();
+  const render = (readOnly: boolean, disabled = false) => root!.render(<SessionLocalizationProvider><ChatComposer disabled={disabled}
+    attachments={[{ id: 'deck', name: 'deck.pdf', kind: 'file', mimeType: 'application/pdf', meta: '2 MB', readOnly }]}
+    onAttachmentReadOnlyChange={toggled} onViewAttachment={viewed} onSubmit={() => {}} />
+  </SessionLocalizationProvider>);
+  render(false);
+  await until('read-only toggle mounted', () => !!host!.querySelector('[data-slot="composer-attachment-read-only"]'));
+  const toggle = host.querySelector<HTMLButtonElement>('[data-slot="composer-attachment-read-only"]')!;
+  expect(toggle.textContent).toMatch(/^(Read-only|只读)$/);
+  expect(toggle.title).toMatch(/nobody can change it|谁都改不了/);
+  expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  toggle.click();
+  expect(toggled).toHaveBeenCalledExactlyOnceWith('deck'); expect(viewed).not.toHaveBeenCalled();
+  render(true);
+  await until('read-only toggle pressed', () => toggle.getAttribute('aria-pressed') === 'true');
+  render(true, true);
+  await until('read-only toggle locked while the composer is disabled', () => toggle.disabled);
+  toggle.click(); expect(toggled).toHaveBeenCalledTimes(1);
+});
+
+it('has no read-only toggle where the host does not take one', async () => {
+  host = document.createElement('div'); host.className = 'gugu-skin'; document.body.appendChild(host); root = createRoot(host);
+  root.render(<SessionLocalizationProvider><ChatComposer attachments={[{ id: 'deck', name: 'deck.pdf', kind: 'file', meta: '2 MB' }]}
+    onAttachmentsChange={() => {}} onSubmit={() => {}} /></SessionLocalizationProvider>);
+  await until('chip mounted', () => !!host!.querySelector('[data-slot="composer-attachment"]'));
+  expect(host.querySelector('[data-slot="composer-attachment-read-only"]')).toBeNull();
+});

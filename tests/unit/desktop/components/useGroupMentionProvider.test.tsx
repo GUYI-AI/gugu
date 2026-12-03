@@ -30,7 +30,7 @@ vi.mock('@renderer/lib/chat/local-session-mention-provider', () => ({
 }))
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
-  useTranslation: () => ({ t: (key: string, values?: { version: number }) => values ? `${key} ${values.version}` : key }),
+  useTranslation: () => ({ t: (key: string) => key }),
 }))
 
 type ProviderProps = Parameters<typeof useGroupMentionProvider>[0]
@@ -101,7 +101,7 @@ describe('useGroupMentionProvider', () => {
     expect(await provider.search('Worker')).toEqual([])
   })
 
-  it('keeps group membership annotations and versioned file references in resolved pills', async () => {
+  it('keeps group membership annotations and file references in resolved pills', async () => {
     await render()
     const { mentionProvider, pickOf } = getProvider()
     const direct = mentionProvider.resolve('aid:agent', 'Worker')
@@ -114,9 +114,9 @@ describe('useGroupMentionProvider', () => {
     expect(io.resolveSession).toHaveBeenCalledExactlyOnceWith('session')
     expect(await mentionProvider.resolveSession('unknown')).toBeNull()
 
-    const file = groupFileLink('11111111-2222-4333-8444-555555555555', { version: 2 })
+    const file = groupFileLink('11111111-2222-4333-8444-555555555555')
     expect(mentionProvider.resolve(file, 'Report')).toEqual({
-      id: file, label: file, name: 'Report', kind: 'file', description: 'Report (filePill.picked 2)',
+      id: file, label: file, name: 'Report', kind: 'file', description: 'Report',
     })
     expect(mentionProvider.resolve('other', 'Report')).toBeNull()
   })

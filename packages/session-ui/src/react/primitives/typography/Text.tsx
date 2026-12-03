@@ -1,6 +1,6 @@
 import { cx } from '@session-ui/styles/utilities/cx';
 import * as React from 'react';
-import { textVariants, type TextVariantProps } from './typography.variants';
+import { textVariants, type TextVariantProps } from './typography.variants.css';
 
 type AsProp<C extends React.ElementType> = { as?: C };
 

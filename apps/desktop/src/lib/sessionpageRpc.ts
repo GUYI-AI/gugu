@@ -1,4 +1,5 @@
 import type { RpcRouter } from '@main/rpc'
+import { observeHostClock } from './devices/hostClocks'
 import type { RemoteLibraryTransport } from '@renderer/features/apps/apps-host'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { invokePhoneHost } from '../mobile/local-agent/phoneHostRpc'
@@ -14,9 +15,10 @@ import { openPhoneSessionHostPipe } from '@/lib/remoteSessionHost'
 import { machineClient } from '@renderer/lib/machine-clients'
 import { desktopIpc } from '@/platform/desktopIpc'
 import { SESSION_HOST_RPC } from '@/session/shared/lib/ipc/session-host-device-frames'
+import { SESSION_SHELL_CHANNELS } from '@/session/shared/lib/ipc/shell-port'
 import { createRPCClient } from '@/session/shared/lib/ipc/rpc'
 import { rpcOn } from '@/session/renderer/lib/ipc'
-import { linkChangesOf } from '@/session/shared/remote-sessions/session-list-sync'
+import { linkChangesOf } from '@renderer/lib/remote-sessions/session-list-sync'
 import {
   createSessionHostClient,
   SESSION_HOST_CLIENT_HEARTBEAT_MS,
@@ -160,8 +162,10 @@ export function phoneLibraryTransport(deviceId: string): RemoteLibraryTransport 
 function once(deviceId: string) {
   return createRPCClient<RpcRouter>(async (channel, ...args) => {
     if (!reachable(deviceId)) throw new SessionpageRpcError('unreachable', translateSessionMessage('deviceScope.unreachable', { device: deviceId.slice(0, 8) }))
-    const reply = await callDeviceRpc<{ value: unknown; protocol?: number }>(deviceId, SESSION_HOST_RPC.call,
+    const sentAt = Date.now()
+    const reply = await callDeviceRpc<{ value: unknown; protocol?: number; now?: number }>(deviceId, SESSION_HOST_RPC.call,
       { channel, args, protocol: REMOTE_PROTOCOL_VERSION }, { timeoutMs: 12_000 })
+    observeHostClock(deviceId, reply.result?.now, sentAt, Date.now())
     if (reply.error) throw new SessionpageRpcError(reply.error.code, reply.error.message)
     return reply.result?.value
   })
@@ -325,6 +329,16 @@ export function fetchCreateModels(
 /** **在那台机器上开一条新会话。**只在用户点了发送之后调 —— 它会在对方机器上起一个 agent 进程。 */
 export function createSession(deviceId: string, request: SessionpageSessionCreateRequest): Promise<SessionpageSessionCreateResult> {
   return value(rpc(deviceId).sessionTimeline.sessionCreate(request))
+}
+
+/**
+ * The chat of a session's agent with its owner (its DM) on that machine, made when there is none: where the person's
+ * files for that session go. The same door the desktop's own task page asks (`ensureAgentAddress`).
+ */
+export async function ensureAgentChatOn(deviceId: string, input: { projectId: string; sessionId: string }): Promise<string> {
+  const address = await host(deviceId).api.invoke(SESSION_SHELL_CHANNELS.ensureAgentAddress, input) as { chatId?: unknown } | null
+  if (typeof address?.chatId !== 'string' || !address.chatId) throw new SessionpageRpcError('failed', 'The agent chat of this session is not available')
+  return address.chatId
 }
 
 /** A fresh read of the same per-computer list, e.g. an App looking up the agent it just started. */

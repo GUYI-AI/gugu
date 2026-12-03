@@ -57,10 +57,7 @@ function awaitsPerson(hold: Hold | null): boolean {
   return hold?.reason === 'start-failed' && hold.awaitsPerson === true
 }
 
-/**
- * The backend answered again after an outage: a session a start failure left holding rows starts once more, the same
- * `start` a person's retry sends (a start that is already running is unchanged). Never a failure only the person resolves.
- */
+/** Retry an outage-held batch when the backend returns, unless a person must resolve the failure. */
 export function shouldStartAfterOutage(state: Life, q: PendingView): boolean {
   return state.kind === 'failed' && state.hold.reason === 'start-failed' && !awaitsPerson(state.hold) && q.queued.length > 0
 }
@@ -68,12 +65,8 @@ export function shouldStartAfterOutage(state: Life, q: PendingView): boolean {
 /** The same durable predicate is used after teardown and after a crash before deliver was stepped. */
 export function shouldStartOnHydrate(state: Life, q: PendingView): boolean {
   switch (state.kind) {
-    case 'failed':
-    case 'dormant': return hasStartableRow(state.hold, q)
-    case 'starting':
-    case 'ready':
-    case 'stopping':
-    case 'archived': return false
+    case 'failed': case 'dormant': return hasStartableRow(state.hold, q)
+    case 'starting': case 'ready': case 'stopping': case 'archived': return false
     default: return assertNever(state)
   }
 }
@@ -89,9 +82,9 @@ function unknownRows(seqs: readonly Seq[]): Effect[] {
     { e: 'report-failure', seqs, cause: OUTCOME_UNKNOWN }] : []
 }
 
-function start(ctx: StepContext, clearHold: boolean, told: Seq | null = null): Transition {
-  const [next, effects] = running(ctx.next, { at: 'identity', have: {} }, told)
-  return [next, clearHold ? [{ e: 'write-hold', hold: null }, ...effects] : effects]
+function start(ctx: StepContext, clearHold: boolean, told: Seq | null = null, before: readonly Effect[] = []): Transition {
+  const [next, run] = running(ctx.next, { at: 'identity', have: {} }, told)
+  return [next, clearHold ? [...before, { e: 'write-hold', hold: null }, ...run] : [...before, ...run]]
 }
 
 /** v3.1 #9: any non-archived state × fault → failed. In-flight rows become unknown; queued rows never left. */
@@ -128,9 +121,7 @@ function destination(event: InterruptEvent, q: PendingView): Destination {
     case 'sign-out': return { kind: 'held', hold: { reason: 'sign-out', ownerUserId: event.ownerUserId, prior: null } }
     case 'archive': return { kind: 'archived' }
     case 'delete': return { kind: 'deleted' }
-    case 'version-switch':
-    case 'idle-reap':
-    case 'reconfigure': return { kind: 'rest', wakeAfter: false }
+    case 'version-switch': case 'idle-reap': case 'reconfigure': return { kind: 'rest', wakeAfter: false }
     default: return assertNever(event)
   }
 }
@@ -141,12 +132,10 @@ function tighten(current: Destination, event: InterruptEvent, q: PendingView): D
       return event.reason === 'version-switch' || event.reason === 'idle-reap' || event.reason === 'reconfigure' ? current : destination(event, q)
     case 'held':
       if (event.reason === 'archive' || event.reason === 'delete') return destination(event, q)
-      if (current.hold.reason === 'user-stop' && event.reason === 'sign-out') {
-        return { kind: 'held', hold: { reason: 'sign-out', ownerUserId: event.ownerUserId, prior: current.hold } }
-      }
-      // v3.1 #7: sign-out outranks a failure hold.
-      if (current.hold.reason === 'start-failed' && event.reason === 'sign-out') {
-        return { kind: 'held', hold: { reason: 'sign-out', ownerUserId: event.ownerUserId, prior: null } }
+      // v3.1 #7: sign-out outranks a failure hold and remembers a person's stop.
+      if (event.reason === 'sign-out' && (current.hold.reason === 'user-stop' || current.hold.reason === 'start-failed')) {
+        return { kind: 'held', hold: { reason: 'sign-out', ownerUserId: event.ownerUserId,
+          prior: current.hold.reason === 'user-stop' ? current.hold : null } }
       }
       return current
     case 'archived': return event.reason === 'delete' ? { kind: 'deleted' } : current
@@ -199,24 +188,29 @@ function advance(state: Extract<Life, { kind: 'starting' }>, out: StageResult, q
   }
 }
 
-function stepDormantInterrupt(state: Extract<Life, { kind: 'dormant' }>, event: InterruptEvent, q: PendingView): Transition {
+function interruptIdle(state: Extract<Life, { kind: 'dormant' | 'failed' }>, event: InterruptEvent, q: PendingView): Transition {
+  const teardown = () => state.kind === 'failed' ? residueTeardown(state) : []
   switch (event.reason) {
     case 'user-stop': {
+      if (state.kind === 'failed') return unchanged(state)
       if (state.hold?.reason === 'sign-out') return protocol(state, event)
       if (state.hold) return unchanged(state)
-      const hold = { reason: 'user-stop' as const, barrier: maxSeq(q) }
+      const hold: Hold = { reason: 'user-stop', barrier: maxSeq(q) }
       return [seal({ ...state, hold }), [{ e: 'write-hold', hold }]]
     }
     case 'sign-out': {
-      if (state.hold?.reason === 'sign-out') return unchanged(state)
-      const hold = { reason: 'sign-out' as const, ownerUserId: event.ownerUserId, prior: state.hold }
+      if (state.kind === 'failed' || state.hold?.reason === 'sign-out') return unchanged(state)
+      const hold: Hold = { reason: 'sign-out', ownerUserId: event.ownerUserId, prior: state.hold }
       return [seal({ ...state, hold }), [{ e: 'write-hold', hold }]]
     }
-    case 'archive': return [seal({ kind: 'archived' }), [...archivedRows(q), { e: 'write-hold', hold: null }, { e: 'end-dependents' }]]
-    case 'delete': return [seal({ kind: 'archived' }), [{ e: 'end-dependents' }, { e: 'remove' }]]
-    case 'version-switch':
-    case 'idle-reap':
-    case 'reconfigure': return unchanged(state)
+    case 'archive': return [seal({ kind: 'archived' }), [...teardown(), ...archivedRows(q), { e: 'write-hold', hold: null }, { e: 'end-dependents' }]]
+    case 'delete': return [seal({ kind: 'archived' }), [...teardown(), { e: 'end-dependents' }, { e: 'remove' }]]
+    // 2026-10-02: switching away from a delisted model must be able to recover a failed session.
+    // A new configuration clears a failed run's leftovers before the session restarts.
+    case 'reconfigure': return state.kind === 'failed'
+      ? [seal({ kind: 'dormant', hold: null, lastExit: null }), [...teardown(), { e: 'write-hold', hold: null }]]
+      : unchanged(state)
+    case 'version-switch': case 'idle-reap': return unchanged(state)
     default: return assertNever(event)
   }
 }
@@ -232,11 +226,10 @@ function resumeDormantOwner(state: Extract<Life, { kind: 'dormant' }>, event: Ex
 
 function stepDormant(state: Extract<Life, { kind: 'dormant' }>, event: RowlessEvent, q: PendingView, ctx: StepContext): Transition {
   switch (event.k) {
-    case 'deliver': return state.hold?.reason === 'sign-out' ? unchanged(state) : start(ctx, state.hold !== null)
-    case 'start':
-      if (state.hold?.reason === 'sign-out') return protocol(state, event)
-      return start(ctx, true)
-    case 'interrupt': return stepDormantInterrupt(state, event, q)
+    case 'deliver': case 'start':
+      if (state.hold?.reason === 'sign-out') return event.k === 'deliver' ? unchanged(state) : protocol(state, event)
+      return start(ctx, event.k === 'start' || state.hold !== null)
+    case 'interrupt': return interruptIdle(state, event, q)
     case 'signed-in': return resumeDormantOwner(state, event, q, ctx)
     case 'fault': return faulted(state, event, q)
     case 'stage-ok': case 'stage-fail': case 'receipt': case 'turn-busy': case 'turn-idle': case 'exit': case 'settled': case 'restore':
@@ -245,28 +238,14 @@ function stepDormant(state: Extract<Life, { kind: 'dormant' }>, event: RowlessEv
   }
 }
 
-function stepFailedInterrupt(state: Extract<Life, { kind: 'failed' }>, event: InterruptEvent, q: PendingView): Transition {
-  switch (event.reason) {
-    case 'archive': return [seal({ kind: 'archived' }), [...residueTeardown(state), ...archivedRows(q), { e: 'write-hold', hold: null }, { e: 'end-dependents' }]]
-    case 'delete': return [seal({ kind: 'archived' }), [...residueTeardown(state), { e: 'end-dependents' }, { e: 'remove' }]]
-    // A new configuration is the way out of a failure (switch away from a delisted model, 2026-10-02): the
-    // failed run's leftovers go and the session rests; the reconfigure then starts it on the new configuration.
-    case 'reconfigure': return [seal({ kind: 'dormant', hold: null, lastExit: null }), [...residueTeardown(state), { e: 'write-hold', hold: null }]]
-    case 'user-stop': case 'sign-out': case 'version-switch': case 'idle-reap': return unchanged(state)
-    default: return assertNever(event)
-  }
-}
-
-function retryFailed(state: Extract<Life, { kind: 'failed' }>, event: Extract<RowlessEvent, { k: 'deliver' | 'start' }>, ctx: StepContext): Transition {
-  if (event.k === 'deliver' && awaitsPerson(state.hold)) return unchanged(state)
-  const [next, run] = start(ctx, true, state.hold.reason === 'start-failed' ? state.hold.barrier : null)
-  return [next, [...residueTeardown(state), ...run]]
-}
-
 function stepFailed(state: Extract<Life, { kind: 'failed' }>, event: RowlessEvent, q: PendingView, ctx: StepContext): Transition {
   switch (event.k) {
-    case 'deliver': case 'start': return retryFailed(state, event, ctx)
-    case 'interrupt': return stepFailedInterrupt(state, event, q)
+    case 'deliver': case 'start': {
+      if (event.k === 'deliver' && awaitsPerson(state.hold)) return unchanged(state)
+      const told = state.hold.reason === 'start-failed' ? state.hold.barrier : null
+      return start(ctx, true, told, residueTeardown(state))
+    }
+    case 'interrupt': return interruptIdle(state, event, q)
     case 'signed-in': return unchanged(state)
     case 'fault': return faulted(state, event, q)
     case 'stage-ok': case 'stage-fail': case 'receipt': case 'turn-busy': case 'turn-idle': case 'exit': case 'settled': case 'restore':
@@ -288,7 +267,7 @@ function startFailed(state: Extract<Life, { kind: 'starting' }>, event: Extract<
     ...(untold.length ? [{ e: 'report-failure' as const, seqs: untold, cause }] : [])]]
 }
 
-function stepStarting(state: Extract<Life, { kind: 'starting' }>, event: RowlessEvent, q: PendingView, _ctx: StepContext): Transition {
+function stepStarting(state: Extract<Life, { kind: 'starting' }>, event: RowlessEvent, q: PendingView): Transition {
   switch (event.k) {
     case 'deliver': case 'start': return unchanged(state)
     case 'stage-ok': return advance(state, event.out, q)
@@ -315,8 +294,8 @@ function readyReceipt(state: Extract<Life, { kind: 'ready' }>, event: Extract<Ro
   const effects = receiptEffects(event)
   // #552: the row is back in the queue and this run's channel is gone: like an exit, but the row is its head.
   if (event.result === 'channel-lost') {
-    const [next, run] = start(ctx, false)
-    return [next, [...effects, { e: 'teardown', gen: state.gen, have: state.have }, ...run]]
+    effects.push({ e: 'teardown', gen: state.gen, have: state.have })
+    return start(ctx, false, null, effects)
   }
   if (event.result === 'accepted' && state.have.channel.timing === 'idle-only') {
     return [seal({ ...state, admission: { kind: 'busy' } }), effects]
@@ -330,8 +309,7 @@ function readyExit(state: Extract<Life, { kind: 'ready' }>, event: Extract<Rowle
   const effects: Effect[] = state.admission.kind === 'awaiting' ? unknownRows([state.admission.seq]) : []
   effects.push({ e: 'teardown', gen: state.gen, have: state.have })
   if (head(q) === null) return [seal({ kind: 'dormant', hold: null, lastExit: event.exit }), effects]
-  const [next, run] = start(ctx, false)
-  return [next, [...effects, ...run]]
+  return start(ctx, false, null, effects)
 }
 
 /** An interrupt while ready: an idle reap waits for an idle, empty session; anything else stops it. */
@@ -346,12 +324,10 @@ function stepReady(state: Extract<Life, { kind: 'ready' }>, event: RowlessEvent,
     case 'deliver': return readyDeliver(state, event, q)
     case 'start': return unchanged(state)
     case 'receipt': return readyReceipt(state, event, q, ctx)
-    case 'turn-busy':
+    case 'turn-busy': case 'turn-idle':
       if (state.have.channel.timing !== 'idle-only') return protocol(state, event)
+      if (event.k === 'turn-idle') return state.admission.kind === 'busy' ? pump(state, q) : unchanged(state)
       return state.admission.kind === 'free' ? [seal({ ...state, admission: { kind: 'busy' } }), []] : unchanged(state)
-    case 'turn-idle':
-      if (state.have.channel.timing !== 'idle-only') return protocol(state, event)
-      return state.admission.kind === 'busy' ? pump(state, q) : unchanged(state)
     case 'exit': return readyExit(state, event, q, ctx)
     case 'interrupt': return readyInterrupt(state, event, q)
     case 'fault': return faulted(state, event, q)
@@ -367,20 +343,11 @@ function settle(state: Extract<Life, { kind: 'stopping' }>, q: PendingView, ctx:
   switch (dest.kind) {
     case 'deleted': return [seal({ kind: 'archived' }), [...effects, { e: 'end-dependents' }, { e: 'remove' }]]
     case 'archived': return [seal({ kind: 'archived' }), [...effects, ...archivedRows(q), { e: 'write-hold', hold: null }, { e: 'end-dependents' }]]
-    case 'rest': {
-      if (dest.wakeAfter || hasStartableRow(null, q)) {
-        const [next, run] = start(ctx, true)
-        return [next, [...effects, ...run]]
-      }
-      return [seal({ kind: 'dormant', hold: null, lastExit: null }), [...effects, { e: 'write-hold', hold: null }]]
-    }
-    case 'held': {
-      const hold = dest.hold
-      if (hasStartableRow(hold, q)) {
-        const [next, run] = start(ctx, true, hold.reason === 'start-failed' ? hold.barrier : null)
-        return [next, [...effects, ...run]]
-      }
-      const next = hold.reason === 'start-failed' ? seal({ kind: 'failed', hold, residue: [] }) : seal({ kind: 'dormant', hold, lastExit: null })
+    case 'rest': case 'held': {
+      const hold = dest.kind === 'held' ? dest.hold : null
+      const failed = hold?.reason === 'start-failed'
+      if ((dest.kind === 'rest' && dest.wakeAfter) || hasStartableRow(hold, q)) return start(ctx, true, failed ? hold.barrier : null, effects)
+      const next = failed ? seal({ kind: 'failed', hold, residue: [] }) : seal({ kind: 'dormant', hold, lastExit: null })
       return [next, [...effects, { e: 'write-hold', hold }]]
     }
     default: return assertNever(dest)
@@ -442,7 +409,7 @@ export function step(state: Life, event: Event, q: PendingView, ctx: StepContext
   switch (state.kind) {
     case 'dormant': return stepDormant(state, event, q, ctx)
     case 'failed': return stepFailed(state, event, q, ctx)
-    case 'starting': return stepStarting(state, event, q, ctx)
+    case 'starting': return stepStarting(state, event, q)
     case 'ready': return stepReady(state, event, q, ctx)
     case 'stopping': return stepStopping(state, event, q, ctx)
     case 'archived': return stepArchived(state, event)

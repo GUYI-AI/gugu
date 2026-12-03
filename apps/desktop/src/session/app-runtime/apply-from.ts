@@ -1,18 +1,11 @@
 import * as Y from 'yjs';
 
 /**
- * `f.applyFrom(snapshot, next)` (摩擦单 F59): an App that edits by rewriting the whole text says what it changed
- * relative to what it last read (`f.snapshot()`), and only that lands — on the text as it is now. Whatever others
- * typed since the snapshot stays, and what neither side changed is not touched: no letter of it is deleted and
- * written back.
- *
- * - The changes are the hunks of a real diff of `snapshot.text → next` (lines first, then letters within the lines
- *   that changed), never a common prefix and suffix: a prefix/suffix diff against the live text reads everything
- *   typed elsewhere meanwhile as deleted (L7 S12: 12 of B's 15 letters went).
- * - They are placed by the snapshot's own coordinates: each letter of `snapshot.text` is found in the live text by
- *   its Yjs identity (visible in the Yjs snapshot taken with it). A deletion removes only those letters still there;
- *   an insertion goes where the replaced letters were (before the snapshot letter that followed it), after anything
- *   others put in that gap.
+ * `f.applyFrom(snapshot, next)` (摩擦单 F59) diffs the text the App read against its rewrite,
+ * by line and then by code point. The live text supplies positions by Yjs identity.
+ * A prefix/suffix diff against live text mistakes other people's edits for deletions (L7 S12: 12 of B's 15 letters vanished).
+ * Deletions remove only surviving snapshot letters. Insertions go before the following
+ * snapshot letter, after anything others added in the gap. Unchanged text keeps its identity.
  */
 
 interface Hunk {
@@ -55,8 +48,7 @@ function myers<T>(a: readonly T[], b: readonly T[], maxD: number): { aFrom: numb
     }
   }
   if (found < 0) return null;
-  const edits = walkBack(trace, found, offset, n, m);
-  return hunksOf(edits);
+  return hunksOf(walkBack(trace, found, offset, n, m));
 }
 
 /** `myers`' walk back from (n, m) along `trace`: the single-token edits, in order. */
@@ -87,13 +79,14 @@ function hunksOf(edits: readonly { a: number; b: number; kind: 'del' | 'ins' }[]
   const hunks: { aFrom: number; aTo: number; bFrom: number; bTo: number }[] = [];
   for (const edit of edits) {
     const last = hunks[hunks.length - 1];
-    const aAt = edit.a;
-    const bAt = edit.b;
-    if (last && last.aTo === aAt && last.bTo === bAt) {
+    if (last && last.aTo === edit.a && last.bTo === edit.b) {
       if (edit.kind === 'del') last.aTo += 1;
       else last.bTo += 1;
     } else {
-      hunks.push(edit.kind === 'del' ? { aFrom: aAt, aTo: aAt + 1, bFrom: bAt, bTo: bAt } : { aFrom: aAt, aTo: aAt, bFrom: bAt, bTo: bAt + 1 });
+      hunks.push({
+        aFrom: edit.a, aTo: edit.a + Number(edit.kind === 'del'),
+        bFrom: edit.b, bTo: edit.b + Number(edit.kind === 'ins'),
+      });
     }
   }
   return hunks;
@@ -131,8 +124,8 @@ export function diffHunks(base: string, next: string): Hunk[] {
       continue;
     }
     // Hunks over code points; the text is indexed in UTF-16 units.
-    const aUnits = unitOffsets(aText);
-    const bUnits = unitOffsets(bText);
+    const aUnits = offsetsOf(aText);
+    const bUnits = offsetsOf(bText);
     for (const h of letters) {
       hunks.push({
         from: start + aFrom + aUnits[h.aFrom]!,
@@ -199,19 +192,12 @@ function settle(hunks: Hunk[], base: string): Hunk[] {
   });
 }
 
-/** Where each line starts (and, last, where the text ends). */
-function offsetsOf(lines: readonly string[]): number[] {
-  const out = [0];
-  for (const line of lines) out.push(out[out.length - 1]! + line.length);
-  return out;
-}
-
-/** UTF-16 offset of each code point boundary. */
-function unitOffsets(text: string): number[] {
+/** UTF-16 offsets at token boundaries, including the end. A string iterates by code point. */
+function offsetsOf(tokens: Iterable<string>): number[] {
   const out = [0];
   let at = 0;
-  for (const ch of text) {
-    at += ch.length;
+  for (const token of tokens) {
+    at += token.length;
     out.push(at);
   }
   return out;
@@ -276,25 +262,17 @@ export function applyFromSnapshot(text: Y.Text, snapshot: Y.Snapshot, base: stri
       // Deleted: only the base's own letters still there, in runs, right to left.
       let runEnd = -1;
       let runStart = -1;
-      const flush = () => {
-        if (runStart >= 0) {
-          text.delete(runStart, runEnd - runStart);
-          count += runEnd - runStart;
-        }
-        runStart = -1;
-        runEnd = -1;
-      };
       for (let j = hunk.to - 1; j >= hunk.from; j -= 1) {
         const index = now[j]!;
         if (index < 0) continue;
-        if (runStart >= 0 && index === runStart - 1) runStart = index;
-        else {
-          flush();
-          runStart = index;
+        count += 1;
+        if (runStart < 0 || index !== runStart - 1) {
+          if (runStart >= 0) text.delete(runStart, runEnd - runStart);
           runEnd = index + 1;
         }
+        runStart = index;
       }
-      flush();
+      if (runStart >= 0) text.delete(runStart, runEnd - runStart);
       removed.set(hunk, count);
       if (hunk.insert) text.insert(before[hunk.from]!, hunk.insert);
     }

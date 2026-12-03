@@ -14,7 +14,6 @@ export default {
   "pause": "暂停",
   "replay": "重播",
   "retry": "重试",
-  "filmFailed": "动画暂时无法播放，请重试。",
   "close": "关闭",
   "steps": {
     "assistant": {
@@ -49,8 +48,7 @@ export default {
   "help": {
     "label": "帮助与导览",
     "resume": "继续导览 {{current}} / {{total}}",
-    "restart": "从头开始导览",
-    "films": "看功能短片"
+    "restart": "从头开始导览"
   },
   "feature": {
     "split": {

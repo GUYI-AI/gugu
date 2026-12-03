@@ -6,8 +6,6 @@ export interface AppGuestTarget extends AppWhere {
   opening?: PreparedChatFile;
   tabId: string;
   itemId?: string;
-  /** The version of `itemId` it shows, read-only; absent: the file as it is now. */
-  snapshot?: number;
   filePath?: string;
   /** `filePath` was opened by the host for an App, not by the person or an agent of theirs. */
   byHost?: boolean;
@@ -26,8 +24,7 @@ export class AppGuestBinding {
   constructor(private readonly dispatch: { bind: Dispatch; retarget: Dispatch }) {}
 
   ready(webContentsId: number): void {
-    if (this.guest?.webContentsId === webContentsId) return;
-    this.guest = { webContentsId, target: null, tail: Promise.resolve() };
+    if (this.guest?.webContentsId !== webContentsId) this.guest = { webContentsId, target: null, tail: Promise.resolve() };
   }
 
   reset(): void {
@@ -41,18 +38,15 @@ export class AppGuestBinding {
   aim(target: AppGuestTarget): Promise<(Reply & { webContentsId: number }) | null> {
     const guest = this.guest;
     if (!guest) return Promise.resolve(null);
-    // The same guest's first bind and later moves must land in order. Other
-    // pages have their own queue, so a slow page cannot hold up its neighbours.
+    // Serialize each guest's first bind and later moves independently of other pages.
     const work = guest.tail.then(async () => {
       if (this.guest !== guest) return null;
-      const previous = guest.target;
-      if (previous && sameTarget(previous, target)) {
-        return { success: true, webContentsId: guest.webContentsId };
-      }
-      const reply = await (previous ? this.dispatch.retarget : this.dispatch.bind)(guest.webContentsId, target);
+      const { target: previous, webContentsId } = guest;
+      if (previous && sameTarget(previous, target)) return { success: true, webContentsId };
+      const reply = await (previous ? this.dispatch.retarget : this.dispatch.bind)(webContentsId, target);
       if (this.guest !== guest) return null;
-      if (reply.success) guest.target = { tabId: target.tabId, workspace: target.workspace, conversation: target.conversation, itemId: target.itemId, snapshot: target.snapshot, filePath: target.filePath, widget: target.widget, viewState: target.viewState, navigation: target.navigation };
-      return { ...reply, webContentsId: guest.webContentsId };
+      if (reply.success) guest.target = { tabId: target.tabId, workspace: target.workspace, conversation: target.conversation, itemId: target.itemId, filePath: target.filePath, widget: target.widget, viewState: target.viewState, navigation: target.navigation };
+      return { ...reply, webContentsId };
     });
     guest.tail = work.catch(() => undefined);
     return work;
@@ -61,5 +55,5 @@ export class AppGuestBinding {
 
 /** The guest already shows this target: nothing to send. */
 function sameTarget(previous: AppGuestTarget, target: AppGuestTarget): boolean {
-  return previous.tabId === target.tabId && previous.workspace === target.workspace && previous.conversation === target.conversation && previous.itemId === target.itemId && previous.snapshot === target.snapshot && previous.filePath === target.filePath && previous.viewState === target.viewState && previous.navigation?.canBack === target.navigation?.canBack && previous.navigation?.canForward === target.navigation?.canForward && previous.navigation?.backToConversation === target.navigation?.backToConversation && JSON.stringify(previous.widget) === JSON.stringify(target.widget);
+  return previous.tabId === target.tabId && previous.workspace === target.workspace && previous.conversation === target.conversation && previous.itemId === target.itemId && previous.filePath === target.filePath && previous.viewState === target.viewState && previous.navigation?.canBack === target.navigation?.canBack && previous.navigation?.canForward === target.navigation?.canForward && previous.navigation?.backToConversation === target.navigation?.backToConversation && JSON.stringify(previous.widget) === JSON.stringify(target.widget);
 }

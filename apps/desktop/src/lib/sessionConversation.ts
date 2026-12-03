@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
-import { directoryDevices, directoryRows, listedSession, liveDeviceSessions, subscribeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryDevices, directoryRows, listedSession, liveDeviceSessions, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 /**
  * The conversation a session's tab is in (`AppWhere.conversation`): the person's private chat with that session's agent, as

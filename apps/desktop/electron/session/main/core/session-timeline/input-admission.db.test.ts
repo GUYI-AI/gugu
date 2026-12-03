@@ -6,7 +6,6 @@ import type { SessionWriteTarget } from './write-bridge';
 const state = vi.hoisted(() => ({ db: undefined as AppDb | undefined, enqueue: vi.fn() }));
 vi.mock('@main/db/client', () => ({ get db() { if (!state.db) throw new Error('No fixture'); return state.db; } }));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({ enqueue: state.enqueue }) }));
-vi.mock('@main/core/sessions/session-life-forks', () => ({ runtimeForkInput: () => null }));
 vi.mock('@gugu/session-plugins/agents', () => ({ resolveSessionpageSessionIntegration: () => ({ identity: 'addressable', messageTransport: 'router' }) }));
 vi.mock('@main/core/projects/utils', () => ({ resolveSession: () => null }));
 vi.mock('@main/core/projects/resolve-session', () => ({ resolveSession: () => null }));
@@ -16,9 +15,9 @@ vi.mock('@main/core/acp/runtime-process/host', () => ({ getAcpRuntimeClient: vi.
 vi.mock('@main/core/acp/session-summary-reader', () => ({ readAcpSessionSummaries: async () => ({}) }));
 vi.mock('@main/core/pty/answer-question', () => ({ writeKeyBeats: vi.fn() }));
 vi.mock('@main/core/agents/plugin-registry', () => ({ isValidProviderId: () => true, getPlugin: vi.fn() }));
-vi.mock('./turn-files', () => ({ turnFileText: async () => ({ text: '[file resolved for the provider]', images: [], files: [] }) }));
 
 import { enqueuePending } from '../sessions/session-pending';
+import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';
 import { acceptPendingSessionDirectMessage, readAcceptedMessage, rejectPendingSessionDirectMessage } from '../sessions/sendMessage';
 import { setSessionMessageRouter } from '../sessions/session-message-router';
 import { deliverSessionText } from './write-bridge';
@@ -38,6 +37,21 @@ describe('task input custody from the real write receipts', () => {
     setSessionMessageRouter(async (_sessionId, message) => ({ status: 'accepted', messageId: message.id }));
   });
   afterEach(() => { publications?.dispose(); publications = undefined; setSessionMessageRouter(null); fixture.close(); state.db = undefined; state.enqueue.mockReset(); });
+
+  it('retains the side chat receipt only for its original input and steering mode', () => {
+    const forkId = 'side-chat';
+    const file = { itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4, promptText: 'a.txt' };
+    openRuntimeFork({ forkId, parentId: 's', forkFromProviderSessionId: 'provider-parent' });
+    try {
+      forkStore.enqueue({ sessionId: forkId, messageId: 'fork-input', text: '  original  ', kind: 'ordinary',
+        delivery: { queue: true, origin: 'manual', steerIfBusy: true, files: [file] } });
+      const replay = { conversationId: forkId, clientMessageId: 'fork-input', text: 'original', files: [file], steerIfBusy: true as const };
+      expect(readAcceptedMessage(replay.clientMessageId)).toBeUndefined();
+      expect(priorInputAdmission(replay)).toBe('accepted');
+      expect(priorInputAdmission({ ...replay, steerIfBusy: undefined })).toBe('uncertain');
+      expect(priorInputAdmission({ ...replay, files: [{ ...file, itemId: 'b7c2a0f4-5a51-4d8e-9a43-2f6b6f0e1c11' }] })).toBe('uncertain');
+    } finally { forkStore.remove(forkId); }
+  });
 
   it.each(['acp', 'pty'] as const)('journals manual %s input at admission and reuses its ID after lost ACK and transcript settlement', async runtime => {
     fixture.sqlite.prepare('UPDATE sessions SET runtime=? WHERE id=?').run(runtime, 's');
@@ -67,7 +81,7 @@ describe('task input custody from the real write receipts', () => {
       publish: async () => { throw Error('offline'); }, failed: () => {},
     });
     setSessionMessageRouter(async () => ({ status: 'not-ready', preserve: true, reason: 'provider unavailable' }));
-    const files = [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', version: 1, name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4 }];
+    const files = [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4, promptText: '[附件] a.txt (text/plain)' }];
     const target = { id: 's', projectId: 'p', runtime: 'pty', providerId: 'codex' } as SessionWriteTarget;
     await expect(deliverSessionText(target, { text: 'caption', clientMessageId: 'input', files })).rejects.toThrow('kept');
     const publication = nativeInputPublication('s', 'input');
@@ -79,7 +93,7 @@ describe('task input custody from the real write receipts', () => {
     expect(JSON.parse(readAcceptedMessage('input')!.metadata!).state).toBe(state);
     expect(nativeInputPublication('s', 'input')?.id).toBe(publication!.id);
     expect(priorInputAdmission(input)).toBe('accepted');
-    expect(priorInputAdmission({ ...input, files: [{ ...files[0]!, version: 2 }] })).toBe('uncertain');
+    expect(priorInputAdmission({ ...input, files: [{ ...files[0]!, itemId: 'e02ce639-d1ab-4880-b578-c9cba0ff31d9' }] })).toBe('uncertain');
   });
 
   it.each([
@@ -87,7 +101,7 @@ describe('task input custody from the real write receipts', () => {
   ] as const)('recognizes the original %s input after a lost ACK (files=%s)', async (runtime, withFiles) => {
     fixture.sqlite.prepare('UPDATE sessions SET runtime=? WHERE id=?').run(runtime, 's');
     const target = { id: 's', projectId: 'p', runtime, providerId: 'codex' } as SessionWriteTarget;
-    const files = withFiles ? [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', version: 1, name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4 }] : undefined;
+    const files = withFiles ? [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4, promptText: '[附件] a.txt (text/plain)' }] : undefined;
     await deliverSessionText(target, { text: '  original caption  ', clientMessageId: 'input', files });
     const receipt = readAcceptedMessage('input');
     expect(receipt).toBeTruthy();
@@ -97,7 +111,7 @@ describe('task input custody from the real write receipts', () => {
     const input = { conversationId: 's', clientMessageId: 'input', text: 'original caption', files };
     expect(priorInputAdmission(input)).toBe('accepted');
     expect(priorInputAdmission({ ...input, text: 'changed caption' })).toBe('uncertain');
-    if (files) expect(priorInputAdmission({ ...input, files: [{ ...files[0]!, version: 2 }] })).toBe('uncertain');
+    if (files) expect(priorInputAdmission({ ...input, files: [{ ...files[0]!, itemId: 'e02ce639-d1ab-4880-b578-c9cba0ff31d9' }] })).toBe('uncertain');
     expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM messages WHERE id='input'").get()).toEqual({ n: 1 });
   });
 });

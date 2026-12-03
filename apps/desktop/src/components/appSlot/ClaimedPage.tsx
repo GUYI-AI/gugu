@@ -19,7 +19,7 @@ const HIDING_ATTRIBUTES = ['style', 'class', 'hidden', 'inert']
  * watches its own box and every ancestor's hiding attributes, and claims while it is visible,
  * releases while it is not — the same for the App's own page and a page opened for a file.
  */
-export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, snapshot, takeOpening, viewState, navigation }: { slotId: string; chatId: string; resourceChat?: string; kind: string; itemId?: string; snapshot?: number; viewState?: Record<string, unknown>; navigation?: { canBack: boolean; canForward: boolean; backToConversation?: boolean }; takeOpening?: () => PreparedChatFile | undefined }) {
+export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, takeOpening, viewState, navigation }: { slotId: string; chatId: string; resourceChat?: string; kind: string; itemId?: string; viewState?: Record<string, unknown>; navigation?: { canBack: boolean; canForward: boolean; backToConversation?: boolean }; takeOpening?: () => PreparedChatFile | undefined }) {
   const { t } = useTranslation('messaging')
   const boxRef = useRef<HTMLDivElement | null>(null)
   // A covered slot keeps its claim for the way back.
@@ -43,7 +43,7 @@ export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, snapsh
       const want = isClaimedPageVisible(element)
       if (want === (token !== null) || (!want && coveredRef.current)) return
       if (want) {
-        token = appViewStore.claim(kind, { tabId: slotId, chatId, resourceChat, viewState, navigation: navigationRef.current, element, ...(itemId ? { itemId } : {}), ...(snapshot !== undefined ? { snapshot } : {}), takeOpening: () => openingRef.current?.() })
+        token = appViewStore.claim(kind, { tabId: slotId, chatId, resourceChat, viewState, navigation: navigationRef.current, element, ...(itemId ? { itemId } : {}), takeOpening: () => openingRef.current?.() })
       }
       else if (token !== null) {
         appViewStore.release(kind, token)
@@ -56,7 +56,7 @@ export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, snapsh
       stopObserving()
       if (token !== null) appViewStore.release(kind, token)
     }
-  }, [chatId, resourceChat, kind, itemId, snapshot, slotId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation])
+  }, [chatId, resourceChat, kind, itemId, slotId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation])
   return (
     <div ref={boxRef} className="min-h-0 flex-1">
       {noPage ? (

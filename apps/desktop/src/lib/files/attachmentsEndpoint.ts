@@ -4,24 +4,23 @@ import { attachmentsEndpoint } from '../attachmentServer'
 import { beginAttachmentUpload } from '../attachmentUploads'
 import { imagePreview, imageSize } from '../imagePreview'
 import { resolveFileMimeType, sniffFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract'
-import { isHeicLikeFile, mustCopyRatherThanReference } from '@renderer/lib/pty/terminal-image-paths'
+import { attachmentPromptText } from '@gugu/core/shared/attachmentFolderLine'
+import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '@gugu/core/shared/workspaceUpload.mjs'
+import type { TurnFile } from '@gugu/session-core/session-record/contract'
 import { rendererLogger } from '../log'
 import { i18n } from '../../i18n'
-import type { AttachmentUploadContext } from '../sessionAttachmentUpload'
 import { pathOfFile } from '../fileOnDisk'
-import { holdSentItem } from '../sentFileCopies'
-import { prefetchSessionFiles, pushSessionFiles, pushSessionAttachment, sessionAttachmentUsesSsh, sessionAttachmentWorkspacePath, type SessionAttachmentTarget } from '../sessionAttachmentTarget'
 
-// Every image this renderer uploads or declares (the phone's and the web's composer, a task's attachment) offers this preview.
+// Every image this renderer uploads or declares (the phone's and the web's composer, a session turn's file) offers this preview.
 drawImagePreviews({ draw: imagePreview, warn: error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Image preview offer failed') })
 
 export { attachmentsEndpoint }
 
 /**
  * Preparing does not publish a file. A cloud file is declared, not uploaded: its sha256 and size go into the message's
- * commit and its bytes go up behind it (attachmentUploads). A project chat's file is published by the ordered commit
- * with the same publisher as group-file Apps; its bytes stay on this device.
+ * commit and its bytes go up behind it (attachmentUploads). On a desktop that keeps what it sends (its own file storage
+ * setting) the file is `local`: published by the ordered commit with the same publisher as Apps and agents; its bytes
+ * stay on this device. A whisper always carries its bytes.
  */
 export type PreparedChatAttachment = { staging_key: string; sha256: string; size_bytes: number } | { local: File }
 async function publishNative(args: Record<string, unknown>) {
@@ -63,102 +62,46 @@ export async function commitPreparedChatAttachment(endpoint: AttachmentsEndpoint
   const file = prepared.local
   // A pasted file is memory-backed and has no disk path: hand main its bytes instead.
   const path = pathOfFile(file), data = path ? undefined : await file.arrayBuffer()
-  const row = await publishNative({ chatId: args.chat_id, file: { name: file.name, path, size: file.size, contentType: resolveFileMimeType(file), ...(data && { data }) }, message: args }) as { id: string; version: number; message?: Record<string, unknown> } | null
-  // This account's file storage setting changed after planning: the same cloud provider must authorize any upload afresh.
+  const row = await publishNative({ chatId: args.chat_id, file: { name: file.name, path, size: file.size, contentType: resolveFileMimeType(file), ...(data && { data }) }, message: args }) as { id: string; message?: Record<string, unknown> } | null
+  // This device's file storage setting changed to upload after planning: the same cloud provider must authorize any upload afresh.
   if (!row) return commitPreparedChatAttachment(endpoint, await cloudChatAttachment(endpoint, file, { chat_id: args.chat_id, as: args.sender_user_id, message_id: args.message_id }), args)
   const message = row.message
-  if (!message || message.id !== args.message_id || message.sender_user_id !== args.sender_user_id || message.chat_id !== args.chat_id || message.file_item_id !== row.id || message.file_version !== row.version) throw new Error('Project attachment was not committed')
+  if (!message || message.id !== args.message_id || message.sender_user_id !== args.sender_user_id || message.chat_id !== args.chat_id || message.file_item_id !== row.id) throw new Error('Project attachment was not committed')
   return message
 }
 
+/** The chat whose folder a session turn's files go in (the agent's DM), and who puts them there. */
+export type TurnFileTarget = { chatId: string; owner: string }
+
 /**
- * A task attachment named before it is placed (P3): on a desktop, the id its DM-folder file will take (new files are
- * version 1) and the file the agent works on — the dragged original, or one copy of a paste (or of an image the agent
- * cannot read as it is) written where agents' downloads land. A new task's first turn names its files this way before
- * the agent's DM exists; a task page places them right away. The phone has no file to hand over: it names nothing
- * beforehand (`placeTaskAttachment` without a prepared ref uploads).
+ * Puts a file a person sends with a session turn into a chat's folder, with no message, as a Files upload does
+ * (app-files-core `uploadAppFiles`): a stored file from a device that keeps what it sends stays on that device (the one
+ * publisher, its own file storage setting); anything else, a text file included (a live document), goes up and the
+ * server places it. Answers the file as the turn carries it: what it shows, and the lines its agent reads.
  */
-export async function prepareSessionAttachment(file: File): Promise<TurnFileRef | null> {
-  const api = window.electronAPI
-  if (!api) return null
+export async function placeTurnFile(file: File, to: TurnFileTarget, options: { signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {}): Promise<TurnFile> {
+  const { signal, onProgress } = options
   const name = file.name || 'file', mimeType = await sniffFileMimeType(file)
-  const dropped = pathOfFile(file)
-  const own = dropped && !mustCopyRatherThanReference(dropped) && !isHeicLikeFile(file)
-  const copy = own ? null : await api.invoke('files:task-copy', { name, data: await file.arrayBuffer(), mimeType }) as { path: string; name: string; size: number; mimeType?: string }
-  const size = mimeType.startsWith('image/') ? await imageSize(file) : undefined
-  const ref = { itemId: crypto.randomUUID(), version: 1, name: copy?.name ?? name, mimeType: copy?.mimeType ?? mimeType, sizeBytes: copy?.size ?? file.size, path: copy?.path ?? dropped,
-    ...(size ? { imageDimensions: size } : {}) }
-  // The picture shows from this device until the folder can answer for it (a first message that is a picture alone).
-  if (mimeType.startsWith('image/') && !isHeicLikeFile(file)) holdSentItem(ref.itemId, ref.version, file)
-  return ref
-}
-
-/**
- * Places a task attachment in its agent's DM folder, with no message (P3). A desktop publishes it here only — metadata, the
- * bytes stay on this device and another device fetches them when it opens them (owner 10-31) — under the id `prepared`
- * named. The phone uploads it into the folder.
- */
-export type SessionAttachmentPlacement = { published?: TurnFileRef; upload?: AttachmentUploadContext }
-
-type SessionAttachmentProgress = (sent: number, total: number) => void
-
-export async function placeSessionAttachment(file: File, prepared: TurnFileRef | null, to: SessionAttachmentTarget, onProgress?: SessionAttachmentProgress,
-  options: { signal?: AbortSignal; placement?: SessionAttachmentPlacement; resumable?: boolean; onPhase?: (phase: 'uploading' | 'resuming' | 'confirming') => void } = {}): Promise<TurnFileRef> {
-  const { signal } = options
-  const placement = options.placement ?? {}
-  await sniffFileMimeType(file)
   signal?.throwIfAborted()
-  if (prepared?.path) {
-    if (!placement.published) {
-      const row = await publishNative({ chatId: to.chatId, session: true, itemId: prepared.itemId,
-        file: { name: prepared.name, path: prepared.path, size: prepared.sizeBytes, contentType: prepared.mimeType } }) as { id: string; version: number } | null
-      assertNamedAttachmentPublication(prepared, row)
-      placement.published = prepared
-    }
+  const native = globalThis.window?.electronAPI
+  const document = file.size <= WORKSPACE_TEXT_MAX_BYTES && workspaceUploadKind(name, mimeType, new Uint8Array(await file.arrayBuffer())).kind === 'document'
+  signal?.throwIfAborted()
+  let item: { id: string; filename?: unknown } | null = null
+  if (native && !document) {
+    // A pasted file is memory-backed and has no disk path: hand main its bytes instead.
+    const path = pathOfFile(file), data = path ? undefined : await file.arrayBuffer()
+    item = await publishNative({ chatId: to.chatId, file: { name, path, size: file.size, contentType: mimeType, ...(data && { data }) } }) as typeof item
     signal?.throwIfAborted()
-    if (to.deviceId && sessionAttachmentUsesSsh(to.deviceId)) {
-      let source: Blob = file
-      if (prepared.mimeType !== resolveFileMimeType(file)) {
-        const copy = await (await import('@/session/renderer/lib/ipc')).rpcOn(null).app.readUserImageDataUrl(prepared.path)
-        if (!copy.success) throw new Error(copy.error)
-        signal?.throwIfAborted()
-        source = await fetch(copy.dataUrl, { signal }).then(response => response.blob())
-      }
-      if (options.resumable) await pushSessionAttachment(to, prepared, source, placement.upload ??= {}, onProgress, signal, options.onPhase)
-      else await pushSessionFiles(to, prepared.itemId, [{ segments: [prepared.name], size: source.size, slice: async (start, end) => new Uint8Array(await source.slice(start, end).arrayBuffer()) }], onProgress, signal)
-      return { ...prepared, path: undefined, workspacePath: sessionAttachmentWorkspacePath(prepared.itemId, prepared.name) }
-    }
-    if (to.deviceId) await prefetchSessionFiles(to, [prepared], signal)
-    signal?.throwIfAborted()
-    onProgress?.(prepared.sizeBytes, prepared.sizeBytes)
-    return prepared
+    if (item) onProgress?.(file.size, file.size)
   }
-  return placeUploadedSessionAttachment(file, to, placement, onProgress, signal)
-}
-
-function assertNamedAttachmentPublication(prepared: TurnFileRef, row: { id: string; version: number } | null): void {
-  if (!row || row.id !== prepared.itemId || row.version !== prepared.version) throw new Error('Task attachment was not published as named')
-}
-
-async function placeUploadedSessionAttachment(
-  file: File,
-  to: SessionAttachmentTarget,
-  placement: SessionAttachmentPlacement,
-  onProgress: SessionAttachmentProgress | undefined,
-  signal: AbortSignal | undefined,
-): Promise<TurnFileRef> {
-  if (!placement.published) {
-    const name = file.name || 'file', mimeType = resolveFileMimeType(file)
+  if (!item) {
     const endpoint = await attachmentsEndpoint()
-    const item = await withUploadedAttachment(endpoint, { bytes: file, name, contentType: mimeType }, { chat_id: to.chatId, as: to.owner }, staging_key => {
+    item = await withUploadedAttachment(endpoint, { bytes: file, name, contentType: mimeType }, { chat_id: to.chatId, as: to.owner }, staging_key => {
       signal?.throwIfAborted()
       return placeAttachment(endpoint, { staging_key, chat_id: to.chatId, file_name: name, as_user_id: to.owner, content_type: mimeType })
-    }, { signal, onProgress: onProgress && (progress => onProgress(progress.loaded, progress.total ?? file.size)) }) as { id: string; version: number }
-    const size = mimeType.startsWith('image/') ? await imageSize(file) : undefined
-    placement.published = { itemId: item.id, version: item.version, name, mimeType, sizeBytes: file.size, ...(size ? { imageDimensions: size } : {}) }
+    }, { signal, onProgress: onProgress && (progress => onProgress(progress.loaded, progress.total ?? file.size)) }) as { id: string; filename?: unknown }
   }
-  signal?.throwIfAborted()
-  await prefetchSessionFiles(to, [placement.published], signal)
-  signal?.throwIfAborted()
-  return placement.published
+  const size = mimeType.startsWith('image/') ? await imageSize(file) : undefined
+  const placed = { itemId: item.id, name: typeof item.filename === 'string' ? item.filename : name, mimeType, sizeBytes: file.size, ...(size ? { imageDimensions: size } : {}) }
+  return { ...placed, promptText: attachmentPromptText(placed) }
 }

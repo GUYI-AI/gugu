@@ -184,11 +184,9 @@ const ALARMS_PROP = {
 }
 
 function alarmsProblem(value: unknown): string | null {
-  if (value === undefined) return null
-  if (!Array.isArray(value) || value.length > 10 || value.some((n: unknown) => typeof n !== 'number' || !Number.isFinite(n) || n < -1440 || n > 40_320)) {
-    return 'alarms_minutes_before must be an array of up to 10 numbers between -1440 and 40320 (minutes before start)'
-  }
-  return null
+  const valid = value === undefined || Array.isArray(value) && value.length <= 10
+    && value.every((n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= -1440 && n <= 40_320)
+  return valid ? null : 'alarms_minutes_before must be an array of up to 10 numbers between -1440 and 40320 (minutes before start)'
 }
 
 const urlProblem = (args: Args) => {
@@ -197,12 +195,9 @@ const urlProblem = (args: Args) => {
 }
 
 function eventTimeOrderProblem(args: Args, start: string, end: string): string | null {
-  if (args.all_day === true || (DATE_ONLY.test(start) && DATE_ONLY.test(end))) {
-    if (end.slice(0, 10) < start.slice(0, 10)) return 'for all_day events end is the last day and must not be before start'
-  } else if (localMs(end) <= localMs(start)) {
-    return 'end must be after start'
-  }
-  return null
+  if (args.all_day === true || (DATE_ONLY.test(start) && DATE_ONLY.test(end)))
+    return end.slice(0, 10) < start.slice(0, 10) ? 'for all_day events end is the last day and must not be before start' : null
+  return localMs(end) <= localMs(start) ? 'end must be after start' : null
 }
 
 /** 建 / 改共用的检查。 */
@@ -213,10 +208,8 @@ function eventFieldsProblem(args: Args, creating: boolean): string | null {
   if (creating && !start) return `start is required (${TIME_HINT})`
   if (start && !isTime(start)) return `start must be ${TIME_HINT}`
   if (end && !isTime(end)) return `end must be ${TIME_HINT}`
-  if (start && end) {
-    const problem = eventTimeOrderProblem(args, start, end)
-    if (problem) return problem
-  }
+  const timeOrder = start && end ? eventTimeOrderProblem(args, start, end) : null
+  if (timeOrder) return timeOrder
   if (args.all_day !== undefined && typeof args.all_day !== 'boolean') return 'all_day must be true or false'
   return alarmsProblem(args.alarms_minutes_before) ?? urlProblem(args) ?? recurrenceProblem(args.recurrence)
 }

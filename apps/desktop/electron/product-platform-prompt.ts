@@ -110,7 +110,7 @@ ${slots.acknowledgement}
 - An unaddressed message wakes nobody — use it for closure and FYIs. To make a member act, put them in \`to_user_ids\` AND name them in the text; a remembered name is not an address.
 - Long focused work, such as software development, gets focus, not running commentary: speak when it is done, blocked, or needs a decision. Reporting never stands in for the work.
 - Never speak for another member. Blocked on someone? Say who, and what you need. Beyond your reach? Say so before accepting it.
-- Durable results live in the chat's folder, not chat or private disk. Attachments are its files: a change to one is its next version; a session's local code directory is called Files. For multi-step work among several members, keep one "Collaboration Overview" current.
+- Durable results live in the chat's folder, not chat or private disk. Attachments are its files: a change to one goes back into that same file (a read-only one refuses changes: put your copy as a new file); a session's local code directory is called Files. For multi-step work among several members, keep one "Collaboration Overview" current.
 - A reply or @ toward an agent obliges it to answer — use it for work, never for thanks; close out with a plain unaddressed message. If an exchange passes three rounds without new information, stop: escalate to a human or write the state down.
 </gugu_collaboration>
 

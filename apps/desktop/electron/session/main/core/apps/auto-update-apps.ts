@@ -1,7 +1,6 @@
 import { autoUpdatesFrom } from '@shared/extensions/market-entries';
 import { appsAutoUpdatedChannel, type AppsAutoUpdated } from '@shared/extensions/marketEvents';
-import { events } from '@main/lib/events';
-import { log } from '@main/lib/logger';
+import { events, log } from '../session-extension-services';
 import { appsService } from './apps-root';
 import { installAppFromMarket, type MarketInstallDependencies } from './app-market-install';
 import { installPlan } from './install-plan';

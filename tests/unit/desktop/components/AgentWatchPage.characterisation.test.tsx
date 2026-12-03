@@ -25,8 +25,8 @@ vi.mock('@/mobile/agent-watch/useAgentWatchAlerts', () => ({
   useAgentWatchAlerts: vi.fn(),
   useAgentWatchFocus: fixtures.focus,
 }))
-vi.mock('@/session/shared/remote-sessions/session-directory', async (original) => ({
-  ...await original<typeof import('@/session/shared/remote-sessions/session-directory')>(),
+vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async (original) => ({
+  ...await original<typeof import('@/session/renderer/lib/remote-sessions/session-directory')>(),
   useLiveDeviceSessions: () => ({}),
 }))
 vi.mock('@/mobile/agent-watch/ProjectsPage', () => ({

@@ -75,7 +75,7 @@ describe('the gate listens to its App and to the gugu page, nobody else', () => 
     let deliver!: (message: unknown) => void
     let request!: { id: number }
     const host = messageHost({ post: message => { request = message as { id: number } }, listen: listener => { deliver = listener } }, { framed: true })
-    const pending = host.appFiles.read({ ref: { id: 'file', version: 1 }, offset: 0, length: 3 })
+    const pending = host.appFiles.read({ ref: { id: 'file' }, offset: 0, length: 3 })
     toApp.mockImplementation(message => deliver(structuredClone(message)))
     window.dispatchEvent(new MessageEvent('message', { source: window, origin: 'https://localhost', data: structuredClone({ m: APP_FRAME_MARKER, t: 'result', id: request.id, ok: true, value: { size: 3, offset: 0, data: new Uint8Array([0, 255, 128]) } }) }))
     const reply = await pending

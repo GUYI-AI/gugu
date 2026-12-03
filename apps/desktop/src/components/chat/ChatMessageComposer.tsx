@@ -120,7 +120,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     if (!previous) return
     revokeAttachmentPreviewUrls([previous])
     setAttachments((pending) => pending.map((item) => item.id === id
-      ? { ...makePendingAttachment(file, id), recentPhotoId: item.recentPhotoId } : item))
+      ? { ...makePendingAttachment(file, id), recentPhotoId: item.recentPhotoId, readOnly: item.readOnly } : item))
     if (caption) editorApiRef.current?.insertText(caption, 'end')
     if (previous.photo) void compressPhoto(file).then((compressed) => { if (compressed !== file) setAttachments((pending) => pending.map((item) => item.id === id && item.file === file ? { ...item, file: compressed, photo: { original: file, compressed } } : item)) })
   }
@@ -163,6 +163,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     previewUrl: attachment.previewUrl ?? undefined, mimeType: attachment.file.type, meta: formatAttachmentSize(attachment.file.size),
     hasLocalPreview: mobile,
     imageQuality: attachment.photo && (attachment.file === attachment.photo.compressed ? 'compressed' : 'original'),
+    readOnly: attachment.readOnly === true,
   }))
   const onMentionInsert = (item: MentionItem) => {
     const pick = pickOf(item)
@@ -202,6 +203,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
           attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={!disabled && !sending && !hidden && !takenOver} /> : null}
           onAttachmentQualityChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id && item.photo ? { ...item, file: item.file === item.photo.compressed ? item.photo.original : item.photo.compressed } : item))}
+          onAttachmentReadOnlyChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id ? { ...item, readOnly: !item.readOnly } : item))}
           beforeSubmit={<ComposerNotificationControl key={chatId} preview={notification} userId={currentUserId} onMention={member => editorApiRef.current?.insertMention({
             id: member.id, label: member.name, name: member.name, role: member.type, kind: 'custom',
           })} />}

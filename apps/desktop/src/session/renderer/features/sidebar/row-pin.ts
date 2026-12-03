@@ -6,7 +6,7 @@ import { sidebarStore } from '@renderer/lib/stores/app-state-ref';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { log } from '@renderer/utils/logger';
 /**
- * 置顶 acts on the row this session shows as in the left list (session/shared/session-menu.ts `SessionMenuPin`): a task
+ * 置顶 acts on the row this session shows as in the left list (session/renderer/lib/session-menu.ts `SessionMenuPin`): a task
  * with a row in a project's list is pinned in that list (the session's pin); a standalone agent's task shows only as its
  * agent's chat-list row (sidebarStore.rowOfSession = null), so it is pinned among the conversations (the chat's pin).
  * Every session menu reads it here, so 置顶 in the tab and in the chat list are one state.

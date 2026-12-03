@@ -1,5 +1,4 @@
 import * as fs from 'node:fs/promises';
-import { canonicalPath, placeUnder } from '@gugu/session-core/files';
 import * as path from 'node:path';
 import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
@@ -7,7 +6,6 @@ import { attachmentFileRef } from '@gugu/core/shared/ui/attachmentModels';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { writeFileHandle } from '@gugu/core/local/files/fileSnapshots';
-import { editorBufferService } from '@main/core/editor/editor-buffer-service';
 import {
   AppFileError,
   contentTypeOf,
@@ -39,8 +37,6 @@ import {
   DEFAULT_TEXT_MAX_BYTES,
   type AppForwardFilesDetail,
   type AppFileUpload,
-  type AppFileVersion,
-  type AppFileVersionContent,
   type WorkspaceFileRef,
   type WorkspacePlace,
   type ChatPeekFile,
@@ -49,7 +45,7 @@ import {
   FORWARD_MAX_BYTES,
 } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
-import { currentAccountAccessToken, resolveAccountFile, publishAccountFile, knownAccountFile, forgetAccountFile } from '@main/core/apps/account-token';
+import { currentAccountAccessToken, resolveAccountFile, publishAccountFile, forgetAccountFile } from '@main/core/apps/account-token';
 import { fileServiceUrl, fileSync, localFileService } from '@main/core/apps/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/apps/local-files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
@@ -57,19 +53,16 @@ import { workspaceFileText } from '@gugu/core/shared/workspaceUpload.mjs';
 import { renderAppIcon } from '@main/core/apps/app-icon';
 import { fileIconKey } from '@shared/extensions/app-icon';
 import { claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice } from '@shared/extensions/file-openers';
-import { sessionHostLocale } from '@main/core/host-locale';
+import { changedOnItsMachine, desktopOpenIn, events, fileRuntime, log, machineFileStreams, openStreamVersion, remoteMachines, sessionHostLocale, streamedRange, streamGoesOn } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
-import { events } from '@main/lib/events';
 import { workingCopyMovedChannel } from '@shared/events/appEvents';
 import type { ExtensionFileChangeBatch, PlaceVerb } from '@shared/extensions/bridge-protocol';
 import { folderElsewhereRefusal } from '@shared/extensions/machine-call';
 import { readOneVersion, uploadInParts } from '@shared/extensions/working-copy-upload';
-import { log } from '@main/lib/logger';
 import type { HandedFile } from '@main/core/apps/working-copy-files';
 import { hearElsewhere, localRootOf } from './app-workspace-location';
-import { changedOnItsMachine, machineFileStreams, openStreamVersion, streamedRange, streamGoesOn } from '@main/core/files/machine-file-streams';
 import { isValidOpenInAppId } from '@shared/openInApps';
 
 /**
@@ -128,8 +121,6 @@ export interface DesktopFilePage {
   pageId: number;
   extensionId: string;
   handed: (AppFileRef & { id: string }) | null;
-  /** Gateway-stamped versions of the cards handed to this exact call. */
-  handedVersions?: readonly number[];
   /**
    * A person opened `handed` in this page from the host's UI (`@@@outside-file`): only then may it be read outside its
    * working copy. Not for a file an App opened, nor a page an agent works.
@@ -167,7 +158,6 @@ async function accounts(token: string, ids: readonly string[]) {
 const files = createAppFiles({
   resolveFile: resolveAccountFile,
   publishFile: publishAccountFile,
-  knownFile: knownAccountFile,
   forgetFile: forgetAccountFile,
   async account() {
     const me = await signedIn();
@@ -198,15 +188,8 @@ const files = createAppFiles({
   warn: (message, data) => log.warn(`[app-files] ${message}`, data ?? {}),
 });
 
-/** A chat document's place, for the host's own preview of it (`gugu-preview://`, preview-protocol.ts). */
-export function chatDocumentPlace(itemId: string) {
-  return files.documentPlace(itemId);
-}
-
-/** A file that preview's page names beside the document, read as the signed-in person. */
-export function besideChatDocument(chatId: string, path: string) {
-  return files.besideDocument(chatId, path);
-}
+/** The host's gugu-preview reads a chat document's place and files beside it as the signed-in person. */
+export const { documentPlace, besideDocument } = files;
 
 /** One account as `identities` reads it, for who published an App package (app-identity.ts `publisherOf`). */
 export async function readAccount(id: string) {
@@ -308,7 +291,7 @@ async function outsideOnlyAsOpened(page: DesktopFilePage, ref: WorkspaceFileRef)
   await fileRootOf(ref, named, handedOf(page));
 }
 
-export async function openAppFile(page: DesktopFilePage, args: { ref?: unknown; readOnly?: boolean; deferDetails?: boolean; expectedVersion?: number }): Promise<AppFileOpened> {
+export async function openAppFile(page: DesktopFilePage, args: { ref?: unknown; readOnly?: boolean; deferDetails?: boolean }): Promise<AppFileOpened> {
   const ref = fileRefOf(args.ref);
   const readOnly = args.readOnly === true ? { readOnly: true } : {};
   // Outside the working copy there is no live document: it is read and written whole (`readAppFileText`).
@@ -322,7 +305,7 @@ export async function openAppFile(page: DesktopFilePage, args: { ref?: unknown; 
     return { entry: workingCopyEntry({ workspace: ref.workspace }, name, null), docName: '', access: 'ro', self: await files.self(), chunked: true };
   }
   return isChat(ref)
-    ? files.open(chatSurface(page), { ref, ...readOnly, deferDetails: args.deferDetails === true, ...(typeof args.expectedVersion === 'number' ? { expectedVersion: args.expectedVersion } : {}) }, page.takeOpening?.())
+    ? files.open(chatSurface(page), { ref, ...readOnly, deferDetails: args.deferDetails === true }, page.takeOpening?.())
     : local.open(await localFolder(page, ref), { ref: ref as WorkspaceFileRef, ...readOnly });
 }
 
@@ -336,7 +319,7 @@ export async function reopenAppFile(page: DesktopFilePage, args: { ref?: unknown
 }
 
 /** Let go of an open file: the grant goes, wherever the file lives. */
-export function closeAppFile(page: DesktopFilePage, args: { docName?: string; ref?: ChatFileRef & { version?: number } }): Promise<void> {
+export function closeAppFile(page: DesktopFilePage, args: { docName?: string; ref?: ChatFileRef & { updatedAt?: string } }): Promise<void> {
   return files.close(chatSurface(page), args);
 }
 
@@ -359,12 +342,12 @@ export async function listAppFiles(page: DesktopFilePage, args: { place?: unknow
   return listWorkingCopy(place, folder, page.pageId);
 }
 
-/** `f.read(offset, length)`: a pinned chat snapshot or a working copy, through the same range packet. */
+/** `f.read(offset, length)`: a stored chat file as it was opened (its entry's `updatedAt`) or a working copy, through the same range packet. */
 export async function readAppFile(page: DesktopFilePage, args: { ref?: unknown; offset?: unknown; length?: unknown }): Promise<AppFileChunk> {
   const ref = fileRefOf(args.ref);
   const offset = Number(args.offset ?? 0);
   const length = Number(args.length ?? 0);
-  if (isChat(ref)) return files.read(chatSurface(page), { ref: { ...ref, version: (args.ref as { version?: number })?.version }, offset, length });
+  if (isChat(ref)) return files.read(chatSurface(page), { ref: { ...ref, updatedAt: (args.ref as { updatedAt?: string })?.updatedAt }, offset, length });
   return workspaceAppFileChunk(await workingCopyPiece(page, ref, offset, length));
 }
 
@@ -569,14 +552,7 @@ export async function appFileDraft(page: DesktopFilePage, args: { ref?: unknown;
 /** On this machine: the page that named the file was let through where it is. */
 export async function draftHere(ref: WorkspaceFileRef & { id: string }, text: unknown): Promise<string | null | void> {
   const { projectId, workspaceId, workspaceRoot } = await localRootOf({ workspace: ref.workspace });
-  const workspace = workspaceId ?? ref.workspace;
-  const filePath = path.isAbsolute(ref.id) ? placeUnder(workspaceRoot, canonicalPath(ref.id)) ?? ref.id : ref.id;
-  // Kept under either form of the path: the built-in editor this replaced also wrote absolute ones.
-  const placed = (name: string) => path.isAbsolute(name) ? placeUnder(workspaceRoot, canonicalPath(name)) ?? name : name;
-  const buffers = (await editorBufferService.listBuffers(projectId, workspace)).filter((buffer) => placed(buffer.filePath) === filePath);
-  if (text === undefined) return buffers[0]?.content ?? null;
-  await Promise.all(buffers.map((buffer) => editorBufferService.clearBuffer(projectId, workspace, buffer.filePath)));
-  if (text !== null) await editorBufferService.saveBuffer(projectId, workspace, filePath, String(text));
+  return (await fileRuntime()).editorDraft(workspaceRoot, projectId, workspaceId ?? ref.workspace, ref.id, text);
 }
 
 /**
@@ -595,7 +571,7 @@ async function elsewhereGated(page: DesktopFilePage, place: WorkspacePlace): Pro
 async function folderElsewhere(place: WorkspacePlace): Promise<{ deviceId: string } | null> {
   const folder = workspaceFolder(place);
   if (!folder) return null;
-  const { otherMachines } = await import('@main/core/sessions/session-family');
+  const otherMachines = await remoteMachines();
   return (await otherMachines().isThisDevice(folder.deviceId)) ? null : { deviceId: folder.deviceId };
 }
 
@@ -653,6 +629,11 @@ function movedInWorkingCopy(ref: AppFileRef, from: string, to: string | null): v
 }
 const pathOfRef = (ref: AppFileRef) => ('id' in ref ? ref.id : ref.name);
 
+/** A working copy's file is the disk's: none is made read-only here. */
+function noReadOnlyInWorkingCopy(readOnly: unknown): void {
+  if (readOnly !== undefined && readOnly !== false) throw new AppFileError('invalid', "readOnly is for a chat's files: a working copy's file is the disk's");
+}
+
 /** A4 A working copy's file comes from no message: one asked to is refused, said why — never written without them. */
 function noSourceMessagesInWorkingCopy(sourceMessageIds: unknown): void {
   if (sourceMessageIdsOf(sourceMessageIds).length > 0) {
@@ -662,12 +643,13 @@ function noSourceMessagesInWorkingCopy(sourceMessageIds: unknown): void {
 
 export async function createAppFile(
   page: DesktopFilePage,
-  args: { place?: unknown; name: string; content: string; sourceMessageIds?: unknown; folder?: unknown; ifExists?: unknown },
+  args: { place?: unknown; name: string; content: string; sourceMessageIds?: unknown; folder?: unknown; ifExists?: unknown; readOnly?: unknown },
 ): Promise<AppFileEntry> {
   const place = placeOf(args.place);
   const file = { name: args.name, content: args.content };
-  if ('chat' in place) return files.create(place.chat, { ...file, sourceMessageIds: args.sourceMessageIds, folder: args.folder, ifExists: args.ifExists }, { asAgent: page.asAgent ?? null, extensionId: page.extensionId });
+  if ('chat' in place) return files.create(place.chat, { ...file, sourceMessageIds: args.sourceMessageIds, folder: args.folder, ifExists: args.ifExists, readOnly: args.readOnly }, { asAgent: page.asAgent ?? null, extensionId: page.extensionId });
   noSourceMessagesInWorkingCopy(args.sourceMessageIds);
+  noReadOnlyInWorkingCopy(args.readOnly);
   if (args.ifExists !== undefined) throw new AppFileError('invalid', "ifExists is for a chat's files: a working copy's name already there is name-taken");
   const named = { ...file, name: inFolder(folderOf(args.folder), args.name) };
   const there = await onItsMachine(page, place, 'filesCreate', { place, ...named });
@@ -746,8 +728,7 @@ async function localPathOf(page: DesktopFilePage, ref: WorkspaceFileRef, what: s
 
 /** The programs a working copy's file can be opened in on this computer. */
 export async function appOpenInApps(): Promise<Array<{ id: string; label: string }>> {
-  const { appService } = await import('@main/core/app/service');
-  return appService.openInMenu();
+  return (await desktopOpenIn()).openInMenu();
 }
 
 /** 「用 VS Code 打开」: a working copy's file or folder in a program of this computer, as the project's tab menu opens the project. */
@@ -756,19 +737,18 @@ export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown
   if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
   if (!isValidOpenInAppId(args.app)) throw new AppFileError('invalid', 'Say which program, as files.openInApps lists it');
   const target = await localPathOf(page, ref, 'opening', true);
-  const { appService } = await import('@main/core/app/service');
-  await appService.openIn({ app: args.app, path: target }).catch((error: unknown) => {
+  const { openIn } = await desktopOpenIn();
+  await openIn({ app: args.app, path: target }).catch((error: unknown) => {
     throw new AppFileError('failed', error instanceof Error ? error.message : String(error));
   });
 }
 
-/** A file's next content (G1): a chat's stored file becomes its next version; a working copy's file is written over. */
-export async function replaceAppFile(page: DesktopFilePage, args: { ref?: unknown; file?: unknown; expectedUpdatedAt?: unknown; expectedVersion?: unknown }): Promise<AppFileEntry> {
+/** A file's next content (G1): a chat's stored file gets new content in place; a working copy's file is written over. */
+export async function replaceAppFile(page: DesktopFilePage, args: { ref?: unknown; file?: unknown; expectedUpdatedAt?: unknown }): Promise<AppFileEntry> {
   const ref = fileRefOf(args.ref);
   const file = args.file as AppFileUpload;
-  const expectedVersion = (args.expectedVersion ?? null) as number | null, expectedUpdatedAt = (args.expectedUpdatedAt ?? null) as string | null;
-  if (isChat(ref)) return files.replace(chatSurface(page), { ref, file, expectedUpdatedAt, expectedVersion });
-  if (expectedVersion !== null || expectedUpdatedAt !== null) throw new AppFileError('invalid', "A working copy's file has no versions here: replace it without expectedUpdatedAt");
+  if (isChat(ref)) return files.replace(chatSurface(page), { ref, file, expectedUpdatedAt: args.expectedUpdatedAt });
+  if (args.expectedUpdatedAt !== undefined && args.expectedUpdatedAt !== null) throw new AppFileError('invalid', "A working copy's file is written over as it is: replace it without expectedUpdatedAt");
   return local.replace(await localFolder(page, ref), { ref: ref as WorkspaceFileRef, file });
 }
 
@@ -784,17 +764,11 @@ export async function appFilesCanDelete(page: DesktopFilePage, args: { refs?: un
   return refs.map((ref) => (isChat(ref) ? chat[next++]! : mayWrite));
 }
 
-/** G2 A chat file's kept versions. A working copy's history is its own (git): not kept here, said so. */
-export async function appFileVersions(page: DesktopFilePage, args: { ref?: unknown }): Promise<AppFileVersion[]> {
+/** `files.copy`: a writable copy of a chat file. A working copy's file is copied on its disk, not here: said so. */
+export async function copyAppFile(page: DesktopFilePage, args: { ref?: unknown; name?: unknown; folder?: unknown }): Promise<AppFileEntry> {
   const ref = fileRefOf(args.ref);
-  if (!isChat(ref)) throw new AppFileError('invalid', "A working copy's file keeps no versions here: its history is the working copy's own");
-  return files.versions(chatSurface(page), { ref });
-}
-
-export async function readAppFileVersion(page: DesktopFilePage, args: { ref?: unknown; n?: unknown }): Promise<AppFileVersionContent> {
-  const ref = fileRefOf(args.ref);
-  if (!isChat(ref)) throw new AppFileError('invalid', "A working copy's file keeps no versions here: its history is the working copy's own");
-  return files.readVersion(chatSurface(page), { ref, n: Number(args.n) });
+  if (!isChat(ref)) throw new AppFileError('invalid', "files.copy copies a chat's file: a working copy's file is never read-only here");
+  return files.copy(chatSurface(page), { ref, name: args.name, folder: args.folder });
 }
 
 /** A chat file as it is now, as the Files App's own download reads it: a live text file's text, a stored file's bytes. */
@@ -815,11 +789,13 @@ export async function uploadAppFiles(
   sourceMessageIds?: unknown,
   folder?: unknown,
   keep?: unknown,
+  readOnly?: unknown,
 ): Promise<AppFileEntry[]> {
   const where = placeOf(place);
   // A program acting for an agent uploads as that agent (G5): the chat's door judges the agent, the rows are its.
-  if ('chat' in where) return files.upload(where.chat, uploads, { asAgent: page.asAgent ?? null, sourceMessageIds, folder, keep });
+  if ('chat' in where) return files.upload(where.chat, uploads, { asAgent: page.asAgent ?? null, sourceMessageIds, folder, keep, readOnly });
   noSourceMessagesInWorkingCopy(sourceMessageIds);
+  noReadOnlyInWorkingCopy(readOnly);
   return uploadInParts((part) => writeAppFileChunk(page, part) as never, where, uploads.map((file) => ({ name: file.name, blob: new Blob([file.bytes]) })), folderOf(folder));
 }
 

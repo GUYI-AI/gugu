@@ -21,13 +21,12 @@ function setup({ browserFeatures = true, server = false } = {}) {
   const registerAppBridge = vi.fn(mark('extension-bridge'))
   const installAppBridgeRelay = vi.fn(mark('extension-relay'))
   const releaseSubscriptionsOf = vi.fn()
-  const releasePlacementsOf = vi.fn()
   const setSessionAcpSessionStopper = vi.fn<(stopper: Stopper) => void>()
   const interrupt = vi.fn(async () => {})
   const readRuntime = vi.fn(async () => [{ runtime: 'acp' }])
   const warn = vi.fn()
   const globals = {
-    withDatabaseActivity, setHostIpc, releaseSubscriptionsOf, releasePlacementsOf,
+    withDatabaseActivity, setHostIpc, releaseSubscriptionsOf,
     app: { getPath: () => '/test/data' }, session: { defaultSession: {} },
     setWorkspaceRestorer: vi.fn(), markAgentAuthExpired: vi.fn(), clearAgentAuthExpired: vi.fn(),
     agentHookService: { setAuthExpiryWriter: vi.fn() }, setAcpRuntimePorts: vi.fn(), revertPointStartedAt: vi.fn(),
@@ -43,14 +42,14 @@ function setup({ browserFeatures = true, server = false } = {}) {
     log: { info: vi.fn(), warn }, process: { env: {}, execPath: '/app/binary' },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/boot-prepare.ts', import.meta.url), 'utf8')
-  const exports = {} as { prepareSessionHost: (options: { hostIpc: object; browserFeatures: boolean }, server: boolean) => {
+  const exports = {} as { prepareSessionHost: (options: { hostIpc: object; browserFeatures: boolean }, server: boolean, installAppBridgeRelay: () => void) => {
     ipcMain: object; firstRun: object; migrateAgentHomes: boolean; priorProfile: string | false; browserFeatures: boolean
   } }
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   runInNewContext(outputText, { exports, process: globals.process, require: () => globals })
-  const run = () => exports.prepareSessionHost({ hostIpc: originalIpc, browserFeatures }, server)
+  const run = () => exports.prepareSessionHost({ hostIpc: originalIpc, browserFeatures }, server, installAppBridgeRelay)
   return { ...globals, run, originalIpc, hostIpc, order, firstRun, interrupt, readRuntime, warn }
 }
 
@@ -60,7 +59,8 @@ describe('embedded session host preparation', () => {
     expect(f.run()).toEqual({ ipcMain: f.hostIpc.ipcMain, firstRun: f.firstRun, migrateAgentHomes: true, priorProfile: 'old-profile', browserFeatures: true })
     expect(f.withDatabaseActivity).toHaveBeenCalledExactlyOnceWith(f.originalIpc)
     expect(f.setHostIpc).toHaveBeenCalledExactlyOnceWith(f.hostIpc)
-    expect(f.hostIpc.onConnectionClosed.mock.calls).toEqual([[f.releaseSubscriptionsOf], [f.releasePlacementsOf]])
+    expect(f.setAgentScheduleDelivery).toHaveBeenCalledExactlyOnceWith(f.messageSessionDeliveryFrom)
+    expect(f.hostIpc.onConnectionClosed.mock.calls).toEqual([[f.releaseSubscriptionsOf]])
     expect(f.order).toEqual([
       'host-ipc', 'capture-profile', 'first-run-profile', 'app-directory', 'clear-data-shim', 'webview-admission',
       'preview-protocol', 'extension-bridge', 'extension-relay', 'bundled-node',
@@ -71,6 +71,7 @@ describe('embedded session host preparation', () => {
     const f = setup({ browserFeatures: false, server: true })
     f.installGuguNode.mockImplementationOnce(() => { throw new Error('node unavailable') })
     expect(f.run().migrateAgentHomes).toBe(true)
+    expect(f.setAgentScheduleDelivery).toHaveBeenCalledExactlyOnceWith(f.messageSessionDeliveryFrom)
     expect(f.firstRunAtBoot).toHaveBeenCalledExactlyOnceWith(false)
     expect(f.warn).toHaveBeenCalledOnce()
     expect(f.order).toEqual(['host-ipc', 'capture-profile', 'first-run-profile', 'app-directory'])

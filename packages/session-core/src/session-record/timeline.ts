@@ -2,6 +2,7 @@ import { endedTurnIds, recordHolds, sameTurnAs, turnIds, withDrawnTurns, type Dr
 import { withJournalTurns } from './journal-turns';
 import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts, type TurnHandover } from './host-prompts';
 import type { TerminalState } from '../acp/models/terminals';
+import type { SessionFailure } from '../acp/models/session';
 import type { SessionLiveReply } from './live-reply';
 import { applyHostTurnEnd, type HostTurnEnds, type HostTurnEnd } from './host-turn-end';
 import type { NormalizedEvent } from '../acp/reducer/normalized-event';
@@ -32,6 +33,8 @@ import type { TurnStart,
   TimelineSnapshot,
   TimelineSubagent,
   TimelineRuntime,
+  RuntimeReading,
+  TimelineFailure,
   TurnPatch
 } from './contract';
 import { TIMELINE_SUBAGENT_STEPS, TIMELINE_SUBAGENT_TEXT } from './contract';
@@ -306,7 +309,7 @@ class RecordTimeline implements SessionTimeline {
   private lastResetReason: RecordResetReason | null = null;
   private needsPublish = false;
   private suspended = false;
-  private resetTimer: ReturnType<typeof setTimeout> | null = null;
+  private resetTimer: ReturnType<typeof setTimeout> | number | null = null;
   private disposed = false;
   private stopHostTurnEnds: (() => void) | undefined;
   private hostEnds: readonly HostTurnEnd[] = [];
@@ -338,7 +341,8 @@ class RecordTimeline implements SessionTimeline {
     // 整份读会分几十批进来。每批都发布一次只会把 seq 冲到几十，
     // 而那几十步没有任何订阅者看得到 —— 首轮统一算一次。
     this.suspended = true;
-    const restored = this.restoreArchive(this.deps.archive ?? null);
+    const archive = this.deps.archive;
+    const restored = archive != null && this.restoreArchive(archive);
     if (!restored && this.deps.resume && this.deps.turnIndexBase) {
       this.retainedFrom = this.deps.turnIndexBase;
       this.parser.setTurnIndexBase(this.retainedFrom);
@@ -356,7 +360,7 @@ class RecordTimeline implements SessionTimeline {
           onReset: (reason) => this.reset(reason),
           onError: (error) => this.deps.onError?.(error),
         },
-        restored ? (this.deps.archive as TimelineArchive).resume : this.deps.resume ?? undefined
+        restored ? archive.resume : this.deps.resume ?? undefined
       );
       await this.deps.journal?.start({
         onEntries: (entries) => {
@@ -374,10 +378,11 @@ class RecordTimeline implements SessionTimeline {
       this.suspended = false;
     }
     // Register only after a successful read, and refresh any boundary recorded during that read.
-    this.hostEnds = this.deps.hostTurnEnds?.read() ?? [];
+    const hostEnds = this.deps.hostTurnEnds;
+    this.hostEnds = hostEnds?.read() ?? [];
     this.hostEnded = new WeakMap();
-    this.stopHostTurnEnds = this.deps.hostTurnEnds?.subscribe(() => {
-      this.hostEnds = this.deps.hostTurnEnds!.read();
+    this.stopHostTurnEnds = hostEnds?.subscribe(() => {
+      this.hostEnds = hostEnds.read();
       this.hostEnded = new WeakMap();
       this.publish();
     });
@@ -391,8 +396,8 @@ class RecordTimeline implements SessionTimeline {
    * 核不过它会自己整份重读，而那时我们手里这份装回来的状态就是错的 ——
    * 所以源一旦报 `onReset`，`reset()` 会把这里装的东西整份清掉，这条链是闭合的。
    */
-  private restoreArchive(archive: TimelineArchive | null): boolean {
-    if (!archive || archive.version !== TIMELINE_ARCHIVE_VERSION) return false;
+  private restoreArchive(archive: TimelineArchive): boolean {
+    if (archive.version !== TIMELINE_ARCHIVE_VERSION) return false;
     this.parser.restoreState(archive.parser);
     // Keep this publisher's fresh epoch: an archive can predate frames already seen by a client.
     this.seq = archive.seq;
@@ -400,13 +405,13 @@ class RecordTimeline implements SessionTimeline {
     this.lastBoundaryMessageId = archive.lastBoundaryMessageId;
     this.seenKeys = new Set(archive.seenKeys);
     this.settlements = new Map(archive.settlements.map((one) => [one.itemId, one]));
-    this.settlementSeq = new Map(archive.settlementSeq.map(([id, at]) => [id, at]));
-    this.removed = new Map(archive.removed.map(([id, at]) => [id, at]));
+    this.settlementSeq = new Map(archive.settlementSeq);
+    this.removed = new Map(archive.removed);
     this.recentActionEntries = new Map(archive.recentActions.map((one) => [one.id, one]));
     this.recentActionSeen = new Set();
     for (const turn of archive.parser.transcript.committed) forEachAction(turn.items, (item) => this.recentActionSeen.add(item.id));
     forEachAction(archive.parser.transcript.active?.items ?? [], (item) => this.recentActionSeen.add(item.id));
-    this.archivedImages = new Map(archive.images.map(([id, refs]) => [id, refs]));
+    this.archivedImages = new Map(archive.images);
     // 存档只存 seq;比对「这一轮变了没有」按当前的轮在发布时现算(见 publish)。
     this.published = new Map();
     this.publishedSteps = new Map();
@@ -444,16 +449,10 @@ class RecordTimeline implements SessionTimeline {
     const resume = await this.source.resumePoint?.(budget);
     if (!resume) return null;
     const { parser, images } = this.parserForArchive();
-    const published: TurnPublishArchive[] = [];
-    for (const [turnId, entry] of this.published) {
-      published.push({
-        turnId,
-        metaSeq: entry.metaSeq,
-        orderSeq: entry.orderSeq,
-        touchedSeq: entry.touchedSeq,
-        items: [...entry.items].map(([id, one]) => [id, one.seq] as const)
-      });
-    }
+    const published = Array.from(this.published, ([turnId, { metaSeq, orderSeq, touchedSeq, items }]) => ({
+      turnId, metaSeq, orderSeq, touchedSeq,
+      items: Array.from(items, ([id, { seq }]) => [id, seq] as const),
+    }));
     return {
       version: TIMELINE_ARCHIVE_VERSION,
       sourceBytes: Number.MAX_SAFE_INTEGER - budget.remainingBytes,
@@ -465,8 +464,8 @@ class RecordTimeline implements SessionTimeline {
       parser,
       seenKeys: [...this.seenKeys],
       settlements: [...this.settlements.values()],
-      settlementSeq: [...this.settlementSeq].map(([id, at]) => [id, at] as const),
-      removed: [...this.removed].map(([id, at]) => [id, at] as const),
+      settlementSeq: [...this.settlementSeq],
+      removed: [...this.removed],
       recentActions: [...this.recentActionEntries.values()],
       published,
       images
@@ -484,7 +483,8 @@ class RecordTimeline implements SessionTimeline {
     const images: Array<[string, RecordImageRef[]]> = [];
     const visit = (items: readonly TranscriptItem[], strip: boolean): TranscriptItem[] | null => {
       let changed = false;
-      const next = items.map((item) => {
+      const next: TranscriptItem[] = [];
+      for (const item of items) {
         const node = item as unknown as { id: string; images?: ToolImage[]; imageRefs?: ToolImageRef[]; children?: TranscriptItem[] };
         let out = item;
         const shown = node.images;
@@ -506,8 +506,8 @@ class RecordTimeline implements SessionTimeline {
         const children = node.children ? visit(node.children, strip) : null;
         if (children) out = { ...out, children } as TranscriptItem;
         if (out !== item) changed = true;
-        return out;
-      });
+        next.push(out);
+      }
       return changed ? next : null;
     };
     const committed = state.transcript.committed.map((turn) => {
@@ -550,13 +550,12 @@ class RecordTimeline implements SessionTimeline {
       const all = [...entry.steps.values()];
       const steps = after === null ? all.slice(-TIMELINE_SUBAGENT_STEPS) : all.filter((step) => step.seq > after);
       const text = after === null || entry.textSeq > after;
-      const newest = (value: string | undefined) => value === undefined ? undefined : value.slice(-TIMELINE_SUBAGENT_TEXT);
       return {
         toolCallId,
         completedSteps: all.filter(({ step }) => step.status === 'done').length,
         steps: steps.map(({ step }) => step),
-        ...(text && entry.output !== undefined ? { output: newest(entry.output) } : {}),
-        ...(text && entry.reasoning !== undefined ? { reasoning: newest(entry.reasoning) } : {}),
+        ...(text && entry.output !== undefined ? { output: entry.output.slice(-TIMELINE_SUBAGENT_TEXT) } : {}),
+        ...(text && entry.reasoning !== undefined ? { reasoning: entry.reasoning.slice(-TIMELINE_SUBAGENT_TEXT) } : {}),
       };
     });
   }
@@ -648,7 +647,7 @@ class RecordTimeline implements SessionTimeline {
       const next = pendingRequestSettlement(request);
       // 内容一字没变就别标脏:宿主是按活状态整份同步的,每次心跳都推一遍等于把同一张卡
       // 一秒广播一次到手机。
-      if (existing && sameSettlement(existing, next)) continue;
+      if (existing && JSON.stringify(existing) === JSON.stringify(next)) continue;
       this.putSettlement(next);
     }
 
@@ -678,7 +677,8 @@ class RecordTimeline implements SessionTimeline {
     this.publish();
   }
 
-  syncRuntime(state: Omit<TimelineRuntime, 'activeTurnId'> | null): void {
+  syncRuntime(told: RuntimeReading | null): void {
+    const state = told && (({ failure, ...rest }) => ({ ...rest, ...(failure ? { failure: timelineFailure(failure) } : {}) }))(told);
     if (this.disposed || JSON.stringify(state) === JSON.stringify(this.runtimeState)) return;
     this.runtimeState = state;
     this.runtimeDirty = true;
@@ -731,13 +731,13 @@ class RecordTimeline implements SessionTimeline {
 
   syncLiveReply(reply: SessionLiveReply | null): void {
     if (this.disposed) return;
-    const a = this.liveReply;
-    if (sameLiveReply(a, reply)) return;
+    const change = compareLiveReply(this.liveReply, reply);
+    if (change === 'same') return;
     this.liveReply = reply;
     this.liveReplyDirty = true;
     // First stage and phase boundaries are immediate. Coalesce only text in the same thought:
     // token-by-token full-text broadcasts would otherwise flood cross-device subscribers.
-    if (continuesLiveReply(a, reply)) {
+    if (change === 'continuing') {
       this.liveReplyTimer ??= setTimeout(() => { this.liveReplyTimer = null; this.publish(); }, 100);
     } else {
       if (this.liveReplyTimer) clearTimeout(this.liveReplyTimer);
@@ -825,7 +825,7 @@ class RecordTimeline implements SessionTimeline {
           this.prunedDrops += 1;
           continue;
         }
-        this.keepImageOrigins(entry, entry.event);
+        this.keepImageOrigins(entry.imageOrigins, entry.event);
         const before = this.parser.snapshotState();
         const boundaryBefore = this.lastBoundaryMessageId;
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
@@ -840,21 +840,22 @@ class RecordTimeline implements SessionTimeline {
     this.deps.onApplied?.(this);
   }
 
-  private keepImageOrigins(entry: RecordEntry, event: NormalizedEvent): void {
-    const origins = entry.imageOrigins;
-    if (origins && event.kind === 'tool_update' && event.images) {
-      event.images.forEach((image, index) => {
-        const origin = origins[index];
-        if (origin) this.imageOrigins.set(image.data, origin);
-      });
-    }
+  private keepImageOrigins(origins: RecordEntry['imageOrigins'], event: NormalizedEvent): void {
+    if (!origins || event.kind !== 'tool_update') return;
+    event.images?.forEach((image, index) => {
+      const origin = origins.at(index);
+      if (origin) this.imageOrigins.set(image.data, origin);
+    });
   }
 
   private holdTurnStarts(entry: RecordEntry, before: ParserState, boundaryBefore: string | null, at: number): void {
     const held = this.parser.history.length + (this.parser.activeTurn ? 1 : 0) - this.turnStarts.length;
-    if (held < 0) this.turnStarts.length += held;
+    if (held <= 0) {
+      this.turnStarts.length += held;
+      return;
+    }
     // A fill's turn start keeps what a read from there needs to go on as this one does (the parser state is immutable).
-    const start: TurnStart | null = entry.position === undefined || held <= 0 ? null
+    const start: TurnStart | null = entry.position === undefined ? null
       : { position: entry.position, ...(entry.state !== undefined ? { state: entry.state } : {}),
         timeline: { parser: { ...before, transcript: { committed: [], active: null } }, lastBoundaryMessageId: boundaryBefore, lastAt: at } satisfies CarriedState };
     for (let one = 0; one < held; one += 1) this.turnStarts.push(start);
@@ -896,10 +897,7 @@ class RecordTimeline implements SessionTimeline {
    * 答没答按工具判,判据只在 `questionAnswered`。
    */
   private trackSettlement(update: NormalizedEvent, at: number): void {
-    if (update.kind === 'tool_call') {
-      this.openQuestionSettlement(update, at);
-      return;
-    }
+    if (update.kind === 'tool_call') return this.openQuestionSettlement(update, at);
     if (update.kind === 'tool_update') {
       this.fillLateQuestion(update, at);
       this.closeQuestionSettlement(update, at);
@@ -921,44 +919,37 @@ class RecordTimeline implements SessionTimeline {
       ...(question.options.length > 0 ? { options: question.options } : {}),
       // 只有宿主能代答的提问才带整份题目(#6798);有它 ⇔ 手机能答。
       ...(question.questions && this.deps.answerableQuestions ? { questions: question.questions, askedAt: at } : {}),
-      state: 'pending',
-      optionId: null,
-      resolvedBy: null,
-      resolvedAt: null
+      ...PENDING_RESOLUTION,
     });
   }
 
   private fillLateQuestion(update: Extract<NormalizedEvent, { kind: 'tool_update' }>, at: number): void {
     const awaiting = this.questionsAwaitingInput.get(update.toolCallId);
-    if (awaiting !== undefined && update.rawInput !== undefined) {
-      const late = readQuestion({ toolCallId: update.toolCallId, title: awaiting, rawInput: update.rawInput ?? undefined });
-      if (late?.questions) {
-        this.questionsAwaitingInput.delete(update.toolCallId);
-        const pending = this.settlements.get(update.toolCallId);
-        if (pending?.state === 'pending') {
-          this.putSettlement({
-            ...pending,
-            title: late.title,
-            ...(late.detail !== undefined ? { detail: late.detail } : {}),
-            ...(late.options.length > 0 ? { options: late.options } : {}),
-            ...(this.deps.answerableQuestions ? { questions: late.questions, askedAt: at } : {}),
-          });
-        }
-      }
-    }
+    if (awaiting === undefined || update.rawInput === undefined) return;
+    const late = readQuestion({ toolCallId: update.toolCallId, title: awaiting, rawInput: update.rawInput ?? undefined });
+    if (!late?.questions) return;
+    this.questionsAwaitingInput.delete(update.toolCallId);
+    const pending = this.settlements.get(update.toolCallId);
+    if (pending?.state !== 'pending') return;
+    this.putSettlement({
+      ...pending,
+      title: late.title,
+      ...(late.detail !== undefined ? { detail: late.detail } : {}),
+      ...(late.options.length > 0 ? { options: late.options } : {}),
+      ...(this.deps.answerableQuestions ? { questions: late.questions, askedAt: at } : {}),
+    });
   }
 
   private closeQuestionSettlement(update: Extract<NormalizedEvent, { kind: 'tool_update' }>, at: number): void {
     const existing = this.settlements.get(update.toolCallId);
-    if (!existing) return;
-    if (update.status !== 'completed' && update.status !== 'failed') return;
+    if (!existing || (update.status !== 'completed' && update.status !== 'failed')) return;
     // 能代答的提问记下「选择器关了」(questionOpen 靠它);结算照一条规则走,不分腿:
     // 认领过的是「已在某端回答」;没人认领、有人答了的是在别处答的(卡写「已在其他端回答」),
     // 没答的才是「这条已经不需要回答了」。❌ 都写成后者:终端里直接答过的每一问,回看时都成了「没答」;
     // ❌ 拿「正常结束」当「答了」:codex 没答的几种结局都是正常输出(见 questionAnswered)。
     const closed = existing.questions ? { resultRecorded: true } : {};
     if (existing.state !== 'pending') {
-      if (existing.questions && !existing.resultRecorded) this.putSettlement({ ...existing, ...closed });
+      if (existing.questions && !existing.resultRecorded) this.putSettlement({ ...existing, resultRecorded: true });
       return;
     }
     this.putSettlement({
@@ -1011,8 +1002,9 @@ class RecordTimeline implements SessionTimeline {
       this.resetTimer = setTimeout(() => {
         this.resetTimer = null;
         if (this.needsPublish) this.publish();
-      }, 0);
-      this.resetTimer.unref?.();
+      }, 0) as ReturnType<typeof setTimeout> | number;
+      // iOS WebKit returns a numeric handle while the desktop host returns a Node timer.
+      if (typeof this.resetTimer === 'object') this.resetTimer.unref();
     }
   }
 
@@ -1057,7 +1049,10 @@ class RecordTimeline implements SessionTimeline {
     if (!ids) return turn;
     const cached = this.adoptedTurns.get(turn);
     if (cached) return cached;
-    const items = turn.items.map((item) => (item.id !== undefined && ids.has(item.id) ? { ...item, id: ids.get(item.id)! } : item));
+    const items = turn.items.map((item) => {
+      const id = ids.get(item.id);
+      return id === undefined ? item : { ...item, id };
+    });
     const next = items.every((item, index) => item === turn.items[index]) ? turn : { ...turn, items };
     this.adoptedTurns.set(turn, next);
     return next;
@@ -1242,23 +1237,10 @@ class RecordTimeline implements SessionTimeline {
 
   private deliver(subscriber: Subscriber): void {
     const result = this.getAfter(subscriber.cursor, { terminalPatch: subscriber.terminalPatch });
-    if (result.ok) {
-      if (this.isEmptyBatch(result.batch) && result.batch.cursor.seq === subscriber.cursor.seq) {
-        return;
-      }
-      subscriber.cursor = result.batch.cursor;
-    } else {
-      subscriber.cursor = result.snapshot.cursor;
-    }
+    if (result.ok && result.batch.cursor.seq === subscriber.cursor.seq
+      && !result.batch.turns.length && !result.batch.removedTurnIds.length && !result.batch.settlements.length) return;
+    subscriber.cursor = result.ok ? result.batch.cursor : result.snapshot.cursor;
     subscriber.listener(result);
-  }
-
-  private isEmptyBatch(batch: TimelineBatch): boolean {
-    return (
-      batch.turns.length === 0 &&
-      batch.removedTurnIds.length === 0 &&
-      batch.settlements.length === 0
-    );
   }
 
   private batchAfter(seq: number, terminalPatch: boolean): TimelineBatch {
@@ -1266,22 +1248,17 @@ class RecordTimeline implements SessionTimeline {
     for (const entry of this.published.values()) {
       if (entry.touchedSeq <= seq) continue;
       const { items: _items, ...meta } = entry.turn;
+      const itemIds = entry.turn.items.map((item) => item.id);
       const changedItems: TranscriptItem[] = [];
-      for (const id of entry.turn.items.map((item) => item.id)) {
+      for (const id of itemIds) {
         const published = entry.items.get(id);
         if (published && published.seq > seq) changedItems.push(published.item);
       }
-      turns.push({
-        ...meta,
-        itemIds: entry.turn.items.map((item) => item.id),
-        items: changedItems
-      });
+      turns.push({ ...meta, itemIds, items: changedItems });
     }
     turns.sort((a, b) => a.seq - b.seq);
     const removedTurnIds: string[] = [];
-    for (const [id, at] of this.removed) {
-      if (at > seq) removedTurnIds.push(id);
-    }
+    for (const [id, at] of this.removed) if (at > seq) removedTurnIds.push(id);
     const settlements: Settlement[] = [];
     for (const [itemId, at] of this.settlementSeq) {
       if (at <= seq) continue;
@@ -1313,26 +1290,16 @@ class RecordTimeline implements SessionTimeline {
 
   private recentActionsSnapshot(): { recentActions: string[]; lastActionAt: number | null } {
     const now = this.now();
-    const entries = [...this.recentActionEntries.values()].sort(
-      (a, b) => a.at - b.at || a.id.localeCompare(b.id)
-    );
-    const last = entries.at(-1)?.at ?? null;
-    // Keep the newest stale action for the "last active" readout, but do not let
-    // an append-only transcript make this in-memory index grow without bound.
-    for (const entry of entries) {
-      if (entry.at !== last && now - entry.at > RECENT_ACTION_WINDOW_MS) {
-        this.recentActionEntries.delete(entry.id);
-      }
-    }
+    const entries = [...this.recentActionEntries.values()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+    const latest = entries.at(-1);
     const recent = entries
       .filter((entry) => now - entry.at <= RECENT_ACTION_WINDOW_MS)
       .slice(-RECENT_ACTION_MAX_ENTRIES);
     const keepIds = new Set(recent.map((entry) => entry.id));
-    if (entries.length > 0) keepIds.add(entries[entries.length - 1].id);
-    for (const entry of entries) {
-      if (!keepIds.has(entry.id)) this.recentActionEntries.delete(entry.id);
-    }
-    return { recentActions: recent.map((entry) => entry.name), lastActionAt: last };
+    // The last active time survives after its action leaves the visible window.
+    if (latest) keepIds.add(latest.id);
+    for (const { id } of entries) if (!keepIds.has(id)) this.recentActionEntries.delete(id);
+    return { recentActions: recent.map((entry) => entry.name), lastActionAt: latest?.at ?? null };
   }
 }
 
@@ -1350,6 +1317,8 @@ function forEachAction(items: readonly TranscriptItem[], visit: (item: Transcrip
   }
 }
 
+const PENDING_RESOLUTION = { state: 'pending', optionId: null, resolvedBy: null, resolvedAt: null } as const;
+
 function pendingRequestSettlement(request: PendingRequest): Settlement {
   return {
     itemId: request.itemId,
@@ -1365,33 +1334,25 @@ function pendingRequestSettlement(request: PendingRequest): Settlement {
     ...(request.origin?.source === 'agent-question' && request.questions ? { questions: request.questions, askedAt: request.askedAt } : {}),
     ...(request.origin?.source === 'agent-question' && request.skippable === true ? { skippable: true } : {}),
     ...(request.origin?.source === 'agent-question' && request.canDiscuss === true ? { canDiscuss: true } : {}),
-    state: 'pending',
-    optionId: null,
-    resolvedBy: null,
-    resolvedAt: null
+    ...PENDING_RESOLUTION,
   };
 }
 
-function sameLiveReply(before: SessionLiveReply | null, after: SessionLiveReply | null): boolean {
-  if (before === after) return true;
-  if (!before || !after || before.sourceMessageId !== after.sourceMessageId || before.activity.phase !== after.activity.phase) return false;
+function compareLiveReply(before: SessionLiveReply | null, after: SessionLiveReply | null): 'same' | 'continuing' | 'changed' {
+  if (before === after) return 'same';
+  if (!before || !after || before.sourceMessageId !== after.sourceMessageId) return 'changed';
   const a = before.activity;
   const b = after.activity;
+  if (a.phase !== b.phase) return 'changed';
   if (a.phase === 'thinking' && b.phase === 'thinking') {
-    return a.id === b.id && a.startedAt === b.startedAt && a.text === b.text;
+    if (a.id !== b.id || a.startedAt !== b.startedAt) return 'changed';
+    return a.text === b.text ? 'same' : 'continuing';
   }
   if (a.phase === 'draft' && b.phase === 'draft') {
-    return a.id === b.id && a.text === b.text && a.replyToMessageId === b.replyToMessageId;
+    if (a.id !== b.id) return 'changed';
+    return a.text === b.text && a.replyToMessageId === b.replyToMessageId ? 'same' : 'continuing';
   }
-  return a.phase === 'tools' && b.phase === 'tools' ? a.count === b.count : true;
-}
-
-function continuesLiveReply(before: SessionLiveReply | null, after: SessionLiveReply | null): boolean {
-  if (!before || !after || before.sourceMessageId !== after.sourceMessageId) return false;
-  const a = before.activity;
-  const b = after.activity;
-  if (a.phase === 'thinking' && b.phase === 'thinking') return a.id === b.id && a.startedAt === b.startedAt;
-  return a.phase === 'draft' && b.phase === 'draft' && a.id === b.id;
+  return a.phase === 'tools' && b.phase === 'tools' && a.count !== b.count ? 'changed' : 'same';
 }
 
 function stagePublishedItems(
@@ -1422,10 +1383,6 @@ function turnMeta(turn: TranscriptTurn): Omit<TranscriptTurn, 'items'> {
 
 function sameOrder(a: readonly TranscriptItem[], b: readonly TranscriptItem[]): boolean {
   return a.length === b.length && a.every((item, index) => item.id === b[index].id);
-}
-
-function sameSettlement(a: Settlement, b: Settlement): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 function toolNameIn(items: readonly TranscriptItem[], toolCallId: string): string | null {
@@ -1509,7 +1466,19 @@ function adoptedItemIds(runtime: TranscriptTurn, record: TranscriptTurn): Map<st
   const ids = new Map<string, string>();
   for (const [kind, recordIds] of byKind(record.items)) {
     const runtimeIds = theirs.get(kind) ?? [];
-    recordIds.forEach((id, index) => { const own = runtimeIds[index]; if (own !== undefined && own !== id) ids.set(id, own); });
+    recordIds.forEach((id, index) => { const own = runtimeIds.at(index); if (own !== undefined && own !== id) ids.set(id, own); });
   }
   return ids;
+}
+
+/** A runtime failure as the timeline carries it (`TimelineFailure`): a start failure's cause without its stack or data. */
+function timelineFailure(failure: SessionFailure): TimelineFailure {
+  if (failure.kind !== 'start-failed') return failure;
+  const { error } = failure;
+  const cause = 'cause' in error ? error.cause : undefined;
+  return { kind: failure.kind, message: failure.message, error: {
+    type: error.type,
+    ...(error.message !== undefined ? { message: error.message } : {}),
+    ...(cause ? { cause: { name: cause.name, message: cause.message, ...(cause.code !== undefined ? { code: cause.code } : {}) } } : {}),
+  } };
 }

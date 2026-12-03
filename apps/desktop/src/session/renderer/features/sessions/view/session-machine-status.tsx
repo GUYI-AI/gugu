@@ -2,7 +2,7 @@
 // of its tab strip, the strip of a tab that went to its own window, and a minimal strip while the session is still
 // cold (its tabs are not mounted yet). Each block says its own machine; nothing is said for this computer.
 import { observer } from 'mobx-react-lite';
-import { lazy, Suspense, type ComponentProps, type ReactNode, type RefObject, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, type ReactNode, type RefObject, useContext, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus';
@@ -52,76 +52,61 @@ function SessionDeviceRecovery({ sessionId, ...props }: Omit<DeviceRecoveryProps
   const ref = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [portal, setPortal] = useState<HTMLElement | null>(null);
-  const recovery = useRecoveryPopoverFocus(ref, sessionId, setOpen, setPortal);
+  const returnToDraft = useRef(false);
+  const caret = useRef<Range | null>(null);
   const shown = useContext(SurfaceShownContext);
   useLayoutEffect(() => { if (!shown) setOpen(false); }, [shown]);
   const compact = useCompactWhenTabsSqueezed(ref);
   const { t } = useTranslation('settings');
+  function composer() {
+    const element = ref.current;
+    if (!element) return null;
+    const block = element.closest('[data-screen-block]');
+    const sameSession = `[data-session-chat-session-id="${CSS.escape(sessionId)}"] [data-testid="prompt-editor"]`;
+    return (block ?? element.ownerDocument).querySelector<HTMLElement>(sameSession)
+      ?? block?.querySelector<HTMLElement>('[data-region="composer"] [data-testid="prompt-editor"]') ?? null;
+  }
   return <span ref={ref} data-slot="session-machine-status" data-compact={compact ? '' : undefined}
     className="window-no-drag-region inline-flex min-w-min items-center text-xs" data-testid="session-machine-status">
-    <Popover.Root open={open && shown} onOpenChange={recovery.onOpenChange}>
+    <Popover.Root open={open && shown} onOpenChange={(next, details) => {
+      if (next) {
+        const doc = ref.current?.ownerDocument;
+        if (!doc) return;
+        // The task surface sits below window notices. Keep the window's popup container stable through the exit transition.
+        setPortal(auxLayerOf(doc) ?? doc.body);
+        returnToDraft.current = false;
+        const selection = doc.getSelection();
+        const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+        caret.current = range && composer()?.contains(range.commonAncestorContainer) ? range.cloneRange() : null;
+      } else returnToDraft.current = details.reason === 'escape-key' || details.reason === 'close-press';
+      setOpen(next);
+    }}>
       <Popover.Trigger className="gg-recovery-trigger" aria-label={props.name + ' · ' + t(`devices.recovery.${props.state}.status`)}>
         <DeviceRecoveryStatus deviceId={props.deviceId} state={props.state} /><ChevronRight size={12} aria-hidden />
       </Popover.Trigger>
       <Popover.Portal container={portal}><Popover.Positioner className="data-[anchor-hidden]:hidden" side="bottom" align="end" sideOffset={6}>
-        <Popover.Popup className="gg-recovery-popover" finalFocus={recovery.finalFocus}>
+        <Popover.Popup className="gg-recovery-popover" finalFocus={() => {
+          if (!returnToDraft.current) return true;
+          const editor = composer();
+          const range = caret.current;
+          if (range && editor?.contains(range.commonAncestorContainer)) {
+            const selection = editor.ownerDocument.getSelection();
+            selection?.removeAllRanges();
+            selection?.addRange(range);
+          }
+          return editor ?? true;
+        }}>
           <header><Popover.Title>{props.name}</Popover.Title><Popover.Close render={<IconButton size="sm" aria-label={t('devices.recovery.dismiss')}><X size={14} /></IconButton>} /></header>
           <Suspense fallback={<span role="status">{t('devices.recovery.busy')}</span>}>
-            <DeviceRecoveryPanel key={props.state} {...props} inSession onDone={recovery.onDone} />
+            <DeviceRecoveryPanel key={props.state} {...props} inSession onDone={() => {
+              returnToDraft.current = true;
+              setOpen(false);
+            }} />
           </Suspense>
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>
   </span>;
-}
-
-function useRecoveryPopoverFocus(ref: RefObject<HTMLSpanElement | null>, sessionId: string, setOpen: (open: boolean) => void,
-  setPortal: (container: HTMLElement) => void) {
-  const returnToDraft = useRef(false);
-  const caret = useRef<Range | null>(null);
-  const composer = () => findSessionComposer(ref, sessionId);
-  const onOpenChange: NonNullable<ComponentProps<typeof Popover.Root>['onOpenChange']> = (next, details) => {
-    if (next) {
-      const doc = ref.current?.ownerDocument;
-      if (!doc) return;
-      // The task surface sits below window notices. Keep the window's popup container stable through the exit transition.
-      setPortal(auxLayerOf(doc) ?? doc.body);
-      returnToDraft.current = false;
-      const selection = doc.getSelection();
-      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-      caret.current = range && composer()?.contains(range.commonAncestorContainer) ? range.cloneRange() : null;
-    } else {
-      returnToDraft.current = details.reason === 'escape-key' || details.reason === 'close-press';
-    }
-    setOpen(next);
-  };
-  function finalFocus() {
-    if (!returnToDraft.current) return true;
-    return restoreSessionComposerSelection(composer(), caret.current);
-  }
-  function onDone() {
-    returnToDraft.current = true;
-    setOpen(false);
-  }
-  return { onOpenChange, finalFocus, onDone };
-}
-
-function findSessionComposer(ref: RefObject<HTMLSpanElement | null>, sessionId: string): HTMLElement | null {
-  const element = ref.current;
-  if (!element) return null;
-  const block = element.closest('[data-screen-block]');
-  const sameSession = `[data-session-chat-session-id="${CSS.escape(sessionId)}"] [data-testid="prompt-editor"]`;
-  return (block ?? element.ownerDocument).querySelector<HTMLElement>(sameSession)
-    ?? block?.querySelector<HTMLElement>('[data-region="composer"] [data-testid="prompt-editor"]') ?? null;
-}
-
-function restoreSessionComposerSelection(editor: HTMLElement | null, range: Range | null): HTMLElement | true {
-  if (editor && range && editor.contains(range.commonAncestorContainer)) {
-    const selection = editor.ownerDocument.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-  }
-  return editor ?? true;
 }
 
 function MachineStatusChip({ state, lastSeenAt, label, word }: { state: ConnectionState; lastSeenAt?: string | null; label: string; word?: string }) {

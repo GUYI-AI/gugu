@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type RefObject } from 'react';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { registerPastedScreenshot } from '@/lib/pastedScreenshot';
-import { pushSessionDirectory, sessionAttachmentUsesSsh } from '@/lib/sessionAttachmentTarget';
+import { pushSessionDirectory, usesSshLink } from '@/lib/files/sshFolderDrop';
 import { readAttachmentPreviewText } from '@gugu/session-ui/react/components';
 import type { ComposerAttachment, PromptEditorRef } from '@gugu/session-ui/react/components';
 import { asProvisioned, getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
@@ -30,15 +30,14 @@ export function useComposerAttachments(store: AcpChatStore, translate: Translate
     attachmentsRef.current = next;
     setAttachmentState(next);
   }, [store]);
-  // 图片与文件同一条:贴上来就放进这个 agent 私聊的文件夹,进度在 chip 上,这一轮带着引用发出去(P3)。
+  // 图片与文件同一条:贴上来就放进这个 agent 私聊的文件夹,进度在 chip 上,这一轮带着它们发出去(P3)。
   const fileUploads = useComposerFileUploads({
-    resumable: true,
+    screenshots: true,
     to: async () => {
       const owner = getRendererSession()?.user.id;
       if (!owner) throw new Error('attachments: not signed in');
       const address = await shellPort().ensureAgentAddress({ projectId: store.projectId, sessionId: store.sessionId });
-      return { chatId: address.chatId, owner, sessionId: store.sessionId, deviceId: machineRegistry.machineOf(store.projectId),
-        projectId: store.projectId, workspaceId: asProvisioned(getSessionPageStore(store.projectId, store.sessionId))?.workspaceId };
+      return { chatId: address.chatId, owner };
     },
     setAttachments,
     translate,
@@ -93,13 +92,13 @@ export function useComposerAttachActions({ store, translate, acceptsImages, edit
     (files: File[], entries: FileSystemDirectoryEntry[]) => {
       const deviceId = machineRegistry.machineOf(store.projectId);
       if (deviceId) {
-        if (!sessionAttachmentUsesSsh(deviceId)) {
+        if (!usesSshLink(deviceId)) {
           toast({ title: translate('chat.folderDropUnsupportedTitle'), description: translate('chat.folderDropUnsupportedDescription'), variant: 'destructive' });
           return;
         }
         const workspaceId = asProvisioned(getSessionPageStore(store.projectId, store.sessionId))?.workspaceId;
         for (const entry of entries) {
-          void pushSessionDirectory({ deviceId, projectId: store.projectId, workspaceId, chatId: '', owner: '' }, entry).then(path => {
+          void pushSessionDirectory({ deviceId, projectId: store.projectId, workspaceId }, entry).then(path => {
             editorApiRef.current?.insertMention({ id: path, label: path, kind: 'file', name: entry.name });
           }).catch(error => {
             log.warn('Task folder placement failed', { error: String(error) });

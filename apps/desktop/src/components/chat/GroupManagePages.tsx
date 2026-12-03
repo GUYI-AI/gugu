@@ -4,7 +4,7 @@ import type { GroupChatSettings, UpdateGroupChatSettingsInput } from '@gugu/core
 import { GroupSettingsManagePage } from './GroupSettingsManagePage'
 import { GroupWebhookDetail, GroupWebhookList } from './GroupWebhookPages'
 import { useGroupWebhooks } from './useGroupWebhooks'
-import type { WebhookMember } from '../../lib/groupWebhooks'
+import type { WebhookMember } from '../../lib/groups/groupWebhooks'
 import { webhookIdOf, webhookPage, type ManagePage } from './useSettingsPages'
 
 /**

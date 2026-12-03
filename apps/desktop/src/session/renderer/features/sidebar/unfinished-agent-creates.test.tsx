@@ -3,8 +3,8 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge';
-import { publishUnfinishedAgentCreates } from '@/lib/unfinishedAgentCreateBridge';
-import { unfinishedAgentCreateRows } from '@/lib/unfinishedAgentCreateRows';
+import { publishUnfinishedAgentCreates } from '../../../../lib/agents/unfinishedAgentCreateBridge';
+import { unfinishedAgentCreateRows } from '../../../../lib/agents/unfinishedAgentCreateRows';
 import { followRendererSession } from '@/lib/replica';
 import { UnfinishedAgentCreates } from './unfinished-agent-creates';
 

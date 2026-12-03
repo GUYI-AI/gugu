@@ -20,7 +20,7 @@ export interface AgentCard {
   v: 1
   /** Published card messages use this discriminator across client versions. */
   type: 'task'
-  files?: Array<import('../turnFiles').TurnFileRef>
+  files?: Array<import('../turnFiles').TranscriptFileRef>
   /** The person's words, verbatim. */
   text: string
   agentUserId: string

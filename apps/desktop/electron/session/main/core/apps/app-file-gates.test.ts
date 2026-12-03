@@ -19,6 +19,8 @@ const f = vi.hoisted(() => ({
   recorded: vi.fn(async () => null as { projectId: string; path: string } | null),
   token: vi.fn(async () => null as string | null),
 }));
+const editor = vi.hoisted(() => ({ listBuffers: vi.fn(), clearBuffer: vi.fn(), saveBuffer: vi.fn() }));
+vi.mock('@main/core/editor/editor-buffer-service', () => ({ editorBufferService: editor }));
 // `windowsNames`: one case names saved files as Windows does (`:` saved as `_`) on this real disk. Only `entryPath`, the one
 // place a saved name is decided, reads the separator as Windows; the working copy's own path checks keep this machine's.
 vi.mock('node:path', async (original) => {
@@ -42,7 +44,7 @@ vi.mock('@main/lib/events', () => {
 });
 vi.mock('@main/core/app/service', () => ({ appService: { openIn: f.openIn } }));
 vi.mock('@main/core/apps/apps-root', () => ({ appsService: () => ({ hasCapability: (_app: string, cap: string) => f.capabilities.has(cap), get: () => ({ manifest: { id: 'reader' } }) }) }));
-vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: f.token, resolveAccountFile: vi.fn(), publishAccountFile: vi.fn(), knownAccountFile: vi.fn(), forgetAccountFile: vi.fn() }));
+vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: f.token, resolveAccountFile: vi.fn(), publishAccountFile: vi.fn(), forgetAccountFile: vi.fn() }));
 vi.mock('@shared/extensions/app-files-core', async (original) => ({ ...(await original<object>()), recordedProjectFolder: f.recorded }));
 vi.mock('@main/core/apps/file-sync', () => ({ fileSync: {}, localFileService: { removed() {}, renamed() {} }, fileServiceUrl: vi.fn() }));
 vi.mock('@main/core/apps/app-icon', () => ({ renderAppIcon: vi.fn() }));
@@ -61,6 +63,7 @@ vi.mock('@main/core/workspaces/workspace-runtime', () => ({
 }));
 
 const { removeAppFile, forwardTargets, downloadAppFile, saveBytesAs, entryPath, revealAppFile, listAppFiles, writeAppFileChunk, readAppFileText, openAppFileIn, openWithTarget, watchAppFile, watchAppFolder, FORWARD_MAX_BYTES } = await import('./app-files');
+const { draftHere } = await import('./app-files');
 const { events } = await import('@main/lib/events');
 const { appFileWatchElsewhereChannel, workingCopyMovedChannel } = await import('@shared/events/appEvents');
 const { releaseWorkingCopies } = await import('./working-copy-files');
@@ -519,6 +522,28 @@ describe('reveal and Open in, to a program of this computer', () => {
     expect(f.openIn).toHaveBeenCalledWith({ app: 'vscode', path: f.root });
     await expect(revealAppFile(page(), { ref: { workspace, id: '.' } })).rejects.toThrow(/No file/);
     expect(f.shown).toEqual([]);
+  });
+});
+
+describe('working-copy drafts from the previous editor', () => {
+  it('reads both stored path forms and writes only the normalized path after clearing both', async () => {
+    const name = 'notes.md';
+    const oldPath = path.join(f.root, name);
+    const ref = { workspace, id: oldPath };
+    editor.listBuffers.mockResolvedValue([
+      { filePath: oldPath, content: 'previous editor draft' },
+      { filePath: name, content: 'relative path draft' },
+      { filePath: 'other.md', content: 'keep this' },
+    ]);
+    editor.clearBuffer.mockClear();
+    editor.saveBuffer.mockClear();
+    await expect(draftHere(ref, undefined)).resolves.toBe('previous editor draft');
+    expect(editor.clearBuffer).not.toHaveBeenCalled();
+
+    await draftHere(ref, 'updated');
+    expect(editor.clearBuffer.mock.calls).toEqual([['p', 'w', oldPath], ['p', 'w', name]]);
+    expect(editor.saveBuffer).toHaveBeenCalledExactlyOnceWith('p', 'w', name, 'updated');
+    expect(editor.clearBuffer.mock.invocationCallOrder[1]).toBeLessThan(editor.saveBuffer.mock.invocationCallOrder[0]);
   });
 });
 

@@ -1,3 +1,4 @@
+import { setAppBridgeHost } from '../app-pages/bridge-host';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -107,7 +108,7 @@ const hooks = vi.hoisted(() => ({
     createAppFile: vi.fn(), appFileViewPreferences: vi.fn(), removeAppFile: vi.fn(), renameAppFile: vi.fn(),
     keepAppFile: vi.fn(), makeAppFolder: vi.fn(), moveAppFile: vi.fn(), writeAppFileChunk: vi.fn(),
     revealAppFile: vi.fn(), openAppFileIn: vi.fn(), appOpenInApps: vi.fn(), stopAppFileDownload: vi.fn(),
-    replaceAppFile: vi.fn(), appFilesCanDelete: vi.fn(), appFileVersions: vi.fn(), readAppFileVersion: vi.fn(),
+    replaceAppFile: vi.fn(), appFilesCanDelete: vi.fn(), copyAppFile: vi.fn(),
     readAppFileText: vi.fn(), pickFilesToUpload: vi.fn(), uploadAppFiles: vi.fn(),
     downloadAppFile: vi.fn(), forwardTargets: vi.fn(), messageToShow: vi.fn(),
     mayOpen: vi.fn(), openWithTarget: vi.fn(), openerChoice: vi.fn(), ownTabChoice: vi.fn(),
@@ -124,7 +125,7 @@ vi.mock('electron', () => ({
   clipboard: { writeText: hooks.clipboard },
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
-vi.mock('./app-session', () => ({
+vi.mock('../app-pages/partitions', () => ({
   appIdForSession: (session: { extensionId: string }) => session.extensionId,
   isAppSessionConfigured: () => true,
 }));
@@ -220,7 +221,7 @@ vi.mock('./app-programs', async (load) => ({
 
 const {
   answerCall, bindAppSurface, checkReadingsOf, appSurfaceBindingForTests, registerAppBridge, retargetAppSurface,
-  setAppBridgeHost, showAgentPageInTheme, unbindAppSurface, updateAppSurfaceLayout,
+  showAgentPageInTheme, unbindAppSurface, updateAppSurfaceLayout,
 } = await import('./app-bridge');
 
 registerAppBridge();
@@ -278,11 +279,11 @@ describe('binding an App surface', () => {
     const workspace = sessionWorkspace(SESSION);
     const viewState = { selected: 'index' };
     const navigation = { canBack: false, canForward: true };
-    await bind(PAGE, { workspace, filePath: 'docs/index.md', itemId: 'the-file', snapshot: 0, viewState, navigation });
+    await bind(PAGE, { workspace, filePath: 'docs/index.md', itemId: 'the-file', viewState, navigation });
 
     expect(appSurfaceBindingForTests(PAGE)).toMatchObject({
       extensionId: APP, tabName: 'main', tabId: 'notes', workspace,
-      conversation: null, resourceChat: null, itemId: 'the-file', snapshot: 0,
+      conversation: null, resourceChat: null, itemId: 'the-file',
       pageId: PAGE, embedderId: WINDOW, operator: { kind: 'person' },
       viewState, navigation, filePath: 'docs/index.md', metrics: { visible: true, width: 0, height: 0 }, themeMode: null,
     });
@@ -434,7 +435,7 @@ describe('extension bridge registration', () => {
 describe('retargeting an App surface', () => {
   it('keeps the same bound page and dimensions when a file is handed over', async () => {
     const workspace = sessionWorkspace(SESSION);
-    await bind(PAGE, { workspace, filePath: 'first.md', itemId: 'previous', snapshot: 9 });
+    await bind(PAGE, { workspace, filePath: 'first.md', itemId: 'previous' });
     const binding = appSurfaceBindingForTests(PAGE);
     const metrics = { visible: true, width: 640, height: 480, x: 8, y: 12 };
     updateAppSurfaceLayout(PAGE, metrics);
@@ -442,14 +443,13 @@ describe('retargeting an App surface', () => {
     await retargetAppSurface({
       webContentsId: PAGE, tabId: 'chapter', workspace,
       conversation: TOPIC, resourceChat: CHAT,
-      filePath: 'chapter.md', itemId: 'current', snapshot: 0,
+      filePath: 'chapter.md', itemId: 'current',
     });
     expect(appSurfaceBindingForTests(PAGE)).toBe(binding);
-    expect(binding).toMatchObject({ tabId: 'chapter', workspace, conversation: TOPIC, resourceChat: CHAT, filePath: 'chapter.md', itemId: 'current', snapshot: 0, metrics });
+    expect(binding).toMatchObject({ tabId: 'chapter', workspace, conversation: TOPIC, resourceChat: CHAT, filePath: 'chapter.md', itemId: 'current', metrics });
     expect(contents.get(PAGE)?.once).toHaveBeenCalledTimes(1);
 
     await retargetAppSurface({ webContentsId: PAGE, tabId: 'chapter', workspace, filePath: 'chapter.md' });
-    expect(binding).not.toHaveProperty('snapshot');
     expect(binding).toMatchObject({ conversation: null, resourceChat: null, itemId: null, metrics });
   });
 
@@ -1116,8 +1116,7 @@ describe('extension file verb routing', () => {
     ['filesDownloadStop', hooks.files.stopAppFileDownload],
     ['filesReplace', hooks.files.replaceAppFile],
     ['filesCanDelete', hooks.files.appFilesCanDelete],
-    ['filesVersions', hooks.files.appFileVersions],
-    ['filesReadVersion', hooks.files.readAppFileVersion],
+    ['filesCopy', hooks.files.copyAppFile],
   ] as const)('%s reaches its own file operation with the bound file page', async (method, handler) => {
     hooks.capabilities.add('files:read');
     hooks.capabilities.add('files:write');
@@ -1161,7 +1160,7 @@ describe('extension file verb routing', () => {
     const receipt = [{ id: 'uploaded' }];
     hooks.files.uploadAppFiles.mockResolvedValueOnce(receipt);
     expect(await call(PAGE, 'filesUpload', { place, files, folder: 'Meeting', keep: true, sourceMessageIds: source })).toEqual(ok(receipt));
-    expect(hooks.files.uploadAppFiles).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ pageId: PAGE }), place, files, source, 'Meeting', true);
+    expect(hooks.files.uploadAppFiles).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ pageId: PAGE }), place, files, source, 'Meeting', true, undefined);
     hooks.files.pickFilesToUpload.mockResolvedValueOnce([]);
     expect(await call(PAGE, 'filesUpload', { place, pick: true }, true)).toEqual(ok([]));
     expect(hooks.files.pickFilesToUpload).toHaveBeenCalledExactlyOnceWith(contents.get(WINDOW));

@@ -10,14 +10,12 @@ const RightSidebarContext = React.createContext<RightSidebarContextValue | undef
 
 interface RightSidebarProviderProps {
   children: React.ReactNode;
-  defaultCollapsed?: boolean;
 }
 
 export function RightSidebarProvider({
   children,
-  defaultCollapsed = false,
 }: RightSidebarProviderProps) {
-  const [collapsed, setCollapsedState] = React.useState<boolean>(defaultCollapsed);
+  const [collapsed, setCollapsedState] = React.useState<boolean>(false);
 
   const setCollapsed = React.useCallback((next: boolean) => {
     setCollapsedState(next);

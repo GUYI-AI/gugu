@@ -587,8 +587,7 @@ export function createMessagesFamily(): ActionFamily {
         const limit = clampInt(num(args, 'limit'), 50, 1, 200)
         const rows = await loadMessages(ctx, ['m.is_read = 0', 'm.is_from_me = 0'], limit + 1, true)
         const messages = rows.slice(0, limit)
-        const groups = new Map<string, MessageOut[]>()
-        for (const m of messages) groups.set(m.sender, [...(groups.get(m.sender) ?? []), m])
+        const groups = Map.groupBy(messages, (message) => message.sender)
         return ok({ total: messages.length, sender_count: groups.size, truncated: rows.length > limit, groups: [...groups].map(([sender, list]) => ({ sender, messages: list })) })
       }),
     },

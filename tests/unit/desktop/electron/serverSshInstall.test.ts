@@ -41,7 +41,7 @@ import {
   UPLOAD_FILE,
   type ProbeResult,
 } from '../../../../apps/desktop/electron/server/ssh-install/logic'
-import { quoteShellArg as shQuote } from '../../../../apps/desktop/electron/session/main/utils/shellEscape'
+import { quoteShellArg as shQuote } from '../../../../apps/desktop/electron/foundation/shell-escape'
 import { downloadServerOnDesktop } from '../../../../apps/desktop/electron/server/ssh-install/desktop-download'
 import {
   hostForKnownHosts,

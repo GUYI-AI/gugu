@@ -2,7 +2,7 @@ import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ActivityJournal } from './journal';
 import { activitySignal } from './signals';
-import type { ActivityObservation } from '@shared/core/activity';
+import type { ActivityObservation } from '../../../../foundation/activity-contract';
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 let now: number;

@@ -99,6 +99,22 @@ describe('local renderer observations', () => {
     expect(rows.some(row => row.event === 'overlay-open' && (row.layers as Array<{ kind: string }>).some(layer => layer.kind === 'alertdialog'))).toBe(true)
   })
 
+  it('inspects an observed overlay before filling the layer cap with descendants', () => {
+    const root = document.createElement('div')
+    root.setAttribute('role', 'menu')
+    for (let i = 0; i < 33; i++) {
+      const child = document.createElement('div')
+      child.setAttribute('role', 'dialog')
+      root.append(child)
+    }
+    const rows: DiagnosticFields[] = []
+    recorder = createLocalRendererDiagnostics(window, row => rows.push(row))
+    document.body.append(root)
+    recorder.observeRoot(root)
+    expect(rows.filter(row => row.event === 'overlay-open')).toHaveLength(32)
+    expect(rows.find(row => row.event === 'overlay-open')?.layers).toMatchObject([{ kind: 'menu' }])
+  })
+
   it('can retry a root refused at the cap after another root has been collected', async () => {
     const refs: Array<{ value?: object }> = []
     vi.stubGlobal('WeakRef', class {

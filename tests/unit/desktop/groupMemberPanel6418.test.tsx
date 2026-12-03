@@ -24,7 +24,7 @@ import { publishProjectGroupChats } from '../../../apps/desktop/src/session/rend
 import { projectGroupsStore } from '../../../apps/desktop/src/session/renderer/features/projects/stores/project-groups-store'
 import type { MemberProfileChatTarget } from '../../../apps/desktop/src/components/MemberProfileCard'
 import { DevicesContext } from '../../../apps/desktop/src/store/devicesContext'
-import { removeDeviceSessions, updateDeviceSessions } from '../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+import { removeDeviceSessions, updateDeviceSessions } from '../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 import { readViewState } from '../../../apps/desktop/src/lib/viewStateTable'
 import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
@@ -670,7 +670,7 @@ describe('a topic open as the main conversation', () => {
     shell.mobile = mobile
     await renderWithAppProviders(harness, createNode(ChatSettingsPanel, {
       activeChat: chat({ id: 'topic-1', kind: 'topic', name: 'Current topic', source_chat_id: 'source' }), mobile,
-      messages: [], onClose: vi.fn(), onClearMessages: vi.fn(),
+      messages: [], onClose: vi.fn(),
       onSetNotificationLevel: vi.fn(), onTogglePinned: vi.fn(), memberProfiles: [], currentUserId: 'owner-1',
       groupCollabSnapshot: SNAPSHOT, groupAgentStatuses: {}, onReloadGroupCollab: vi.fn(),
       onLeaveGroup: vi.fn(), onDissolveGroup: vi.fn(),
@@ -692,7 +692,7 @@ describe('a topic open as the main conversation', () => {
     const onWhisper = vi.fn()
     await renderWithAppProviders(harness, createNode(ChatSettingsPanel, {
       activeChat: chat({ id: 'topic-1', kind: 'topic', name: 'Current topic', source_chat_id: 'source' }), mobile,
-      messages: [], onClose: vi.fn(), onClearMessages: vi.fn(),
+      messages: [], onClose: vi.fn(),
       onSetNotificationLevel: vi.fn(), onTogglePinned: vi.fn(), memberProfiles: [], currentUserId: 'owner-1', onWhisper,
       groupCollabSnapshot: SNAPSHOT, groupAgentStatuses: {}, onReloadGroupCollab: vi.fn(),
       onLeaveGroup: vi.fn(), onDissolveGroup: vi.fn(),

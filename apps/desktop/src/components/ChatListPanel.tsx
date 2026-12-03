@@ -18,7 +18,7 @@ import { IconButton } from './ui/IconButton'
 import { useChatStore } from '../store/chatContext'
 import { chatPreviewText } from '../lib/systemNoticeText'
 import { CreateGroupChatForm, MEMBER_PICKER_SHEET } from './CreateGroupChatModal'
-import { chatLineCalls, chatLineIsUnread } from '@/lib/chatLineUnread'
+import { chatLineCalls, chatLineIsUnread, latestLineCalls } from '@/lib/chatLineUnread'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
@@ -293,6 +293,7 @@ export function ChatListPanel({
   }, [activeChatId, focusedChatId, visibleChatIds])
 
   // 话题并进来源行,只数叫到你的,其余新消息挂小灰点(手机、桌面同一个口径,owner 11-24)。
+  const latestCalls = useMemo(() => latestLineCalls(chats), [chats])
   const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
   // 这些处理函数在下面定义、每次渲染新建;行拿到的是调它们最新那一版的稳定入口。
   const activate = useStableHandler((chat: ChatItem, beside?: boolean) => activateChatRow(chat, beside))
@@ -323,6 +324,7 @@ export function ChatListPanel({
         key={chat.id}
         chat={chat}
         unreadCount={lineCalls.get(chat.id) ?? 0}
+        latestCall={latestCalls.get(chat.id)}
         oneList={oneList}
         joinPos={join?.pos}
         joinOnScreen={join?.onScreen}

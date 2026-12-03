@@ -11,13 +11,11 @@ export type LinkPlace = { chat: string } | { session: string }
 export type FilePlace = Record<string, string>
 
 /**
- * A file of a group's workspace, and where in it. With `version` the link names that snapshot (a message's attachment, the
- * version a place was picked on); without, the file as it is now. `stamp`: the moment its content last changed as the
- * reader read it (`updated_at`), what a writer hands back to replace it (gugu-dev#1865); an opaque string, never a Date.
+ * A file of a group's workspace, and where in it. `stamp`: the moment its content last changed as the reader read it
+ * (`updated_at`), what a writer hands back to replace it (gugu-dev#1865); an opaque string, never a Date.
  */
 export interface GroupFileLink {
   itemId: string
-  version?: number
   stamp?: string
   at?: FilePlace
 }
@@ -39,24 +37,21 @@ const GROUP_FILE_LINK = new RegExp(`^gugu-file://(${UUID})/?(?:\\?([^#]*))?(?:#(
 export const FILE_LINK_IN_TEXT = /gugu-file:\/\/[^\s()[\]<>"'`]+/gi
 
 /**
- * `gugu-file://<itemId>[?v=<version>][&stamp=<updated_at>][#<place>]` — a file of a group's (or a topic's) workspace, as the MCP tools and
+ * `gugu-file://<itemId>[?stamp=<updated_at>][#<place>]` — a file of a group's (or a topic's) workspace, as the MCP tools and
  * `gugu.dispatch` write it (摩擦单 F10). Its id is unique, and which chat it is in is read from it when it opens (F112 — a chat
- * id in the link was one more thing an agent had to copy, and got wrong). `?v=` and `#` are what an App reference adds:
- * the version it was picked on, and the place in the file (`k=v&k=v`). A query parameter it does not know is let be, as
- * a `v` that is not a whole number is. The one reading of it: a chat link, `session_open_in_tab`, a pill, anywhere else.
+ * id in the link was one more thing an agent had to copy, and got wrong). `#` is what an App reference adds: the place in
+ * the file (`k=v&k=v`). A query parameter it does not know (an old link's `v=`) is let be: the link names the file as it
+ * is now. The one reading of it: a chat link, `session_open_in_tab`, a pill, anywhere else.
  */
 export function parseGroupFileLink(href: string): GroupFileLink | null {
   const match = GROUP_FILE_LINK.exec(href.trim())
   if (!match) return null
-  const versionText = /(?:^|&)v=(\d+)(?:&|$)/.exec(match[2] ?? '')?.[1]
-  const version = versionText === undefined ? undefined : Number(versionText)
   const stampText = /(?:^|&)stamp=([^&]+)(?:&|$)/.exec(match[2] ?? '')?.[1]
   let stamp: string | undefined
   try { stamp = stampText === undefined ? undefined : decodeURIComponent(stampText) } catch { stamp = undefined }
   const at = match[3] === undefined ? null : placeOf(match[3])
   return {
     itemId: match[1]!.toLowerCase(),
-    ...(Number.isSafeInteger(version) && version! > 0 ? { version } : {}),
     ...(stamp ? { stamp } : {}),
     ...(at && Object.keys(at).length > 0 ? { at } : {}),
   }
@@ -104,11 +99,10 @@ const part = (text: string) => text.replace(NOT_BARE, escaped).replace(/'/g, '%2
  */
 export function groupFileLink(
   itemId: string,
-  place: { version?: number | null; stamp?: string | null; at?: Readonly<Record<string, string | number>> | null } = {},
+  place: { stamp?: string | null; at?: Readonly<Record<string, string | number>> | null } = {},
 ): string {
-  const query = [place.version == null ? null : `v=${place.version}`, place.stamp ? `stamp=${encodeURIComponent(place.stamp)}` : null].filter(Boolean)
   const pairs = Object.entries(place.at ?? {}).map(([key, value]) => `${part(key)}=${part(String(value))}`)
-  return `gugu-file://${itemId}${query.length ? `?${query.join('&')}` : ''}${pairs.length ? `#${pairs.join('&')}` : ''}`
+  return `gugu-file://${itemId}${place.stamp ? `?stamp=${encodeURIComponent(place.stamp)}` : ''}${pairs.length ? `#${pairs.join('&')}` : ''}`
 }
 
 const EXPLICIT_URL_SCHEME = /^[a-z][a-z\d+.-]*:/i
@@ -486,12 +480,11 @@ function appDetailLinkTarget(args: Record<string, unknown>, own: LinkTargetOwner
 function fileLinkTarget(args: Record<string, unknown>): LinkTarget {
   const file = typeof args.file === 'object' && args.file ? (args.file as { id?: unknown }).id : args.file
   if (typeof file === 'string' && !MESSAGE_UUID.test(file)) throw new Error("file is a chat file's entry or id: a working copy's file has no link, it goes by its path")
-  if (args.version !== undefined && (!Number.isSafeInteger(args.version) || Number(args.version) < 1)) throw new Error('version must be a positive whole number')
   const at = args.at == null ? undefined : Object.fromEntries(Object.entries(args.at as object).map(([key, value]: [string, unknown]) => {
     if (typeof value !== 'string' && typeof value !== 'number') throw new Error('A file place has string or number values')
     return [key, String(value)]
   }))
-  return { kind: 'file', itemId: linkArgumentText(file, 'file'), ...(args.version === undefined ? {} : { version: Number(args.version) }), ...(at ? { at } : {}) }
+  return { kind: 'file', itemId: linkArgumentText(file, 'file'), ...(at ? { at } : {}) }
 }
 
 function appTabLinkTarget(args: Record<string, unknown>, own: LinkTargetOwner): LinkTarget {

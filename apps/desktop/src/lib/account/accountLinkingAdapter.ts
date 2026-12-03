@@ -8,11 +8,11 @@ import { parseOAuthCallback } from '../../../shared/oauth-callback'
 import { authCallbacks } from '../authCallbacks'
 import { authBoundedFetch } from '../authBoundedFetch'
 import { AccountLinking, AccountLinkingError, LOGIN_METHOD_NOTICE_KEY, type LoginMethodChange, type LoginMethodNotice } from '../accountLinking'
-import { GoogleLoginFlow } from '../googleLoginFlow'
+import { GoogleLoginFlow } from './googleLoginFlow'
 import { sessionCoordinator } from '../sessionCoordinator'
 import { supabase } from '../supabase'
 import { logout } from '../authLogout'
-import { accountUnlinkRecovery } from '../accountUnlinkRecovery'
+import { accountUnlinkRecovery } from './accountUnlinkRecovery'
 
 // One isolated SDK client per renderer. Its in-memory session and PKCE verifier never reach
 // sb-main, native session storage, or SessionCoordinator without checking the original owner.

@@ -11,16 +11,14 @@ import { isChatOnScreen } from '../lib/onScreenChat'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { chatPreviewText } from '../lib/systemNoticeText'
 import { imSelectors, type AccountImRepository, type IdentityPublication } from '../lib/imRepository'
-import type { PersonalConversationDeletion } from '../lib/deleteListedConversation'
-import type { PersonalConversationStateReceipt } from '../lib/hideListedConversation'
 import { prepareProjectedReadWatermark } from './chatRealtimeMutations'
 import { currentAuthSessionSignal } from '../lib/authSessionLoss'
-import { publishChatRemovalFacts, publishChatRemoved } from '../lib/chatRemovalBridge'
+import { publishChatRemovalFacts } from '../lib/chatRemovalBridge'
 import {
   createChatProjection, readProjectionCursor,
   type ChatProjection, type ChatProjectionAttachment,
 } from '../lib/chatProjection'
-import { compareStamp, shareRows } from '../lib/chatProjectionAlgebra'
+import { shareRows } from '../lib/chatProjectionAlgebra'
 import { presentChatMessage } from '../lib/chatNotificationPresentation'
 import { unknownMemberName } from '../lib/memberFallbackName'
 import { rendererLogger } from '@/lib/log'
@@ -135,19 +133,20 @@ export async function notifyForArrival(
   }).catch((error: unknown) => log.error({ error: error instanceof Error ? error.name : 'unknown' }, 'chat notification picture refresh failed'))
 }
 
-interface OnScreenAcknowledgementContext {
-  current?: readonly ChatItem[]
-  onScreen: (chatId: string) => boolean
-  canAcknowledge?: (chatId: string) => boolean
-  /** 屏幕上真正可见的最大 seq(已落地的窗口消息);确认不得越过它。 */
-  visibleSeqOf?: (chatId: string) => number
-  /** 延迟写入真正执行时用它读**当前**的行:决策与执行之间隔着 await(评审)。 */
-  liveRows?: () => readonly ChatItem[]
-  deferPersist?: (persist: () => void) => void
-}
-
 /** 屏上正打开的主时间线不产生未读红点；别的话题流仍保留。 */
-function acknowledgeOnScreenChatRows(rows: readonly ChatItem[], context: OnScreenAcknowledgementContext): ChatItem[] {
+function acknowledgeOnScreenChatRows(
+  rows: readonly ChatItem[],
+  context: {
+    current?: readonly ChatItem[]
+    onScreen: (chatId: string) => boolean
+    canAcknowledge?: (chatId: string) => boolean
+    /** 屏幕上真正可见的最大 seq(已落地的窗口消息);确认不得越过它。 */
+    visibleSeqOf?: (chatId: string) => number
+    /** 延迟写入真正执行时用它读**当前**的行:决策与执行之间隔着 await(评审)。 */
+    liveRows?: () => readonly ChatItem[]
+    deferPersist?: (persist: () => void) => void
+  },
+): ChatItem[] {
   const currentById = new Map(context.current?.map((chat) => [chat.id, chat]) ?? [])
   return rows.map((chat) => {
     if (!context.onScreen(chat.id) || context.canAcknowledge?.(chat.id) === false) return chat
@@ -161,29 +160,22 @@ function acknowledgeOnScreenChatRows(rows: readonly ChatItem[], context: OnScree
     const seq = Math.min(Math.max(basis.last_read_seq, basis.next_message_seq - 1), visible)
     if (seq <= basis.last_read_seq) return basis
     const prepared = prepareProjectedReadWatermark(basis, seq)
-    persistOnScreenRead(context, chat, basis, prepared)
+    const persist = () => {
+      // 决策到这里中间隔着 await(评审):读状态若已往前走,这条确认作废 —— 本地不写,RPC 也不发。
+      const latest = context.liveRows?.().find((row) => row.id === chat.id)
+      if ((latest?.read_state_version ?? 0) > (basis.read_state_version ?? 0)) return
+      prepared.persist()
+    }
+    if (context.deferPersist) context.deferPersist(persist)
+    else persist()
     return prepared.chat
   })
-}
-
-function persistOnScreenRead(
-  context: OnScreenAcknowledgementContext, chat: ChatItem, basis: ChatItem,
-  prepared: ReturnType<typeof prepareProjectedReadWatermark>,
-): void {
-  const persist = () => {
-    // 决策到这里中间隔着 await(评审):读状态若已往前走,这条确认作废 —— 本地不写,RPC 也不发。
-    const latest = context.liveRows?.().find((row) => row.id === chat.id)
-    if ((latest?.read_state_version ?? 0) > (basis.read_state_version ?? 0)) return
-    prepared.persist()
-  }
-  if (context.deferPersist) context.deferPersist(persist)
-  else persist()
 }
 
 // @@@chat-projection — store 这一侧怎么消费投影:属主按账号一个、权威行落地、接到 revision 派发上。
 // 投影自己的代数与取数在 lib/chatProjection*.ts(唯一属主,spec I7);这里只有 store 那一半,
 // 与上面 applyFetchedChatList 同域 —— 落地用的就是它。**快照与增量共用这一条**,❌ 不写第二套。
-interface ChatProjectionBindingDeps {
+export function useChatProjectionBinding(deps: {
   ledger: ChatListProjectionLedger
   repositoryRef: MutableRefObject<AccountImRepository | null>
   getRepository: () => Promise<AccountImRepository>
@@ -199,166 +191,9 @@ interface ChatProjectionBindingDeps {
   onActiveRevoked: (chatId: string) => void
   /** Conversations opened later start from the member read positions this projection already holds. */
   conversations: Pick<ChatWindowCache, 'readSeqsOf'>
-}
-
-type ChatProjectionOwner = { accountId: string; owner: ChatProjection }
-
-interface ChatProjectionPublishOptions {
-  requestSeq: number
-  notify: boolean
-  preserveMissingActive?: boolean
-  revokedMembership?: (chatId: string) => boolean
-}
-
-type ChatProjectionPublish = (fetched: readonly ChatItem[], identities: IdentityPublication, options: ChatProjectionPublishOptions) => Promise<void>
-
-interface ChatProjectionPublishContext extends Pick<ChatProjectionBindingDeps,
-  'ledger' | 'repositoryRef' | 'getRepository' | 'chatsRef' | 'activeChatIdRef' | 'requestSeqRef'
-  | 'canAcknowledge' | 'visibleSeqOf' | 'onActiveRevoked'> {
-  ownerRef: MutableRefObject<ChatProjectionOwner | null>
-  acceptRows: (accountId: string, rows: ChatItem[]) => void
-}
-
-async function publishProjectionSnapshot(
-  context: ChatProjectionPublishContext,
-  fetched: readonly ChatItem[],
-  identities: IdentityPublication,
-  options: ChatProjectionPublishOptions,
-  publishSnapshot: ChatProjectionPublish,
-): Promise<void> {
-  const { ledger, repositoryRef, getRepository, chatsRef, activeChatIdRef, canAcknowledge, visibleSeqOf,
-    ownerRef, acceptRows, onActiveRevoked } = context
-  const repository = await getRepository()
-  const accountId = repository.accountId
-  if (repositoryRef.current?.accountId !== accountId) return
-  const activeChatId = activeChatIdRef.current
-  const isConversationDeleted = ownerRef.current?.accountId === accountId
-    ? ownerRef.current.owner.isConversationDeleted : undefined
-  const revokeMissingActive = shouldRevokeInitialSelection(ledger, activeChatId, fetched, options, isConversationDeleted)
-  ledger.recordProjected(fetched, options.requestSeq)
-  const published = await applyFetchedChatList(ledger, repository, { fetched, identities },
-    { currentChats: chatsRef.current, activeChatId, revokeMissingActive, isConversationDeleted,
-      liveChats: () => repositoryRef.current?.accountId === accountId ? chatsRef.current : [] })
-  if (repositoryRef.current?.accountId !== accountId) return
-  // Rejoin external updates delivered during the repository wait, including a
-  // complete tuple accepted before React has committed either publication.
-  const current = chatsRef.current
-  // published may contain a local optimistic tuple copied before the await.
-  // Rebase on the actual service rows and current owner, not that captured merge:
-  // a legitimate rollback during the write must not become an old "server" row.
-  const rebased = rebaseProjectedRows(published, fetched, current, isConversationDeleted)
-  // A repository wait can outlive a new selection. Decide against that selection
-  // at publication time; absence from the captured list is not a removal fact.
-  // Keep the original revocation when applyFetchedChatList already retired its
-  // ledger entry, while still consulting the live membership/deletion facts.
-  const selectedChatId = activeChatIdRef.current
-  const revokeSelected = shouldRevokeLiveSelection(
-    ledger, selectedChatId, { activeChatId, revokeMissingActive }, fetched, options, isConversationDeleted,
-  )
-  const merged = mergeFetchedChatsPreservingActiveLocal(rebased, current, selectedChatId,
-    { preserveMissingActive: !revokeSelected })
-  const pendingReads: Array<() => void> = []
-  const acknowledged = acknowledgeOnScreenChatRows(merged, {
-    current, onScreen: isChatOnScreen, canAcknowledge, visibleSeqOf,
-    deferPersist: (persist) => pendingReads.push(persist),
-  })
-  acceptRows(accountId, shareRows(current, acknowledged))
-  updateProjectionRemovalFacts(context, accountId, publishSnapshot)
-  for (const persist of pendingReads) persist()
-  if (revokeMissingActive && activeChatId && activeChatId !== selectedChatId) onActiveRevoked(activeChatId)
-  if (revokeSelected && selectedChatId) onActiveRevoked(selectedChatId)
-}
-
-function shouldRevokeInitialSelection(
-  ledger: ChatListProjectionLedger, activeChatId: string | null, fetched: readonly ChatItem[],
-  options: ChatProjectionPublishOptions, isConversationDeleted: ChatProjection['isConversationDeleted'] | undefined,
-): boolean {
-  return !!activeChatId && !!isConversationDeleted?.(activeChatId) || ledger.shouldRevokeActive({
-    activeChatId, fetched, requestSeq: options.requestSeq, preserveMissingActive: options.preserveMissingActive,
-  }) && (!options.revokedMembership || options.revokedMembership(activeChatId!))
-}
-
-function rebaseProjectedRows(
-  published: readonly ChatItem[], fetched: readonly ChatItem[], current: readonly ChatItem[],
-  isConversationDeleted: ChatProjection['isConversationDeleted'] | undefined,
-): ChatItem[] {
-  const serviceById = new Map(fetched.map(row => [row.id, row]))
-  const currentById = new Map(current.map(row => [row.id, row]))
-  return published.flatMap(row => {
-    if (isConversationDeleted?.(row.id)) return []
-    const source = serviceById.get(row.id) ?? currentById.get(row.id)
-    return source ? [source] : []
-  })
-}
-
-function shouldRevokeLiveSelection(
-  ledger: ChatListProjectionLedger, selectedChatId: string | null,
-  { activeChatId, revokeMissingActive }: { activeChatId: string | null; revokeMissingActive: boolean },
-  fetched: readonly ChatItem[], options: ChatProjectionPublishOptions,
-  isConversationDeleted: ChatProjection['isConversationDeleted'] | undefined,
-): boolean {
-  return !!selectedChatId && (!!isConversationDeleted?.(selectedChatId)
-    || ((selectedChatId === activeChatId && revokeMissingActive) || ledger.shouldRevokeActive({
-      activeChatId: selectedChatId, fetched, requestSeq: options.requestSeq, preserveMissingActive: options.preserveMissingActive,
-    })) && (!options.revokedMembership || options.revokedMembership(selectedChatId)))
-}
-
-function updateProjectionRemovalFacts(
-  { ownerRef, repositoryRef, requestSeqRef }: ChatProjectionPublishContext, accountId: string, publishSnapshot: ChatProjectionPublish,
-): void {
-  const binding = ownerRef.current
-  if (binding?.accountId === accountId) publishChatRemovalFacts(accountId, id =>
-    ownerRef.current === binding && repositoryRef.current?.accountId === accountId
-    && (binding.owner.isConversationDeleted(id) || binding.owner.isMembershipRevoked(id) || binding.owner.isConversationArchived(id)), async ids => {
-      if (ownerRef.current !== binding || repositoryRef.current?.accountId !== accountId) return
-      const rows = await binding.owner.readRestoredLayoutMemberships(ids, readProjectionCursor(repositoryRef.current), currentAuthSessionSignal())
-      if (rows !== null && ownerRef.current === binding && repositoryRef.current?.accountId === accountId) {
-        await publishSnapshot(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, notify: false,
-          preserveMissingActive: false, revokedMembership: binding.owner.isMembershipRevoked })
-      }
-    })
-}
-
-function useProjectionVisibilityActions(
-  ownerRef: MutableRefObject<ChatProjectionOwner | null>,
-  publish: ChatProjectionPublish,
-  { requestSeqRef, repositoryRef, chatsRef, getRepository, ledger }: Pick<ChatProjectionBindingDeps,
-    'requestSeqRef' | 'repositoryRef' | 'chatsRef' | 'getRepository' | 'ledger'>,
-) {
-  const confirmPersonalHiding = useCallback(async (accountId: string, receipt: PersonalConversationStateReceipt) => {
-    const binding = ownerRef.current
-    if (!binding || binding.accountId !== accountId) throw new Error('Conversation projection is not attached')
-    const rows = await binding.owner.confirmPersonalHiding(receipt, currentAuthSessionSignal())
-    if (ownerRef.current !== binding) return
-    await publish(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current,
-      notify: false, preserveMissingActive: true })
-  }, [ownerRef, publish, requestSeqRef])
-
-  const isHideReceiptSuperseded = useCallback((accountId: string, receipt: PersonalConversationStateReceipt) => {
-    if (repositoryRef.current?.accountId !== accountId) return false
-    const row = chatsRef.current.find(chat => chat.id === receipt.chat_id)
-    return row?.conversation_hidden_at === null && row.conversation_visibility_revision !== undefined
-      && compareStamp(row.conversation_visibility_revision, receipt.account_revision) > 0
-  }, [chatsRef, repositoryRef])
-
-  const confirmPersonalDeletion = useCallback(async (accountId: string, receipt: PersonalConversationDeletion): Promise<boolean> => {
-    const binding = ownerRef.current
-    if (!binding || binding.accountId !== accountId) return false
-    binding.owner.confirmPersonalDeletion(receipt) // Synchronous, before any older result can publish.
-    publishChatRemoved(accountId, receipt.chat_id)
-    ledger.forgetChat(receipt.chat_id)
-    const repository = await getRepository()
-    if (ownerRef.current !== binding || repository.accountId !== accountId) return false
-    await repository.transaction(transaction => transaction.delete('chat', [accountId, receipt.chat_id]))
-    return ownerRef.current === binding
-  }, [getRepository, ledger, ownerRef])
-
-  return { confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion }
-}
-
-export function useChatProjectionBinding(deps: ChatProjectionBindingDeps) {
+}) {
   const { ledger, repositoryRef, getRepository, chatsRef, activeChatIdRef, requestSeqRef, setChats, onActiveRevoked, canAcknowledge, visibleSeqOf } = deps
-  const ownerRef = useRef<ChatProjectionOwner | null>(null)
+  const ownerRef = useRef<{ accountId: string; owner: ChatProjection } | null>(null)
   // All list writers share chatsRef's owner; React is its subscribed view.
   // The ref must advance synchronously, including legitimate lower-version rollback.
   const acceptRows = useCallback((accountId: string, rows: ChatItem[]) => {
@@ -380,15 +215,68 @@ export function useChatProjectionBinding(deps: ChatProjectionBindingDeps) {
   }, [chatsRef, repositoryRef])
 
   /** `revokedMembership` 是增量那一路的另一半判据:要**权威的成员行 tombstone**,不是整表缺席(#4314)。 */
-  const publish = useCallback(function publishSnapshot(
+  const publish = useCallback(async function publishSnapshot(
     fetched: readonly ChatItem[],
     identities: IdentityPublication,
-    options: ChatProjectionPublishOptions,
+    options: { requestSeq: number; notify: boolean; preserveMissingActive?: boolean; revokedMembership?: (chatId: string) => boolean },
   ): Promise<void> {
-    return publishProjectionSnapshot({
-      ledger, repositoryRef, getRepository, chatsRef, activeChatIdRef, requestSeqRef,
-      canAcknowledge, visibleSeqOf, onActiveRevoked, ownerRef, acceptRows,
-    }, fetched, identities, options, publishSnapshot)
+    const repository = await getRepository()
+    const accountId = repository.accountId
+    const isCurrent = () => repositoryRef.current?.accountId === accountId
+    if (!isCurrent()) return
+    const activeChatId = activeChatIdRef.current
+    const isConversationDeleted = ownerRef.current?.accountId === accountId
+      ? ownerRef.current.owner.isConversationDeleted : undefined
+    const canRevokeMembership = (chatId: string | null) => !options.revokedMembership || options.revokedMembership(chatId!)
+    const isDeleted = (chatId: string | null) => !!chatId && isConversationDeleted?.(chatId) === true
+    const missing = (chatId: string | null) => ledger.shouldRevokeActive({
+      activeChatId: chatId, fetched, requestSeq: options.requestSeq, preserveMissingActive: options.preserveMissingActive,
+    })
+    const revokeMissingActive = isDeleted(activeChatId) || missing(activeChatId) && canRevokeMembership(activeChatId)
+    ledger.recordProjected(fetched, options.requestSeq)
+    const published = await applyFetchedChatList(ledger, repository, { fetched, identities },
+      { currentChats: chatsRef.current, activeChatId, revokeMissingActive, isConversationDeleted,
+        liveChats: () => repositoryRef.current?.accountId === accountId ? chatsRef.current : [] })
+    if (!isCurrent()) return
+    // Rebase on service rows and live state so a rollback during the write survives publication.
+    const current = chatsRef.current
+    const serviceById = new Map(fetched.map(row => [row.id, row]))
+    const currentById = new Map(current.map(row => [row.id, row]))
+    const rebased = published.flatMap(row => {
+      if (isConversationDeleted?.(row.id)) return []
+      const source = serviceById.get(row.id) ?? currentById.get(row.id)
+      return source ? [source] : []
+    })
+    // Recheck the live selection and keep the initial revocation if the apply already retired its ledger entry.
+    const selectedChatId = activeChatIdRef.current
+    const revokeCurrent = () => !!selectedChatId && (isDeleted(selectedChatId)
+      || ((selectedChatId === activeChatId && revokeMissingActive) || missing(selectedChatId)) && canRevokeMembership(selectedChatId))
+    const revokeSelected = revokeCurrent()
+    const merged = mergeFetchedChatsPreservingActiveLocal(rebased, current, selectedChatId,
+      { preserveMissingActive: !revokeSelected })
+    const pendingReads: Array<() => void> = []
+    const acknowledged = acknowledgeOnScreenChatRows(merged, {
+      current, onScreen: isChatOnScreen, canAcknowledge, visibleSeqOf,
+      deferPersist: (persist) => pendingReads.push(persist),
+    })
+    acceptRows(accountId, shareRows(current, acknowledged))
+    const removalFacts = () => {
+      const binding = ownerRef.current
+      if (binding?.accountId === accountId) publishChatRemovalFacts(accountId, id =>
+        ownerRef.current === binding && repositoryRef.current?.accountId === accountId
+        && (binding.owner.isConversationDeleted(id) || binding.owner.isMembershipRevoked(id) || binding.owner.isConversationArchived(id)), async ids => {
+          if (ownerRef.current !== binding || repositoryRef.current?.accountId !== accountId) return
+          const rows = await binding.owner.readRestoredLayoutMemberships(ids, readProjectionCursor(repositoryRef.current), currentAuthSessionSignal())
+          if (rows !== null && ownerRef.current === binding && isCurrent()) {
+            await publishSnapshot(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, notify: false,
+              preserveMissingActive: false, revokedMembership: binding.owner.isMembershipRevoked })
+          }
+        })
+    }
+    removalFacts()
+    for (const persist of pendingReads) persist()
+    if (revokeMissingActive && activeChatId && activeChatId !== selectedChatId) onActiveRevoked(activeChatId)
+    if (revokeSelected && selectedChatId) onActiveRevoked(selectedChatId)
   }, [ledger, activeChatIdRef, canAcknowledge, visibleSeqOf, chatsRef, getRepository, onActiveRevoked, acceptRows, repositoryRef, requestSeqRef])
 
   /** 冷启快照:一次「哪些会话属于我」的读 + 与增量同一套族读 ⇒ 2 波(spec I7,没有第二条拉取路)。 */
@@ -401,10 +289,6 @@ export function useChatProjectionBinding(deps: ChatProjectionBindingDeps) {
   // Capture this account's owner now; a queued commit must never re-enter ownerFor after an account switch.
   const identityPublication = useCallback((accountId: string) => ownerFor(accountId).identities, [ownerFor])
   deps.conversations.readSeqsOf = (chatId) => ownerRef.current?.owner.memberReadSeqs(chatId)
-
-  const { confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion } = useProjectionVisibilityActions(
-    ownerRef, publish, { requestSeqRef, repositoryRef, chatsRef, getRepository, ledger },
-  )
 
   /** A conversation named before the list holds it (a topic I just made, a link to one I just joined): read its row,
    * the same list_rows re-read a channel `row` event makes. */
@@ -433,7 +317,6 @@ export function useChatProjectionBinding(deps: ChatProjectionBindingDeps) {
     })
   }, [ownerFor, publish, repositoryRef, requestSeqRef])
 
-  // ⚠️ 必须**稳定**:返回新字面量 ⇒ 依赖它的 effect 与 useCallback 每渲染都重建 ⇒ 订阅/渲染循环
-  // (实测:第一版返回字面量,chatSelectionIntent4314 直接跑到 heap OOM)。
-  return useMemo(() => ({ hydrate, identityPublication, publish, attach, hasDeletedConversation, confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion, readRows }), [hydrate, identityPublication, publish, attach, hasDeletedConversation, confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion, readRows])
+  // Keep subscriptions stable across renders (#4314).
+  return useMemo(() => ({ hydrate, identityPublication, publish, attach, hasDeletedConversation, readRows }), [hydrate, identityPublication, publish, attach, hasDeletedConversation, readRows])
 }

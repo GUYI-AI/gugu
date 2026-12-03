@@ -62,7 +62,7 @@
     { "file": "apps/desktop/src/mobile/phone-device/phoneDeviceRpcHost.ts", "class": "D", "reason": "RPC errors returned to the calling computer's agent." },
     { "file": "apps/desktop/src/mobile/phone-device/phoneHealth.ts", "class": "D", "reason": "Exercise names inside health data returned to the agent." },
     { "file": "apps/desktop/src/mobile/local-agent/phoneAgentWebAction.ts", "class": "D", "reason": "Device-action outcome messages returned to the phone agent." },
-    { "file": "apps/desktop/src/session/shared/extensions/task-message.ts", "class": "D", "reason": "Words sent to the agent on a person's behalf, chosen by locale." },
+    { "file": "apps/desktop/electron/session/main/core/apps/task-message.ts", "class": "D", "reason": "Words sent to the agent on a person's behalf, chosen by locale." },
     { "file": "apps/desktop/src/session/shared/extensions/authoring-guide.ts", "class": "D", "reason": "App authoring guide read by agents; the Chinese is example content." },
     { "file": "apps/desktop/src/session/shared/extensions/app-listing.ts", "class": "D", "reason": "Listing checks for App authors (agents); quotes the product page's Chinese section names." },
     { "file": "apps/desktop/src/session/shared/extensions/app-files-core.ts", "class": "D", "reason": "API error for App code; the Chinese is an example folder path." },

@@ -2,20 +2,17 @@ import { randomUUID } from 'node:crypto';
 import type { AppCallAction } from '@gugu/session-core/session-record/contract';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { appCallAction, notOnSessionMachine, overCallLimit } from '@shared/extensions/machine-call';
-import { events } from '@main/lib/events';
+import * as sessionServices from '../session-extension-services';
 import { appFileMachineOutdatedChannel } from '@shared/events/appEvents';
 import { verbFacts } from '@shared/extensions/bridge-protocol';
 
 /**
- * A page's calls that follow its session's machine (owner 10-16, 「页面跟着人，程序跟着数据」; `BRIDGE_VERBS` rows with
- * `machine`: the App's data folder and its program) are done on the machine that session is on — the rule the right
- * panel's Files and Review follow (owner 09-25). Every other place (a chat's panel, the dock, the background page) has no
- * machine of its own and keeps this computer's. Across machines the call is `agentSession.app_call` over `taskhost.call`,
- * beside an App's `message`; there it is that machine's call, with its install, consent and switches, done
- * by the same `machineVerbs` a page there calls.
+ * Owner 10-16「页面跟着人，程序跟着数据」: `BRIDGE_VERBS` with `machine` follow the session, as Files and Review do.
+ * Chat panels, the dock and background pages use this computer. Remote `agentSession.app_call` travels over `taskhost.call`
+ * and uses the destination's install, consent and switches before running its usual `machineVerbs`.
  */
-
 /** A session not on this computer, and the machine it is on. Sessions never move machines, so a found one is kept. */
+// Owner 10-16:「页面跟着人，程序跟着数据」. The page can be local while the App's program and data calls follow the session machine.
 export type SessionMachine = { deviceId: string; deviceLabel: string | null; projectId: string | null; agentId: string | null };
 const machines = new Map<string, SessionMachine>();
 
@@ -29,7 +26,7 @@ export async function sessionMachine(sessionId: string): Promise<SessionMachine 
   if (await agentSessionContext(sessionId)) return null;
   const known = machines.get(sessionId);
   if (known) return known;
-  const { otherMachines } = await import('@main/core/sessions/session-family');
+  const otherMachines = await sessionServices.remoteMachines();
   const { found, unreached } = await otherMachines().sessionHome(sessionId);
   if (found?.listsAgents) {
     const { deviceId, label, session } = found;
@@ -59,11 +56,7 @@ const UNAVAILABLE = new Set([
   'SESSION_DEVICE_UNKNOWN',
 ]);
 
-/**
- * This computer's page has one of those calls done on the machine its session is on: `{ there: false }` for a session of
- * this computer. The id of the call travels with it, so a request sent again after a lost answer joins the call already
- * made there instead of making a second one.
- */
+/** A local session returns `{ there: false }`. A remote call's id lets a retry after a lost reply join it. */
 export async function callOnSessionMachine(
   app: { extensionId: string; manifest: ExtensionManifest },
   sessionId: string | { deviceId: string },
@@ -72,7 +65,7 @@ export async function callOnSessionMachine(
   workedByAgent: boolean,
   handed?: AppCallAction['handed'],
 ): Promise<{ there: false } | { there: true; value: unknown }> {
-  const { otherMachines } = await import('@main/core/sessions/session-family');
+  const otherMachines = await sessionServices.remoteMachines();
   const machine = typeof sessionId === 'string' ? await sessionMachine(sessionId)
     : await otherMachines().isThisDevice(sessionId.deviceId) ? null : sessionId;
   if (!machine) return { there: false };
@@ -108,7 +101,7 @@ function oldFileInterface(method: string, error: unknown): boolean {
 
 function machineOutdated(machine: { deviceId: string; deviceLabel?: string | null }): Error {
   const label = machine.deviceLabel ?? machine.deviceId;
-  events.emit(appFileMachineOutdatedChannel, { deviceId: machine.deviceId, label });
+  sessionServices.events.emit(appFileMachineOutdatedChannel, { deviceId: machine.deviceId, label });
   return Object.assign(new Error(`咕咕 on ${label} is too old for this file call: update it (Settings, Devices)`), {
     code: 'machine-outdated',
     detail: { reason: 'machine-outdated', machine: label, deviceId: machine.deviceId },

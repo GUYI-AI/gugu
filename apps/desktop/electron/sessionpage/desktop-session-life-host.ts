@@ -1,12 +1,10 @@
 import { createLogger } from '../lib/logger'
 
-type SessionLifeBridge = Pick<typeof import('./emdash-main-bridge'), 'sessionLife'>
-
 export function createDesktopSessionLifeHost(deps: {
   serverMode: boolean
   accountId: () => string | null
   readAuth: () => Promise<{ userId: string } | null>
-  loadEmdashBridge: () => SessionLifeBridge | null
+  loadEmdashBridge: () => Pick<typeof import('./emdash-main-bridge'), 'sessionLife'> | null
   desktopClosureHost: () => { isPaused(ownerId: string): Promise<boolean> }
   isBooted: () => boolean
   markBooted: () => void

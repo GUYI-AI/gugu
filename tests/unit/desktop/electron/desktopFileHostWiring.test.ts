@@ -12,11 +12,15 @@ function loadFileWiring() {
   const attachmentUploads = { resume: vi.fn(async () => {}), dispose: vi.fn() }
   const createUploads = vi.fn((_options: UploadOptions) => attachmentUploads)
   const nativeFiles = { drop: vi.fn(async () => {}) }
-  const createNativeFiles = vi.fn((_options: { attachments: typeof attachmentUploads }) => nativeFiles)
+  const createNativeFiles = vi.fn((_options: { attachments: typeof attachmentUploads; publication?: unknown }) => nativeFiles)
   const registerNativeFileIpc = vi.fn()
   const ipcMain = {}
   const subscribeBackendRecovered = vi.fn<(_recovered: () => void) => void>()
   const quitHandlers: (() => void)[] = []
+  const publish = Object.assign(vi.fn(async () => null), { local: vi.fn(async () => false) })
+  const desktopFiles = { providers: {}, cloud: {}, publish }
+  const createDesktopFiles = vi.fn((_options: { settings(accessToken: string): unknown }) => desktopFiles)
+  const makeIdentityClient = vi.fn((accessToken: string) => ({ identityFor: accessToken }))
   const liveWindow = { isDestroyed: () => false, webContents: { send: vi.fn() } }
   const closedWindow = { isDestroyed: () => true, webContents: { send: vi.fn() } }
   const globals = {
@@ -29,7 +33,8 @@ function loadFileWiring() {
     },
     BrowserWindow: { getAllWindows: () => [liveWindow, closedWindow] },
     join,
-    createDesktopFileAccess: () => ({ providers: {}, cloud: {} }),
+    createDesktopFileAccess: createDesktopFiles,
+    makeIdentityClient,
     signedInFileRpc: vi.fn(),
     makeChatClient: vi.fn(),
     egress: { fetch: vi.fn() },
@@ -66,7 +71,6 @@ function loadFileWiring() {
       requireAuth: vi.fn(),
       links: () => null,
       linkReaches: globals.linkReaches,
-      loadEmdashBridge: () => null,
       hasEmdashBridge: () => false,
       appActionsFor: vi.fn(),
     },
@@ -74,7 +78,7 @@ function loadFileWiring() {
     sessionSocialBridge: (host: object, id: string, runAction: () => void, reads?: 'session' | 'terminal') => object
   }
   return {
-    getAuth, uploads: createUploads.mock.calls[0]![0], attachmentUploads, nativeFiles, createNativeFiles,
+    publish, createDesktopFiles, makeIdentityClient, getAuth, uploads: createUploads.mock.calls[0]![0], attachmentUploads, nativeFiles, createNativeFiles,
     registerNativeFileIpc, ipcMain, subscribeBackendRecovered, quitHandlers, liveWindow, closedWindow, sessionSocialBridge,
   }
 }
@@ -104,6 +108,17 @@ describe('desktop file host wiring', () => {
       attachments: f.attachmentUploads, grantKey: 'taskpage:terminal', ownerReads: 'terminal', runSessionAction: action,
     })
     expect(f.sessionSocialBridge({}, 'side', action)).not.toHaveProperty('ownerReads')
+  })
+
+  it('every way a file goes into a chat asks the one publisher, which reads this device\'s setting as the account', async () => {
+    const f = loadFileWiring()
+    expect(f.createNativeFiles.mock.calls[0]?.[0].publication).toBe(f.publish.local)
+    expect(f.createDesktopFiles.mock.calls[0]![0].settings('token-now')).toEqual({ identityFor: 'token-now' })
+    expect(f.makeIdentityClient).toHaveBeenCalledExactlyOnceWith('token-now')
+    const bridge = f.sessionSocialBridge({}, 'record', vi.fn(), 'session') as { publishFile(...args: unknown[]): Promise<unknown> }
+    const file = { name: 'a.bin', path: '/a.bin', size: 1, contentType: 'application/octet-stream' }, next = { itemId: 'item', expectedAt: 'stamp' }
+    await bridge.publishFile('chat', file, 'agent', { message_id: 'm' }, next, 'folder')
+    expect(f.publish).toHaveBeenCalledExactlyOnceWith('chat', file, 'folder', 'agent', { message: { message_id: 'm' }, next })
   })
 
   it('resumes pending uploads on recovery, broadcasts only to live windows and disposes on quit', () => {

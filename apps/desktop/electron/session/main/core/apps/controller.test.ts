@@ -71,6 +71,7 @@ const configured: { extensionId: string; networkHosts: readonly string[] }[] = [
 const hardened = new Set<string>();
 const reloaded: string[] = [];
 
+vi.mock('../app-pages/partitions', () => ({ appIdForSession: () => [...hardened][0] ?? null }));
 vi.mock('@main/core/apps/app-session', () => ({
   configureAppSession: (bundle: { extensionId: string; networkHosts: readonly string[] }) => {
     hardened.add(bundle.extensionId);
@@ -78,7 +79,6 @@ vi.mock('@main/core/apps/app-session', () => ({
     return {};
   },
   isAppSessionConfigured: (appId: string) => hardened.has(appId),
-  appIdForSession: () => [...hardened][0] ?? null,
   reloadAppSurfaces: (appId: string) => {
     reloaded.push(appId);
   },
@@ -109,7 +109,7 @@ vi.mock('./app-files', async (importOriginal) => ({
   packageReads: {
     message: async (id: string) => ({
       id, content: '[附件] x.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file',
-      file_item_id: '44444444-4444-4444-8444-444444444444', file_version: 1, file_blob_id: null,
+      file_item_id: '44444444-4444-4444-8444-444444444444', file_blob_id: null,
       sender_user_id: '0a000000-0000-4000-8000-00000000000a',
     }),
     open: async () => verifiedFileHandle(attachmentFixture.bytes, {}, async signal => new Uint8Array(await (await fetch('https://cdn.test/ab/abab?auth_key=1', { signal })).arrayBuffer())),

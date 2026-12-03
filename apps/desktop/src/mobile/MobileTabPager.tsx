@@ -3,15 +3,10 @@ import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import { TAB_POSITION_VAR, settledTab, tabPosition } from './settledTab'
 import { SurfaceShown } from '@/lib/retainedSurface'
 
-// @@@mobile-tab-pager (#6730) — 手机壳的四个 tab 页并排放进一个原生横向 scroll-snap 容器,一页一屏:
-// 跟手、惯性、吸附、方向(手指往左 = 露出右边那页)、首尾页不越界(平台自己的 overscroll 效果)、
-// 竖滑优先、页内能横滚的东西先滚,全由浏览器给。❌ 自己跟 touchmove 算位移/速度/阻尼 —— #3284 那版
-// 只在抬手时判一次位移,拖动时页面不动,方向还判反了。
-// 顺序只有一份:MainLayout 交进来的 `tabs`(手机 = MOBILE_TABS「消息 / 伙伴」),底部 tab 栏按同一份排。
-
-// 桌面壳不分页:两层包裹都是 display:contents,各页照旧直接参与主区的 flex 布局;
-// 包裹在两种壳里是同一批元素,web 目标跨 720px 断点时各页不重挂。
-// inert 只给手机:横滑时相邻页看得见,只能摘掉焦点与点击;桌面上藏着的页自己用 RETAINED_SURFACE_HIDDEN_STYLE 藏。
+// @@@mobile-tab-pager #6730 Native scroll-snap supplies direction, momentum and vertical/nested-scroll priority.
+// ❌ #3284 Custom touch tracking waited until release so nothing moved during the drag, then chose the reverse direction.
+// Keep the wrappers mounted across the 720px breakpoint; on desktop they use display:contents.
+// Both shell sizes use the same wrapper elements so crossing the responsive breakpoint does not remount every page.
 const CONTENTS: CSSProperties = { display: 'contents' }
 const PAGE: CSSProperties = {
   flex: '0 0 100%',
@@ -41,11 +36,16 @@ export function MobileTabPager({ mobile, tabs, activeTab, covered = false, swipe
   pages: Partial<Record<SidebarTab, ReactNode>>
 }) {
   const pagerRef = useRef<HTMLDivElement>(null)
-  useSnapToMobileTab(mobile, tabs, activeTab, pagerRef, tabBarRef)
+  // 点击 tab 即时落位;只有手势横滑才走原生跟手、惯性和吸附。
+  useLayoutEffect(() => {
+    const pager = pagerRef.current
+    if (!mobile || !pager) return
+    const index = tabs.indexOf(activeTab)
+    pager.scrollTo({ left: index * pager.getBoundingClientRect().width, behavior: 'instant' })
+    tabBarRef.current?.style.setProperty(TAB_POSITION_VAR, String(index))
+  }, [mobile, tabs, activeTab, tabBarRef])
 
-  // 选中态在页面吸附到位时才切:activeTab 连着 inert、已读门控、返回键路由,拖到一半来回晃时它不该跟着翻。
-  // 「到位」按整页对齐判,❌ scrollend:安卓 WebView 114 之前没有这个事件。
-  // tab 栏的亮暗不等它:每一帧把连续位置交给 tab 栏,两格的亮度跟着手指此消彼长。
+  // Update highlighting continuously; change the selected tab only at alignment (WebView <114 lacks scrollend).
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     const pager = event.currentTarget
     const width = pager.getBoundingClientRect().width
@@ -72,30 +72,13 @@ export function MobileTabPager({ mobile, tabs, activeTab, covered = false, swipe
         scrollbarWidth: 'none',
       } : CONTENTS}
     >
-      {tabs.map((tab) => (
-        <div key={tab} data-mobile-tab-page={mobile ? tab : undefined} inert={mobile && (covered || activeTab !== tab)} style={mobile ? PAGE : CONTENTS}>
-          {/* 手机上没停着的那页(或被推上来的一层盖着)不在屏上:它的返回层、计时器、动效据此停着(sheetStack、retainedSurface)。 */}
-          <SurfaceShown shown={!mobile || (!covered && activeTab === tab)}>{pages[tab]}</SurfaceShown>
+      {tabs.map((tab) => {
+        // A covered or neighboring phone page must suspend its back layer, timers and animation even while its DOM is kept for the swipe.
+        const shown = !mobile || (!covered && activeTab === tab)
+        return <div key={tab} data-mobile-tab-page={mobile ? tab : undefined} inert={!shown} style={mobile ? PAGE : CONTENTS}>
+          <SurfaceShown shown={shown}>{pages[tab]}</SurfaceShown>
         </div>
-      ))}
+      })}
     </div>
   )
-}
-
-function useSnapToMobileTab(
-  mobile: boolean,
-  tabs: readonly SidebarTab[],
-  activeTab: SidebarTab,
-  pagerRef: RefObject<HTMLDivElement | null>,
-  tabBarRef: RefObject<HTMLElement | null>,
-) {
-  // 点击 tab 即时落位;只有手势横滑才走原生跟手、惯性和吸附。
-  useLayoutEffect(() => {
-    const pager = pagerRef.current
-    if (!mobile || !pager) return
-    const index = tabs.indexOf(activeTab)
-    const left = index * pager.getBoundingClientRect().width
-    pager.scrollTo({ left, behavior: 'instant' })
-    tabBarRef.current?.style.setProperty(TAB_POSITION_VAR, String(index))
-  }, [mobile, tabs, activeTab, pagerRef, tabBarRef])
 }

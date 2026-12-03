@@ -6,7 +6,7 @@ import type { ChatChannel } from '@gugu/core/cloud/chatChannels'
  * The chat channels list is read again only while a channel's health will change by itself: every open desktop used to
  * read it every 10 s (and the cloud computer then read auth, the stored connections and the assistant for each).
  */
-vi.mock('../../../../apps/desktop/src/lib/chatChannels', () => ({ rendererChatChannelsClient: () => null }))
+vi.mock('../../../../apps/desktop/src/lib/messages/chatChannels', () => ({ rendererChatChannelsClient: () => null }))
 const { healthRecheck } = await import('../../../../apps/desktop/src/components/connections/connection-replicas')
 
 const channel = (health: ChatChannel['health']): ChatChannel => ({

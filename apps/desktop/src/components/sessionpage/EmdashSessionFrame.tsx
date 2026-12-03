@@ -9,7 +9,7 @@
 // CSS 之后注入一段桥接 <style>:把会话页的原始色阶/语义原色重定义为 gugu 的语义 token
 // (--bg/--fg/--accent/--border-color… 从咕咕的 :root 继承下来)。桥接规则不进 @layer、且
 // 注入在后 → 稳压会话页的分层/在前规则。gugu 切明暗 → 挂载类翻转 → 会话页整体跟随。
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createSelectStore, useSelect } from '@/lib/selectStore'
 import { useTranslation } from 'react-i18next'
 import { platform } from '@/platform'
@@ -30,7 +30,7 @@ import { createWebSessionShellAnswers } from '@/lib/session-shell-web-answers'
 import { answerSessionShellChannels, createSessionShellPort } from '@/session/shared/lib/ipc/shell-port'
 import { findSessionHostBridge, SESSION_HOST_BRIDGE_KEY } from '@/session/renderer/lib/electron-api'
 import { importSessionEntry } from './importSessionEntry'
-import { sessionPageEntry, type SessionPageEntry } from '@/session/shared/lib/session-page-entry'
+import { sessionPageEntry, type SessionPageEntry } from '@renderer/lib/lib/session-page-entry'
 import {
   parseEmdashManifest,
   requireEmdashManifestAssets,
@@ -300,35 +300,32 @@ function reportFatalBootFailure(err: unknown): void {
     .catch(() => undefined)
 }
 
-type FrameLoadState = 'loading' | 'ready' | 'error'
-
-function useSessionFrameStartup(
-  rootRef: RefObject<HTMLDivElement | null>,
-  loadState: FrameLoadState,
-  hostState: SessionHostConnectionState | null,
-): boolean {
+export function EmdashSessionFrame() {
+  const { t } = useTranslation('main')
+  const hostRef = useRef<HTMLDivElement>(null)
+  const mountRef = useRef<HTMLDivElement | null>(null)
+  // 会话页首次冷加载期间显示加载动画，内容挂上后收起。错误卡留给资源或 renderer 启动失败。
+  // The owner removed the wall-clock fallback: cold loading may take several seconds or more, and the app normally prewarms this page. A slow boot alone is not an error.
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
+  // 网页版:无头宿主的连接状态;桌面版恒为 null(桥在 preload 里,没有"连接"这回事)。
+  const connection = useSelect(hostConnection, (value) => value, Object.is)
+  const disconnected = connection?.state === 'closed'
+  const hostEndpoint = connection?.endpoint
   // Cold start keeps one loader (spec loading-state, #2571): while the startup wordmark is up and this frame is the page on
   // screen, it holds the wordmark until the task page has drawn or cannot (error card, web host not connected), instead of
   // a second loader after it. Warming up behind another page it lets go at once; a later load shows the ordinary loader.
+  const rootRef = useRef<HTMLDivElement>(null)
   const startupShown = useSyncExternalStore(subscribeStartupMotion, hasStartupMotion, () => false)
   const [startedBehind, setStartedBehind] = useState(false)
-  const holdsStartup = startupShown && loadState === 'loading' && hostState !== 'closed' && !startedBehind
+  const holdsStartup = startupShown && loadState === 'loading' && !disconnected && !startedBehind
   // Held in the commit that mounts it: the wordmark leaves right after the first commit unless something holds it.
   useLayoutEffect(() => holdsStartup ? retainStartupMotion() : undefined, [holdsStartup])
   // MainLayout places the frame over its slot in its own layout effect, after this one; a hidden slot leaves it 0 × 0.
   useEffect(() => {
     const box = rootRef.current?.getBoundingClientRect()
     if (!box || box.width === 0 || box.height === 0) setStartedBehind(true)
-  }, [rootRef])
-  return holdsStartup
-}
-
-function useSessionFrameMount(
-  hostRef: RefObject<HTMLDivElement | null>,
-  theme: Theme,
-  setLoadState: (state: FrameLoadState) => void,
-) {
-  const mountRef = useRef<HTMLDivElement | null>(null)
+  }, [])
+  const { theme } = useTheme()
   // 挂载是异步创建的(fetch embedded.html 之后),用 ref 让创建时能读到最新主题。
   const themeRef = useRef<Theme>(theme)
   themeRef.current = theme
@@ -359,10 +356,9 @@ function useSessionFrameMount(
 
     // 会话页 React 真挂上内容(mount 出现子节点)→ 收起 loading 态。慢不算失败:等多久都只是加载态。
     const mountWatch = new MutationObserver(() => {
-      if (mount.childElementCount > 0) {
-        setLoadState('ready')
-        mountWatch.disconnect()
-      }
+      if (!mount.childElementCount) return
+      setLoadState('ready')
+      mountWatch.disconnect()
     })
     mountWatch.observe(mount, { childList: true })
     // 会话页起不来 —— 资源没取到、入口 module 载不进来或求值时出错(import 被拒)、这个账号的那棵树挂不上(mountSessionPage 被拒)
@@ -390,25 +386,7 @@ function useSessionFrameMount(
       mountWatch.disconnect()
       queueSessionPage(() => entry.then((page) => page.unmountSessionPage(), () => undefined))
     }
-  }, [hostRef, setLoadState])
-}
-
-export function EmdashSessionFrame() {
-  const { t } = useTranslation('main')
-  const hostRef = useRef<HTMLDivElement>(null)
-  // 会话页渲染层是个大 bundle,首次冷加载要几秒~几十秒。加载期间显式 loading 态(❌ 白屏,像坏了),
-  // 会话页真挂上内容(mount 有子节点)后隐藏。
-  // 加载态只有那个加载动画,无墙钟兜底页(owner 拍板砍掉):会话页在 App 启动即常驻预热,
-  // 正常路径用户到达时已就绪;错误卡只留给真起不来(资源加载失败 / renderer bootstrap 失败,fail loud),不给「慢」。
-  const [loadState, setLoadState] = useState<FrameLoadState>('loading')
-  // 网页版:无头宿主的连接状态;桌面版恒为 null(桥在 preload 里,没有"连接"这回事)。
-  const connection = useSelect(hostConnection, (value) => value, Object.is)
-  const hostState = connection?.state ?? null
-  const hostEndpoint = connection?.endpoint ?? null
-  const rootRef = useRef<HTMLDivElement>(null)
-  const holdsStartup = useSessionFrameStartup(rootRef, loadState, hostState)
-  const { theme } = useTheme()
-  useSessionFrameMount(hostRef, theme, setLoadState)
+  }, [])
 
   return (
     <div ref={rootRef} className="gg-session-frame">
@@ -421,16 +399,16 @@ export function EmdashSessionFrame() {
         </div>
       )}
       {/* 两种失败共用一张卡(棘轮:主渲染层手写按钮数冻结):网页版宿主未连接 / 会话页没能启动。 */}
-      {(hostState === 'closed' || loadState === 'error') && (
+      {(disconnected || loadState === 'error') && (
         <div className="gg-session-frame-placeholder gg-session-frame-error" role="alert">
           <div className="gg-session-frame-error-card">
             <span className="gg-session-frame-error-icon"><AlertCircle size={20} /></span>
             <div className="gg-session-frame-error-title">
-              {t(hostState === 'closed' ? 'shell.taskFrame.hostDisconnectedTitle' : 'shell.taskFrame.errorTitle')}
+              {t(disconnected ? 'shell.taskFrame.hostDisconnectedTitle' : 'shell.taskFrame.errorTitle')}
             </div>
             <div className="gg-session-frame-error-copy">
-              {t(hostState === 'closed' ? 'shell.taskFrame.hostDisconnectedDescription' : 'shell.taskFrame.errorDescription')}
-              {hostState === 'closed' && hostEndpoint && (
+              {t(disconnected ? 'shell.taskFrame.hostDisconnectedDescription' : 'shell.taskFrame.errorDescription')}
+              {disconnected && hostEndpoint && (
                 <code className="gg-session-frame-error-endpoint">{hostEndpoint}</code>
               )}
             </div>
@@ -438,7 +416,7 @@ export function EmdashSessionFrame() {
               className="gg-session-frame-retry"
               type="button"
               onClick={() => {
-                if (hostState === 'closed') void sessionHostClient?.connect().catch(() => undefined)
+                if (disconnected) void sessionHostClient?.connect().catch(() => undefined)
                 else window.location.reload()
               }}
             >

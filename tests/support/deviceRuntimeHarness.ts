@@ -5,8 +5,6 @@ import { expect } from 'vitest'
 import {
   createAgent,
   updateAgent,
-  type CommandRunOptions,
-  type CommandRunResult,
   type DeviceCommandTableClient,
   type DeviceHeartbeatTableClient,
 } from '@gugu/core'
@@ -63,12 +61,6 @@ export function testAgentDeliverPayload(overrides: Record<string, unknown> = {})
   return { ...TEST_AGENT_DELIVER_PAYLOAD, ...overrides }
 }
 
-export const captureRuntimeReport =
-  (runtimeReports: unknown[]) =>
-  async (state: unknown): Promise<void> => {
-    runtimeReports.push(state)
-  }
-
 export async function createTestLocalAgent(
   env: NodeJS.ProcessEnv,
   input: Partial<Parameters<typeof createAgent>[0]> = {},
@@ -86,68 +78,6 @@ export async function createTestLocalAgent(
   )
   if (patch) await updateAgent({ guguUserId: agent.gugu_user_id }, patch, env)
   return agent
-}
-
-export async function createTestLocalAgentWithoutPath(
-  env: NodeJS.ProcessEnv,
-  patch?: Parameters<typeof updateAgent>[1]
-) {
-  const agent = await createAgent(
-    {
-      name: TEST_AGENT_NAME,
-      agent_type: TEST_AGENT_TYPE,
-      gugu_user_id: TEST_AGENT_USER_ID
-    },
-    env
-  )
-  if (patch) await updateAgent({ guguUserId: agent.gugu_user_id }, patch, env)
-  return agent
-}
-
-export function expectedDeliveredMessage(
-  targetId: string,
-  content = TEST_MESSAGE_CONTENT,
-  chatId = TEST_CHAT_ID,
-  reply?: { messageId: string; senderUserId: string; preview: string },
-  timestamp = 'TIMESTAMP'
-) {
-  const head = [
-    `Gugu msg from 咕咕号 ${TEST_SENDER_USER_ID} in 群号 ${chatId}, seq ${TEST_MESSAGE_ID} [${timestamp}]`,
-  ]
-  if (reply) {
-    head.push(`Reply to 咕咕号 ${reply.senderUserId}: ${reply.preview}`)
-  }
-  head.push(`Reply with gugu send chat:${chatId} --to ${TEST_SENDER_USER_ID} --reply-to ${TEST_MESSAGE_ID} "your reply"`)
-  return {
-    targetId,
-    text: `${head.join('\n')}\n\n${content}`
-  }
-}
-
-export type RecordedCommandCall =
-  | { kind: 'run'; args: string[]; options?: CommandRunOptions }
-  | { kind: 'checkOutput'; args: string[] }
-  | { kind: 'sleep'; seconds: number }
-  | { kind: 'rpc'; method: string; params?: Record<string, unknown> }
-
-export class RecordingCommandRunner {
-  readonly calls: RecordedCommandCall[] = []
-  runResults: CommandRunResult[] = []
-  outputs: string[] = []
-
-  async run(args: string[], options?: CommandRunOptions): Promise<CommandRunResult> {
-    this.calls.push({ kind: 'run', args, options })
-    return this.runResults.shift() ?? { status: 0, stdout: '', stderr: '' }
-  }
-
-  async checkOutput(args: string[]): Promise<string> {
-    this.calls.push({ kind: 'checkOutput', args })
-    return this.outputs.shift() ?? ''
-  }
-
-  async sleep(seconds: number): Promise<void> {
-    this.calls.push({ kind: 'sleep', seconds })
-  }
 }
 
 export type MemoryCommandRow = Record<string, unknown> & { id: string }
@@ -537,16 +467,6 @@ export function pollOnlyMemoryDeviceCommandClient(
   label: string
 ): MemoryDeviceCommandClient {
   return new MemoryDeviceCommandClient(rows, {
-    insertError: `insert is not used by ${label}`,
-    singleError: `single is not used by ${label}`
-  })
-}
-
-export function pollOnlyRuntimeIdentityClient(
-  rows: MemoryCommandRow[],
-  label: string
-): MemoryRuntimeIdentityClient {
-  return new MemoryRuntimeIdentityClient(rows, {
     insertError: `insert is not used by ${label}`,
     singleError: `single is not used by ${label}`
   })

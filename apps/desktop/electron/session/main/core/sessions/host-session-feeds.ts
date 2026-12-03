@@ -1,10 +1,9 @@
 import { checkpointEmdashPlatformSession } from '@main/core/acp/emdash-platform-injector'
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
-import { heardAgentEvent } from '@main/core/apps/app-agents'
-import { notifyAppAgentsChanged } from '@main/core/apps/app-bridge'
 import { projectEvents } from '@main/core/projects/project-events'
 import { log } from '@main/lib/logger'
+import type { AgentEvent } from '@shared/core/agents/agentEvents'
 import type { LifeStatus, LifeView } from '@shared/core/sessions/session-life'
 import type { AgentStatusChange, SessionScope } from '@shared/core/sessions/sessionEvents'
 import { sessionEvents } from './session-events'
@@ -24,7 +23,7 @@ let appAgentFeedInstalled = false
  * Channel warning: ❌ events.on(...) —— 那条是
  * main→renderer 单向发的,main 侧监听器永不触发。
  */
-export function installAppAgentChangeFeed(): void {
+export function installAppAgentChangeFeed(heardAgentEvent: (event: AgentEvent) => void, notifyAppAgentsChanged: (sessionId: string) => void): void {
   if (appAgentFeedInstalled) return
   appAgentFeedInstalled = true
   agentHookService.on('agent:event', (event) => {
@@ -33,10 +32,7 @@ export function installAppAgentChangeFeed(): void {
     notifyAppAgentsChanged(event.sessionId)
   })
   // 状态也会不经事件总线就变(打断、退出、provider 门、出生、重开):写入者的每一次输出同样算「动了」。
-  agentStatusWriter.on('agent:status', ({ sessionId }) => {
-    notifyAppAgentsChanged(sessionId)
-  })
-
+  agentStatusWriter.on('agent:status', ({ sessionId }) => notifyAppAgentsChanged(sessionId))
 }
 
 let platformCheckpointFeedInstalled = false
@@ -72,9 +68,7 @@ export function publishSessionLifeView(view: LifeView): void {
 /** Host-side readers of every session-life transition (`events` only reaches renderers). Returns the unsubscribe. */
 export function onSessionLifeView(cb: (view: LifeView) => void): () => void {
   lifeViewSubscribers.add(cb)
-  return () => {
-    lifeViewSubscribers.delete(cb)
-  }
+  return () => void lifeViewSubscribers.delete(cb)
 }
 
 /** A session's current LifeView; null = session-life does not own it (terminal legs). */
@@ -87,9 +81,7 @@ const sessionsGoneSubscribers = new Set<(scope: SessionScope) => void>()
 /** 会话不在了(删除、归档、随任务 / 项目一起走)。写入者与宿主按 agent 的流都据此回收。 */
 export function onSessionsGone(cb: (scope: SessionScope) => void): () => void {
   sessionsGoneSubscribers.add(cb)
-  return () => {
-    sessionsGoneSubscribers.delete(cb)
-  }
+  return () => void sessionsGoneSubscribers.delete(cb)
 }
 
 function announceSessionsGone(scope: SessionScope): void {

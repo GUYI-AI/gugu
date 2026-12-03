@@ -1,7 +1,7 @@
 import { registerPasswordBetaTools } from './mcp/password-beta-tools'
 import { guguMcpToolScope } from './mcp/password-native-identity'
 import { registerGuguActivityTools } from './mcp/gugu-activity-tool'
-import type { ProjectFileMessage, ProjectFileNextVersion, SelectedProjectFile } from './projectFilePublication'
+import type { ProjectFileMessage, ProjectFileReplacement, SelectedProjectFile } from './projectFilePublication'
 import type { createAttachmentUploadHost } from './attachmentUploadHost'
 import { registerGuguWebSearchTool, type SessionWebSearch } from './mcp/gugu-web-search-tool'
 // ACP 引擎运行时工具 —— 从已删除的 JSON-RPC automation 层(原 rpc/methods/acpEngine.ts)抽出的
@@ -183,8 +183,6 @@ export type GuguMcpContext = GuguMcpContextBase & (
       guguHome: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       resolveFile?: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
-      /** A live text file of a chat's folder, its text now as this agent reads it (the file service's). */
-      readDocument?: (itemId: string, actorId: string) => Promise<{ text: string; updatedAt: string | null }>
       publishFile?: ProjectFilePublish
       attachments?: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
       runHostAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
@@ -374,18 +372,16 @@ export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): 
 
 /** chat, file on this machine, acting agent, its message → the sent message; null when the chat does not keep files here. */
 /**
- * `next`: the folder file this is the next version of, from the version named (message_send with file and file_path).
+ * `next`: the folder file this is new content for, from the stamp it was read at (message_send with file and file_path).
  * `parentId`: the subfolder a new file goes in (file_put's folder); null, the top.
  */
 type ProjectFilePublish = (chatId: string, file: SelectedProjectFile, actor: string, message: ProjectFileMessage,
-  next?: ProjectFileNextVersion, parentId?: string | null) => Promise<{ message?: Record<string, unknown> } | null>
+  next?: ProjectFileReplacement, parentId?: string | null) => Promise<{ message?: Record<string, unknown> } | null>
 
 export interface BuildSocialBridgeDeps {
   webSearch?: SessionWebSearch
   resolveFile?: (ref: FileRef, actor: FileActor, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
-  /** The file service's text of a live text file, read with the bound account's token as this agent. */
-  readDocument?: (itemId: string, accessToken: string, actorId: string) => Promise<{ text: string; updatedAt: string | null }>
-  /** The host's project file publisher (the composer's): a file of a chat that keeps files on this machine, with its message. */
+  /** The host's file publisher (the composer's): keeps the file on this device when it keeps what it sends; else null. */
   publishFile?: ProjectFilePublish
   attachments: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
   getSupabaseUrl?: () => string
@@ -447,7 +443,6 @@ export async function buildSocialBridge(
       } } : {}),
       getAccessToken: async (signal?: AbortSignal) => (await getBoundAuth(signal)).accessToken,
       ...(deps.resolveFile ? { resolveFile: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => deps.resolveFile!(ref, { accountId: expectedOwnerUserId, actorId }, options) } : {}),
-      ...(deps.readDocument ? { readDocument: async (itemId: string, actorId: string) => deps.readDocument!(itemId, (await getBoundAuth()).accessToken, actorId) } : {}),
       ...(deps.publishFile ? { publishFile: async (...args: Parameters<ProjectFilePublish>) => {
         await getBoundAuth()
         return deps.publishFile!(...args)

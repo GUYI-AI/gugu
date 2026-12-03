@@ -8,7 +8,7 @@ import { createSessionRecordSource, createSessionTimeline } from '@gugu/session-
 import type { RecordCursor, TimelineAfterResult } from '@gugu/session-core/session-record/contract'
 import { splitActiveTurn } from '@gugu/session-core/session-record/runtime-turn'
 import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/use-timeline-session'
-import { getAgentWatchStore } from '@/session/shared/remote-sessions/local-store'
+import { getAgentWatchStore } from '@renderer/lib/remote-sessions/local-store'
 import { sessionStreamKey, sessionStreams } from '@/components/session-watch/timeline-cache'
 
 const THREAD_ID = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2'

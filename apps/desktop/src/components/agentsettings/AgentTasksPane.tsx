@@ -1,6 +1,6 @@
 // #987 定时任务 pane — data-pane="tasks"。设计稿只给空态；列表/建表单按 gg-as 设计系统补。
 // 给 agent 配周期 prompt（间隔 + 内容），到点经设备运行时 tick → ACP deliver 触发 agent 回合（owner↔agent 私聊里）。
-import { useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { refreshFailure, replica, useEntry, useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
@@ -46,65 +46,34 @@ function nextRunLabel(iso: string | null, enabled: boolean, t: TFunction<'agents
   return t('settings.tasks.daysLater', { count: Math.round(hr / 24) })
 }
 
-function useAgentTaskList(agentId: string, t: TFunction<'agents'>) {
+export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
+  const { t } = useTranslation('agents')
+  const { user } = useAuth()
+  const ownerUserId = user?.id ?? null
   // One reading per agent: reopening the pane shows its tasks at once while they are read again.
-  const reading = useReplica(agentScheduledTasks, [agentId])
+  const reading = useReplica(agentScheduledTasks, [agent.id])
   const tasks = reading.state === 'value' ? reading.value : null
   const loading = reading.state === 'unknown'
   const [actionError, setError] = useState<string | null>(null)
   const readError = refreshFailure(reading)
   const error = actionError ?? (readError ? (readError.message || t('settings.tasks.loadFailed')) : null)
   // Edits land after an await (a rollback, a removal): bound to the account this render drew, ❌ the next one's tasks.
-  const entry = useEntry(agentScheduledTasks, [agentId])
-  const setTasks = useCallback((edit: (tasks: AgentScheduledTask[]) => AgentScheduledTask[]) => entry?.set((now) => now && edit(now)), [entry])
-
-  const reload = useCallback(async () => { setError(null); await agentScheduledTasks.refresh(agentId) }, [agentId])
-
-  const handleToggle = useCallback(
-    async (task: AgentScheduledTask) => {
-      // optimistic：先翻转，失败回滚 + 报错。
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, enabled: !t.enabled } : t)))
-      try {
-        await agentScheduledTaskService.setEnabled(task.id, !task.enabled)
-        await reload()
-      } catch (e) {
-        setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, enabled: task.enabled } : t)))
-        setError(e instanceof Error ? e.message : t('settings.tasks.operationFailed'))
-      }
-    },
-    [reload, setTasks, t],
-  )
-
-  const handleRemove = useCallback(async (task: AgentScheduledTask) => {
-    try {
-      await agentScheduledTaskService.remove(task.id)
-      setTasks((prev) => prev.filter((t) => t.id !== task.id))
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t('settings.tasks.deleteFailed'))
-    }
-  }, [setTasks, t])
-
-  return { reading, tasks, loading, error, setError, reload, handleToggle, handleRemove }
-}
-
-function useAgentTaskForm(
-  agentId: string,
-  ownerUserId: string | null,
-  t: TFunction<'agents'>,
-  reload: () => Promise<void>,
-  setError: (error: string | null) => void,
-) {
+  const entry = useEntry(agentScheduledTasks, [agent.id])
+  const setTasks = (edit: (tasks: AgentScheduledTask[]) => AgentScheduledTask[]) => entry?.set((now) => now && edit(now))
   const [showForm, setShowForm] = useState(false)
   const [prompt, setPrompt] = useState('')
   const [intervalSeconds, setIntervalSeconds] = useState(INTERVAL_PRESETS[1].seconds)
   const [busy, setBusy] = useState(false)
 
-  const handleCreate = useCallback(async () => {
-    if (!ownerUserId || !prompt.trim() || busy) return
+  const reload = async () => { setError(null); await agentScheduledTasks.refresh(agent.id) }
+
+  const canSubmit = !!ownerUserId && prompt.trim().length > 0 && !busy
+  const handleCreate = async () => {
+    if (!canSubmit) return
     setBusy(true)
     setError(null)
     try {
-      await agentScheduledTaskService.create({ agentUserId: agentId, ownerUserId, prompt, intervalSeconds })
+      await agentScheduledTaskService.create({ agentUserId: agent.id, ownerUserId, prompt, intervalSeconds })
       setPrompt('')
       setShowForm(false)
       await reload()
@@ -113,20 +82,28 @@ function useAgentTaskForm(
     } finally {
       setBusy(false)
     }
-  }, [ownerUserId, prompt, intervalSeconds, agentId, busy, reload, t, setError])
+  }
 
-  const canSubmit = useMemo(() => !!ownerUserId && prompt.trim().length > 0 && !busy, [ownerUserId, prompt, busy])
+  const handleToggle = async (task: AgentScheduledTask) => {
+    const updateEnabled = (enabled: boolean) => setTasks((list) => list.map((row) => row.id === task.id ? { ...row, enabled } : row))
+    updateEnabled(!task.enabled)
+    try {
+      await agentScheduledTaskService.setEnabled(task.id, !task.enabled)
+      await reload()
+    } catch (error) {
+      updateEnabled(task.enabled)
+      setError(error instanceof Error ? error.message : t('settings.tasks.operationFailed'))
+    }
+  }
 
-  return { showForm, setShowForm, prompt, setPrompt, intervalSeconds, setIntervalSeconds, busy, handleCreate, canSubmit }
-}
-
-export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
-  const { t } = useTranslation('agents')
-  const { user } = useAuth()
-  const ownerUserId = user?.id ?? null
-  const { reading, tasks, loading, error, setError, reload, handleToggle, handleRemove } = useAgentTaskList(agent.id, t)
-  const { showForm, setShowForm, prompt, setPrompt, intervalSeconds, setIntervalSeconds, busy, handleCreate, canSubmit } =
-    useAgentTaskForm(agent.id, ownerUserId, t, reload, setError)
+  const handleRemove = async (task: AgentScheduledTask) => {
+    try {
+      await agentScheduledTaskService.remove(task.id)
+      setTasks((prev) => prev.filter((t) => t.id !== task.id))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('settings.tasks.deleteFailed'))
+    }
+  }
 
   return (
     <div className={agentSettingsPaneClass(true)} data-pane="tasks">

@@ -11,6 +11,14 @@ describe('a conversation\'s list line as the server gives it (delivery contract 
         order: 12, seen_seq: 7, origin: 'read' })
   })
 
+  it('reads the most recent addressed message independently of the newest ordinary preview', () => {
+    const latest = { chat_id: 'c', message_id: 'm5', seq: 5, created_at: '2026-01-02T00:00:00Z', preview: 'please read' }
+    const row = { chat_id: 'c', first_unread: { message_id: 'm3', seq: 3 }, calls: 2,
+      first_call: { message_id: 'm3', seq: 3 }, latest_call: latest, latest_seq: 7, head_seq: 12 }
+    expect(lineValue(row, null).latest_call).toEqual(latest)
+    expect(() => lineValue({ ...row, latest_call: { ...latest, chat_id: 'other' } }, null)).toThrow(/conversation c/)
+  })
+
   it('a direct chat has no head channel: it is ordered by its latest seq', () => {
     expect(lineValue({ chat_id: 'd', first_unread: null, calls: 0, first_call: null, latest_seq: 9, head_seq: null }, null)).toMatchObject({ order: 9, seen_seq: 9 })
   })

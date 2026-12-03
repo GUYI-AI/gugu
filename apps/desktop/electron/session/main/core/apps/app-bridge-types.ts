@@ -43,8 +43,6 @@ export interface SurfaceBinding {
   personOpened?: true;
   /** The chat file the host handed this surface (`ctx.file`). */
   itemId: string | null;
-  /** The version of `itemId` handed, read-only (a message's attachment, a `?v=` link): `ctx.file` names it. Absent: the file as it is now. */
-  snapshot?: number;
   /**
    * The renderer that embeds this surface — a <webview>'s `hostWebContents`.
    *

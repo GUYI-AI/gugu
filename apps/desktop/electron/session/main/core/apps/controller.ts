@@ -35,7 +35,7 @@ import {
 import type { AppDisclosure } from '@main/core/apps/apps-service';
 import type { AppVariants } from '@shared/extensions/variants';
 import { folderBytes, removeAppData } from '@main/core/apps/app-data';
-import { readAppSkills } from './app-skills';
+import { events, log, readAppSkills } from '../session-extension-services';
 import { placeFor, placeLink } from '@shared/extensions/file-openers';
 import { removeUninstalledLeftovers } from '@main/core/apps/app-session-snapshot';
 import { appProgramRegistry, appProgramStatus, retireAppPrograms, revokeAppPrograms, toolVisibleTo } from '@main/core/apps/app-programs';
@@ -58,8 +58,6 @@ import { installAppFromAttachment, type AttachmentInstall } from '@main/core/app
 import { installAppFromMarket, type MarketInstall } from '@main/core/apps/app-market-install';
 import { autoUpdateApps } from '@main/core/apps/auto-update-apps';
 import { cloudAppMarket } from '@main/core/apps/market-catalog-root';
-import { events } from '@main/lib/events';
-import { log } from '@main/lib/logger';
 import { renderAppIcon } from '@main/core/apps/app-icon';
 import { APP_ICON_PIXELS, fileIconKey } from '@shared/extensions/app-icon';
 import { appPartition, appResourceUrl } from '@shared/extensions/partition';
@@ -292,8 +290,6 @@ export const appsController = createRPCController({
     byHost?: boolean;
     /** The chat file it was opened for (L3). */
     itemId?: string;
-    /** The version of it shown, read-only (a message's attachment, a `?v=` link). */
-    snapshot?: number;
   } & Partial<import('@shared/extensions/app-runtime-protocol').AppWhere>) => {
     try {
       // A page the host draws is the person's to work (owner 10-14); only main's own `app_check` binds one for an agent.
@@ -322,12 +318,12 @@ export const appsController = createRPCController({
    * pill): when one App opens it, that App gets the place as the `link` event a gugu link brings — opened and placed here,
    * as `openExtensionLinkWith` opens and places (148 17:21). Several to choose from: the person picks, and no App is told.
    */
-  groupFileOpener: async (args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[]; version?: number }) => {
+  groupFileOpener: async (args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[] }) => {
     try {
       const [files, { viewedAmongOf }] = await Promise.all([import('@main/core/apps/app-files'), import('@shared/extensions/app-files-core')]);
       // API 57: the images an App page showed with it, read while the file is (`viewedAmong`, the phone's too).
       const among = viewedAmongOf(files.viewedAmong, args);
-      const target = await files.groupFile(args?.chatId === undefined ? undefined : String(args.chatId), String(args?.itemId ?? ''), typeof args?.version === 'number' ? args.version : undefined);
+      const target = await files.groupFile(args?.chatId === undefined ? undefined : String(args.chatId), String(args?.itemId ?? ''));
       const choice = files.openerChoice(target.typedName);
       const place = placeFor(choice, args?.at);
       if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, target.itemId), target.chatId, target.itemId);
@@ -389,6 +385,15 @@ export const appsController = createRPCController({
     return { success: true };
   },
 
+  /**
+   * The account's revisions were skipped (a snapshot replaced the replay, so no file or member change was named): every
+   * page reads its chats' files and members again.
+   */
+  accountRevisionsSkipped: async () => {
+    await Promise.all([notifyWatchedChatsChanged(), ...chatsWithPages().map((chatId) => chatMembersChanged(chatId, [{ memberId: null, left: false }]))]);
+    return { success: true as const };
+  },
+
   /** The remembered 「始终用它」 choices (`<context>:<suffix>` → tab kind), for the host's open paths. */
   openWithDefaults: async () => {
     try {
@@ -435,7 +440,6 @@ export const appsController = createRPCController({
     filePath?: string;
     byHost?: boolean;
     itemId?: string;
-    snapshot?: number;
   } & Partial<import('@shared/extensions/app-runtime-protocol').AppWhere>) => {
     try {
       await retargetAppSurface(args);

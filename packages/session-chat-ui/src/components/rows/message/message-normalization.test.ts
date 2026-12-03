@@ -40,7 +40,7 @@ describe('message presentation inputs', () => {
       ...sample,
       sentAttachments: [
         { messageId: 'm1', name: 'diagram.png', kind: 'image', caption: 'First', href: 'gugu-message-file://m1' },
-        { messageId: 'm2', name: 'report.txt', href: 'gugu-file://file-2?v=6' },
+        { messageId: 'm2', name: 'report.txt', href: 'gugu-file://file-2' },
         { messageId: 'm3', name: 'summary.txt', caption: 'Third', href: 'gugu-message-file://m3' },
       ],
     });
@@ -48,7 +48,7 @@ describe('message presentation inputs', () => {
     expect(result.text).toBe('First\n\nThird');
     expect(result.attachments).toEqual([
       { id: 'gugu-message-file://m1', name: 'diagram.png', kind: 'image', href: 'gugu-message-file://m1' },
-      { id: 'gugu-message-file://m2', name: 'report.txt', kind: 'file', href: 'gugu-file://file-2?v=6' },
+      { id: 'gugu-message-file://m2', name: 'report.txt', kind: 'file', href: 'gugu-file://file-2' },
       { id: 'gugu-message-file://m3', name: 'summary.txt', kind: 'file', href: 'gugu-message-file://m3' },
     ]);
   });

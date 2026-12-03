@@ -165,39 +165,22 @@ export async function openAttachedDeviceRpcPipe(options: AttachedDeviceRpcPipeOp
     return true
   }
 
-  const joinShared = (): Promise<DeviceTopic> =>
-    join(sharedName, {
+  const joinLane = (lane: keyof typeof heard, name: string): Promise<DeviceTopic> =>
+    track(name, join(name, {
       onMessage: (payload) => {
         if (closed) return
-        heard.shared = now()
+        heard[lane] = now()
         if (takeAttachReply(payload)) return
         const type = deviceRpcFrameType(payload)
         if (type === DEVICE_RPC_ALIVE) return
-        // 宿主刚起来:它手里没有任何发问端了。帧照样交出去(会话页窗口据此重开)。
-        if (type === 'taskhost.ready') detach()
+        if (type === DEVICE_RPC_DETACHED && lane === 'mine') return detach()
+        // 宿主重启后清掉报到状态，仍把 ready 交给会话页重开窗口。
+        if (type === 'taskhost.ready' && lane === 'shared') detach()
         options.onMessage(payload)
       },
-      onRejoined: () => rejoined(`${sharedName} rejoined`),
+      onRejoined: () => rejoined(`${name} rejoined`),
       onClosed: fail,
-    })
-
-  const joinMine = (): Promise<DeviceTopic> =>
-    join(askerName, {
-      onMessage: (payload) => {
-        if (closed) return
-        heard.mine = now()
-        if (takeAttachReply(payload)) return
-        const type = deviceRpcFrameType(payload)
-        if (type === DEVICE_RPC_ALIVE) return
-        if (type === DEVICE_RPC_DETACHED) {
-          detach()
-          return
-        }
-        options.onMessage(payload)
-      },
-      onRejoined: () => rejoined(`${askerName} rejoined`),
-      onClosed: fail,
-    })
+    }))
 
   const attach = (): Promise<void> => {
     attached ??= new Promise<void>((resolve, reject) => {
@@ -212,7 +195,7 @@ export async function openAttachedDeviceRpcPipe(options: AttachedDeviceRpcPipeOp
           : `could not join ${askerName} within ${attachTimeoutMs} ms`, 'unreachable'))
       }, attachTimeoutMs)
       void (async () => {
-        mine ??= track(askerName, joinMine())
+        mine ??= joinLane('mine', askerName)
         await mine
         // 到期了才订上:这次报到已经算失败(自己那条在订上后离开),❌ 再报到一次
         if (expired) return
@@ -258,7 +241,7 @@ export async function openAttachedDeviceRpcPipe(options: AttachedDeviceRpcPipeOp
     return attempt
   }
 
-  shared = track(sharedName, joinShared())
+  shared = joinLane('shared', sharedName)
   await shared
 
   if (options.watchdog) {

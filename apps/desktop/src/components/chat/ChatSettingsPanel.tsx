@@ -38,8 +38,8 @@ export function ChatSettingsPanel({ mobile = false, ...body }: ChatSettingsPanel
     const members = (back: () => void) => <TopicMembers key={activeChat.id} topic={activeChat} sourceChatId={sourceChatId} onClose={back} mobile={mobile} onWhisper={body.onWhisper} />
     // 第 16 版:桌面上是话题的「详情」(成员页从它的成员块进);手机照旧直接是成员页。
     if (mobile) return members(onClose)
-    return <TopicDetailsMain key={activeChat.id} chat={activeChat} currentUserId={body.currentUserId} onClose={onClose}
-      onClearMessages={body.onClearMessages} onSetNotificationLevel={body.onSetNotificationLevel} onTogglePinned={body.onTogglePinned} membersPage={members} />
+    return <TopicDetailsMain key={activeChat.id} chat={activeChat} currentUserId={body.currentUserId}
+      onSetNotificationLevel={body.onSetNotificationLevel} onTogglePinned={body.onTogglePinned} membersPage={members} />
   }
   // 桌面上私聊的「详情」和群、话题是同一张页(DetailsPage 的边距和部件);手机照旧是带页头的整页。
   if (!mobile && activeChat.kind !== 'group') return (
@@ -77,7 +77,6 @@ interface ChatRightPanelBodyProps {
   initialPage?: OpenablePage
   messages: MessageItem[]
   onClose: () => void
-  onClearMessages: () => Promise<void>
   onSetNotificationLevel: (level: NotificationLevel) => Promise<void>
   onTogglePinned: (pinned: boolean) => Promise<void>
   memberProfiles: MemberProfileCardModel[]
@@ -97,7 +96,7 @@ interface ChatRightPanelBodyProps {
 
 // @@@right-panel-body - One right-side surface for DM + group + mobile. Members section differs by chat
 // kind (group gets the rich role-switching list, DM keeps the simple peer card), then ChatManagementActions.
-function ChatRightPanelBody({ activeChat, details = false, initialPage, onClose, onClearMessages, onSetNotificationLevel, onTogglePinned, memberProfiles, currentUserId, onOpenUserChat, onWhisper, groupSettings, groupCollabSnapshot, groupCollabError, onReloadGroupCollab, onLeaveGroup, onDissolveGroup }: ChatRightPanelBodyProps) {
+function ChatRightPanelBody({ activeChat, details = false, initialPage, onClose, onSetNotificationLevel, onTogglePinned, memberProfiles, currentUserId, onOpenUserChat, onWhisper, groupSettings, groupCollabSnapshot, groupCollabError, onReloadGroupCollab, onLeaveGroup, onDissolveGroup }: ChatRightPanelBodyProps) {
   const { t } = useTranslation('messaging')
   const [profileCard] = useState(() => Popover.createHandle<ActiveMemberProfile>())
   const isGroupChat = activeChat.kind === 'group'
@@ -132,7 +131,6 @@ function ChatRightPanelBody({ activeChat, details = false, initialPage, onClose,
           onWhisper={onWhisper}
           onSetNotificationLevel={onSetNotificationLevel}
           onTogglePinned={onTogglePinned}
-          onClearMessages={onClearMessages}
         />
       ) : (
         <>
@@ -179,8 +177,6 @@ function ChatRightPanelBody({ activeChat, details = false, initialPage, onClose,
           <ChatManagementActions
             activeChat={activeChat}
             appearance={details ? 'details' : undefined}
-            onClose={onClose}
-            onClearMessages={onClearMessages}
             onSetNotificationLevel={onSetNotificationLevel}
             onTogglePinned={onTogglePinned}
           />

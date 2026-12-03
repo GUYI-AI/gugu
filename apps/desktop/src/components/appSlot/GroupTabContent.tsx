@@ -19,7 +19,7 @@ import { marketOffers } from './marketOffers'
 import { parseExtensionTabKind, type ExtensionManifest } from '../../session/shared/extensions/manifest'
 import type { AppOrigin } from '../../session/shared/extensions/upgrade'
 import { availableInstallOffers, type AppInstallOffer, type MarketOffer } from '../appBundle/installOffers'
-import { groupUpdateFor } from '../../session/shared/extensions/app-card-state'
+import { groupUpdateFor } from '@renderer/lib/apps/app-card-state'
 import { isInstallRefused } from '../../session/shared/extensions/attachment-install'
 import { groupPageSlot, isFolderItem, isWaitingItem, type PanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
 import { PageLoading } from '../../lib/loading/PageLoading'
@@ -408,14 +408,14 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
       <AppPeekSlot sessionId={null} tabId={slot} chatId={chatId} narrow={mobile}>
         {/* A file asked for, its host not answered yet: the page waits. */}
         {isWaitingItem(item) ? <div className="relative min-h-0 flex-1" data-testid="group-app-slot-opening"><PageLoading /></div> : null}
-        {item.file && (!mobile || visible !== false) ? <MessageFilePreview fill chatId={chatId} tabbed={tabbed} mobile={mobile} message={item.message} onForward={onForward} file={{ kind: 'file', document: item.file.document, followLatest: item.snapshot === undefined, fileName: item.fileName ?? item.title, mimeType: item.file.contentType, sizeBytes: item.file.size, source: { kind: 'item', itemId: item.itemId!, version: item.file.version } }} onBack={mobile || backIsPanel ? back : undefined} onClose={close} /> : null}
+        {item.file && (!mobile || visible !== false) ? <MessageFilePreview fill chatId={chatId} tabbed={tabbed} mobile={mobile} message={item.message} onForward={onForward} file={{ kind: 'file', document: item.file.document, fileName: item.fileName ?? item.title, mimeType: item.file.contentType, sizeBytes: item.file.size, source: { kind: 'item', itemId: item.itemId! } }} onBack={mobile || backIsPanel ? back : undefined} onClose={close} /> : null}
         {desktop ? item.file || !kind ? null : (
           offerUnknown || offerFolds ? (
             <div className="min-h-0 flex-1" data-testid="group-app-slot-raw-folded" />
           ) : windowApp ? (
             <div className="min-h-0 flex-1"><AppTabPane extensionId={windowApp} tabKind={kind} sessionId={null} tabId={slot} chatId={chatId} resourceChat={resourceChat} navigation={navigation} viewState={history?.pages[history.index]?.viewState} {...(item.itemId ? { itemId: item.itemId } : {})} /></div>
           ) : (
-            <ClaimedPage slotId={slot} chatId={chatId} resourceChat={resourceChat} kind={kind} itemId={item.itemId} snapshot={item.snapshot} takeOpening={item.takeOpening} viewState={history?.pages[history.index]?.viewState} navigation={navigation} />
+            <ClaimedPage slotId={slot} chatId={chatId} resourceChat={resourceChat} kind={kind} itemId={item.itemId} takeOpening={item.takeOpening} viewState={history?.pages[history.index]?.viewState} navigation={navigation} />
           )
         ) : (
           <>

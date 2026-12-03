@@ -62,6 +62,8 @@ function buildMetadata(provider: CLIAgentPluginProvider): AgentMetadata {
       ...customModelHarnessCapabilities(metadata.id, capabilities.sessionBundle),
       hostDependency: capabilities.hostDependency,
       subscription: capabilities.subscription.kind === 'supported',
+      ...(capabilities.subscription.kind === 'supported' && capabilities.subscription.program
+        ? { subscriptionProgram: capabilities.subscription.program } : {}),
       models: capabilities.models,
       effort: capabilities.effort,
       prompt: capabilities.prompt,

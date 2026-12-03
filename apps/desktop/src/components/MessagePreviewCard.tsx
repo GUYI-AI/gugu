@@ -54,7 +54,7 @@ function usePromptMessages(
 ): (id: string) => PromptLookup | undefined {
   const byId = new Map<string, PromptMessage>(loaded.map((message) => [message.id, message]))
   const missing = ids.filter((id) => !byId.has(id))
-  const readings = useReplicas(messageById, missing.map((id) => [id] as [string]))
+  const readings = useReplicas(messageById, missing.map((id): [string] => [id]))
   const shownKey = readings.flatMap((reading) => reading.state === 'value' && reading.value
     ? [`${reading.value.chat_id}:${reading.value.seq}:${reading.value.id}`] : []).join(',')
   useEffect(() => shownKey ? subscribeMessageGone((chatId, seq) => {
@@ -87,7 +87,7 @@ type Block =
 const promptIdOf = (messageId: string) => messageId.replace(/^msg:/, '')
 
 function appendToolBlock(blocks: Block[], entry: Extract<MessagePreviewEntry, { kind: 'tool' }>) {
-  const last = blocks[blocks.length - 1]
+  const last = blocks.at(-1)
   const same = last?.kind === 'tools' ? last.parts.find((part) => part.state === entry.state) : undefined
   if (same) same.count += entry.count
   else if (last?.kind === 'tools') last.parts.push({ state: entry.state, count: entry.count })
@@ -124,36 +124,17 @@ function BlockView({ block, senderName }: { block: Block; senderName: (id: strin
   const { t } = useTranslation('agents')
   if (block.kind === 'activity') return <div className="mp-mono" data-preview-entry="activity">{block.text}</div>
   if (block.kind === 'prompt') {
-    if (block.message instanceof Error) {
-      return (
-        <div className="mp-prompt" data-preview-entry="prompt" data-preview-prompt="failed">
-          <div className="mp-prompt-body">{t('runtime.messagePreview.promptFailed')}</div>
-        </div>
-      )
-    }
-    if (!block.message) {
-      return (
-        <div className="mp-prompt" data-preview-entry="prompt" data-preview-prompt="elsewhere">
-          <div className="mp-prompt-body">{t('runtime.messagePreview.promptElsewhere')}</div>
-          <RefreshFailed error={block.failed} />
-        </div>
-      )
-    }
+    const { message } = block
+    const failed = message instanceof Error
     return (
-      <div className="mp-prompt" data-preview-entry="prompt">
-        <span className="mp-prompt-who">{senderName(block.message.sender_user_id)}</span>
-        <div className="mp-prompt-body">{block.message.content}</div>
-        <RefreshFailed error={block.failed} />
+      <div className="mp-prompt" data-preview-entry="prompt" data-preview-prompt={failed ? 'failed' : message ? undefined : 'elsewhere'}>
+        {message && !failed && <span className="mp-prompt-who">{senderName(message.sender_user_id)}</span>}
+        <div className="mp-prompt-body">{failed ? t('runtime.messagePreview.promptFailed') : message?.content ?? t('runtime.messagePreview.promptElsewhere')}</div>
+        {!failed && <RefreshFailed error={block.failed} />}
       </div>
     )
   }
-  if (block.kind === 'text') {
-    return (
-      <div className="mp-text" data-preview-entry="text">
-        {block.text}
-      </div>
-    )
-  }
+  if (block.kind === 'text') return <div className="mp-text" data-preview-entry="text">{block.text}</div>
   return (
     <div className="mp-mono" data-preview-entry="tool">
       {block.parts
@@ -164,40 +145,6 @@ function BlockView({ block, senderName }: { block: Block; senderName: (id: strin
 }
 
 type PreviewState = ReturnType<typeof useAgentMessagePreview>
-
-function classifiedPreview(state: PreviewState) {
-  return state.status === 'live' && state.preview.activityVersion === 1
-    && state.preview.entries.every(entry => entry.kind === 'tool' || hasPreviewActivity(entry)) ? state.preview : null
-}
-
-function promptSenderIds(blocks: readonly Block[]): string[] {
-  const ids = new Set<string>()
-  for (const block of blocks) {
-    if (block.kind === 'prompt' && block.message && !(block.message instanceof Error) && block.message.sender_user_id) {
-      ids.add(block.message.sender_user_id)
-    }
-  }
-  return [...ids]
-}
-
-function usePreviewContent(
-  preview: MessagePreviewPayload | null,
-  activityText: ReturnType<typeof useActivityPreviewText>,
-  agentId: string,
-  rawDisplayName: string,
-) {
-  const { messages, threadMessages, identitiesById } = useChatStore()
-  const displayName = useShownAgentName({ name: rawDisplayName, createdAt: identitiesById[agentId]?.created_at ?? undefined })
-  const promptIds = (preview?.entries ?? []).flatMap((entry) =>
-    entry.kind === 'prompt' && entry.messageId && activityText(entry.activity) === null ? [promptIdOf(entry.messageId)] : [],
-  )
-  const lookupPrompt = usePromptMessages(promptIds, [...messages, ...threadMessages])
-  const blocks = preview ? toBlocks(preview.entries, lookupPrompt, activityText) : []
-  const senderIds = promptSenderIds(blocks)
-  const senderNames = useShownAgentName(senderIds.map(id => ({ name: identitiesById[id]?.display_name ?? '', createdAt: identitiesById[id]?.type === 'agent' ? identitiesById[id]?.created_at ?? undefined : undefined })))
-  const senderName = (id: string | null) => id ? senderNames[senderIds.indexOf(id)] ?? '' : ''
-  return { displayName, blocks, senderName }
-}
 
 function previewNote(state: PreviewState, preview: MessagePreviewPayload | null, hostLabel: string | undefined, t: TFunction<'agents'>) {
   if (state.status === 'live' && !preview) return t('runtime.messagePreview.unavailable')
@@ -235,21 +182,33 @@ export function MessagePreviewCard({
 }) {
   const { t } = useTranslation('agents')
   const state = useAgentMessagePreview(chatId, token.id, open)
-  const preview = classifiedPreview(state)
+  const preview = state.status === 'live' && state.preview.activityVersion === 1
+    && state.preview.entries.every(entry => entry.kind === 'tool' || hasPreviewActivity(entry)) ? state.preview : null
   const activityText = useActivityPreviewText()
   // 宿主没应答 / 离线时说是哪台机器:自己账号的机器有名字,别人的机器只说「它所在的电脑」。
   const { devices } = useDevicesStore()
   const hostDeviceId = state.status === 'unavailable' ? state.hostDeviceId : undefined
   const hostLabel = hostDeviceId ? devices.find(device => device.device_id === hostDeviceId)?.label.trim() : undefined
-  const { displayName, blocks, senderName } = usePreviewContent(preview, activityText, token.id, rawDisplayName)
-  const rel = formatRelativeTime(token.lastActiveAt) ?? t('runtime.justNow')
-  const meta = [
-    t(`runtime.stateWord.${token.stateKey}`),
-    token.toolCount > 0 ? `${token.toolCount} ${t('runtime.toolCallUnit')}` : null,
-    rel,
-  ]
-    .filter(Boolean)
-    .join(metadataSeparator())
+  const { messages, threadMessages, identitiesById } = useChatStore()
+  const identity = (id: string): (typeof identitiesById)[string] | undefined => identitiesById[id]
+  const displayName = useShownAgentName({ name: rawDisplayName, createdAt: identity(token.id)?.created_at ?? undefined })
+  const promptIds = (preview?.entries ?? []).flatMap((entry) =>
+    entry.kind === 'prompt' && entry.messageId && activityText(entry.activity) === null ? [promptIdOf(entry.messageId)] : [],
+  )
+  const lookupPrompt = usePromptMessages(promptIds, [...messages, ...threadMessages])
+  const blocks = preview ? toBlocks(preview.entries, lookupPrompt, activityText) : []
+  const senderIds = [...new Set(blocks.flatMap(block => {
+    if (block.kind !== 'prompt' || !block.message || block.message instanceof Error) return []
+    return block.message.sender_user_id ? [block.message.sender_user_id] : []
+  }))]
+  const senderNames = useShownAgentName(senderIds.map(id => {
+    const sender = identity(id)
+    return { name: sender?.display_name ?? '', createdAt: sender?.type === 'agent' ? sender.created_at ?? undefined : undefined }
+  }))
+  const senderName = (id: string | null) => id ? senderNames[senderIds.indexOf(id)] ?? '' : ''
+  const meta = [t(`runtime.stateWord.${token.stateKey}`),
+    token.toolCount > 0 ? `${token.toolCount} ${t('runtime.toolCallUnit')}` : null, formatRelativeTime(token.lastActiveAt) ?? t('runtime.justNow'),
+  ].filter(Boolean).join(metadataSeparator())
 
   const note = previewNote(state, preview, hostLabel, t)
   const now = previewNow(preview, t)

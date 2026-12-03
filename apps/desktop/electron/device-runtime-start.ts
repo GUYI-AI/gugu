@@ -1,7 +1,4 @@
-// Starting this machine's device runtime, split out of main.ts: the session bridges (integrations, web search, CLI
-// skills, Browser Use), the shared gugu MCP host, and the device runtime host loop, started now or once the window has
-// loaded. main.ts keeps startDeviceRuntimeWhenRendererReady as a function declaration that builds the deps and calls
-// this each time, so every caller gets what it got before.
+// Wire session bridges and shared MCP, then start the device runtime with the current desktop or server host.
 import type { BrowserWindow } from 'electron'
 import {
   createDeviceRuntimeHostLoop,
@@ -65,7 +62,8 @@ export interface DeviceRuntimeStartDeps {
   /** main.ts `let adoptCloudTaskNames`: read each time the owned agents change. */
   adoptCloudSessionNames: () => (() => Promise<void>) | null
   createPrimaryDeviceRpcHandlers: NonNullable<DeviceRpcSubscriptionOptions['createHandlers']>
-  drainProjectFiles: () => void
+  /** A reader asked for a file this device keeps (`files.upload`, its payload as the channel delivered it). */
+  uploadHeldFile: (request: unknown) => void
   /** main.ts declares `const heartbeatRowSources` after this function: read where the spread stood. */
   heartbeatRowSources: () => Pick<HostLoopOptions, 'sessionDigest' | 'deviceActions'>
   /** main.ts `const deviceLabelOption`. */
@@ -87,7 +85,7 @@ export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
     integrationMcpServersFor, integrationMcpLogger, loadEmdashBridge, deviceRuntimeHost, setDeviceRuntimeHost,
     ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost, adoptCloudSessionNames,
-    createPrimaryDeviceRpcHandlers, drainProjectFiles, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce,
+    createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
     showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler,
   } = deps
@@ -147,8 +145,7 @@ export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
       supabase,
       createHandlers: (io) => createPrimaryDeviceRpcHandlers(io),
       askerLimits: deviceRpcAskerLimitsFromEnv(process.env),
-      broadcastEvents: { 'files.transfer': () => drainProjectFiles() },
-      onSubscribed: () => { drainProjectFiles() },
+      broadcastEvents: { 'files.upload': (_deviceId, message) => uploadHeldFile((message as { payload?: unknown } | null)?.payload) },
     }),
     ...heartbeatRowSources(),
     // server 首次注册报的名字(deviceLabelOption):经远程 SSH 装上的报人填的 SSH 别名 / 主机(登录时记在 connect-via.json);
@@ -175,7 +172,7 @@ export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
       }, (error: unknown) => {
         createLogger('sessionpage/platform-model').error({ ownerUserId, err: error }, '上一轮残留平台票结清失败')
       })
-      const sessionLog = emdashBridge()?.setSessionpageLogFileOwner?.(ownerUserId)
+      const sessionLog = emdashBridge()?.setSessionpageLogFileOwner(ownerUserId)
       if (sessionLog && !sessionLog.includes(ownerUserId)) {
         createLogger('logger').warn({ ownerUserId, sessionLog }, '#4277 任务页日志没能切到账号文件,继续写原文件')
       }
@@ -185,14 +182,10 @@ export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     onAuthExpired: (message) => { void showAuthExpiredNotification(message) },
     ...(serverAuth() ? { onDeviceRemoved: serverDeviceRemovedHandler(serverAuth()!) } : {}),
   }))
-  // server 没有窗口可等:登录态在主进程手里,设备循环直接起。
-  if (SERVER_MODE || !mainWindow()) {
-    deviceRuntimeHost()?.start()
-    return
-  }
-  mainWindow()!.webContents.once('did-finish-load', () => {
-    deviceRuntimeHost()?.start()
-  })
+  // The server's auth lives in main, so its runtime can start without waiting for a window.
+  const start = () => { deviceRuntimeHost()?.start() }
+  if (SERVER_MODE || !mainWindow()) start()
+  else mainWindow()!.webContents.once('did-finish-load', start)
 }
 
 export function createDeviceRuntimeStarter(readDeps: () => DeviceRuntimeStartDeps): () => void {

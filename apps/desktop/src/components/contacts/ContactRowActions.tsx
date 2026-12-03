@@ -9,8 +9,8 @@ import { AliasSheet } from './AliasSheet'
 import { useContactsStore } from '../../store/contactsContext'
 import { useChatStore } from '../../store/chatContext'
 import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
-import { sessionMenu } from '../../session/shared/session-menu'
-import { chatsInReadScope, conversationMenu, hasUnreadInRows } from '../../session/shared/conversation-row-menu'
+import { sessionMenu } from '@renderer/lib/session-menu'
+import { chatsInReadScope, conversationMenu, hasUnreadInRows } from '@renderer/lib/conversation-row-menu'
 
 // #3253 通讯录行的动作面：右键菜单（#886 起）+ hover 浮出的删除钮。
 // 从 ContactsPanel 抽出，一是那个 god 文件行数被 CI 冻结，二是这两条路径本就是同一件事的两个入口。

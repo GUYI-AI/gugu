@@ -41,13 +41,10 @@ export function packParsedLogFile(parsed: ParsedLogFile): string {
 
 /** 认不出的形状(老版本缓存 / 被截断)返回 null,调用方整份重读。 */
 export function unpackParsedLogFile(text: string): ParsedLogFile | null {
-  let packed: PackedLogFile;
-  try {
-    packed = JSON.parse(text) as PackedLogFile;
-  } catch {
-    return null;
-  }
-  if (![1, TOKEN_CACHE_VERSION].includes(packed?.v) || typeof packed.offset !== 'number' || !Array.isArray(packed.entries)) return null;
+  let packed: PackedLogFile | null;
+  try { packed = JSON.parse(text); }
+  catch { return null; }
+  if (!packed || ![1, TOKEN_CACHE_VERSION].includes(packed.v) || typeof packed.offset !== 'number' || !Array.isArray(packed.entries)) return null;
   const models = Array.isArray(packed.models) ? packed.models : [];
   return {
     v: packed.v,
@@ -75,11 +72,8 @@ function recordCompleteLogLines(complete: Buffer, reader: TokenLogReader, state:
   for (const line of complete.toString('utf8').split('\n')) {
     if (!line || !reader.mayCarryUsage(line)) continue;
     let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      continue;
-    }
+    try { parsed = JSON.parse(line); }
+    catch { continue; }
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
     const entry = reader.readLine(parsed as Record<string, unknown>, state);
     if (entry) {

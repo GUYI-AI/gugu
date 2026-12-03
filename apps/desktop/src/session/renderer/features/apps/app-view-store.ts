@@ -29,8 +29,6 @@ export interface AppViewClaim {
    * 这一格用这个 App 打开的群文件。页从第一个调用起 context.file 就是它,一生不换文件。
    */
   itemId?: string;
-  /** The version of `itemId` it shows, read-only (a message's attachment, a `?v=` link); absent: the file as it is now. */
-  snapshot?: number;
   viewState?: Record<string, unknown>;
   navigation?: { canBack: boolean; canForward: boolean; backToConversation?: boolean };
   /** 那一格的内容区。根层量它的框来摆页、报尺寸。 */
@@ -54,10 +52,9 @@ interface AppResidentPage {
 const RESIDENT_PAGES_KEPT = 3;
 
 /** Stable page identity within its host-owned resource container and navigation context. */
-export function residentPlace(target: { chatId?: string; sessionId?: string; tabId?: string; perSession?: boolean; itemId?: string; snapshot?: number }): string {
+export function residentPlace(target: { chatId?: string; sessionId?: string; tabId?: string; perSession?: boolean; itemId?: string }): string {
   const place = target.chatId ? `chat:${target.chatId}` : target.sessionId ? `session:${target.sessionId}` : 'app';
-  // A snapshot of a file is a page of its own, never the page of the file as it is now.
-  const page = target.itemId ? `${place}:file:${target.itemId}${target.snapshot !== undefined ? `@${target.snapshot}` : ''}` : place;
+  const page = target.itemId ? `${place}:file:${target.itemId}` : place;
   return target.tabId ? `${page}:tab:${target.tabId}` : page;
 }
 

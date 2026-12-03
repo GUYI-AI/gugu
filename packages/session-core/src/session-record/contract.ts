@@ -1,11 +1,6 @@
 import type { CustomModelConnection, ModelProtocol } from '../models/custom-model';
 import type { QuestionAnswer, SettlementOption, SettlementQuestion } from '../../../core/src/shared/questionAnswer.ts';
-import type { TurnFileRef } from '../acp/models/turn-files';
-export type {
-  CreationAttachmentManifest, CreationAttachmentTarget, CreationAttachmentDraftReceipt,
-  SessionCreateAttachmentDraftRequest, SessionCreateAttachmentDraftResult, SessionAdmitCreatedAttachmentsRequest,
-  RegisteredCreationAttachments, ResolvedCreationAttachment,
-} from './creation-attachment-protocol';
+import type { TurnFile } from '../acp/models/turn-files';
 import type { TerminalState } from '../acp/models/terminals';
 import type { PermissionSubject } from '../acp/models/permissions';
 /**
@@ -378,6 +373,16 @@ export const TIMELINE_SUBAGENT_STEPS = 200;
 
 /** 整份快照：从最新往回取 `limit` 轮。 */
 /**
+ * A runtime failure as the timeline carries it: its kind and its words, as the runtime said them. A start failure's
+ * cause keeps its name, message and code but not its `stack` or `data`: diagnostics stay on the session's own failure
+ * path (the session life view, logs), and the timeline is pushed to every reader of the session.
+ */
+export type TimelineFailure =
+  | Extract<SessionFailure, { kind: 'adapter-exit' }>
+  | { kind: 'start-failed'; message: string; error: { type: StartFailure['error']['type']; message?: string; cause?: { name: string; message: string; code?: number | string } } };
+type StartFailure = Extract<SessionFailure, { kind: 'start-failed' }>;
+
+/**
  * What the agent's runtime itself says about the session now (ACP), so a reader never guesses it from the turns: a
  * record without turn ends keeps its last turn open, and a turn left open by a process that is gone still reads as running.
  * Absent: a host before this field, or a session no runtime reports on (terminal harnesses, a runtime not attached yet);
@@ -385,8 +390,8 @@ export const TIMELINE_SUBAGENT_STEPS = 200;
  */
 export type TimelineRuntime = {
   lifecycle: SessionLifecycle;
-  /** Structured cause when `lifecycle` is `lost`. */
-  failure?: SessionFailure | null;
+  /** What ended it when `lifecycle` is `lost`, as a summary (`TimelineFailure`). */
+  failure?: TimelineFailure | null;
   /** The timeline turn the runtime is running now (`syncActiveTurn`), or null. */
   activeTurnId: string | null;
   /** Foreground or background work is active. */
@@ -395,6 +400,9 @@ export type TimelineRuntime = {
   backgroundCommandTaskIds?: string[];
   backgroundAgentCount: number;
 };
+
+/** The runtime's state of a session as a timeline is told it (`syncRuntime`): the failure whole; the timeline keeps its summary. */
+export type RuntimeReading = Omit<TimelineRuntime, 'activeTurnId' | 'failure'> & { failure?: SessionFailure | null };
 
 export type TimelineSnapshot = {
   /** Process-local publication refusals: publication UUIDs and existing input aliases, never engine receipts. */
@@ -577,10 +585,10 @@ export interface SessionTimeline {
    */
   syncActiveTurn(turn: TranscriptTurn | null): void;
   /**
-   * The runtime's own state of this session (`TimelineRuntime` without `activeTurnId`, which comes from `syncActiveTurn`);
-   * null when no runtime reports on it.
+   * The runtime's own state of this session (`RuntimeReading`; its running turn comes from `syncActiveTurn`), null when
+   * no runtime reports on it. The timeline keeps the failure's summary (`TimelineFailure`).
    */
-  syncRuntime(state: Omit<TimelineRuntime, 'activeTurnId'> | null): void;
+  syncRuntime(state: RuntimeReading | null): void;
 
   /** 一个 item 已由 provider 侧了结（超时、取消）时由宿主调用。终态，❌ 不能再答。 */
   cancelSettlement(itemId: string): void;
@@ -1176,6 +1184,14 @@ export type SessionpageSessionCreateRequest = {
   taskChatId?: string;
   /** 在项目的哪个文件夹里开工(那台机器上的绝对路径或 `~` 开头),须是这个项目的文件夹;不给 = 项目根目录。老宿主不认这一格。 */
   cwd?: string;
+  /** The first turn's files, already in the folder of the chat its card lands in (with `taskChatId`): queued with it. */
+  files?: TurnFile[];
+  /**
+   * The first turn has files that go into the agent's DM folder, which exists only once the session does: the session is
+   * created with no first turn, and the caller sends it with its files (`sessionSend`, id `initialMessageId`). These are
+   * their names, the first turn's content until then (its title, `firstUtterance`).
+   */
+  fileNames?: string[];
 };
 
 /** 建成了：手机拿这两个 id 直接跳进新会话的时间线。 */
@@ -1194,6 +1210,8 @@ export type SessionpageSessionCreateResult = {
   startFailure?: string;
   /** 这条会话此刻的摘要(与 `sessionsList` 同一个投影,读数由这台机器写):发起方拿它直接画页头。老宿主不带这一格。 */
   session?: SessionpageSessionSummary;
+  /** A phone host's answer: its agent's chat with the owner (DM), where the person's files for the session go. */
+  chatId?: string;
 };
 
 /**
@@ -1319,19 +1337,14 @@ export type SessionpageSessionSendRequest = {
   clientMessageId?: string;
   /** The person's explicit insert-now action; ordinary sends never set this. */
   steerIfBusy?: true;
-  /** The turn's attachments: files of the agent's DM folder (P3), resolved on the host. */
-  files?: TurnFileRef[];
+  /** The files sent with the turn, already in a chat's folder: what the turn shows, and the lines its agent reads (P3). */
+  files?: TurnFile[];
   /** Existing runtime-store images, used only when replaying an edited turn. */
   attachments?: import('../acp/models/attachments').PromptAttachment[];
   /** Comments left on what the person was looking at (only to a host whose device row reports `task_annotations`). */
   annotations?: import('../acp/models/turn-annotations').TurnAnnotation[];
 };
-/**
- * A task turn's attachment (P3): a version of a file in the agent's DM folder, placed there by the owner. `path`: the file
- * the agent works on, on the device that placed it (the dragged original, or the copy a paste was written to); a host on
- * another device fetches the version itself, as the owner.
- */
-export type { TurnFileRef } from '../acp/models/turn-files';
+export type { TurnFile } from '../acp/models/turn-files';
 /** 端上对一条结算的回答(会话 id 与回答者由调用方补上)。 */
 export type SettlementResponse =
   /**

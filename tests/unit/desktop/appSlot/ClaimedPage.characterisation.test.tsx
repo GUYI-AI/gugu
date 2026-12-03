@@ -70,13 +70,13 @@ it('claims the visible file slot once and follows the latest opening callback', 
   const nav = { canBack: true, canForward: false }
   const firstOpen = vi.fn(() => undefined)
   const nextOpen = vi.fn(() => undefined)
-  await render({ resourceChat: 'resource-chat', itemId: 'file', snapshot: 0, navigation: nav, takeOpening: firstOpen })
+  await render({ resourceChat: 'resource-chat', itemId: 'file', navigation: nav, takeOpening: firstOpen })
   const first = fixtures.claim.mock.calls[0]?.[1]
   expect(fixtures.claim).toHaveBeenCalledExactlyOnceWith('notes', expect.objectContaining({
-    tabId: 'slot', chatId: 'chat', resourceChat: 'resource-chat', itemId: 'file', snapshot: 0, navigation: nav,
+    tabId: 'slot', chatId: 'chat', resourceChat: 'resource-chat', itemId: 'file', navigation: nav,
   }))
 
-  await render({ resourceChat: 'resource-chat', itemId: 'file', snapshot: 0, navigation: { ...nav }, takeOpening: nextOpen })
+  await render({ resourceChat: 'resource-chat', itemId: 'file', navigation: { ...nav }, takeOpening: nextOpen })
   expect(fixtures.claim).toHaveBeenCalledOnce()
   first?.takeOpening?.()
   expect(firstOpen).not.toHaveBeenCalled()

@@ -9,7 +9,7 @@ import { sentMessageId } from './reply-process';
 import { sendReceipt } from './send-receipt';
 
 type SentFields = Pick<MessageItem, 'id' | 'chat_id' | 'content' | 'content_type'>
-  & Partial<Pick<MessageItem, 'file_item_id' | 'file_version' | 'file_blob_id' | 'session_file'>> & { at?: number };
+  & Partial<Pick<MessageItem, 'file_item_id' | 'file_blob_id' | 'session_file'>> & { at?: number };
 
 /**
  * One message an agent said to people, in the chat's own message shape, so the task timeline draws it with the chat's
@@ -62,9 +62,9 @@ export function sentMessageOf(item: TranscriptItem): MessageItem | null {
   }
   const name = receipt.file_name, size = receipt.size_bytes, mime = receipt.mime_type;
   if (typeof name !== 'string' || typeof size !== 'number' || typeof mime !== 'string') return null;
-  const pinned = typeof receipt.file === 'string' ? parseGroupFileLink(receipt.file) : null;
+  const fileLink = typeof receipt.file === 'string' ? parseGroupFileLink(receipt.file) : null;
   const caption = carriesFile && typeof args.text === 'string' ? args.text : undefined;
   return sentChatMessage({ id, chat_id: linked, content: attachmentEnvelope(name, size, mime, caption), content_type: 'attachment', at,
-    ...(pinned?.version !== undefined ? { file_item_id: pinned.itemId, file_version: pinned.version } : {}),
+    ...(fileLink ? { file_item_id: fileLink.itemId } : {}),
     ...(typeof receipt.file_blob_id === 'string' ? { file_blob_id: receipt.file_blob_id } : {}) });
 }

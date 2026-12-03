@@ -1,9 +1,5 @@
 import type { SessionPatch } from '../acp/session-protocol';
 
-/** Pure line diff shared by text-based ingress and display callers. */
-
-// ── Myers diff ────────────────────────────────────────────────────────────────
-
 /**
  * Myers shortest edit script over two string arrays, in linear space (the
  * paper's "middle snake" divide and conquer, §4b). Returns the operations that
@@ -19,56 +15,40 @@ import type { SessionPatch } from '../acp/session-protocol';
  */
 type EditOp = { op: 'keep' | 'insert' | 'delete'; aIdx: number; bIdx: number };
 
-type Snake = { x: number; y: number; u: number; v: number; d: number };
+type Snake = { x: number; y: number; u: number; v: number };
 type DiffFrontiers = { forward: Int32Array; backward: Int32Array };
-type SnakeSearch = DiffFrontiers & {
-  a: string[]; b: string[];
-  aLo: number; aHi: number; bLo: number; bHi: number;
-  n: number; m: number; delta: number; odd: boolean; off: number;
-};
-
-function searchForward({ a, b, aLo, bLo, n, m, delta, odd, off, forward, backward }: SnakeSearch, d: number): Snake | undefined {
-  for (let k = -d; k <= d; k += 2) {
-    let x = k === -d || (k !== d && forward[off + k - 1]! < forward[off + k + 1]!) ? forward[off + k + 1]! : forward[off + k - 1]! + 1;
-    let y = x - k;
-    const x0 = x;
-    const y0 = y;
-    while (x < n && y < m && a[aLo + x] === b[bLo + y]) { x++; y++; }
-    forward[off + k] = x;
-    const c = delta - k;
-    if (odd && c >= -(d - 1) && c <= d - 1 && x + backward[off + c]! >= n) return { x: x0, y: y0, u: x, v: y, d: 2 * d - 1 };
-  }
-  return undefined;
-}
-
-function searchBackward({ a, b, aHi, bHi, n, m, delta, odd, off, forward, backward }: SnakeSearch, d: number): Snake | undefined {
-  for (let c = -d; c <= d; c += 2) {
-    let x = c === -d || (c !== d && backward[off + c - 1]! < backward[off + c + 1]!) ? backward[off + c + 1]! : backward[off + c - 1]! + 1;
-    let y = x - c;
-    const x0 = x;
-    const y0 = y;
-    while (x < n && y < m && a[aHi - 1 - x] === b[bHi - 1 - y]) { x++; y++; }
-    backward[off + c] = x;
-    const k = delta - c;
-    if (!odd && k >= -d && k <= d && x + forward[off + k]! >= n) return { x: n - x, y: m - y, u: n - x0, v: m - y0, d: 2 * d };
-  }
-  return undefined;
-}
 
 // The furthest-reaching paths from both corners meet on one snake of a shortest script.
-// The caller splits there and solves each side the same way.
 function middleSnake(a: string[], b: string[], { forward, backward }: DiffFrontiers, aLo: number, aHi: number, bLo: number, bHi: number): Snake {
   const n = aHi - aLo;
   const m = bHi - bLo;
   const delta = n - m;
   const odd = (delta & 1) !== 0;
   const off = n + m + 1;
-  forward[off + 1] = 0;
-  backward[off + 1] = 0;
-  const search: SnakeSearch = { a, b, aLo, aHi, bLo, bHi, n, m, delta, odd, off, forward, backward };
+  forward[off + 1] = backward[off + 1] = 0;
+
+  // A negative opposite depth disables the overlap test on this half of the wave.
+  const extend = (d: number, oppositeDepth: number, front: Int32Array, other: Int32Array, matches: (x: number, y: number) => boolean): Snake | undefined => {
+    for (let k = -d; k <= d; k += 2) {
+      const diagonal = off + k;
+      const start = k === -d || (k !== d && front[diagonal - 1]! < front[diagonal + 1]!) ? front[diagonal + 1]! : front[diagonal - 1]! + 1;
+      let x = start;
+      let y = start - k;
+      while (x < n && y < m && matches(x, y)) { x++; y++; }
+      front[diagonal] = x;
+      const opposite = delta - k;
+      if (Math.abs(opposite) <= oppositeDepth && x + other[off + opposite]! >= n) return { x: start, y: start - k, u: x, v: y };
+    }
+    return undefined;
+  };
+
+  const fromStart = (x: number, y: number) => a[aLo + x] === b[bLo + y];
+  const fromEnd = (x: number, y: number) => a[aHi - 1 - x] === b[bHi - 1 - y];
   for (let d = 0; d <= Math.ceil((n + m) / 2); d++) {
-    const meeting = searchForward(search, d) ?? searchBackward(search, d);
-    if (meeting) return meeting;
+    const head = extend(d, odd ? d - 1 : -1, forward, backward, fromStart);
+    if (head) return head;
+    const tail = extend(d, odd ? -1 : d, backward, forward, fromEnd);
+    if (tail) return { x: n - tail.u, y: m - tail.v, u: n - tail.x, v: m - tail.y };
   }
   throw new Error('myersDiff: paths never met');
 }
@@ -105,16 +85,6 @@ function myersDiff(a: string[], b: string[]): EditOp[] {
   return ops;
 }
 
-function encodePatchBody(aLines: string[], bLines: string[]): string[] {
-  const body: string[] = [];
-  for (const op of myersDiff(aLines, bLines)) {
-    const line = op.op === 'insert' ? bLines[op.bIdx]! : aLines[op.aIdx]!;
-    body.push((op.op === 'insert' ? '+' : op.op === 'delete' ? '-' : ' ') + (line.endsWith('\n') ? line.slice(0, -1) : line));
-    if (!line.endsWith('\n')) body.push('\\ No newline at end of file');
-  }
-  return body;
-}
-
 /** Encode supplied bytes as one located file or an explicitly unlocated fragment. */
 export function textFilePatch(path: string, before: string | null, after: string | null, scope: SessionPatch['scope'] = 'fragment'): SessionPatch & { type: 'diff' } {
   const lines = (value: string | null): string[] => value?.match(/[^\n]*\n|[^\n]+$/g) ?? [];
@@ -122,7 +92,12 @@ export function textFilePatch(path: string, before: string | null, after: string
   const bLines = lines(after);
   const a = JSON.stringify('a/' + path);
   const b = JSON.stringify('b/' + path);
-  const body = encodePatchBody(aLines, bLines);
+  const body: string[] = [];
+  for (const op of myersDiff(aLines, bLines)) {
+    const line = op.op === 'insert' ? bLines[op.bIdx]! : aLines[op.aIdx]!;
+    body.push((op.op === 'insert' ? '+' : op.op === 'delete' ? '-' : ' ') + (line.endsWith('\n') ? line.slice(0, -1) : line));
+    if (!line.endsWith('\n')) body.push('\\ No newline at end of file');
+  }
   const operation = before === null ? 'add' : after === null ? 'delete' : 'modify';
   const mode = operation === 'add' ? 'new file mode 100644\n' : operation === 'delete' ? 'deleted file mode 100644\n' : '';
   return {

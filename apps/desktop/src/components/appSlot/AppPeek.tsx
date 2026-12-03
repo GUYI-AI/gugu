@@ -25,7 +25,7 @@ export function AppPeek({ target, slotKey, chatId, beside, onClose }: AppPeekPro
   // A chat file nobody here opens is the host's own preview, header and all (its back closes the peek).
   if (target.kind === 'chat' && target.detail.choice.kind === 'none') {
     const { detail } = target
-    return <MessageFilePreview chatId={chatId} key={`${detail.itemId}:${detail.snapshot}`} fill mobile={mobile} file={{ kind: 'file', document: detail.file.document, followLatest: detail.snapshot === undefined, fileName: detail.name, mimeType: detail.file.contentType, sizeBytes: detail.file.size, source: { kind: 'item', itemId: detail.itemId, version: detail.file.version } }} onClose={onClose} />
+    return <MessageFilePreview chatId={chatId} key={detail.itemId} fill mobile={mobile} file={{ kind: 'file', document: detail.file.document, fileName: detail.name, mimeType: detail.file.contentType, sizeBytes: detail.file.size, source: { kind: 'item', itemId: detail.itemId } }} onClose={onClose} />
   }
   const title = target.kind === 'chat' ? target.detail.name : target.kind === 'folder' ? target.name : t('chatArea.peek.session')
   const full = openFull(target)
@@ -75,10 +75,8 @@ export function AppPeek({ target, slotKey, chatId, beside, onClose }: AppPeekPro
 /** Where the peek's 「open in full」 goes: where the thing lives, the way it opens without a peek; none for a project's file. */
 function openFull(target: PeekTarget): (() => void) | null {
   if (target.kind === 'chat') return () => window.dispatchEvent(new CustomEvent<AppOpenWithDetail>(APP_OPEN_WITH_EVENT, { detail: target.detail }))
-  if (target.kind === 'session' && platform.kind === 'electron') {
-    return () => void followLink({ kind: 'session', sessionId: target.sessionId, projectId: target.projectId, ...(target.deviceId ? { deviceId: target.deviceId } : {}) })
-  }
-  return null
+  if (target.kind !== 'session' || platform.kind !== 'electron') return null
+  return () => void followLink({ kind: 'session', sessionId: target.sessionId, projectId: target.projectId, ...(target.deviceId ? { deviceId: target.deviceId } : {}) })
 }
 
 /** A chat file an App here opens: that App's page made for the file (as 「用 X 打开」 makes it); several, the person picks. */
@@ -89,14 +87,13 @@ function ChatFileOpener({ detail, slotId }: { detail: AppOpenWithDetail; slotId:
       <div className="!p-4"><OpenWithPick detail={{ ...detail, choice: detail.choice }} onPick={setPicked} testId="app-peek-open-with" /></div>
     ) : null
   }
+  const file = { chatId: detail.chatId, kind: picked.tabKind, itemId: detail.itemId }
   return platform.kind === 'electron' ? (
-    <ClaimedPage slotId={slotId} chatId={detail.chatId} kind={picked.tabKind} itemId={detail.itemId} />
+    <ClaimedPage {...file} slotId={slotId} />
   ) : (
     <PhoneAppFrame
-      kind={picked.tabKind}
+      {...file}
       tabId={slotId}
-      chatId={detail.chatId}
-      itemId={detail.itemId}
       onOpenWith={(asked) => window.dispatchEvent(new CustomEvent<AppOpenWithDetail>(APP_OPEN_WITH_EVENT, { detail: asked }))}
       testId="app-peek-frame"
       missingTestId="app-peek-missing"

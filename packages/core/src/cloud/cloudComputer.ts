@@ -185,16 +185,18 @@ export function createCloudComputerClient(options: {
     if (!response.ok) throw cloudComputerErrorFromResponse(response.status, raw)
     return raw
   }
+  const parseResponse = (raw: string, path: '/state' | '/version-match'): unknown => {
+    try {
+      return JSON.parse(raw)
+    } catch {
+      throw new CloudComputerError(200, 'bad_response', `cloud-computer ${path} returned non-JSON: ${raw.slice(0, 200)}`)
+    }
+  }
   return {
     async matchVersion(deviceId, start, signal) {
       const raw = await request(start ? 'POST' : 'GET', start ? '/version-match' : `/version-match?${new URLSearchParams({ deviceId })}`,
         start ? { deviceId } : undefined, signal)
-      let state: CloudVersionMatchState
-      try {
-        state = JSON.parse(raw) as CloudVersionMatchState
-      } catch {
-        throw new CloudComputerError(200, 'bad_response', `cloud-computer /version-match returned non-JSON: ${raw.slice(0, 200)}`)
-      }
+      const state = parseResponse(raw, '/version-match') as CloudVersionMatchState
       if (!state || !['idle', 'updating', 'ready', 'failed'].includes(state.status)
         || ((state.status === 'updating' || state.status === 'ready') && typeof state.version !== 'string')
         || (state.status === 'failed' && typeof state.error !== 'string')) throw new CloudComputerError(200, 'bad_response', '云端咕咕没有返回有效的升级状态')
@@ -202,13 +204,7 @@ export function createCloudComputerClient(options: {
     },
     async state(signal) {
       const raw = await request('GET', '/state', undefined, signal)
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(raw)
-      } catch {
-        throw new CloudComputerError(200, 'bad_response', `cloud-computer /state returned non-JSON: ${raw.slice(0, 200)}`)
-      }
-      return parseCloudComputerSnapshot(parsed)
+      return parseCloudComputerSnapshot(parseResponse(raw, '/state'))
     },
     async provision(input) {
       await request('POST', '/provision', provisionBody(input))

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { FileReadRevokedError, isFileAccessRefusal, MissingFileObjectError, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { FileReadRevokedError, MissingFileObjectError, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
-import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, knownFileVersion, forgetFileVersion, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
+import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
 import { fullKey, keptAttachmentCopy, localAttachmentCopy } from '../attachmentLocalCopies'
 import { onAccountChange, replica } from '../replica'
 import { unreadableHolder, type UnreadableHolder } from '../fileHost'
@@ -9,7 +9,7 @@ import { platform } from '../../platform'
 import { openImageViewer, registerFullImage, type ImageViewerItem, type Size } from '../imageViewer'
 import type { ViewBox, ViewedImage } from '@/session/shared/extensions/app-runtime-protocol'
 import { rendererLogger } from '../log'
-import { sentFileCopy, sentFileOf } from '../sentFileCopies'
+import { retainSentPreview, sentFileCopy, sentFileOf, sentFilePreview, THUMB_GC_MS } from '../sentFileCopies'
 import { resumingCopy } from '../attachmentUploads'
 import { useAttachmentChange } from '../attachmentChanges'
 import { sessionFileReader } from '../sessionFileReaders'
@@ -19,60 +19,65 @@ const log = rendererLogger('attachment-bytes')
 
 /**
  * `showFirst`: the bytes before the read acknowledgement, for a reader that can take them down. `progress`: how far they have
- * come. `lastKnown`: the version the caller already holds (the resolver's).
+ * come. `lastKnown`: the revision the caller already holds (the resolver's).
  */
 export async function resolveAttachment(source: AttachmentSource, options: { showFirst?: true; progress?: FileProgress; lastKnown?: FileRevision } = {}) {
   const ref = attachmentFileRef(source)
   const file = ref ? await resolveFile(ref, fileReader(), { signal: fileReadSignal(), ...options }) : { status: 'gone' as const, sha256: null }
-  if (file.status === 'ready') void rememberVersion(source, file.revision)
-  // Refused this reader (gone, expired), a card with no version known as well: that version is forgotten.
-  else if (ref && (file.status === 'gone' || file.status === 'expired')) await forgetVersion(source).catch((error: unknown) => log.warn({ error }, 'refused file not forgotten'))
+  if (file.status === 'ready') void rememberFile(source, file.revision)
+  // Refused this reader (gone, expired), a card with nothing known as well: what was known of it is forgotten.
+  else if (ref && (file.status === 'gone' || file.status === 'expired')) await forgetFile(source).catch((error: unknown) => log.warn({ error }, 'refused file not forgotten'))
   return file
 }
 
 /**
- * @@@local-first - Which version an immutable source is (a message's file, an attachment, a chat-folder version) is its
- * message's to say, or one this account read here before: on the desktop main's record (`knownFileVersion`, a chat-folder
- * version read or sent here), elsewhere learned from its first resolve and remembered beside the bytes, in this account's
- * Cache Storage. Opening it again shows that version's bytes on this machine (this run's preview read, this machine's disk,
- * the kept copy) without waiting for the server, which is asked once behind them (the resolver's `lastKnown`). Only bytes
- * that are not here are authorized and fetched. A refusal (withdrawn, gone, moved on) takes shown bytes down; one that
- * refuses this reader the version (`isFileAccessRefusal`) also forgets it. Offline or a timeout leaves them.
+ * @@@local-first - What a source's bytes are (a message's file, an attachment, a chat-folder file) is its message's to say,
+ * or what this account read of it here before: on the desktop main's record (`knownFileRecord`, a chat-folder file read
+ * or sent here), elsewhere learned from its last resolve and remembered beside the bytes, in this account's Cache Storage.
+ * Opening it again shows those bytes on this machine (this run's preview read, this machine's disk, the kept copy) without
+ * waiting for the server, which is asked once behind them whether the sha still stands (the resolver's `lastKnown`). Only
+ * bytes that are not here are authorized and fetched. A refusal (withdrawn, gone, its content moved on) takes shown bytes
+ * down and forgets what was known, so the next opening reads the file as it is. Offline or a timeout leaves them.
  */
-const versionKey = (accountId: string, sourceKey: string) => `${attachmentCacheOrigin}/account/${encodeURIComponent(accountId)}/source/${encodeURIComponent(sourceKey)}`
-const versions = new Map<string, FileRevision>()
-onAccountChange(() => versions.clear())
-function versionKeysOf(source: AttachmentSource, revision: FileRevision): string[] {
+const recordKey = (accountId: string, sourceKey: string) => `${attachmentCacheOrigin}/account/${encodeURIComponent(accountId)}/source/${encodeURIComponent(sourceKey)}`
+const records = new Map<string, FileRevision>()
+onAccountChange(() => records.clear())
+function recordKeysOf(source: AttachmentSource, revision?: FileRevision): string[] {
   const keys = [sourceKeyOf(source)]
-  if (revision.item_id && revision.version !== undefined) keys.push(sourceKeyOf({ kind: 'item', itemId: revision.item_id, version: revision.version }))
+  if (revision?.item_id) keys.push(sourceKeyOf({ kind: 'item', itemId: revision.item_id }))
   return [...new Set(keys)]
 }
+/** A source read through the resolver: one with a file reference. */
+const resolvedSource = (source: AttachmentSource) => source.kind === 'item' || source.kind === 'message' || source.kind === 'attachment'
 /** In memory from its resolve (a preview opened during the read joins it); beside the bytes (`persist`) once they are here. */
-async function rememberVersion(source: AttachmentSource, revision: FileRevision, persist = false) {
-  if (mainKeepsFiles || !immutableSource(source) || source.kind === 'session-file' || !revision.sha256) return
+async function rememberFile(source: AttachmentSource, revision: FileRevision, persist = false) {
+  if (mainKeepsFiles || !resolvedSource(source) || !revision.sha256) return
   const accountId = fileReader().accountId
-  for (const sourceKey of versionKeysOf(source, revision)) {
-    const key = versionKey(accountId, sourceKey)
-    versions.set(key, revision)
+  for (const sourceKey of recordKeysOf(source, revision)) {
+    const key = recordKey(accountId, sourceKey)
+    records.set(key, revision)
     if (persist) await putAttachment(key, new Blob([JSON.stringify(revision)], { type: 'application/json' }))
   }
 }
 /**
- * Refused this reader: the version no longer opens from this machine's bytes. On the desktop main records only chat-folder
- * versions (`knownVersion`), so a source naming no item has nothing there to forget.
+ * Refused this reader, or its content moved on: what was known no longer opens from this machine's bytes. On the desktop
+ * main records only chat-folder files (`knownFileRecord`), so a source naming no item has nothing there to forget.
  */
-async function forgetVersion(source: AttachmentSource, revision?: FileRevision) {
-  const item = revision?.item_id && revision.version !== undefined ? { itemId: revision.item_id, version: revision.version } : source.kind === 'item' ? source : null
-  if (mainKeepsFiles) { if (item) await forgetFileVersion(item.itemId, item.version); return }
-  const key = versionKey(fileReader().accountId, sourceKeyOf(source))
-  versions.delete(key)
-  await (await attachmentCache()).delete(key)
+async function forgetFile(source: AttachmentSource, revision?: FileRevision) {
+  const itemId = revision?.item_id ?? (source.kind === 'item' ? source.itemId : null)
+  if (mainKeepsFiles) { if (itemId) await forgetFileRecord(itemId); return }
+  const cache = await attachmentCache()
+  for (const sourceKey of recordKeysOf(source, revision)) {
+    const key = recordKey(fileReader().accountId, sourceKey)
+    records.delete(key)
+    await cache.delete(key)
+  }
 }
-async function knownVersion(source: AttachmentSource): Promise<FileRevision | null> {
-  if (mainKeepsFiles) return source.kind === 'item' ? knownFileVersion(source.itemId, source.version) : null
-  if (!immutableSource(source) || source.kind === 'session-file') return null
-  const key = versionKey(fileReader().accountId, sourceKeyOf(source))
-  const remembered = versions.get(key)
+async function knownFile(source: AttachmentSource): Promise<FileRevision | null> {
+  if (mainKeepsFiles) return source.kind === 'item' ? knownFileRecord(source.itemId) : null
+  if (!resolvedSource(source)) return null
+  const key = recordKey(fileReader().accountId, sourceKeyOf(source))
+  const remembered = records.get(key)
   if (remembered) return remembered
   const hit = await (await attachmentCache()).match(key)
   if (!hit) return null
@@ -80,9 +85,9 @@ async function knownVersion(source: AttachmentSource): Promise<FileRevision | nu
     const revision = JSON.parse(await (await hit.blob()).text()) as FileRevision
     requireFileRevision(revision)
     if (!revision.sha256) return null
-    versions.set(key, revision)
+    records.set(key, revision)
     return revision
-  } catch (error) { log.warn({ error }, 'remembered file version unreadable'); return null }
+  } catch (error) { log.warn({ error }, 'remembered file unreadable'); return null }
 }
 export async function attachmentMetadata(source: AttachmentSource): Promise<FileMetadata> {
   if (source.kind === 'session-file') return { status: 'ready', revision: sessionFileRevision(source, '', 0) }
@@ -108,7 +113,7 @@ export type AttachmentVariant = 'full' | 'thumb'
 
 /** 一个附件来源的身份(effect 的依赖):每次渲染重新解析出来的对象不同,身份相同。 */
 export function sourceKeyOf(source: AttachmentSource): string {
-  return source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}@${source.version}` : source.kind === 'message' ? `msg:${source.messageId}` : source.kind === 'attachment' ? `attachment:${source.attachmentId}` : source.kind === 'session-file' ? `session-file:${JSON.stringify([source.sessionId, source.path, source.sha256])}` : 'gone'
+  return source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}` : source.kind === 'message' ? `msg:${source.messageId}` : source.kind === 'attachment' ? `attachment:${source.attachmentId}` : source.kind === 'session-file' ? `session-file:${JSON.stringify([source.sessionId, source.path, source.sha256])}` : 'gone'
 }
 
 /** `acknowledged`: only for 'shown' — the bytes came before the server acknowledged the read; rejecting means take them down. */
@@ -124,86 +129,87 @@ export async function attachmentBytes(source: AttachmentSource, variant: Attachm
   catch (error) { if (error instanceof MissingFileObjectError) return { status: 'missing' }; throw error }
 }
 
-function readAttachmentBytes(source: AttachmentSource, variant: AttachmentVariant | 'shown', onLink?: (link: FileRevision) => void, metadata?: FileMetadata, progress?: FileProgress): Promise<ReadBytes> {
+async function readAttachmentBytes(source: AttachmentSource, variant: AttachmentVariant | 'shown', onLink?: (link: FileRevision) => void, metadata?: FileMetadata, progress?: FileProgress): Promise<ReadBytes> {
   if (source.kind === 'session-file') return sessionFileBytes(source)
   if (variant === 'thumb') return readAttachmentThumbnail(source, metadata, onLink)
-  return readAttachmentOriginal(source, variant, onLink, metadata, progress)
-}
-
-async function readAttachmentThumbnail(source: AttachmentSource, metadata?: FileMetadata, onLink?: (link: FileRevision) => void): Promise<ReadBytes> {
-  // A full copy already on this device (sent from here, or opened before) is the thumbnail: no signing, no download.
-  const local = metadata?.status === 'ready' ? await localAttachmentCopy(metadata.revision.sha256, metadata.revision.content_type) : null
-  if (local && metadata?.status === 'ready') return { status: 'ready', blob: local, link: metadata.revision }
-  const preview = await attachmentPreview(source, metadata)
-  if (preview.status === 'expired') return preview.content ? { status: 'expired', thumb: await preview.content() } : { status: 'expired' }
-  if (preview.status !== 'ready') return preview
-  try {
-    onLink?.(preview.revision)
-    const blob = await preview.content()
-    if (!(blob instanceof Blob)) throw new Error('Expected an image preview')
-    return { status: 'ready', blob, link: preview.revision }
-  } finally { await preview.dispose() }
-}
-
-async function readAttachmentOriginal(source: AttachmentSource, variant: 'full' | 'shown', onLink?: (link: FileRevision) => void, metadata?: FileMetadata, progress?: FileProgress): Promise<ReadBytes> {
-  // @@@local-first: the bytes of a version already known are shown without waiting for the server; only what is not here
-  // is authorized and fetched.
-  const known = metadata?.status === 'ready' ? metadata.revision : await knownVersion(source)
+  // @@@local-first: bytes already known are shown without waiting for the server; only what is not here is authorized and
+  // fetched.
+  const known = metadata?.status === 'ready' ? metadata.revision : await knownFile(source)
   const here = known ? await bytesHere(known, variant, progress) : null
-  if (here) return here
-  // A preview's progress is also told to previews of the same version that join this read (shownReads).
+  if (here) {
+    if (source.kind === 'item') confirmKnownFile(source, known!)
+    return here
+  }
+  // A preview's progress is also told to previews of the same bytes that join this read (shownReads).
   let key: string | null = null
   const told: FileProgress | undefined = variant === 'shown' ? (...at) => { progress?.(...at); if (key) shownProgress.tell(key, ...at) } : progress
   const file = await resolveAttachment(source, { ...(variant === 'shown' ? { showFirst: true as const } : {}), ...(told ? { progress: told } : {}), ...(known ? { lastKnown: known } : {}) })
   if (file.status !== 'ready') return file
   onLink?.(file.revision)
   key = file.revision.sha256 === null ? null : fullKey(file.reader.accountId, file.revision.sha256)
-  // A preview of this version may have begun reading since.
+  // A preview of these bytes may have begun reading since.
   const found = await bytesHere(file.revision, variant, progress)
   if (found) {
     await file.dispose()
-    await rememberVersion(source, file.revision, true).catch((error: unknown) => log.warn({ error }, 'file version not remembered'))
+    await rememberFile(source, file.revision, true).catch((error: unknown) => log.warn({ error }, 'file not remembered'))
     return found
   }
-  return readResolvedAttachmentBytes(source, file, variant, key)
-}
-
-async function readResolvedAttachmentBytes(source: AttachmentSource, file: FileHandle, variant: 'full' | 'shown', key: string | null): Promise<ReadBytes> {
-  // A preview that can take itself down shows the bytes before the server's read acknowledgement, as every reader shows
-  // this machine's own bytes of a known version. The plaintext is kept only once acknowledged; a revoked read also removes
-  // the copy an earlier open kept, and the version remembered.
-  const read = shownFileBlob(file).then(({ blob, acknowledged }) => ({ blob,
-    // The kept copy only saves a later download: failing to write it never takes down an acknowledged read.
-    acknowledged: acknowledged.then(
-      () => keepResolvedAttachmentBytes(source, file, key, blob).catch((error: unknown) => log.warn({ error }, 'acknowledged copy not kept')),
-      error => discardRevokedAttachmentBytes(error, source, file, key),
-    ) }))
+  // Bytes can display before acknowledgement. Only accepted reads are kept on the web, where there is no desktop main.
+  const read = shownFileBlob(file).then(({ blob, acknowledged }) => ({
+    blob,
+    acknowledged: acknowledged.then(async () => {
+      if (!key || mainKeepsFiles) return
+      try {
+        await putAttachment(key, blob)
+        await rememberFile(source, file.revision, true)
+      } catch (error) { log.warn({ error }, 'authorized copy not kept') }
+    }, async (error: unknown) => {
+      if (error instanceof FileReadRevokedError || error instanceof MissingFileObjectError) {
+        await Promise.all([key && (await attachmentCache()).delete(key), error instanceof FileReadRevokedError && forgetFile(source, file.revision)])
+          .catch((forgetting: unknown) => log.warn({ error: forgetting }, 'refused file not forgotten'))
+      }
+      throw error
+    }),
+  }))
   if (key && variant === 'shown') holdShown(key, read)
   const { blob, acknowledged } = await read
-  if (variant !== 'shown') { acknowledged.catch(() => undefined); return { status: 'ready', blob, link: file.revision } }
-  return { status: 'ready', blob, link: file.revision, acknowledged }
-}
-
-// Where there is no main process the page keeps what it read, and the version beside it, so the next opening finds them
-// without asking. On the desktop main keeps both (its file cache, its record of the version).
-async function keepResolvedAttachmentBytes(source: AttachmentSource, file: FileHandle, key: string | null, blob: Blob) {
-  if (!key || mainKeepsFiles) return
-  try {
-    await putAttachment(key, blob)
-    await rememberVersion(source, file.revision, true)
-  } catch (error) { log.warn({ error }, 'authorized copy not kept') }
-}
-
-async function discardRevokedAttachmentBytes(error: unknown, source: AttachmentSource, file: FileHandle, key: string | null): Promise<never> {
-  if (error instanceof FileReadRevokedError || error instanceof MissingFileObjectError) {
-    await Promise.all([key && (await attachmentCache()).delete(key), isFileAccessRefusal(error) && forgetVersion(source, file.revision)])
-      .catch((forgetting: unknown) => log.warn({ error: forgetting }, 'refused file not forgotten'))
-  }
-  throw error
+  if (variant === 'shown') return { status: 'ready', blob, link: file.revision, acknowledged }
+  void acknowledged.catch(() => undefined)
+  return { status: 'ready', blob, link: file.revision }
 }
 
 /**
- * This version's bytes already read: a preview's read of it in this run (finished, or on its way: joined with its
+ * A folder file is written over: bytes shown from what was known of it are checked behind them, by its sha now. Moved on,
+ * what was known is forgotten, so the next opening reads the file as it is.
+ */
+function confirmKnownFile(source: Extract<AttachmentSource, { kind: 'item' }>, known: FileRevision): void {
+  void resolveAttachment(source).then(async (file) => {
+    if (file.status !== 'ready') return
+    await file.dispose()
+    if (file.revision.sha256 !== known.sha256) await forgetFile(source, file.revision)
+  }).catch((error: unknown) => log.warn({ error }, 'known file not confirmed'))
+}
+
+async function readAttachmentThumbnail(source: AttachmentSource, metadata?: FileMetadata, onLink?: (link: FileRevision) => void): Promise<ReadBytes> {
+  // A full copy already on this device (sent from here, or opened before) is the thumbnail: no signing, no download.
+  const sent = sentFilePreview(source)
+  if (metadata?.status === 'ready') {
+    const local = sent?.file ?? await localAttachmentCopy(metadata.revision.sha256, metadata.revision.content_type)
+    if (local) return { status: 'ready', blob: local, link: metadata.revision }
+  }
+  const preview = await attachmentPreview(source, metadata)
+  if (preview.status === 'expired') return preview.content ? { status: 'expired', thumb: await preview.content() } : { status: 'expired' }
+  if (preview.status !== 'ready') return preview
+  try {
+    onLink?.(preview.revision)
+    const blob = sent?.file ?? await preview.content()
+    if (!(blob instanceof Blob)) throw new Error('Expected an image preview')
+    return { status: 'ready', blob, link: preview.revision }
+  } finally { await preview.dispose() }
+}
+
+/**
+ * These bytes already read: a preview's read of them in this run (finished, or on its way: joined with its
  * progress), else, where there is no main process, the copy the page kept. This machine's disk is the resolver's (`here`).
  */
 async function bytesHere(revision: FileRevision, variant: AttachmentVariant | 'shown', progress?: FileProgress): Promise<ReadBytes | null> {
@@ -223,7 +229,7 @@ async function bytesHere(revision: FileRevision, variant: AttachmentVariant | 's
 }
 
 /**
- * A preview's bytes of a version, by account and sha: a preview of that version mounted
+ * A preview's bytes of a file, by account and sha: a preview of those bytes mounted
  * again (its group left and come back to, its tab out of the retained window) shows them without moving or hashing 10 MB
  * again, and one mounted while they are on their way joins that read and its progress — ❌ a second read from the start.
  * At most SHOWN_KEEP_BYTES are kept, least recently opened dropped first (Cache Storage still has them); a read that fails,
@@ -276,34 +282,32 @@ export type AttachmentView =
   | { status: 'pending' }
   | { status: 'unsent' }
 
-/** 缩略图在内存里只是一个 blob:记在本次运行里,超过这么久没人再取就丢。 */
-const THUMB_GC_MS = 30 * 60_000
-/** 内容不会变的来源:一条消息 / 一个附件 / 群文件的某一版。 */
-const immutableSource = (source: AttachmentSource) => source.kind === 'message' || source.kind === 'attachment' || source.kind === 'item' || source.kind === 'session-file'
+/** 内容不会变的来源:一条消息 / 一个附件 / 任务里交出的文件(群文件夹的文件会被改写)。 */
+const immutableSource = (source: AttachmentSource) => source.kind === 'message' || source.kind === 'attachment' || source.kind === 'session-file'
 
 /**
- * 缩略图按来源记在读模型里(只在本次运行的内存里,不进快照)。本地缓存(Cache Storage)按内容哈希存,优先使用消息的固定版本元数据;旧行才需要先问 file-resolve:
+ * 缩略图按来源记在读模型里(只在本次运行的内存里,不进快照)。本地缓存(Cache Storage)按内容哈希存,优先使用消息带的文件元数据;旧行才需要先问 file-resolve:
  * 不记的话,每次重新挂载(切会话回来、120 行窗口换回来)都先等一个网络来回(实测 0.9–1.4 s 空占位)才画得出本地已有的图。
  * 不可变来源在本次运行里不再重问:被删 / 过期的文件这次运行内仍显示旧缩略图,打开原图照旧完整校验(attachmentBytes 'full')。
  */
-export async function sessionThumb(source: AttachmentSource, metadata?: FileMetadata): Promise<AttachmentBytes> {
+function thumbnailEntry(source: AttachmentSource, metadata?: FileMetadata) {
   const sourceKey = sourceKeyOf(source)
   const model = immutableSource(source) ? immutableThumb : liveThumb
   const args = [sourceKey, metadata?.status === 'ready' ? metadata.revision.sha256 : metadata?.status ?? null, source, metadata ?? null] as const
+  return { model, args }
+}
+
+export async function sessionThumb(source: AttachmentSource, metadata?: FileMetadata): Promise<AttachmentBytes> {
+  const { model, args } = thumbnailEntry(source, metadata)
   const bytes = await model.fetch(...args)
   // Bytes still on their way from the sender (or refused) are read again next time, not remembered for the run.
   if (bytes.status === 'pending' || bytes.status === 'unsent') await model.reset(...args)
   return bytes
 }
 
-/** This device's copy of a declared attachment it is sending (this run's, or one a restart is uploading again). */
-function ownPendingCopy(source: AttachmentSource, messageId: string | undefined): Blob | null {
-  return sentFileCopy(source) ?? (messageId ? sentFileOf(messageId) ?? resumingCopy(messageId) : null)
-}
-
 /**
  * What a read says while it is on its way (a thumbnail's link, a preview's progress) goes to every surface showing that
- * source or version, each listening while it is mounted: the read itself is shared by all of them.
+ * source or bytes, each listening while it is mounted: the read itself is shared by all of them.
  */
 function listeners<T extends unknown[]>() {
   const sets = new Map<string, Set<(...args: T) => void>>()
@@ -325,6 +329,36 @@ const immutableThumb = replica({ name: 'attachment-thumb', scope: 'account', rea
 const liveThumb = replica({ name: 'attachment-thumb-live', scope: 'account', read: readThumb, keep: THUMB_GC_MS })
 
 /**
+ * The receipt names bytes already held by the sender. The normal thumbnail read still decides their availability.
+ * Three tiers, each a narrower claim: `optimistic` is a sending row's own blob URL, always shown; `local` is this
+ * account's held copy of a committed row, shown unless its metadata or the cached thumbnail read refused the file;
+ * `direct` is that copy when the row's metadata already says ready or pending, shown without starting a read.
+ */
+function filePresentation(source: AttachmentSource, variant: AttachmentVariant, metadata: FileMetadata | undefined, messageId?: string) {
+  const optimistic = source.kind === 'url' && source.url.startsWith('blob:') ? source.url : null
+  const sent = variant === 'thumb' ? sentFilePreview(source, messageId) : undefined
+  const cached = sent && !metadata && !optimistic ? thumbnailEntry(source, metadata) : undefined
+  const reading = cached?.model.peek(...cached.args)
+  const status = metadata?.status ?? (reading?.state === 'value' ? reading.value.status : undefined)
+  const refused = status && status !== 'pending' && status !== 'ready'
+  // This account staged these bytes and the receipt named their address. With no row metadata, join the
+  // usual thumbnail read while displaying them. Its result (including refusal) is authoritative.
+  const local = !refused && reading?.state !== 'error' ? sent : undefined
+  const preview = optimistic ?? local?.previewUrl
+  const direct = optimistic ?? (metadata?.status === 'ready' || metadata?.status === 'pending' ? sent?.previewUrl : undefined)
+  function presentation(view: AttachmentView): AttachmentView {
+    if (reading?.state === 'error') return { status: 'failed', holder: view.status === 'failed' ? view.holder : null }
+    if (variant === 'thumb' && refused) {
+      if (status === 'expired' && view.status === 'expired') return view
+      return { status: status === 'failed' ? 'unsent' : status }
+    }
+    if (preview) return { status: 'ready', objectUrl: preview }
+    return view
+  }
+  return { sent, local, direct, presentation }
+}
+
+/**
  * 气泡 / 预览用:给一个 object URL;failed 时 retry() 丢掉记着的链接重新签、重新下。
  * enabled = false 时什么都不取(气泡还没滚到眼前:lazy 要推迟的是这次请求,blob URL 上的 loading="lazy" 不管用)。
  */
@@ -332,14 +366,14 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
   const [view, setView] = useState<AttachmentView>({ status: 'loading' })
   // Its sender's bytes arrived or were refused after the message said 'pending': what the message said no longer holds.
   const changed = useAttachmentChange(messageId)
-  const metadata = changed ? undefined : given
+  const metadata = changed && given?.status === 'pending' ? undefined : given
   const [attempt, setAttempt] = useState(0)
   const owned = useRef<string | null>(null), shown = useRef(false), awaited = useRef(false)
   const previousSource = useRef<{ key: string; messageId?: string } | null>(null)
   const sourceKey = sourceKeyOf(source)
   const metadataKey = metadata?.status === 'ready' ? metadata.revision.sha256 : metadata?.status
-  // A sending row's local preview is ready from its first render; the sender owns that URL.
-  const preview = source.kind === 'url' && source.url.startsWith('blob:') ? source.url : null
+  const { sent, local, direct, presentation } = filePresentation(source, variant, metadata, messageId)
+  useEffect(() => local && retainSentPreview(local), [local])
   useEffect(() => () => { if (owned.current) URL.revokeObjectURL(owned.current) }, [])
   useEffect(() => {
     const show = (next: AttachmentView, objectUrl: string | null = null) => {
@@ -355,103 +389,74 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
       awaited.current = false
       show({ status: 'loading' })
     }
-    if (preview) { show({ status: 'ready', objectUrl: preview }); return }
+    if (direct) { show({ status: 'ready', objectUrl: direct }); return }
     if (!enabled) return
-    const showLoading = (next: LoadingAttachmentView) => setView(current =>
-      current.status === 'ready' || current.status === 'pending' ? current : next,
+    let alive = true
+    const isAlive = () => alive
+    const replacing = shown.current
+    const showBytes = async (bytes: AttachmentBytes) => {
+      if (!isAlive()) return
+      if (bytes.status === 'pending') {
+        // The sender draws its own copy under the ring; everyone else waits for the message's file to change (pushed).
+        const sent = sentFilePreview(source, messageId)
+        if (sent) return show({ status: 'ready', objectUrl: sent.previewUrl })
+        // Without a held preview, only a row resumed after a restart still has its local bytes here.
+        const own = sentFileCopy(source) ?? (messageId ? sentFileOf(messageId) ?? resumingCopy(messageId) : null)
+        if (own) { const objectUrl = URL.createObjectURL(own); return show({ status: 'ready', objectUrl }, objectUrl) }
+        awaited.current = true
+        return show({ status: 'pending' })
+      }
+      if (bytes.status === 'expired' && bytes.thumb) { const objectUrl = URL.createObjectURL(bytes.thumb); return show({ status: 'expired', objectUrl }, objectUrl) }
+      if (bytes.status !== 'ready') return show({ status: bytes.status })
+      const sent = sentFilePreview(source, messageId)
+      if (sent && sent.file === bytes.blob) return show({ status: 'ready', objectUrl: sent.previewUrl, link: bytes.link })
+      const objectUrl = URL.createObjectURL(bytes.blob)
+      // Pixels already on screen are swapped only once the new ones are decoded: the <img> never paints empty between them.
+      if (replacing || awaited.current) {
+        const image = new Image()
+        image.src = objectUrl
+        await image.decode().catch(() => undefined) // The displayed image still paints as it can.
+      }
+      if (!isAlive()) return URL.revokeObjectURL(objectUrl)
+      show({ status: 'ready', objectUrl, link: bytes.link, ...(awaited.current ? { arrived: true } : {}) }, objectUrl)
+    }
+    const thumb = variant === 'thumb'
+    if (thumb && metadata && metadata.status !== 'ready' && metadata.status !== 'expired') {
+      if (metadata.status === 'pending') void showBytes({ status: 'pending' })
+      else show({ status: metadata.status === 'failed' ? 'unsent' : metadata.status })
+      return
+    }
+    // @@@keep-ready - a new source for the same attachment (a sent row's preview → its committed file) keeps the
+    // pixels on screen until the new bytes are ready. A different attachment is a different component (its key).
+    const showLoading = (next: Extract<AttachmentView, { status: 'loading' }>) =>
+      setView(current => current.status === 'ready' || current.status === 'pending' ? current : next)
+    showLoading({ status: 'loading' })
+    const onLink = (link: FileRevision) => { if (isAlive()) showLoading({ status: 'loading', link }) }
+    const stopListening = thumb ? linkListeners.listen(sourceKey, onLink) : undefined
+    const reading = thumb ? sessionThumb(source, metadata) : attachmentBytes(source, variant, onLink, metadata)
+    void reading.then(
+      showBytes,
+      async () => {
+        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId) : null
+        if (isAlive()) show({ status: 'failed', holder })
+      },
     )
-    return watchAttachmentBytes({ source, sourceKey, messageId, variant, metadata }, shown, awaited, show, showLoading)
+    return () => {
+      alive = false
+      stopListening?.()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sourceKey 就是 source 的身份
-  }, [sourceKey, metadataKey, messageId, variant, attempt, enabled, changed])
+  }, [sourceKey, metadataKey, messageId, variant, attempt, enabled, changed, direct, sent])
   const retry = useCallback(() => {
     setAttempt((n) => n + 1)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceKey])
-  if (preview) return { status: 'ready', objectUrl: preview, retry }
-  return { ...view, retry }
-}
-
-type AttachmentViewRead = {
-  source: AttachmentSource
-  sourceKey: string
-  messageId: string | undefined
-  variant: AttachmentVariant
-  metadata: FileMetadata | undefined
-}
-type ShowAttachmentView = (next: AttachmentView, objectUrl?: string | null) => void
-type LoadingAttachmentView = Extract<AttachmentView, { status: 'loading' }>
-
-function watchAttachmentBytes(
-  { source, sourceKey, messageId, variant, metadata }: AttachmentViewRead,
-  shown: RefObject<boolean>,
-  awaited: RefObject<boolean>,
-  show: ShowAttachmentView,
-  showLoading: (next: LoadingAttachmentView) => void,
-): () => void {
-  let alive = true
-  const showBytes = (bytes: AttachmentBytes, replacing: boolean) =>
-    presentAttachmentBytes(bytes, source, messageId, replacing, awaited, () => alive, show)
-  if (variant === 'thumb' && metadata && metadata.status !== 'ready' && metadata.status !== 'expired') {
-    if (metadata.status === 'pending') void showBytes({ status: 'pending' }, false)
-    else show({ status: metadata.status === 'failed' ? 'unsent' : metadata.status })
-    return () => { alive = false }
-  }
-  // @@@keep-ready - a new source for the same attachment (a sent row's preview → its committed file) keeps the
-  // pixels on screen until the new bytes are ready. A different attachment is a different component (its key).
-  const replacing = shown.current
-  // The placeholder stays until the bytes are decoded: no empty frame between it and the picture.
-  showLoading({ status: 'loading' })
-  const onLink = (link: FileRevision) => alive && showLoading({ status: 'loading', link })
-  const stopListening = variant === 'thumb' ? linkListeners.listen(sourceKey, onLink) : () => undefined
-  ;(variant === 'thumb' ? sessionThumb(source, metadata) : attachmentBytes(source, variant, onLink, metadata)).then(
-    bytes => showBytes(bytes, replacing),
-    async () => {
-      const holder = source.kind === 'item' ? await unreadableHolder(source.itemId, source.version) : null
-      if (alive) show({ status: 'failed', holder })
-    },
-  )
-  return () => {
-    alive = false
-    stopListening()
-  }
-}
-
-async function presentAttachmentBytes(
-  bytes: AttachmentBytes,
-  source: AttachmentSource,
-  messageId: string | undefined,
-  replacing: boolean,
-  awaited: RefObject<boolean>,
-  isAlive: () => boolean,
-  show: ShowAttachmentView,
-) {
-  if (!isAlive()) return
-  if (bytes.status === 'pending') {
-    // The sender draws its own copy under the ring; everyone else waits for the message's file to change (pushed).
-    const own = ownPendingCopy(source, messageId)
-    if (own) { const objectUrl = URL.createObjectURL(own); return show({ status: 'ready', objectUrl }, objectUrl) }
-    awaited.current = true
-    return show({ status: 'pending' })
-  }
-  if (bytes.status === 'expired' && bytes.thumb) { const objectUrl = URL.createObjectURL(bytes.thumb); return show({ status: 'expired', objectUrl }, objectUrl) }
-  if (bytes.status !== 'ready') return show({ status: bytes.status })
-  const objectUrl = URL.createObjectURL(bytes.blob)
-  // Pixels already on screen are swapped only once the new ones are decoded: the <img> never paints empty between them.
-  if (replacing || awaited.current) await decodedImage(objectUrl)
-  if (!isAlive()) return URL.revokeObjectURL(objectUrl)
-  show({ status: 'ready', objectUrl, link: bytes.link, ...(awaited.current ? { arrived: true } : {}) }, objectUrl)
-}
-
-function decodedImage(url: string): Promise<void> {
-  const image = new Image()
-  image.src = url
-  return image.decode().catch(() => undefined) // An undecodable image still shows what the <img> itself makes of it.
+  return { ...presentation(view), retry }
 }
 
 /** One file in the shared viewer: the bubble's thumbnail cache first, then the verified original, each read when shown. */
 function attachmentImageItem(source: AttachmentSource, fileName: string, origin?: ImageViewerItem['source']): ImageViewerItem {
   const file: NonNullable<ImageViewerItem['file']> = { name: fileName }
-  const readers = new Map<AttachmentVariant, ReturnType<typeof createImageRead>>()
   const read = async (variant: AttachmentVariant, progress: FileProgress) => {
     const bytes = await (variant === 'thumb' ? sessionThumb(source) : attachmentBytes(source, 'full', undefined, undefined, progress))
     if (bytes.status !== 'ready') throw new Error(bytes.status)
@@ -461,12 +466,13 @@ function attachmentImageItem(source: AttachmentSource, fileName: string, origin?
     if (!item.size && width && height) item.size = { width, height }
     return bytes.blob
   }
-  for (const variant of ['thumb', 'full'] as const) readers.set(variant, createImageRead(progress => read(variant, progress)))
+  const preview = createImageRead(progress => read('thumb', progress))
+  const full = createImageRead(progress => read('full', progress))
   const item: ImageViewerItem = {
     url: '', alt: fileName, file, source: origin,
-    preview: readers.get('thumb')!.load, full: readers.get('full')!.load,
-    release: () => { for (const reader of readers.values()) reader.release() },
-    resource: source.kind === 'item' ? { kind: 'file', target: { kind: 'file', itemId: source.itemId, version: source.version } } : undefined,
+    preview: preview.load, full: full.load,
+    release: () => { preview.release(); full.release() },
+    resource: source.kind === 'item' ? { kind: 'file', target: { kind: 'file', itemId: source.itemId } } : undefined,
   }
   return item
 }
@@ -487,13 +493,11 @@ export function openAttachmentImage(source: AttachmentSource, fileName: string, 
 }
 
 /** The file record's size: the picture is laid out as its original from the first frame (@@@thumb-is-not-the-size). */
-async function recordedSize(itemId: string, version?: number): Promise<Size | null> {
-  const file = await fileMetadata(itemId, version)
-  return file.status === 'ready' && file.revision.width && file.revision.height ? { width: file.revision.width, height: file.revision.height } : null
-}
-function recordedSizeOf(item: ImageViewerItem): Promise<Size | null> {
+async function recordedSizeOf(item: ImageViewerItem): Promise<Size | null> {
   const target = item.resource?.target
-  return target?.kind === 'file' ? recordedSize(target.itemId, target.version) : Promise.resolve(null)
+  if (target?.kind !== 'file') return null
+  const file = await fileMetadata(target.itemId)
+  return file.status === 'ready' && file.revision.width && file.revision.height ? { width: file.revision.width, height: file.revision.height } : null
 }
 
 /** A mounted bubble lends a retryable original reader and owns the URLs until it unmounts. */
@@ -504,7 +508,7 @@ export function registerAttachmentImage(thumb: HTMLImageElement, source: Attachm
     if (bytes.status !== 'ready') throw new Error(bytes.status)
     return bytes.blob
   })
-  const resource = source.kind === 'item' ? { kind: 'file' as const, target: { kind: 'file' as const, itemId: source.itemId, version: source.version } } : undefined
+  const resource = source.kind === 'item' ? { kind: 'file' as const, target: { kind: 'file' as const, itemId: source.itemId } } : undefined
   const unregister = registerFullImage(thumb, reader.load, resource, file, origin, size)
   return () => { unregister(); reader.release() }
 }
@@ -518,7 +522,7 @@ export const VIEWER_THUMB_WAIT_MS = 120
  * pixels and size; without them it fades in, and they follow.
  */
 export function openAttachmentImages(images: readonly ViewedImage[], index: number, origin?: ImageViewerItem['source'], box?: ViewBox): Promise<void> {
-  const items = images.map((image) => attachmentImageItem({ kind: 'item', itemId: image.itemId, version: image.version }, image.name, origin))
+  const items = images.map((image) => attachmentImageItem({ kind: 'item', itemId: image.itemId }, image.name, origin))
   return openViewerFromClick(items, index, box)
 }
 
@@ -526,8 +530,8 @@ let latestClick = 0
 
 /** Images a page showed, opened from the clicked one's picture (`box`, on the window) once its first pixels are here — or soon. */
 export async function openViewerFromClick(items: ImageViewerItem[], index: number, box?: ViewBox): Promise<void> {
-  const clicked = items[index]
-  if (!clicked?.preview && !clicked?.thumb) throw new Error('The clicked image is not among the images to open')
+  const clicked = Number.isInteger(index) && index >= 0 ? items.at(index) : undefined
+  if (!clicked || (!clicked.preview && !clicked.thumb)) throw new Error('The clicked image is not among the images to open')
   const click = ++latestClick
   if (box) clicked.thumbRect = box
   const firstFrame = clicked.preview ? clicked.preview().then(async url => {
@@ -555,12 +559,16 @@ export function workingCopyImageItem(name: string, read: (progress: FileProgress
 
 /** Save one attachment to this computer: main does it on the desktop (`nativeDownload`), the page elsewhere. A deleted entry throws. */
 export async function downloadAttachment(source: AttachmentSource, fileName: string): Promise<void> {
-  const ref = source.kind === 'session-file' ? null : attachmentFileRef(source)
-  // @@@local-first: a version already known is saved from this machine; only one that is not is asked for.
-  const saved = ref ? await nativeDownload(ref, fileName, (await knownVersion(source))?.sha256).catch((error: unknown) => { if (error instanceof MissingFileObjectError) throw new Error('missing'); throw error }) : null
-  if (saved && 'status' in saved) throw new Error(saved.status === 'failed' ? 'unsent' : saved.status)
-  if (saved?.revision) await rememberVersion(source, saved.revision, true).catch((error: unknown) => log.warn({ error }, 'file version not remembered'))
-  if (saved) return
+  const ref = attachmentFileRef(source)
+  // @@@local-first: bytes already known are saved from this machine; only what is not here is asked for. A folder file is
+  // written over: the server says what it is now.
+  const known = source.kind === 'item' ? null : await knownFile(source)
+  const saved = ref ? await nativeDownload(ref, fileName, known?.sha256).catch((error: unknown) => { if (error instanceof MissingFileObjectError) throw new Error('missing'); throw error }) : null
+  if (saved) {
+    if ('status' in saved) throw new Error(saved.status === 'failed' ? 'unsent' : saved.status)
+    if (saved.revision) await rememberFile(source, saved.revision, true).catch((error: unknown) => log.warn({ error }, 'file not remembered'))
+    return
+  }
   const bytes = await attachmentBytes(source)
   if (bytes.status !== 'ready') throw new Error(bytes.status)
   const { downloadBlob } = await import('../download')

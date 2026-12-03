@@ -4,27 +4,8 @@ import { createRPCController } from '@shared/lib/ipc/rpc';
 import { getSessions } from '@main/core/sessions/getSessions';
 import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
 import { mcpService } from './services/McpService';
-import { appsService } from '../apps/apps-root';
-import { sessionHostLocale } from '@main/core/host-locale';
-import { localizedManifestText } from '@shared/extensions/catalog';
-import { LIBRARY_SKILL_APP_ID } from '@shared/skill-library';
 
-/**
- * #6387 The extension's name as the person knows it. The record holds only its id: the name is
- * looked up when the panel opens, and an extension uninstalled since the session started — whose
- * programs this session still has — is shown by its id.
- */
-function appLabel(appId: string): { id: string; name: string } {
-  // #1800 Skills from the person's skill library come from no App.
-  if (appId === LIBRARY_SKILL_APP_ID) return { id: appId, name: sessionHostLocale().startsWith('zh') ? '技能库' : 'skill library' };
-  try {
-    return { id: appId, name: localizedManifestText(appsService().get(appId).manifest, sessionHostLocale()).name };
-  } catch {
-    return { id: appId, name: appId };
-  }
-}
-
-export const mcpController = createRPCController({
+export const createMcpController = (appLabel: (id: string) => { id: string; name: string }) => createRPCController({
   /**
    * `/mcp` 面板要的一整份:这条会话看得见哪几台、哪几台被用户关着、这家能不能关。
    *

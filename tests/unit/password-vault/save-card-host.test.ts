@@ -3,7 +3,7 @@ import type { PasswordUiCommand, PasswordUiReply } from '../../../packages/core/
 import { createPasswordCardKey, openPasswordCard, sealPasswordCard } from '../../../packages/core/src/shared/passwordCardCipher'
 import { BetaPasswordSaves } from '../../../apps/desktop/electron/password-vault/beta-save'
 import { passwordSaveCardHandler } from '../../../apps/desktop/electron/password-vault/save-card-host'
-import { remotePasswordSaveCard } from '../../../apps/desktop/src/lib/passwordSaveCards'
+import { remotePasswordSaveCard } from '../../../apps/desktop/src/lib/diagnostics/passwordSaveCards'
 vi.mock('../../../apps/desktop/src/lib/deviceRpc', () => ({ callDeviceRpc: vi.fn() }))
 const owner = 'owner', caller = { agentId: 'agent', sessionId: 'session' }
 const cleanup: (() => void)[] = []

@@ -37,7 +37,7 @@ export { listSessions as listLocalSessions } from '../session/main/core/session-
 export { receivedMessageIds } from '../session/main/core/sessions/session-orchestration'
 export { appInbox } from '../session/main/core/apps/app-inbox'
 // #1607 node 5: pushes from another computer for an App projection watched from here; the host's requester hands them over.
-export { projectionRemoteEvent } from '../session/main/core/apps/projection-remote-viewer'
+export { projectionRemoteEvent } from '../session/main/core/app-pages/projection-remote-viewer'
 export {
   bootEmdashModule,
   startSessionpageSearchBackfill,
@@ -62,7 +62,6 @@ export {
   // @@@sessionpage TASKPAGE-FUSION — a project's display name, so the host can name the gugu group it
   // mirrors that project onto (spec ⑨「项目 = 群」) without deep-importing the session backend's projects/DB layer.
   emdashProjectName,
-  emdashProjectRoot,
   emdashProjectOfGroup,
   emdashBirthGroup,
   // 资源库 → MCP:这条任务带上的那几台(会话能力包的桥问它)。

@@ -133,13 +133,6 @@ export const isDate = (value: string) => value.length > 0 && Number.isFinite(Dat
 export const clampInt = (value: number | undefined, fallback: number, min: number, max: number) =>
   value === undefined ? fallback : Math.min(Math.max(min, Math.round(value)), max)
 
-/** 结果里要给 agent「看」的图:放进 data.pictures,调用方把它们变成图片块(❌ base64 文本进上下文)。 */
-interface ActionPicture {
-  label: string
-  mimeType: string
-  data: string
-}
-
 /** 本地时间的写法(给 agent 看的说明里共用)。 */
 export const TIME_HINT = 'ISO 8601. Without an offset it is read as this device\'s local time (see `timezone` in device_actions).'
 
@@ -157,11 +150,4 @@ export async function requestHelperPermission(ctx: FamilyContext, kind: string, 
     : `macOS 未允许咕咕使用「${label}」：请在 系统设置 → 隐私与安全性 → ${label} 中开启咕咕，然后再次点击「连接」`)
   // 缺的是哪一项,设置里就去哪一页(#7317 实测:缺屏幕录制,「连接」却总把人带去辅助功能)。
   return r.settingsUrl ? Object.assign(failed, { settingsUrl: r.settingsUrl }) : failed
-}
-
-/** 原生助手回的结果里带的 pictures(截图、导出的图)原样交给调用方。 */
-export function picturesOf(value: unknown): ActionPicture[] {
-  if (!value || typeof value !== 'object' || !Array.isArray((value as { pictures?: unknown }).pictures)) return []
-  return ((value as { pictures: unknown[] }).pictures).filter((p): p is ActionPicture =>
-    !!p && typeof p === 'object' && typeof (p as ActionPicture).data === 'string' && typeof (p as ActionPicture).mimeType === 'string')
 }

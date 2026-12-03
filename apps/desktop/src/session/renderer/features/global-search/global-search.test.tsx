@@ -146,22 +146,7 @@ const recentWords = () => [...host.querySelectorAll<HTMLElement>('[data-testid=g
 const headers = () => [...host.querySelectorAll<HTMLElement>('[role=listbox] [data-search-scope]')].map((button) => button.textContent)
 
 
-it('drops a freshly cached message search after personal deletion while retaining the other conversation', async () => {
-  await render('回滚', false)
-  expect(host.textContent).toContain(rows[0].content)
-  const calls = remote.messages.mock.calls.length
-  remote.messages.mockResolvedValue({ data: [rows[1]], error: null })
-  await act(async () => publishChatSummaries([
-    { id: GROUP, kind: 'group', name: '搜索测试群甲', ...unread(0), conversation_cleared_at: '2026-11-14T00:00:00.000501Z' },
-    { id: OTHER, kind: 'group', name: '设计组', ...unread(0) },
-  ]))
-  await settle()
-  expect(host.textContent).not.toContain(rows[0].content)
-  expect(host.textContent).toContain('回滚方案.pdf')
-  expect(remote.messages.mock.calls.length).toBeGreaterThan(calls)
-})
-
-it('does not reuse another account message search when both accounts have no clear boundary', async () => {
+it('does not reuse another account message search', async () => {
   await render('回滚', false)
   expect(host.textContent).toContain(rows[0].content)
   const calls = remote.messages.mock.calls.length
@@ -349,7 +334,7 @@ describe('global search panel', () => {
   it('keeps unscoped cloud search paused while offline', async () => {
     setNetwork(false)
     await render('orchid', false)
-    expect(replicaClient.getQueryCache().find({ queryKey: ['messageSearch', 'me-1', 'orchid', null, '[]'] })?.state.fetchStatus).toBe('paused')
+    expect(replicaClient.getQueryCache().find({ queryKey: ['messageSearch', 'me-1', 'orchid', null] })?.state.fetchStatus).toBe('paused')
     expect(remote.messages).not.toHaveBeenCalled()
     // Said, ❌ three placeholder rows for as long as the network is away.
     expect(host.querySelector('[role=alert]')?.textContent).toMatch(/offline|没有网络/i)
@@ -620,6 +605,17 @@ describe('names in global search', () => {
     await act(async () => nameRows()[0]!.click())
     expect(remote.opened).toEqual([conversationLink(OTHER)])
     expect(closed).toBe(1)
+  })
+
+  it('selects a name from the keyboard when the row has no scrollIntoView', async () => {
+    publishContactSummaries([{ id: 'person-1', name: '设计师小林' }])
+    await render('设计', false)
+    const [, person] = nameRows()
+    expect(rowTitle(person!)).toBe('设计师小林')
+    Object.defineProperty(person!, 'scrollIntoView', { value: undefined })
+    const input = host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
+    await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+    expect(person?.getAttribute('aria-selected')).toBe('true')
   })
 
   it('finds a topic outside the sidebar message scope and opens it from the input', async () => {

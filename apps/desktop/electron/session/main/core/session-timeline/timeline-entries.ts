@@ -1,5 +1,3 @@
-import { nativeConversationHistoryFloor } from '../sessions/native-publication-host';
-import { clearedHistoryResult } from '@gugu/session-core/session-record/conversation-history-clear';
 import { type SessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
 import { followSessionIndex } from '../session-index/session-index';
 import {
@@ -295,13 +293,12 @@ export function release(entry: TimelineEntry): void {
 
 export async function withTimeline<T>(
   conversationId: string,
-  use: (timeline: SessionTimeline, floor: string | null) => T | Promise<T>
+  use: (timeline: SessionTimeline) => T | Promise<T>
 ): Promise<SessionTimelineResult<T>> {
   const acquired = await acquire(conversationId);
   if (!acquired.ok) return acquired;
   try {
-    const floor = await nativeConversationHistoryFloor(conversationId);
-    return { ok: true, value: clearedHistoryResult(await use(acquired.value.timeline, floor), floor) };
+    return { ok: true, value: await use(acquired.value.timeline) };
   } catch (error) {
     return fail('timeline_failed', (error as Error)?.message ?? String(error));
   } finally {

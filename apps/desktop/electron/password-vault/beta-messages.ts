@@ -1,6 +1,7 @@
 import type { PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol'
 import { PASSWORD_ASK_OPEN, PASSWORD_ASK_SOURCE } from '@gugu/core/shared/passwordBetaProtocol'
-import { loadAsks, loadSessionTimelineService } from '../sessionpage/host-api/password-vault-asks'
+import { loadAsks } from '../sessionpage/host-api/asks'
+import { loadSessionTimelineService } from '../sessionpage/host-api/password-vault-asks'
 
 /**
  * A pending password request (password_fill's approval, password_save's form) is an Ask of its Agent's session (source

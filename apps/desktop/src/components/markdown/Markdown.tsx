@@ -216,10 +216,6 @@ export const Markdown = memo(function Markdown({
   const renderImageRef = useRef(renderImage)
   renderImageRef.current = renderImage
   const hasImageRenderer = !!renderImage
-  // A pill's hover says which version it was picked on, in the person's language (read through a ref, as the callbacks are).
-  const { t } = useTranslation('messaging')
-  const tRef = useRef(t)
-  tRef.current = t
   useEffect(() => hookFilePillCopy(), [])
   useEffect(() => hookLinkIconFallback(), [])
 
@@ -265,8 +261,7 @@ export const Markdown = memo(function Markdown({
         // link's, so it opens where that link opens — at the place it points at.
         if (href && groupFile && classes.includes(FILE_PILL_CLASS)) {
           const label = onlyText(children) ?? ''
-          const picked = groupFile.version === undefined ? null : tRef.current('filePill.picked', { version: groupFile.version })
-          return <MentionPill href={href} file={label} mention title={picked ? `${label} (${picked})` : label} onClick={onClick} rest={attributes}>{label || children}</MentionPill>
+          return <MentionPill href={href} file={label} mention title={label} onClick={onClick} rest={attributes}>{label || children}</MentionPill>
         }
         // A group file's link written as its name reads as the file list reads it (摩擦单 F39).
         const fileName = groupFile ? onlyText(children) : null

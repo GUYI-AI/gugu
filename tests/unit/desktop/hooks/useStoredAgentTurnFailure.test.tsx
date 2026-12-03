@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useStoredAgentTurnFailure } from '../../../../apps/desktop/src/hooks/useStoredAgentTurnFailure'
-import { readAgentTurnFailureDismissals } from '../../../../apps/desktop/src/lib/agentTurnFailureDismissals'
+import { readAgentTurnFailureDismissals } from '../../../../apps/desktop/src/lib/agents/agentTurnFailureDismissals'
 import { followRendererSession } from '../../../../apps/desktop/src/lib/replica'
 import type {
   readStoredAgentTurnFailures,

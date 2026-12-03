@@ -86,6 +86,7 @@ export const DEFAULT_ROOTS = [
   'apps/desktop/electron/password-vault/pulling.ts',
   'apps/desktop/electron/password-vault/system-keys.ts',
   'apps/desktop/electron/sessionpage/fatal-boot.ts',
+  'apps/desktop/electron/session/main/core/apps/task-message.ts',
   'apps/desktop/electron/session/main/core/integrations/cli/cli-errors.ts',
   'apps/desktop/electron/session/main/core/integrations/integration-connection-service.ts',
   'apps/desktop/electron/session/main/core/session-timeline/live-options.ts',
