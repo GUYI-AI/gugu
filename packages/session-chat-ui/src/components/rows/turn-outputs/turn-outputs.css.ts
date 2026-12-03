@@ -40,7 +40,7 @@ export const surface = style({
   boxShadow: `inset 0 0 0 1px ${vars.border}`,
   selectors: {
     '&:not(:disabled)': { cursor: 'pointer' },
-    '&:focus-visible': { outline: `2px solid ${vars.link}`, outlineOffset: -2 },
+    '&:focus-visible:not([data-pointer-focus])': { outline: `2px solid ${vars.link}`, outlineOffset: -2 },
   },
 });
 const glow = style({ position: 'absolute', inset: '-35%', pointerEvents: 'none',
@@ -65,7 +65,7 @@ export const scan = style([glow, {
 }]);
 export const ring = style({
   position: 'absolute', inset: 0, borderRadius: 'inherit', padding: 1.5, pointerEvents: 'none',
-  maskImage: 'linear-gradient(#000 0 0), linear-gradient(#000 0 0)', maskClip: 'content-box, border-box', maskComposite: 'exclude',
+  maskImage: 'linear-gradient(currentColor 0 0), linear-gradient(currentColor 0 0)', maskClip: 'content-box, border-box', maskComposite: 'exclude',
   selectors: { '&::before': { content: '""', position: 'absolute', inset: '-35%',
     background: `conic-gradient(transparent 200deg, color-mix(in oklab, ${vars.fg} 45%, transparent) 310deg, ${vars.fg} 352deg, transparent 360deg)`,
     animation: `${rotating} 2.6s linear infinite` } },
@@ -85,7 +85,7 @@ globalStyle(`${document} > span`, { display: 'flex', width: 28, height: 28, marg
 globalStyle(`${document} svg`, { width: 28, height: 28 });
 globalStyle(`${document} strong`, {
   display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden',
-  overflowWrap: 'anywhere', fontSize: 13, lineHeight: '18px', fontWeight: 500,
+  overflowWrap: 'anywhere', fontSize: vars.typeChromeFontSize, lineHeight: '18px', fontWeight: 500,
 });
-globalStyle(`${document} small`, { fontSize: 11, lineHeight: '14px', color: vars.fgMuted, marginTop: 2, overflowWrap: 'anywhere' });
+globalStyle(`${document} small`, { fontSize: vars.typeChromeTinyFontSize, lineHeight: '14px', color: vars.fgMuted, marginTop: 2, overflowWrap: 'anywhere' });
 export const menu = style({ position: 'absolute', top: 6, right: 6, containerType: 'inline-size', width: 28 });
