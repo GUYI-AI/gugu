@@ -812,6 +812,7 @@ export default {
       "agentFloodThreshold": "Agent 数量超过此值时全部转为被动",
       "agentFloodThresholdAria": "Agent 数量超过多少时转为被动",
       "agentFloodThresholdDefaultHint": "留空则使用默认值。当前生效值：{{count}} 个。超过阈值后，仅 @ 提及可唤醒 agent。",
+      "agentWorkingFolderError": "工作目录必须是设备上的绝对路径，请等待目录加载完成后再选择。",
       "agentFloodThresholdError": "该值必须是 ≥1 的整数",
       "agentFloodThresholdInheritHint": "留空则沿用来源对话的设置。当前生效值：{{count}} 个。超过阈值后，仅 @ 提及可唤醒 agent。",
       "agentApproval": "Agent 加入需审批",

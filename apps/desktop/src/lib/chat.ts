@@ -661,7 +661,7 @@ export const chatService = {
     const name = normalizeAgentDisplayName(displayName)
     if (!options.deviceId) throw new Error('Device is required to create an agent')
     const agentType = options.agentType ?? DEFAULT_AGENT_TYPE
-    const projectPath = normalizeAgentProjectPath(options.projectPath) ?? null
+    const projectPath = normalizeAgentProjectPath(options.projectPath, i18n.t('group.settings.agentWorkingFolderError', { ns: 'messaging' }))
     const avatar = options.avatar?.trim() || null
 
     const specialFocus = options.specialFocus?.trim() || null

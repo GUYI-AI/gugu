@@ -816,6 +816,7 @@ export default {
       "agentFloodThreshold": "Switch all agents to passive above this number",
       "agentFloodThresholdAria": "Number of agents above which all switch to passive",
       "agentFloodThresholdDefaultHint": "Leave empty to use the default. Current value: {{count}}. Above the threshold, only an @ mention wakes agents.",
+      "agentWorkingFolderError": "Wait for the folders to load, then choose an absolute working folder on the device.",
       "agentFloodThresholdError": "This must be a whole number of 1 or more",
       "agentFloodThresholdInheritHint": "Leave empty to use the source chat's setting. Current value: {{count}}. Above the threshold, only an @ mention wakes agents.",
       "agentApproval": "Require approval for Agents",

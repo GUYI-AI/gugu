@@ -14,16 +14,28 @@ type Render = (items: readonly InstalledItem[], state?: {
 }) => ReactNode
 
 /** Each folder is read by its own device. Its files can be inspected alongside managed installs. */
-export function FolderInstallations({ section, children, render }: {
+type Props = {
   section: 'skills' | 'connectors'; children: (withFolders: Render) => ReactNode; render: Render
+}
+
+export function FolderInstallations(props: Props) {
+  const host = keepLibraryHost(useLibraryHost())
+  const projects = useReplica(libraryProjects, [host.key])
+  if (projects.state !== 'value') {
+    return props.children((items, state) => props.render(items, { ...state,
+      loading: state?.loading || projects.state === 'unknown', error: state?.error || projects.state === 'error',
+    }))
+  }
+  return <DeviceFolderRows {...props} owners={projects.value} hostKey={host.key} />
+}
+
+function DeviceFolderRows({ owners, hostKey, section, children, render }: Props & {
+  owners: readonly { id: string; name: string }[]; hostKey: string
 }) {
   const { t } = useTranslation('main')
-  const host = keepLibraryHost(useLibraryHost())
   const names = useAgentNames()
   const [detail, setDetail] = useState<ReactNode>(null)
-  const projects = useReplica(libraryProjects, [host.key])
-  const owners = projects.state === 'value' ? projects.value : []
-  const keys = owners.map(({ id }): [string, string] => [host.key, id])
+  const keys = owners.map(({ id }): [string, string] => [hostKey, id])
   const skills = useReplicas(projectSkills, section === 'skills' ? keys : [])
   const connectors = useReplicas(projectMcp, section === 'connectors' ? keys : [])
   if (detail) return detail
@@ -55,7 +67,7 @@ export function FolderInstallations({ section, children, render }: {
       })
     }
   }
-  const readings = [projects, ...skills, ...connectors]
+  const readings = [...skills, ...connectors]
   return children((managed, state) => render([...managed, ...folderItems.values()], {
     ...state,
     loading: state?.loading || readings.some(reading => reading.state === 'unknown'),

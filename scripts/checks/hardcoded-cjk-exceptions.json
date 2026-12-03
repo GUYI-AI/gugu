@@ -41,11 +41,6 @@
         "file": "packages/core/src/local/agent/transcriptSources/index.ts",
         "text": "`未接通的 transcript 来源：${String(source)}`",
         "reason": "Existing unknown-source diagnostic still listed in the #3447 checklist."
-    },
-    {
-        "file": "packages/core/src/shared/ui/agentModels.ts",
-        "text": "'项目目录必须是设备上的绝对路径，请等待目录加载完成后再选择。'",
-        "reason": "Existing project-path validation error; localized error contract is tracked separately from enabling this guard. Refs #3447."
     }
 ],
   "exceptions": [
