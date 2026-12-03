@@ -80,12 +80,15 @@ export type ConversationPorts = {
   room: (kind: RoomKind) => void
   /** Something outside the contract or a failed read: said loudly; the conversation is opened again on its next use. */
   failed: (error: unknown) => void
+  /** The app woke (network back, visible, foreground); returns the stop. */
+  wake: (listener: () => void) => () => void
 }
 
 /**
  * Subscribe `chat:<id>` and keep the conversation current. The conversation is read once the channel stands (a read
- * before would miss what arrives until then), and its events are numbered from what that read answered. After a
- * reconnect, what the channel missed is read with events_since.
+ * before would miss what arrives until then), and its events are numbered from what that read answered. What the
+ * channel missed is read with events_since from the number held: when the app wakes, without waiting for the channel to
+ * stand again (after a long time offline that waits behind every other channel's join), and once more when it stands.
  */
 /** Each attached conversation, by viewer and chat: the number its events are applied through (null: not opened yet). */
 const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<void> | undefined }>()
@@ -180,25 +183,29 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
   const reopen = () => subscribedOnce ? serial(async () => { pending.clear(); held = null; await open() }) : Promise.resolve()
   const entry = { held: () => held, opened, reopen: () => subscribedOnce && held === null ? reopen() : undefined }
   attached.set(key, entry)
+  /** What the channel carried while it was down, read from the number held. */
+  const catchUp = () => serial(async () => {
+    if (held === null) return
+    const since = await ports.eventsSince(held)
+    if (stopped || held === null) return
+    if (since.truncated) { pending.clear(); held = null; await open(); return }
+    for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
+    await drain()
+  })
+  const stopWake = ports.wake(() => { if (!stopped && held !== null) void catchUp() })
   const topic = chatChannel(chatId)
   const handles = CHAT_EVENTS.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
     // One bus per topic: the first listener hears the subscription for all of them.
     onSubscribed: index !== 0 ? () => undefined : () => {
       if (stopped) return
       if (!subscribedOnce || held === null) { subscribedOnce = true; serial(open); return }
-      // Reconnected: what the channel carried meanwhile is read from the number held.
-      serial(async () => {
-        const since = await ports.eventsSince(held!)
-        if (stopped || held === null) return
-        if (since.truncated) { pending.clear(); held = null; await open(); return }
-        for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
-        await drain()
-      })
+      void catchUp()
     },
   }))
   return {
     stop: () => {
       stopped = true
+      stopWake()
       settleOpened()
       if (attached.get(key) === entry) attached.delete(key)
       for (const handle of handles) topics.unsubscribe(handle)
