@@ -6,10 +6,6 @@ const write = keyframes({
   to: { transform: 'scaleX(1)' },
 });
 
-const shimmer = keyframes({
-  to: { backgroundPosition: '-120% 0' },
-});
-
 const reveal = keyframes({
   from: { opacity: 0, transform: 'translateY(4px)' },
   to: { opacity: 1, transform: 'translateY(0)' },
@@ -46,19 +42,6 @@ export const line = style({
   '@media': {
     '(prefers-reduced-motion: no-preference)': {
       animation: `${write} .65s ease-out both`,
-    },
-  },
-});
-
-export const label = style({
-  position: 'relative',
-  '@media': {
-    '(prefers-reduced-motion: no-preference) and (forced-colors: none)': {
-      backgroundImage: `linear-gradient(110deg, ${vars.fg} 35%, ${vars.fgMuted} 50%, ${vars.fg} 65%)`,
-      backgroundSize: '240% 100%',
-      backgroundClip: 'text',
-      color: 'transparent',
-      animation: `${shimmer} 3s linear infinite`,
     },
   },
 });

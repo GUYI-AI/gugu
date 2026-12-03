@@ -102,3 +102,27 @@ globalStyle(`${document} strong`, {
 });
 globalStyle(`${document} small`, { fontSize: vars.typeChromeTinyFontSize, lineHeight: '14px', color: vars.fgMuted, marginTop: 2, overflowWrap: 'anywhere' });
 export const menu = style({ position: 'absolute', top: 6, right: 6, containerType: 'inline-size', width: 28 });
+export const videoReference = style([image, { opacity: .55, transform: 'scale(1.18)', filter: 'blur(9px)' }]);
+export const videoPlay = style([pill, {
+  display: 'grid', placeItems: 'center', width: 36, height: 36, padding: 0,
+}]);
+export const videoDuration = style([pill, {
+  position: 'absolute', right: 6, bottom: 6, padding: '0 6px', fontVariantNumeric: 'tabular-nums',
+}]);
+
+const shimmer = keyframes({
+  to: { backgroundPosition: '-120% 0' },
+});
+
+export const pendingLabel = style({
+  position: 'relative',
+  '@media': {
+    '(prefers-reduced-motion: no-preference) and (forced-colors: none)': {
+      backgroundImage: `linear-gradient(110deg, ${vars.fg} 35%, ${vars.fgMuted} 50%, ${vars.fg} 65%)`,
+      backgroundSize: '240% 100%',
+      backgroundClip: 'text',
+      color: 'transparent',
+      animation: `${shimmer} 3s linear infinite`,
+    },
+  },
+});
