@@ -33,6 +33,8 @@ import { canonicalPath, inWorkingCopy, placeUnder, type CanonicalPath } from '@g
  */
 
 /** Who the pages are: this machine's signed-in person, as the group's file service would stamp them. */
+// App platform design L2, approved 09-30: App pages use the same open handle and merge rules here as for a group's files.
+// The in-process Hocuspocus connection uses no network, port or credential, and no Yjs state persists after the last page closes.
 interface LocalActor {
   /** `user:<uuid>`, as `AppFileOpened.self.userId`. */
   userId: string;

@@ -92,6 +92,7 @@ export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): v
       // window visibility → never throttle it.
       backgroundThrottling: false,
       // @@@ui-zoom — 默认 100%。加载后仍需覆盖 Chromium 按 origin 持久化的旧值。
+      // @@@ui-zoom Owner chose 100% on 2026-07-21 for denser work; the earlier chat default was 110% (125% was too large). Zoom the app, not the design's pixel dimensions.
       zoomFactor: 1.0,
       ...PAGE_FULLSCREEN_PREFERENCES,
     })
@@ -125,6 +126,7 @@ export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): v
   winState.manage(mainWindow()!)
 
   // @@@ui-zoom — 每次加载回到 100%。Cmd/Ctrl +/- 仍可在本次加载内临时调整。
+  // @@@ui-zoom Chromium can override webPreferences with per-origin persisted zoom (for example a saved 125%). Apply 100% again after navigation; temporary keyboard zoom still works.
   mainWindow()!.webContents.on('did-finish-load', () => mainWindow()?.webContents.setZoomFactor(1))
   // 页面正被导航换掉时报上来的「会话页资源没载入」不是资源坏了(sessionpage/fatal-boot.ts)。
   watchNavigations(mainWindow()!.webContents)

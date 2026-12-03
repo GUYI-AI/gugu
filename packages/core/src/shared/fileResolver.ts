@@ -168,6 +168,7 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
   local?: Awaited<ReturnType<FileProviders['local']>>, destination?: FileSink): Promise<FileBytes> {
   const consume = async (source: FileBytes) => {
     if (!destination) return source
+    // A copy written to a sink cannot be taken back: it waits for the read acknowledgement.
     try { await source.acknowledged; return await copyVerifiedFile(revision, source, destination, context.signal) }
     finally { await source.dispose() }
   }
@@ -175,7 +176,8 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
   const kept = revision.sha256 ? await providers.here?.(revision.sha256, context) : null
   if (kept) return consume(kept)
   if (revision.source !== 'managed-object' && context.actor.accountId === revision.host_account_id) {
-    // Local storage addresses its versions by item id even when a reader opened a message or attachment.
+    // The file's own id, however it was asked for (a message, an attachment): this device keeps versions by item. Without it
+    // an agent's read of a file on this very disk would miss, and go up to the cloud and back as a temporary transfer.
     const ref = revision.item_id ? Object.freeze({ item_id: revision.item_id, version: revision.version! }) : context.ref
     const own = { ...context, ref, actor: Object.freeze({ accountId: context.actor.accountId, actorId: context.actor.accountId }), reader: context.actor }
     const here = await providers.local(own, revision)
@@ -192,7 +194,12 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
 export function createFileResolver(providers: FileProviders) {
   function resolveFile(ref: FileRef, actor: FileActor, options: { localOnly: true; purpose?: 'file'; signal?: AbortSignal }): Promise<ResolvedFile | null>
   function resolveFile(ref: FileRef, actor: FileActor, options: { purpose: 'preview'; metadata?: FileMetadata; signal?: AbortSignal }): Promise<ResolvedPreview>
-  /** `lastKnown` bytes may render while the server confirms that version. Readers retract on `isFileReadRefusal`. */
+  /**
+   * `lastKnown`: the version the caller already holds (a message's file, a version it read before). When this machine has
+   * its bytes they are read at once, as this machine's own bytes are, and the server is asked once, behind them
+   * (`acknowledgement`): expiry and revocation are not all pushed. A reader that shows them takes them down only if the
+   * server refuses (`isFileReadRefusal`). Not here: the file is resolved as ever.
+   */
   function resolveFile(ref: FileRef, actor: FileActor, options?: { purpose?: 'file'; signal?: AbortSignal; progress?: FileContext['progress']; showFirst?: true; lastKnown?: FileRevision }): Promise<ResolvedFile>
   async function resolveFile(ref: FileRef, actor: FileActor, options: { purpose?: 'file' | 'preview'; metadata?: FileMetadata; localOnly?: boolean; signal?: AbortSignal; progress?: FileContext['progress']; showFirst?: true; lastKnown?: FileRevision } = {}): Promise<ResolvedFile | ResolvedPreview | null> {
     if (!actor.accountId || !actor.actorId) throw new Error('File reader is not signed in')
@@ -211,6 +218,7 @@ export function createFileResolver(providers: FileProviders) {
     context.signal = anySignal([options.signal, cancellation.signal])
     return snapshot()
 
+    /** Resolving metadata never signs or reads. The first byte read opens exactly one authorized snapshot. */
     function snapshot(): FileHandle | ResolvedPreview {
       let disposed = false
       let opened: Promise<FileBytes> | undefined
@@ -218,6 +226,11 @@ export function createFileResolver(providers: FileProviders) {
         context.signal?.throwIfAborted()
         if (disposed) throw new Error('File handle is disposed')
       }
+      /**
+       * Bytes of a version the caller knew, read here without asking: the one question, whether that version still stands.
+       * Asked once, at the handle's start, under no reader's signal: a page closed or a handle let go before the answer
+       * still hears a refusal.
+       */
       const standing = kept ? confirmKnownRevision() : undefined
       standing?.catch(() => undefined)
       const open = async (): Promise<FileBytes> => kept ? { ...kept, acknowledged: standing } : openFileBytes(providers, revision, context, local)
@@ -225,6 +238,7 @@ export function createFileResolver(providers: FileProviders) {
         try {
           check()
           if (file.size !== revision.size_bytes) throw new Error('File snapshot size changed')
+          // Only a reader that can take its display down reads before the acknowledgement; this machine's own bytes are read.
           if (!options.showFirst && !kept) { await file.acknowledged; check() }
           return file
         } catch (error) { await file.dispose(); throw error }
@@ -251,7 +265,7 @@ export function createFileResolver(providers: FileProviders) {
           check()
           if (!providers.preview) throw new Error('File preview is unavailable')
           const load = () => providers.preview!(revision, context, get).then(content => { check(); return content })
-          // Video range requests may need a fresh short-lived URL.
+          // A video may request a new short lease after a late Range request expires; never extend a signed URL.
           return revision.source === 'managed-object' && revision.content_type.startsWith('video/') ? load() : image ??= load()
         } }
       }
@@ -279,6 +293,8 @@ export function createFileResolver(providers: FileProviders) {
     }
 
     async function authorizeSnapshot() {
+      // A message supplies display metadata only. Full-file reads always re-resolve authorization.
+      // An expired row without a preview may be one a client before previews parsed and stored: it is asked again.
       const projected = options.purpose === 'preview' && !(options.metadata?.status === 'expired' && !options.metadata.preview) ? options.metadata : undefined
       if (projected && projected.status !== 'ready') return { metadata: projected, kept: null }
       if (projected && 'item_id' in ref && (projected.revision.item_id !== ref.item_id

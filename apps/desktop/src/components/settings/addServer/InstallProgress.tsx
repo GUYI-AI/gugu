@@ -123,6 +123,7 @@ export function InstallProgress({
     return parts.join(metadataSeparator()) || null
   }
 
+  // #1682 Retrying an account mismatch cannot change the remote login. The failure UI sends the person back to choose another address.
   const stepDetail = (step: ServerSshInstallStep): string | null => {
     // 「登录」那一步还没轮到时也先说清会发生什么(加一个账号、不顶掉别人),其余步骤轮到了才写。
     if (step.status === 'pending' && step.id !== 'login') return null

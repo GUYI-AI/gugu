@@ -175,7 +175,8 @@ export type AgentHostAcpSpawn = AcpSpawnResult & {
 
 type AgentHostAcpSpawnOptions = {
   cwd: string;
-  /** The host-selected CLI for this session (#5681, #5702). */
+  /** Host-selected CLI (#5681, #5702). Worker-side discovery cannot see the chosen copy,
+   * and falling back used to let the terminal and Chat UI run different binaries. */
   runContext: AgentRunContext;
   sessionProgram?: string | null;
   authProgram?: string | null;
@@ -195,6 +196,7 @@ function acpSpawnContext(ctx: AgentHostAcpSpawnOptions, program: string | null, 
     // buildSpawn reads materialization inputs. The caller still applies their env last.
     ...(capabilitySpawnEnv ? { capabilityEnv: capabilitySpawnEnv } : {}),
     ...(capabilitySpawnArgs ? { capabilityArgs: capabilitySpawnArgs } : {}),
+    // #2507 Codex's built-in provider ignored a bare OPENAI_API_KEY and failed every turn with Missing bearer. Send the selected connection arguments on ACP too.
     ...(connectionArgs?.length ? { connectionArgs } : {}),
     ...(acpAdapterEntry ? { adapterEntry: acpAdapterEntry } : {}),
   };
@@ -229,6 +231,7 @@ export class AgentPluginHost {
       dependencies: this.descriptors,
       getDependencyDescriptor: (id) => this.descriptors.find((descriptor) => descriptor.id === id),
       logger: this.scope.log,
+      // #6101 A PATH-only probe identifies the machine default, which may differ from the harness Gugu actually selected.
       // The owner supplies dependency facts. Absent a probe environment, dependencies use the default PATH.
       ledger: deps.hostDependencies?.ledger,
       installMethodDetector: deps.hostDependencies?.installMethodDetector,

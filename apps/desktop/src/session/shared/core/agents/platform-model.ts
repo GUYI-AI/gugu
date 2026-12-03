@@ -151,6 +151,7 @@ export interface PlatformModelCatalogResponse {
    * `null` is an explicit BYOK decision; an object is an explicit platform decision;
    * absent is a legacy/imported conversation without a composer decision.
    */
+  // Omitting a composer decision keeps the legacy/agent-level fallback. Treating absence as explicit BYOK pins automation, spawn and imports to BYOK.
   sessionSelection?: { modelId: string } | null;
   /**
    * 目录取不到的**原因码**(session-core `guguCatalogReasonCode`,如 `gugu-models:unreachable`)。

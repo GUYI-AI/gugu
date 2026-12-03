@@ -51,6 +51,7 @@ export function useDesktopContactSearch({ enabled, query, onQuery, sections, peo
   const result = useMemo(() => (enabled ? searchContacts(query, { people, agents, groups, recentAt }) : null), [enabled, query, people, agents, groups, recentAt])
   const parents = useAgentParents()
   const bySection = useMemo(() => buildContactSearchSections(result, sections, parents), [result, sections, parents])
+  // Keyboard traversal follows the on-screen family and group order, not the ungrouped search ranking.
   const rows = bySection.flatMap((group) => group.hits)
   const digits = normalizeMentionKey(query)
   const lookup = result && rows.length === 0 && /^\d+$/.test(digits) ? digits : null
@@ -77,6 +78,7 @@ export function useDesktopContactSearch({ enabled, query, onQuery, sections, peo
     }
   }
 
+  // app.find focuses the Contacts field even while the session page is hidden; this command belongs to the shell.
   useCommandProvider({
     scopeId: 'session-sub',
     surface: 'shell',

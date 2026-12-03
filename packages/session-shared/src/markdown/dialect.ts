@@ -2,6 +2,7 @@ import { conversationLink, guguLinkScheme, parseGroupFileLink, parseGuguLink, pa
 import { uuidPrefixRange } from '@gugu/core/shared/idPrefix';
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost';
 /**
+ * #1536/#1734 Surfaces share this parser and sanitizer; per-surface rendering rules belong here.
  * Shared Markdown grammar and sanitizer. In chat, render raw HTML literally and hide comments.
  * Group-file images use the reader's access. Public web images use the cookie-free host fetch.
  * Other chat images stay literal. Document Markdown sanitizes parsed HTML and renders images.

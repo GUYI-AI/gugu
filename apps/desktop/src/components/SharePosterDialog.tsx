@@ -49,6 +49,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
     let cancelled = false
     setGenerating(true)
     setGenError(null)
+    // The effect depends on this primitive key, not on a new members array on every render.
     const members = JSON.parse(memberKey) as Array<string | null>
     createSharePosterCanvas({
       title,
@@ -66,6 +67,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
         setPosterDataUrl(canvas.toDataURL('image/png'))
       })
       .catch((err) => {
+        // @@@445 Tell the user when generation fails. A blank poster otherwise looks like a successful export.
         console.error('[SharePosterDialog] poster gen error', err)
         if (!cancelled) setGenError(messageForUser(err))
       })
@@ -241,6 +243,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
             border: 'none',
             borderRadius: 'var(--radius-control)',
             // Completed downloads use the semantic success color.
+            // 2026-09-22 design.md：已下载是完成态，用 --ok；旧硬编码橙与公开落地页是同一个第二 accent（A-06）。
             background: downloadDone ? 'var(--ok)' : 'var(--accent)',
             color: downloadDone ? 'var(--color-white)' : 'var(--text-on-accent)',
             fontSize: 'var(--font-body)',

@@ -227,6 +227,7 @@ type PlatformHooksContext = {
 }
 
 /** Keep the live adapter's lease across idempotent starts, including config-owned providers (#5552). */
+// ❌ Re-signing revokes the lease still in the live adapter. All ACP credential entry points share this decision, including providers receiving config rather than argv.
 async function resolveAcpPlatformModel(
   { deps, env, provisionDeps, authProvider }: PlatformHooksContext,
   info: SessionpagePlatformAcpInfo,
@@ -242,6 +243,7 @@ async function resolveAcpPlatformModel(
     onCredentialObservation: observation => deps.onPlatformCredentialObservation?.(info.sessionId, observation),
   })
   // Explicit null selects the harness route. Existing rows with undefined retain agent-level resolution.
+  // ⚠️ Explicit null must not reuse a platform credential, or a harness-branded request would spend platform quota.
   if (info.platformModel === null) return await platformModelForSession(request())
   // Contract absence disables reuse here. The injector owns rejection of unsupported envelopes.
   const contract = findInjectionContract(info.providerId, 'cui')
@@ -263,6 +265,7 @@ async function resolveAcpPlatformModel(
     )
     return reuse
   }
+  // On first start a platform model needs the agent identity before it can sign a token.
   return await platformModelForSession({
     ...request(),
     awaitCloudIdentity: awaitSessionpageCloudIdentity,
@@ -325,6 +328,7 @@ async function injectAcpPlatform(context: PlatformHooksContext, info: Sessionpag
     if (sessionMeta) return { kind: 'session-meta', sessionMeta }
   }
   // Unset Chat UI models follow the harness route. Record the billing choice for future reloads.
+  // ❌ Do not adopt the PTY agent-level fallback. Chat UI sessions historically could not use platform models; that fallback would change their billing.
   const contract = info.platformModel && requireInjectionContract(info.providerId, 'cui')
   const platform = await resolveTrackedAcpModel(context, { ...info, platformModel: info.platformModel ?? null })
   // 解析下来不上平台(没选平台模型、或这个 agent 没有平台额度)→ 不注入,会话照常按它自己的配置跑。
@@ -380,6 +384,7 @@ function acpPlatformEnvelope(
 
   if (envelope === 'adapter-env') {
     // This adapter reads credential and model settings from spawnEnv.
+    // ❌ Do not also spread the relay's generic env. This provider reads the credential and model from spawnEnv; a second source makes precedence unclear.
     return {
       kind: 'adapter-env',
       platformAccessSessionId,
@@ -430,6 +435,8 @@ function codexAcpLaunch(
 
 async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPtySessionpageStartInfo) {
   const { deps, env, provisionDeps, authProvider } = context
+  // Startup wake can precede tmux lease recovery. Reuse follows the engine contract: Codex binds the
+  // lease to the app-server, while Claude TUI binds it to the visible process.
   // Restore tmux credentials before checking the engine contract's process-lifetime rule.
   await platformRelaySessionsRestored()
   const held = heldPlatformModelForSession(info.sessionId)
@@ -508,6 +515,7 @@ function currentPlatformTarget({ sessionTargets }: PlatformHooksContext, session
   }
 }
 
+// Reconcile only active, expired platform generations; tracking PTYs at startup also covers Claude credentials carried in spawnEnv.
 async function resumePlatformHooks({ deps, sessionTargets }: PlatformHooksContext) {
   deps.onHostResume?.()
   const expired = expiredPlatformModelSessions()

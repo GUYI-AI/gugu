@@ -98,6 +98,9 @@ export function mapSessionRowToSession(
     ...(row.automationRunId ? { automationRunId: row.automationRunId } : {}),
     providerId: row.provider as AgentProviderId,
     // #5597 Reopen and reload use the persisted permission mode for both transports.
+    // @@@5597-permission-mode-survives-the-row The reader must restore the saved four-way mode.
+    // The legacy bool hid its omission: a terminal Claude plan had no permission flag and fell back to read-only,
+    // while ACP kept the mode only in the new optimistic row and lost it on reopen or reload.
     permissionMode: config?.permissionMode,
     providerSessionId: row.providerSessionId ?? undefined,
     providerSessionState: config?.providerSessionState,
@@ -108,6 +111,7 @@ export function mapSessionRowToSession(
     fastMode: config?.fastMode,
     contextChoice: config?.contextChoice,
     // ACP only. [] records an explicit choice that still needs a dedicated adapter.
+    // PTY has no ACP MCP switches. Preserve an explicit empty list so inheritance can distinguish it from absence.
     mcpDisabledServers: acp?.mcpDisabledServers,
     mcpToggleDecided: acp?.mcpToggleDecided,
     mcpSessionServers: acp?.mcpSessionServers,

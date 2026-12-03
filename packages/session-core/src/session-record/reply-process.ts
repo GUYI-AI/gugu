@@ -62,6 +62,7 @@ function carriesFile(input: string | undefined): boolean {
   return Boolean(args?.file || args?.file_path);
 }
 
+// Readers share the parsed input cached for this call; they must not mutate it.
 function sendArgs(item: McpToolCall): Readonly<Record<string, unknown>> | null {
   const kept = sentArgs.get(item);
   if (kept && kept.tool === item.tool && kept.input === item.rawInput) return kept.args;

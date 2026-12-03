@@ -94,12 +94,14 @@ export function byLastActiveDesc(a: { session_id: string; last_active_at: string
 
 /** Runtime startup can override persisted activity. Offline sessions may still receive messages. */
 export function sessionStatus(row: SessionRow): SessionSnapshot['status'] {
+  // #6720 Archived rows leave the active session list but remain available to session history.
   if (row.archivedAt) return 'archived';
   if (transportOf(row) === 'acp') return displayStatus(sessionLife().status(row.id), parseAgentStatus(row.agentStatus));
   if (row.config?.spawnStartupState === 'starting') return 'starting';
   return parseAgentStatus(row.agentStatus);
 }
 
+// Capability-bundle A2: session-page actions apply to both panel and terminal; the bridge has already rejected non-session-page callers.
 export async function callerRow(context: SessionCallerContext): Promise<SessionRow> {
   const [row] = await db.select().from(sessions)
     .where(and(eq(sessions.id, context.sessionId), eq(sessions.projectId, context.projectId)))

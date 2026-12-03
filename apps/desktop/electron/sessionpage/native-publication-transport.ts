@@ -15,6 +15,7 @@ export function createNativePublicationTransport(deps: {
     const auth = await deps.getAuth();
     if (!auth) return null;
     // Offline admission uses the owner/tier-scoped cache; publication revalidates device identity on the server.
+    // An already registered device must admit offline. Cache its actual ID under owner and tier to avoid cross-account identities.
     const deviceId = await readCachedDeviceId(deps.env, auth.userId).catch(async (error: unknown) => {
       if (!String(error).includes('device.json missing')) throw error;
       try {

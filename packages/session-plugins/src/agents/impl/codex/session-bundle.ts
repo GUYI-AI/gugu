@@ -871,11 +871,13 @@ function configureCodexMcpFragment(
   const hasToggles = toggleDirective.kind === 'config-content';
   if (!hasToggles && !bundle.mcpServers.some((server) => server.transport === 'stdio')) return;
 
+  // 问题 9：咕咕给的服务器不逐次要确认。Codex 没有注解时会询问。
   const fragment: Record<string, Record<string, unknown>> = {};
   for (const server of bundle.mcpServers) {
     const key = mcpConfigKey(server.name);
     if (server.transport === 'stdio') {
       fragment[key] = codexStdioFragment(server, bundle);
+      // HTTP normally rides session/new alone. Restate it in the fragment only for a session toggle.
     } else if (hasToggles) {
       const bearerVar = `GUGU_SESSION_MCP_BEARER_${mcpSuffix(server.name)}`;
       fragment[key] = { url: server.url, ...(env[bearerVar] !== undefined ? { bearer_token_env_var: bearerVar } : {}) };
@@ -937,6 +939,7 @@ function codexAppServerThreadConfig(
     }
   }
   // @@@5380 Stop notifications need this hook (#5301). Thread-open config preserves the user's config.toml.
+  // @@@5380 #5301 Without the thread-config hook there is no stop event for the system banner (owner 2026-09-09 reproduced it). turn/completed only drives lifecycle.
   entries.push(['notify', codexNotifyConfigValue()]);
   if (bundle.mcpServers.some((server) => server.alwaysLoad)) {
     entries.push(['features.code_mode.direct_only_tool_namespaces', codexDirectNamespaces(bundle)]);

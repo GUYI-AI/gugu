@@ -191,6 +191,7 @@ export function createAgentPluginRegistry(entries: readonly CLIAgentPluginProvid
       );
     }
     // Session surfaces are backed by each provider's descriptor and conformance tests (#4406).
+    // #3785 blocked TUI before it had real execution evidence, not because the OpenCode event format was incompatible. #4406 supplies that evidence; keep the gate on descriptor conformance.
     if (descriptor.surfaces.length > 0 && !provider.behavior.sessionBundle) {
       throw new Error(
         `Agent plugin '${id}' declares session bundle surfaces without a materializer`

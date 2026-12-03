@@ -10,6 +10,7 @@ const AUTH_STATUS_TIMEOUT_MS = 5_000;
 // OpenCode and its forks recognize the same provider credential variables.
 const FAMILY_PROVIDER_API_ENV_VARS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY'];
 
+// Both mimo and OpenCode returned the same auth-list count footer. It does not establish a particular provider credential.
 /** Read whether this engine has any credentials. Model selection needs a provider-specific reading. */
 export function opencodeFamilyAuthStatus(
   providerApiEnvVars: string[] = FAMILY_PROVIDER_API_ENV_VARS
@@ -36,6 +37,7 @@ export function statusFromAuthListOutput(output: string): AgentAuthStatus {
 }
 
 /** Credential sources are per provider. A missing file and an unreadable source have different meanings. */
+// #4956 A real auth.json had two credentials, neither for the default Zen provider, so the first turn still failed. Count credentials for this model's provider, never for the family as a whole.
 type OpencodeFamilyBrand = {
   /** `~/.local/share/<x>/auth.json` 与 `~/.cache/<x>/models.json` 的目录名。 */
   dataDirName: string;
@@ -94,6 +96,7 @@ export function opencodeFamilyModelCredential(
     if (envNames.some((name) => Boolean(env[name]?.trim()))) return 'credentialed';
 
     // A global provider override makes the verdict unknown. The home-relative reader cannot see project config.
+    // The known blind spot is a catalogued provider configured only in a project. It may preselect the platform, which is visible and reversible; providers outside the snapshot remain unknown.
     for (const ext of ['json', 'jsonc']) {
       const config = await readJson(ctx, `.config/${brand.dataDirName}/${brand.configFileBase}.${ext}`);
       if (configLeavesUnknown(config, providerId)) return 'unknown';

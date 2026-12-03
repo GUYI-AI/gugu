@@ -29,7 +29,9 @@ const OPENCODE_PLATFORM_OUTPUT_LIMIT = 131_072
  *
  * ❌ 非平台会话只钉模型、不写 provider:写了就会把用户自己配的端点顶掉。
  */
-/** The SDK package selects Chat Completions or Responses for the platform provider. */
+/** #5824 The SDK selects the request path. OpenCode 1.18.28 returned 503 for every platform
+ * model when fixed to openai-compatible after the gateway switched routes on 2026-09-17.
+ * Changing just npm switched the observed endpoint from Chat Completions to Responses. */
 const OPENCODE_FAMILY_SDK_PACKAGE = {
   'openai-responses': '@ai-sdk/openai',
   'openai-chat-completions': '@ai-sdk/openai-compatible',
@@ -51,6 +53,7 @@ export function openCodeFamilyConfigContent(
   // A limit requires its own context window. Omit the limit when the window is unknown.
   const modelEntry = (id: string, window: number | null | undefined) => openCodeFamilyModelEntry(model, reasoning, id, window)
   // Declare the full switchable model set with each entry's own context window.
+  // Spawn config is the session's model list. With only one declared model, just one Gugu option appeared among 417; copying one context size across the set shifts the compaction point after a switch.
   const platformModels = model.platformModels?.length
     ? model.platformModels
     : [{ id: selectedModel, contextWindow }]

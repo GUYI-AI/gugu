@@ -25,7 +25,12 @@ type Expiring = FileStorageOverview['expiring'][number]
 type SortKey = 'name' | 'group' | 'size' | 'expires'
 type StorageSort = { key: SortKey; dir: 1 | -1 }
 
-/** Account-owned cloud files and their expiry (chat.file_storage_overview_as). */
+/**
+ * 「文件存储与读取」上半(owner 10-28 批的设计稿 evidence/file-storage-design):一条按类着色的用量条 + 一行数字;
+ * 旁边一个次级按钮「从云端删除…」,二次确认里勾要删的类别;即将过期的文件一行一个、列对齐、表头可排序,默认 5 个;
+ * 每台机器一行。只算自己上传的,数据是 chat.file_storage_overview_as 一次读回来的。删除只删云端副本(file_storage_mark_as
+ * release),和发送时的「临时 / 一直保留」是同一个标记。❌ 环形图、柱状图、每行一个大按钮。
+ */
 const fileStorageOverview = replica({
   name: 'fileStorageOverview',
   scope: 'account',
@@ -44,7 +49,10 @@ export function FileStorageDashboard() {
   const [busy, setBusy] = useState(false)
   const [all, setAll] = useState(false)
   const [sort, setSort] = useState<StorageSort>({ key: 'expires', dir: 1 })
-  // The theme hosts the kept-files tooltip inside the Settings dialog.
+  // The ⓘ is the session page's InfoTooltip: its popup lands in the skin layer SessionUiTheme puts at the end of the
+  // dashboard, inside the Settings dialog, as the session-page sections' do — not behind the dialog on <body>.
+  // The settings panel sits at --z-settings; its popups go above it (as AddServerPanel's list). Portaled out of
+  // the dashboard, the popup takes .gg-usage itself for the class colors.
   const { theme } = useTheme()
 
   const load = () => { setFailed(''); void fileStorageOverview.refresh() }
@@ -66,6 +74,7 @@ export function FileStorageDashboard() {
   }
 
   const segments = storageBarSegments(overview)
+  // A machine that keeps no project file and no temporary copy has nothing to say here.
   const machines = overview.machines.filter((machine) => Number(machine.files) > 0 || Number(machine.temporary_copy_bytes) > 0)
   return (
     <div className="gg-usage" data-testid="file-storage-dashboard">
@@ -209,7 +218,8 @@ function storageLoading(failed: string, load: () => void, t: TFunction<'settings
     ? <SettingsGroup title={t('fileStorage.dashboard.title')}>
         <SettingsRow description={failed} control={<Button variant="secondary" size="sm" onClick={load}>{t('fileStorage.retry')}</Button>} />
       </SettingsGroup>
-    // Mirror the usage header and legend so loading leaves their space reserved.
+    // Not read yet: the usage line's own rows (total and button, bar, legend), each a placeholder its height, so the line
+    // lands without moving the settings below; the list of expiring files comes only with files.
     : <div aria-busy="true" data-testid="file-storage-loading">
         <div className="flex items-end justify-between gap-4">
           <Unknown className="h-7 w-24" />

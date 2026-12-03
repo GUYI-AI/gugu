@@ -36,6 +36,7 @@ export function useOwnedAgentConversationEntry(input: {
   // Read at open time: subscribing here re-rendered the whole shell on every draft write and identity update.
   const readChats = useChatStoreReader()
   // The local IM repository retains ownership for offline entry.
+  // Read canonical ownership from the account IM repository. Cold offline entry cannot depend on network-only contacts.
   const mine = useRetiredAssistant()
   const assistantId = mine.state === 'value' ? mine.value.agentId : null
   const current = useRef({ ...input, readChats, assistantId })

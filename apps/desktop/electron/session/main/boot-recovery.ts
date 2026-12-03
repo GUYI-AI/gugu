@@ -14,6 +14,7 @@ import { LocalExecutionContext } from '@main/core/execution-context/local-execut
 
 export async function recoverInterruptedSessionHostWork() {
   // @@@5080 A live host may still own work in this directory; only sweep an unoccupied directory.
+  // A second live host can make ordinary running rows look like leftovers. Cleaning them before checking shared-directory occupancy can irreversibly stop real work.
   const dataDir = app.getPath('userData')
   const occupancy = dataDirHeldByAnotherHost(dataDir)
   // Terminal records to read once at boot; the persisted facts are read here, before the sweep settles their status.
@@ -21,6 +22,7 @@ export async function recoverInterruptedSessionHostWork() {
   let lastExit: ReturnType<typeof takeLastExit> = { reason: 'unclean', at: null }
   let presenceReconciliation = Promise.resolve()
   // Publish our PID before sweeping so subsequent startups can see us.
+  // Ignore our own lease when deciding occupancy. Publishing first narrows the simultaneous-start race to the lease write instead of the entire sweep.
   claimDataDir(dataDir)
   if (occupancy.held) {
     log.warn(
@@ -30,6 +32,7 @@ export async function recoverInterruptedSessionHostWork() {
     )
     return { updateInterrupted, lastExit, presenceReconciliation }
   }
+  // Close interrupted usage intervals at the prior host's last heartbeat, under the same occupancy gate as session recovery.
   sessionBootTasks.runSync('run-interval-sweep', '', closeInterruptedRunIntervals)
   // If the tmux listing fails, keep the persisted status rather than assume every session died.
   const tmuxSessionNames = await listTmuxSessionNames(new LocalExecutionContext()).catch((error: unknown) => {
@@ -39,10 +42,12 @@ export async function recoverInterruptedSessionHostWork() {
   if (tmuxSessionNames !== null) {
     lastExit = takeLastExit(dataDir)
     updateInterrupted = await sessionBootTasks.run('status-sweep', '', () => agentStatusWriter.settleAfterRestart(tmuxSessionNames, lastExit.reason)) ?? []
+    // Save the prior host's streamed but unfinished turns as stopped before opening sessions.
     await sessionBootTasks.run('running-turn-sweep', '', commitLeftRunningTurns)
     presenceReconciliation = reconcileSurvivorsWithPresence(tmuxSessionNames)
   }
   // Settle interrupted dispatches before readers can see them; their outcomes are unknown.
+  // An unknown dispatch outcome is terminal. Replaying it could send the message twice.
   sessionBootTasks.runSync('dispatch-sweep', '', claimInterruptedDispatches)
   sessionBootTasks.runSync('deferred-sweep', '', claimInterruptedDeferredMessages)
   return { updateInterrupted, lastExit, presenceReconciliation }

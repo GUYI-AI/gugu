@@ -119,6 +119,7 @@ interface CodexPtyProvisionDeps extends SessionpageProvisionDeps {
     includePromptBlocks: boolean,
     projectContext?: ProvisionedSessionpageAgent['projectContext'],
     /** Facts already known during provisioning avoid another identity query (#5331). */
+    // #5331 Pass facts known during creation. In a test with the database 3 s away, the redundant identity read held up the Codex terminal surface.
     identityFacts?: ProvisionedSessionpageAgent['agentIdentityFacts'],
   ) => Promise<Materialization>
   onTurnLifecycle?: (info: CodexPtyStartInfo, lifecycle: CodexTurnLifecycle) => void
@@ -251,6 +252,7 @@ type PtyEngineOptions = Awaited<ReturnType<typeof loadPtyEngineOptions>>['engine
 
 // A scratch server persists the fork before the TUI loads it. Ordinary forks get the new identity;
 // billing-route switches keep the same identity and rebuild history without sealed content.
+// @@@6112 Only start/fork applies new developer instructions. Use the scratch server so the main sidecar cannot begin queued turns before the TUI attaches.
 async function forkOnScratchAppServer(
   info: CodexPtyStartInfo,
   agentUserId: string,
@@ -261,10 +263,12 @@ async function forkOnScratchAppServer(
 ): Promise<string> {
   const scratch = new CodexAppServerSession(`${agentUserId}:fork-scratch`, codexBin)
   try {
+    // ❌ A billing switch cannot copy thread/fork's sealed reasoning to a different account. Rebuild the new thread with readable history, then let the TUI resume it.
     const forked = await scratch.start(info.cwd, routeSwitch ? { ...engineOptions } : { ...engineOptions, forkFromThreadId: source })
     if (!forked) throw new Error('codex scratch app-server fork returned no thread id')
     if (routeSwitch) {
       const { sealedSummaryDropped } = await scratch.inheritRouteSwitchHistory(source)
+      // A terminal has no inline hint row. The agent received the history notice already, so record only a host log here.
       if (sealedSummaryDropped) {
         createLogger('sessionpage/pty-start').warn(
           { sessionId: info.sessionId, sourceThreadId: source },
@@ -272,6 +276,8 @@ async function forkOnScratchAppServer(
         )
       }
     } else {
+      // @@@fork-identity Codex ignores the new identity instructions (openai/codex#19045).
+      // Persist a developer message with the identity delta and handoff before the TUI loads the fork.
       await scratch.injectItems(codexForkHandoffItems(engineOptions.developerInstructions))
     }
     return forked
@@ -352,12 +358,16 @@ async function provisionAndOverrideOnce(
   }
 
   // Reuse the existing process, thread and model across reopen or PTY respawn.
+  // A PTY crash leaves the separate app-server alive. Its model/effort were set as process-level -c overrides
+  // when the thread was created; Session Page has no in-place model change for an existing PTY.
   let existing = sessions.get(info.sessionId)
+  // ❌ A dead socket cannot be used with --remote. Reopen the terminal and resume the same thread instead.
   if (existing && !existing.session.isLive() && !existing.session.isAwaitingTuiThread()) {
     await teardown(info.sessionId)
     existing = undefined
   }
   // A pending fresh thread needs the spawned TUI before rolloutReady can resolve.
+  // @@@6112 Reuse the pending app-server on a TUI restart. Waiting for rolloutReady here would wait on the replacement TUI before it can start.
   if (existing?.session.isAwaitingTuiThread()) {
     return remoteTuiOverride(codexBin, existing.session, existing.env)
   }
@@ -491,7 +501,10 @@ async function launchCodexPty(
     registered = true
     // Spawn the TUI before waiting for its thread. The background continuation delivers the first turn
     // after attaching to that thread and restores the offline delivery owner if startup delivery fails.
+    // @@@6112 Avoid the old startup deadlock: the TUI must create its thread before first-turn delivery can attach. ❌ Do not await it in the spawn descriptor path.
     const firstTurnDelivered = isFresh ? deliverFirstCodexPtyTurn(info, session) : Promise.resolve()
+    // The spawn descriptor has already returned. Without the same cleanup here, the registered but offline
+    // session silently queues messages forever and shows an empty terminal.
     firstTurnDelivered.catch(error => recoverCodexPtyFirstTurn(info, session, deliveryBlocker, error))
     sessions.set(info.sessionId, {
       session,

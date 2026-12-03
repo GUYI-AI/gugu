@@ -15,6 +15,7 @@ const inviteKey = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}
 const validEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 
 /** Keep unsettled commands and safe receipts so retries reuse the same key. */
+// Persist commands only while their outcome is unknown, using safe receipts. Capability links must remain out of this store.
 export function createTeamInviteIntentStore(storage: Storage, teamId: string, actorId: string, newKey: () => string = () => crypto.randomUUID()) {
   const scope = `gugu:team-invite:v1:${encodeURIComponent(teamId)}:${encodeURIComponent(actorId)}`
   const recordKey = (email: string) => `${scope}:${encodeURIComponent(canonical(email))}`

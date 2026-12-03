@@ -33,6 +33,7 @@ const COMPOSER_HINTS = ['composerListeningHint', 'composerMentionHint'] as const
 /**
  * @@@5301 通知开关按来源排列。系统横幅是聊天消息的唯一出口，共用「聊天消息通知」开关。
  */
+// ❌ A separate system-banner switch would name the same outlet twice. Turning either one off would silently defeat the other.
 const NOTIFICATION_ROWS: ReadonlyArray<{
   key: 'chatMessages' | 'chatSound'
   labelKey: string
@@ -77,6 +78,7 @@ const NOTIFICATION_PERMISSION: readonly SystemPermission[] = ['notifications']
  */
 export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () => void }) {
   const { t } = useTranslation('main')
+  // 选中态看偏好：系统此刻是浅色时，跟随系统也不能把高亮落在「浅色」。
   const { preference: themePreference, setTheme } = useTheme()
   const mobile = useMobileShell()
   const { preference, setPreference } = useLocale()

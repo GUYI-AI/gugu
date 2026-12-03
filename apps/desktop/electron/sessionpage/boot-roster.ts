@@ -17,6 +17,7 @@ export function startSessionBootRoster({ emdash, emdashBoot, bootOwnerWithin, pu
 }): void {
   // Wait for roster key migration before registration. Publish this promise now so boot deliveries wait.
   // #4277/#5025 Registration precedes owner lookup; foreign rows are removed once ownership is known.
+  // Register after name migration or legacy roster keys leave cold sessions unwakeable. #4277/#5025 Owner lookup waited ~2.7 s for renderer readiness, so remove foreign rows after routing can proceed.
   const sessionpageAgentRehydration = emdashBoot.then(() =>
     registerExistingSessionpageAgents(process.env, { ownerUserId: null, bootTasks: emdash.sessionBootTasks })
       .then((n) => {
@@ -40,6 +41,7 @@ export function startSessionBootRoster({ emdash, emdashBoot, bootOwnerWithin, pu
     { err: (err as Error).message },
     '#5025 摘除其他账号的任务页绑定失败(下次开机重试)',
   ))
+  // The cloud owns the message and cursor. Replaying the gap covers both offline periods and missed realtime events.
   // Sweep cloud inbox cursors once the persisted local roster is registered.
   void sessionpageAgentRehydration
     .then(async () => {

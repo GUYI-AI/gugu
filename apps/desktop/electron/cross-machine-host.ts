@@ -106,6 +106,7 @@ export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachine
     openPipe: async (deviceId, handlers) => (sshLinks() && await linkReaches(deviceId)
       ? openSshDeviceRpcPipe(sshLinks()!, deviceId, handlers)
       : openCloudDeviceRpcPipe({ supabase, deviceId, userId, ...handlers })),
+    // #7199 Keep the result channel while calls are in flight. Reusing the call id can reopen a closed channel because the device republishes the result every 5 s.
     onEvent: (deviceId, payload) => {
       // #1607 node 5: a picture of an App projection this computer watches there.
       if (emdashBridge()?.projectionRemoteEvent(deviceId, payload)) return
@@ -142,11 +143,13 @@ export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachine
       if (!bridge) throw new Error('Project registry is unavailable')
       await bridge.assertOutboundProjectIds(action)
     },
+    // #7199 Share the renderer's cloud-computer manager address; development may override it. Use the signed-in account's token.
     cloudComputerState: async () => {
       try {
         const client = await cloudComputerClient()
         return client ? await client.state() : null
       } catch (error) {
+        // A 503 not_open from the manager means this environment has no optional cloud computer service.
         if (isCloudComputerNotOpen(error)) return null
         createLogger('cloud-computer').warn({ err: cloudComputerError(error) }, 'cloud computer state unavailable')
         throw error
@@ -156,7 +159,8 @@ export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachine
       signal?.throwIfAborted()
       const client = await cloudComputerClient()
       if (!client) return false
-      // Wake only the device confirmed as this account's cloud computer.
+      // Wake only the confirmed cloud computer. Manager errors leave this device plainly offline;
+      // misclassifying an offline laptop here would tell the person its wake failed.
       try {
         if ((await client.state(signal)).deviceId !== deviceId) return false
       } catch (error) {
@@ -194,6 +198,7 @@ export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps
     return crossMachine().answer(name, caller, action, {
       peers: (sessionId) => localSessionPeers(emdash, auth, sessionId),
       // Install cards or transferred folders through the same consent dispatcher as local Apps.
+      // #7290 L4 10-02: check the package at the destination. D-31 The agent's source session asks the person, while the destination installs only the approved bytes.
       run: (caller, action) => action.action === 'app_manage'
         ? emdash.runEmdashExtensionAction({ ...action, action: 'manage', consent: action.consent ?? { kind: 'return' } })
         : action.action === 'app_install'
@@ -204,6 +209,7 @@ export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps
       appCall: (caller, action) => emdash.answerAppCall(caller, action),
     })
   })
+  // Owner 2026-10-01「一起收」: a person and an agent use the same cross-machine action when archiving with children.
   emdash.setOtherMachines({
     devices: () => crossMachine().devices(),
     isThisDevice: (deviceId) => crossMachine().isThisDevice(deviceId),

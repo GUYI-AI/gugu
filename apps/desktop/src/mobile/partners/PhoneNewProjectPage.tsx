@@ -34,6 +34,7 @@ const log = rendererLogger('partners/new-project')
 takeLegacyInterface(LAST_MACHINE_KEY, LAST_MACHINE_KEY, (raw) => raw || undefined)
 
 /** Choose a machine and use its default project directory or an existing folder. */
+// Owner 10-26「新建项目我们不存在空文件夹的情况」. Resolve a folder on the selected machine before creating the project.
 export function PhoneNewProjectPage({ active, onBack, onCreated }: {
   active: boolean
   onBack: () => void

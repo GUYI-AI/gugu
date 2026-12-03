@@ -372,6 +372,8 @@ function evolveQueueOrActivity(
   }>,
 ): Evolution {
   switch (ev.type) {
+    // Queueing from idle must leave the item editable and reorderable. #4660 is handled by
+    // keeping failed prompts out of the queue; the product admission path sends directly when idle (#6762).
     case 'PromptQueued':
       return evolveQueuedPrompt(s, ev);
 
@@ -490,6 +492,7 @@ function evolveQueuedPrompt(s: SessionMachineState, { prompt, retainIdentity }: 
   if (!prompt.origin) throw new Error(`Queued prompt ${prompt.id} has no explicit origin`);
   // Explicit queue operations leave admission to the caller so waiting entries stay editable (#6762).
   const queue = s.queuedPrompts;
+  // The promptRequired/preparation race can send an already-admitted input back to the waiting queue.
   if (retainIdentity) {
     if (queue.some(entry => entry.id === prompt.id)) return changed(s, {
       queuedPrompts: queue.map(entry => entry.id === prompt.id ? { ...entry, coalesceKey: undefined } : entry),
@@ -513,12 +516,14 @@ function evolveQueuedPrompt(s: SessionMachineState, { prompt, retainIdentity }: 
 }
 
 function evolveWorkEnded(s: SessionMachineState, ev: Extract<DomainEvent, { type: 'WorkEnded' }>): Evolution {
+  // #4618 ACP stop reasons have no failure variant. Record failure separately so null never means the turn did not start.
   const stopReason = ev.outcome.kind === 'stopped' ? ev.outcome.stopReason : null;
   const errored = ev.outcome.kind === 'errored';
   const lastTurnOutcome = errored ? 'errored' : 'stopped';
   // Record an end before provider admission without stopping or draining anything.
   if (s.phase.kind === 'ready') return changed(s, { lastStopReason: stopReason, lastTurnOutcome });
   if (s.phase.kind !== 'working' && s.phase.kind !== 'cancelling') return warn(s, `WorkEnded in phase '${s.phase.kind}'`);
+  // Ending foreground work releases the next input. Background agents do not keep the foreground turn open.
   const { queuedPrompts, effects: queueEffects } = ev.dequeueQueuedPrompt === false
     ? { queuedPrompts: s.queuedPrompts, effects: [] }
     : dequeuePromptEffects(s.queuedPrompts);

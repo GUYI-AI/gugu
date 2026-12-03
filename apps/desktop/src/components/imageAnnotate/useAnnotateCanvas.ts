@@ -124,6 +124,7 @@ export function useAnnotateCanvas(initial: AnnotateDocument, imageBounds?: () =>
     return () => { view.removeEventListener('keydown', keydown, true); view.removeEventListener('keyup', keyup); view.removeEventListener('blur', blur) }
   })
   // Keep wheel events out of the viewer underneath; zoom the editor's picture at the cursor.
+  // Keep the wheel event inside the editor. Bubbling it would zoom the hidden picture under the annotation canvas.
   useEffect(() => {
     const element = stage.current!, editor = element.closest<HTMLElement>('.ia-editor')!
     const wheel = (event: WheelEvent) => {

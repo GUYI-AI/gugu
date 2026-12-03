@@ -913,6 +913,7 @@ export async function reimportAgentHome(home: ResolvedAgentHome, decisions: Read
       }
     });
   } catch (error) {
+    // A completed write survives cancellation. Commit its marker so the retry does not treat it as a new conflict.
     // A retry uses the marker for files that finished publishing before cancellation.
     if (signal?.aborted && committed.length) await commitMarker(committed);
     throw error;

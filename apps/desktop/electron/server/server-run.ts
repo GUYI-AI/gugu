@@ -23,6 +23,7 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
   }
   const exitConfig = (message: string): never => {
     warn(message)
+    // A deployed rollback guard can still hand control back to the old multi-account server.
     if (legacyGuardActive(home)) exitServer(1)
     if (process.env.GUGU_SERVER_SUPERVISED !== 'systemd') markStopped(home)
     return exitServer(EXIT_CONFIG)
@@ -99,6 +100,7 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
     try { repairLegacyServerLaunchers(home) } catch (error) { warn(`Could not repair the legacy command: ${String(error)}`) }
     clearStopped(home)
     // Systemd uses journald; launchd and keeper need append-safe stdout rotation.
+    // systemd uses journald; launchd and the keeper still need append-safe stdout rotation.
     if (process.env.GUGU_SERVER_SUPERVISED !== 'systemd') {
       const rotateLog = () => { rotateByCopyTruncate(path.join(home, 'data/logs/service.log')) }
       rotateLog()

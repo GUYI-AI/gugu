@@ -48,6 +48,7 @@ export async function startDesktopServerRuntime(deps: DesktopServerBootDeps): Pr
       : usageLog.info({ result }, 'Usage sync completed'),
   }))
   loadEmdashBridge()?.startSessionpageSearchBackfill(createLogger('search/backfill'))
+  // Older status readers still use this projection. The updater reads live activity; tmux survives account restart and does not block version switches.
   const activityFile = join(app.getPath('userData'), 'activity.json')
   const { markServerReady, ownsHomeLock } = await import('./server-startup')
   const activity = createServerActivityHost({ activityFile, stopping, loadEmdashBridge, reap, markServerReady, ownsHomeLock })
@@ -60,6 +61,7 @@ export function serverDeviceRemovedHandler(auth: ServerAuthProvider): (message: 
   return (message) => {
     createLogger('server/auth').warn({ message }, '这台机器已被账号主人从「设置 → 设备」移除,退出这个账号的登录')
     void auth.revokeAndSignOut()
+      // Device removal also ends this account's tmux agents and terminals. Signing out alone would leave them running in the background.
       .finally(() => killAccountTmuxServer(process.env))
       .finally(() => { setTimeout(() => process.kill(process.pid, 'SIGTERM'), 500) })
   }
@@ -71,6 +73,7 @@ export function createDesktopServerAuth(invalidateProjection: () => void): Serve
     onAuthExpired: (message) => {
       invalidateProjection()
       createLogger('server/auth').error({ message }, `登录已失效,需要重新登录:${SERVER_LOGIN_ACTION}`)
+      // Once this account's auth is gone, the supervisor leaves it stopped until the user signs in again.
       setTimeout(() => process.kill(process.pid, 'SIGTERM'), 1_000)
     },
   })

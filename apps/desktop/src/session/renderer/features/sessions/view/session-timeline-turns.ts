@@ -8,6 +8,7 @@ import type { SessionOutlineTurn } from '@shared/core/sessions/session-outline';
 import { freezeInDev } from '@/lib/freeze-in-dev';
 
 /** Sender shown on a delivered turn's tick and preview. */
+// #4874 Owner 2026-09-04 asked to show who sent a delivered turn. Identical rail ticks had hidden its source; distinguish it and name the sender.
 export type TimelineSender =
   | { kind: 'chat'; name: string }
   /** `chatId` 从来源链接里取(信封的 chat 是群号,给 agent 寻址用);名字由画的那一层按它去认。 */

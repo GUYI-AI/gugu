@@ -25,7 +25,8 @@ type ModelSelectionOutcome = {
   nativeSession?: Exclude<ReloadNativeSession, 'not-started' | 'issued'>
 }
 
-// Reload across billing routes or connections. Persist an applied hot switch for the next cold start.
+// #5276 Follow the composer’s model switch rules using the live engine’s answer in place
+// of the advertised menu. Reload across billing routes or connections; persist a hot switch for restart.
 export async function applyEmdashSessionModelSelection(input: {
   sessionId: string
   selection:
@@ -57,6 +58,7 @@ export async function applyEmdashSessionModelSelection(input: {
         })
       : null
     // Only applied is confirmed; a successful provider response can also request a restart or defer.
+    // Recording a pending change as applied would say the model switched while the next turn may still use the old one.
     if (hot?.success && hot.data.status === 'applied') {
       await recordLiveModelSwitch({ sessionId, modelId: selection.modelId, source: target })
       return { applied: 'hot' }
@@ -70,6 +72,7 @@ export async function applyEmdashSessionModelSelection(input: {
   }))
 }
 
+// #7092 If this session has never started, save the selection for first startup. There is no running provider to change yet.
 function reloadOutcome(reloaded: { warning?: string; nativeSession: ReloadNativeSession }): ModelSelectionOutcome {
   const warning = reloaded.warning ? { warning: reloaded.warning } : {}
   if (reloaded.nativeSession === 'not-started') return { applied: 'next-session', ...warning }

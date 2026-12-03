@@ -84,6 +84,7 @@ function readRecord<T extends object>(text: string): T | undefined {
 }
 
 /** Read a current, well-formed supervisor update. */
+// Do not let corrupt or stale update state fail the heartbeat; it would show a reachable machine as offline.
 export function parseServerUpdateState(text: string, nowMs: number, activityText?: string | null): DeviceServerUpdate | null {
   const data = readRecord<{ state?: unknown; version?: unknown; at?: unknown; reason?: unknown; cause?: unknown }>(text)
   if (!data) return null
@@ -111,6 +112,7 @@ function readBusyAgents(text: string, nowMs: number): number | undefined {
 }
 
 /** Read a watchdog rollback that still describes the current supervisor version. */
+// The account process is pinned to the desktop version and cannot tell whether the supervisor actually rolled back.
 export function parseServerRollback(text: string, nowMs: number, supervisorVersion: string | undefined): DeviceServerRollback | null {
   const record = readRecord<{ version?: unknown; restored?: unknown; at?: unknown; lastOutcome?: { kind?: unknown; bad?: unknown; back?: unknown; at?: unknown } }>(text)
   if (!record) return null
@@ -118,6 +120,7 @@ export function parseServerRollback(text: string, nowMs: number, supervisorVersi
   const data = last?.kind === 'rolledBack' ? { version: last.bad, restored: last.back, at: last.at } : record
   if (typeof data.version !== 'string' || !data.version || typeof data.restored !== 'string' || !data.restored) return null
   if (typeof data.at !== 'number' || !Number.isFinite(data.at) || nowMs - data.at > SERVER_ROLLBACK_REPORT_MS) return null
+  // The currently running supervisor has moved on; the old rollback no longer describes this device.
   if (supervisorVersion && supervisorVersion !== data.restored) return null
   return { version: data.version, restored: data.restored }
 }
@@ -188,8 +191,10 @@ export function resolveDeviceHostInfo(env: NodeJS.ProcessEnv = process.env, deps
   const homeDir = (deps.homedir ?? osHomedir)()
   if (homeDir) info.home_dir = homeDir
   if (!isServer) return info
+  // #6264 Surface root hosting in the device list because agents then run as administrators and can modify the machine.
   if ((deps.uid ?? (() => process.getuid?.()))() === 0) info.runs_as_root = true
   const assistant = assistantHomeKind(env)
+  // #7199 Publish the assistant role with the device row. Waiting for the control plane once exposed the machine name.
   if (assistant === 'cloud') info.assistant_home = true
   if (assistant === 'computer' && platform === 'linux' && (info.arch === 'x64' || info.arch === 'arm64')) info.assistant_home_setup = 1
   const home = env.GUGU_SERVER_HOME?.trim()
@@ -210,6 +215,7 @@ export function resolveDeviceHostInfo(env: NodeJS.ProcessEnv = process.env, deps
     } catch { /* An unavailable outcome is not an active update or a failed heartbeat. */ }
     addBootDiagnostics()
     // Report disk space available to the account user on the server's data volume.
+    // #6264 Report data-volume space on the 30 s heartbeat. A full disk broke updates, saves and auth renewal while the device still appeared online.
     const disk = readDiskSpace(home, deps.statfs ?? statfsSync)
     if (disk) info.server_disk = disk
     const rollback = text ? parseServerRollback(text, nowMs, env.GUGU_APP_VERSION ?? env.GUGU_TASK_HOST_VERSION) : null
@@ -234,6 +240,7 @@ export function resolveDeviceHostInfo(env: NodeJS.ProcessEnv = process.env, deps
     const via = readServerConnectVia(env.GUGU_TASK_HOST_USER_DATA, readText)
     if (via) info.connect_via = via.via
     if ((deps.tunnelRelayUp ?? tunnelRelayUp)()) info.tunnel_relay = 'frp'
+    // #7199 Real tunnel traffic in the last ten minutes keeps the cloud computer marked in use.
     const activeAt = (deps.tunnelActiveAt ?? tunnelActiveAt)()
     if (activeAt) info.tunnel_active_at = activeAt
   }

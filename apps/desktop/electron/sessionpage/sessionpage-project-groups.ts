@@ -221,7 +221,8 @@ export async function forgetProjectGroupId(
   await mutateMapping(env, async (mapping) => {
     const mine = ownerProjects(mapping, ownerUserId)
     if (!(mine && id in mine) && !(id in mapping.unowned)) return
-    // Keep cached versions. A restored binding to the same chat makes them readable again.
+    // This device's file versions under the project stay cached: they are unreadable while it is unbound (keptFor) and
+    // readable again once it is bound to the same chat (project_restore_device keeps files).
     if (mine) delete mine[id]
     delete mapping.unowned[id]
     await writeMapping(mapping, env)

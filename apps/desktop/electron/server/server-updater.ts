@@ -1,5 +1,7 @@
 import { egress } from '@gugu/core/shared/egress'
 import { AccountBootRejectedError, createServerVersionLifecycle, isServerPackageBad, type ServerVersionLifecycle } from './server-version-lifecycle'
+// Prepare and verify the next package in the background. Switch only when no agent is active;
+// the running tmux sessions belong to the installation, so switching an updater does not stop them.
 import { execFileSync } from '@gugu/core/local/childProcess'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -20,6 +22,7 @@ import { controllerOwnsUpdates, readInstallation } from './server-package-enviro
 // 受管安装后台校验新包，空闲或经确认才切 current。监督进程重启 server，tmux 不受影响。
 
 // 半小时巡检与手机一致；巡检只取一行，发现新版本才取包。
+// Owner 10-27 saw cloud beta updates take hours on a 6 h scan. A 30 min interval fetches only a one-line manifest (48/day); packages download only on a new version.
 const CHECK_INTERVAL_MS = 30 * 60 * 1000
 const FIRST_CHECK_DELAY_MS = 60 * 1000
 const IDLE_POLL_MS = 30 * 1000
@@ -88,6 +91,7 @@ class VersionNotPublishedError extends Error {}
  * @@@overlay-export - 同 parseManifest:供仓外的发版工具使用,不能去掉 export。
  * @public
  */
+// Use the actual manifest fetch to judge reachability. On 10-09, refusal took 16 ms, bad DNS 37 ms, and a blackhole took up to 21 s across both fetches.
 export async function fetchVersionManifest(
   home: string,
   version: string,
@@ -135,6 +139,7 @@ async function stageVersion({ versions }: Pick<Layout, 'versions'>, manifest: Se
     const innerBin = path.join(innerDir, 'bin', 'gugu-server')
     if (!inner || !fs.existsSync(innerBin)) throw new Error('新包里没有 bin/gugu-server')
     // selftest 在切换前实际加载原生模块和 tmux；切换后由 server-boot 监控连续失败。
+    // #6264 help once returned before loading native modules. The selftest must run them before selecting a version that might fail on this host.
     execFileSync(innerBin, ['selftest'], { stdio: 'ignore', timeout: 60_000, env: { ...process.env, GUGU_SERVER_WAIT_PID: '' } })
     fs.renameSync(innerDir, target)
     touchVersion(versions, manifest.version)

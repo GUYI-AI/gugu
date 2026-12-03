@@ -61,6 +61,7 @@ export async function createPasswordPolicySource<T>({ ownerId, store, supabase, 
   lifetime.addEventListener('abort', stop, { once: true })
   const createChannel = () => {
     joined = false; invalidate()
+    // The factory supplies an authenticated client and an unclaimed topic.
     // realtime-js reuses same-topic channels. Leave any existing owner's channel alone.
     const existing = getChannels()
     if (!Array.isArray(existing) || existing.some((value: { topic?: unknown } | null | undefined) => !value || typeof value.topic !== 'string'

@@ -1,4 +1,5 @@
 import { agentShellEnvDenied } from '@gugu/session-plugins/agents';
+// The host imports this file from electron/shellPath.ts; relative imports work in both bundles, where the session page's @main alias does not.
 import { buildExternalToolEnv } from '../../../foundation/external-tool-env';
 import { isValidEnvVarName } from '../../../foundation/shell-escape';
 

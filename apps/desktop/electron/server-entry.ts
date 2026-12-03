@@ -53,6 +53,7 @@ moduleInternals._load = function patchedLoad(this: unknown, request: string, ...
 }
 
 process.env.GUGU_SERVER_MODE = '1'
+// #6264 Direct SSH needs the same tier-derived device id as the later account process, even when login does not load main.
 // Even login without main needs the correct device tier. Preserve explicit developer overrides.
 declare const __GUGU_TIER__: string
 if (!process.env.GUGU_TIER) process.env.GUGU_TIER = __GUGU_TIER__
@@ -67,6 +68,7 @@ try {
 }
 // The first shim lookup caches userData, so each command selects its own directory before it runs.
 
+// Leave this unset here: the supervisor, signed-in account and login commands use different data directories. The shim's first lookup would permanently pin the wrong one.
 const USAGE = `用法:
   gugu-server                    运行咕咕 server(常驻;一般由系统服务拉起)
   gugu-server login              ${REMOTE_TUNNEL_OPEN ? '在这台服务器上登录一个咕咕账号(链接 + 短码,不需要浏览器)' : '远程隧道暂未开放:在咕咕桌面用远程 SSH 添加这台机器'}
@@ -119,6 +121,7 @@ function signalIfPresent(pid: number, signal: NodeJS.Signals): void {
   try { process.kill(pid, signal) } catch { /* The process may have exited. */ }
 }
 
+// #6264 A killed or OOMed supervisor can leave account processes alive. Let them close sessions and release their locks first.
 // #6264 A surviving account has 30 seconds to exit before escalation. Recheck its lock for every signal.
 async function stopAccountProcesses(): Promise<number[]> {
   const holders = accountLockDataDirs(serverHome).flatMap((dataDir) => {
@@ -414,6 +417,7 @@ async function matchServerVersion(args: string[]): Promise<void> {
 }
 
 const printUsage = () => printAndExit(USAGE)
+// This prints the invoked binary's version. Status reports the live one, which may wait for idle before changing.
 const printServerVersion = () => printAndExit(process.env.GUGU_TASK_HOST_VERSION ?? '(开发构建)')
 
 const commands = new Map<string, (args: string[]) => void | Promise<void>>([
@@ -438,6 +442,7 @@ const commands = new Map<string, (args: string[]) => void | Promise<void>>([
   ['help', printUsage],
   ['--help', printUsage],
   ['-h', printUsage],
+  // SSH installation probes this desktop/server protocol. A server without this command is too old to pair.
   ['protocol', () => printAndExit(String(REMOTE_PROTOCOL_VERSION))],
   ['version', printServerVersion],
   ['--version', printServerVersion],

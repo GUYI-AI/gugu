@@ -88,13 +88,15 @@ let selectedEffort = null
 let selectedFastMode = false
 /** @typedef {NonNullable<ReturnType<typeof visibleCatalogModel>>} CatalogModel */
 /** @type {CatalogModel[] | null} */
+// Model choices stay fixed for one app-server process. Reuse a successful catalog for later menu reads.
 let modelCatalog = null
 /** A `-32601` reply permanently disables model/list for this process. */
 let modelCatalogUnsupported = false
+// Concurrent readers share one model/list request.
 /** @type {Promise<CatalogModel[]> | null} */
 let modelCatalogInFlight = null
 
-/** Keep ACP and Codex on the declared context window, even when token usage reports a fallback. */
+/** Keep ACP and Codex on the same declared context window. Codex 0.153 reported 258400 for an unknown gateway alias. */
 function configuredContextWindow(argv = process.argv) {
   for (let index = 0; index < argv.length - 1; index += 1) {
     if (argv[index] !== '-c') continue
@@ -105,6 +107,7 @@ function configuredContextWindow(argv = process.argv) {
   return null
 }
 
+// The native model catalog is the source for platform aliases and effort levels, so ACP does not maintain another list.
 const declaredContextWindow = configuredContextWindow()
 
 // Notify on resume if the route switch dropped a sealed summary.
@@ -123,8 +126,10 @@ async function modelCatalogOnce() {
       })
       .catch((error) => {
         // Discovery failure leaves the session usable.
+        // Log the provider error on stderr. Otherwise a protocol rename only becomes visible as a missing catalog in screenshots.
         process.stderr.write(`gugu codex-acp: model/list failed: ${error?.message ?? error}\n`)
         // Only a missing method is permanent. Retry after transient failures.
+        // A single 45 s transient timeout cached as [] would hide the catalog for the rest of the session. Only -32601 proves the method is absent.
         if (error?.code === -32601) modelCatalogUnsupported = true
         return []
       })
@@ -140,7 +145,7 @@ let shuttingDown = false
 let loadGeneration = 0
 /** @type {Map<RpcId, {resolve: (value: {turn?: {id?: RpcId}} | null | undefined) => void, reject: (error: Error) => void}>} */
 const appPending = new Map()
-// The most recent streamed part per item. Completion replays only items with no deltas.
+// #6830 Keep the most recent streamed part per item. Completion supplies the whole reasoning for models that emit no deltas.
 /** @type {Map<string, number>} */
 const streamedItems = new Map()
 // A null turnId marks a background task owned by the host.
@@ -182,13 +187,14 @@ function notify(method, params) {
   write({ jsonrpc: '2.0', method, params })
 }
 
-// Match the host's permission replies to the native request waiting for a person.
+// #3813 The bridge must initiate a host request when Codex asks the person a question. Correlate its reply until the native request can finish.
 let acpNextId = 1
 /** @type {Map<RpcId, PendingPermission>} */
 const acpPending = new Map()
 
 // Permission requests wait until the person responds, the session cancels, or the process exits.
 /** @param {'session/request_permission'} method @param {unknown} params @returns {Promise<PermissionReply | undefined>} */
+// ❌ No wall-clock answer: approval may legitimately take minutes. Only the person, cancellation or process exit settles the request.
 function acpRequest(method, params) {
   const id = acpNextId++
   return new Promise((resolve, reject) => {
@@ -308,6 +314,7 @@ function rejectAppPending(error) {
 }
 
 /** Allows a human to complete an MCP approval without the transport timing out first. */
+// Codex's 300 s default is not extended by progress. App permissions can legitimately wait longer.
 const GUGU_MCP_TOOL_TIMEOUT_SEC = 900
 
 // Translate ACP HTTP servers into native config, with bearer values kept in the child environment.
@@ -372,6 +379,7 @@ function applyMcpConfigFragment(config) {
 /** @param {NativeThreadConfig} config */
 function applyNotifyConfig(config) {
   // @@@5380 The native hook drives stop notifications. Forward it only when the host supplies it.
+  // #5301 Originally the notify hook rode argv. #5363 moved configuration to the native map; splitting these inputs again can drop the stop hook and leave a turn active.
   const rawNotify = process.env.GUGU_CODEX_NOTIFY_CONFIG?.trim()
   if (rawNotify) {
     let notify
@@ -477,6 +485,7 @@ function permissionModeConfigOptions(selected, availableModes) {
 }
 
 // Try known catalog keys in order and log any unrecognized response.
+// Do not turn an unknown response key into an empty list. The picker would make a broken catalog look like the provider only has one model.
 const MODEL_LIST_KEYS = ['data', 'models', 'items']
 
 /** @param {Record<string, unknown> | null | undefined} response @returns {Record<string, unknown>[]} */
@@ -523,6 +532,7 @@ function visibleCatalogModel(raw) {
 }
 
 /** Discover models from the same app-server that runs the thread. */
+// #5050 A catalog probed from a separate adapter once listed ~40 models even though the running bridge exposed no model option. Keep discovery with the bridge that runs the session.
 async function loadModelCatalog(timeoutMs = 45_000) {
   const models = []
   /** @type {string | null} */
@@ -598,6 +608,7 @@ function modelConfigOptions(selected, models) {
 
 // Offer the reasoning effort levels supported by the selected model.
 /** @param {string | null} selectedModelId @param {string | null | undefined} selectedEffortId @param {readonly CatalogModel[]} models */
+// Reasoning choices follow the selected model. Measured sol/terra offered ultra, luna omitted it, and gpt-5.5/5.2 ended at xhigh. A generic list offers unavailable choices.
 function effortConfigOptions(selectedModelId, selectedEffortId, models) {
   const current = models.find((model) => model.id === selectedModelId)
   const efforts = current?.efforts ?? []
@@ -630,6 +641,7 @@ function withModelConfigOptions(existing, modelSelected, effortSelected, models)
 }
 
 // Serialize settings changes even when a preceding change fails.
+// Model and effort share state across awaits. Concurrent updates can validate on the old model and return stale options.
 let configOptionQueue = Promise.resolve()
 
 /** @param {() => Promise<void>} run */
@@ -649,6 +661,7 @@ function ensurePermissionModeConfigOptions(existing, selected, availableModes) {
 }
 
 // Prefer Codex's observed `data` key. Log unknown shapes before the selector falls back to the current profile.
+// Codex 0.146.0 returned the profiles under data in a direct app-server check. An unknown response must stay distinguishable from an empty list.
 const PERMISSION_PROFILE_LIST_KEYS = [
   'data',
   'permissionProfiles',
@@ -742,6 +755,7 @@ async function loadPermissionModes(cwd, currentProfile, timeoutMs = 45_000) {
 }
 
 /** @param {string | null | undefined} cwd @param {PermissionProfile} currentProfile */
+// Permission discovery only enriches the selector. A provider introspection failure must leave lifecycle and model settings usable.
 async function probePermissionModes(cwd, currentProfile, timeoutMs = 45_000) {
   try {
     return await loadPermissionModes(cwd, currentProfile, timeoutMs)
@@ -900,6 +914,7 @@ function configureCodexThread(config, servers) {
   }
   if (hasGuguServer(servers)) {
     // Wait for Gugu's MCP tools before the first turn and fail startup if they are unavailable.
+    // Optional MCP servers have a 1 s startup grace. Mark Gugu required so a slow tools/list cannot silently omit the tools from the first turn.
     config[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.required`] = true
     config[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.omit_tools_from`] = ['deferred']
   }
@@ -1051,6 +1066,7 @@ const subagents = createCodexSubagents({ rootId: () => sessionId, emit: sessionU
 /** @typedef {{status: string, objective: string, tokensUsed?: number, tokenBudget?: number | null}} CodexGoal */
 /** @type {string | null | undefined} */
 let lastGoalLine = null
+// A single input batch can contain a reply and a newer event before the await resumes.
 // A notification received during a request supersedes its reply.
 let goalNotices = 0
 /** @type {CodexGoal | null} */
@@ -1130,6 +1146,7 @@ const CODEX_OWN_COMMANDS = [
 
 /** Catch command-build failures from this void call. @param {string} cwd @param {string[] | null} [extraRoots] */
 async function publishAvailableCommands(cwd, extraRoots) {
+  // ⚠️ The caller discards this promise. Any uncaught error, including spreading null extraRoots, can kill the adapter; command discovery must not kill the session.
   try {
     await publishAvailableCommandsInner(cwd, Array.isArray(extraRoots) ? extraRoots : [])
   } catch (error) {
@@ -1184,6 +1201,7 @@ function commandsFromSkills(response) {
  */
 const VIEWED_IMAGE_MAX_BYTES = 2 * 1024 * 1024
 
+// Codex 0.167 gives only a file URL in imageView. Read bytes here for the ACP image block.
 /**
  * Read the native image path for ACP. Missing, oversized or unsupported files retain their tool row.
  * @param {string} path
@@ -1287,6 +1305,7 @@ function acpToolStatus(status, fallback) {
   return fallback
 }
 
+// Replay must include an item ID. Without IDs the reducer concatenated separate answers as one message.
 // Give every historical item a stable id so the host keeps separate transcript rows.
 /** @typedef {{id?: RpcId, type?: string, text?: unknown, content?: unknown, status?: string, summary?: unknown}} HistoryItem */
 /** @param {HistoryItem} item @param {string} fallbackId @param {string | undefined} revertAnchor @param {boolean} steering */
@@ -1296,6 +1315,7 @@ function replayItem(item, fallbackId, revertAnchor, steering) {
   const messageId = String(item?.id ?? '') || fallbackId
   if (type === 'userMessage') {
     // Rebuild user messages using the same text projection as live input.
+    // Replay must reconstruct user text because a reopening client has no local transcript. Use the same multipart text joining as the original send.
     const text = joinPromptText(item?.content)
     const meta = steering ? { guguSteering: true } : revertAnchor ? { guguRevert: { before: revertAnchor } } : null
     if (text) sessionUpdate({ sessionUpdate: 'user_message', messageId, content: [{ type: 'text', text }], ...(meta ? { _meta: meta } : {}) })
@@ -1355,8 +1375,10 @@ const REPLAY_MAX_ITEMS = 2_000
 const REPLAY_BUDGET_MS = 15_000
 // The host retries at 40s then starts a new session, losing context. Budget from session/load start to include
 // thread/resume and reserve time for permission discovery.
+// Host attempts have a 40 s hard budget. Timing out can fall from session/load back to session/new and lose conversation context; finish with bounded history instead.
 const SESSION_LOAD_SOFT_BUDGET_MS = 30_000
 
+// Falling back to truncated history is preferable to being unable to open the thread.
 /**
  * Let Codex decide whether paginated history is supported.
  * @param {NativeRpc['thread/start'][0]} base
@@ -1374,7 +1396,8 @@ async function startThread(base) {
   }
 }
 
-// Read full items newest first after resume. Keep the recent pages when a later page fails.
+// Codex 0.146.0 was measured returning newest first; its cursor fetches older pages. Read only after resume.
+// The default summary view drops commentary, so request full items. Keep recent pages if a later page fails.
 /** @param {string} threadId @param {number} deadline */
 async function loadThreadTurns(threadId, deadline) {
   /** @type {NativeTurnRow[]} */
@@ -1416,6 +1439,7 @@ async function loadThreadTurns(threadId, deadline) {
 
 // Only the current load can replay. An unreadable history leaves the resumed thread intact.
 /** @param {string} threadId @param {number} generation @param {number} deadline */
+// ACP clients reconstruct existing conversations only from the session/update replay; omitting history would reopen a blank conversation.
 async function replayHistory(threadId, generation, deadline) {
   let loaded
   try {
@@ -1454,7 +1478,9 @@ async function replayHistory(threadId, generation, deadline) {
 /** @typedef {{tokenUsage?: {last?: {totalTokens?: number}, modelContextWindow?: number} | null}} UsageNotice */
 let warnedUnusableTokenUsage = false
 
-// Report current context occupancy only when both the last-turn and window measurements are usable.
+// The ring was absent before the bridge handled thread/tokenUsage/updated. Use last.totalTokens:
+// cumulative total counts every round and can overflow the ring. An unknown window must stay hidden,
+// since a zero-size update looks like an actual measurement of 0%.
 /** @param {UsageNotice | null | undefined} params */
 function emitUsageUpdate(params) {
   const usage = params?.tokenUsage
@@ -1472,6 +1498,7 @@ function emitUsageUpdate(params) {
 
 // Log the unexpected provider shape once so a missing context indicator is diagnosable.
 /** @param {string} why @param {UsageNotice | null | undefined} params */
+// Provider shapes have changed between camelCase and snake_case before. A silent parse miss would remove the context ring with no clue in logs.
 function warnUnusableTokenUsage(why, params) {
   if (warnedUnusableTokenUsage) return
   warnedUnusableTokenUsage = true
@@ -1494,6 +1521,7 @@ function onAppNotification(message) {
   const params = message.params ?? {}
   if (subagents.onNotification(message)) return
   // Keep child deltas and state out of the parent's ACP session.
+  // Child deltas must stay out of the root thread or they can split messages and overwrite its state.
   if (params.threadId && params.threadId !== sessionId) return
   if (dispatchNativeContext(method, params)) return
   clearNativeRetryOnOutput(method, params)
@@ -1542,7 +1570,7 @@ function dispatchNativeContext(method, params) {
 }
 
 function stopRefusedNativeTurn(params) {
-  // #3939 End the turn on key refusal and retain its error as the outcome.
+  // #3939 Stop on the first key refusal. Retrying sends the same key to the same address. Keep the refusal as the outcome.
   if (!activeCycle.keyRefusal) {
     activeCycle.keyRefusal = params.error
     const turnId = activeCycle.turnId
@@ -1831,6 +1859,7 @@ function turnOutcome(turn) {
   const _meta = historyCanRevert ? { guguRevert: { before: String(turn.id) } } : undefined
   // The bridge stopped this turn because the address refused the key (#3939): it failed, nobody cancelled it.
   const keyRefusal = activeCycle?.turnId === String(turn?.id ?? '') ? activeCycle.keyRefusal : undefined
+  // A failed turn can leave a refusal in context for later turns. Its revert point still matters.
   if (status === 'interrupted') return interruptedTurnOutcome(keyRefusal, _meta)
   // A reply delivery failure belongs to its tool row (turn-identity contract C6).
   if (status === 'completed') return { stopReason: 'end_turn', ...(_meta ? { _meta } : {}) }
@@ -1864,6 +1893,7 @@ function activeTurnIdFromThread(value) {
 /** @typedef {{label?: string} | null} UserInputOption */
 /** @typedef {{id?: string, header?: string, question?: string, isSecret?: boolean, options?: UserInputOption[]}} UserInputQuestion */
 /** @param {UserInputQuestion | null | undefined} question @param {boolean} isBlocking */
+// ❌ These are questions for the person. Choosing the first option, or guessing from words such as “approve”, would act without their answer.
 function questionIsRenderable(question, isBlocking) {
   if (!isBlocking) return false
   if (question?.isSecret === true) return false
@@ -2274,6 +2304,7 @@ async function answerApproval(message, method) {
       result = { decision: selected?.value == null ? 'decline' : selected.value }
     }
   } catch (error) {
+    // A delivery error means the request never reached the person. A decline would falsely attribute it to them.
     // Surface delivery failures distinctly from a person's decision.
     failApprovalLoud(message, method, itemId, params, error)
     return
@@ -2298,6 +2329,7 @@ async function answerUserInput(message) {
     const id = String(question?.id ?? '').trim()
     if (!id) continue
     if (!questionIsRenderable(question, isBlocking)) {
+      // ❌ If the prompt could not be rendered, the person had no chance to answer. Return no answer rather than inventing one.
       answers[id] = { answers: [] }
       continue
     }
@@ -2307,6 +2339,7 @@ async function answerUserInput(message) {
       process.stderr.write(
         `[codex-app-server-acp] requestUserInput ${id} unanswered: ${error?.message ?? error}\n`,
       )
+      // Cancellation or disconnection is also an unanswered question.
       answers[id] = { answers: [] }
     }
   }
@@ -2433,6 +2466,7 @@ async function forkAcpSession(id, params) {
   // Side-chat forks are ephemeral by default. The host passes false for a fork that can reopen.
   const ephemeralFork = params?._meta?.gugu?.ephemeralFork !== false
   // A billing-route fork keeps the agent and injects readable history into a new thread. See @@@route-switch-history.
+  // ❌ thread/fork would carry sealed reasoning from the previous account, which cannot be opened on the new route.
   const keepsAgent = params?._meta?.gugu?.forkKeepsAgent === true
   let forked
   if (keepsAgent) {
@@ -2515,11 +2549,13 @@ function threadSelectedProfile(requestedPermission, modes, activePermissionProfi
  * @param {ReturnType<typeof codexThreadPermissionFrom>} requestedPermission
  */
 async function replyOpenedSession(id, opened, params, requestedPermission, includeInitialCommands = false) {
+  // A fork is a side conversation with its own slash menu. Publishing only for new conversations left those menus empty.
   markThreadEstablished(opened)
   const activeProfile = currentThreadProfile(opened)
   const modes = await probePermissionModes(params.cwd, activeProfile)
   selectedPermissionProfile = threadSelectedProfile(requestedPermission, modes, activeProfile)
   const responseModes = permissionModesWithRequestedProfile(modes, requestedPermission?.mode)
+  // ⚠️ The effective model and reasoningEffort are top-level response fields. result.thread lacks both. Updates use effort, not reasoningEffort.
   selectedModel = String(opened?.model ?? '').trim() || null
   selectedEffort = String(opened?.reasoningEffort ?? '').trim() || null
   const models = await modelCatalogOnce()
@@ -2602,11 +2638,13 @@ async function resumeAcpSession(id, params) {
   markThreadEstablished(resumed)
   // ACP v2 without replayFrom and legacy _meta.history.replay=false leave history to the host (#980).
   // Finish replay before the host leaves its replay phase at the load reply. Count time spent in thread/resume.
+  // Replay before responding: the host leaves replay mode as soon as it sees the load reply. Resume time is part of the same budget.
   const replayDeadline = Math.min(
     Date.now() + REPLAY_BUDGET_MS,
     loadStartedAt + SESSION_LOAD_SOFT_BUDGET_MS,
   )
   /** @type {ReplayStatus} */
+  // Omitted history is a host decision. Only an attempted replay can make history unknown.
   let historyStatus = { status: 'omitted' }
   if (replayRequest.replay) {
     historyStatus = await replayHistoryWithinBudget(replayDeadline, () => replayHistory(sessionId, generation, replayDeadline))
@@ -2616,10 +2654,12 @@ async function resumeAcpSession(id, params) {
   }
   const activePermissionProfile = currentThreadProfile(resumed)
   const modes = await probePermissionModes(params.cwd, activePermissionProfile)
+  // ⚠️ Resuming returns effective model and reasoningEffort at the top level. result.thread lacks both. Updates use effort, not reasoningEffort.
   const resumedModel = String(resumed?.model ?? '').trim() || null
   const resumedEffort = String(resumed?.reasoningEffort ?? '').trim() || null
   // A timed-out load can finish replay after its retry. Keep the latest load's settings.
   // 回包照旧要发(宿主还等着这个 id),但共享状态只让当前那一代写。
+  // A timed-out load may reach this write after its retry. Always return its RPC reply, but an old generation cannot overwrite the current state.
   if (generation === loadGeneration) {
     selectedModel = resumedModel
     selectedEffort = resumedEffort
@@ -2727,6 +2767,7 @@ function rejectOption(id, message, data) {
 
 /** @@@codex-mode-switch — update the native thread before replying. @param {RpcId} id @param {SetSessionConfigOptionRequest} params */
 async function setAcpConfigOption(id, params) {
+  // @@@codex-mode-switch Without this request branch the picker listed modes, but selecting one hit -32601 and showed “Failed to change session mode”.
   if (!established) throw new Error('no local Codex session')
   if (params.type !== 'id') throw new Error('Codex config options require an id value')
   const configId = String(params.configId ?? '')
@@ -2740,6 +2781,7 @@ async function setAcpConfigOption(id, params) {
   const wanted = String(params.value ?? '').trim()
   // Validate against the catalog for the current profile. Its loader can append that profile to the provider's list.
   const modes = await loadPermissionModes(null, selectedPermissionProfile)
+  // ❌ Reject an unknown permission mode here. An omitted field leaves the setting alone; an invalid update otherwise fails away from the picker.
   if (wanted && !modes.available.some((mode) => mode.id === wanted)) {
     const offered = modes.available.map((mode) => mode.id).join(', ')
     return rejectOption(id, `unknown permission profile: ${wanted}; local Codex offers ${offered}`)
@@ -2802,6 +2844,7 @@ async function setAcpModelOption(id, params, configId) {
     await appRequest('thread/settings/update', { threadId: sessionId, model: wantedValue })
     selectedModel = wantedValue
     // A model switch can invalidate the current effort. Pick the nearest supported value.
+    // Measured effort choices differ by model (sol/terra ultra, luna max, 5.5/5.2 xhigh). The current effort can be invalid after a switch.
     const nextEfforts = models.find((model) => model.id === wantedValue)?.efforts ?? []
     if (selectedEffort && !nextEfforts.includes(selectedEffort)) {
       selectedEffort = nearestSupportedEffort(selectedEffort, nextEfforts)
@@ -2861,6 +2904,7 @@ const reader = createJsonlReader({ input: process.stdin, onClose: shutdown, onEr
   }
   // A frame with an id and no method answers a request from the bridge.
   if (message.id !== undefined && !message.method) {
+    // Replies to bridge-initiated asks have an id without a method. Dropping that frame once made askUser unable to reach a decision.
     if (!settleAcpResponse(message)) {
       process.stderr.write(`[codex-app-server-acp] unmatched ACP response id=${String(message.id)}\n`)
     }

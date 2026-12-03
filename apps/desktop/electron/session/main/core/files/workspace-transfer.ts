@@ -152,6 +152,8 @@ function requireNextUploadPart(upload: PendingUpload, file: string, request: Wor
 }
 
 /** Hold incomplete uploads up to the idle limit and abort explicitly when the sender stops. */
+// A save's chunks share one upload ID. Keep an unfinished upload for two minutes by default.
+// maxBytes caps the whole file; a received App package can supply its own limit.
 export function createWorkspaceUploads(options: { idleMs?: number; maxBytes?: number; createMode?: number } = {}) {
   const uploads = new Map<string, PendingUpload>();
   const operations = new Map<string, Promise<void>>();

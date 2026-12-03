@@ -1,5 +1,6 @@
 import { serverNow } from '../shared/serverClock'
 
+// The minute is a socket-idle scale between observed writes, independent of transfer rate.
 // Chromium exposes no socket idle event. Bound the time between writes, independently of throughput.
 const ATTACHMENT_UPLOAD_IDLE_MS = 60_000
 export class AttachmentDeadlineError extends Error {

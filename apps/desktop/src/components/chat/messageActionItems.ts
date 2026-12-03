@@ -81,6 +81,7 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
   add('copyLink', Copy, target.onCopyLink, needsMessage)
   add('forward', Share, target.onForward, needsContent)
   add('openTopic', MessageSquare, target.onOpenTopic, needsMessage)
+  // Opening or saving a file is often why its message menu was opened. Keep both actions visible.
   add('openFile', ExternalLink, target.onOpenFile, needsMessage)
   add('download', Download, target.onDownload, needsMessage, 'chatArea.filePreview.download')
   add('editMessage', Pencil, target.onEditMessage)
@@ -91,6 +92,7 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
     add('keep-temporary', Clock, () => target.onKeep!('temporary'), keep, 'message.actions.keepTemporary')
     add('keep-permanent', Pin, () => target.onKeep!('permanent'), keep, 'message.actions.keepPermanent')
   }
+  // Keep irreversible deletion last under More. All menu surfaces share this confirmation because deletion can affect other readers.
   if (target.onDelete) add('delete', Trash, () => {
     void confirmDanger({ title: t('message.actions.deleteTitle'), description: t('message.actions.deleteConfirm'), confirmLabel: t('message.actions.delete') })
       .then(ok => { if (ok) target.onDelete!() })

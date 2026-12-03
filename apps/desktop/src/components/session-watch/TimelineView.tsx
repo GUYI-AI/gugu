@@ -74,7 +74,7 @@ export function SettlementCard({
     if (settlement.state === 'resolved') return <div className="gg-aw-card-answered" data-testid="agent-watch-settlement-answered">
       {by ? t('agentWatch.settlement.answeredBy', { by }) : t('agentWatch.settlement.answeredByUnknown')}
     </div>
-    // Explain where to answer if this runtime cannot deliver an answer.
+    // #6739 Explain where to answer. This runtime cannot honor a phone button, even if it has options.
     return gap ? <div className="gg-aw-card-answered" data-testid="agent-watch-settlement-answer-elsewhere">
       {t(runtime === 'pty' ? 'agentWatch.settlement.answerInTerminal' : 'agentWatch.settlement.answerOnDesktop')}
     </div> : null
@@ -87,6 +87,7 @@ export function SettlementCard({
       onSubmit={answers => onRespond({ itemId: settlement.itemId, kind: 'question', answers })}
       onDecline={() => onRespond({ itemId: settlement.itemId, kind: 'question', decline: true })}
     />
+    // An option needs a provider ID. A missing list cannot supply actionable buttons.
     if (options.length === 0) return <div className="gg-aw-card-answered">{t('agentWatch.settlement.noOptions')}</div>
     return (
       <div className="gg-aw-card-options">

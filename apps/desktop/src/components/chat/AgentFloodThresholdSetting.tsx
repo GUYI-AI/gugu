@@ -1,6 +1,7 @@
 import { messageForUser } from '@/lib/userFacingError';
 // @@@5856 Empty inherits the group or product default. A number overrides it.
 // Show the effective threshold computed by the same database that enforces it.
+// Owner 2026-09-19 made the passive threshold configurable per group, with a topic override. An inherited setting must still see the group's later changes.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { CSSProperties } from 'react'

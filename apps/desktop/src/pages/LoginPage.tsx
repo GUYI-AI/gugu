@@ -130,10 +130,12 @@ export function LoginPage() {
         onChange={(event) => { setEmail(event.target.value); clearErrors() }} />
     </>
   }
+  // AnimatePresence needs the keyed step forms as direct children so it can animate the outgoing form.
   const form = () => {
     const askingEmail = step === 'email'
     const formError = askingEmail ? error : otpSend.error || error
     const disabled = otpBlocked || (askingEmail ? !email : otpSend.phase !== 'sent' || otpCode.length !== 6)
+    // Our validation uses the app language. Native bubbles can use the OS language and cover the submit button.
     return <motion.form key={step} {...stepMotion(reduceMotion, askingEmail ? -10 : 10)} onSubmit={askingEmail ? handleRequestOtp : handleVerifyOtp} noValidate={askingEmail} className="gugu-auth-form">
       {askingEmail ? emailFields() : <>
         <p role="status" aria-live="polite" className="gugu-auth-instructions">

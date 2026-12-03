@@ -19,6 +19,7 @@ export const MAX_SCHEDULE_DELIVERY_RECOVERIES = 3;
 
 /** #7221 schedules deliver the original prompt to the creating session using the session_message delivery path.
  * A stopped session resumes with its history. An archived or deleted session fails the run. */
+// ❌ Do not create a new session: the original identity and conversation carry the result back to the person's existing chat.
 export type AgentScheduleDeliveryDeps = {
   /** 这条会话在这台机器上、没归档。 */
   sessionPresent(sessionId: string): Promise<boolean>;

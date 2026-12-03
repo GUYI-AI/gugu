@@ -35,6 +35,7 @@ export type GrowingListWindow = Virtualizer<HTMLElement, Element> & {
 /** Lines a window holds at most once grown (every list shares it): 600 member rows are ~12 000 DOM nodes. */
 export const GROW_CAP = 600
 /** Target time for rendering and laying out one idle slice. Keep at least 8 lines to bound scheduling overhead. */
+// The two-line setting took 300 slices for 600 lines on a busy machine.
 const GROW_SLICE_MS = 5
 /** A page that is never idle still grows: a slice runs at the latest this long after the previous one. */
 const GROW_TIMEOUT_MS = 1000
@@ -196,6 +197,7 @@ export function useOffsetInScroller(lines: RefObject<HTMLElement | null>, scroll
   return offset
 }
 
+// Scroll keeps the owner and callback stable, so existing rows stay mounted without rendering. Owner changes can still update them.
 /** Skip mounted-line renders when a scroll moves the window without changing renderLine. */
 const Line = memo(function Line({ index, renderLine }: { index: number; renderLine: (index: number) => ReactNode }) {
   return renderLine(index)

@@ -141,7 +141,8 @@ function preparationFailure(error: CreateSessionError): RunError {
   switch (error.type) {
     case 'project-not-found': return { step, code: 'project_not_found' };
     case 'provision-failed': return { step, code: 'provision_failed', message: error.message };
-    // Keep transient and persistent harness failures distinct in the run history.
+    // @@@5173 Record why no session was created: a replacement may succeed next trigger,
+    // while a missing engine fails every time. An unknown error erases that distinction.
     case 'harness-unavailable': return { step, code: `harness_${error.reason}`, message: error.detail };
     case 'provision-timeout': return { step, code: 'provision_timeout', message: String(error.timeoutMs) };
     default: return { step, code: 'unknown' };

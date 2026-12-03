@@ -181,6 +181,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const messages = useReplica(messageSearch, messagesApply ? [query, inChat?.chatId ?? null, clears] : null, options)
   // Read outside in: as well so removing the chip can report what it will add.
   const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, clears] : null, options)
+  // Read indexed turns even inside a chat so removing the in: chip can report the newly visible turns.
   const turns = useReplica(sessionTurnSearch, turnsAnswer ? [query, clears] : null, options)
   const shownRow = (row: MessageRow) => row.content_type !== 'system' && (!from || row.sender_user_id === from.userId)
     && kinds.every(kind => messageKinds(row, me).has(kind))
@@ -209,8 +210,10 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     const turnHits = (turnsApply ? valueOf(turns)?.hits : undefined) ?? []
     const messageHits = rows.filter(shownRow).map(row => toMessageHit(row, query))
     const sessionHits = turnHits.filter(shownTurn).map(hit => toSessionHit(hit, me))
+    // Parse each timestamp once. Calling instant in the sort comparator would parse O(n log n) timestamps.
     const all = [...messageHits, ...sessionHits].map(hit => ({ hit, at: instant(hit.at) })).sort((a, b) => b.at - a.at).map(entry => entry.hit)
     // Hold only nonempty previous results while these words are unanswered.
+    // Keep only results that have rows. Reusing an empty result would say nothing found for a query that has not run yet.
     const known = !runnable || (!pending && !(previous && all.length === 0))
     return {
       counts: known ? { all: all.length, message: messageHits.length, task: sessionHits.length, file: messageHits.filter(hit => hit.file).length } : null,

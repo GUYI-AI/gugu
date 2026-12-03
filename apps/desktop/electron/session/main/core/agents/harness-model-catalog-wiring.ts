@@ -45,10 +45,11 @@ export function wireHarnessModelCatalog(): void {
   if (wired) return;
   wired = true;
 
-  // 探针与会话共用宿主解析的桥入口（#6394），插件负责选择启动方式和环境。
+  // #5050/#6394 探针走会话实际使用的 AgentRunContext.acpAdapterEntry，插件负责启动方式和环境。
   setAcpSpawnResolver(resolveHarnessModelCatalogSpawn);
 
   // 目录身份与会话启动都由 resolveLocalAcpSpawnContext 解析。
+  // ❌ A separate identity resolver would let the probed catalog drift from the adapter and credentials actually used to start the session.
   setSpawnIdentityResolver(resolveHarnessSpawnIdentity);
 
   // 按腿分缓存只看声明(#6246):腿的配置根不同的家才分,其余两条腿共用一份 —— 否则每家多冷启一次。

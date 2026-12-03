@@ -98,6 +98,7 @@ function contactFieldContentProblem(args: Args): string | null {
 
 // Check list shapes before reading their entries.
 const checkFields = (args: Args) => contactFieldShapeProblem(args) ?? contactFieldContentProblem(args)
+// Pass only recognized edit fields to the native helper.
 const contactEdits = (args: Args) => Object.fromEntries(EDIT_FIELDS.filter(key => args[key] !== undefined).map(key => [key, args[key]]))
 
 const idOrName = (args: Args) => (str(args, 'id') || str(args, 'name') ? null : 'Pass id (from contacts.list) or name')

@@ -166,6 +166,7 @@ export async function setModel(store: SettingsHost, model: string): Promise<Live
 
 export async function setMode(store: SettingsHost, modeId: string): Promise<LiveSettingOutcome> {
   // A stopped session records its next permission mode without starting a process.
+  // #7342 A stopped session still has an operable permission selector. During startup, however, the args are already sent and changing only the row would disagree with the live process.
   if (store.detachedPermissionTier !== null) {
     await recordLiveSetting(store, { dimension: 'permission', modeId });
     return null;

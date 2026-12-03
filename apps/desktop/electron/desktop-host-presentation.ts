@@ -14,7 +14,8 @@ export function createDesktopHostPresentation(deps: DesktopHostPresentationDeps)
   const { trayHost, refreshApplicationMenu } = deps
   const hostPresentationListeners = new Set<() => void>()
   const host = {
-    // The session page reads a copy of the host locale and notification text.
+    // @@@5301 The session page cannot read the host store across the boundary. Send the current locale and
+    // notification copy at boot and on locale changes so the agent sees the right app name and wording.
     publishSessionHostLocale() {
       const bridge = deps.emdashBridge
       if (!bridge) return

@@ -33,6 +33,7 @@ import {
 } from '../lib/feedbackDraft'
 
 // 草稿文字和附件仅存本地，提交才上传。自动截取的窗口图可移除，也不进入草稿。
+// @@@2062 Do not upload a feedback draft. Keep pasted or selected images in local draft storage; upload to the private bucket only on submit.
 const WINDOW_SHOT = 'window'
 export function FeedbackModal({ context, attachments, onClose }: {
   context: FeedbackContext
@@ -112,9 +113,11 @@ export function FeedbackModal({ context, attachments, onClose }: {
     }
   }
 
+  // 草稿截图从没上传。删除只改本地状态，云端没有孤儿要清。
   const removeShot = (id: string) => setShots((prev) => prev.filter((shot) => shot.id !== id))
 
   // 关闭暂存草稿，取消明确弃稿。
+  // X, Escape and backdrop mean leave and return to the draft. Cancel means discard; keep these outcomes distinct.
   const handleClose = () => {
     if (user && !submittedRef.current) {
       const d = draftRef.current
@@ -125,6 +128,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
     onClose()
   }
 
+  // Cancel bypasses Sheet.onClose so the close handler cannot put a deliberately discarded draft back.
   const handleCancel = () => {
     if (user) void clearFeedbackDraft(user.id)
     onClose()
@@ -142,6 +146,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
       await submitFeedbackWithScreenshots({
         userId: user.id,
         content,
+        // 打开反馈的轮次已标明问题模块，无须再请用户选择。
         module: context.turn ? 'turn' : 'app',
         screenshots: [
           ...shots.map((shot) => dataUrlToFile(shot.dataUrl, shot.name)),
@@ -154,6 +159,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
       submittedRef.current = true
       await clearFeedbackDraft(user.id)
       toast(t('feedback.submitted'), 'success')
+      // 提交成功后停在致谢态：感谢发生在用户已经付出之后，不应立刻关窗。
       setSubmitted(true)
     } catch (err) {
       // 落库/上传失败:清掉本次刚传上去的孤儿(它们已无引用),草稿仍在本地可重试(不清)。fail loud。

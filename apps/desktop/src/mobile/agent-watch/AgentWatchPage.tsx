@@ -27,6 +27,7 @@ const log = rendererLogger('mobile/agent-watch')
 const CreateSessionPage = lazy(() => import('./CreateSessionPage').then((m) => ({ default: m.CreateSessionPage })))
 
 /** 「项目」标签页自己管理返回栈，根页上可以打开时间线或新建任务。 */
+// 「我的」须用这页替换 detail 壳，避免与 PaneHeader 叠成两个返回键，其中一个会直接退回「我的」。
 type AgentWatchRoute =
   /** reveal 把外部点名的项目或不可打开的会话定位到根页。 */
   | { name: 'projects'; reveal?: { deviceId: string; sessionId: string } | { projectId: string } }
@@ -43,6 +44,7 @@ export function AgentWatchRoot() {
   return <><PhoneAgentGrants /><PhoneAgentActions /></>
 }
 
+// #7199 The Projects root shows sessions grouped by machine. An App reveal targets its original group even if its row is not openable.
 type AgentWatchPageProps = {
   /** 「项目」tab 是不是当前 tab。手机壳里这张页常驻在横滑分页器里,切走时也挂着。 */
   active: boolean
@@ -92,6 +94,7 @@ export function AgentWatchPage({
 
   useBackLayer(goBack, active)
 
+  // #6730 The adjacent swipe preview must show the Projects root. A hidden timeline should no longer keep its session subscription.
   // 隐藏时回根页，让相邻标签的滑动预览和会话订阅反映实际位置。
   useEffect(() => {
     if (!active && route.name !== 'projects') navigate([{ name: 'projects' }], 'replace')
@@ -111,6 +114,7 @@ export function AgentWatchPage({
     const group = isPhoneDevice(host) ? result?.birthGroup : undefined
     if (group?.status === 'failed') {
       log.error({ deviceId: host.device_id, sessionId: session.conversationId, chatId: group.chatId, reason: group.error ?? null }, 'phone agent created but group join failed')
+      // 群满／已解散等已知拒绝报具体原因；只有认不出的才显示通用错误。
       const denial = groupJoinDenialKey(group.error)
       if (denial) toast(tWorkspace('groupJoinDenied'), 'error', tMessaging(denial))
       else toast(tWorkspace('groupJoinFailed'), 'error', messageForUser(group.error))
@@ -162,6 +166,7 @@ export function AgentWatchPage({
       onCreate={() => setRoute({ name: 'create' })}
       onOpenSession={(deviceId, session) => {
         // 用户打开会话才请求状态提醒权限。
+        // A startup permission prompt invites denial before the person has chosen a session to watch.
         requestAlertPermissionOnce()
         setRoute({ name: 'timeline', deviceId, session })
       }}

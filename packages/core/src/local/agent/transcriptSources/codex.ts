@@ -35,6 +35,7 @@ function codexContext(entry: Record<string, unknown>, record: CodexRecord): Cont
   return { loaded, refs: record.item?.kind === 'tool_call' ? contextToolRefs(record.item.name, record.item.input) : [] }
 }
 
+// 24 份真实 rollout 各只有一条 session_meta，不能像 Claude 那样逐行寻找通用元数据。
 // 导入清单和会话时间线共用 readCodexRecord。每份 rollout 有一条 session_meta，
 // 对话在 response_item 的 payload 中，以 input_text / output_text 区分收发。
 
@@ -191,6 +192,7 @@ function readMcpCall(item: Record<string, unknown>): Extract<CodexRecordItem, { 
 
 // response_item 和 event_msg 都记录了对话正文。取前者避免重复，将后者用于回合边界、
 // 原生文件操作、子代理活动和 code mode 中只由 McpToolCall 记录的真实 MCP 调用。
+// In 40 local rollouts, response_item/message and event_msg/agent_message each recorded 242 assistant messages. Reading both makes duplicate bubbles.
 export function readCodexRecord(entry: Record<string, unknown>): CodexRecord {
   const payload = asRecord(entry.payload)
   const event = entry.type === 'event_msg' ? payload?.type : undefined

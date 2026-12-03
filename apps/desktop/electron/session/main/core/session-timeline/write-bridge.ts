@@ -35,6 +35,11 @@ export class SessionWriteError extends Error {
   }
 }
 
+/**
+ * 写侧目标就是一条**完整的** `Conversation`。
+ * ❌ 不收「够用的那几个字段」再 `as Conversation` —— 注入路径读的是这个类型，
+ * 它哪天多读一个字段，投影版给出的是 undefined 而类型说它在。
+ */
 export type SessionWriteTarget = Session;
 
 function errorMessage(error: unknown): string {
@@ -268,7 +273,7 @@ export function questionAnswerText(questions: readonly SettlementQuestion[], ans
   if (invalid) throw new SessionWriteError('answer_invalid', invalid);
   const lines = questions.map((question, index) => {
     const { selected, other, skipped } = answers[index];
-    // Shared validation accepts an explicit skip. A terminal single-choice reply still requires an answer.
+    // 多选一项都不勾是合法回答;单选必须有一个选项或自己写的一段。
     if (skipped && !question.multiSelect) {
       throw new SessionWriteError('answer_invalid', `第 ${index + 1} 题没有回答`);
     }

@@ -83,6 +83,7 @@ export function withSubagentSources(
         sink?.onEntries(slice);
       }, () => stopped, pause);
     }
+    // A child can receive new entries after its slice finished. Flush those buffers before live delivery resumes.
     held = null;
     for (const { entries, delivered } of waiting.values()) {
       const rest = entries.slice(delivered);

@@ -17,6 +17,7 @@ export function createSessionInboxHost({
   getSessionpageLocalDelivery: () => Pick<SessionpageLocalDeliveryRouter, 'sessionLive'>
   createDeviceSessionpageBridge: () => Parameters<typeof agentInboxDepsFromBridge>[0]['runtimeBridge']
 }) {
+  // #7225 登录态丢失（含续期被拒）由 kickInboxWhenAuthed 记录，不拖住触发它的启动脚步。
   // 读者入口共用，每次拉取用当时的登录态。
   function kickInboxForAgent(agentUserId: string, trigger: string, bootTaskId = ''): void {
     void kickInboxWhenAuthed({
@@ -68,6 +69,7 @@ export function createSessionInboxHost({
     if (trigger === 'session-live') getSessionpageLocalDelivery().sessionLive(sessionId)
     kickInboxForAgent(agentUserId, trigger)
     void (async () => loadEmdashBridge()?.drainSessionMessageOutboxById(sessionId))().catch((error: unknown) => {
+      // ❌ Log a failed queue operation. Losing the first turn can leave the session stuck starting.
       createLogger('sessionpage/deliver').error(
         { sessionId, agentUserId, trigger, err: error instanceof Error ? error.message : String(error) },
         '会话可用时排 outbox 失败:排队的首轮送不出去,这条会话会僵在启动态',

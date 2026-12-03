@@ -30,7 +30,10 @@ export interface FileRevision {
   workspace?: { path: string; parent_id: string | null; created_at: string | null; updated_at: string | null; created_by: string | null; source_message_ids: string[] }
 }
 export type FilePreview = { sha256: string; size_bytes: number; content_type: string }
-/** The uploader claims the digest. Readers refuse mismatched bytes before delivery, save or display. */
+/**
+ * A file's sha256 is its uploader's claim (the server names the object after it and never hashes it). Bytes that do not
+ * match the pinned sha are refused whole: nothing is delivered, saved or shown.
+ */
 export class FileIntegrityError extends Error {
   readonly code = 'integrity_failed'
   constructor(what = 'File') { super(`integrity_failed: ${what} SHA-256 mismatch`) }

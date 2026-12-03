@@ -27,10 +27,13 @@ type CreateLocalProjectParams = {
   initGitRepository?: boolean;
   createDirectory?: boolean;
   /** Import may accept non-Git folders without initializing them. */
+  // #2358 Most imported local sessions measured were in non-Git folders. Requiring Git would exclude them; initializing Git would modify the user's folder.
   allowNonGit?: boolean;
   /** Imports reuse projects already registered at the repository root. */
+  // Import often starts in a directory already registered as a project; reuse it instead of inserting a duplicate.
   reuseExisting?: boolean;
   /** Keep the original cwd so Claude can find imported sessions by directory. */
+  // Normalizing to the repository root breaks Claude --resume: Claude stores sessions under the escaped original cwd.
   exactPath?: boolean;
   /** Automatically registered app-owned directories are workspaces. Manually added directories are projects. */
   automatic?: boolean;
@@ -81,6 +84,7 @@ function prepareLocalProjectDirectory(params: CreateLocalProjectParams): CreateP
 
 async function registerLocalProject(params: CreateLocalProjectParams, gitInfo: LocalProjectGitInfo): Promise<CreateProjectResult> {
   // Register the project and its root atomically before opening or publishing it.
+  // A root registration failure must not leave an empty project. The transaction does not touch its files.
   const projectId = params.id ?? randomUUID();
   let project: LocalProject;
   try {
@@ -126,6 +130,7 @@ function keepsExactProjectPath(params: CreateLocalProjectParams): boolean {
 
 export async function createLocalProject(input: CreateLocalProjectParams): Promise<CreateProjectResult> {
   const params = { ...input, path: canonicalPath(input.path) };
+  // #609 A person explicitly adding an existing app-owned directory promotes it to a project (owner 10-28), even if it is the home directory.
   if (!params.automatic) {
     const kept = await getLocalProjectByPath(params.path);
     const claimed = claimExistingWorkspace(kept);
@@ -146,7 +151,7 @@ export async function createLocalProject(input: CreateLocalProjectParams): Promi
     gitInfo = { ...repositoryResult.data, rootPath: canonicalPath(repositoryResult.data.rootPath) };
   }
 
-  // A folder belongs to one project. Restore or reattach it before creating another project.
+  // #7341 A folder belongs to one project. Restore or reattach its existing owner.
   const root = gitInfo.rootPath;
   const attached = await getProjectOwningAttachedFolder(root);
   const atPath = await getLocalProjectByPath(root);

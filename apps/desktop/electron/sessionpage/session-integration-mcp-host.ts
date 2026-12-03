@@ -18,10 +18,12 @@ export function installSessionIntegrationMcp({ getAuthProvider, persistence, log
   const readAuth = () => requireRuntimeAuth(getAuthProvider()!, 'gugu integration MCP bridge')
 
   // 登录后始终挂转发 server，连接集成时通知工具变化。对端地址和用户令牌留在宿主。
+  // Only integrations using managed MCP authorization can be forwarded. Other integration families are not MCP servers.
   async function serversFor(grantKey: string, subjectId: string): Promise<AcpMcpServer[]> {
     if (!getAuthProvider()) return []
     try {
       const integrations = (await connectedSessionIntegrations()).map(entry => entry.integrationId)
+      // Distinguish an integration that was never supplied from one the agent could not connect to.
       logger.info({ grantKey, integrations }, 'integrations available to this session')
       const { userId } = await readAuth()
       return await buildIntegrationBridge(ensureHost(), grantKey, userId, subjectId, async () => {

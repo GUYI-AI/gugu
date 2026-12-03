@@ -52,6 +52,7 @@ export function getDesktopClosureHost({
   if (!bridge) throw new ClosureFailure('closure_storage_unavailable')
   return desktopClosureService() ?? setDesktopClosureService(bridge.createDesktopAccountClosureHost({
     profileBinding: profileBinding(),
+    // Undefined means the window has yet to report identity. Null means it confirmed sign-out.
     currentOwner: async () => pushedHumanAuth() === undefined ? undefined : humanAuthUserId(),
     async stopOwner(ownerId) {
       if (!sessionLifeBooted()) throw new ClosureFailure('closure_not_prepared')

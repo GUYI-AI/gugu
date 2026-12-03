@@ -205,6 +205,7 @@ function interruptIdle(state: Extract<Life, { kind: 'dormant' | 'failed' }>, eve
     }
     case 'archive': return [seal({ kind: 'archived' }), [...teardown(), ...archivedRows(q), { e: 'write-hold', hold: null }, { e: 'end-dependents' }]]
     case 'delete': return [seal({ kind: 'archived' }), [...teardown(), { e: 'end-dependents' }, { e: 'remove' }]]
+    // 2026-10-02: switching away from a delisted model must be able to recover a failed session.
     // A new configuration clears a failed run's leftovers before the session restarts.
     case 'reconfigure': return state.kind === 'failed'
       ? [seal({ kind: 'dormant', hold: null, lastExit: null }), [...teardown(), { e: 'write-hold', hold: null }]]

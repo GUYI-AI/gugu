@@ -15,6 +15,7 @@ type NativeLeg = readonly [leg: string, run: () => void]
 
 // Reap host processes first, then main's native legs, continuing after a failed leg.
 // #5163 Append the probe synchronously so it survives immediate process exit.
+// ❌ A native leg cannot rely on its own exit hook. Add it to the central reap list, and keep processing the list if one leg fails.
 export function createNativeLegReap(deps: { logDir: string; serverMode: boolean; logger: ExitLogger; legs: () => readonly NativeLeg[] }): (label: string) => void {
   return (label) => {
     const reap = (leg: string, run: () => void) => {
@@ -97,6 +98,7 @@ export function createStartupFailureHandler(deps: {
 }): (error: unknown) => void {
   // #3890 Release the singleton lock on a failed boot when there is no usable UI yet.
   // #6295 A hidden window only counts after loading its contents.
+  // Without this handler a boot rejection only logged, leaving an unusable process holding the singleton lock. Another launch could not recover it.
   return (error) => {
     deps.logger().error({ err: error }, '启动链失败')
     if (deps.contentsRequested()) return

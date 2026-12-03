@@ -781,6 +781,7 @@ async function provisionLocked(
 ): Promise<ProvisionedSessionpageAgent> {
   const env = deps.env ?? process.env
   // Task-home and cloud sessions have no project group in the product model.
+  // Spec ⑨: an implicit task-home or cloud session has no project in the UI; its agent is a DM contact.
   const projectId = groupProjectIdFor(info.projectId, env)
   const mark = provisionStage(`session ${info.sessionId}`, Date.now())
   mark('provision-begin', { providerId: info.providerId, surface: info.surface })
@@ -1235,6 +1236,7 @@ async function runCloudProvision(job: CloudProvisionJob, log: ReturnType<typeof 
   let minted: ProvisionedSessionpageAgentOneTrip
   for (let attempt = 0; ; attempt++) {
     try {
+      // #5331 One cloud trip owns identity, name dedupe, and project-group reconciliation; failures stay visible in the job.
       minted = await job.oneTrip({
         supabaseUrl: getSupabaseUrl(),
         anonKey: getSupabaseAnonKey(),

@@ -51,6 +51,7 @@ export async function initializeSessionHostProxy(): Promise<void> {
 export function startSessionHostReconciliation(): void {
   // @@@3130 GitHub account reconciliation stays lazy to avoid a Keychain prompt at startup.
   void reconcileResourceSampler()
+  // Warm the bundled mise now so the first agent install need not pay its initial launch.
   void warmBundledMise()
   void ensureAgentDependenciesProbed(localDependencyManager).catch((error: unknown) => log.error('Failed to probe dependencies:', error))
 }

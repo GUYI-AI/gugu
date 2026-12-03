@@ -7,6 +7,7 @@ import { requiredIpcString } from './ipc-args'
 type ReloadBridge = Pick<typeof import('./sessionpage/emdash-main-bridge'), 'reloadEmdashSession'>
 
 // Reload from the persisted session settings and return the backend's original error.
+// #5160/#5157 A model or MCP choice that cannot change live is already persisted. Keep the original error: a shared attached adapter and a failed provider resume ask the person to take different next steps.
 export function createSessionReloadHandler(loadEmdashBridge: () => ReloadBridge | null) {
   return async (_event: IpcMainInvokeEvent, input: unknown) => {
     const row = (input ?? {}) as {
@@ -22,6 +23,7 @@ export function createSessionReloadHandler(loadEmdashBridge: () => ReloadBridge 
     const reason = row.reason === 'mcp-toggle' || row.reason === 'manual' || row.reason === 'permission-switch'
       ? row.reason : 'model-switch'
     const emdash = loadEmdashBridge()
+    // ❌ An unloaded bridge cannot reload the session. Returning success would show completion with no bytes delivered.
     if (!emdash) return { ok: false, error: 'session page module is not loaded; cannot reload the session' }
     try {
       const model = typeof row.model === 'string' ? row.model.trim() : ''
@@ -41,6 +43,7 @@ export function createSessionReloadHandler(loadEmdashBridge: () => ReloadBridge 
         ...(Array.isArray(row.mcpDisabledServers)
           ? { mcpDisabledServers: row.mcpDisabledServers.filter((v): v is string => typeof v === 'string') }
           : {}),
+        // The reload path owns permission validation. Pass the requested mode through so an unknown mode fails there.
         ...(row.permissionMode !== undefined ? { permissionMode: row.permissionMode as GuguPermissionMode } : {}),
         ...(row.contextChoice !== undefined ? { contextChoice: sessionContextChoiceSchema.parse(row.contextChoice) } : {}),
       })

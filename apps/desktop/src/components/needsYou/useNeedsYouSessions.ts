@@ -37,6 +37,7 @@ function needsYouSessionTime(row: NeedsYouSession): number {
 }
 
 // Use the sidebar's session sources. Count unseen needs; list failures and handled approvals until their state changes.
+// There is no per-task polling. Reading a failure removes it only from the count; handled approvals stay below open items.
 export function useNeedsYouSessions(): { rows: NeedsYouSession[]; count: number; attention: AgentAttention; error: string | null; loading: boolean } {
   const { user } = useAuth()
   const { devices, phones = [], loading: devicesLoading } = useDevicesStore()

@@ -141,6 +141,7 @@ export function listElectronRealtimeChannelRegistry(): ElectronRealtimeChannelRe
   )
 }
 
+// Physical subscriptions can go stale in sleep without a CHANNEL_ERROR. Resume must not wait for the reconnect backoff.
 /** Replace stale subscriptions immediately on host resume. */
 export async function reconnectElectronRealtimeChannels(): Promise<void> {
   await Promise.all([...registry.keys()].map(id => retryNow(id)))
@@ -189,6 +190,7 @@ function handleRegistryJoinFailure(
   // Persistent channels retry even the first join. One-shot callers can handle failure themselves.
   const shouldUnsubscribe = latest.unsubscribeOnStatus(status, err)
   const shouldReconnect = latest.reconnectOnStatus?.(status, err) ?? (!!latest.createChannel && !shouldUnsubscribe)
+  // A policy observer requires a fresh authenticated attempt; only legacy callers can reuse SDK rejoin.
   // Legacy callers without an observer may depend on SDK rejoin for attempts we leave in place.
   if (!latest.onUnavailable && (shouldReconnect || shouldUnsubscribe)) withdrawContinuity(latest)
   if (shouldReconnect && (latest.subscribedOnce || !shouldUnsubscribe)) {
@@ -205,6 +207,7 @@ function registrySubscribeStatusHandler(
   return (status: string, err?: Error) => {
     const latest = registry.get(id)
     // Ignore callbacks from a replaced channel, including CLOSED during intentional unsubscribe.
+    // A retired channel may emit CLOSED during its unsubscribe. Its delayed callback cannot own the replacement registration.
     if (!latest?.active || paused || latest.attempt !== attempt || latest.channel !== subscribedChannel) return
     const name = statusName(status)
     const joined = !err && (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED'))
@@ -332,6 +335,7 @@ async function replacePhysicalChannel(id: string): Promise<void> {
     return
   }
   // Wait for the socket before joining so retries cannot pile up in the SDK send buffer.
+  // A disconnected socket buffers joins. Retrying while disconnected would flush every buffered join on reconnect.
   if (!fresh.client.realtime.isConnected()) {
     fresh.client.realtime.connect()
     fresh.reconnectTimer = setTimeout(() => { void retryNow(id) }, SOCKET_WAIT_MS)

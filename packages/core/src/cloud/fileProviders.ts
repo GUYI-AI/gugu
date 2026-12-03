@@ -208,7 +208,8 @@ export function cloudFileProviders(deps: {
   const read = async (revision: FileRevision, context: FileContext, encrypted: boolean, destination?: FileSink): Promise<FileBytes> => {
     const ref = revisionRef(context.ref, revision)
     const size = encrypted ? ciphertextSize(revision.size_bytes) : revision.size_bytes
-    // Older servers omit the combined lease and version acknowledgement.
+    // A server that knows `download_request_id` answers `download` (the lease, once the copy is ready) and checks the
+    // version in the read acknowledgement, which a read for display does not wait for. Older servers answer neither.
     let lease: Download | undefined, combined = false, direct = false
     const waitForTransfer = () => withBoundedOperation(600_000, () => new Error('File device is unavailable or its transfer timed out'), async timeout => {
       const waiting = { ...context, signal: anySignal([context.signal, timeout]) }
@@ -216,6 +217,7 @@ export function cloudFileProviders(deps: {
       for (;;) {
         waiting.signal.throwIfAborted()
         const state = await request(waiting, 'file-request', { ref, as: context.actor.actorId, request_id: requestId, download_request_id: downloadRequest }) as { status: string; transfer_status: string; transfer_declined?: string | null; host_label?: string | null; host_online?: boolean; download?: Download | null }
+        // A request ended with a reason (the holder declined it, or the server refused the holder) stops now, with that reason.
         if (state.status === 'ready' && state.transfer_status === 'retired' && state.transfer_declined) throw relayRefusedError(state.transfer_declined)
         if (state.status !== 'ready' || state.transfer_status === 'retired') throw new Error('File transfer is no longer available')
         if (state.transfer_status === 'ready') {
@@ -223,6 +225,7 @@ export function cloudFileProviders(deps: {
           if (state.download) accept(state.download)
           break
         }
+        // Only the device that keeps this version can send it: say so instead of waiting while it is offline.
         if (state.host_online === false) throw new Error(`${state.host_label?.trim() || 'The computer that keeps this file'} is offline. This file opens when it is back online.`)
         await new Promise(resolve => setTimeout(resolve, 700))
       }
@@ -249,6 +252,8 @@ export function cloudFileProviders(deps: {
       async (renew, origin) => !renew && !origin && lease ? { lease, direct } : sign(renew, origin),
       () => objectTransport(context), session, context.signal, context.progress, revision.legacy_object ? 1 : DOWNLOAD_LANES)
     const source = openSource()
+    // @@@save-through-cache - a save to disk reads through the same chunk cache as a read for display, so a read that dies
+    // halfway (the process stops, the retry window runs out) resumes from the chunks it has; once it ends they are dropped.
     const adoptStagedRead = (sink: FileSink, writing: FileSink): FileSink | undefined => {
       // @@@adopt-staged-file A checked plaintext staging file can move into the sink without another write.
       const chunks = Math.max(1, Math.ceil(revision.size_bytes / FILE_CHUNK_BYTES)), staging = deps.cache
@@ -258,6 +263,7 @@ export function cloudFileProviders(deps: {
           const staged = await staging.take!(key, chunks)
           const adopted = staged !== null && await sink.adopt!(staged).then(() => true, (error: { readonly code?: unknown } | null | undefined) => { if (error?.code !== 'ENOENT') throw error; return false })
           if (adopted) return writing.commit()
+          // Another read of this same file ended first and took or cleared the chunks: read once more, into the sink.
           const again = openSource()
           try { return await copyVerifiedFile(revision, again, writing, context.signal) } finally { await again.dispose() }
         },
@@ -269,6 +275,7 @@ export function cloudFileProviders(deps: {
       dataKey?.fill(0)
       if (lease) delete lease.key
       await source.dispose()
+      // The sink holds the bytes once read. Only an interrupted or abandoned read keeps its chunks, to resume from them.
       if (!source.interrupted() && !context.signal?.aborted) await deps.cache.clear(key)
       else await deps.cache.rest?.(key)
     }
@@ -294,6 +301,7 @@ export function cloudFileProviders(deps: {
         if (current.status !== 'ready') throw new FileReadRevokedError(current.status === 'gone' || current.status === 'expired' ? current.status : 'access')
         if (current.sha256 !== revision.sha256 || current.size_bytes !== revision.size_bytes || !sameLegacyObject(revision, current)) throw new FileReadRevokedError('revision')
       }
+      // Bounded, so a stalled request cannot keep a shown read up; one retry for a transient failure, never for a refusal.
       const acknowledgeVersion = (downloadId: string) => withBoundedOperation(ACKNOWLEDGEMENT_MS, () => new Error('File read acknowledgement timed out'), async timeout => {
         const acknowledging = { ...context, signal: anySignal([context.signal, timeout]) }
         for (let attempt = 0; ; attempt++) {
@@ -330,6 +338,7 @@ export function cloudFileProviders(deps: {
       advertised(signed); lease = signed.lease
       return { lease, direct: signed.direct }
     }
+    // Read in chunks like every reader: a preview may be larger than one chunk (a 560 px PNG of a photo is ~1 MB).
     const source = remoteSource(preview.size_bytes, key, uncached, sign, () => objectTransport(context), session, context.signal)
     try {
       const blob = await snapshotBlob(source, preview.content_type)
@@ -350,6 +359,7 @@ export function cloudFileProviders(deps: {
     temporary: (revision, context) => read(revision, context, true),
     async preview(revision, context, full) {
       if (revision.content_type.startsWith('video/')) {
+        // A video kept on a machine has no preview of its own: it is read whole, like the file it is.
         if (revision.source !== 'managed-object') throw new Error('Local media preview is unavailable')
         const signed = await download(context, { ref: revisionRef(context.ref, revision), as: context.actor.actorId, request_id: crypto.randomUUID() }, !revision.legacy_object)
         const lease = signed.lease
@@ -361,6 +371,7 @@ export function cloudFileProviders(deps: {
         return { url: lease.url, expiresAt } // Every renewal goes through the same ACL and quota signer.
       }
       if (!revision.content_type.startsWith('image/')) throw new Error('File has no media preview')
+      // An image shows the preview its sender uploaded with it; without one, the original, read like any file.
       return revision.preview ? readPreview(revision.preview, revisionRef(context.ref, revision), context) : snapshotBlob(await full(), revision.content_type)
     },
     expiredPreview: (preview, context) => readPreview(preview, context.ref, context),

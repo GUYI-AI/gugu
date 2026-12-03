@@ -92,6 +92,7 @@ export function createAccountRevisionRuntime(
     retryTimer = null
   }
 
+  // A wake says new data arrived; it does not retry a failed read. Without this retry, new messages could stay hidden indefinitely.
   // An unsuccessful drain restarts at the last committed cursor after backoff.
   const scheduleRetry = (error: unknown) => {
     const delay = DRAIN_RETRY_DELAYS_MS[Math.min(retryAttempt, DRAIN_RETRY_DELAYS_MS.length - 1)]!
@@ -225,11 +226,13 @@ export function createAccountRevisionRuntime(
     caughtUp = true
   }
 
-  // A notification whose head is covered by the cursor needs no network request.
+  // @@@head-aware-wake A covered broadcast head needs no sync_since round trip (#5394 saw 15 redundant requests).
   const scheduleWake = (head: string | null = null) => {
     if (!active) return
     if (head !== null && isCovered(head, readCursor())) return
     wakePending = true
+    // @@@5649 Keep the highest pending head; only pull again when uncovered or unknown.
+    // Unconditional catch-up cost two ~400 ms round trips for a single read receipt.
     if (draining) {
       if (head === null) unknownHeadPending = true
       else pendingHead = pendingHead === null ? head : maxRevision(pendingHead, head)

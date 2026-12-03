@@ -190,7 +190,8 @@ function detailBandHeight(text: string, width: number, ctx: MeasureCtx): number 
   return Math.min(6, lines) * DETAIL_LINE_H + 2 * DETAIL_PAD_Y;
 }
 
-// Stop and send-failed reasons already describe the whole outcome. Other errors retain the turn label.
+// A stop reason already says which turn and who stopped it. Adding “turn cancelled” made the badge
+// say the same thing twice. Send failures name the whole outcome too; other errors retain a label.
 function badgeParts(
   outcome: TranscriptTurnOutcome,
   translate: ChatTranslator
@@ -278,6 +279,7 @@ function outcomeLaneLayout(data: TurnOutcomeItem, ctx: MeasureCtx) {
 export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>({
   kind: 'turn-outcome',
   // The outer margin leaves room for the preceding text without increasing row height.
+  // Upstream uses a 12 px gap. Keep that breathing room in the outer margin instead of changing the row's measured height.
   margin: { top: 8, bottom: 4 },
   vars: { rowH: ROW_H },
 

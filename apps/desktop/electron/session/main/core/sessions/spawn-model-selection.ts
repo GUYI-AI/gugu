@@ -5,7 +5,8 @@ import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { isHarnessModelChoice, listLocalModels } from '../agents/session-discovery';
 import { listLocalPlatformModels } from '../agents/session-platform-model-catalog';
 
-/** Resolve a choice from session_list_models. A platform choice must be available for this harness and transport. */
+/** The same platform: prefix is used by session_list_models and both pickers. Check the actual
+ * harness and transport catalogue so a platform-labelled choice cannot silently bill a BYOK key. */
 export async function resolveSpawnModelSelection(
   provider: AgentProviderId,
   transport: SessionRuntime,
@@ -23,6 +24,7 @@ export async function resolveSpawnModelSelection(
 
   if (platformModelId) {
     const listed = platform.models.find((model) => model.id === requestedModel);
+    // #7056 A listed model can still be unavailable to this account tier. Reject it before creating a session that would fail when issuing credentials.
     if (listed?.requires_membership) {
       throw new Error(
         `model '${requestedModel}' needs a Gugu membership; pick a model without requires_membership from session_list_models`,
@@ -37,8 +39,11 @@ export async function resolveSpawnModelSelection(
     );
   }
 
+  // #4366 Read receipts expose a bare platform id. Reusing it at spawn could spend the user's key without validation.
   // Probe the harness only for a bare id that collides with a platform option.
+  // Only a name collision justifies probing the harness; other own-model aliases must not pay for a cold start on spawn.
   const asPlatformOption = platform.models.find((model) => platformModelIdFromOption(model.id) === requestedModel);
+  // session_list_models exports this as source: harness. Its bare spelling must be accepted back when both lists contain it.
   if (asPlatformOption) {
     const catalog = await listLocalModels(provider, { transport });
     if (!isHarnessModelChoice(catalog, requestedModel)) {
@@ -50,6 +55,7 @@ export async function resolveSpawnModelSelection(
   return { kind: 'harness', model: requestedModel };
 }
 
+// #7199 Naming another harness does not choose a new billing route. Previously an assistant's child fell back to an unconfigured BYOK account.
 /** A different harness can inherit the caller's platform option if its catalog lists it without a membership gate. */
 export async function carriedPlatformModel(
   callerPlatformOptionId: string | null | undefined,
@@ -63,6 +69,7 @@ export async function carriedPlatformModel(
   return listed && !listed.requires_membership ? { kind: 'gugu', modelId } : null;
 }
 
+// #6264 Phone and remote New Agent share this parser. The picker already classified a bare id into the harness group.
 /** A bare choice in the harness picker is BYOK. An absent choice keeps the agent-level default. */
 export async function resolveCreateModelChoice(
   provider: AgentProviderId,

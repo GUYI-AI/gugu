@@ -305,6 +305,7 @@ export function EmdashSessionFrame() {
   const hostRef = useRef<HTMLDivElement>(null)
   const mountRef = useRef<HTMLDivElement | null>(null)
   // 会话页首次冷加载期间显示加载动画，内容挂上后收起。错误卡留给资源或 renderer 启动失败。
+  // The owner removed the wall-clock fallback: cold loading may take several seconds or more, and the app normally prewarms this page. A slow boot alone is not an error.
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   // 网页版:无头宿主的连接状态;桌面版恒为 null(桥在 preload 里,没有"连接"这回事)。
   const connection = useSelect(hostConnection, (value) => value, Object.is)

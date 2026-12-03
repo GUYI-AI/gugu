@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 /**
  * `f.applyFrom(snapshot, next)` (摩擦单 F59) diffs the text the App read against its rewrite,
  * by line and then by code point. The live text supplies positions by Yjs identity.
+ * A prefix/suffix diff against live text mistakes other people's edits for deletions (L7 S12: 12 of B's 15 letters vanished).
  * Deletions remove only surviving snapshot letters. Insertions go before the following
  * snapshot letter, after anything others added in the gap. Unchanged text keeps its identity.
  */

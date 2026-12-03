@@ -12,6 +12,7 @@ type StartupMaintenanceLog = { log: (message: string) => void; error(message: st
 
 export async function reapDesktopStartupEngines(log: StartupMaintenanceLog): Promise<void> {
   // Reap before spawn. Ownership and endpoint checks protect live groups; cleanup failures leave startup running.
+  // @@@2125/@@@2146 Keep cleanup ahead of engine spawn so an interrupted reap cannot race the new engine. The ownership and endpoint checks protect other live hosts.
   try {
     const { info, warning } = describeReapSummary(await reapResidualEngineGroupsOnce(createReapDeps()))
     if (info) log.log(info)
@@ -34,6 +35,7 @@ export async function removeRetiredDesktopCodexRuns(log: StartupMaintenanceLog):
 
 export function sweepDesktopStartupSettings(reportError: StartupMaintenanceLog['error']): void {
   // @@@2503 Remove abandoned settings files asynchronously; live writers' settings stay in place.
+  // A hard-killed process can leave a relay credential in 0600 settings. Another process of the same user can still read it until expiry.
   void sweepStalePlatformSettingsFiles().catch(err => reportError('[sessionpage] stale settings sweep failed:', err))
 }
 

@@ -10,6 +10,7 @@ import { followLink } from '@/lib/guguLinks';
 import { notify } from '@/lib/notices';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 
+// Gugu links follow the chat behavior; the host handles other links. If neither opens it, tell the user.
 function openPreviewLink(href: string, onLink: (href: string) => boolean) {
   if (followLink(href) || onLink(href)) return;
   notify({ tier: 'error', title: translateSessionMessage('attachmentViewer.linkUnavailable', { href }) });
@@ -20,7 +21,9 @@ export function HtmlPreviewSurface({ fileName, url, document: pageDocument, onLi
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(url);
+  // The preview stays in an opaque sandbox; scroll and link messages do not grant same-origin access.
   const frames = useRef(new Map<string, HTMLIFrameElement>());
+  // Key readiness by frame. The inline ref can run again on any render, independently of a frame's restore reply.
   // A frame blocked by its CSP cannot apply document zoom, so fall back to window zoom.
   const scripted = useRef(new WeakSet<HTMLIFrameElement>());
   const { zoom, setZoom } = useFileZoom('html', rootRef, command => {

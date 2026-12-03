@@ -19,6 +19,7 @@ import { Sheet } from '../ui/Sheet'
 import { SshPromptCard } from './addServer/SshPromptCard'
 
 // For servers installed by this computer over SSH, show the installation and signed-in accounts first.
+// #6264 Name every signed-in account before consent; one machine's uninstall affects all of them.
 // Once confirmed, archive host sessions and remove the installation while retaining account data.
 
 const log = rendererLogger('devices')

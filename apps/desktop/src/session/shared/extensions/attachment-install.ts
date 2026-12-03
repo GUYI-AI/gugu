@@ -134,7 +134,9 @@ interface AttachmentInstallRequest {
 }
 
 /**
- * Consent covers declared capabilities supported by this host. Every host can grant network destinations.
+ * A manifest as one host can grant it (125 10-06): its capabilities cut to what that host can do — what its consent asks
+ * about, as its pages are given only that (capabilities = consented ∩ what the host can). A host that can grant none of
+ * them asks nothing, as for an App that asks for nothing. Network hosts stay: every host reaches the network.
  */
 export function grantableBy(manifest: ExtensionManifest, host: readonly ExtensionCapability[]): ExtensionManifest {
   const declared = manifest.permissions?.capabilities;
@@ -148,7 +150,10 @@ export function couldUpdateUnasked(publisher: string, installed: readonly Instal
 }
 
 /**
- * E-05: The install gate and update offers share this rule. A package from chat can replace any non-preinstalled App.
+ * E-05: a package from chat replaces whatever App of its id is here — a chat's, the market's, a folder's, one whose origin
+ * was never kept — except one gugu ships (`preinstalled`), which no other package replaces (extensions-service). The
+ * install's own gate (`clickedPlan`), and what a card or a group's panel offers (`cardOffer`, `groupUpdateFor`), so
+ * neither promises an update the install would refuse — nor stays silent about one it would make.
  */
 export function replaceableFromChat(origin: AppOrigin | undefined): boolean {
   return origin !== 'preinstalled';
@@ -156,7 +161,8 @@ export function replaceableFromChat(origin: AppOrigin | undefined): boolean {
 
 export function attachmentInstallPlan(args: AttachmentInstallRequest): AttachmentInstallPlan {
   const plan = clickedPlan(args);
-  // F66: Unasked installs require a newer version of the same App with no new permissions.
+  // 摩擦单 F66 (主人 10-01): what nobody clicked for goes in only as an update — of the App of this identity installed
+  // here, to a later version, asking nothing new. Anything else waits for the person's click on the card.
   const { candidate, installed } = args;
   const update = plan.kind === 'install' && installed !== undefined && compareExtensionVersions(candidate.version, installed.manifest.version) > 0;
   return !args.unasked || update ? plan : { kind: 'held' };

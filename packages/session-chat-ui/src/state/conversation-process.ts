@@ -29,6 +29,7 @@ function conversationStopReason(items: readonly ChatItem[]): ChatMessage | undef
 export function conversationOutput(items: readonly ChatItem[], live = false): { reply: ChatMessage | null; said?: ChatMessage; sent: ChatMessage[]; rest: ChatItem[]; steps: ChatItem[]; silent: boolean; stopReason?: ChatMessage } {
   const spoken = items.findLast(isSpoken);
   const reply = items.findLast(confirmedSend) ?? spoken ?? null;
+  // Owner 10-28: Each sent message is a visible bubble from this turn. ❌ Do not fold these bubbles into the collapsed process.
   const sent = items.filter((item): item is ChatMessage => item !== reply && confirmedSend(item));
   const out = new Set<ChatItem>([...sent, ...(reply ? [reply] : [])]);
   // 发出去的那条已经是气泡了:它的 message_send 调用 ❌ 在过程里再画一遍同一句话(MBP 验收 10-28「完成」出现两次)。

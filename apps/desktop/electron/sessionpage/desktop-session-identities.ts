@@ -19,7 +19,8 @@ export async function localSessionPeers(
     listSessionFacts: () => emdash.emdashSessionpageSessionFacts(),
   })
 }
-// #5048 信封应带发信人昵称和咕咕号；解析失败时仍投递 from_id。
+// #5048 空身份表曾让聊天首轮、roster 直投、agent.create 首句把主人画成 user:<uuid>。
+// 由信封生产者解析昵称和咕咕号；失败留日志，照常投递 from_id。
 export function envelopeSenderIdentities(senderUserId: string, accessToken: string | undefined): Promise<Map<string, GuguIdentity>> {
   return resolveGuguIdsForInbox([senderUserId], accessToken).catch((error: unknown) => {
     createLogger('sessionpage/envelope').warn(

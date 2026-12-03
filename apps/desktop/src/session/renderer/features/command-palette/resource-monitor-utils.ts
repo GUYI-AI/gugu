@@ -116,6 +116,7 @@ export function sortAppProcesses(processes: ResourceAppProcess[]): ResourceAppPr
   });
 }
 
+// A task groups its agent PTY (task ID) and its lifecycle PTYs (workspace ID) in one bucket.
 function matchResourceSession(project: ReturnType<typeof appState.projects.projects.get>, scopeId: string) {
   const sessions = project?.mountedProject?.sessionManager.sessions;
   if (!sessions) return;

@@ -3,7 +3,8 @@ import type { MessageItem } from '../types/chat'
 
 // @@@system-notice 系统行用 client_message_id = `<种类>:<本条消息 id>:<载荷>`，核对中段来拒绝伪造。
 // `content` 给旧客户端和 agent，也是未知种类的默认显示；实时与历史消息共用同一列。
-// `member-joined` 带逗号分隔的入群者 id，`member-managed` 带操作者与对象，`webhook-changed` 带操作者。
+// `member-joined` (#6386) 由 chat_members 触发器无发送者写入，带逗号分隔的入群者 id。
+// `member-managed` 带操作者与对象，`webhook-changed` 带操作者。
 // `group-rules` 带 `set`（原文在 content 中）或 `cleared`，`agent-flood` 只有本条消息 id。
 // `turn-failure` 是宿主以失败 agent 的身份写入的 `AgentFailureReason`；`topic-opened` 二段式只带话题 chat id。
 

@@ -1,4 +1,5 @@
 // 单聊和群聊共用一行运行条，状态词供读屏，放不下的头像进 +N。
+// @@@1696 Owner 11-24 replaced visible “running” text with a glyph; keep the state in accessible labels. Owner 10-30 chose one row, with +N for overflow.
 import { useEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -58,6 +59,7 @@ const STYLE = `
 `
 
 /** 会话为运行条预留固定高度，显示和隐藏时内容不跳动。 */
+// Owner 10-25: reserve the running row so pill appearance, count and name length cannot shift the layout.
 const PILL_GAP_PX = 8
 export function RunningBarSlot({ children }: { children: ReactNode }) {
   return <div data-running-bar-slot="" className="flex h-[42px] shrink-0 items-center"><div data-running-bar-content="" className="w-full">{children}</div></div>

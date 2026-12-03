@@ -162,6 +162,7 @@ export function useSpendingPower(user: { id: string } | null): SpendingSnapshot 
       return { ...UNKNOWN_SNAPSHOT, state: 'error', balanceError: message(failure), windowsError: message(failure), activityRevision: revision }
     }
     const account = (reading as Extract<typeof reading, { state: 'value' }>).value
+    // An absent or unreadable plan leaves membership unknown. Only a known Free tier means free.
     const plan = account.plan ? membershipProjection(account.plan) : null
     return {
       state: 'value',

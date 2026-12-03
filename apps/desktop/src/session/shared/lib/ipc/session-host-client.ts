@@ -213,6 +213,7 @@ function trySend(runtime: SessionHostRuntime, message: HostWsClientMessage, kind
 }
 
 function sendHeartbeat(runtime: SessionHostRuntime): void {
+  // Device links treat a slow heartbeat reply as peer loss. Mark it separately from application traffic.
   if (runtime.pipe && runtime.state === 'open') trySend(runtime, { t: 'hb' }, 'heartbeat')
 }
 
@@ -340,12 +341,14 @@ function invalidateOpening(runtime: SessionHostRuntime): void {
 function onClosed(runtime: SessionHostRuntime, gen: number, reason: string, handoff = false): void {
   if (gen !== runtime.generation) return
   // 计划内换线立即重开,避免界面在退避期间显示断线。
+  // A planned replacement opens immediately. On 2026-10-27 the 1 s reconnect delay caused a visible flash on each open.
   const switching = handoff && runtime.state === 'open'
   runtime.pipe = null
   stopTimers(runtime)
   invalidateOpening(runtime)
   setState(runtime, switching ? 'switching' : 'closed')
   runtime.warn(switching ? 'session page host switched channel; opening a new window now' : 'session page host connection closed', { reason })
+  // Host windows belong to the old channel. Their in-flight calls fail locally and can be retried by their owners.
   failAll(runtime, runtime.failureText('hostConnectionLost'))
   if (switching) reconnectImmediately(runtime)
   else scheduleRetry(runtime)
@@ -376,6 +379,7 @@ function reconnectNow(runtime: SessionHostRuntime, request?: { automatic?: boole
  * 冻住只超过 frozenMs 时先发心跳,由设备连接的回包或 WebSocket close 判断。
  * 用 Date.now,设备深睡时仍计时。
  */
+// Judge silence from the peer heartbeat, not a blocked local event loop. A sleeping client cannot use its own missed watchdog ticks as evidence that the host failed.
 function dropIfSilent(runtime: SessionHostRuntime): boolean {
   const t = runtime.now()
   if (runtime.state !== 'open') return false
@@ -426,6 +430,7 @@ function beginHostOpening(runtime: SessionHostRuntime): Promise<void> {
   // taskhost.ready can identify a restart before the device advertises a version.
   const { open } = runtime
   runtime.unwatchPeer ??= open.watchPeerRestart?.(() => reconnectNow(runtime, { automatic: runtime.peerVersion() !== null })) ?? null
+  // Keep the channel in switching until replacement opens. A connecting state would make the UI report a reconnect.
   if (runtime.state !== 'switching') setState(runtime, 'connecting')
   const attemptPeerVersion = runtime.peerVersion()
   const gen = ++runtime.generation
@@ -457,6 +462,7 @@ function beginHostOpening(runtime: SessionHostRuntime): Promise<void> {
 
 function finishHostOpening(runtime: SessionHostRuntime, gen: number, opened: SessionHostPipe): Promise<void> | void {
   if (gen !== runtime.generation || runtime.disposed) {
+    // A superseded attempt waits for its successor instead of telling the caller the host is unreachable.
     opened.close()
     return connect(runtime)
   }
@@ -480,6 +486,7 @@ function finishHostOpening(runtime: SessionHostRuntime, gen: number, opened: Ses
 
 function failHostOpening(runtime: SessionHostRuntime, gen: number, attemptPeerVersion: string | null, error: unknown): Promise<void> {
   const code = (error as { code?: unknown } | null)?.code
+  // Refusals persist until a peer version changes; retrying the same endpoints cannot fix the protocol.
   const versionMessage = code === 'server_outdated' ? 'hostTooOld' : code === 'client_outdated' ? 'clientTooOld' : null
   // @@@open-abandoned:频道重订或宿主重启时立即重新开线,等待者跟上新开线。
   if (!runtime.disposed && (gen !== runtime.generation || code === 'channel_resubscribed' || code === 'host_restarted')) {
@@ -624,4 +631,5 @@ export function createSessionHostClient(open: SessionHostPipeOpener, options: Se
 }
 
 /** 设备连接每半拍发心跳,避免同拍的相位漂移让宿主漏掉整拍。 */
+// 设备连接没有自己的 ping。同频时相位漂移可让宿主整拍收不到心跳、误关活窗口；半拍留出余量。
 export const SESSION_HOST_CLIENT_HEARTBEAT_MS = HOST_WS_HEARTBEAT_MS / 2

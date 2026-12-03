@@ -24,6 +24,7 @@ type FileGroup = ReturnType<typeof sentFileGroups>[number];
 type SendCall = Extract<TranscriptItem, { kind: 'mcp-tool-call' }>;
 const settledReplies = [new WeakMap<TranscriptTurn, TranscriptTurn>(), new WeakMap<TranscriptTurn, TranscriptTurn>()] as const;
 
+// Without the identity cache, rebuilding a long transcript walks the receipts of every loaded turn.
 /** History replaces committed turns, so a projection can be cached by turn identity. */
 export function withSettledSentReplies(turn: TranscriptTurn, options: ReplyOptions = {}): TranscriptTurn {
   const cache = settledReplies[options.allDestinations ? 1 : 0];
@@ -69,7 +70,8 @@ export function withSentReplies(turn: TranscriptTurn, { allDestinations = false 
     const send = !file && sentAttachmentOf(item) ? null : deliveredText(item, file, source, allDestinations);
     if (!send) return;
     const id = 'id' in send ? send.id : sentMessageId(item), text = send.text.trim();
-    // In conversation layout a send and direct reply remain separate even when both say the same thing.
+    // Same words, separate outputs: deduplicating them hid the sent bubble and left only a
+    // completion badge in the process row (MBP acceptance, 10-28, sixth turn).
     if (!id || !text || (!allDestinations && texts.has(text)) || seen.has(id)) return;
     seen.add(id);
     const reply = project(item, send, id, file);

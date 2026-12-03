@@ -6,6 +6,7 @@ import { sessionEvents } from './session-events'
 import { sessionWorkspaceManager } from './session-workspace-manager'
 
 // The host reaps absent sessions and projects; archived sessions and hidden projects still exist.
+// @@@sessionpage This inventory is the session host's authority for its social-side projection. Archived sessions and hidden projects still count as present.
 export async function emdashSessionpageInventory(): Promise<{
   sessionIds: string[]
   projectIds: string[]
@@ -26,6 +27,7 @@ export function onEmdashSessionpageReapTrigger(
   cb: (reason: string, changedSessionId?: string) => void
 ): () => void {
   // Some singleton bindings initialize late in the packaged build. Report a failed subscription and keep the others.
+  // The packaged esbuild lazy ESM sections can leave sessionService undefined when the dev Vite build works. One failed listener must report its missing sync without aborting the backend; a dynamic import would cut off this CJS bundle.
   const offs: Array<() => void> = []
   const sub = (label: string, attach: () => () => void): void => {
     try {

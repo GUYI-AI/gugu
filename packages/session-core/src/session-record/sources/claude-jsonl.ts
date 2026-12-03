@@ -115,6 +115,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private primaryPath: string | null = null;
   /** 链条当前的末端记录。分叉串联只认它，所以要显式跟着走，❌ 别指望从 Set 里"最后一个"捞。 */
   private lastUuid: string | null = null;
+  // Verified on Claude 2.1.266: a continuation starts at the first turn or the latest compact boundary.
   /** Continuations copy from the first message or a compact boundary, whose UUID anchors the new file. */
   private anchors = new Set<string>();
   private stopped = false;
@@ -216,6 +217,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
   }
 
   /** Resume only if the saved chain tail still matches its file identity, size and mtime. */
+  // A changed fork tail means history may have been rewritten. Continuing at the old offset can silently omit the middle of the record.
   private async resumeRead(path: string, resume?: SessionRecordResume): Promise<boolean> {
     const data = resume?.data as ClaudeResumeData | undefined;
     if (!data || data.version !== CLAUDE_RESUME_VERSION) return false;
@@ -526,6 +528,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
   }
 
   /** A recorded Bash launch and its notification share a task ID; subagents use their own identity. */
+  // #5117 Phone readers have only the saved record, so decode both Bash task launch and completion to show and clear the background-command count.
   private backgroundTaskEntries(record: Record<string, unknown>, content: unknown, blocks: Array<Record<string, unknown> | null>, uuid: string): RecordEntry[] {
     const at = parseTimestamp(record.timestamp);
     const stamp = at !== undefined ? { at } : {};
@@ -591,6 +594,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     const candidates = await this.continuationCandidates(fromPath, visited);
     for (const candidate of candidates) {
       // Read only the first message before opening a candidate's whole file.
+      // Without this head check, opening one small session read 17 unrelated files (~125 MB) in a real transcript directory.
       const head = await readFirstMessageUuid(candidate.path);
       if (!head || !this.anchors.has(head)) continue;
       const continuation = await readContinuation(candidate.path, leaf);
@@ -606,6 +610,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
 
     // A continuation is newer. After compaction it may be smaller than its source.
     const names = await readdir(dir).catch(() => []);
+    // ❌ Do not filter this candidate list by size. A continuation after compaction often starts from the compaction point and is smaller than the old file.
     const candidates: Array<{ path: string; mtimeMs: number }> = [];
     for (const name of names) {
       if (!name.endsWith('.jsonl')) continue;

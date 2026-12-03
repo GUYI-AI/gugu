@@ -64,6 +64,7 @@ function workspaceCommands(projectId: string, sessionId: string, sessionView: Se
     },
     // ── Terminals ─────────────────────────────────────────────────────
     // 「终端」开关关着:命令面板和快捷键里都没有终端(设置 → 通用)。
+    // spec 会话页: 查看和新建终端都打开工作区页签，取代旧抽屉。
     ...(terminalEnabledSnapshot()
       ? [COMMANDS['session.viewTerminals'], COMMANDS['session.newTerminal']].map((command) => ({
           ...command,

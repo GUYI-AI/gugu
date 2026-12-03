@@ -11,10 +11,14 @@ type DeliveryBridge = Pick<typeof import('./emdash-main-bridge'), 'setLocalSessi
 
 export function installLocalSessionLiveHooks(emdash: DeliveryBridge, onSessionpageSessionLive: InboxHost['onSessionpageSessionLive']): void {
   // Install the shared PTY registry before rehydration so the host sees live/offline bindings.
+  // PTY and main are separate bundles; the ordinary Contacts router needs the live registration and actual provider callback from this shared bridge.
   emdash.setLocalSessionDeliveryBridge(withSessionLiveInboxKick(createLocalSessionDeliveryBridge(), onSessionpageSessionLive))
+  // S2b 读者触发③：TUI 转 live 时，九家 local-session TUI 的注入点在此刻可用。
   const onLive = ({ guguAgentUserId, sessionId }: { guguAgentUserId: string; sessionId: string }) =>
     onSessionpageSessionLive(guguAgentUserId, sessionId)
+  // #4896 If Claude never reaches tools/list before its deadline, pending deliveries get failed receipts instead of waiting indefinitely.
   // Codex becomes ready at thread ID; Claude becomes ready after gugu MCP tools/list.
+  // A new Codex TUI is not deliverable at provisioned. Its registry goes live once that TUI creates and owns a threadId.
   codexAppServerRegistry.setLiveHooks({ onLive })
   claudeSessionDelivery.setLiveHooks({
     onLive,

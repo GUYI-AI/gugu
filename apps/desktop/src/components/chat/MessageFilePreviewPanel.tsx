@@ -49,6 +49,7 @@ interface MessageFilePreviewPanelProps {
   loadingLabel?: string
   loadingFraction?: number
   actions?: MessageActionItem[]
+  // #7193 A machine-streamed mobile attachment may have no external URL. Hide system-open in that case.
   onOpenExternal?: () => void
   onBack?: () => void
   onClose: () => void
@@ -60,6 +61,7 @@ interface MessageFilePreviewPanelProps {
   folders?: readonly { name: string; open?: () => void }[]
   onEdit?: () => void
   unreadableAction?: ReactNode
+  // Owner 11-08 put this connection state in the header to keep the document free of an extra bar.
   connection?: ReactNode
   selectable?: FileTextSelection
   annotation?: Omit<HtmlPreviewAnnotationContext, 'toolbar'>
@@ -73,6 +75,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const { t } = useTranslation('messaging')
   const { translate } = useSessionMessages()
   const pane = useContext(PaneContext)?.pane, tabId = pane?.resolvedActiveTabId
+  // #2567 The toolbar and viewer share this panel’s zoom. A neighboring preview must keep its own.
   const [zoomView] = useState(createFileZoomView)
   const [annotationToolbar, setAnnotationToolbar] = useState<HTMLSpanElement | null>(null)
   const htmlAnnotation = kind === 'html' && !mobile ? annotation : undefined
@@ -104,8 +107,10 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       </DropdownMenu>} /> : null
   }
   function renderHeader() {
+    // The tab already owns the file title and close action. A second header would repeat both.
     if (tabbed && !mobile) return null
     if (mobile) {
+      // Mobile title metadata uses an extension and a known size. An unread size must not look like an empty file.
       const extension = /\.([A-Za-z0-9]{1,8})$/.exec(file.fileName)?.[1]?.toUpperCase()
       const meta = [extension, file.sizeBytes > 0 ? formatAttachmentSize(file.sizeBytes) : undefined].filter(Boolean).join(metadataSeparator())
       return <PaneHeader mobile divider title={<span className="gg-pane-title-stack">
@@ -139,10 +144,12 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     </>
   }
   function renderContent() {
+    // Short local reads can finish before a loading label is useful. Keep the content area quiet until the reader exposes progress.
     if (loading) return loadingQuiet ? quietPreview : <div style={statusStyle} data-testid="message-file-preview-loading">
       {loadingLabel ?? t('chatArea.filePreview.loading')}{loadingFraction !== undefined ? <progress className="gg-progress" value={loadingFraction} max={1} /> : null}
     </div>
     const unreadable = unreadableAction ? <div>{unreadableAction}</div> : null
+    // Offer a manual read again only after automatic recovery is exhausted.
     if (failure) return <div style={{ ...statusStyle, color: 'var(--danger-fg)' }}><p role="alert">{failure}</p>
       {onReadAgain ? <Button size="sm" variant="secondary" onClick={onReadAgain}>{t('chatArea.filePreview.readAgain')}</Button> : unreadable}</div>
     if (kind === 'video') return <video data-testid="message-file-preview-video" src={videoUrl} onError={event => onVideoError?.(event.currentTarget)} controls autoPlay playsInline className="block max-h-full w-full" />

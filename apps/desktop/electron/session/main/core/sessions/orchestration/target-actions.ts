@@ -23,6 +23,7 @@ import {
 import { stopSessionTransport } from '../session-transport-stop';
 
 /** The parent relation defines children, including a parent on another device. */
+// Owner 10-08: sessions merely dispatched by this agent do not belong to its child tree. Report the spawner as provenance only.
 function childrenOf(rows: SessionRow[], parentSessionId: string): SessionRow[] {
   return rows.filter((row) => sessionParentId(row) === parentSessionId);
 }
@@ -85,6 +86,7 @@ async function stopTargetSession(target: SessionRow, signal?: AbortSignal): Prom
   const { withdrawAll } = await import('../../asks');
   withdrawAll(target.id, 'agent-question');
   signal?.throwIfAborted();
+  // #6095 Stop writes its outcome before this read. A cached runtime summary could otherwise return the pre-stop state.
   // Report persisted state and summaries after the transport stops.
   const [fresh, summaries] = await Promise.all([projectSessionRows(target.projectId), readAcpSessionSummaries()]);
   const refreshed = fresh.find((row) => row.id === target.id);
@@ -102,6 +104,7 @@ export async function runTargetAction(
   const local = 'projectId' in caller ? caller : null;
   const callerSessionId = 'projectId' in caller ? caller.id : caller.sessionId;
   const actionName = action.action;
+  // The parent can live on another machine. Its children here are looked up by ID, without requiring a local parent row.
   if (actionName === 'children') return listChildren(rows, action.session_id ?? callerSessionId, signal);
   const target = action.session_id === undefined
     ? (actionName === 'get' ? local : null)
@@ -124,6 +127,7 @@ export async function runTargetAction(
       return stopTargetSession(target, signal);
     case 'archive': {
       // With live children the caller must choose the scope explicitly.
+      // Archiving is reversible in session history and leaves tasks and directories intact. Owner 2026-09-28 reserved irreversible deletion for the person.
       if (action.with_children === undefined) {
         const { members } = await familyOf(target.id);
         if (members.length > 0) throw new Error(`session has ${members.length} child session(s): pass with_children=true to archive them with it, or with_children=false to archive only this one and leave them running, no longer listed under it`);
@@ -136,6 +140,7 @@ export async function runTargetAction(
       return {
         session_id: target.id, archived: true, with_children: withChildren,
         children_archived: archived.length - 1,
+        // Children on unreachable machines stay untouched, and must be reported.
         ...(unreached.length > 0 ? { not_reached: unreached.map((machine) => machine.detail) } : {}),
       };
     }

@@ -10,6 +10,7 @@ import {
 } from './linux-notification-service'
 
 // @@@5641 Probe Linux D-Bus first: isSupported() can block main while the notification daemon is absent.
+// @@@5641 Confirm the Linux notification service asynchronously. Notification.isSupported can freeze the main thread for up to 120 s while the service is offline.
 export function createDesktopNotificationGate(notificationLogger: ReturnType<typeof createLogger>): ReturnType<typeof createNotificationGate> {
   return createNotificationGate({
     platform: process.platform,
@@ -48,7 +49,8 @@ interface AppNotificationHostDeps {
   notificationLogger: ReturnType<typeof createLogger>
 }
 
-// @@@5301 Electron's show event means the OS accepted the request; the banner may be disabled by OS settings.
+// @@@5301 On Electron 42+ macOS hands notifications to UNNotification. Calling show() can still produce failed
+// (e.g. an unsigned app or denied permission). The show event confirms OS acceptance, not an on-screen banner.
 const NOTIFICATION_OUTCOME_TIMEOUT_MS = 5000
 
 type NotificationOutcome = { shown: boolean; error?: string }
@@ -59,6 +61,7 @@ function awaitNotificationOutcome(notification: Notification): Promise<Notificat
       clearTimeout(timer)
       resolve(result)
     }
+    // If neither OS event arrives, report no confirmed display without inventing a rejection.
     const timer = setTimeout(() => settle({ shown: false }), NOTIFICATION_OUTCOME_TIMEOUT_MS)
     notification.once('show', () => settle({ shown: true }))
     notification.once('failed', (_event, error) => settle({ shown: false, error: String(error) }))
@@ -81,6 +84,7 @@ export async function showAppNotification(params: unknown, deps: AppNotification
   if (!(await notificationGate.usable())) return { success: true, displayed: false, unsupported: true }
   if (isTestMode) return { success: true, displayed: false }
 
+  // @@@5301 Omitting silent used to let the OS play a sound even when the person turned it off in the app.
   const notification = new Notification({ title: payload.title, body: payload.body, silent: input.silent === true })
   notification.on('click', () => clickNotification(payload))
   const result = await awaitNotificationOutcome(notification)
@@ -109,12 +113,15 @@ export function createNativeAppNotifications(deps: NativeAppNotificationDeps) {
   function showNative({ title, body }: { title: string; body: string }, label: string, click?: () => void): void {
     const notification = new Notification({ title, body })
     if (click) notification.on('click', click)
+    // @@@5301 Keep the OS rejection reason. A fire-and-forget call used to leave no trace when nothing appeared.
     notification.once('failed', (_event, error) => {
       notificationLogger.warn({ error: String(error) }, `[notification] ${label}提示被系统拒绝: ${error}`)
     })
     notification.show()
   }
 
+  // @@@close-to-tray-hint A close hides the window instead of quitting. Without a hint users thought it vanished.
+  // Persist the first notification in app-state.json so repeat closes stay quiet.
   async function maybeShowCloseToTrayHint(): Promise<void> {
     if (isTestMode || !(await notificationGate.usable())) return
     const state = readAppState()

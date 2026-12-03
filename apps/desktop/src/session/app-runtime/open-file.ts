@@ -363,8 +363,11 @@ export class OpenFile {
     });
     // Nor is it anyone in the file for the others: no local presence state at all.
     if (this.host.program) provider.awareness?.setLocalState(null);
-    // Authentication supplies this page's presence identity (F9). The service also sends compaction notices here (F71).
-    // A staged replica ignores them until taken. The service retries after its drain window and cooldown.
+    // Who this page is, as the file service says once it has authenticated this document connection:
+    // the same stamp it puts on this person's presence for everyone else (真源 §2.4, 摩擦单 F9).
+    // And the service's word about compacting it while it is open (摩擦单 F71). A staged replica is not the file's until
+    // taken: a `compact` that reaches it before then goes unanswered, the service gives up after its drain window and
+    // tries again after its cooldown — known, and harmless (L3's review).
     provider.on('stateless', ({ payload }: { payload: string }) => {
       if (this.provider === provider) this.fromService(payload);
     });
@@ -966,8 +969,12 @@ export class OpenFile {
   }
 
   /**
-   * 摩擦单 F62 / F84: Repeated JSON writes such as drawing strokes are presence, including during user activation.
-   * Count each map key or array path once per transaction. Y.Text edits, including whole text writes, are excluded.
+   * 摩擦单 F62 / F84: one position of a JSON file written frame after frame — a clock, a stroke being drawn — is state that
+   * belongs in presence, whoever is at the keys or the pointer (S19: a person drawing kept the page's user activation on,
+   * and the old "nobody typing" gate hid exactly that stroke). A position is `path.key` for a map, `path` for an array
+   * (an array assigned merges into the one there, so a stroke rewritten each frame lands as inserts on it), counted once
+   * per transaction however many events it made there; typing (Y.Text: text files, `$text` fields) is what text is for
+   * and never counts. Not covered: an App that replaces a whole text file every frame.
    */
   private countWrites(events: readonly Y.YEvent<Y.AbstractType<unknown>>[]): void {
     if (this.busySaid) return;

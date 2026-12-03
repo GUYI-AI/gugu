@@ -7,7 +7,8 @@ export function createDeviceSelfHost(options: {
   runtimeReady: () => boolean
   localDeviceId: () => Promise<string | null>
 }) {
-  // Capability probes fork subprocesses. Cache success and retry a failed probe.
+  // @@@cached-capabilities Probes fork subprocesses. Cache success only: pinning a transient error would keep
+  // every later heartbeat from writing capabilities until the process restarted.
   let cachedLocalCapabilities: Promise<DeviceCapabilities> | null = null
   function localCapabilitiesOnce(): Promise<DeviceCapabilities> {
     return (cachedLocalCapabilities ??= detectDeviceCapabilities().catch((error: unknown) => {

@@ -85,6 +85,7 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
   // 更新后的地址由适配给出:协议追加版本,srcdoc 换一版正文的名字;frame 不判断平台。
   const [revision, setRevision] = useState(0);
   const reload = useCallback(() => {
+    // A different host may only have been briefly unavailable. Retry registration instead of leaving a recoverable failure on screen.
     if (failed) setAttempt((n) => n + 1);
     else { registeredContentRef.current = null; setRevision((n) => n + 1); }
   }, [failed]);

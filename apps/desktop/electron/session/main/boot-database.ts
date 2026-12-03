@@ -29,14 +29,14 @@ export async function initializeSessionHostDatabase(): Promise<void> {
   await initializeDatabase()
   const { migrateCustomModelConnections, dropRemovedConnectionKeys } = await import('./core/agents/custom-models')
   migrateCustomModelConnections()
-  // #3428 Clear stored keys of removed connections without blocking boot.
+  // #3428 Marking a connection removed used to leave its key in encrypted storage. Retry cleanup on boot without blocking it.
   try {
     await dropRemovedConnectionKeys()
   } catch (e: unknown) {
     log.warn('failed to drop the keys of removed connections', e)
   }
   await runPendingAssistantProjectCleanup(true)
-  // #609 Reclassify managed directories as workspaces.
+  // #609 Reclassify app-managed directories as workspaces so their sessions appear in Tasks. Boot can retry safely.
   try {
     const demoted = migrateProjectKind(join(app.getPath('userData'), 'project-kind-migration.json'))
     if (demoted.length > 0) log.info('project-kind: app-kept directories are workspaces now', { demoted })

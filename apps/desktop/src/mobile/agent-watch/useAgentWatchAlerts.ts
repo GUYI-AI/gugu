@@ -26,6 +26,7 @@ import { announceAgentWait } from '@/lib/agent-wait/agent-wait-banner'
  */
 /** 人此刻正盯着的那条会话:它的「在等你」页头已经写着,再弹提示条就是同一件事报两遍。 */
 
+// Root mounting matters: the old timeline-only subscription was silent when someone watched machine or session lists, exactly where they needed the alert.
 type AgentWatchFocus = { deviceId: string; sessionId: string } | null
 
 let watchFocus: AgentWatchFocus = null

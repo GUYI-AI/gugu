@@ -277,6 +277,7 @@ function trimToolNode(given: ToolNode, limit: number, lean: LeanPage = false, fa
       if (blocks?.some(block => !TRANSPORTED_BLOCKS.has(block.type)))
         setField('contentBlocks', blocks.filter(block => TRANSPORTED_BLOCKS.has(block.type)));
     }
+    // Large outputs often sit on a child call, for example one command in a Bash group.
     const children = node.children;
     const trimmed = children ? trimToolNodes(children, limit, lean, facts) : children;
     if (trimmed !== children) setField('children', trimmed);

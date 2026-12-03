@@ -56,7 +56,9 @@ export function createDesktopSessionTuiHostContext(deps: DesktopSessionTuiContex
     emdash, provisionDeps, readAuthProvider, getMcpHost, sessionSocialBridge, runLocalSessionAction,
     getPlatformRecovery, loadEmdashBridge, reportMissingProject,
   } = deps
-  // Sidecar-backed TUIs report turn boundaries through this relay, without writing to the PTY.
+  // Sidecar-backed session-TUI legs (codex app-server, opencode serve) deliver over their own socket and
+  // publish turn boundaries back through this one relay; the host never writes to the PTY for them.
+  // 被打断的 stop 与等待边也走这一条;翻法只有 `relayTurnLifecycleEvent` 一处。
   const sessionpageProvisionDeps = {
     ...provisionDeps,
     onTurnLifecycle: ({ sessionId, providerId, projectId }: {
@@ -191,6 +193,9 @@ export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
     }
     // Reuse the token baked into a live sidecar; replacing it would revoke the one still in use.
     // Platform and provider work run together. Observe early rejections until Promise.all joins them.
+    // Platform model quota applies to whatever session-page agent is starting, so it wraps the
+    // provider-specific hook rather than being repeated inside each branch. A provider that
+    // needs no divert still gets its argv back unchanged, plus the relay environment.
     const hookStartedAt = Date.now()
     let platformMs = 0
     const platformPromise = sessionpagePlatformHooks.ptyPlatform(info).then((it) => {
@@ -213,12 +218,20 @@ export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
     }, 'pty sessionpage host steps')
     if (reusedHeld ? !override : Object.keys(platform.env).length === 0) return override
     if (override) {
-      // The visible TUI still needs login values even when inference stays in its sidecar.
+      // The app-server already got the relay and token when its process was built inside the
+      // hook. But the visible TUI runs codex's own login gate first — auth.json or a supported
+      // auth env var — and a platform-quota user has neither, so without this env it lands on
+      // the onboarding screen asking for an API key (owner hit this on the real rig). The TUI
+      // only draws the UI; inference stays in the app-server, and OPENAI_BASE_URL keeps any
+      // stray direct call on the relay where the token is single-model.
       const contract = findInjectionContract(info.providerId, 'tui')
       const clientArgs = contract && hasCredentialSink(contract, 'visibleClient', 'providerConfigArgs') ? platform.clientArgs : []
       return { ...override, args: [...override.args, ...clientArgs], env: { ...platform.env, ...override.env } }
     }
     return {
+      // The plain case: no divert, so the session is pinned by environment on its own argv.
+      // A provider with no divert still gets its own argv back — the override contract requires
+      // a command, and reconstructing one here would drift from the session backend's buildCommand.
       command: info.baseCommand,
       args: [...info.baseArgs, ...platform.clientArgs],
       env: { ...platform.env, ...platform.spawnEnv },
@@ -282,12 +295,20 @@ export interface EmdashPtySessionpageTeardownDeps {
 export function createEmdashPtySessionpageTeardown(deps: EmdashPtySessionpageTeardownDeps): EmdashPtySessionpageTeardown {
   const { sessionpagePlatformHooks } = deps
   return async (sessionId) => {
-    // Stopping keeps sender debt so the same conversation and identity can reopen.
+    // Do not revoke sender debt here: stopSession can reopen the same durable conversation/identity.
+    // Revocation is permanent and belongs to the archive/delete reaper that removes that identity.
     await runSessionpagePtyTeardownSteps({
       stopTransport: () => teardownSessionpageSessionRuntimes(sessionId),
-      // Pass the retiring generation because PTY exit can run outside the restart's async scope.
+      // The PTY exit callback can run outside the AsyncLocalStorage scope that marks a
+      // controlled platform restart. Carry the retiring generation explicitly so that a
+      // restart release cannot be mistaken for final session end and forget the recovery
+      // target before the replacement owner is admitted.
+      // Settle and revoke any platform token this session held; leaving it alive would keep
+      // billing a session that no longer exists.
       settlePlatform: () => sessionpagePlatformHooks.release(sessionId, platformCredentialGenerationForSession(sessionId) ?? undefined),
       restoreCompatibilityOwner: () => {
+        // claude 会话结束也要摘登记:否则下次投递会打给一个已经不存在的会话,报的还是 claude 的错、
+        // 指不到「会话没了」这个成因。摘掉后投递会响亮地说「没有投递登记」。
         demoteSessionpageDeliveryOwnerFromRegistration((replaceAfterRelease) => {
           claudeSessionDelivery.teardown(sessionId, replaceAfterRelease)
         }, 'claude')

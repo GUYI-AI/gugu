@@ -110,6 +110,7 @@ export function WorkspaceFileView({ root, tabId, projectId, workspaceId, session
         quote: (selection) => conversation ? citeIntoConversation(conversation, selectionCite(conversation, reference, selection && viewerPick(selection))) : Promise.resolve(),
         selectable: { conversation, file: reference, cite: (cite) => conversation ? citeIntoConversation(conversation, cite) : undefined, sends: true },
         ...(sessionId ? { annotation: { sessionId, path } } : {}),
+        // The local system cannot open a path on another machine. Offer downloading its bytes instead.
         ...(elsewhere ? {} : localOpenActions()),
         unreadableAction: elsewhere
           ? <Button size="sm" variant="outline" className="mt-4" onClick={download}>{translate('file.downloadInstead')}</Button>

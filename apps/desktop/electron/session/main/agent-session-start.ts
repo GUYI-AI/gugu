@@ -43,10 +43,12 @@ export interface SessionpageAgentSessionStartInput {
   avatar?: string | null
   /** A `platform:` option or a harness model. An absent choice keeps the agent default. */
   model?: string | null
+  /** #6264 An absent effort keeps the harness default; the same setting serves remote and phone creation. */
   effort?: string | null
   /** Defaults to the unattended mode. Explicit choices must be supported by this harness. */
   permissionMode?: string | null
   /** Default harness for this agent's children. */
+  // #7199 Reject a configured child harness the host cannot provide. Accepting it here would record a choice that always fails later at spawn.
   childHarness?: string | null
   signal: AbortSignal
 }
@@ -98,6 +100,8 @@ async function startSessionpageAgentSessionClaimed(
   const { signal } = input
   signal.throwIfAborted()
   const startedAt = Date.now()
+  // #4181 This path once stalled for over 30 minutes without diagnostics. Trace stages separately
+  // from the host-owned cancellation budget (#4184), which still must stop work at phase boundaries.
   const mark = (stage: string) =>
     agentSessionLog.info({ agentUserId: input.agentUserId, stage, elapsedMs: Date.now() - startedAt }, 'agent session start stage — #4181')
   agentSessionLog.info({ agentUserId: input.agentUserId, agentType: input.agentType, displayName: input.displayName }, 'agent session start begin — #4181')
@@ -126,6 +130,7 @@ async function startSessionpageAgentSessionClaimed(
   }
   const sessionId = existing?.id ?? randomUUID()
   // Resolve explicit choices before creating a durable session.
+  // ❌ Falling back to the harness model would spend the person's own key; a fresh server with no harness login would instead return 401.
   const modelChoice = await resolveCreateModelChoice(provider, 'acp', input.model)
   signal.throwIfAborted()
   const requestedPermissionMode = input.permissionMode?.trim() || null
@@ -177,6 +182,7 @@ async function startSessionpageAgentSessionClaimed(
       // A new account may have a workspace on disk before it has any mounts.
       const projectPath = persistedWorkspacePath(repositoryWorkspaceId)
       if (!projectPath) throw new Error(RETIRED_REMOTE_WORKSPACE_MESSAGE)
+      // Identity is committed before startup, and the binding rolls back if the row cannot be written or mounted.
       session = await bindIdentityThenCreate(
         () => bindIdentity(projectPath),
         () => {
@@ -202,7 +208,8 @@ async function startSessionpageAgentSessionClaimed(
     mark('identity-provisioned')
     // The first turn can spawn children, so publish their default before starting it.
     if (childHarness) await recordChildHarnessDefault(provisioned.guguAgentUserId, childHarness)
-    // The stable creation-turn key prevents a replay from enqueueing it twice.
+    // #7199 Without a first message the resident session starts idle. A placeholder first turn made
+    // the cloud machine look permanently busy. A real first turn keeps a stable replay key.
     if (session.providerSessionId) sessionLife().start(session.id, 'user-open')
     else await admitCreationTurns({ ...session, initialQueue: input.initialPrompt ? [{ text: input.initialPrompt, origin: 'communication' }] : undefined })
     mark('life-admitted')

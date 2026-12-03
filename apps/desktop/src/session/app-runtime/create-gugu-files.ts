@@ -18,7 +18,11 @@ export function filesApi(
   loadFiles: () => Promise<FilesModule>,
   selectionMenu: ReturnType<typeof selectionMenuApi>,
 ) {
-  // Each watch has its own caller and host registration. Refusals are reported through the App's error channel.
+  /**
+   * Each `files.onChanged(place, fn)` keeps its own host watch and caller, even at the same place. A watch the host
+   * refuses (no `files:read`, a session not here) is reported as the
+   * App's error — the call itself cannot reject, it returns the unsubscribe.
+   */
   const watchers = new Map<string, (change: ExtensionFileChangeBatch) => void>();
   let nextWatch = 0;
   let hearing: (() => void) | null = null;
@@ -42,7 +46,11 @@ export function filesApi(
 
   // The gesture halves, where the host has them: a page's (`VerbFacts.only`), never a background page's or a program's.
   const { upload, download, openWith, forward } = host.appFiles;
-  // Replacing a chat file requires the version the App read; a working copy has no versions.
+  /**
+   * `files.replace(file, blob, { expectedVersion })` (G1): a stored file's next version; nothing to pick, so no gesture.
+   * A chat's file needs `expectedVersion` (the entry's `version` as read): `content-changed` if it was replaced since,
+   * `invalid` without it. A working copy's file has no versions and takes none.
+   */
   const replace = (file: unknown, content: unknown, options?: { expectedUpdatedAt?: string; expectedVersion?: number }) =>
     withRef(file, async (ref) => {
       if (!(content instanceof Blob)) throw guguError('invalid', 'gugu.files.replace(file, content) takes the new content: a Blob or File');
@@ -168,6 +176,7 @@ export function filesApi(
               : withRef(file, (ref) =>
                 openWith({
                   ref,
+                  // The entry's own name beside the ref: the host titles the file's waiting tab with it.
                   ...(typeof (file as { name?: unknown } | null)?.name === 'string' && (file as { name: string }).name ? { fileName: (file as { name: string }).name } : {}),
                   ...(options?.viewState ? { viewState: options.viewState } : {}),
                   ...(options?.ask === true ? { ask: true } : {}),
@@ -192,6 +201,7 @@ export function filesApi(
 }
 
 /** Accept one or more refs; reject invalid files at the App boundary. */
+/** One file or several (API 20: files.keep, files.download): each a ref, as withRef reads one; none is `invalid`. */
 function withRefs<T>(files: unknown, run: (refs: ReturnType<typeof refOf>[]) => Promise<T>): Promise<T> {
   let refs: ReturnType<typeof refOf>[];
   try {
@@ -217,6 +227,7 @@ function openingViewArgs(options: { among?: unknown[]; origin?: { x: number; y: 
   return { ...(among?.length ? { among } : {}), ...(origin ? { origin } : {}) };
 }
 
+/** `refOf` throws on what is not a file; a verb answers that as a rejection, like every other. */
 function withRef<T>(file: unknown, run: (ref: ReturnType<typeof refOf>) => Promise<T>): Promise<T> {
   let ref: ReturnType<typeof refOf>;
   try {

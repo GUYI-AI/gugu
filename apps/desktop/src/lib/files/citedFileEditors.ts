@@ -3,11 +3,15 @@ import { FILE_LINK_IN_TEXT, parseGroupFileLink } from '@gugu/core/shared/ui/gugu
 import { rendererLogger } from '../log'
 import { chatDb } from '../supabase'
 
-/** When a group message names no recipient, route citations to the other members who edited the files. */
+/**
+ * Who a group message that cites chat files and names no one goes to: the members, other than the sender, who made those
+ * files. Every way such a message is sent asks this — the composer, its comments on files included.
+ */
 export async function citeRecipientIds(chatId: string, text: string, senderId: string, memberIds: readonly string[]): Promise<string[]> {
   try {
     const itemIds = new Set([...text.matchAll(FILE_LINK_IN_TEXT)].flatMap(([href]) => parseGroupFileLink(href)?.itemId ?? []))
     const editors = await Promise.all([...itemIds].map(async (itemId) => {
+      /** Everyone who made the chat files a message cites: each file's creator, last editor and the authors of its kept versions. */
       const itemRead = chatDb.rpc('workspace_get_as', { p_item_id: itemId, p_as_user_id: senderId })
         .select('created_by,updated_by').single<{ created_by: string | null; updated_by: string | null }>()
       const versionsRead: PromiseLike<PostgrestSingleResponse<Array<{ made_by: string | null }> | null>> =

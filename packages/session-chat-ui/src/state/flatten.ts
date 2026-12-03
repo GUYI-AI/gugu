@@ -234,8 +234,10 @@ export function flattenTier(
   return ctx.agentConversation ? foldActivityUnits(decorateConversationDensity(out, previousConversation), previousActivity) : out;
 
   function emitTurnLead(turn: TranscriptTurn, items: readonly ChatItem[], concealed: boolean): boolean {
+    // A hidden agent response must not leave an orphan date, name or duration row.
     if (concealed && !items.length) return false;
     sendTurn = turn;
+    // A turn without a start time supplies no evidence about the calendar.
     if (turn.startedAt !== undefined) {
       const dayKey = localDayKey(turn.startedAt);
       if (dayKey !== lastDayKey) {
@@ -294,6 +296,7 @@ export function flattenTier(
     else emitUnfolded();
     emitArtifactsAndCompletion();
     emitOutcome();
+    // Place the rewind marker after the kept turn's cards and outcome.
     const rewound = rewoundMarks.get(turn.id);
     if (rewound) processItem(rewound);
 
@@ -565,6 +568,7 @@ export function flattenTier(
         id: `session-condition:${condition.code}`,
         ...condition,
         // prevKind covers committed history; out covers the active tier.
+        // A saved provider session reference alone does not mean any history is visible.
         hasVisibleHistory: prevKind !== undefined || out.length > 0,
       });
     }

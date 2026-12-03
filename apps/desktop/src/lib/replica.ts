@@ -763,6 +763,7 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       if (model.isShown(...args)) {
         await model.refresh(...args)
         const state = queryClient.getQueryState(k)
+        // Use the refresh result even at fresh:0, where it is already stale; reading again doubles the request.
         if (state?.data !== undefined && !state.isInvalidated) return state.data as V
       }
       // @@@write-over-read Start afresh; an earlier read cannot overwrite this result, and the latest reread wins.

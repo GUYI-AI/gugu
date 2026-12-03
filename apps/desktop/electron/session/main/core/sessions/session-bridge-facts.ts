@@ -49,6 +49,7 @@ type HostSessionDigestEntry = DeviceSessionDigestEntry & Required<Pick<DeviceSes
 >>
 
 // Heartbeat reads a DB-limited metadata view for offline devices; messages and timeline content stay local.
+// #3340 Keep the limit in the database so heartbeat work stays bounded as sessions grow. Offline phones get state only, never message or timeline content.
 export function sessionpageSessionDigest(limit: number): HostSessionDigestEntry[] {
   refreshDigestAgents()
   const agents = digestAgents
@@ -69,6 +70,7 @@ export function sessionpageSessionDigest(limit: number): HostSessionDigestEntry[
     lastInteractedAt: session.lastInteractedAt,
     supported: session.supported,
     // Modern hosts provide these fields; only older snapshots omit them.
+    // Offline phones render from this digest alone. Missing fields can turn pinned into unpinned, unread into read, and a child into a peer; omission is reserved for legacy hosts.
     isPinned: session.isPinned === true,
     isPinnedToSidebar: session.isPinnedToSidebar === true,
     unseen: session.unseen === true,

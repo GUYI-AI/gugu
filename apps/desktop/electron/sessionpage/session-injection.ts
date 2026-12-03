@@ -146,7 +146,7 @@ function sessionInjectionCapabilityFor(
   return { providerId, surface, timing: declaredInjectionTiming(resolveSessionpageSessionIntegration(providerId, surface)) }
 }
 
-/** A live owner must declare the exact provider and surface before its channel can receive bytes. */
+/** #5416 Route only to the conversation’s declared provider and surface. With no live registration we cannot guess an owner. */
 async function sessionInjectionCapabilityForSession(
   target: SessionpageDeliveryTarget,
   deliveryKey: string,
@@ -163,7 +163,9 @@ const WAKE_RETRY_MAX_MS = 30 * 60_000
 
 export class SessionpageLocalDeliveryRouter {
   private readonly wakeFlights = new Map<string, Promise<'reopened' | 'already-running'>>()
-  /** Park below-minimum runtimes until live. Other failed wakes use capped exponential backoff. */
+  /** @@@wake-gate Schedules, inbox and outbox retry independently. Without a shared gate an old Windows runtime
+   * spawned dozens of times per minute (11-12, Windows). Park below-minimum runtimes until live and cap backoff for other failures.
+   * ❌ During that interval return the remembered failure instead of spawning again. */
   private readonly wakeFailures = new Map<string, {
     error: SessionWakeError; reason: string; failures: number; retryAt: number;
     /** 已经记进日志的原因:同一个原因只记一行,之后静默;原因变了再记。 */
@@ -216,7 +218,8 @@ export class SessionpageLocalDeliveryRouter {
     if (this.options.archivalState?.(sessionId)?.archivedAt) throw new SessionArchivedError()
   }
 
-  /** Reopen through the host unless a process already owns this conversation. */
+  /** All delivery wakes reopen through the conversation owner. A running process may still be
+   * starting or reconnecting MCP; reopening it would duplicate that owner. Read paths never wake it. */
   wakeSession(sessionId: string): Promise<'reopened' | 'already-running'> {
     // 同一条会话的并发唤醒(收件箱几路触发、几个发送方)合并成一次。
     const existing = this.wakeFlights.get(sessionId)
@@ -351,6 +354,7 @@ export class SessionpageLocalDeliveryRouter {
   }
 
   /** The owner registry resolves both built-in and native providers by product conversation. */
+  // @@@4629 Resolve through one owner registry. A built-in-only association would miss native conversations and their queued session_spawn intent.
   sessionIdForAgent(agentUserId: string): string | null {
     return this.deliveryTargetFor(agentUserId)?.boundSessionIdByAgent(agentUserId) ?? null
   }
@@ -400,7 +404,8 @@ export class SessionpageLocalDeliveryRouter {
     return accepted
   }
 
-  /** Route bytes through the conversation's declared channel and require a receipt for queued delivery. */
+  /** #5416 Without a live registration leave bytes at the source for a later retry.
+   * Require a receipt for queued work so a local queue is never reported as delivery. */
   private async injectIntoSession(
     sessionId: string,
     message: { id: string; text: string; kind?: 'ordinary' | 'session-direct'; delivery?: SessionMessageDelivery; deferredDispatch?: true },
@@ -580,6 +585,7 @@ export function createSessionpageDeliveryBridge(
       })
     },
     // Kick one shared host wake. Unread messages remain available for the next inbox trigger.
+    // #4320 The sender kicks a wake without paying for cold boot. A failed wake logs loudly; unread work stays behind the cursor for the next nudge, turn end, or boot.
     wakeAgentSession: (agentUserId: string): void => {
       void localDelivery.wakeAgentSession(agentUserId).catch((error: unknown) => {
         deliveryLogger().error(

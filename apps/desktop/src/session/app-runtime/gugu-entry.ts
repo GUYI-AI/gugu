@@ -112,6 +112,7 @@ function withoutPageDialogs(): void {
 }
 
 /** For a runtime error, locate the App's calling frame outside `/_gugu/`. */
+// F96: runtime failures such as a refused gugu.files call show gugu.js:1; find the App line its author can fix.
 function appFrameOf(error: unknown): { file: string; line: number } | null {
   const stack = (error as { stack?: unknown } | null)?.stack;
   if (typeof stack !== 'string') return null;
@@ -126,6 +127,7 @@ interface UncaughtRejectionEvent extends PromiseRejectionEvent { readonly reason
 const fileName = (url: string) => url.slice(url.lastIndexOf('/') + 1);
 
 /** F63: Record each distinct uncaught App error once, where app_check and the slot can read it. */
+// When error and unhandled rejection events stayed silent, the App's broken 「提交」 looked healthy to both the author and app_check.
 function reportUncaught(report: (message: string) => Promise<unknown>): void {
   const said = new Set<string>();
   const say = (message: string) => {

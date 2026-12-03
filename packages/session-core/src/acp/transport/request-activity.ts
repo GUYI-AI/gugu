@@ -34,6 +34,7 @@ function releaseBoundary(session: ActivitySession) {
 }
 
 /** A v1 receipt follows the first provider event or RPC result. A missing session before admission rejects the receipt. */
+// ACP v1 reports only request activity; this is neither native acceptance nor proof of autonomous foreground work.
 export function createRequestActivity(
   agent: RequestActivityAgent, emit: AcpClient['sessionEvent'],
   options: { interruptAtToolBoundary?: boolean } = {},
@@ -68,6 +69,7 @@ export function createRequestActivity(
     const request: PendingRequest = {};
     session.requests.set(requestId, request);
     if (session.requests.size === 1) send({ kind: 'agent_state', source: 'request', state: 'running' });
+    // Activity starts at dispatch. Only the admission receipt waits for the provider.
     const receipt = Promise.withResolvers<{ status: 'dispatched'; requestId: string }>();
     request.admit = () => receipt.resolve({ status: 'dispatched', requestId });
     const finish = (event: Idle) => {
@@ -92,6 +94,7 @@ export function createRequestActivity(
         ...(typeof userMessageId === 'string' && userMessageId ? { userMessageId } : {}) });
       finish({ kind: 'agent_state', source: 'request', state: 'idle', ...result });
     }, error => {
+      // A provider that no longer owns the session never admitted this request. Reject the tentative activity without creating a turn.
       if (request.admit && providerRejectedMissingSession(error)) {
         session.requests.delete(requestId);
         if (!session.requests.size) sessions.delete(sessionId);

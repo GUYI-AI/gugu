@@ -10,8 +10,10 @@ import { resolveSpawnModelSelection } from '../spawn-model-selection';
 export { carriedPlatformModel, resolveCreateModelChoice, resolveSpawnModelSelection } from '../spawn-model-selection';
 
 // Read the same settings the new-session box writes.
+// L11 复核 58 / 真源原则 13: the composer writes the only newSessionMemory. Never read it from the session hosting the page.
 export async function newSessionMemory(): Promise<NewSessionMemory> {
   const { appSettingsService } = await import('@main/core/settings/settings-service');
+  // Owner 10-28: new sessions use the common mode regardless of the remembered terminal toggle.
   return { ...(await appSettingsService.get('newSessionMemory')), sessionView: DEFAULT_SESSION_VIEW };
 }
 

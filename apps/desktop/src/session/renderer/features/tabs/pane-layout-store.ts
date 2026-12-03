@@ -67,6 +67,7 @@ const parseEdgeDrop = (overId: string): { edge: PaneEdge; paneId: string } | nul
 /** One session, one strip, at most two panes. @@@pair joins the side after the pinned tab; detach/adopt transfers its live resource. */
 export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   readonly groups: Pane<R>[] = [];
+  // Reload closes detached windows. Restoring into the main pane brings their tabs back without changing the saved layout.
   /** Detached windows keep tabs outside the pane layout. Saves place them in the main pane. */
   private readonly _windowPanes = observable.map<string, WindowPane>({}, { deep: false });
 
@@ -81,6 +82,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   /** 拆开 stays in effect until the user splits again, independently of per-page placement memory. */
   pairDeclined = false;
   /** @@@displaced — Closing a displaced tab passes its predecessor on. Rearranging or unpairing clears the chain. */
+  // Owner 11-05: closing the replacing page should bring its predecessor back next to the page that stayed.
   private readonly _displaced = observable.map<string, DisplacedTab>({}, { deep: false });
   /** @@@side-width — A side tab keeps its dragged share while it lives, including across restarts. */
   private readonly _sideShares = observable.map<string, number>({}, { deep: false });
@@ -124,8 +126,10 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   private readonly _chatToolDisposer?: () => void;
   private readonly _chatWorkspaceHosts = observable.box(0);
   /** @@@leaving-panes — The view keeps these panes live until panesLanded. */
+  // Keep these panes alive during the collapse so unloading does not flash an empty surface before the cut finishes.
   private readonly _leavingPaneIds = observable.set<string>();
   /** @@@closing-pane — Finish closing after the root cut lands or the layout changes again. */
+  // The closing pane stays mounted but inert and absent from the strip until the view finishes moving its cut.
   private readonly _closing = observable.box<{ paneId: string; close: () => void } | null>(null, { deep: false });
   /** Views that move the root cut on a track (PaneTreeView, wide): only they say when a pane is off the screen. */
   private readonly _motionHosts = observable.box(0);
@@ -617,6 +621,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   /** Measured shared bounds of the layout tree. */
   dimensions: { width: number; height: number } | null = null;
 
+  // PaneTreeView measures the space shared by all panes. A full-screen page covers the workspace, so its size is not its cell's size.
   setDimensions(width: number, height: number): void {
     const first = !this.dimensions;
     this.dimensions = { width, height };
@@ -1094,9 +1099,11 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   ) {
     const conversation = from && this._registry.has(from.kind) && this._registry.get(from.kind).conversation === true;
     // A link to this tab's own place may not move it out of the pair.
+    // Owner 11-03: reopen with the previous placement. Separate stays separate, and beside stays beside.
     const shownBefore = intent !== 'newTab' ? this._placementMemory.read(this._placementId(kind, state)) : undefined;
     const remembered = inPlace && shownBefore === 'beside' ? undefined : shownBefore;
     // Only explicit new tabs can open a second copy of a resource.
+    // Owner 10-24: reuse an already-open resource tab. Explicitly opening a new tab gives it a distinct context.
     const key = this._registry.get(kind).resourceKey(state as never);
     const matches = ({ kind: candidate, state }: { kind: string; state: unknown }) =>
       candidate === kind && this._registry.get(kind).resourceKey(state as never) === key;
@@ -1137,6 +1144,8 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
 
   private _updateOpenEntry(open: TabEntry | undefined, from: TabEntry | undefined, conversation: boolean | undefined, state: unknown): void {
     if (!open || open === from) return;
+    // Owner 10-24: opening the same file from another page moves its Back destination,
+    // while the live tab keeps its own navigation and resource.
     if (from && !conversation) open.openerTabId = from.tabId;
     open.state = state; // A later request can carry fresher state for the same resource (#7257).
   }

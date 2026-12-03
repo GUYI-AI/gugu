@@ -43,6 +43,7 @@ async function modelForLocalSpawn(
     selectionKind: selection.kind,
     // Keep the caller's native model unless a harness override chooses its own default.
     model: selection.kind === 'gugu' ? undefined : selection.model ?? (requestedHarness ? undefined : callerSession.model),
+    // The gateway token already pins a platform model. A harness model here could contradict it.
     platformModel: selection.kind === 'gugu' ? { modelId: selection.modelId } : requestedHarness || requestedModel ? null : undefined,
   };
 }
@@ -70,6 +71,7 @@ export async function spawnSession(
   signal?.throwIfAborted();
 
   // Read the local roster before creating the session. Record why group routing is unavailable.
+  // Read this before creating the child. Hiding a roster read error by silently falling back to point-to-point was the bug; a post-create failure strands a live child with a failed receipt.
   const projectGroup = await sessionpageProjectGroupForSession(context.sessionId, process.env);
   ledger.mark('project-group-resolved', { group: projectGroup.kind === 'group' ? 'yes' : projectGroup.reason });
   signal?.throwIfAborted();
@@ -79,11 +81,13 @@ export async function spawnSession(
     title: action.title, thinking: action.thinking, sourceLink: action.source_link,
     envelope: envelopeOf(await localEnvelopeSender(caller)),
     ...(action.chat_id ? { birthGroup: { chatId: action.chat_id, asTask: true } } : {}),
+    // #4366 A platform session stores no harness model. Inheriting only that column made its child fall back to BYOK.
     // The platform selection lives separately from the harness model and follows the caller.
     model, platformModel, inheritPlatformModelFrom: context.sessionId, relations, signal,
   });
   const state = snapshot(row, {}, await sessionModel(row), await machineOutwardProjectIds());
-  // Typed addresses can wake the child before it has a user ID. Group routing applies within the same project.
+  // #4631 Resolve the typed session address at send time, so spawn need not wait for a user ID.
+  // The same-project group route must name the child: an agent’s unaddressed broadcast never wakes it.
   const childAddress = encodeTypedId('session', row.id);
   return {
     ...state,
@@ -164,6 +168,7 @@ async function placementForRemoteSpawn(caller: RemoteSessionCaller, action: Spaw
   if (named) return { ...root, projectNote: undefined };
   const project = await getProjectById(root.projectId);
   if (!project) throw new Error(`Project not found: ${root.projectId}`);
+  // The receipt explains whether the destination matched the caller's group or used the task workspace.
   const projectNote = matchedProjectId
     ? `Project "${project.name}" (root workspace, matched the caller's project group).`
     : caller.groupChatId
@@ -197,7 +202,8 @@ async function modelForRemoteSpawn(caller: RemoteSessionCaller, action: SpawnAct
   const requestedModel = action.model?.trim() || undefined;
   const inheritModel = !requestedHarness && !requestedModel;
   const modelToResolve = requestedModel ?? (inheritModel ? caller.platformModel ?? undefined : undefined);
-  // Validate inherited platform models against this machine's catalog as well.
+  // Verify inherited platform models against this machine’s catalog. A silent BYOK fallback
+  // would change who pays while the caller still sees the platform model.
   const carried = requestedHarness && !requestedModel ? await carriedPlatformModel(caller.platformModel, provider, transport) : null;
   const selection = carried ?? (await resolveSpawnModelSelection(provider, transport, modelToResolve));
   return {

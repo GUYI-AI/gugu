@@ -20,6 +20,7 @@ interface MentionRankingContext {
 const DAY = 86_400_000
 
 /** Rank the supplied roster from local history, with activity and roster order as tie-breakers. */
+// Rank only the addressable roster. Never fetch older messages just to rank a mention.
 export function rankMentionCandidates<T extends MentionCandidate>(
   candidates: readonly T[], query: string, context: MentionRankingContext,
 ): T[] {

@@ -304,7 +304,8 @@ export function createRemotePaneRoute(options: RemotePaneRouteOptions = {}) {
       return viewersOf(sessionId).length > 0;
     },
 
-    // A keepalive retries supported tabs for the waking viewer, which deduplicates by request ID.
+    // #6264 A desktop waking from sleep retries supported tabs on its keepalive. The viewer deduplicates
+    // by request ID, and the route keeps the request pending until an ack.
     touch(subscriptionId: string): number {
       const viewer = viewers.get(subscriptionId);
       if (!viewer) return 0;

@@ -6,6 +6,7 @@ const RELAUNCH_EXIT_WATCHDOG_MS = 12_000
 
 export function scheduleDesktopRelaunch(relaunchLogger: ReturnType<typeof createLogger>): void {
   // 让当前 IPC 应答先返回。
+  // Let the invoke return before exiting. Otherwise the renderer waits on a dead request and the logs cannot distinguish a restart from a crash.
   setImmediate(() => {
     // Vite 随 Electron 退出，仍走产品相同的重启路径并提示重启 dev server。
     if (process.env.VITE_DEV_SERVER_URL) {

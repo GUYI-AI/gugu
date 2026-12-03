@@ -61,6 +61,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
     // A right press selects the word under it (macOS) before the menu event: only what was selected before it counts.
     const { root, itemId } = target;
     const menuRoot = target.menuRoot ?? root;
+    // Snapshot text and range before menu focus or row recycling can change them.
     const capture = () => {
       const selection = root.ownerDocument.getSelection();
       return { selection: selectedMessageText(root, selection), at: selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null };
@@ -81,6 +82,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const sentBody = clicked?.closest<HTMLElement>('[data-sent-message-body]');
       const sent = message.sentMessages;
       const carried = sent?.find(row => row.id === sentBody?.dataset.sentMessageBody) ?? (sent?.length === 1 ? sent[0] : undefined);
+      // The card already marks a gone attachment. Do not offer to open it.
       const unavailable = sentBody?.querySelector('[data-attachment-unavailable]');
       const file = carried?.content_type === 'attachment' ? parseAttachmentContent(carried.content, carried.session_file
         ? { ...carried, session_file: { ...carried.session_file, session_id: sessionId } } : carried) : null;

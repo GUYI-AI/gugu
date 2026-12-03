@@ -47,10 +47,12 @@ const inFlight = new Set<string>();
 const projectScans = new Map<string, NodeJS.Timeout>();
 const codexTranscriptCache = new Map<string, CodexForkTranscript | null>();
 /** Cache immutable transcript heads so polling avoids rereading every file (#5459). */
+// #5459 Read immutable Claude transcript heads once. Rereading all heads every 5 s used ~1 CPU second and 147.7 MB per task per scan, with Beta main at 83% CPU.
 const claudeTranscriptHeads = new Map<string, SessionTranscriptHead>();
 /** 在管会话记录的锚(开头 + 各压缩点),增量读:之后每趟只读追加的字节。 */
 const managedTranscriptAnchors = new TranscriptAnchorIndex();
 /** Bound open files and buffer use when scanning large Codex history directories (#4994). */
+// #4994 A regular-use machine had 34,877 rollouts (1.9 GB). Opening all with 128 KB buffers used ~4.4 GB, killing the host and repeating on reconnect. Bound both concurrent opens and bytes per head.
 const CODEX_SCAN_CONCURRENCY = 16;
 const CODEX_FIRST_LINE_CHUNK_BYTES = 16 * 1024;
 const CODEX_FIRST_LINE_MAX_BYTES = 128 * 1024;
@@ -85,7 +87,8 @@ function tombstonedProviderSessionIds(): string[] {
  * `--resume <源> --fork-session`,codex `/fork`)fork 出的会话不走咕咕的路,咕咕只能轮询发现。
  * 轮询按项目:一趟盯这个项目里挂载着的(再加上 `sessionId` 这一条)**未归档**会话,一个工作目录只列一次文件名,
  * 只有「首条消息对得上它们」的新记录才算候选;与它们无关的记录(别的咕咕实例的会话)读一次开头就再也不碰。
- * 同目录里咕咕**自己管着**、这一趟没盯的会话(产品分叉就住在那儿,#6269)算「已知」、也进候选池认父亲,但不替它登记。
+ * 同目录其他在管会话（含 #6269 产品分叉）算已知、也可作父亲；否则共享开头的分叉会被重复登记。
+ * #3340 稳态下已知记录不重读锚点，只有确实盯着的会话这一趟才登记后代。
  */
 export function scheduleExternalForkCapture(projectId: string, sessionId?: string): void {
   const now = Date.now();
@@ -246,6 +249,7 @@ function insertExternalFork(
       provider,
       runtime: 'pty',
       origin: { kind: 'fork', forkedFrom: { sessionId: parent.id } },
+      // A fork inherits its parent's mode. Using the fresh-session default turns a read-only parent into an editing child.
       permissionMode: resolveSessionPermissionMode(config ?? {}),
       model: config?.model,
       ...(provider === 'codex' ? { effort: config?.effort } : {}),
@@ -514,11 +518,13 @@ export async function captureExternalForks(projectId: string, ...sessionIds: str
   let projectRows: SessionRow[] | undefined;
   const readProjectRows = () => (projectRows ??= db.select().from(sessions).where(eq(sessions.projectId, projectId)).all());
   // A foreign transcript can trigger this query each sweep. Read only live lineage columns.
+  // A single foreign transcript would otherwise make every 5 s sweep read every session's full config.
   let lineageRows: LineageRow[] | undefined;
   const readLineageRows = () => (lineageRows ??= db
     .select({ id: sessions.id, provider: sessions.provider, providerSessionId: sessions.providerSessionId, lastInteractedAt: sessions.lastInteractedAt })
     .from(sessions).where(and(isNull(sessions.archivedAt), eq(sessions.projectId, projectId))).all());
-  // Runtime-only forks are known across all workspaces and never become sidebar rows.
+  // #4236 Keep runtime-only forks out of the sidebar for every session. ❌ Rejecting another session sharing this
+  // directory used to abort the scan before it could claim external forks (1,400+ scan failures/hour in production).
   for (const runtimeFork of await readRuntimeForkOwnership(process.env)) {
     knownProviderSessionIds.add(runtimeFork.providerSessionId);
     knownProviderSessionIds.add(runtimeFork.runtimeSessionId);
@@ -616,7 +622,8 @@ async function captureWorkspaceForks(projectId: string, workspace: { id: string;
   // 稳态下目录里的记录都认识:不必为每条在管会话读锚(#3340)。
   if (files.every((file) => knownProviderSessionIds.has(file.providerSessionId))) return;
   const fileByProviderSessionId = new Map(files.map((file) => [file.providerSessionId, file]));
-  // Use every managed session in the directory to find the true parent. Only the sweep watching it creates the row.
+  // #6269 A fork of a product fork must bind to that fork, even if this sweep watches only its source.
+  // Pick the parent from all managed sessions in this directory. Only its own sweep writes the row.
   const managedById = new Map(managed.map((row) => [row.id, row]));
   const lineageRows = readLineageRows().map((row) => managedById.get(row.id) ?? row);
   const foreignLineageIds = new Set(lineageRows.filter((row) => !managedById.has(row.id)).map((row) => row.id));
