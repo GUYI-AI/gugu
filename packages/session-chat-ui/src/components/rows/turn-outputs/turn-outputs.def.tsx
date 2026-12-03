@@ -11,6 +11,7 @@ import { OutputRowEnd } from '../file-change-summary/file-change-controls';
 import { conversationColumnWidth } from '../message/metrics';
 import * as css from './turn-outputs.css';
 import { TranscriptionTile } from './transcription-tile';
+import { VideoTile } from './video-tile';
 
 const widthOf = (ctx: MeasureCtx) => ctx.theme.layout.agentConversation ? conversationColumnWidth(ctx.width) : ctx.width;
 const columnsOf = (width: number) => Math.max(1, Math.min(css.MAX_COLUMNS, Math.floor((width + css.GAP) / (css.SIZE + css.GAP))));
@@ -39,17 +40,19 @@ export const turnOutputsUnitDef = defineUnit<TurnOutputsItem, Record<string, nev
 
 function OutputTile(props: { output: () => TurnOutput; index: number; animate: boolean; imageName: string }) {
   const transcription = () => { const output = props.output(); return output.kind === 'transcription' ? output : undefined; };
-  const imageOrFile = () => { const output = props.output(); return output.kind !== 'transcription' ? output : undefined; };
-  const startedAt = createMemo(() => { const output = imageOrFile(); return output?.generated ? output.startedAt : undefined; });
-  const completedAt = createMemo(() => { const output = imageOrFile(); return output?.generated ? output.completedAt : undefined; });
+  const video = () => { const output = props.output(); return output.kind === 'video' ? output : undefined; };
+  const imageOrFile = () => { const output = props.output(); return output.kind !== 'transcription' && output.kind !== 'video' ? output : undefined; };
+  const startedAt = createMemo(() => { const output = imageOrFile(); return video()?.startedAt ?? (output?.generated ? output.startedAt : undefined); });
+  const completedAt = createMemo(() => { const output = imageOrFile(); return video()?.completedAt ?? (output?.generated ? output.completedAt : undefined); });
   // A steer can collapse the process above this row and recycle its viewport slot. Keep animation time on the call.
   const since = (at?: number) => at === undefined ? 0 : Math.max(0, Date.now() - at);
   const startedDelay = createMemo(() => Math.min(props.index, 4) * 65 - since(startedAt()));
   const finishedDelay = createMemo(() => -since(completedAt()));
   return (
-    <div class={css.tile} data-output-id={props.output().id} data-state={transcription()?.status ?? props.output().kind}
-      data-generated={imageOrFile()?.generated ? '' : undefined} data-animate={props.animate ? '' : undefined}
+    <div class={css.tile} data-output-id={props.output().id} data-state={transcription()?.status ?? video()?.status ?? props.output().kind}
+      data-generated={(imageOrFile()?.generated || video()) ? '' : undefined} data-animate={props.animate ? '' : undefined}
       style={{ '--output-delay': `${startedDelay()}ms`, '--output-finish-delay': `${finishedDelay()}ms` }}>
+      <Show when={video()}>{output => <VideoTile output={output()} animate={props.animate} />}</Show>
       <Show when={transcription()}>{output => <TranscriptionTile output={output()} />}</Show>
       <Show when={imageOrFile()}>{output => <ImageOrFileTile output={output} animate={props.animate} imageName={props.imageName} />}</Show>
     </div>
