@@ -244,7 +244,9 @@ export function showInWindow(windowId: string, content: Extract<WindowableConten
     existing.handle?.focus();
     return;
   }
-  if (blockOf(content)) {
+  const onMain = blockOf(content);
+  if (onMain) {
+    focusScreenBlock(onMain);
     window.focus();
     return;
   }
