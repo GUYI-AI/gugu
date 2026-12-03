@@ -47,7 +47,7 @@ function readBuildPaths() {
 
 describe('shared main/server external bootstrap paths', () => {
   let readings: ReturnType<typeof readBuildPaths>
-  beforeAll(() => { readings = readBuildPaths() }, 120_000)
+  beforeAll(() => { readings = readBuildPaths() })
 
   it('maps Windows absolute bootstrap ids to the emitted sibling', () => {
     for (const reading of readings) {

@@ -3880,4 +3880,4 @@ describe('write tools refuse unknown keys (#6840)', () => {
     // The array around a recipient states the address forms; the element no longer repeats them.
     expect(said).not.toContain('"gugu:<number>\\", \\"user:<uuid>\\" or \\"session:<id>\\".')
   })
-}, 15_000)
+})

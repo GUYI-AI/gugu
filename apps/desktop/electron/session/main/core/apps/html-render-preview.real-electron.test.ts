@@ -60,7 +60,7 @@ app.whenReady().then(async () => {
     const line = stdout.split('\n').find(line => line.startsWith('PREVIEW_RESULT='));
     expect(line, stdout + '\n' + stderr).toBeDefined();
     results = JSON.parse(line!.slice('PREVIEW_RESULT='.length));
-  }, 120_000);
+  });
   afterAll(() => { if (temporary) fs.rmSync(temporary, { recursive: true, force: true }); });
 
   it.each([

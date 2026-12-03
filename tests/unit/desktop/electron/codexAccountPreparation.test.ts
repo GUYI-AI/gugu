@@ -86,7 +86,7 @@ describe('Codex account preparation through the ACP bridge', () => {
       expect(h.progress).toContainEqual(expect.objectContaining({ phase: 'preparing', attempt: 3 }))
       expect(h.progress.at(-1)).toBeNull()
     } finally { await h.close(); h.dispose() }
-  }, 15_000)
+  })
 
   it.each(['other', 'auth'])('keeps a %s refusal terminal without retrying or opening a thread', async failure => {
     const h = start(failure)
@@ -115,5 +115,5 @@ describe('Codex account preparation through the ACP bridge', () => {
         expect(() => process.kill(pid, 0)).toThrow()
       }
     } finally { await h.close(); h.dispose() }
-  }, 10_000)
+  })
 })

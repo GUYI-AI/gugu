@@ -85,7 +85,7 @@ describe('the page\'s copy of the release contract', () => {
 describe('what the page loads for the release check', () => {
   it.each(PAGE_ENTRIES)('%s reaches no Node built-in', async (entry) => {
     expect(await builtinsReached(entry)).toEqual([])
-  }, 30_000)
+  })
 
   it('the detector sees the mirror\'s own import (the path that took the desktop window down)', async () => {
     expect(await builtinsReached(`${RELEASE_DIR}/release-contract.mjs`)).toEqual([`node:crypto <- ${RELEASE_DIR}/release-contract.mjs (import-statement)`])

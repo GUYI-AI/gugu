@@ -67,7 +67,7 @@ describe('the reading process', () => {
     const reply = await readManagedClaudeSettings({ HOME: dir }, { worker, sdkEntry: async () => sdk });
     // What the policy is depends on the machine (a CI host may carry one); that it answers in this shape does not.
     expect(Object.keys(reply as object).every((key) => ['availableModels', 'deniedModels', 'availableModelsMatch'].includes(key))).toBe(true);
-  }, 20_000);
+  });
   it('gives up on a process that does not answer in time', async () => {
     const silent = join(dir, 'silent.mjs');
     await writeFile(silent, 'process.on("message", () => {}); setInterval(() => {}, 1000);\n');
