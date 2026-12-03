@@ -1734,6 +1734,12 @@ describe('三态判决与失败面', () => {
   it.each([
     // The gateway's HTTP 400 response as carried in the accepted turn's error message.
     ['{"error":{"message":"咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。","type":"invalid_request_error","param":"","code":"credits_exhausted"}}', 'quota'],
+    ['HTTP 403 POST /v1/responses: Not enough quota to pre-consume for this request: 积分 0.038526 remaining, 积分 0.268432 required', 'quota'],
+    ['Not enough quota to pre-consume for this request', 'quota'],
+    ['积分 0.038526 remaining, 积分 0.268432 required', 'quota'],
+    ['HTTP 403 Forbidden', 'authentication'],
+    ['HTTP 403 Forbidden: 积分 2 remaining, 积分 1 required', 'authentication'],
+    ['HTTP 403 Forbidden: 积分 1 remaining, 积分 1 required', 'authentication'],
     ['HTTP 429 Too Many Requests: exceeded token rate limit', 'rateLimited'],
   ])('discloses the classified reason for a rejected model request: %s', async (message, reason) => {
     const cloud = seed()

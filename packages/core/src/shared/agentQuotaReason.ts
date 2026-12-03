@@ -19,7 +19,9 @@ function agentModelUnavailable(raw: string | null | undefined): boolean {
 /** Provider diagnostics are classified here; user-facing surfaces never display the raw error. */
 export function agentQuotaReason(raw: string | null | undefined): AgentQuotaReason | null {
   const text = raw ?? ''
-  if (/"code"\s*:\s*"credits_exhausted"/.test(text)) return 'exhausted'
+  if (/"code"\s*:\s*"credits_exhausted"|\bnot enough quota to pre-consume for this request\b/i.test(text)) return 'exhausted'
+  const creditAmounts = /积分\s+(-?\d+(?:\.\d+)?)\s+remaining,\s*积分\s+(\d+(?:\.\d+)?)\s+required\b/i.exec(text)
+  if (creditAmounts && Number(creditAmounts[1]) < Number(creditAmounts[2])) return 'exhausted'
   if (/weekly.{0,30}(?:limit|quota)|(?:limit|quota).{0,30}weekly|周限|每周.{0,8}(?:额度|上限)/i.test(text)) return 'weekly'
   if (/monthly.{0,30}(?:limit|quota)|(?:limit|quota).{0,30}monthly|月限|每月.{0,8}(?:额度|上限)/i.test(text)) return 'monthly'
   if (/quota exceeded|insufficient_quota|insufficient credits|(?:hit|reached|exceeded).{0,30}usage limit|额度.{0,8}(?:不足|用完)|余额不足/i.test(text)) return 'exhausted'
