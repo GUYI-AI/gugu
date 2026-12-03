@@ -88,6 +88,7 @@ vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
 })
 vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({
   subscribePrivateUserEventBus: vi.fn(() => ({ userId: 'test-user', eventName: 'message_created', listenerId: 1 })),
+  unsubscribePrivateUserEventBus: vi.fn(),
   // The server answers every join at once.
   subscribePrivateTopic: vi.fn((topic: string, eventName: string, onEvent: (payload: unknown) => void, options?: { onSubscribed?: () => void }) => {
     const key = `${topic}|${eventName}`
