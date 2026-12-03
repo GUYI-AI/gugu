@@ -136,12 +136,10 @@ export function acpRegistryExecutable(cmd: string): string {
 
 function acpRegistryChecksum(binary: AcpRegistryBinary): string | undefined {
   // sha256 在 FORMAT.md 里是可选的(antigravity-acp 1.1.1 就没给);给了就必须是 64 位十六进制并交给 mise 校验。
-  let checksum: string | undefined;
-  if (binary.sha256 !== undefined) {
-    if (typeof binary.sha256 !== 'string' || !/^[0-9a-fA-F]{64}$/.test(binary.sha256)) throw new Error('Invalid ACP registry SHA-256');
-    checksum = binary.sha256.toLowerCase();
-  }
-  return checksum;
+  const { sha256 } = binary;
+  if (sha256 === undefined) return;
+  if (typeof sha256 !== 'string' || !/^[0-9a-fA-F]{64}$/.test(sha256)) throw new Error('Invalid ACP registry SHA-256');
+  return sha256.toLowerCase();
 }
 
 function validateAcpRegistryArchive(binary: AcpRegistryBinary): asserts binary is AcpRegistryBinary & { archive: string } {
