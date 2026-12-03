@@ -15,7 +15,7 @@ const bounded = (step, work, ms) => {
   return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
 
-test('Node host → actual native helper → Chromium decodes correlated video and returns direct control', { timeout: 30000 }, async t => {
+test('Node host → actual native helper → Chromium decodes correlated video and returns direct control', async t => {
   assert.ok(process.env.GUGU_TEST_CHROMIUM, 'GUGU_TEST_CHROMIUM must select the actual browser')
   // @@@one-cleanup - node:test skips the remaining after-hooks once one throws. With a hook per resource (registered
   // media, server, profile, browser, run in that order) removing the profile of a Chromium still starting failed

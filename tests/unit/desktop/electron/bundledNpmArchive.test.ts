@@ -235,7 +235,7 @@ describe('offline npm archive', () => {
       parseBundleManifest(JSON.parse(fs.readFileSync(path.join(f.bundle, 'npm.json'), 'utf8')))
         .bundledDependencies.length
     ).toBeGreaterThan(0)
-  }, 60_000)
+  })
 
   test('accepts a complete cache published after its initial absence check', async () => {
     const f = fixture()

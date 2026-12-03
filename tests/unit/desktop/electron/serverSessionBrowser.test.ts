@@ -33,7 +33,7 @@ describe('a Gugu server task browser (#1607 4b)', () => {
   })
 
   // Opt-in: GUGU_TEST_CHROME=/path/to/chrome. The shared page protocol drives the server's real page.
-  it.skipIf(!process.env.GUGU_TEST_CHROME)('a task keeps one real page; the shared page protocol drives it and sees iframes', { timeout: 60_000 }, async () => {
+  it.skipIf(!process.env.GUGU_TEST_CHROME)('a task keeps one real page; the shared page protocol drives it and sees iframes', async () => {
     const { createPageProtocol } = await import('../../../../apps/desktop/electron/session/main/core/browser/page-protocol')
     const profile = await mkdtemp(path.join(tmpdir(), 'task-browser-'))
     const pages: Record<string, string> = {
@@ -120,7 +120,7 @@ describe('a Gugu server task browser (#1607 4b)', () => {
 })
 
 // Local opt-in coverage for #2914. No account, App install, model call or GUI.
-it.skipIf(!process.env.GUGU_TEST_CHROME)('real static-page capture feedback belongs to confirmed dispatch and the current target', { timeout: 60_000 }, async () => {
+it.skipIf(!process.env.GUGU_TEST_CHROME)('real static-page capture feedback belongs to confirmed dispatch and the current target', async () => {
   const { leasePageProtocol } = await import('../../../../apps/desktop/electron/session/main/core/browser/leased-page-protocol')
   const { browserPageFeedback } = await import('@shared/browser-page-feedback')
   const profile = await mkdtemp(path.join(tmpdir(), 'feedback-capture-'))
