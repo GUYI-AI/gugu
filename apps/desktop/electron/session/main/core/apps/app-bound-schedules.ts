@@ -10,7 +10,7 @@ import { BINDING_NAME } from '@shared/extensions/unread-binding';
 import { SCHEDULE_OPERATIONS, scheduleControlSchema, type AppBoundSchedules, type AppScheduleControl, type AppScheduleReceipt } from '@shared/extensions/bound-schedules';
 import type { AgentScheduleHome, ScheduleOutcome } from '@main/core/automations/app-agent-schedules';
 import type { boundAppScheduleServices } from '../session-extension-services';
-import { currentAccountAccessToken } from '../integrations/account-token';
+import { currentAccountAccessToken } from './account-token';
 import { appsRoot, appsService } from './apps-root';
 
 /**

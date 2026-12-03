@@ -1,5 +1,5 @@
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
-import { currentAccountAccessToken } from '@main/core/integrations/account-token';
+import { currentAccountAccessToken } from '@main/core/apps/account-token';
 import { AppSendError, chatSelectionPills } from '@shared/extensions/app-send-core';
 
 /** The signed-in person, as an App's sends, message reads and cloud channel act (app-send.ts). */

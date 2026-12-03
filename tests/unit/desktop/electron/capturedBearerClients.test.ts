@@ -24,7 +24,7 @@ vi.mock('electron', () => ({
   app: { getLocale: () => 'en-US', getPath: () => '/tmp' },
   BrowserWindow: {}, dialog: {}, shell: {}, webContents: {}, ipcMain: { handle: vi.fn(), on: vi.fn() },
 }))
-vi.mock('@main/core/integrations/account-token', () => ({
+vi.mock('@main/core/apps/account-token', () => ({
   currentAccountAccessToken: readAccountToken,
   resolveAccountFile: vi.fn(), publishAccountFile: vi.fn(), forgetAccountFile: vi.fn(),
 }))

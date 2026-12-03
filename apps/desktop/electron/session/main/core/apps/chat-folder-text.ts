@@ -4,7 +4,7 @@ import type { ChatFileRef } from '@shared/extensions/app-files-core';
 // 网关没合 CORS 的库(devdb / 生产,gugu-supabase #119 之前)窗口里 fetch 会被预检挡住,桌面走这里不受影响。
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
-import { currentAccountAccessToken } from '@main/core/integrations/account-token';
+import { currentAccountAccessToken } from '@main/core/apps/account-token';
 import { fileServiceUrl } from '@main/core/apps/file-sync';
 import { CHAT_FOLDER_ITEM_COLUMNS, readChatFolderTextWith, type ChatFolderText } from '@shared/extensions/chat-folder-text';
 

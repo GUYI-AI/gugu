@@ -8,7 +8,7 @@ import { DEFAULT_TEXT_MAX_BYTES, type AppComposeDetail, type AppComposeRef } fro
 import { dispatchCallOf } from '@shared/extensions/app-dispatch-core';
 import type { DraftAttachment } from '@shared/extensions/draft-attachments';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
-import { currentAccountAccessToken } from '../integrations/account-token';
+import { currentAccountAccessToken } from './account-token';
 import { appsService } from './apps-root';
 import { boundConversationFiles, unreadBindingChatChoices } from './app-files';
 

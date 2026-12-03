@@ -10,4 +10,4 @@ export { platformCredentials } from '../../session/main/core/integrations/platfo
 export { storedCliSkills } from '../../session/main/core/integrations/cli/stored-cli-skills'
 export { listAgentCreationTools } from '../../session/main/core/agents/plugin-registry'
 export type { EmdashSessionStartInfo } from '../../session/main/core/acp/emdash-mcp-injector'
-export { setAccountAccessTokenReader, setAccountFileResolver } from '../../session/main/core/integrations/account-token'
+export { setAccountAccessTokenReader, setAccountFileResolver } from '../../session/main/core/apps/account-token'

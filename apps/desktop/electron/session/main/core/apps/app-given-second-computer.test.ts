@@ -20,7 +20,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('@main/core/apps/apps-root', () => ({ appsService: () => state.service, appSourcesRoot: () => path.join(work, 'app-sources') }));
-vi.mock('@main/core/integrations/account-token', async (importOriginal) => ({ ...(await importOriginal<object>()),
+vi.mock('@main/core/apps/account-token', async (importOriginal) => ({ ...(await importOriginal<object>()),
   // A signed-in account: the access token's subject is owner-1.
   currentAccountAccessToken: async () => `h.${Buffer.from(JSON.stringify({ sub: 'owner-1' })).toString('base64url')}.s`,
 }));

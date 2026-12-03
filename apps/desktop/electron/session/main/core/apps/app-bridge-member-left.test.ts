@@ -28,7 +28,7 @@ vi.mock('@main/core/apps/app-files', () => ({
   chatMembersOf: async () => [{ id: `user:${ME}`, name: 'a', kind: 'human' }],
   surfaceChatOf: async () => ({ id: '0b000000-0000-4000-8000-000000000001', name: 'G', kind: 'group', groupId: '0b000000-0000-4000-8000-000000000001' }),
 }));
-vi.mock('@main/core/integrations/account-token', () => ({ currentAccountAccessToken: async () => 'token' }));
+vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: async () => 'token' }));
 vi.mock('@gugu/core', async (load) => ({ ...(await load<object>()), userIdFromSupabaseAccessToken: () => '0a000000-0000-4000-8000-00000000000a' }));
 vi.mock('@main/core/apps/app-program-surface', async (load) => ({ ...(await load<object>()), endCallsIn: hooks.endCallsIn }));
 vi.mock('@main/core/apps/file-sync', async (load) => {

@@ -45,7 +45,7 @@ vi.mock('@main/core/automations/actions/sessionCreate', () => ({ executeSessionC
 vi.mock('@main/core/sessions/session-orchestration', () => ({
   messageSessionFrom: async (_envelope: unknown, _session: string, text: string) => { state.told.push(text); state.onTell?.(); return { id: 'deferred' }; },
 }));
-vi.mock('../integrations/account-token', () => ({ currentAccountAccessToken: async () => state.token }));
+vi.mock('./account-token', () => ({ currentAccountAccessToken: async () => state.token }));
 vi.mock('./apps-root', () => ({ appsService: () => state.service, appsRoot: () => state.root }));
 vi.mock('@gugu/core', async (importOriginal) => ({
   ...(await importOriginal<object>()),
