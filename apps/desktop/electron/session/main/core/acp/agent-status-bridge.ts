@@ -221,7 +221,7 @@ class AcpAgentStatusBridge {
         : readRecordedContextUsage(sessionId);
       const change = contextUsageChange(recorded, summary);
       // 影子记**判过的结论**,不论写没写成(行没了 / 不是通用模式):❌ 下一份摘要再判一遍、再撞一次库。
-      this.recordedUsage.set(sessionId, change ? (change.kind === 'write' ? change.reading : null) : recorded);
+      this.recordedUsage.set(sessionId, change ? change.reading : recorded);
       if (change) applyContextUsageChange(sessionId, change);
     } catch (error) {
       log.warn('ACP agent status bridge failed to record the session context usage', {

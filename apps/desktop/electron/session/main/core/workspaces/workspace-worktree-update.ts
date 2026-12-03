@@ -27,7 +27,7 @@ export function handleGitWorktreeUpdate(
     return;
   }
   emit(update);
-  if (update.kind === 'status' && update.model.kind === 'ok') {
+  if (update.model.kind === 'ok') {
     void cacheWorkspaceLineStats(workspaceId, update.model);
   }
 }
