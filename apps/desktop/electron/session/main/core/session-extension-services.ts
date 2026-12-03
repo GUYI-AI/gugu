@@ -10,7 +10,6 @@ export { projectEvents } from './projects/project-events';
 export { sessionEvents } from './sessions/session-events';
 export { rememberSessionOnScreen } from './sessions/sessions-on-screen';
 export { activitySignal } from './activity/signals';
-export { agentIdsBySession as appAgentRoster } from './sessionpage/sessionpage-session-agent';
 export { readAppSkills } from './agents/app-skills';
 export { isSupportedBrowserNavigationUrl } from './browser/browser-navigation';
 export { claimBeforeRequest, releaseBeforeRequest } from './shared/before-request';
@@ -23,6 +22,7 @@ export { createWorkspaceUploads, inWorkspace, readWorkspaceChunk, streamFileRang
 export const getLocalSessionSource = async () => (await import('./session-import/host-source')).getLocalSessionSource();
 export const sessionHistoryGrouping = () => Promise.all([import('./session-history/local-session-group'), import('./session-history/repo-root')]);
 export const fileRuntime = () => import('./extension-file-runtime');
+export const appAgentRoster = async (env: NodeJS.ProcessEnv) => (await import('./sessionpage/sessionpage-session-agent')).agentIdsBySession(env);
 export const remoteMachines = async () => (await import('./sessions/session-family')).otherMachines;
 export const machineLocalProject = async () => (await import('./projects/project-public-id')).machineLocalProjectOf;
 export const projectRootFolder = async () => (await import('./projects/operations/project-folders')).projectRootFolder;
@@ -125,6 +125,20 @@ export async function sessionActions() {
 
 export const readAcpSessionSummaries = async () => (await import('./acp/session-summary-reader')).readAcpSessionSummaries();
 export const localAppAgentSessions = async () => (await (await import('./session-timeline/service')).listSessions()).sessions;
+export async function consentTimeline() {
+  const [{ ask }, { respond }] = await Promise.all([import('./asks'), import('./session-timeline/service')]);
+  return { ask, respond };
+}
+
+export async function notificationPreferences() {
+  const [{ appSettingsService }, { systemNotificationsUsable }] = await Promise.all([
+    import('./settings/settings-service'), import('./agent-hooks/system-notifications'),
+  ]);
+  const notificationSettings = () => appSettingsService.get('notifications').then(({ enabled, sound }) => ({ enabled, sound }));
+  return { notificationSettings, systemUsable: systemNotificationsUsable };
+}
+
+export const notificationFocus = async (): Promise<() => void> => (await import('./agent-hooks/notification')).focusAppFromNotification;
 export const outwardProjectIdsOnMachines = async () => (await import('./projects/project-public-id')).outwardProjectIdsOnMachines();
 export const appAgentHistoryPage = async (sessionId: string, limit: number, beforeSeq?: number) =>
   (await import('./session-timeline/service')).recordHistoryPage({ conversationId: sessionId, limit, ...(beforeSeq === undefined ? {} : { beforeSeq }) });

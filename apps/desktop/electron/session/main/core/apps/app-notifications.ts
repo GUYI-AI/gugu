@@ -1,7 +1,7 @@
 import { Notification } from 'electron';
 import { fileRefOf, isWorkspace, workspaceSession, type AppFileRef, type AppPlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
-import { log, sessionActions, sessionHostLocale } from '../session-extension-services';
+import { log, notificationFocus, notificationPreferences, sessionActions, sessionHostLocale } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { extensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest';
 
@@ -56,12 +56,9 @@ function admitBanner(source: string, now: number): void {
 
 /** The main-process device action and its user-pressed probe share the task preferences. */
 export async function showDeviceNotification(title: string, body: string, options?: { probe: boolean }): Promise<{ shown: boolean }> {
-  const [{ appSettingsService }, { systemNotificationsUsable }] = await Promise.all([
-    import('@main/core/settings/settings-service'),
-    import('../agent-hooks/system-notifications'),
-  ]);
-  const { enabled, sound } = await appSettingsService.get('notifications');
-  if (!enabled || !(await systemNotificationsUsable())) return { shown: false };
+  const { notificationSettings, systemUsable } = await notificationPreferences();
+  const { enabled, sound } = await notificationSettings();
+  if (!enabled || !(await systemUsable())) return { shown: false };
   if (!options?.probe) admitBanner('device-action', Date.now());
   await showSystemBanner(Notification, 'device', { title, body, silent: !sound }).shown;
   return { shown: true };
@@ -239,17 +236,10 @@ export async function showAppNotification(
   deliver: AppNotifierDeps['deliver'],
 ): Promise<{ shown: true }> {
   if (!notifier) {
-    const [{ appsService }, { appSettingsService }, { focusAppFromNotification }, orchestration, { agentSessionContext }, { actInWindow }, files, { systemNotificationsUsable }] =
-      await Promise.all([
-        import('./apps-root'),
-        import('@main/core/settings/settings-service'),
-        import('@main/core/agent-hooks/notification'),
-        sessionActions(),
-        import('./app-agent-context'),
-        import('./app-bridge-relay'),
-        import('./app-files'),
-        import('../agent-hooks/system-notifications'),
-      ]);
+    const [{ appsService }, preferences, focusApp, orchestration, { agentSessionContext }, { actInWindow }, files] = await Promise.all([
+      import('./apps-root'), notificationPreferences(), notificationFocus(), sessionActions(),
+      import('./app-agent-context'), import('./app-bridge-relay'), import('./app-files'),
+    ]);
     const projectOf = async (sessionId: string) => {
       const projectId = (await agentSessionContext(sessionId))?.projectId;
       if (!projectId) throw new Error(`No session ${sessionId} on this computer`);
@@ -258,15 +248,9 @@ export async function showAppNotification(
     notifier = createAppNotifier({
       manifestOf: (id) => appsService().get(id).manifest,
       locale: sessionHostLocale,
-      notificationSettings: async () => {
-        const { enabled, sound } = await appSettingsService.get('notifications');
-        return { enabled, sound };
-      },
-      systemUsable: systemNotificationsUsable,
+      ...preferences,
       show: (banner) => showSystemBanner(Notification, 'extension', banner),
-      focusApp: () => {
-        focusAppFromNotification();
-      },
+      focusApp,
       open: async (target) => {
         if ('session' in target) {
           await orchestration.revealAppTabInSession({ projectId: await projectOf(target.session), sessionId: target.session, tabKind: target.tabKind });
