@@ -5,10 +5,10 @@ import { observer } from 'mobx-react-lite'
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
-import { LOCAL_HOST, useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/extensions/installed-extensions'
-import { AppConversationUnread } from '../extensionBundle/AppConversationUnread'
-import { extensionSurfaceStore } from '../../session/renderer/features/extensions/extension-surface-store'
-import { appIsRunning, openApp, openAppInWindow, quitApp, unpinFromDock } from '../../session/renderer/features/extensions/app-dock'
+import { LOCAL_HOST, useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/apps/installed-apps'
+import { AppConversationUnread } from '../appBundle/AppConversationUnread'
+import { appSurfaceStore } from '../../session/renderer/features/apps/app-surface-store'
+import { appIsRunning, openApp, openAppInWindow, quitApp, unpinFromDock } from '../../session/renderer/features/apps/app-dock'
 import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
@@ -61,17 +61,12 @@ interface RailItemProps extends Omit<React.ComponentPropsWithRef<'button'>, 'tit
   active?: boolean
   onClick?: () => void
   title: string
-  testId?: AutomationTestId
   badge?: number | null
-  /** Which entry this is (`tasks` / `chats` / …): its own small move on hover hangs off this (Sidebar.css). */
-  rail?: string
   /** An App that is running: a dot below its icon, as the macOS dock marks one (#7050). */
   running?: boolean
   onContextMenu?: (event: React.MouseEvent) => void
   /** Its right-click menu is open: it stays lit like under the pointer, so the menu reads as this one's. */
   menuOpen?: boolean
-  /** A different box than the 40px icon tile. */
-  className?: string
 }
 
 function RailItem({
@@ -79,13 +74,10 @@ function RailItem({
   active = false,
   onClick,
   title,
-  testId,
   badge = 0,
-  rail,
   running = false,
   onContextMenu,
   menuOpen = false,
-  className,
   ...button
 }: RailItemProps) {
   return (
@@ -93,12 +85,10 @@ function RailItem({
       <ButtonPrimitive
         {...button}
         type="button"
-        className={cn('gg-sidebar-item', className)}
+        className="gg-sidebar-item"
         aria-label={title}
         aria-current={active ? 'page' : undefined}
-        data-testid={testId}
         data-on={active || undefined}
-        data-rail={rail}
         data-menu-open={menuOpen || undefined}
         onClick={onClick}
         onContextMenu={onContextMenu}
@@ -135,11 +125,11 @@ const DockItem = observer(function DockItem({ apps, app, active, onOpen, onOpenI
         {apps.manifestFor(app.extensionId)?.contributes.unreadSource
           ? <AppConversationUnread extensionId={app.extensionId}>{unread => <RailItem
               icon={<RailAppIcon app={app} />} active={active} onClick={onOpen} title={app.name}
-              badge={unread === true || extensionSurfaceStore.badgedAnywhere(app.kind) ? 1 : 0}
+              badge={unread === true || appSurfaceStore.badgedAnywhere(app.kind) ? 1 : 0}
               running={running} onContextMenu={onContextMenu} menuOpen={menuPos !== null}
             />}</AppConversationUnread>
           : <RailItem icon={<RailAppIcon app={app} />} active={active} onClick={onOpen} title={app.name}
-              badge={extensionSurfaceStore.badgedAnywhere(app.kind) ? 1 : 0}
+              badge={appSurfaceStore.badgedAnywhere(app.kind) ? 1 : 0}
               running={running} onContextMenu={onContextMenu} menuOpen={menuPos !== null} />}
       </div>
       {menuPos && (

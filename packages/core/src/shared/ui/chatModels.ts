@@ -1,4 +1,3 @@
-import { historyTime } from '../conversationHistoryTime'
 import type { ChatItem, ChatKind } from '../types/chat'
 
 /**
@@ -34,57 +33,54 @@ type ChatAttention = {
   askingYou: number
 }
 
-/** Personal list visibility. Hidden rows remain addressable in the full chat directory. */
-type ConversationVisibility = Pick<ChatItem,
-  'conversation_cleared_at' | 'conversation_hidden_at' | 'source_conversation_hidden_at' |
-  'conversation_visibility_revision' | 'source_conversation_visibility_revision'>
+/**
+ * Hiding a row is this device's own choice: `hides` maps a conversation to the activity its row showed when hidden
+ * (`last_message_at`, '' when it had none). The row stays hidden until it shows newer activity; a group counts its
+ * topics' too, and a hidden group hides its topics. Hidden rows remain addressable in the full chat directory.
+ */
+export type LocalConversationHides = Readonly<Record<string, string>>
 
-export function isConversationHidden(chat: ConversationVisibility): boolean {
-  return !!(chat.conversation_hidden_at || chat.source_conversation_hidden_at)
+function activityAfter(at: string | null | undefined, mark: string): boolean {
+  return !!at && (mark === '' || Date.parse(at) > Date.parse(mark))
 }
 
-function visibilityRevision(value: string | undefined): bigint {
-  if (value === undefined) return 0n
-  if (typeof value !== 'string' || !/^(0|[1-9][0-9]*)$/.test(value)) throw new Error('Invalid conversation visibility revision')
-  return BigInt(value)
+type ActivityRow = Pick<ChatItem, 'id' | 'kind' | 'source_chat_id' | 'last_message_at'>
+
+/** Each row's latest activity; a group's includes its topics'. */
+function latestActivity(chats: readonly ActivityRow[]): Map<string, string | null | undefined> {
+  const latest = new Map<string, string | null | undefined>(chats.map(chat => [chat.id, chat.last_message_at]))
+  for (const chat of chats) {
+    if (chat.kind !== 'topic' || !chat.source_chat_id || !latest.has(chat.source_chat_id) || !chat.last_message_at) continue
+    const source = latest.get(chat.source_chat_id)
+    if (!source || Date.parse(chat.last_message_at) > Date.parse(source)) latest.set(chat.source_chat_id, chat.last_message_at)
+  }
+  return latest
 }
 
-/** Account revisions are decimal strings, never JS numbers. Source and own seats advance independently. */
-export function mergeConversationVisibility<T extends ConversationVisibility>(fetched: T, local?: ConversationVisibility): T {
-  const own = visibilityRevision(fetched.conversation_visibility_revision)
-  const source = visibilityRevision(fetched.source_conversation_visibility_revision)
-  if (!local) return fetched
-  let merged = fetched
-  if (visibilityRevision(local.conversation_visibility_revision) > own) {
-    merged = { ...merged, conversation_hidden_at: local.conversation_hidden_at,
-      conversation_visibility_revision: local.conversation_visibility_revision }
-  }
-  if (visibilityRevision(local.source_conversation_visibility_revision) > source) {
-    merged = { ...merged, source_conversation_hidden_at: local.source_conversation_hidden_at,
-      source_conversation_visibility_revision: local.source_conversation_visibility_revision }
-  }
-  if (local.conversation_cleared_at && (!fetched.conversation_cleared_at || historyTime(local.conversation_cleared_at) > historyTime(fetched.conversation_cleared_at)))
-    merged = { ...merged, conversation_cleared_at: local.conversation_cleared_at }
-  return merged
+/** What a hide of this row records: its latest activity now, '' when it has none. */
+export function conversationHideMark(chats: readonly ActivityRow[], chatId: string): string {
+  return latestActivity(chats).get(chatId) ?? ''
 }
 
-/** List/badge scope only. Missing source rows are not evidence of a personal hide (#1892). */
-export function visibleConversationRows<T extends ConversationVisibility & Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>>(chats: readonly T[]): T[] {
-  const byId = new Map(chats.map((chat) => [chat.id, chat]))
-  const hidden = new Map<string, boolean>()
-  const visiting = new Set<string>()
-  const isHidden = (chat: T): boolean => {
-    const known = hidden.get(chat.id)
-    if (known !== undefined) return known
-    if (visiting.has(chat.id)) throw new Error('Conversation source cycle')
-    visiting.add(chat.id)
-    const source = chat.kind === 'topic' && chat.source_chat_id ? byId.get(chat.source_chat_id) : undefined
-    const result = isConversationHidden(chat) || !!(source && isHidden(source))
-    visiting.delete(chat.id)
-    hidden.set(chat.id, result)
-    return result
-  }
-  return chats.filter((chat) => !isHidden(chat))
+/** The hides that still hold: a row with newer activity drops its hide (it came back). Unknown rows keep theirs. */
+export function liveConversationHides(chats: readonly ActivityRow[], hides: LocalConversationHides): LocalConversationHides {
+  const latest = latestActivity(chats)
+  const live = Object.entries(hides).filter(([id, mark]) => !activityAfter(latest.get(id), mark))
+  return live.length === Object.keys(hides).length ? hides : Object.fromEntries(live)
+}
+
+/** Marks rows hidden by a live hide (theirs or their group's); every other row is shown. */
+export function applyConversationHides<T extends Pick<ChatItem, 'id' | 'kind' | 'source_chat_id' | 'hidden'>>(
+  chats: readonly T[], hides: LocalConversationHides): T[] {
+  return chats.map(chat => {
+    const hidden = chat.id in hides || chat.kind === 'topic' && !!chat.source_chat_id && chat.source_chat_id in hides
+    return !!chat.hidden === hidden ? chat : { ...chat, hidden }
+  })
+}
+
+/** List/badge scope only. */
+export function visibleConversationRows<T extends Pick<ChatItem, 'hidden'>>(chats: readonly T[]): T[] {
+  return chats.filter((chat) => !chat.hidden)
 }
 
 /** This row has unread: a first unread message, or calls with none (a native agent's notifications). */
@@ -96,9 +92,8 @@ export function chatHasUnread(chat: Pick<ChatItem, 'first_unread' | 'calls'>): b
  * 未读读数的**唯一公式**:列表、项目行、手机行、Dock / 托盘徽标、系统通知都读它。
  * 「叫到你」= 服务端给的 calls(群类:点名你、@all、回复你说的;私聊:对方每一条),与 agent 被叫醒同一判据。
  */
-export function chatAttention(chat: Pick<ChatItem, 'kind' | 'first_unread' | 'calls' | 'is_muted' | 'conversation_hidden_at' | 'source_conversation_hidden_at'>): ChatAttention {
-  const hidden = isConversationHidden(chat)
-  const callsYou = hidden ? 0 : chat.calls
+export function chatAttention(chat: Pick<ChatItem, 'kind' | 'first_unread' | 'calls' | 'is_muted' | 'hidden'>): ChatAttention {
+  const callsYou = chat.hidden ? 0 : chat.calls
   return {
     news: chatHasUnread(chat),
     callsYou,
@@ -301,7 +296,7 @@ export function mergeFetchedChatsPreservingActiveLocal(
 
 function mergeFetchedChatRow(fetched: ChatItem, local: ChatItem | undefined, activeChatId: string | null): ChatItem {
   if (local === fetched) return fetched
-  let next = mergeConversationVisibility(fetched, local)
+  let next = fetched
   // @@@1618 — 不要让 getChats 偶发的瞬态 null 对端字段覆盖已解析的值。并发创建 agent 时,新 DM 的 chat_members
   // 行尚未提交 → getChats 的成员解析(otherUserIdMap 等)滞后返回 peer_user_id=null,会把乐观/已解析的 peer 抹掉
   // → 「direct chat profile missing peer_user_id」warn 刷屏 + 抽屉对端资料瞬态缺失(#1618)。dm 的对端不可变:

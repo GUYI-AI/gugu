@@ -83,7 +83,6 @@ async function renderDrawer(viewerId: string, callbacks: Record<string, unknown>
     onClose: vi.fn(),
     onSetNotificationLevel: vi.fn(async () => {}),
     onTogglePinned: vi.fn(async () => {}),
-    onClearMessages: vi.fn(async () => {}),
     onLeaveGroup: vi.fn(async () => {}),
     ...callbacks,
   }
@@ -205,7 +204,7 @@ describe('settings held above the panel (the chat area): opening the panel reads
   const baseProps = {
     chat: chat({ id: 'chat-1', kind: 'group', name: '产品组' }), snapshot: SNAPSHOT, currentUserId: 'owner-1',
     onReload: vi.fn(async () => {}), onClose: vi.fn(), onSetNotificationLevel: vi.fn(async () => {}),
-    onTogglePinned: vi.fn(async () => {}), onClearMessages: vi.fn(async () => {}), onLeaveGroup: vi.fn(async () => {}),
+    onTogglePinned: vi.fn(async () => {}), onLeaveGroup: vi.fn(async () => {}),
   }
   const renderHost = (open: boolean) => renderWithAppProviders(harness, createNode(Host, { ...baseProps, open } as never), {
     auth: { id: 'owner-1' },
@@ -391,10 +390,10 @@ describe('the first page after the header cleanup', () => {
   const text = () => q('[data-group-settings-page]')?.textContent ?? ''
   const picker = () => [...document.querySelectorAll('[role="dialog"]')].find((dialog) => dialog.textContent?.includes('添加群成员')) ?? null
 
-  it('lists members, the folder, then the settings; search is not here; clearing sits with leaving at the bottom (第 16 版: no danger heading)', async () => {
+  it('lists members, the folder, then the settings; search is not here; leaving sits at the bottom (第 16 版: no danger heading)', async () => {
     await renderDrawer('member-1')
     expect(text()).not.toContain('查找聊天记录')
-    const order = ['群成员', '文件', '群公告', '协作规则', '群描述', '消息通知', '置顶对话', '清空聊天记录', '退出群聊'].map((label) => [label, text().indexOf(label)] as const)
+    const order = ['群成员', '文件', '群公告', '协作规则', '群描述', '消息通知', '置顶对话', '退出群聊'].map((label) => [label, text().indexOf(label)] as const)
     expect(order.filter(([, at]) => at < 0), 'every row is on the page').toEqual([])
     expect(order.map(([, at]) => at)).toEqual([...order.map(([, at]) => at)].sort((a, b) => a - b))
   })

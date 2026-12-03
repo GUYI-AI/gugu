@@ -1,5 +1,5 @@
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import { directoryRows, useDirectoryDevices, useDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryRows, useDirectoryDevices, useDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 /**
  * What `pick` reads of a task's summary (before its live subscription is ready the account's device digest identifies it).

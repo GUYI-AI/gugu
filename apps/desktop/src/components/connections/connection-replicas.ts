@@ -1,7 +1,7 @@
 import { isCloudComputerNotOpen } from '@gugu/core/cloud/cloudComputer'
 import type { ChatChannel, ChatChannelList } from '@gugu/core/cloud/chatChannels'
 import { ConnectionError } from '@gugu/core/cloud/connections'
-import { rendererChatChannelsClient } from '@/lib/chatChannels'
+import { rendererChatChannelsClient } from '@/lib/messages/chatChannels'
 import { connectionBridge, connectionRoute } from '@/lib/connectionBridge'
 import { refreshTag, refreshTagOn, replica, useReplica, type Reading } from '@/lib/replica'
 import { isTooOld, libraryHostOf } from '@/session/renderer/features/library/library-host'

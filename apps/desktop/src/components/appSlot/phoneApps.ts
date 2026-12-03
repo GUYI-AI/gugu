@@ -2,10 +2,10 @@ import { registerPlugin } from '@capacitor/core'
 import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
 import { redrawImage } from '../../lib/redrawImage'
-import { installedExtensions, marketUpdates as marketUpdatesReplica, PHONE_HOST, type InstalledExtensionsList } from '../../session/renderer/features/extensions/installed-extensions'
-import { definePhoneStore, unwrap } from '../../session/renderer/features/extensions/extensions-api'
-import { askInShell, installConsentPrompt, type InstallConsentAsk } from '../../session/renderer/features/extensions/install-consent'
-import { extensionContentSecurityPolicy } from '../../session/shared/extensions/app-csp'
+import { installedApps, marketUpdates as marketUpdatesReplica, PHONE_HOST, type InstalledAppsList } from '../../session/renderer/features/apps/installed-apps'
+import { definePhoneStore, unwrap } from '../../session/renderer/features/apps/apps-api'
+import { askInShell, installConsentPrompt, type InstallConsentAsk } from '../../session/renderer/features/apps/install-consent'
+import { appContentSecurityPolicy } from '../../session/shared/extensions/app-csp'
 import { appDataTooLarge } from '../../session/shared/extensions/app-data'
 import { GUGU_PUBLISHER, publisherOf, type Publisher } from '../../session/shared/extensions/app-identity'
 import { appFrameChannel, appOrigin, gateOrigin } from './appOrigin'
@@ -179,10 +179,10 @@ function rememberedAll(): Record<string, string> {
  * Every page is the gugu page's to frame, through the App's own gate (frame-ancestors names every ancestor): the phone
  * draws each App in its gate's iframe, in an iframe of this page.
  */
-const cspOf = (manifest: ExtensionManifest) => extensionContentSecurityPolicy(`${location.origin} ${gateOrigin(manifest.id)}`, manifest.permissions?.network ?? [])
+const cspOf = (manifest: ExtensionManifest) => appContentSecurityPolicy(`${location.origin} ${gateOrigin(manifest.id)}`, manifest.permissions?.network ?? [])
 
 /** What is installed here, in the shape main lists it (L9). */
-function listed(): InstalledExtensionsList {
+function listed(): InstalledAppsList {
   const installed = Object.values(index.installed)
   // Each installed App read with the desktop's one check, as the desktop reads its folders: one this build no longer runs
   // (installed under an older apiVersion, say) is not opened — listed as invalid with its refusal as it is, still removable.
@@ -216,7 +216,7 @@ function listed(): InstalledExtensionsList {
 let toldVersions: string | null = null
 function tell(): void {
   const list = listed()
-  installedExtensions.set([PHONE_HOST], list)
+  installedApps.set([PHONE_HOST], list)
   // An App updated by itself (owner 10-19): what the market says of it is read again.
   const versions = list.extensions.map((manifest) => `${manifest.id}@${manifest.version}`).join(' ')
   if (toldVersions !== null && versions !== toldVersions) void marketUpdatesReplica.refresh(PHONE_HOST)
@@ -651,10 +651,10 @@ type MarketPackage = ReadPackage & { source: MarketCodeSource; releaseNotes: str
 /** Packages read for an ask handed back (`return`), kept until the person's yes installs them (`given`): never fetched twice. */
 const held = new Map<string, MarketPackage>()
 
-function requireMarketPackageIdentity(manifest: MarketPackage['manifest'], extensionId: string, version: string) {
+function requireMarketPackageIdentity(manifest: MarketPackage['manifest'], appId: string, version: string) {
   // What is in the package is what the market said it was: else the permissions read are not the ones on its card.
-  if (manifest.id !== extensionId || manifest.version !== version) {
-    throw new Error(`The package holds ${manifest.id}@${manifest.version}, not ${extensionId}@${version}`)
+  if (manifest.id !== appId || manifest.version !== version) {
+    throw new Error(`The package holds ${manifest.id}@${manifest.version}, not ${appId}@${version}`)
   }
 }
 
@@ -705,15 +705,15 @@ async function installFromMarket(args: {
 }): Promise<Result<PhoneMarketOutcome>> {
   try {
     await writable()
-    const { extensionId } = args.ref
-    const key = (version: string) => `${extensionId}@${version}`
+    const { extensionId: appId } = args.ref
+    const key = (version: string) => `${appId}@${version}`
     let pkg = args.consent?.kind === 'given' && args.ref.version ? held.get(key(args.ref.version)) : undefined
     let signed = false
     if (!pkg) {
-      const fetched = await market.fetch(extensionId, args.ref.version)
+      const fetched = await market.fetch(appId, args.ref.version)
       signed = fetched.release !== undefined
       pkg = { ...(await readPackage(fetched.bytes)), source: fetched.source, releaseNotes: fetched.releaseNotes }
-      requireMarketPackageIdentity(pkg.manifest, extensionId, fetched.version)
+      requireMarketPackageIdentity(pkg.manifest, appId, fetched.version)
     }
     const { manifest } = pkg
     const installed = installedHere(manifest.id)
@@ -736,8 +736,8 @@ async function installFromMarket(args: {
     held.delete(key(manifest.version))
     if (done.outcome !== 'confirmed') return { success: true, data: { installed: false, outcome: done.outcome, ...summary } }
     // An older version than the market gives this phone, picked by the person: it stays, not updated by itself (as on the desktop).
-    const offered = (await market.entries()).find((entry) => entry.manifest.id === extensionId)?.version ?? null
-    if (pinsAutoUpdate(manifest.version, offered)) await writeAutoUpdate(extensionId, false)
+    const offered = (await market.entries()).find((entry) => entry.manifest.id === appId)?.version ?? null
+    if (pinsAutoUpdate(manifest.version, offered)) await writeAutoUpdate(appId, false)
     return { success: true, data: { installed: true, outcome: 'confirmed', ...summary, ...(installed ? { updatedFrom: installed.manifest.version } : {}) } }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

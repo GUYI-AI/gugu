@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { AccountClosureV2Confirmation, AccountClosureV2Handle, AccountClosureV2Native, AccountClosureV2Snapshot } from '../../shared/account-closure-v2'
+import type { AccountClosureV2Handle, AccountClosureV2Native, AccountClosureV2Snapshot } from '../../shared/account-closure-v2'
 import type { createClosureOperationRecords, ClosureOperationRecord } from './operation-record'
 import type { createDesktopClosureService } from './service'
 import { ClosureV2HttpFailure, isMatchingClosureRejection, type ClosureV2Auth, type ClosureV2Binding, type ClosureV2Reply, type ClosureV2Route, type createClosureV2Http } from './v2-http'
@@ -23,15 +23,6 @@ const binding = (r: ClosureOperationRecord): ClosureV2Binding => {
     challengeGeneration: r.confirmationGeneration ?? r.challengeGeneration, confirmationId: r.confirmationId }
 }
 
-function applyAuthoritativeClosurePhase(value: ClosureOperationRecord, operation: ClosureV2Reply['operation']): boolean {
-  if (operation.state === 'deleted') { value.phase = 'deleted'; value.pendingEffect = null; value.recoveryOnly = true }
-  else if (operation.state === 'processing') { value.phase = 'processing'; value.recoveryOnly = true }
-  else if (operation.state === 'confirming') { value.phase = 'confirming'; value.recoveryOnly = true }
-  else if (operation.state === 'closed_before_confirm') { value.phase = 'cancel-pending'; value.recoveryOnly = true }
-  else return false
-  return true
-}
-
 function applyClosureReply(value: ClosureOperationRecord, o: ClosureV2Reply['operation'],
   prep: ClosureV2Reply['preparation'], rejected: boolean): void {
   value.serverOperationId = o.id; value.serverRevision = o.revision; value.serverState = o.state
@@ -43,7 +34,12 @@ function applyClosureReply(value: ClosureOperationRecord, o: ClosureV2Reply['ope
     value.serverCancelled = prep.cancelled === true
   }
   // Absence of a preparation is never evidence of cancellation.
-  if (applyAuthoritativeClosurePhase(value, o)) return
+  if (o.state !== 'open') {
+    value.phase = o.state === 'closed_before_confirm' ? 'cancel-pending' : o.state
+    if (o.state === 'deleted') value.pendingEffect = null
+    value.recoveryOnly = true
+    return
+  }
   if (value.pendingEffect === 'confirm') {
     if (rejected) {
       value.pendingEffect = null; value.recoveryOnly = false; value.pendingConfirmCancellation = false; value.confirmCancellationBlocked = false
@@ -64,10 +60,8 @@ function applyClosureReply(value: ClosureOperationRecord, o: ClosureV2Reply['ope
   }
 }
 
-/** Native command receiver. Capability, original identity, HTTP intent and local
- * cleanup checkpoints never come from renderer claims. Network/drain work runs
- * outside the short identity barrier; receiving it still requires the same CAS.
- */
+// Capabilities, identity, HTTP intent and cleanup checkpoints are native-owned.
+// Network and drain run outside the identity barrier. Their replies still require the same CAS.
 export function createDesktopClosureV2Service(p: Ports): AccountClosureV2Native & { resumePausedAgents(expectedOwnerId: string): Promise<void> } {
   let busy = false
   const exclusive = async <T>(work: () => Promise<T>): Promise<T> => {
@@ -89,7 +83,7 @@ export function createDesktopClosureV2Service(p: Ports): AccountClosureV2Native 
     agentsPaused: await p.local.isPaused(r.ownerId), retainedUnattributed: [...r.retainedUnattributed],
     })
   })
-  async function current(handle: AccountClosureV2Handle): Promise<ClosureOperationRecord> {
+  async function current(handle: AccountClosureV2Handle | null | undefined): Promise<ClosureOperationRecord> {
     if (!handle || !uuid(handle.localOperationId) || !uuid(handle.nativeGeneration) || !Number.isSafeInteger(handle.localRevision) || handle.localRevision < 1) return fail('invalid_scope')
     const found = await p.records.discover()
     if (!found) return fail('closure_context_missing')
@@ -150,9 +144,8 @@ export function createDesktopClosureV2Service(p: Ports): AccountClosureV2Native 
     let reply: ClosureV2Reply
     try { reply = await p.http.post(route, binding(r), extra, auth) }
     catch (error) {
-      if (error instanceof ClosureV2HttpFailure && error.rejection) {
-        await receive(r, error.rejection) // Matching proof is atomically durable before UI sees rejection.
-      }
+      // Matching proof is atomically durable before the UI sees rejection.
+      if (error instanceof ClosureV2HttpFailure && error.rejection) await receive(r, error.rejection)
       throw error
     }
     return receive(r, reply)
@@ -191,10 +184,7 @@ export function createDesktopClosureV2Service(p: Ports): AccountClosureV2Native 
       const found = await p.records.discover()
       return found ? snapshot(await p.records.readNative(found)) : null
     },
-    capture: () => exclusive(async () => {
-      const found = await p.records.begin()
-      return snapshot(await p.records.readNative(found, true))
-    }),
+    capture: () => exclusive(async () => snapshot(await p.records.readNative(await p.records.begin(), true))),
     sendCode: handle => exclusive(async () => {
       let r = await current(handle)
       if (r.recoveryOnly || r.pendingEffect || !['captured', 'registered', 'challenge', 'prepared'].includes(r.phase)) return fail('closure_recovery_required')
@@ -222,7 +212,7 @@ export function createDesktopClosureV2Service(p: Ports): AccountClosureV2Native 
       if (!uuid(deviceId)) return fail('closure_not_prepared')
       return snapshot(await request(r, 'prepare_device', { device_id: deviceId, native_generation: r.nativeGeneration }, c.auth))
     }),
-    confirm: (handle, input: AccountClosureV2Confirmation) => exclusive(async () => {
+    confirm: (handle, input: { acknowledgeForfeit?: unknown; code?: unknown } | null | undefined) => exclusive(async () => {
       const r = await current(handle)
       if (!input || input.acknowledgeForfeit !== true || typeof input.code !== 'string' || !/^[0-9]{6,10}$/.test(input.code)) return fail('invalid_request')
       if (r.recoveryOnly || r.pendingEffect || r.phase !== 'prepared' || !r.serverPrepared || !r.serverGeneration || r.challengeGeneration < 1) return fail('closure_not_prepared')
@@ -281,11 +271,10 @@ export function createDesktopClosureV2Service(p: Ports): AccountClosureV2Native 
       return snapshot(await request(c.record, 'cancel', extra, c.auth))
     }),
     finalize: handle => exclusive(async () => {
-      let r = await current(handle)
+      const r = await current(handle)
       if (r.phase !== 'local-complete' || r.serverState !== 'deleted') return fail('closure_not_complete')
       await p.local.native.receipt.remove(localScope(r))
-      r = await update(r, value => { value.phase = 'finalized'; value.receipt = null; value.pendingEffect = null; value.recoveryOnly = false })
-      return snapshot(r)
+      return snapshot(await update(r, value => { value.phase = 'finalized'; value.receipt = null; value.pendingEffect = null; value.recoveryOnly = false }))
     }),
   }
 }

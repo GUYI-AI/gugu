@@ -20,7 +20,6 @@ import { desktopIpc } from '../../../platform/desktopIpc'
 // 那一行本身不带凭据、不会过期;有时效的是它打出来的短码(15 分钟)—— 过期了在那台机器上重新执行这一行就会给一个新的,
 // 所以「重新生成」说成这句话,❌ 另摆一颗重新取同一行命令的假按钮。
 
-
 const text = 'text-[length:var(--font-body)] leading-[1.5]'
 const caption = 'text-[length:var(--font-caption)] leading-[1.5]'
 const faint = 'text-[var(--faint-fg)]'
@@ -58,9 +57,7 @@ export function OneLineInstall({
   // 这一段出现时已有的机器:之后新出现、且在线的那台就是照这一行装上的。
   const known = useRef<Set<string> | null>(null)
   if (known.current === null) known.current = new Set(devices.map((d) => d.device_id))
-
-
-  const appeared = newlyAppearedDevices(known.current, devices)[0] ?? null
+  const appeared = newlyAppearedDevices(known.current, devices).at(0)
   // #6264 那台机器在确认页点「允许」时、或领取登录结果时,库因为机器上限拒了它:这里就地停下说清楚,❌ 一直转圈等。
   const check = useReplica(recentMachineLimitRefusals, appeared ? null : [since.current])
   const refusal = check.state === 'value' ? check.value : null
@@ -69,7 +66,21 @@ export function OneLineInstall({
 
   const command = info ? (useWget ? info.installCommandWget : info.installCommand) : null
 
-  const { rootRef, copyRef } = useInstallCommandFocus(command)
+  // 命令一到就把焦点放到「复制」上 —— 这一块的第一件事就是复制它。只在焦点还停在这块本身(展开时放在那儿的)
+  // 或掉到了 body 上时才挪,❌ 抢走人已经放到别处的焦点;只挪第一次,切 wget 不再挪。
+  const rootRef = useRef<HTMLDivElement>(null)
+  const copyRef = useRef<HTMLButtonElement>(null)
+  const focusedCopy = useRef(false)
+  useEffect(() => {
+    const root = rootRef.current
+    const button = copyRef.current
+    if (!command || !root || !button || focusedCopy.current) return
+    focusedCopy.current = true
+    const doc = root.ownerDocument
+    const active = doc.activeElement
+    const panel = root.closest('[data-testid="settings-add-server-panel"]')
+    if (!active || active === doc.body || active === panel) button.focus()
+  }, [command])
 
   return (
     <div ref={rootRef} className="flex flex-col gap-3" data-testid="add-server-one-line">
@@ -101,7 +112,7 @@ export function OneLineInstall({
           )}
         </div>
         <div className="ml-auto flex gap-2">
-          {appeared ? (
+          {appeared && (
             <>
               {canOpenNewSessionOnDevice() && (
                 <Button size="sm" onClick={() => { onAdded(appeared.device_id); openNewSessionOnDevice(appeared.device_id) }}>
@@ -110,28 +121,9 @@ export function OneLineInstall({
               )}
               <Button size="sm" variant="primary" onClick={() => onAdded(appeared.device_id)}>{t('devices.addServer.close')}</Button>
             </>
-          ) : null}
+          )}
         </div>
       </div>
     </div>
   )
-}
-
-function useInstallCommandFocus(command: string | null) {
-  // 命令一到就把焦点放到「复制」上 —— 这一块的第一件事就是复制它。只在焦点还停在这块本身(展开时放在那儿的)
-  // 或掉到了 body 上时才挪,❌ 抢走人已经放到别处的焦点;只挪第一次,切 wget 不再挪。
-  const rootRef = useRef<HTMLDivElement>(null)
-  const copyRef = useRef<HTMLButtonElement>(null)
-  const focusedCopy = useRef(false)
-  useEffect(() => {
-    const root = rootRef.current
-    const button = copyRef.current
-    if (!command || !root || !button || focusedCopy.current) return
-    focusedCopy.current = true
-    const doc = root.ownerDocument
-    const active = doc.activeElement
-    const panel = root.closest('[data-testid="settings-add-server-panel"]')
-    if (!active || active === doc.body || active === panel) button.focus()
-  }, [command])
-  return { rootRef, copyRef }
 }

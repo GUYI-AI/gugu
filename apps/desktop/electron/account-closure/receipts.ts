@@ -55,7 +55,7 @@ export function createDesktopClosureReceipts(ports: DesktopClosureReceiptPorts):
   async function owned(scope: AccountClosureScope, capturing = false) {
     const owner = await ports.currentOwner()
     if (owner === undefined) fail('closure_storage_unavailable')
-    if ((capturing && owner !== scope.ownerId) || (owner !== null && owner !== scope.ownerId)) fail('wrong_local_owner')
+    if ((capturing || owner !== null) && owner !== scope.ownerId) fail('wrong_local_owner')
   }
   const run = async <T>(input: AccountClosureScope, operation: (scope: Readonly<AccountClosureScope>) => Promise<T>) => {
     const scope = scopeOf(input)
@@ -114,9 +114,7 @@ export function createDesktopClosureReceipts(ports: DesktopClosureReceiptPorts):
       get: input => run(input, async scope => { await owned(scope); return (await required(scope)).receipt }),
       remove: input => run(input, async scope => {
         await owned(scope)
-        const record = await required(scope)
-        record.receipt = null
-        await save(record)
+        await save({ ...await required(scope), receipt: null })
       }),
     },
     bindPreparation: input => run(input, async scope => {

@@ -29,6 +29,7 @@ import './index.css';
 import '@gugu/session-shared/animation-visibility.css';
 import '@gugu/session-shared/running-glyph.css';
 import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibility';
+import { scheduleIdle } from '@session-chat/components/engine/dom-utils';
 // @@@font-single-source (#3334) — 等宽规格是 JetBrains Mono Variable(见 tokens.css 的
 // --font-family-mono)。它的 @font-face 从前只由 ChatRoot 引入,于是「开过 transcript」与
 // 「没开过」两种状态下,会话页其余地方的等宽字是两张脸。在入口引一次,让它恒定可用。
@@ -43,15 +44,15 @@ import 'katex/dist/katex.min.css';
 // shadow root, so toasts render as a bare <ol>. Import it here so it lands in the build CSS
 // that the gugu host injects INTO the shadow root (the head copy is a harmless duplicate).
 import 'sonner/dist/styles.css';
-import { wireInstalledExtensionTabs } from '@renderer/features/extensions/register-extension-tabs';
-import { wireRemoteExtensionResync } from '@renderer/features/extensions/wire-remote-extension-resync';
-import { wireMarketRefresh } from '@renderer/features/extensions/wire-market-refresh';
-import { wireProgramNotifications } from '@renderer/features/extensions/wire-program-notifications';
-import { wireAppQuit } from '@renderer/features/extensions/app-dock';
+import { wireInstalledAppTabs } from '@renderer/features/apps/register-app-tabs';
+import { wireRemoteAppResync } from '@renderer/features/apps/wire-remote-app-resync';
+import { wireMarketRefresh } from '@renderer/features/apps/wire-market-refresh';
+import { wireProgramNotifications } from '@renderer/features/apps/wire-program-notifications';
+import { wireAppQuit } from '@renderer/features/apps/app-dock';
 import { wirePromptChanges } from '@renderer/features/library/prompts/prompt-changes';
-import { wireExtensionHostActions } from '@renderer/features/extensions/wire-extension-host-actions';
+import { wireAppHostActions } from '@renderer/features/apps/wire-app-host-actions';
 import { setupAppCommandProvider } from '@renderer/lib/commands/app-commands';
-import { setupExtensionCommandProvider } from '@renderer/features/extensions/extension-command-provider';
+import { setupInstalledAppCommandProvider } from '@renderer/features/apps/app-command-provider';
 import { setupViewCommandProvider } from '@renderer/lib/commands/view-command-provider';
 import { wireExternalLinkRequests } from '@renderer/lib/external-link-requests';
 import { wireSessionsOnScreenReport } from '@renderer/app/sessions-on-screen';
@@ -81,7 +82,7 @@ import { installSessionTabViews, prewarmSessionTabViews } from './features/sessi
 import { appState } from './lib/stores/app-state';
 import { restoreSavedScreenSessionLocations, savedScreenSessionIds } from './features/sessions/restore-session-projects';
 import { SessionLocalizationProvider } from './localization/localization-provider';
-import { publishSessionPageEntry } from '@/session/shared/lib/session-page-entry';
+import { publishSessionPageEntry } from '@renderer/lib/lib/session-page-entry';
 import { wireSharedPreviewViews } from '@/components/wire-shared-preview-views';
 
 declare global {
@@ -154,7 +155,7 @@ function wireProcess(): void {
   // 页签的界面那半由这里登记(@@@tab-views):provider 里只留按 kind 取内容的薄壳。登记幂等,热更新再跑一遍无妨。
   // 宿主的 prewarmEmdashAssets 把这个入口预先拉下来求值;入口一起来,就趁空闲把各页签的界面也载好,第一次打开不再现等。
   installSessionTabViews();
-  requestIdleCallback(() => prewarmSessionTabViews());
+  scheduleIdle(prewarmSessionTabViews);
 
   // ⚠️ 热更新会**重新执行整个入口模块** ⇒ 本函数会被跑第二遍。下面那一整段是**一次性**
   // 接线(可见性桥、缓存失效桥、扩展注册),跑第二遍会挂重复监听。已经有 root 就说明这一遍是热更新,只重渲染。
@@ -239,12 +240,12 @@ function wireProcess(): void {
   // has not arrived yet is held as a placeholder and promoted in place once it registers, so the
   // session page never waits on an inventory read to become usable. The providers follow the
   // installedExtensions('local') replica from here on; this reads it once (the snapshot kept only the dock).
-  wireInstalledExtensionTabs();
+  wireInstalledAppTabs();
   // 有新版 / 被撤回 / 已弃用的提示在启动时查一次(#5410 spec:❌ 轮询、❌ 横幅),之后跟着市场目录变;自动更新做了什么进铃铛 ——
   // 同样脱离关键路径;读失败落在 marketUpdates('local') 的读数上(App 页不写版本),不吞成「没有更新」。
   wireMarketRefresh();
   wireProgramNotifications();
-  wireRemoteExtensionResync();
+  wireRemoteAppResync();
   // 左栏「开着」的小点:哪些 App 退出了、还没再打开,由主进程推过来(#7050)。
   wireAppQuit();
   // 某个 App 的程序改了提示词(Prompt 管理):重读一遍,删的那条当场给撤销。
@@ -252,7 +253,7 @@ function wireProcess(): void {
   // Synchronous on purpose: main refuses to deliver an extension's action until
   // this side has declared itself ready, so an extension that acts the instant
   // its surface loads must not race the restore's awaits.
-  wireExtensionHostActions();
+  wireAppHostActions();
 }
 
 /**
@@ -294,7 +295,7 @@ async function mountSessionPage(): Promise<void> {
   if (!commandsReady) {
     setupNavigationGuards();
     setupAppCommandProvider();
-    setupExtensionCommandProvider();
+    setupInstalledAppCommandProvider();
     setupViewCommandProvider();
     commandsReady = true;
   }

@@ -575,6 +575,7 @@ describe('HostDependencyManager install', () => {
       err({
         type: 'command-failed' as const,
         message: 'default runner should not be called',
+        cause: 'default runner should not be called',
         output: '',
         exitCode: 1,
       }),
@@ -596,7 +597,7 @@ describe('HostDependencyManager install', () => {
   });
 
   it('delegates a download failure exactly once to the host installer', async () => {
-    const run = vi.fn(async () => err({ type: 'command-failed' as const, message: 'failed', output: '', stage: 'download' }));
+    const run = vi.fn(async () => err({ type: 'command-failed' as const, message: 'failed', cause: 'failed', output: '', stage: 'download' }));
     const manager = new HostDependencyManager(missingCtx, { dependencies: TEST_DEPENDENCIES, runInstallCommand: run });
     await manager.install('codex');
     expect(run).toHaveBeenCalledTimes(1);

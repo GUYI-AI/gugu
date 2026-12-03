@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { createAccountCatchupPriority } from '../lib/accountCatchupPriority'
+import { createAccountCatchupPriority } from '../lib/account/accountCatchupPriority'
 import { platform } from '../platform'
 import { rendererLogger } from '../lib/log'
 import { ACCOUNT_REVISION_CURSOR_KEY } from '../lib/accountRevisionRuntime'

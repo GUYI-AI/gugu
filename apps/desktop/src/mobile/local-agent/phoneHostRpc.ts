@@ -15,13 +15,11 @@ function localCall(ownerId: string, deviceId: string, id: string, channel: strin
   return new Promise((resolve, reject) => {
     let settled = false
     // The durable sender owns the display deadline; it must still see the native admission receipt.
-    const timer = channel === 'sessionTimeline.sessionSend' ? undefined : setTimeout(() => {
-      settled = true
-      signal?.removeEventListener('abort', abort)
-      reject(Object.assign(new Error(channel === 'sessionTimeline.sessionCreate'
+    const timer = channel === 'sessionTimeline.sessionSend' ? undefined : setTimeout(() => finish(
+      Object.assign(new Error(channel === 'sessionTimeline.sessionCreate'
         ? sessionFlowText('errors.createUnconfirmed')
-        : sessionFlowText('errors.noResult')), { code: 'host_call_timeout', requestId: id, deviceId }))
-    }, timeoutMs)
+        : sessionFlowText('errors.noResult')), { code: 'host_call_timeout', requestId: id, deviceId }),
+    ), timeoutMs)
     const finish = (error: unknown, result?: unknown) => {
       if (settled) return
       settled = true

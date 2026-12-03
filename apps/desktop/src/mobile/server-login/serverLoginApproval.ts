@@ -1,5 +1,5 @@
 import { parseMachineLimitRefusal, type MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
-import { edgeFunctionError } from '../../lib/edgeFunctionError'
+import { edgeFunctionError } from '../../lib/account/edgeFunctionError'
 import { dataClient } from '../../lib/supabase'
 
 /**

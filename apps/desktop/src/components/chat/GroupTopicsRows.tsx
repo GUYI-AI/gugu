@@ -1,3 +1,4 @@
+import { CallBadge } from './CallBadge'
 import { useTranslation } from 'react-i18next'
 import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
@@ -9,7 +10,7 @@ import { useGroupTopics } from './useGroupTopics'
 import { ConversationRowContextMenu } from './ConversationRowContextMenu'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
-import { hasUnreadInRows } from '../../session/shared/conversation-row-menu'
+import { hasUnreadInRows } from '@renderer/lib/conversation-row-menu'
 import { RowHoverCardController } from '../ui/rowHoverCardController'
 import { useChatPreviewHover } from '../chatPreviewHover'
 import './group-topics.css'
@@ -23,15 +24,10 @@ const topicMenuPreviewCard = new RowHoverCardController('topic-menu', undefined,
 const topicRowStyle = { padding: 'var(--row-pad) 10px' }
 
 
-/** 叫到你的条数:红底,和项目行上的数同一个来源。 */
-function TopicCallChip({ count, at = false }: { count: number; at?: boolean }) {
-  return <Chip tone="danger" shape="count">{at ? '@' : ''}{count > 99 ? '99+' : count}</Chip>
-}
-
 /** A topic's mark wherever it is drawn: the calls on you as a red @count, else a grey dot for news that does not call you. */
-export function TopicAttention({ calls, unread }: { calls: number; unread: boolean }) {
+export function TopicAttention({ calls, unread, latest }: { calls: number; unread: boolean; latest?: ChatItem['latest_call'] }) {
   const { t } = useTranslation('messaging')
-  if (calls > 0) return <TopicCallChip count={calls} at />
+  if (calls > 0) return <CallBadge count={calls} latest={latest} at />
   return unread ? <Chip shape="dot" role="img" aria-label={t('chatList.newsNotCallingYou')} title={t('chatList.newsNotCallingYou')} /> : null
 }
 
@@ -55,7 +51,7 @@ function TopicMenuRow({ topic, topics }: { topic: ChatItem; topics: ChatItem[] }
       run={{ 'mark-read': () => markRead(topic.id), 'mark-topics-read': () => markRead(topics.map((row) => row.id)) }} />}
     <MenuItem data-testid="group-menu-topic" data-pane-opener="" className="gg-topic-menu-open" style={topicRowStyle} render={<div data-emphasis={chatHasUnread(topic) || undefined} />} onClick={() => openTopicChat(topic.id)}>
       <ListRowContent title={topic.name}
-        meta={<TopicAttention calls={calls} unread={chatHasUnread(topic)} />} />
+        meta={<TopicAttention calls={calls} unread={chatHasUnread(topic)} latest={topic.latest_call} />} />
     </MenuItem>
   </div>{preview.card}</>
 }

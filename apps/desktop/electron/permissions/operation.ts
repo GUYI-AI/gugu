@@ -5,7 +5,7 @@ import type { PermissionOperation } from './rules'
 export interface PermissionCaller { ownerId: string; subjectId: string; sessionId: string; toolScope: string }
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 const targetKeys = ['chat_id', 'friend_user_id', 'to_user_ids', 'to', 'session_id', 'project_id', 'project', 'device', 'device_id',
-  'target_device_id', 'app', 'market', 'tab_kind', 'file', 'file_path', 'path', 'source_message_id', 'source_attachment_id',
+  'target_device_id', 'app', 'market', 'tab_kind', 'file', 'file_path', 'path', 'source_message_id',
   'item_id', 'url', 'target', 'pid', 'window_id', 'id', 'name', 'account_id', 'to_addresses']
 
 /** Keep JSON object order out of the binding; array order, content, attachments and every argument remain bound. */

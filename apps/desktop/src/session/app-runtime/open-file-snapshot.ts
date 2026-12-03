@@ -9,7 +9,7 @@ import { internals, liveObject } from './open-file-internals';
 /** `f.snapshot()`'s answers → the replica and the Yjs snapshot taken with them (opaque to the App). */
 export const snapshots = new WeakMap<object, { doc: Y.Doc; snapshot: Y.Snapshot }>();
 
-/** A read-only, local text view over historical stored bytes; it has no collaborative file-service document. */
+/** A read-only, local text view over a stored file's bytes; it has no collaborative file-service document. */
 export class StoredTextSnapshot {
   readonly type = 'text' as const;
   readonly doc = new Y.Doc();

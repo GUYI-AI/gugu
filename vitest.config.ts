@@ -436,6 +436,7 @@ export default defineConfig({
             // #6699 表格全屏浮层 × 窗口 chrome 的几何判据:Streamdown 本身 + 真 WindowControls(标题栏行的菜单栏 / 菜单 / 图标钮)。
             'streamdown',
             '@base-ui/react/menubar',
+            '@base-ui/react/combobox',
             '@base-ui/react/menu',
             '@base-ui/react/button',
             // #6908 手机弹层几何判据挂真 MemberProfileCard,它引了分享海报(SharePosterDialog → qrcode)。CI 原文:

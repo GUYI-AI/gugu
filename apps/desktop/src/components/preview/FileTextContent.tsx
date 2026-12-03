@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { Markdown } from '../markdown/Markdown'
@@ -16,17 +16,9 @@ import './file-text-content.css'
 
 type Selection = { range: Range; quote: FileTextRange }
 type FileTextKind = 'text' | 'markdown'
-type SelectionEvents = {
-  selecting: RefObject<boolean>
-  dragging: RefObject<number | null>
-  selectedLines: RefObject<Selection | null>
-  setSelection: (selection: Selection | null) => void
-}
+type SelectionGesture = { selecting: boolean; anchor: number | null; dragFrom: number | null; lines: Selection | null }
 
-/**
- * What a file's text preview can do with a selection: whose conversation it is and how its readers name the file
- * (file-selection.ts), where a cite goes on this platform, and whether its composer sends comments (`sends`).
- */
+/** Conversation, file and actions offered by the native selection menu. */
 export interface FileTextSelection {
   conversation: AnnotationConversation | null
   file: FileReference | null
@@ -34,160 +26,119 @@ export interface FileTextSelection {
   sends: boolean
 }
 
-/** The file's existing native selection (including touch handles) offers the host's one selection menu (FileSelectionMenu). */
+function readFileSelection(element: HTMLDivElement, content: string, kind: FileTextKind, lines: Selection | null): Selection | null {
+  const native = element.ownerDocument.getSelection()
+  if (!native?.rangeCount) return null
+  const range = native.getRangeAt(0)
+  const sameLines = lines && range.startContainer === lines.range.startContainer && range.startOffset === lines.range.startOffset
+    && range.endContainer === lines.range.endContainer && range.endOffset === lines.range.endOffset
+  const quote = sameLines ? lines.quote : fileTextRange(element, range, content, kind)
+  return quote ? { range: range.cloneRange(), quote } : null
+}
+
+function useFileSelection(content: string, kind: FileTextKind, selectable?: FileTextSelection) {
+  const root = useRef<HTMLDivElement>(null)
+  const [selection, setSelection] = useState<Selection | null>(null)
+  const gesture = useRef<SelectionGesture>({ selecting: false, anchor: null, dragFrom: null, lines: null }).current
+  const close = () => { gesture.lines = null; setSelection(null) }
+  useBackLayer(close, !!selection)
+  useEffect(() => {
+    const element = root.current
+    if (!element || !selectable) return
+    const doc = element.ownerDocument
+    let frame = 0
+    const update = () => {
+      if (!gesture.selecting) setSelection(readFileSelection(element, content, kind, gesture.lines))
+    }
+    const capture = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(update)
+    }
+    const end = () => { gesture.selecting = false; gesture.dragFrom = null; capture() }
+    const listeners = Object.entries({ selectionchange: capture, pointerup: end, pointercancel: end })
+    for (const [event, handler] of listeners) doc.addEventListener(event, handler)
+    return () => {
+      cancelAnimationFrame(frame)
+      for (const [event, handler] of listeners) doc.removeEventListener(event, handler)
+    }
+  }, [content, kind, selectable, gesture])
+  const select = (from: number, to: number) => {
+    const element = root.current
+    const quote = sourceLineRange(content, from, to)
+    const [first, last] = [quote.startLine, quote.endLine].map(line => element?.querySelector(`[data-file-line="${line}"]`))
+    if (!element || !first || !last) return
+    const range = element.ownerDocument.createRange()
+    range.setStart(first, 0)
+    range.setEnd(last, last.childNodes.length)
+    const native = element.ownerDocument.getSelection()
+    native?.removeAllRanges()
+    native?.addRange(range)
+    gesture.lines = { range, quote }
+    setSelection(gesture.lines)
+  }
+  const extendFrom = (line: number, shift: boolean) => gesture.anchor = shift ? gesture.anchor ?? line : line
+  const lineEvents = (line: number) => ({
+    onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
+      if (event.pointerType !== 'mouse' || event.button !== 0) return
+      event.preventDefault()
+      gesture.dragFrom = extendFrom(line, event.shiftKey)
+      select(gesture.dragFrom, line)
+    },
+    onPointerEnter(event: PointerEvent<HTMLButtonElement>) {
+      if (event.buttons === 1 && gesture.dragFrom !== null) select(gesture.dragFrom, line)
+    },
+    onClick(event: MouseEvent<HTMLButtonElement>) { if (event.detail === 0) select(extendFrom(line, event.shiftKey), line) },
+  })
+  const begin = (event: PointerEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof Element) || !event.target.closest('.gg-file-line-number')) gesture.lines = null
+    if (event.button !== 0) return
+    gesture.selecting = true
+    setSelection(null)
+  }
+  return { root, selection, close, lineEvents, begin }
+}
+
+function renderFileSelectionMenu({ selection, root, close }: ReturnType<typeof useFileSelection>, selectable: FileTextSelection,
+  items: ReturnType<typeof selectionMenu>, container: ReturnType<typeof useUiPortalContainer>, kind: FileTextKind) {
+  if (!selection) return null
+  const { range, quote: { startLine, endLine, text } } = selection
+  const { conversation, file } = selectable
+  const places = [linesPlace(startLine, endLine)]
+  const clearNative = () => root.current?.ownerDocument.getSelection()?.removeAllRanges()
+  const cite = () => selectable.cite(selectionCite(conversation!, file!, { text, places, ...(kind === 'text' ? { code: true } : {}) }))
+  return <FileSelectionMenu items={items} text={text} container={container} onClose={close}
+    anchor={() => range.collapsed ? root.current!.querySelector(`[data-file-line="${startLine}"]`)!.parentElement!.getBoundingClientRect() : range.getBoundingClientRect()}
+    onCite={() => { void cite(); clearNative() }}
+    onSend={() => {
+      if (conversation && file && root.current) openCommentLine(conversation, range, root.current, { kind: 'file', file, places, ...(text ? { text } : {}) }, container ?? null)
+      clearNative()
+    }} />
+}
+
 export function FileTextContent({ content, kind, style, selectable }: {
-  content: string
-  kind: FileTextKind
-  style?: CSSProperties
-  selectable?: FileTextSelection
+  content: string; kind: FileTextKind
+  style?: CSSProperties; selectable?: FileTextSelection
 }) {
   const { t } = useTranslation('messaging')
   const { resolvedLocale } = useLocale()
   const openWebLink = useOpenWebLink('newTab')
   const container = useUiPortalContainer()
-  const root = useRef<HTMLDivElement>(null)
-  const [selection, setSelection] = useState<Selection | null>(null)
-  const selecting = useRef(false)
-  const lineAnchor = useRef<number | null>(null)
-  const dragging = useRef<number | null>(null)
-  const selectedLines = useRef<Selection | null>(null)
-  const lines = content.split(/\r?\n/)
-  const close = () => { selectedLines.current = null; setSelection(null) }
-  useBackLayer(close, !!selection)
-
-  useEffect(() => {
-    const element = root.current
-    if (!element || !selectable) return
-    return listenForFileSelection(element, content, kind, { selecting, dragging, selectedLines, setSelection })
-  }, [content, kind, selectable])
-
-  const selectLines = (from: number, to: number) => {
-    const selection = selectFileSourceLines(root.current, content, from, to)
-    if (!selection) return
-    selectedLines.current = selection
-    setSelection(selection)
-  }
+  const gesture = useFileSelection(content, kind, selectable)
   const items = useMemo(() => selectable ? selectionMenu(selectable.conversation, Boolean(selectable.file), selectable.sends, resolvedLocale) : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by value: callers hand a new object each render
     [JSON.stringify(selectable?.conversation ?? null), Boolean(selectable?.file), selectable?.sends, resolvedLocale])
   return <>
-    <div ref={root} style={style} data-file-cite={selectable ? '' : undefined}
-      onPointerDown={event => beginFileSelection(event, { selectedLines, selecting, setSelection })}>
+    <div ref={gesture.root} style={style} data-file-cite={selectable ? '' : undefined} onPointerDown={gesture.begin}>
       {kind === 'markdown'
         ? <Markdown trust="chat" density="comfortable" content={content} hardBreaks frontmatter sourceLines={!!selectable} onOpenLink={openWebLink} />
-        : selectable
-          ? renderFileSourceLines({ lines, lineAnchor, dragging, selectLines, t })
-          : <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'inherit', fontSize: 'var(--font-body)', lineHeight: 1.65 }}>{content}</pre>}
+        : selectable ? <div className="gg-file-source">
+          {content.split(/\r?\n/).map((line, index, lines) => <div className="gg-file-source-row" key={index}>
+            <Button variant="ghost" size="sm" className="gg-file-line-number" data-line={index + 1}
+              aria-label={t('fileCite.selectLine', { line: index + 1 })} {...gesture.lineEvents(index + 1)}>{null}</Button>
+            <span data-file-line={index + 1} data-file-source-start={index + 1} data-file-source-end={index + 1}>{line}{index < lines.length - 1 ? '\n' : ''}</span>
+          </div>)}
+        </div> : <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'inherit', fontSize: 'var(--font-body)', lineHeight: 1.65 }}>{content}</pre>}
     </div>
-    {selection && selectable ? renderFileSelectionMenu({ selection, selectable, root, items, close, container, kind }) : null}
+    {selectable && renderFileSelectionMenu(gesture, selectable, items, container, kind)}
   </>
-}
-
-function beginFileSelection(event: PointerEvent<HTMLDivElement>, { selecting, selectedLines, setSelection }: Omit<SelectionEvents, 'dragging'>) {
-  if (!(event.target instanceof Element) || !event.target.closest('.gg-file-line-number')) selectedLines.current = null
-  if (event.button === 0) {
-    selecting.current = true
-    setSelection(null)
-  }
-}
-
-function listenForFileSelection(element: HTMLDivElement, content: string, kind: FileTextKind, { selecting, dragging, selectedLines, setSelection }: SelectionEvents) {
-  const doc = element.ownerDocument
-  let frame = 0
-  const capture = () => {
-    cancelAnimationFrame(frame)
-    frame = requestAnimationFrame(() => {
-      if (selecting.current) return
-      setSelection(readFileSelection(element, doc.getSelection(), content, kind, selectedLines.current))
-    })
-  }
-  const up = () => { selecting.current = false; dragging.current = null; capture() }
-  doc.addEventListener('selectionchange', capture)
-  doc.addEventListener('pointerup', up)
-  doc.addEventListener('pointercancel', up)
-  return () => {
-    cancelAnimationFrame(frame)
-    doc.removeEventListener('selectionchange', capture)
-    doc.removeEventListener('pointerup', up)
-    doc.removeEventListener('pointercancel', up)
-  }
-}
-
-function readFileSelection(element: HTMLDivElement, selected: ReturnType<Document['getSelection']>, content: string, kind: FileTextKind, lines: Selection | null): Selection | null {
-  const range = selected?.rangeCount ? selected.getRangeAt(0) : null
-  const sameLines = range && lines && range.startContainer === lines.range.startContainer && range.startOffset === lines.range.startOffset
-    && range.endContainer === lines.range.endContainer && range.endOffset === lines.range.endOffset
-  const quote = sameLines ? lines.quote : range && fileTextRange(element, range, content, kind)
-  return quote && range ? { range: range.cloneRange(), quote } : null
-}
-
-function selectFileSourceLines(element: HTMLDivElement | null, content: string, from: number, to: number): Selection | null {
-  const quote = sourceLineRange(content, from, to)
-  const first = element?.querySelector(`[data-file-line="${quote.startLine}"]`)
-  const last = element?.querySelector(`[data-file-line="${quote.endLine}"]`)
-  if (!element || !first || !last) return null
-  const range = element.ownerDocument.createRange()
-  range.setStart(first, 0)
-  range.setEnd(last, last.childNodes.length)
-  const selected = element.ownerDocument.getSelection()
-  selected?.removeAllRanges()
-  selected?.addRange(range)
-  return { range, quote }
-}
-
-function renderFileSourceLines({ lines, lineAnchor, dragging, selectLines, t }: {
-  lines: readonly string[]
-  lineAnchor: RefObject<number | null>
-  dragging: RefObject<number | null>
-  selectLines: (from: number, to: number) => void
-  t: ReturnType<typeof useTranslation<'messaging'>>['t']
-}) {
-  return <div className="gg-file-source">
-    {lines.map((line, index) => <div className="gg-file-source-row" key={index}>
-      <Button variant="ghost" size="sm" className="gg-file-line-number" data-line={index + 1}
-        aria-label={t('fileCite.selectLine', { line: index + 1 })}
-        onPointerDown={event => {
-          if (event.pointerType !== 'mouse' || event.button !== 0) return
-          event.preventDefault()
-          const from = event.shiftKey ? lineAnchor.current ?? index + 1 : index + 1
-          lineAnchor.current = from
-          dragging.current = from
-          selectLines(from, index + 1)
-        }}
-        onPointerEnter={event => { if (dragging.current !== null && event.buttons === 1) selectLines(dragging.current, index + 1) }}
-        onClick={event => {
-          if (event.detail !== 0) return
-          const from = event.shiftKey ? lineAnchor.current ?? index + 1 : index + 1
-          lineAnchor.current = from
-          selectLines(from, index + 1)
-        }}>{null}</Button>
-      <span data-file-line={index + 1} data-file-source-start={index + 1} data-file-source-end={index + 1}>{line}{index < lines.length - 1 ? '\n' : ''}</span>
-    </div>)}
-  </div>
-}
-
-function renderFileSelectionMenu({ selection, selectable, root, items, close, container, kind }: {
-  selection: Selection
-  selectable: FileTextSelection
-  root: RefObject<HTMLDivElement | null>
-  items: ReturnType<typeof selectionMenu>
-  close: () => void
-  container: ReturnType<typeof useUiPortalContainer>
-  kind: FileTextKind
-}) {
-  const { conversation, file } = selectable
-  return <FileSelectionMenu items={items} text={selection.quote.text} container={container} onClose={close}
-    anchor={() => selection.range.collapsed
-      ? root.current!.querySelector(`[data-file-line="${selection.quote.startLine}"]`)!.parentElement!.getBoundingClientRect() : selection.range.getBoundingClientRect()}
-    onCite={() => {
-      const { startLine, endLine, text } = selection.quote
-      const cite = selectionCite(conversation!, file!, { text, places: [linesPlace(startLine, endLine)], ...(kind === 'text' ? { code: true } : {}) })
-      void selectable.cite(cite)
-      root.current?.ownerDocument.getSelection()?.removeAllRanges()
-    }}
-    onSend={() => {
-      const { quote: { startLine, endLine, text } } = selection
-      if (conversation && file && root.current) openCommentLine(conversation, selection.range, root.current, { kind: 'file', file, places: [linesPlace(startLine, endLine)], ...(text ? { text } : {}) }, container ?? null)
-      root.current?.ownerDocument.getSelection()?.removeAllRanges()
-    }} />
 }

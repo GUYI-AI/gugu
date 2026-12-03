@@ -36,8 +36,8 @@ it('keeps a chat send and matching direct output separate only in the all-destin
 
 it('places a single file-group reply after its last receipt', () => {
   const record = turn(
-    send('first', firstId, { file: 'gugu-file://first?v=1' }, 'one.txt'),
-    send('second', secondId, { file: 'gugu-file://second?v=1' }, 'two.txt'),
+    send('first', firstId, { file: 'gugu-file://first' }, 'one.txt'),
+    send('second', secondId, { file: 'gugu-file://second' }, 'two.txt'),
     { kind: 'message', id: 'answer', seq: 2, role: 'assistant', text: 'Both files are attached.' },
   );
 

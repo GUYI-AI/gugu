@@ -17,7 +17,6 @@ import type { createMainRendererGoneHandler, createMainRendererResponsivenessLog
 import type { createMenuCloseRouting } from './menu-close-routing'
 import type { configureAutoUpdater, createUpdateHost } from './update-host'
 
-
 /** What the body reads and writes in main.ts. The lets stay declared there, so every other reader sees them as before. */
 export interface MainWindowDeps {
   /** main.ts `let mainWindow`: read back after it is stored, and again inside every listener. */
@@ -51,6 +50,8 @@ export interface MainWindowDeps {
   loadMainWindowContents: () => void
 }
 
+const hasSavedPosition = ({ x, y }: { x?: number; y?: number }) => x != null && y != null
+
 export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): void {
   const {
     mainWindow, assignMainWindow, windowBackground, IS_TEST_MODE, isQuitting, tray, updateQuit,
@@ -59,9 +60,7 @@ export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): v
   } = deps
   const { width: defaultWidth, height: defaultHeight } = mainWindowSize(screen.getPrimaryDisplay().workAreaSize)
   const winState = openMainWindowState({ defaultWidth, defaultHeight })
-  const display = winState.x == null || winState.y == null
-    ? screen.getPrimaryDisplay()
-    : screen.getDisplayMatching(winState)
+  const display = hasSavedPosition(winState) ? screen.getDisplayMatching(winState) : screen.getPrimaryDisplay()
   const isMac = process.platform === 'darwin'
   assignMainWindow(new BrowserWindow({
     x: winState.x,
@@ -69,10 +68,7 @@ export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): v
     ...mainWindowSize(display.workArea, winState),
     // @@@desktop-never-mobile (#3566): a small work area still uses the desktop shell.
     show: false,
-    // @@@822 frameless 统一标题栏(跨平台一致): Mac 用 hiddenInset 保留原生交通灯并对齐 68px 导航栏
-    //   ({x:5,y:14});三颗灯右侧留出少量呼吸。Windows/Linux 完全无边框(frame:false),
-    //   由 renderer 的 <WindowControls> 自绘 min/max/close — 不再露原生 GTK/系统标题栏。
-    //   (titleBarStyle:hiddenInset 仅 mac 生效;旧版无条件设 → Win/Linux 回落原生边框 = 本 issue 根因。)
+    // @@@822 frameless: macOS 保留原生交通灯并对齐 68px 导航栏，Windows/Linux 由 renderer 画窗口按钮。
     ...(isMac
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHT_POSITION }
       : { frame: false }),
@@ -95,10 +91,8 @@ export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): v
       // foreground (minimize / occlude / headless test). The renderer must stay responsive regardless of
       // window visibility → never throttle it.
       backgroundThrottling: false,
-      // @@@ui-zoom — 全局界面缩放因子。当聊天工具时 owner 实测取 110%（125% 偏大）；
-      // 2026-07-21 owner 改把它当生产力工具用，要更高信息密度 → 收到 100%（默认 1.0）。
-      // 应用级缩放，不动逐像素核对过的设计稿 px；Cmd/Ctrl +/- 仍可临时调（菜单自带 zoom roles）。
-      // 注:已装机用户若之前 Cmd+ 调过、Chromium 会按 origin 持久化那个值 → 需 Cmd+0 归位到此默认。
+      // @@@ui-zoom — 默认 100%。加载后仍需覆盖 Chromium 按 origin 持久化的旧值。
+      // @@@ui-zoom Owner chose 100% on 2026-07-21 for denser work; the earlier chat default was 110% (125% was too large). Zoom the app, not the design's pixel dimensions.
       zoomFactor: 1.0,
       ...PAGE_FULLSCREEN_PREFERENCES,
     })
@@ -108,9 +102,7 @@ export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): v
   // 时会再报一次 ready-to-show,`show()` 在 macOS 上会把整个咕咕拉到最前台 —— 人正在用的别的 App 就被抢走了(实测)。
   attachTabHistorySwipe(mainWindow()!)
   mainWindow()!.once('ready-to-show', () => {
-    if (!IS_TEST_MODE) {
-      mainWindow()?.show()
-    }
+    if (!IS_TEST_MODE) mainWindow()?.show()
   })
 
   // 关窗就是收进托盘,只有 isQuitting 立起来才放行。
@@ -133,32 +125,26 @@ export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): v
   })
   winState.manage(mainWindow()!)
 
-  // @@@ui-zoom — 强制把界面缩放钉到 100%。webPreferences.zoomFactor 只是「初始值」,一旦用户
-  // Cmd+/- 调过、Chromium 会按 origin 持久化那个值并**覆盖** zoomFactor(经典 Electron 坑)——所以
-  // 单改 zoomFactor 对「之前手动放大到 125% 的老用户」无效。这里在每次页面加载完成后显式 setZoomFactor(1)
-  // 覆盖持久值,确保基准恒为 100%(owner 从聊天工具→生产力工具、要更高信息密度)。Cmd/Ctrl +/- 仍可
-  // 会话内临时调,只是整窗重载/重启会回到 100%。
+  // @@@ui-zoom — 每次加载回到 100%。Cmd/Ctrl +/- 仍可在本次加载内临时调整。
+  // @@@ui-zoom Chromium can override webPreferences with per-origin persisted zoom (for example a saved 125%). Apply 100% again after navigation; temporary keyboard zoom still works.
   mainWindow()!.webContents.on('did-finish-load', () => mainWindow()?.webContents.setZoomFactor(1))
   // 页面正被导航换掉时报上来的「会话页资源没载入」不是资源坏了(sessionpage/fatal-boot.ts)。
   watchNavigations(mainWindow()!.webContents)
-  {
-    const contents = mainWindow()!.webContents
-    const id = contents.id
-    // A new document, a crashed renderer or a destroyed page has not claimed ⌘W (yet): the menu closes the window.
-    contents.on('did-start-navigation', (details: { isMainFrame?: boolean; isSameDocument?: boolean }) => {
-      if (details?.isMainFrame !== false && details?.isSameDocument !== true) {
-        setMainRendererDocument(mainRendererDocument() + 1)
-        menuCloseRouting.release(id)
-      }
-    })
-    contents.on('render-process-gone', () => menuCloseRouting.release(id))
-    contents.once('destroyed', () => menuCloseRouting.release(id))
-  }
-  mainWindow()!.webContents.on('render-process-gone', (_event, details) => {
+  const contents = mainWindow()!.webContents
+  const id = contents.id
+  // A new document, a crashed renderer or a destroyed page has not claimed ⌘W.
+  contents.on('did-start-navigation', (details: { isMainFrame?: boolean; isSameDocument?: boolean }) => {
+    if (details.isMainFrame === false || details.isSameDocument === true) return
+    setMainRendererDocument(mainRendererDocument() + 1)
+    menuCloseRouting.release(id)
+  })
+  contents.on('render-process-gone', (_event, details) => {
+    menuCloseRouting.release(id)
     void handleMainRendererGone(details.reason, details.exitCode)
   })
-  mainWindow()!.webContents.on('unresponsive', mainRendererResponsiveness.onUnresponsive)
-  mainWindow()!.webContents.on('responsive', mainRendererResponsiveness.onResponsive)
+  contents.once('destroyed', () => menuCloseRouting.release(id))
+  contents.on('unresponsive', mainRendererResponsiveness.onUnresponsive)
+  contents.on('responsive', mainRendererResponsiveness.onResponsive)
 
   // @@@822 frameless: 向 renderer 同步最大化状态,自绘控制按钮据此切换 最大化/还原 图标。
   mainWindow()!.on('maximize', () => mainWindow()?.webContents.send('window:maximized-changed', true))

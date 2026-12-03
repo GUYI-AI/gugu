@@ -11,7 +11,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, {
 const bytes = new Uint8Array([0, 255, 7])
 const sha = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 const commitment = { size_bytes: bytes.length, sha256: sha(bytes), content_type: 'application/octet-stream' }
-const revision: FileRevision = { ...commitment, source: 'local', item_id: 'item', version: 1, chat_id: 'group', file_name: 'file.bin', relative_path: 'file.bin', host_account_id: 'owner', host_device_id: 'device', host_project_id: 'project' }
+const revision: FileRevision = { ...commitment, source: 'local', item_id: 'item', chat_id: 'group', file_name: 'file.bin', relative_path: 'file.bin', host_account_id: 'owner', host_device_id: 'device', host_project_id: 'project' }
 const context = { ref: { item_id: 'item' }, actor: { accountId: 'owner', actorId: 'owner' } }
 const released = vi.fn()
 const serve = vi.fn(async (sha256: string, _contentType: string, _file: Pick<FileBytes, 'size' | 'read'>) => ({ url: `gugu-preview://served/${sha256}`, release: released }))
@@ -33,7 +33,7 @@ describe('native file capabilities are scoped and never expose incomplete origin
   it('publishes as the authenticated owner and refuses a lost account or closed window', async () => {
     const f = await fixture(), request = { chatId: 'group', file: { name: 'file.bin', path: join(f.root, 'file.bin'), size: 3, contentType: 'application/octet-stream' } }
     await expect(f.host.publish(1, request)).resolves.toEqual({ id: 'item', version: 1 })
-    expect(f.publish).toHaveBeenCalledWith('group', request.file, 'owner', undefined, undefined)
+    expect(f.publish).toHaveBeenCalledWith('group', request.file, 'owner', undefined)
     f.account(null)
     await expect(f.host.publish(1, request)).rejects.toThrow('unavailable')
     expect(f.publish).toHaveBeenCalledOnce()
@@ -64,11 +64,18 @@ describe('native file capabilities are scoped and never expose incomplete origin
     const held = await f.host.read(1, context, { op: 'open', revision }) as { url: string }
     expect(held.url).toBe(`gugu-preview://served/${revision.sha256}`)
   })
-  it('plans a local publication without publishing a file or reading any bytes', async () => {
+  it('plans a send by this device\'s own setting, asked afresh each time, without publishing a file or reading any bytes', async () => {
     const f = await fixture()
     await expect(f.host.publish(1, { chatId: 'group' })).resolves.toBe(true)
-    expect(f.publication).toHaveBeenCalledWith('group', 'owner')
+    f.publication.mockResolvedValueOnce(false)
+    await expect(f.host.publish(1, { chatId: 'other-group' })).resolves.toBe(false)
+    expect(f.publication).toHaveBeenCalledTimes(2)
     expect(f.publish).not.toHaveBeenCalled(); expect(f.file.read).not.toHaveBeenCalled()
+  })
+  it('hands back a null publication: the device uploads what it sends, and the window sends it the ordinary way', async () => {
+    const f = await fixture(), request = { chatId: 'group', file: { name: 'file.bin', path: join(f.root, 'file.bin'), size: 3, contentType: 'application/octet-stream' } }
+    f.publish.mockResolvedValueOnce(null)
+    await expect(f.host.publish(1, request)).resolves.toBeNull()
   })
   it('keeps handles across a same-account token refresh and revokes them across an account ABA switch', async () => {
     const f = await fixture()
@@ -114,21 +121,21 @@ describe('native file capabilities are scoped and never expose incomplete origin
     await expect(f.host.stage(1, { op: 'commit', id })).rejects.toThrow('unavailable')
   })
 
-  it('forwards known, refused and sent versions with the original item and actor', async () => {
+  it('forwards known, refused and sent files with the original item and actor', async () => {
     const known = vi.fn(async () => revision)
     const refused = vi.fn(async () => {})
     const sent = vi.fn(async () => {})
     const files = createNativeFileHost({
       root: tmpdir(), owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(),
-      openPath: vi.fn(), published: vi.fn(), serve, versions: { known, refused, sent },
+      openPath: vi.fn(), published: vi.fn(), serve, records: { known, refused, sent },
     })
-    const versioned = { ...context, ref: { item_id: 'item', version: 2 } }
-    expect(await files.read(1, versioned, { op: 'known' })).toBe(revision)
-    expect(known).toHaveBeenCalledWith('item', 2)
-    expect(await files.read(1, versioned, { op: 'refused' })).toBeNull()
-    expect(refused).toHaveBeenCalledWith('item', 2)
-    expect(await files.read(1, versioned, { op: 'sent', revision })).toBeNull()
-    expect(sent).toHaveBeenCalledWith(revision, versioned.actor)
+    const item = { ...context, ref: { item_id: 'item' } }
+    expect(await files.read(1, item, { op: 'known' })).toBe(revision)
+    expect(known).toHaveBeenCalledWith('item')
+    expect(await files.read(1, item, { op: 'refused' })).toBeNull()
+    expect(refused).toHaveBeenCalledWith('item')
+    expect(await files.read(1, item, { op: 'sent', revision })).toBeNull()
+    expect(sent).toHaveBeenCalledWith(revision, item.actor)
     await files.read(1, { ...context, ref: { attachment_id: 'fixture-attachment' } }, { op: 'refused' })
     expect(refused).toHaveBeenCalledTimes(1)
   })
@@ -179,7 +186,7 @@ describe('native file capabilities are scoped and never expose incomplete origin
 })
 
 describe('the desktop renderer\'s cloud reads run in main', () => {
-  const cloudRevision: FileRevision = { ...commitment, source: 'managed-object', item_id: 'item', version: 1, chat_id: 'group', file_name: 'file.bin' }
+  const cloudRevision: FileRevision = { ...commitment, source: 'managed-object', item_id: 'item', chat_id: 'group', file_name: 'file.bin' }
   const host = (cloud: NonNullable<Parameters<typeof createNativeFileHost>[0]['cloud']>) => createNativeFileHost({ root: tmpdir(), owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(), openPath: vi.fn(), published: () => {}, serve, cloud })
   it('hands the renderer the verified snapshot at its address, and the acknowledgement\'s refusal as itself', async () => {
     let refuse!: (error: Error) => void

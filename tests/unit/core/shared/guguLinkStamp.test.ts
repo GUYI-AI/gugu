@@ -1,5 +1,5 @@
-// gugu-dev#1865: a folder file's link carries the stamp of its content as read (`?stamp=`), opaque and exact; `?v=` names a
-// snapshot; a position (`#…`) is let be.
+// gugu-dev#1865: a folder file's link carries the stamp of its content as read (`?stamp=`), opaque and exact; a position (`#…`) is let be;
+// an old link's `?v=` is ignored (the file as it is now).
 import { describe, expect, it } from 'vitest'
 import { groupFileLink, parseGroupFileLink } from '../../../../packages/core/src/shared/ui/guguLink'
 
@@ -11,8 +11,9 @@ describe('gugu-file links carry a stamp', () => {
     expect(link).toBe(`gugu-file://${ID}?stamp=${encodeURIComponent(stamp)}`)
     expect(parseGroupFileLink(link)).toEqual({ itemId: ID, stamp })
   })
-  it('a version and a place are kept beside it; a link with neither is the file as it is now', () => {
-    expect(parseGroupFileLink(groupFileLink(ID, { version: 3, at: { slide: '2' } }))).toEqual({ itemId: ID, version: 3, at: { slide: '2' } })
+  it('a place is kept beside it; a link with neither is the file as it is now; an old `?v=` is ignored', () => {
+    expect(parseGroupFileLink(groupFileLink(ID, { at: { slide: '2' } }))).toEqual({ itemId: ID, at: { slide: '2' } })
     expect(parseGroupFileLink(`gugu-file://${ID}`)).toEqual({ itemId: ID })
+    expect(parseGroupFileLink(`gugu-file://${ID}?v=3#slide=2`)).toEqual({ itemId: ID, at: { slide: '2' } })
   })
 })

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
 import { lifeIsStarting, type LifeView } from '@/session/shared/core/sessions/session-life'
-import { canStartFreshSession } from '@/session/shared/core/sessions/session-recovery'
+import { canStartFreshSession } from '@renderer/lib/core/sessions/session-recovery'
 import { sessionInputBubbles } from '@/lib/sessionInput'
 import { messageForUser } from '@/lib/userFacingError'
 import { machineRpc } from './sessionpage-rpc'

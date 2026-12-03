@@ -2,19 +2,19 @@
 import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { extensionViewStore } from '@/session/renderer/features/extensions/extension-view-store'
+import type { appViewStore } from '@/session/renderer/features/apps/app-view-store'
 import { PeekCovered } from '@/components/appSlot/peekCovered'
 
 const fixtures = vi.hoisted(() => ({
-  claim: vi.fn<typeof extensionViewStore.claim>(),
-  release: vi.fn<typeof extensionViewStore.release>(),
+  claim: vi.fn<typeof appViewStore.claim>(),
+  release: vi.fn<typeof appViewStore.release>(),
   listed: true,
 }))
 
-vi.mock('@/session/renderer/features/extensions/extension-view-store', () => ({
-  extensionViewStore: { claim: fixtures.claim, release: fixtures.release },
+vi.mock('@/session/renderer/features/apps/app-view-store', () => ({
+  appViewStore: { claim: fixtures.claim, release: fixtures.release },
 }))
-vi.mock('@/session/renderer/features/extensions/installed-extensions', () => ({
+vi.mock('@/session/renderer/features/apps/installed-apps', () => ({
   useInstalledApps: () => ({
     state: 'value',
     value: { residentTabContributions: fixtures.listed ? [{ kind: 'notes' }] : [] },
@@ -70,13 +70,13 @@ it('claims the visible file slot once and follows the latest opening callback', 
   const nav = { canBack: true, canForward: false }
   const firstOpen = vi.fn(() => undefined)
   const nextOpen = vi.fn(() => undefined)
-  await render({ resourceChat: 'resource-chat', itemId: 'file', snapshot: 0, navigation: nav, takeOpening: firstOpen })
+  await render({ resourceChat: 'resource-chat', itemId: 'file', navigation: nav, takeOpening: firstOpen })
   const first = fixtures.claim.mock.calls[0]?.[1]
   expect(fixtures.claim).toHaveBeenCalledExactlyOnceWith('notes', expect.objectContaining({
-    tabId: 'slot', chatId: 'chat', resourceChat: 'resource-chat', itemId: 'file', snapshot: 0, navigation: nav,
+    tabId: 'slot', chatId: 'chat', resourceChat: 'resource-chat', itemId: 'file', navigation: nav,
   }))
 
-  await render({ resourceChat: 'resource-chat', itemId: 'file', snapshot: 0, navigation: { ...nav }, takeOpening: nextOpen })
+  await render({ resourceChat: 'resource-chat', itemId: 'file', navigation: { ...nav }, takeOpening: nextOpen })
   expect(fixtures.claim).toHaveBeenCalledOnce()
   first?.takeOpening?.()
   expect(firstOpen).not.toHaveBeenCalled()

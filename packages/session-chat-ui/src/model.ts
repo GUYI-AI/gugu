@@ -82,6 +82,8 @@ export type ChatMessage = {
   text: string;
   /** True while the agent is still writing to this message. */
   streaming?: boolean;
+  /** Read-only personal conversation sync refusal; never an engine input receipt. */
+  publicationFailed?: boolean;
   /** View-only state of an ordinary input before its native echo is available. */
   sendStatus?: { state: 'sending' | 'receiving' | 'waiting' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean };
   /** View-only confirmed file send; normalized to the existing attachment card before painting. */
@@ -90,7 +92,8 @@ export type ChatMessage = {
   ownerNotification?: import('@gugu/session-core/acp/client').TranscriptMessage['ownerNotification'];
   /** Image attachments rendered as a thumbnail strip above the text (user messages). */
   attachments?: ChatAttachment[];
-  files?: import('@gugu/session-core/session-record/contract').TurnFileRef[];
+  /** The folder files sent with a user message, as its turn shows them (what its agent read of them is not drawn). */
+  files?: import('@gugu/session-core/acp/client').TranscriptFileRef[];
   /** The comments sent with a user message; drawn as rows on its attachment strip. */
   annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[];
   /**

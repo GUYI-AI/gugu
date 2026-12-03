@@ -6,7 +6,7 @@ vi.mock('@/lib/devicePreferences', () => ({
   readDevicePreferences: () => ({ groupDetailsEntryHint: device.hint }),
   writeDevicePreferences: ({ groupDetailsEntryHint }: { groupDetailsEntryHint: boolean }) => { device.hint = groupDetailsEntryHint },
 }))
-vi.mock('@/lib/releaseNotes', () => ({ readLastSeenVersion: () => device.version }))
+vi.mock('@/lib/devices/releaseNotes', () => ({ readLastSeenVersion: () => device.version }))
 beforeEach(() => { device.hint = null; device.version = null })
 
 it('an existing installation starts with the entry hints on', () => {

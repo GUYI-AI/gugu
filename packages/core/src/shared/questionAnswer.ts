@@ -7,10 +7,8 @@ export type SettlementOption = {
   optionId: string;
   name: string;
   kind?: string;
-  /**
-   * 这一项是什么意思（AskUserQuestion 的 `options[].description`）。
-   * 光有 label 时，几个选项在手机小屏上常常只差一两个词，人分不出来 ⇒ 要么点错、要么放着不点。
-   */
+  /** The provider's option description, shown with its label on small screens. */
+  // On small screens similar labels are easy to confuse; the provider's explanation helps prevent wrong or skipped selections.
   description?: string;
 };
 
@@ -22,33 +20,26 @@ export type SettlementQuestion = {
   options: readonly SettlementOption[];
 };
 
-/**
- * 一道题怎么答:选中的 label,外加(可选)自己写的一段话。
- * 单选:恰好一个 label,或者只有 `other`;多选:零到全部 label,外加可选的 `other`。显式跳过时 `selected` 为空且不填 `other`。
- */
+/** Single-choice accepts one label or free text. Multiple-choice accepts any picks and optional text. Skip leaves both empty. */
 export type QuestionAnswer = { selected: readonly string[]; other?: string; skipped?: true };
 
-function unskippedAnswerError(question: SettlementQuestion, answer: QuestionAnswer): string | null {
-  if (new Set(answer.selected).size !== answer.selected.length) return '答案包含重复的选项'
-  if (!question.multiSelect && answer.selected.length > 1) return '单选题只能选择一项'
-  if (!question.multiSelect && !answer.selected.length && !answer.other?.trim()) return '请回答每一道题'
-  return null
-}
+type StoredQuestionAnswer = { selected?: unknown; other?: unknown; skipped?: unknown }
 
 /** Validate against this exact question generation before either a native or host answer is committed. */
 export function questionAnswerError(questions: readonly SettlementQuestion[], answers: readonly QuestionAnswer[]): string | null {
   if (answers.length !== questions.length) return '答案份数与题目不一致'
   for (const [index, question] of questions.entries()) {
-    const answer = answers[index]
-    if (!answer || !Array.isArray(answer.selected) || (answer.other !== undefined && typeof answer.other !== 'string')
-      || answer.selected.some((id: unknown) => !question.options.some((option) => option.optionId === id))) return '答案包含失效的选项'
-    if (answer.skipped !== undefined && answer.skipped !== true) return '跳过标记无效'
-    if (answer.skipped === true) {
-      if (answer.selected.length || answer.other?.trim()) return '跳过的题目不能包含答案'
+    const { selected, other, skipped }: StoredQuestionAnswer = answers.at(index) ?? {}
+    if (!Array.isArray(selected) || (other !== undefined && typeof other !== 'string')
+      || selected.some((id: unknown) => !question.options.some((option) => option.optionId === id))) return '答案包含失效的选项'
+    if (skipped !== undefined && skipped !== true) return '跳过标记无效'
+    if (skipped === true) {
+      if (selected.length || other?.trim()) return '跳过的题目不能包含答案'
       continue
     }
-    const error = unskippedAnswerError(question, answer)
-    if (error !== null) return error
+    if (new Set(selected).size !== selected.length) return '答案包含重复的选项'
+    if (!question.multiSelect && selected.length > 1) return '单选题只能选择一项'
+    if (!question.multiSelect && !selected.length && !other?.trim()) return '请回答每一道题'
   }
   return null
 }
@@ -56,10 +47,8 @@ export function questionAnswerError(questions: readonly SettlementQuestion[], an
 /** An answer in the owner's words — the picks, then what they wrote in; one question after another. Said the same way
  *  on the group's question card and in the session's transcript. */
 export function questionAnswerText(answers: readonly QuestionAnswer[]): string {
-  return answers.map((answer) => answer.skipped === true ? '（已跳过）' : [...(answer.selected ?? []), ...(answer.other?.trim() ? [answer.other.trim()] : [])].join(', ')).join(' / ')
+  return answers.map(({ selected, other, skipped }) => skipped === true ? '（已跳过）' : selected.concat(other?.trim() || []).join(', ')).join(' / ')
 }
-
-type StoredQuestionAnswer = { selected?: unknown; other?: unknown; skipped?: unknown }
 
 /** 读取保存的答案时只校验数据形状，不替代写入端针对具体题目的校验。 */
 export function parseQuestionAnswers(value: unknown): readonly QuestionAnswer[] | null {
@@ -86,6 +75,7 @@ export function readQuestionAnswerDelivery(text: string): { answer: string | nul
   const fact = data as { state?: unknown; answers?: unknown }
   if (fact.state === 'withdrawn') return { answer: null }
   if (fact.state === 'discuss') return { answer: '先讨论' }
+  if (fact.state !== 'answered') return undefined
   const answers = parseQuestionAnswers(fact.answers)
-  return fact.state === 'answered' && answers ? { answer: questionAnswerText(answers) } : undefined
+  return answers ? { answer: questionAnswerText(answers) } : undefined
 }

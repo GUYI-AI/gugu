@@ -109,6 +109,8 @@ const STRINGS = {
     offline: '离线：改动会在回线后补上',
     gone: '这个文件不在了：被删掉了，或者你已经不在这个对话里。',
     readOnly: '只读',
+    readOnlyFile: '只读：这个文件不能改。要改，创建一个可写副本。',
+    writableCopy: '创建可写副本',
     notUtf8ReadOnly: '这个文件不是 UTF-8 编码，在这里只能看，不能改。',
     previewCut: '全文较大，预览只显示前 {size}，请在源码里看全文。',
     deletedHere: '这个文件已经被删除了。正文还在，保存一下就重新建出来。',
@@ -249,8 +251,6 @@ const STRINGS = {
     d_where: '位置',
     d_stored: '存放',
     d_keep: '保留',
-    d_versions: '版本',
-    d_version: '第 {n} 版',
     noCopy: '没有云端副本',
     machineOnline: '在线',
     machineOffline: '离线',
@@ -360,6 +360,8 @@ const STRINGS = {
     offline: 'Offline: changes catch up when back online',
     gone: 'This file is gone: it was deleted, or you are no longer in this chat.',
     readOnly: 'Read-only',
+    readOnlyFile: 'Read-only: this file cannot be changed. To change it, make a writable copy.',
+    writableCopy: 'Make a writable copy',
     notUtf8ReadOnly: 'This file is not UTF-8: you can read it here, not change it.',
     previewCut: 'This file is large: the preview shows its first {size}. Read the whole file in its source.',
     deletedHere: 'This file has been deleted. Its text is still here: saving makes the file again.',
@@ -500,8 +502,6 @@ const STRINGS = {
     d_where: 'Location',
     d_stored: 'Kept on',
     d_keep: 'Keep',
-    d_versions: 'Versions',
-    d_version: 'Version {n}',
     noCopy: 'No cloud copy',
     machineOnline: 'online',
     machineOffline: 'offline',
@@ -1910,13 +1910,13 @@ function fileMark(entry) {
 
 // ─── thumbnails ─────────────────────────────────────────────────────────────
 // An image is read as any image file is (files.open read-only, its blob), drawn small once, and kept for this page by
-// its id and version; only the ones scrolled into view are read, a few at a time. A file kept on a machine is never
+// its id and when it last changed; only the ones scrolled into view are read, a few at a time. A file kept on a machine is never
 // read for its picture (that would upload it), nor one of a working copy on another machine (`wantsThumb`'s `far`): it
 // keeps its suffix.
 const farCopy = () => !!copyOf()?.deviceId || copyOf()?.thisMachine === false
 const thumbHere = (entry) => wantsThumb(entry, inCopy(entry) && farCopy())
 
-const thumbs = new Map() // `${id}:${version}` → Promise<object URL | null>
+const thumbs = new Map() // `${id}:${updatedAt}` → Promise<object URL | null>
 const thumbWaiting = []
 let thumbsReading = 0
 const thumbSeen = typeof IntersectionObserver === 'function'
@@ -1931,7 +1931,7 @@ const thumbSeen = typeof IntersectionObserver === 'function'
 
 function thumbInto(el, entry) {
   if (!thumbSeen) return
-  const key = `${entry.id}:${entry.version ?? ''}`
+  const key = `${entry.id}:${entry.updatedAt ?? ''}`
   const draw = (url) => {
     if (!url) return
     el.style.backgroundImage = `url("${url}")`
@@ -2024,6 +2024,16 @@ window.addEventListener('mouseup', (event) => {
 function openFile(entry, intent = 'navigate') {
   if (entry.storedOn) void refreshList()
   return openInHost(entry, false, intent)
+}
+
+// A read-only file (entry.readOnly): a lock at the row's end, what it means on hover.
+function readOnlyMark() {
+  const mark = Object.assign(document.createElement('span'), { className: 'file-lock', title: state.t.readOnlyFile })
+  mark.setAttribute('aria-label', state.t.readOnly)
+  const lock = document.createElement('gugu-icon')
+  lock.setAttribute('name', 'lock')
+  mark.append(lock)
+  return mark
 }
 
 // A cloud copy kept for a while (entry.keep.expiresAt): how long it has left, faint (owner 10-28) — the day it goes on hover.
@@ -2178,7 +2188,7 @@ function listItem(entry, now = new Date(Date.now())) {
   if (folder) dropOnto(li, entry.id)
   // At the row's end: how long its cloud copy has left, and the machine it stays on.
   li.append(open)
-  const marks = [expiredMark(entry) ?? keepMark(entry, now), entry.storedOn ? storedOnMark(entry.storedOn) : null].filter(Boolean)
+  const marks = [entry.readOnly ? readOnlyMark() : null, expiredMark(entry) ?? keepMark(entry, now), entry.storedOn ? storedOnMark(entry.storedOn) : null].filter(Boolean)
   if (marks.length) {
     const box = Object.assign(document.createElement('span'), { className: 'file-marks' })
     box.append(...marks)
@@ -2226,10 +2236,10 @@ function gridItem(entry, now) {
 
 // File rows and grid cells use the page's existing menu, with the same actions and permission checks.
 // Whether this person may delete a file, asked as its menu opens (a list does not carry it: a whole folder's answer cost
-// seconds before its first row). One answer per version of the entry: a change to it is a new version, asked again.
-const deletable = new Map() // `${id}:${version}` → Promise<boolean>
+// seconds before its first row). One answer per content of the entry: a change to it (its updatedAt) is asked again.
+const deletable = new Map() // `${id}:${updatedAt}` → Promise<boolean>
 const deletableSaid = new Map() // the same key → the answer, once it is back
-const deletableKey = (entry) => `${entry.id}:${entry.version}`
+const deletableKey = (entry) => `${entry.id}:${entry.updatedAt}`
 function mayDelete(entry) {
   if (!canWriteHere(entry) || entry.systemRole) return Promise.resolve(false)
   const key = deletableKey(entry)
@@ -2277,6 +2287,8 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ...(openIn.some((row) => !row.separator) ? [{ text: t.openIn, children: openIn }] : []),
     // Where it came from: only a file a message carried.
     ...(entry.sourceMessageIds?.length ? [{ text: t.showInChat, run: () => showSource(entry.sourceMessageIds.at(-1)) }] : []),
+    // A read-only file's way to change: a writable copy of it, opened in a new tab.
+    ...(entry.readOnly && canWriteHere(entry) ? [{ text: t.writableCopy, run: () => writableCopyOf(entry) }] : []),
     // A working copy's folder makes and uploads into itself.
     ...(folder && copy && canWriteHere() && !head ? makeHereItems(() => enterFolder(entry.id)) : []),
     // Forward and Download: daily sharing. A chat folder's folder has neither; a working copy's sends to a chat.
@@ -2351,7 +2363,7 @@ const makeHereItems = (then = () => {}) => [
   { text: state.t.upload, disabled: state.uploading, run: () => { then(); pickUpload() } },
 ]
 
-// Preserve the existing immediate-open and per-version deletion authorization for both entry points.
+// Preserve the existing immediate-open and per-content deletion authorization for both entry points.
 function showFileMenu(anchor, entry, items, context = {}) {
   const said = deletableSaid.get(deletableKey(entry))
   toggleMenu(anchor, items(said === true), { ...context, entry })
@@ -2780,7 +2792,7 @@ async function uploadFiles(place = { chat: state.ctx.chat.id, ...(state.folder ?
 // A name that was already there (子文件夹): the folder kept both — the database gave the new one 「 (n)」. The host says
 // which file it clashed with (`clashWith`): this page never guesses from a name (a file picked as 「photo (2).jpg」 is just
 // that; an NFD name from macOS is the same name). Asked once the files are in: keep both, or put the new content in the
-// old file (its next version; a text file cannot be replaced, so its new copy can only be dropped).
+// old file (its new content; a text file cannot be replaced, so its new copy can only be dropped).
 function askAboutNames(arrived, before) {
   const t = state.t
   const clashes = []
@@ -3047,7 +3059,7 @@ function bufferFile(cm, entry, initial, readOnly, source) {
 
 const noteDraftFailure = (error) => void gugu.reportError(`Unsaved edits were not kept for after a crash: ${error.message}`, { level: 'hint' })
 
-/** A chat's file goes back as its next version, `files.replace`; a working copy's as itself, wherever it is. */
+/** A chat's file goes back as its new content, `files.replace`; a working copy's as itself, wherever it is. */
 function wholeFileCalls(current) {
   const ref = () => current.entry
   if (current.entry.workspace) {
@@ -3110,9 +3122,8 @@ async function openWhole(entry, token, maxBytes, first = null) {
   if (loaded.kind === 'binary') return showDownloadOnly(entry)
   if (loaded.kind === 'too-large') return showTooLarge(entry, loaded.totalSize)
   current.source = source
-  // A version handed (a message's attachment, a `?v=` link) is that snapshot: it is read, never written back over the file.
-  const snapshot = state.ctx.file?.id === entry.id && state.ctx.file.version !== undefined
-  const readOnly = first?.exact === false || !canWriteHere(entry) || snapshot
+  // A read-only file (a message's attachment, one made so) is read, never written back: its way to change is a copy.
+  const readOnly = first?.exact === false || !canWriteHere(entry) || entry.readOnly
   current.file = bufferFile(cm, entry, loaded.initial, readOnly, source)
   current.readOnlyNote = first?.exact === false
   current.jsonApply = () => saveWhole(current)
@@ -4265,6 +4276,16 @@ const touchPane = window.matchMedia?.('(hover: none) and (pointer: coarse)') ?? 
 
 const readInHost = () => !!state.current && /\.(html?|csv|svg)$/i.test(state.current.entry.name)
 
+/** 「创建可写副本」: a read-only file's copy, beside it, opened in a new tab — the copy is the one to change. */
+async function writableCopyOf(entry) {
+  try {
+    const copy = await gugu.files.copy(entry)
+    await openFile(copy, 'newTab')
+  } catch (error) {
+    showBanner(failureText(error), 'error')
+  }
+}
+
 function setMode(mode) {
   // These are read in the host's file preview: their tab is there, one page of the same file.
   if (mode === 'preview' && readInHost()) {
@@ -4278,8 +4299,14 @@ function setMode(mode) {
 function applyMode() {
   const mode = narrowPane?.matches && state.mode === 'split' ? 'preview' : state.mode
   document.body.dataset.mode = mode
-  // One toggle: it shows where a press goes — to editing while reading, to reading otherwise; 对照 is a ⋯ item.
-  $('mode-edit').hidden = mode !== 'preview' || readInHost()
+  // One toggle: it shows where a press goes — to editing while reading, to reading otherwise; 对照 is a ⋯ item. A
+  // read-only file is never edited: its ✎ makes a writable copy instead, shown in either mode.
+  const copyInstead = !!state.current?.entry.readOnly && canWriteHere(state.current.entry)
+  const edit = $('mode-edit')
+  edit.hidden = copyInstead ? false : mode !== 'preview' || readInHost()
+  edit.title = copyInstead ? state.t.writableCopy : state.t.edit
+  edit.setAttribute('aria-label', edit.title)
+  edit.querySelector('gugu-icon')?.setAttribute('name', copyInstead ? 'copy' : 'pencil')
   $('mode-preview').hidden = mode === 'preview' && !readInHost()
   $('mode-split').hidden = true
   document.body.classList.toggle('read-in-host', readInHost())
@@ -4519,7 +4546,7 @@ function lasso() {
 
 // ─── details ────────────────────────────────────────────────────────────────
 // A file's details (⋯ › 详情): beside the list where the pane is wide, over it where it is narrow (style.css) — what the row
-// says in full, where it is kept and for how long, and its versions (files.versions), with open, download and its message.
+// says in full, where it is kept and for how long, with open, download and its message.
 function showDetails(entry) {
   const t = state.t
   const same = state.details?.id === entry.id
@@ -4551,7 +4578,7 @@ function showDetails(entry) {
   // A working copy's file was made there, not uploaded.
   fact(inCopy(entry) ? t.d_created : t.d_by, [entry.createdBy && entry.createdBy.kind !== 'system' ? who(entry.createdBy) : '', dated(entry.createdAt)].filter(Boolean).join(state.t.metadataSeparator))
   if (entry.updatedAt && (!entry.createdAt || Date.parse(entry.updatedAt) - Date.parse(entry.createdAt) > 60_000)) {
-    fact(t.d_edited, [entry.updatedBy ? who(entry.updatedBy) : '', dated(entry.updatedAt), entry.version ? fmt(t.d_version, { n: entry.version }) : ''].filter(Boolean).join(state.t.metadataSeparator))
+    fact(t.d_edited, [entry.updatedBy ? who(entry.updatedBy) : '', dated(entry.updatedAt)].filter(Boolean).join(state.t.metadataSeparator))
   }
   const folders = []
   for (let at = state.entries.find((e) => e.id === entry.parentId); at; at = state.entries.find((e) => e.id === at.parentId)) folders.unshift(shownName(at))
@@ -4574,10 +4601,7 @@ function showDetails(entry) {
     dd.append(keep, ...(note ? [Object.assign(document.createElement('div'), { className: 'details-note', textContent: note })] : []))
     facts.append(Object.assign(document.createElement('dt'), { textContent: t.d_keep }), dd)
   }
-  const versions = document.createElement('ol')
-  versions.className = 'details-versions'
-  const versionsHead = Object.assign(document.createElement('h3'), { className: 'details-sub', textContent: t.d_versions, hidden: true })
-  panel.replaceChildren(head, picture, actions, facts, versionsHead, versions)
+  panel.replaceChildren(head, picture, actions, facts)
   // On a phone the details are a sheet: pulled down by its head, it goes.
   head.onpointerdown = (down) => {
     if (down.pointerType === 'mouse') return
@@ -4590,20 +4614,6 @@ function showDetails(entry) {
   panel.hidden = false
   document.body.classList.add('has-details')
   if (!same) close.focus({ preventScroll: true })
-  // Its history, newest first, when it has one (a working copy's file and a live document do not).
-  if (entry.version && entry.version > 1 && typeof gugu.files.versions === 'function') {
-    gugu.files.versions(entry).then((kept) => {
-      if (state.details?.id !== entry.id) return
-      versionsHead.hidden = kept.length === 0
-      versions.replaceChildren(...kept.map((v) => {
-        const li = document.createElement('li')
-        const status = unavailableState(v)
-        li.textContent = [fmt(t.d_version, { n: v.n }), v.by ? who(v.by) : '', dated(v.at), sizeOf(v.size), status ? t[status] : ''].filter(Boolean).join(status ? ' ' : state.t.metadataSeparator)
-        if (status) { li.dataset.expired = ''; li.title = unavailableReason(v) }
-        return li
-      }))
-    }, () => {})
-  }
 }
 
 function closeDetails() {
@@ -4712,7 +4722,8 @@ function start() {
   document.addEventListener('scroll', () => closeMenu(), true)
   window.addEventListener('resize', () => closeMenu())
   narrowPane?.addEventListener?.('change', applyMode)
-  for (const mode of ['edit', 'split', 'preview']) $(`mode-${mode}`).onclick = () => setMode(mode)
+  for (const mode of ['split', 'preview']) $(`mode-${mode}`).onclick = () => setMode(mode)
+  $('mode-edit').onclick = () => (state.current?.entry.readOnly && canWriteHere(state.current.entry) ? void writableCopyOf(state.current.entry) : setMode('edit'))
   $('json-apply').onclick = () => state.current?.jsonApply?.()
   $('json-discard').onclick = () => state.current?.jsonDiscard?.()
   // Keep the editor's focus and selection when a mark's button is pressed.

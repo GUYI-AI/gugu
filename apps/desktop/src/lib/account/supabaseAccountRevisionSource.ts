@@ -11,7 +11,8 @@ import { parseWakeHead } from '../chatProjection'
 import { dataClient } from '../supabase'
 import { noteBackendAnswer } from '@gugu/core/cloud/backendReachability'
 
-export function createSupabaseAccountRevisionSource(): AccountRevisionSource {
+/** The server's side of the revision source; `resnapshot` writes the local account, so its owner adds it. */
+export function createSupabaseAccountRevisionSource(): Omit<AccountRevisionSource, 'resnapshot'> {
   return {
     async syncSince(cursor, limit, signal) {
       // 这一拉是「后端能不能用」的唯一读数(backendReachability);被中止的不算。

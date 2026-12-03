@@ -7,7 +7,7 @@ import { screenLayout } from '@renderer/app/screen-layout';
 import { BlockEdgeActions } from '@renderer/app/block-grip';
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
-import { homeColumnAway } from '@renderer/features/sidebar/home-column';
+import { screenColumnRestoreLane } from '@renderer/features/sidebar/home-column';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { SampleComposer } from './sample-composer';
 import { SampleProjectTranscript, sampleFileBytes } from './sample-project-transcript';
@@ -38,7 +38,7 @@ export const SampleProjectBlock = observer(function SampleProjectBlock({ blockId
   return (
     <>
       <TabStripShell
-        reserveShellRestoreLane={homeColumnAway(blockId)}
+        reserveShellRestoreLane={screenColumnRestoreLane(blockId)}
         frameStart
         actionsSlot={<BlockEdgeActions />}
       >

@@ -103,7 +103,7 @@ export const projectFolders = replica({
   networkMode: 'always',
   read: async (_owner, projectId: string): Promise<ProjectFolder[]> => {
     const result = await rpc.projects.listProjectFolders(projectId);
-    if (!result.success) throw new Error(result.error.message ?? `listing the folders of ${projectId} failed`, { cause: result.error });
+    if (!result.success) throw new Error(result.error.message, { cause: result.error });
     return result.data;
   },
   fresh: Infinity,
@@ -137,115 +137,6 @@ function membersHash(memberIds: readonly string[]): string {
   return hash.toString(16);
 }
 
-function projectFolderConnectionKey(members: readonly string[]): string {
-  // 读的是 mobx 里的设备行 —— 项目首页是 observer,那一份变了这里才重算。
-  return JSON.stringify(members.map((projectId) => {
-    const deviceId = machineRegistry.machineOf(projectId);
-    return [deviceId, deviceId ? remoteHostsStore.connectionState(deviceId) === 'connected' : true,
-      accountFolders(projectId)?.length ?? null, accountIsNewer(projectId), accountUnread(projectId)];
-  }));
-}
-
-function useFolderReadDeadline(
-  rowId: string, membersKey: string, asked: number, readings: readonly Reading<ProjectFolder[]>[], setLate: (late: boolean) => void,
-): void {
-  // A machine silent past the deadline is drawn without; counted from when a read starts, ❌ from the mount.
-  const inFlight = readings.map((entry) => entry.state === 'unknown' || (entry.state === 'value' && entry.stale)).join();
-  useEffect(() => {
-    setLate(false);
-    if (!membersKey) return;
-    const deadline = setTimeout(() => setLate(true), UNANSWERED_AFTER_MS);
-    return () => clearTimeout(deadline);
-  }, [rowId, membersKey, asked, inFlight, setLate]);
-}
-
-function projectFolderPanelState(
-  members: readonly string[], readings: readonly Reading<ProjectFolder[]>[], layout: Reading<(number | null)[]>, late: boolean,
-) {
-  const lists = members.map((projectId, index) => memberFolders(projectId, readings[index]!, layout, index, late));
-  const waiting = lists.some((list) => list === 'waiting');
-  const known = lists.filter((list): list is ShownFolder[] => Array.isArray(list));
-  // An empty answer belongs to the connection that gave it: a waking machine's "none" is not the new connection's answer.
-  const unanswered = late ? [] : members.filter((_id, index) => {
-    const reading = readings[index]!;
-    return reading.state === 'unknown' || (reading.state === 'value' && reading.stale && !reading.error && reading.value.length === 0);
-  });
-  const merged = known.flat();
-  const folders = members.length > 0 && (waiting || known.length === 0 || (merged.length === 0 && unanswered.length > 0)) ? null : merged;
-  const loadError = members.length > 0 && !waiting && known.length === 0 && lists.every((list) => list === 'nothing');
-
-  return { folders, loadError, unanswered };
-}
-
-function useTrackNewFolder(
-  rowId: string, members: readonly string[], readings: readonly Reading<ProjectFolder[]>[],
-  layout: Reading<(number | null)[]>, layoutArgs: [string, string], setFresh: (id: string) => void,
-): void {
-  // A folder new in a member's answer (attached elsewhere, by an agent, undone) is the fresh one.
-  const answered = readings.map((reading) => (reading.state === 'value' ? reading.value : null));
-  const seen = useRef<{ rowId: string; members: Map<string, ProjectFolder[] | null> } | null>(null);
-  useEffect(() => {
-    const before = seen.current?.rowId === rowId ? seen.current.members : null;
-    seen.current = { rowId, members: new Map(members.map((id, index) => [id, answered[index]!])) };
-    // Each machine that answered gives its count; one that has not keeps its old count (❌ blocking the others' write).
-    if (answered.some((list) => list !== null)) {
-      const stored = layout.state === 'value' ? layout.value : null;
-      const counts = answered.map((list, index) => (list ? list.length : stored?.[index] ?? null));
-      if (!stored || stored.join() !== counts.join()) projectFolderLayout.set(layoutArgs, counts);
-    }
-    if (!before) return;
-    const added = answered.flatMap((list, index) => {
-      const previous = before.get(members[index]!);
-      if (!list || !previous) return [];
-      const had = new Set(previous.map((folder) => folder.workspaceId));
-      return list.filter((folder) => !had.has(folder.workspaceId));
-    });
-    const newest = added.sort((a, b) => (b.attachedAt ?? '').localeCompare(a.attachedAt ?? ''))[0];
-    if (newest) {
-      freshFolders.set(rowId, newest.workspaceId);
-      setFresh(newest.workspaceId);
-    }
-  });
-}
-
-function useProjectFolderActions(rowId: string, members: readonly string[], setFresh: (id: string | undefined) => void) {
-  const attach = useCallback(
-    async (projectId: string, path: string): Promise<AttachResult> => {
-      try {
-        const result = await rpc.projects.attachProjectFolder(projectId, path);
-        if (!result.success) return { ok: false, error: result.error };
-        freshFolders.set(rowId, result.data.workspaceId);
-        setFresh(result.data.workspaceId);
-        // Every member is read again; only the machine that attached it is waited for (❌ one out of reach holds the toast).
-        for (const id of members) if (id !== projectId) void projectFolders.refresh(id);
-        await projectFolders.refresh(projectId);
-        return { ok: true, folder: result.data };
-      } catch (error) {
-        return { ok: false, error: { type: 'rpc-failed', message: error instanceof Error ? error.message : String(error) } };
-      }
-    },
-    [rowId, members, setFresh]
-  );
-
-  const detach = useCallback(
-    async (folder: ProjectFolder): Promise<boolean> => {
-      const result = await rpc.projects.detachProjectFolder(folder.projectId, folder.workspaceId);
-      if (!result.success) throw new Error(result.error.message, { cause: result.error });
-      if (freshFolders.get(rowId) === folder.workspaceId) {
-        freshFolders.delete(rowId);
-        setFresh(undefined);
-      }
-      if (folderChoice.get(rowId) === folder.workspaceId) folderChoice.delete(rowId);
-      for (const id of members) if (id !== folder.projectId) void projectFolders.refresh(id);
-      await projectFolders.refresh(folder.projectId);
-      return true;
-    },
-    [rowId, members, setFresh]
-  );
-
-  return { attach, detach };
-}
-
 /**
  * @param rowId 代表这个项目的那一行(侧栏那一行)的本地项目 id
  * @param memberIds 这个项目在各台机器上的本地项目(含 rowId;没合并就只有它)
@@ -264,7 +155,12 @@ export function useProjectFolders(rowId: string, memberIds: readonly string[] = 
     for (const id of ids) void projectFolders.refresh(id);
   }, []);
 
-  const connectionKey = projectFolderConnectionKey(members);
+  // 读的是 mobx 里的设备行 —— 项目首页是 observer,那一份变了这里才重算。
+  const connectionKey = JSON.stringify(members.map((projectId) => {
+    const deviceId = machineRegistry.machineOf(projectId);
+    return [deviceId, deviceId ? remoteHostsStore.connectionState(deviceId) === 'connected' : true,
+      accountFolders(projectId)?.length ?? null, accountIsNewer(projectId), accountUnread(projectId)];
+  }));
   const firstConnection = useRef(connectionKey);
   useEffect(() => {
     if (firstConnection.current === connectionKey) return;
@@ -272,26 +168,96 @@ export function useProjectFolders(rowId: string, memberIds: readonly string[] = 
     askAgain(members);
   }, [connectionKey, members, askAgain]);
 
-  useFolderReadDeadline(rowId, membersKey, asked, readings, setLate);
+  // A machine silent past the deadline is drawn without; counted from when a read starts, ❌ from the mount.
+  const inFlight = readings.map((entry) => entry.state === 'unknown' || (entry.state === 'value' && entry.stale)).join();
+  useEffect(() => {
+    setLate(false);
+    if (!membersKey) return;
+    const deadline = setTimeout(() => setLate(true), UNANSWERED_AFTER_MS);
+    return () => clearTimeout(deadline);
+  }, [rowId, membersKey, asked, inFlight]);
 
   // 换了项目:「刚挂上」跟着换成那个项目的(❌ 把上一个项目的那张带过来)。
   useEffect(() => setFresh(freshFolders.get(rowId)), [rowId]);
 
-  const { folders, loadError, unanswered } = projectFolderPanelState(members, readings, layout, late);
+  const lists = members.map((projectId, index) => memberFolders(projectId, readings[index]!, layout, index, late));
+  const waiting = lists.some((list) => list === 'waiting');
+  const known = lists.filter((list): list is ShownFolder[] => Array.isArray(list));
+  // An empty answer belongs to the connection that gave it: a waking machine's "none" is not the new connection's answer.
+  const unanswered = late ? [] : members.filter((_id, index) => {
+    const reading = readings[index]!;
+    return reading.state === 'unknown' || (reading.state === 'value' && reading.stale && !reading.error && reading.value.length === 0);
+  });
+  const merged = known.flat();
+  const folders = members.length > 0 && (waiting || known.length === 0 || (merged.length === 0 && unanswered.length > 0)) ? null : merged;
+  const loadError = members.length > 0 && !waiting && known.length === 0 && lists.every((list) => list === 'nothing');
 
-  useTrackNewFolder(rowId, members, readings, layout, layoutArgs, setFresh);
+  // A folder new in a member's answer (attached elsewhere, by an agent, undone) is the fresh one.
+  const answered = readings.map((reading) => (reading.state === 'value' ? reading.value : null));
+  const seen = useRef<{ rowId: string; members: Map<string, ProjectFolder[] | null> } | null>(null);
+  useEffect(() => {
+    const before = seen.current?.rowId === rowId ? seen.current.members : null;
+    seen.current = { rowId, members: new Map(members.map((id, index) => [id, answered[index]!])) };
+    // Each machine that answered gives its count; one that has not keeps its old count (❌ blocking the others' write).
+    if (answered.some((list) => list !== null)) {
+      const stored = layout.state === 'value' ? layout.value : null;
+      const counts = answered.map((list, index) => (list ? list.length : stored?.at(index) ?? null));
+      if (!stored || stored.join() !== counts.join()) projectFolderLayout.set(layoutArgs, counts);
+    }
+    if (!before) return;
+    const added = answered.flatMap((list, index) => {
+      const previous = before.get(members[index]!);
+      if (!list || !previous) return [];
+      const had = new Set(previous.map((folder) => folder.workspaceId));
+      return list.filter((folder) => !had.has(folder.workspaceId));
+    });
+    const newest = added.sort((a, b) => (b.attachedAt ?? '').localeCompare(a.attachedAt ?? '')).at(0);
+    if (newest) {
+      freshFolders.set(rowId, newest.workspaceId);
+      setFresh(newest.workspaceId);
+    }
+  });
 
   // The choice lives in the module: it outlives a remount.
   const [, setChoice] = useState(0);
-  const choose = useCallback(
-    (workspaceId: string) => {
-      folderChoice.set(rowId, workspaceId);
-      setChoice((n) => n + 1);
+  const choose = useCallback((workspaceId: string) => {
+    folderChoice.set(rowId, workspaceId);
+    setChoice((n) => n + 1);
+  }, [rowId]);
+
+  const attach = useCallback(
+    async (projectId: string, path: string): Promise<AttachResult> => {
+      try {
+        const result = await rpc.projects.attachProjectFolder(projectId, path);
+        if (!result.success) return { ok: false, error: result.error };
+        freshFolders.set(rowId, result.data.workspaceId);
+        setFresh(result.data.workspaceId);
+        // Every member is read again; only the machine that attached it is waited for (❌ one out of reach holds the toast).
+        for (const id of members) if (id !== projectId) void projectFolders.refresh(id);
+        await projectFolders.refresh(projectId);
+        return { ok: true, folder: result.data };
+      } catch (error) {
+        return { ok: false, error: { type: 'rpc-failed', message: error instanceof Error ? error.message : String(error) } };
+      }
     },
-    [rowId]
+    [rowId, members]
   );
 
-  const { attach, detach } = useProjectFolderActions(rowId, members, setFresh);
+  const detach = useCallback(
+    async (folder: ProjectFolder): Promise<boolean> => {
+      const result = await rpc.projects.detachProjectFolder(folder.projectId, folder.workspaceId);
+      if (!result.success) throw new Error(result.error.message, { cause: result.error });
+      if (freshFolders.get(rowId) === folder.workspaceId) {
+        freshFolders.delete(rowId);
+        setFresh(undefined);
+      }
+      if (folderChoice.get(rowId) === folder.workspaceId) folderChoice.delete(rowId);
+      for (const id of members) if (id !== folder.projectId) void projectFolders.refresh(id);
+      await projectFolders.refresh(folder.projectId);
+      return true;
+    },
+    [rowId, members]
+  );
 
   return {
     folders,
@@ -315,35 +281,26 @@ function memberFolders(
   late: boolean,
 ): ShownFolder[] | 'waiting' | 'nothing' {
   const deviceId = machineRegistry.machineOf(projectId) ?? null;
-  const live = (list: ProjectFolder[]) => list.map((folder): ShownFolder => ({ ...folder, offline: false, deviceId }));
+  const fromMachine = (list: ProjectFolder[], offline: boolean) => list.map((folder): ShownFolder => ({ ...folder, offline, deviceId }));
   // Marked offline only once the machine is known not to answer, ❌ "offline" before.
   const recordedAs = (offline: boolean) => accountFolders(projectId)?.map((folder): ShownFolder => ({
     ...folder, offline, deviceId, ...(accountUnread(projectId) ? { stale: true as const } : {}),
   })) ?? null;
   const recorded = recordedAs(true);
-  if (reading.state === 'value' && !reading.error && !(reading.stale && late)) return live(reading.value);
-  if (reading.state === 'value') return lastAnswerFolders(projectId, reading.value, deviceId, recorded);
+  if (reading.state === 'value' && !reading.error && !(reading.stale && late)) return fromMachine(reading.value, false);
+  if (reading.state === 'value') {
+    const last = fromMachine(reading.value, true);
+    return accountIsNewer(projectId) ? recorded ?? last : last;
+  }
   if (reading.state === 'error') return recorded ?? 'nothing';
-  const waitingOnRecord = recordedAs(late);
+  const waitingOnRecord = late ? recorded : recordedAs(false);
   if (waitingOnRecord) return waitingOnRecord;
-  const count = layoutCount(layout, index);
-  if (typeof count === 'number' && !late) return placeholderFolders(projectId, count, deviceId);
+  const count = layout.state === 'value' ? layout.value.at(index) : null;
+  if (typeof count === 'number' && !late) {
+    return Array.from({ length: count }, (_, n): ShownFolder => ({
+      workspaceId: `pending:${projectId}:${n}`, projectId, kind: n === 0 ? 'root' : 'attached', path: '' as ProjectFolder['path'],
+      branch: null, sessionIds: [], attachedAt: null, offline: false, deviceId, placeholder: true,
+    }));
+  }
   return late ? 'nothing' : 'waiting';
-}
-
-/** A machine's last answer, marked offline; the account's record instead when that one is newer. */
-function lastAnswerFolders(projectId: string, value: ProjectFolder[], deviceId: string | null, recorded: ShownFolder[] | null): ShownFolder[] {
-  const last = value.map((folder): ShownFolder => ({ ...folder, offline: true, deviceId }));
-  return accountIsNewer(projectId) ? recorded ?? last : last;
-}
-
-function layoutCount(layout: Reading<(number | null)[]>, index: number) {
-  return layout.state === 'value' ? layout.value[index] : null;
-}
-
-function placeholderFolders(projectId: string, count: number, deviceId: string | null): ShownFolder[] {
-  return Array.from({ length: count }, (_, n): ShownFolder => ({
-    workspaceId: `pending:${projectId}:${n}`, projectId, kind: n === 0 ? 'root' : 'attached', path: '' as ProjectFolder['path'],
-    branch: null, sessionIds: [], attachedAt: null, offline: false, deviceId, placeholder: true,
-  }));
 }

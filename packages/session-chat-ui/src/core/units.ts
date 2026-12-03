@@ -139,6 +139,7 @@ export type SegmentCtx = {
   chatName?: import('../chat-context').ChatContext['chatName'];
   chatKind?: import('../chat-context').ChatContext['chatKind'];
   viewerId?: string;
+  nativePublicationFailures?: ReadonlySet<string>;
   deliveredMessage?: (id: string) => DeliveryMessagePresentation | undefined;
   agentConversation?: boolean;
   caches: ChatCaches;
@@ -253,11 +254,6 @@ export function defineUnit<D, V extends Record<string, number> = {}>(
   def: UnitDef<D, V>
 ): UnitDef<D, V> {
   return def;
-}
-
-/** Identity factory for ItemSegmenter — enables TypeScript inference. */
-export function defineSegmenter(seg: ItemSegmenter): ItemSegmenter {
-  return seg;
 }
 
 // ── unit() helper ─────────────────────────────────────────────────────────────

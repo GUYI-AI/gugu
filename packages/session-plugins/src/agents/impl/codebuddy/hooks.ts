@@ -1,6 +1,6 @@
 import type { CanonicalHookEvent } from '@gugu/session-core/agents/plugins';
 import { buildNestedJsonHookConfig, makeStdinHookCommand } from '@gugu/session-core/agents/plugins/helpers';
-import { parsePermissionRequestHookEvent } from '../../helpers/claude-shaped-hook-events';
+import { claudeShapedManagedHookEvents, parsePermissionRequestHookEvent } from '../../helpers/claude-shaped-hook-events';
 
 /**
  * 工作区本地设置 —— CodeBuddy 的 `PROJECT_LOCAL` 那一层(`dist/codebuddy.js` 里
@@ -23,18 +23,7 @@ export function buildCodebuddyHookConfig() {
   return {
     ...buildNestedJsonHookConfig(
       CODEBUDDY_SETTINGS_PATH,
-      [
-        { hookKey: 'SessionStart', command: makeStdinHookCommand('session') },
-        { hookKey: 'UserPromptSubmit', command: makeStdinHookCommand('start') },
-        { hookKey: 'PreToolUse', command: makeStdinHookCommand('start') },
-        { hookKey: 'PostToolUse', command: makeStdinHookCommand('tool-use') },
-        { hookKey: 'PostToolUseFailure', command: makeStdinHookCommand('error') },
-        { hookKey: 'PermissionRequest', command: makeStdinHookCommand('notification') },
-        { hookKey: 'Notification', command: makeStdinHookCommand('notification') },
-        { hookKey: 'Stop', command: makeStdinHookCommand('stop') },
-        { hookKey: 'SessionEnd', command: makeStdinHookCommand('stop') },
-        { hookKey: 'StopFailure', command: makeStdinHookCommand('error') },
-      ],
+      Object.entries(claudeShapedManagedHookEvents).map(([hookKey, event]) => ({ hookKey, command: makeStdinHookCommand(event) })),
       'user'
     ),
     parseHookEvent: parseCodebuddyHookEvent,

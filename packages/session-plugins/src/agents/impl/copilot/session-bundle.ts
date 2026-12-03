@@ -22,8 +22,6 @@ import {
 } from '../../helpers/session-bundle';
 
 const COPILOT_ACP_VERSION = '1.0.79';
-export const COPILOT_ACP_SOURCE =
-  '@github/copilot-darwin-arm64@1.0.79 app.js esbuild-expanded lines 103154-103157 parse session/new and call newSession; lines 104508-104516 pass e.mcpServers through hlt into awaited startSessionMcp; lines 104163-104179 map HTTP/SSE name, URL and headers; lines 104308-104340 merge config and await mcp.reloadWithConfig.';
 
 const unverified = (unit: string): Degradation => ({
   code: 'unverified',

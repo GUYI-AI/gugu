@@ -9,23 +9,20 @@ import { ChatTranscript } from './chat-transcript';
 
 const fixture = vi.hoisted(() => ({
   createChatView: vi.fn<(options: ChatViewOptions) => ChatView>(),
-  subscribeClear: vi.fn<(uri: string | undefined, apply: (floor: string | null) => void) => () => void>(),
 }));
 vi.mock('@gugu/session-chat-ui', () => ({ createChatView: fixture.createChatView }));
-vi.mock('@/lib/nativeConversationHistoryClear', () => ({ subscribeNativeConversationHistoryClear: fixture.subscribeClear }));
 vi.mock('@/components/ui/Tooltip', () => ({
   Hint: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('@/components/chat/FailedSendStatus', () => ({
-  FailedSendStatus: ({ label, onRetry, onDiscard }: { label: string; onRetry?: () => void; onDiscard: () => void }) =>
-    <div aria-label={label}>{onRetry && <button onClick={onRetry}>Retry</button>}<button onClick={onDiscard}>Discard</button></div>,
+  FailedSendStatus: ({ label, onRetry, onDiscard }: { label: string; onRetry?: () => void; onDiscard?: () => void }) =>
+    <div aria-label={label}>{onRetry && <button onClick={onRetry}>Retry</button>}{onDiscard && <button onClick={onDiscard}>Discard</button>}</div>,
 }));
 
 const layoutContext: Pick<ChatContext, 'setLayout'> = { setLayout: vi.fn() };
 const context = layoutContext as ChatContext;
 function state(uri: string): ChatState {
-  const transcript: Pick<ChatState['transcript'], 'setHistoryFloor'> = { setHistoryFloor: vi.fn() };
-  const model: Pick<ChatState, 'uri' | 'transcript'> = { uri, transcript: transcript as ChatState['transcript'] };
+  const model: Pick<ChatState, 'uri'> = { uri };
   return model as ChatState;
 }
 const viewMethods: Pick<ChatView, 'setShown' | 'setModel' | 'setContentPadding' | 'setCommands' | 'dispose'> = {
@@ -48,7 +45,6 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.clearAllMocks();
   fixture.createChatView.mockReturnValue(view);
-  fixture.subscribeClear.mockImplementation(() => vi.fn());
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -91,8 +87,6 @@ it('retains the view across a model swap and disposes it before telling the late
   const secondDispose = vi.fn();
   const oldReach = vi.fn();
   const latestReach = vi.fn();
-  const initialClear = vi.fn();
-  fixture.subscribeClear.mockReturnValueOnce(initialClear);
   await act(async () => root.render(<ChatTranscript context={context} state={first} padTop={8}
     onDisposed={firstDispose} onReachStart={oldReach} />));
   const mounted = currentOptions();
@@ -102,10 +96,6 @@ it('retains the view across a model swap and disposes it before telling the late
   expect(fixture.createChatView).toHaveBeenCalledTimes(1);
   expect(view.setModel).toHaveBeenLastCalledWith(second);
   expect(view.setContentPadding).toHaveBeenLastCalledWith({ top: 32 });
-  expect(initialClear).toHaveBeenCalledTimes(1);
-  expect(fixture.subscribeClear).toHaveBeenLastCalledWith('second', expect.any(Function));
-  fixture.subscribeClear.mock.lastCall?.[1]('2026-11-14T00:00:00Z');
-  expect(second.transcript.setHistoryFloor).toHaveBeenCalledExactlyOnceWith('2026-11-14T00:00:00Z');
   mounted.onReachStart?.();
   expect(latestReach).toHaveBeenCalledTimes(1);
   expect(oldReach).not.toHaveBeenCalled();
@@ -148,4 +138,16 @@ it('removes the row portals and routes failure actions through the latest comman
   await act(async () => { for (const dispose of disposers) dispose?.(); });
   expect(tooltipRoot.childElementCount).toBe(0);
   expect(failureRoot.childElementCount).toBe(0);
+});
+
+it('shows publication refusal as a reason-only failure, leaving accepted input commands untouched', async () => {
+  const retry = vi.fn(), discard = vi.fn();
+  await act(async () => root.render(<ChatTranscript context={context} state={state('publication')}
+    commands={{ onRetrySend: retry, onDiscardSend: discard }} />));
+  const failureRoot = host.appendChild(document.createElement('div'));
+  await act(async () => { currentOptions().commands?.onInputSendFailureMount?.({ root: failureRoot,
+    itemId: 'accepted-input', error: 'native_conversation_publication_denied', retryable: false, discardable: false }); });
+  expect(failureRoot.textContent).not.toContain('native_conversation_publication_denied');
+  expect(failureRoot.querySelector('button')).toBeNull();
+  expect(retry).not.toHaveBeenCalled(); expect(discard).not.toHaveBeenCalled();
 });

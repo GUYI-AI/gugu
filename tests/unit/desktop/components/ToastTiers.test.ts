@@ -19,7 +19,7 @@ vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => n
 import { ToastProvider } from '../../../../apps/desktop/src/components/Toast'
 import { ToastContext, type ToastType } from '../../../../apps/desktop/src/components/toastContext'
 import { persistentNotices, dismissNotice, notify, useNotice } from '../../../../apps/desktop/src/lib/notices'
-import { TOAST_DWELL_MS } from '../../../../apps/desktop/src/lib/toastTiers'
+import { TOAST_DWELL_MS } from '../../../../apps/desktop/src/lib/messages/toastTiers'
 import { createReactHarness } from '../../../support/testHarness'
 
 type Options = { id?: string; duration?: number; className?: string; icon?: unknown; description?: unknown; onDismiss?: () => void; onAutoClose?: () => void }

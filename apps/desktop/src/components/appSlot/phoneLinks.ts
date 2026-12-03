@@ -3,11 +3,11 @@ import { openLinkWith } from '../../session/shared/extensions/open-link'
 import { openLinkTarget, type LinkSource } from '../../lib/guguLinks'
 import { resourceChatIdOf } from '../../session/shared/extensions/app-files-core'
 import { readCachedDevices } from '../../store/devicesCache'
-import { directoryRows, listedSession, liveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
-import type { ExtensionHostAction, ExtensionHostActionResult } from '../../session/shared/extensions/host-actions'
+import { directoryRows, listedSession, liveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
+import type { AppHostAction, AppHostActionResult } from '../../session/shared/extensions/host-actions'
 import { platform } from '../../platform'
 import { isWorkspace, workspaceSession } from '../../session/shared/extensions/app-runtime-protocol'
-import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/extensions/installed-extensions'
+import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/apps/installed-apps'
 import { frames, sendPlatform } from './phoneHostState'
 import { OPENING_LINK_TTL_MS, openingLinks, takeOpeningLinks } from './phoneChatFiles'
 
@@ -19,7 +19,7 @@ export const phoneLinkScheme = () => guguLinkScheme({ tier: typeof __GUGU_TIER__
  * Host facts and transports only; target parsing and opening order are shared with main. `asker`: an App page's link,
  * handed to the window as that page's own action (where it is drawn), as main does for a desktop page.
  */
-export async function openPhoneLink(target: string | OpenTarget, source?: Pick<LinkSource, 'message'>, asker?: (action: ExtensionHostAction) => Promise<ExtensionHostActionResult>) {
+export async function openPhoneLink(target: string | OpenTarget, source?: Pick<LinkSource, 'message'>, asker?: (action: AppHostAction) => Promise<AppHostActionResult>) {
   // No App store on the web: no Apps there (a fact of the platform, not a list unread).
   const installed = platform.capabilities.mobileApps ? await fetchInstalledApps(PHONE_HOST) : null
   return openLinkWith({
@@ -39,8 +39,8 @@ export async function openPhoneLink(target: string | OpenTarget, source?: Pick<L
       const { APP_SHOW_SESSION_EVENT } = await import('../../session/shared/extensions/app-runtime-protocol')
       window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: { ...listed.row, tabKind } }))
     },
-    openApp: async (extensionId, tab, chatId) => {
-      const opened = await openLinkTarget({ kind: 'app', extensionId, tab, path: '', query: {}, place: chatId ? { chat: chatId } : null })
+    openApp: async (appId, tab, chatId) => {
+      const opened = await openLinkTarget({ kind: 'app', extensionId: appId, tab, path: '', query: {}, place: chatId ? { chat: chatId } : null })
       if (!opened) throw new Error('The App did not open')
       return opened
     },
@@ -56,10 +56,10 @@ export async function openPhoneLink(target: string | OpenTarget, source?: Pick<L
       const { APP_SHOW_SESSION_EVENT } = await import('../../session/shared/extensions/app-runtime-protocol')
       window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: listed.row }))
     },
-    deliver: (extensionId, event, opened) => {
+    deliver: (appId, event, opened) => {
       const place = opened === 'own' ? null : opened
       const sessionId = place && isWorkspace(place) ? workspaceSession(place) : null
-      openingLinks.push({ extensionId, event, chatId: place && 'chat' in place ? place.chat : null, itemId: null, ...(sessionId ? { sessionId } : {}), expiresAt: Date.now() + OPENING_LINK_TTL_MS })
+      openingLinks.push({ extensionId: appId, event, chatId: place && 'chat' in place ? place.chat : null, itemId: null, ...(sessionId ? { sessionId } : {}), expiresAt: Date.now() + OPENING_LINK_TTL_MS })
       for (const frame of frames.values()) for (const waiting of takeOpeningLinks(frame.binding)) frame.deliver(waiting)
     },
   }, target)

@@ -11,16 +11,6 @@ import type { CodexStartupKind } from '@gugu/core/local/codex-startup-failure.mj
  */
 import type { CreateSessionError } from '@shared/core/sessions/create-session';
 
-/** 已知 git fetch 失败。 */
-export type GitFetchFailure =
-  | { kind: 'no-remote' }
-  | { kind: 'github-auth-failed' }
-  | { kind: 'git-auth-failed' }
-  | { kind: 'network-error' }
-  | { kind: 'remote-not-found' }
-  /** 未归类的 git 失败：底层 message 逐字保留，渲染时原样带出，永不被通用译文替换。 */
-  | { kind: 'unexpected'; detail: string };
-
 export type SessionFailure =
   | { kind: 'project-not-found' }
   | { kind: 'attachment-host-update-required'; detail: string }

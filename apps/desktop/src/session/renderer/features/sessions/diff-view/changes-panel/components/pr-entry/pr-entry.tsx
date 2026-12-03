@@ -88,7 +88,7 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
             className="group relative flex min-w-0 flex-1 items-center gap-2"
             onClick={() => rpc.app.openExternal(pr.url)}
           >
-            <StatusIcon className="size-4" pr={pr} />
+            <StatusIcon pr={pr} />
             <span className="min-w-0 flex-1 truncate text-sm font-normal">{pr.title}</span>
             <div className="transition-opacity duration-[var(--dur-fast,120ms)] group-hover:opacity-0">
               <PrNumberBadge number={getPrNumber(pr) ?? 0} />
@@ -97,10 +97,7 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
               <ExternalLink className="size-3.5 text-foreground-muted" />
             </span>
           </button>
-          <PrUrlCopyButton
-            url={pr.url}
-            className="opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100"
-          />
+          <PrUrlCopyButton url={pr.url} />
         </div>
         <PrMergeLine pr={pr} />
       </div>

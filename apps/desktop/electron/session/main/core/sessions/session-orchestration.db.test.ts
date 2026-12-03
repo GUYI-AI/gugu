@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 import { formatDeliveryTimestamp } from '@gugu/core/local/agent/deliveryEnvelope';
 import { openFixture } from '@tooling/utils/db';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -16,6 +19,7 @@ import { resumeHostUpdate } from '../agent-status/resume-host-update';
 import { sessionBootTasks } from '../boot-tasks';
 import { setSessionMessageRouter } from './session-message-router';
 import { setSessionHostLocale } from '../host-locale';
+import { appsService } from '../apps/apps-root';
 
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
@@ -169,8 +173,8 @@ vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
 // 点名项目 → 项目根工作区那一步(登记 / 打开项目)由 create-session 自己的测试判;这里只看编排把谁交给它、落在哪。
 vi.mock('../session-timeline/create-session', () => ({ resolveProjectWorkspace: mocks.resolveProjectWorkspace, resolveCreateEffort: mocks.resolveCreateEffort, createModels: mocks.createModels }));
 vi.mock('@main/core/session-timeline/preview-rpc', () => ({ readSessionPreview: mocks.readSessionPreview }));
-vi.mock('../extensions/extensions-root', () => ({
-  extensionsService: () => ({
+vi.mock('../apps/apps-root', () => ({
+  appsService: () => ({
     list: () => ({ extensions: mocks.installedExtensions, invalid: [] }),
   }),
 }));
@@ -192,7 +196,7 @@ vi.mock('../agents/session-discovery', async () => {
 import {
   agentInstallationStatusUpdatedChannel,
   sessionOpenBrowserInPaneChannel,
-  sessionOpenExtensionInPaneChannel,
+  sessionOpenAppInPaneChannel,
   sessionOpenFileInPaneChannel,
 } from '@shared/events/appEvents';
 import {
@@ -218,6 +222,7 @@ import {
   spawnSessionForApp,
   setRemotePaneOpener,
   setRemoteSessionViewers,
+  setTabAppManifestReader,
   openSessionAppPagesOfApp,
   type SessionCallerContext,
   receivedMessageIds,
@@ -236,6 +241,14 @@ import {
   describePageOutsideWorkspace,
 } from '../session-timeline/remote-pane';
 import { setSessionNamer } from './session-name';
+
+// Run the boot registration against the test's installed App catalog and the real Session tab reader.
+const bootSource = readFileSync(new URL('../../embedded-boot.ts', import.meta.url), 'utf8');
+const bootModule = ts.createSourceFile('embedded-boot.ts', bootSource, ts.ScriptTarget.Latest, true);
+const manifestReaderRegistration = bootModule.statements.filter(ts.isExpressionStatement)
+  .find(statement => ts.isCallExpression(statement.expression)
+    && statement.expression.expression.getText(bootModule) === 'setTabAppManifestReader');
+runInNewContext(manifestReaderRegistration?.getText(bootModule) ?? '', { appsService, setTabAppManifestReader });
 
 // Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
 beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
@@ -2402,6 +2415,7 @@ describe('session orchestration', () => {
 
   it('opens an installed extension tab, which installing alone never puts on screen', async () => {
     mocks.installedExtensions = [
+      { manifest: { id: 'other-app', contributes: { tabs: [{ name: 'other-tab' }] } } },
       { manifest: { id: 'notes', contributes: { tabs: [{ name: 'board' }, { name: 'inbox' }] } } },
     ];
 
@@ -2415,7 +2429,7 @@ describe('session orchestration', () => {
       intent: 'pinned',
     });
 
-    expect(mocks.emit).toHaveBeenCalledWith(sessionOpenExtensionInPaneChannel, {
+    expect(mocks.emit).toHaveBeenCalledWith(sessionOpenAppInPaneChannel, {
       requestId: expect.any(String),
       projectId: 'project-1',
       sessionId: 'caller',
@@ -2471,7 +2485,7 @@ describe('session orchestration', () => {
       app_tab: 'store.todo',
       intent: 'pinned',
     })).rejects.toThrow('a file of this session: session_open_in_tab path=<the file>');
-    expect(mocks.emit).not.toHaveBeenCalledWith(sessionOpenExtensionInPaneChannel, expect.anything());
+    expect(mocks.emit).not.toHaveBeenCalledWith(sessionOpenAppInPaneChannel, expect.anything());
   });
 
   // 摩擦单 F122 (L10, F82): the agent asked to open TODO.md with its App — {path, app_tab} — and was refused
@@ -3385,7 +3399,7 @@ describe('session_archive', () => {
       viewers.open.mockResolvedValue({ opened: true });
       await expect(openSessionAppPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
       expect(viewers.open).toHaveBeenCalledWith('caller', { kind: 'app-tab', tabKind: 'computer-use.preview', ifAbsent: true }, 'pinned');
-      expect(mocks.emit).toHaveBeenCalledWith(sessionOpenExtensionInPaneChannel, expect.objectContaining({ sessionId: 'caller', tabKind: 'computer-use.preview', ifAbsent: true }));
+      expect(mocks.emit).toHaveBeenCalledWith(sessionOpenAppInPaneChannel, expect.objectContaining({ sessionId: 'caller', tabKind: 'computer-use.preview', ifAbsent: true }));
     });
 
     it('asks no other computer when nobody elsewhere is watching (nothing queued for later)', async () => {

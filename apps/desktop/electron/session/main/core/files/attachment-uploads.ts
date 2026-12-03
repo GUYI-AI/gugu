@@ -1,5 +1,5 @@
 import { requireAgentFileTreeAccess } from '@gugu/core/local/state/agentFileBoundary';
-/** Durable task-attachment uploads. Editor saves keep their separate writeChunk contract. */
+/** Durable uploads into a workspace (an owner notification's file). Editor saves keep their separate writeChunk contract. */
 import { constants } from 'node:fs';
 import { mkdir, open, readdir, lstat, link, unlink, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -16,6 +16,8 @@ const HASH = /^[a-f0-9]{64}$/;
 type Saved = { spec: AttachmentUploadSpec; received: number; state: 'uploading' | 'committed'; expires: number };
 const fail = (code: string, message: string): never => { throw new WorkspaceTransferError(code, message); };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
+const ignoreMissing = (error: unknown) => { if (!missing(error)) throw error; };
+const isUploadError = (error: unknown, code: string) => error instanceof WorkspaceTransferError && error.code === code;
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 async function digest(file: string): Promise<string> {
   const value = createHash('sha256');
@@ -106,14 +108,12 @@ export function createAttachmentUploads({ now = Date.now, maxAgeMs = MAX_AGE_MS 
         if (saved.expires < now()) await rm(dir, { recursive: true, force: true });
       } catch (error) {
         // 兄弟上传的坏回执不应阻止新上传；保留原文件，由该上传自己的读取报告错误。
-        if (!missing(error) && !(error instanceof WorkspaceTransferError && error.code === 'invalid_payload')) throw error;
+        if (!missing(error) && !isUploadError(error, 'invalid_payload')) throw error;
       }
     }
   }
   async function load(p: Awaited<ReturnType<typeof paths>>, spec: AttachmentUploadSpec): Promise<Saved> {
-    let saved: Saved | undefined;
-    try { saved = await readSaved(p.meta); }
-    catch (error) { if (!missing(error)) throw error; }
+    const saved = await readSaved(p.meta).catch(ignoreMissing);
     if (saved && !same(saved.spec, spec)) fail('invalid_payload', 'Upload identity does not match this file');
     // 收据过期被清理或发布后崩溃时，按本次请求校验目标即可恢复，不再制造永久收据。
     try {
@@ -132,10 +132,9 @@ export function createAttachmentUploads({ now = Date.now, maxAgeMs = MAX_AGE_MS 
     begin: (root: string, spec: AttachmentUploadSpec) => locked(root, spec, async () => {
       const p = await paths(root, spec);
       try { return view(await load(p, spec)); }
-      catch (error) { if (!(error instanceof WorkspaceTransferError) || error.code !== 'upload_lost') throw error; }
+      catch (error) { if (!isUploadError(error, 'upload_lost')) throw error; }
       // Never reset a known receipt whose final file disappeared.
-      try { await lstat(p.meta); return fail('upload_lost', 'This upload cannot be restarted under the same identity'); }
-      catch (error) { if (!missing(error)) throw error; }
+      if (await lstat(p.meta).catch(ignoreMissing)) return fail('upload_lost', 'This upload cannot be restarted under the same identity');
       await cleanup(p.staging);
       // Without metadata, no prefix was acknowledged. Recover a begin interrupted before its receipt.
       const handle = await open(p.part, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
@@ -196,7 +195,7 @@ export function createAttachmentUploads({ now = Date.now, maxAgeMs = MAX_AGE_MS 
         const saved = await load(p, spec);
         if (saved.state === 'committed') return;
         await rm(p.dir, { recursive: true, force: true });
-      } catch (error) { if (!(error instanceof WorkspaceTransferError) || error.code !== 'upload_lost') throw error; }
+      } catch (error) { if (!isUploadError(error, 'upload_lost')) throw error; }
     }),
   };
 }

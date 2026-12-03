@@ -7,6 +7,7 @@ type AuthErrorLike = {
 }
 import { i18n } from '@/i18n'
 import { isAuthRetryableFetchError } from '@supabase/supabase-js'
+import { authSessionFailureCopy } from './authSessionFailureCopy'
 
 type AuthCopyKey = 'invalidEmail' | 'networkFailed' | 'otpInvalid' | 'rateLimited'
 
@@ -43,6 +44,8 @@ export function userVisibleAuthError(
   const code = detail.code?.trim().toLowerCase() ?? ''
   const message = detail.message?.trim() ?? ''
   const normalized = message.toLowerCase()
+  const sessionFailure = authSessionFailureCopy(error)
+  if (sessionFailure) return sessionFailure
 
   if (operation === 'sendOtp') {
     if (detail.name === 'TimeoutError' || /timed?\s*out|timeout/i.test(message)) return i18n.t('auth.sendTimeout', { ns: 'main' })

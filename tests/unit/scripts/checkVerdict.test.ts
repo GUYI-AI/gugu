@@ -894,11 +894,13 @@ if (args[0] === 'pr') {
         'Desktop app build (macos-15) / Route': { decider: DECIDER, output: 'desktop-mac' },
         [ANDROID]: { decider: DECIDER, output: 'android' },
         ...Object.fromEntries([
-          'Session database, chat UI browser and tooling / Route', 'Web E2E (local)',
+          'Session database, chat UI browser and tooling / Route',
           'Session database, chat UI browser and tooling / Session database, chat UI browser and tooling',
-          ...[1, 2, 3, 4].map(group => `Session browser project (${group}/4)`), 'Projection native media',
-          'Client and community database contracts',
-        ].map(name => [name, { decider: DECIDER, output: 'full' }]))
+        ].map(name => [name, { decider: DECIDER, output: 'db' }])),
+        'Client and community database contracts': { decider: DECIDER, output: 'contract' },
+        ...Object.fromEntries([
+          ...[1, 2, 3, 4].map(group => `Session browser project (${group}/4)`), 'Projection native media', 'Web E2E (local)',
+        ].map(name => [name, { decider: DECIDER, output: 'browser' }]))
       })
     })
 
@@ -919,7 +921,7 @@ if (args[0] === 'pr') {
 
     it.each([
       ['unit-hosted', 'Unit tests (${{ matrix.shard }}/3)', 'Unit tests (1/3)'],
-      ['full', 'Session browser project (${{ matrix.shard }}/4)', 'Session browser project (1/4)'],
+      ['browser', 'Session browser project (${{ matrix.shard }}/4)', 'Session browser project (1/4)'],
     ])('requires a verified %s decision to accept a skipped matrix template', (output, template, first) => {
       const profiles = realCiProfiles()
       const matrixNames = profiles[0].skippedMatrixNames ?? {}

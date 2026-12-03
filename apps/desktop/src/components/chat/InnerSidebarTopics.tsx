@@ -1,4 +1,3 @@
-import type { PersonalConversationHiding } from '../../lib/hideListedConversation'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, NotificationLevel, TopicSummary } from '@gugu/core/shared/types/chat'
@@ -170,7 +169,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
   onOpenInWindow: (topic: ChatItem) => void
   onPin: (topic: ChatItem) => void
   onClose?: (topic: ChatItem) => void
-  onRemove: (topicId: string) => Promise<PersonalConversationHiding | undefined>
+  onRemove: (topicId: string) => void
   onSetLevel: (topicId: string, level: NotificationLevel) => void
   /** Only while the topic is a block of the split screen. */
   onLeaveSplit?: (topicId: string) => void
@@ -179,7 +178,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
   const menu = useRowContextMenu()
   const preview = useChatPreviewHover(topicColumnPreviewCard, topic)
   const calls = chatAttention(topic).callsYou
-  const unread = <TopicAttention calls={calls} unread={chatHasUnread(topic)} />
+  const unread = <TopicAttention calls={calls} unread={chatHasUnread(topic)} latest={topic.latest_call} />
   // 拖进聊天区 = 开成一块(startChatDrag);行里那枚按钮因此放开原生拖拽。
   return (
     <>

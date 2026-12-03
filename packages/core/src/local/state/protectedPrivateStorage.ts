@@ -3,7 +3,6 @@ import { resolveGuguHome } from './paths'
 
 const SERVICE_PERMISSION_STORAGE = 'service-permissions'
 export const PASSWORD_VAULT_STORAGE = 'password-vault-v1'
-const CREATION_ATTACHMENT_STORAGE = 'creation-attachments-v1'
 
 /** Trusted host API only. Never register this API as an Agent tool or accept registrations from tool arguments. */
 interface ProtectedPrivateStorage {
@@ -14,14 +13,13 @@ interface ProtectedPrivateStorage {
 
 export const privateServicePermissionDirectory = () => join(resolveGuguHome(), 'private-service-permissions')
 export const privatePasswordVaultDirectory = () => join(resolveGuguHome(), 'private', 'password-vault', 'v1')
-export const privateCreationAttachmentDirectory = () => join(resolveGuguHome(), 'private', 'creation-attachments', 'v1')
 const registered = new Map<string, ProtectedPrivateStorage>()
 let servingAgentFiles = false
 
 /** Register before creating private material. Registrations cannot be removed or replaced during a host lifetime. */
 export function registerProtectedPrivateStorage(storage: ProtectedPrivateStorage): void {
   if (servingAgentFiles) throw new Error('Protected private storage must be registered before Agent file gateways start')
-  if (!/^[a-z][a-z0-9.-]*$/.test(storage.id) || [SERVICE_PERMISSION_STORAGE, PASSWORD_VAULT_STORAGE, CREATION_ATTACHMENT_STORAGE].includes(storage.id) || registered.has(storage.id)) {
+  if (!/^[a-z][a-z0-9.-]*$/.test(storage.id) || [SERVICE_PERMISSION_STORAGE, PASSWORD_VAULT_STORAGE].includes(storage.id) || registered.has(storage.id)) {
     throw new Error('Protected private storage id is invalid or already registered')
   }
   if (!storage.paths.length || storage.paths.some(file => typeof file !== 'string' || !isAbsolute(file) || file.includes('\0'))) {
@@ -43,7 +41,6 @@ export function protectedPrivateStorages(): readonly ProtectedPrivateStorage[] {
   return [
     { id: SERVICE_PERMISSION_STORAGE, paths: [privateServicePermissionDirectory()] },
     { id: PASSWORD_VAULT_STORAGE, paths: [privatePasswordVaultDirectory()] },
-    { id: CREATION_ATTACHMENT_STORAGE, paths: [privateCreationAttachmentDirectory()] },
     ...registered.values(),
   ]
 }

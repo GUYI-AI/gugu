@@ -1,7 +1,7 @@
 import { fileBlob } from '@gugu/core/shared/fileResolver'
 import { platform } from '../../platform'
 import { readCachedDevices } from '../../store/devicesCache'
-import { listedSession, liveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
+import { listedSession, liveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import type { ChatFileRef, FileSurface } from '../../session/shared/extensions/app-files-core'
 import {
   boxOnWindow,
@@ -33,17 +33,17 @@ export function refused(code: string, message: string): never {
 type PhoneAppDataMethod = 'callProgram' | 'readData' | 'listData' | 'writeData'
 
 /** In a chat, the App's data folder is the phone's own. Session calls are routed by the frame host. */
-export function answerPhoneAppData(method: PhoneAppDataMethod, extensionId: string, args: Record<string, unknown>) {
+export function answerPhoneAppData(method: PhoneAppDataMethod, appId: string, args: Record<string, unknown>) {
   switch (method) {
     case 'callProgram':
       return refused('invalid', 'Not available on the phone: callProgram (a phone runs no program; a page in a session calls its computer\'s)')
     case 'readData':
-      return phoneApps.data.read(extensionId, typeof args.path === 'string' ? args.path : '')
+      return phoneApps.data.read(appId, typeof args.path === 'string' ? args.path : '')
     case 'listData':
-      return phoneApps.data.list(extensionId, typeof args.path === 'string' ? args.path : '.')
+      return phoneApps.data.list(appId, typeof args.path === 'string' ? args.path : '.')
     case 'writeData':
       if (typeof args.content !== 'string') refused('invalid', 'content must be a string')
-      return phoneApps.data.write(extensionId, typeof args.path === 'string' ? args.path : '', args.content)
+      return phoneApps.data.write(appId, typeof args.path === 'string' ? args.path : '', args.content)
   }
 }
 
@@ -93,8 +93,8 @@ function openPhoneChatFile(
     const action = { kind: 'openChatFile' as const, ...(among ? { among } : {}), ...(onWindow ? { origin: onWindow } : {}), itemId: ref.id, ...(ref.chat ? { chatId: ref.chat } : {}), ...(intent ? { intent } : {}), ...(named ? { fileName: named } : {}),
       ...(args.at && typeof args.at === 'object' ? { at: args.at as Record<string, string> } : {}),
       ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: args.viewState as Record<string, unknown> } : {}) }
-    return import('../../session/renderer/features/extensions/host-action-handlers')
-      .then(({ applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
+    return import('../../session/renderer/features/apps/host-action-handlers')
+      .then(({ applyAppHostAction }) => applyAppHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
       .then(() => undefined)
   }
   return files.openTarget(surface(), { ref: chatRef(args.ref) }).then((target) => {

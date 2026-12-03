@@ -57,9 +57,7 @@ import { acknowledgeErrorNotice, clearErrorNotice, quotaErrorUnseen } from './er
  * 宿主按 agent 的流唯一的来源。出生、开机收残、打断、退出、provider 门、已读都是这里的一次写入。
  */
 export type AgentStatusWriterHooks = {
-  'agent:status': (change: AgentStatusChange & { reading: AgentStatusReading; sourceId?: string }) =>
-    | void
-    | Promise<void>;
+  'agent:status': (change: AgentStatusChange & { reading: AgentStatusReading; sourceId?: string }) => void | Promise<void>;
 };
 
 /** 写口的参数:写哪条会话。`projectId` 缺省时从会话行取。 */
@@ -74,22 +72,15 @@ interface SessionStatusLog {
 
 type PublishMeta = { event?: AgentEvent; timestamp: number };
 
+// #6448 Compare the readings bracketing this event batch. Older stored rows lack detail,
+// so comparing against storage would publish no-ops and could clear unread completion.
+// A new completion edge still counts even if the reading is unchanged.
 function shouldPublishReading(
-  previous: SessionStatusLog['written'],
-  before: ReturnType<typeof readStatusLog>,
-  reading: ReturnType<typeof readStatusLog>,
-  beforeError: AgentStatusLogState['error'],
-  error: AgentStatusLogState['error'],
-  meta: PublishMeta,
+  previous: SessionStatusLog['written'], before: AgentStatusReading,
+  reading: ReturnType<typeof readStatusLog>, errorChanged: boolean,
 ): boolean {
-  // 不是新事实的不发布:从没有状态的行(没有状态源)被「停下」;这一批事件没让读数动(同一句话再说一遍、
-  // 对静止的会话打断)。比的是这批事件前后的读数,❌ 比库里那一句:#6448 之前写下的行没有附属态,
-  // 拿它比会把一条什么都没改的事件当成新话写下去(还顺手把「做完未读」清成已读)。做完那条边总是新事实。
-  const unchanged = previous === null
-    ? reading.status === 'idle'
-    : before.status === reading.status && before.detail === reading.detail;
-  const errorChanged = reading.status === 'error' && beforeError !== error && !!meta.event?.payload.message;
-  return !unchanged || reading.finished || errorChanged;
+  return reading.finished || errorChanged || (previous === null ? reading.status !== 'idle'
+    : before.status !== reading.status || before.detail !== reading.detail);
 }
 
 function presenceTargetReading(
@@ -130,10 +121,7 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
   private inOrder(sessionId: string, write: () => Promise<void>, version = Symbol()): Promise<void> {
     this.writeVersions.set(sessionId, version);
     const next = (this.writes.get(sessionId) ?? Promise.resolve()).then(write);
-    const settled = next.then(
-      () => undefined,
-      () => undefined,
-    );
+    const settled = next.then(() => undefined, () => undefined);
     this.writes.set(sessionId, settled);
     void settled.then(() => {
       if (this.writes.get(sessionId) === settled) this.writes.delete(sessionId);
@@ -157,9 +145,7 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
    * 这条会话此刻在跑或在等(在这个进程里有日志的才算):harness 的打断边只可能这时出现,会话在场文件的读者据此决定读不读。
    */
   isWorkingOrWaiting(sessionId: string): boolean {
-    const entry = this.logs.get(sessionId);
-    if (!entry) return false;
-    const { status } = readStatusLog(entry.state);
+    const status = this.currentReading(sessionId)?.status;
     return status === 'working' || status === 'needs_user';
   }
 
@@ -235,15 +221,14 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
     }
     const reading = readStatusLog(state);
     const previous = entry.written;
-    if (!shouldPublishReading(previous, before, reading, beforeError, state.error, meta)) return;
+    // 比同一批事件前后的读数。#6448 前的库行没有附属态，用它比会把同一句话重发并清掉未读。
+    const errorChanged = reading.status === 'error' && beforeError !== state.error && !!meta.event?.payload.message;
+    if (!shouldPublishReading(previous, before, reading, errorChanged)) return;
     // 做完、等人、出错写成未读;在跑、没做完的空闲(被打断)不是一句需要你看的话。
     if (reading.finished) clearErrorNotice(sessionId);
     const unseen = reading.status === 'error' ? quotaErrorUnseen(sessionId, meta.event)
       : !(reading.status === 'working' || (reading.status === 'idle' && !reading.finished));
-    await this.publish(sessionId, entry, reading, unseen, meta, {
-      persist: true,
-      active: true,
-    });
+    await this.publish(sessionId, entry, reading, unseen, meta, { persist: true, active: true });
     // 系统横幅跟着这一份读数走,与它从哪条路来(终端 hook、ACP、宿主的等待)无关;叫不叫人由 shouldNotify 定。
     void maybeShowNotification({ sessionId, projectId: entry.projectId }, previous, reading);
   }
@@ -302,8 +287,8 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
    * 没有状态源(`agentStatus` 为 null)的会话不陈述任何一态,不发布。
    */
   birth(session: SessionBirth): Promise<void> {
-    const status = session.agentStatus ?? null;
-    if (status === null) return Promise.resolve();
+    const status = session.agentStatus;
+    if (status == null) return Promise.resolve();
     return this.inOrder(session.id, async () => {
       const detail = session.agentStatusDetail ?? null;
       const entry: SessionStatusLog = {
@@ -367,8 +352,7 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
   /** Sample after prior writes, and remember this position even after the queue becomes idle. */
   async presenceWriteVersion(sessionId: string): Promise<symbol> {
     const version = this.writeVersions.get(sessionId) ?? Symbol();
-    const ready = this.inOrder(sessionId, async () => {}, version);
-    await ready;
+    await this.inOrder(sessionId, async () => {}, version);
     return version;
   }
 

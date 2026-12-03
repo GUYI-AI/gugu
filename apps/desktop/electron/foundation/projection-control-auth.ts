@@ -4,9 +4,6 @@ const MAX_CONTROL_BYTES = 16 * 1024;
 const mac = (key: string, binding: string, source: string, data: string) => createHmac('sha256', Buffer.from(key, 'base64url'))
   .update(JSON.stringify([binding, source, data])).digest('base64url');
 const validKey = (key: unknown): key is string => typeof key === 'string' && /^[A-Za-z0-9_-]{43}$/.test(key);
-/** A signed packet as parsed off the wire: every field is checked before use. */
-interface ControlPacket { binding?: unknown; data?: unknown; mac?: unknown }
-
 /** Keys and this signer live in main; a guest receives only an individual signed packet. */
 export function projectionControlSigner(key: string, binding: string, source: string, assertCurrent: () => void) {
   if (!validKey(key)) throw new Error('Invalid projection control key');
@@ -23,7 +20,7 @@ export function projectionControlKey(): string { return randomBytes(32).toString
 
 export function verifyProjectionControl(key: string, binding: string, source: string, wire: string): string {
   if (typeof wire !== 'string' || Buffer.byteLength(wire) > MAX_CONTROL_BYTES) throw new Error('Invalid projection control envelope');
-  const packet: ControlPacket | null = JSON.parse(wire);
+  const packet: { binding?: unknown; data?: unknown; mac?: unknown } | null = JSON.parse(wire);
   if (!packet || Array.isArray(packet) || Object.keys(packet).length !== 3 || packet.binding !== binding
     || typeof packet.data !== 'string' || !validKey(packet.mac)) throw new Error('Invalid projection control envelope');
   const expected = mac(key, binding, source, packet.data);

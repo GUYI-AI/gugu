@@ -3,8 +3,9 @@ import { createChatCaches } from '@session-chat/core/caches';
 import { buildChatTheme } from '@session-chat/core/config';
 import type { MeasureCtx } from '@session-chat/core/define';
 import type { ChatMessage } from '@session-chat/model';
+import { defaultChatTranslator } from '@session-chat/localization';
 import { describe, expect, it, vi } from 'vitest';
-import { measureMessage, messageUnitDef, normalizeMessage } from './message.def';
+import { measureMessage, messageUnitDef, normalizeMessage, messageFromItem } from './message.def';
 
 const sample: ChatMessage = { kind: 'message', id: 'row', role: 'user', text: 'Read this' };
 
@@ -39,7 +40,7 @@ describe('message presentation inputs', () => {
       ...sample,
       sentAttachments: [
         { messageId: 'm1', name: 'diagram.png', kind: 'image', caption: 'First', href: 'gugu-message-file://m1' },
-        { messageId: 'm2', name: 'report.txt', href: 'gugu-file://file-2?v=6' },
+        { messageId: 'm2', name: 'report.txt', href: 'gugu-file://file-2' },
         { messageId: 'm3', name: 'summary.txt', caption: 'Third', href: 'gugu-message-file://m3' },
       ],
     });
@@ -47,7 +48,7 @@ describe('message presentation inputs', () => {
     expect(result.text).toBe('First\n\nThird');
     expect(result.attachments).toEqual([
       { id: 'gugu-message-file://m1', name: 'diagram.png', kind: 'image', href: 'gugu-message-file://m1' },
-      { id: 'gugu-message-file://m2', name: 'report.txt', kind: 'file', href: 'gugu-file://file-2?v=6' },
+      { id: 'gugu-message-file://m2', name: 'report.txt', kind: 'file', href: 'gugu-file://file-2' },
       { id: 'gugu-message-file://m3', name: 'summary.txt', kind: 'file', href: 'gugu-message-file://m3' },
     ]);
   });
@@ -72,4 +73,19 @@ describe('message measurement dispatch', () => {
     expect(measureMessage(row, { ...ctx, finalReplyId: 'some-other-reply' }, vars)).toBe(ctx.theme.fonts.body.lineHeight);
     expect(measureMessage(row, { ...ctx, finalReplyId: row.id }, vars)).toBe(ctx.theme.fonts.body.lineHeight + vars.footerH);
   });
+});
+
+it.each(['user', 'assistant'] as const)('projects publication failure without changing %s engine receipts or source metadata', role => {
+  const receipt = { state: 'accepted' as const };
+  const source = Object.freeze({ ...sample, role, sendStatus: receipt, _meta: Object.freeze({ guguPublicationId: 'publication-one' }) });
+  const ctx = { actor: () => null, expanded: () => false, plan: () => null, translate: defaultChatTranslator, pendingToolCallIds: () => new Set<string>(), terminalSnapshot: () => null, active: false, caches: createChatCaches(), nativePublicationFailures: new Set(['publication-one']) };
+  const view = messageFromItem(source, ctx);
+  expect(view.publicationFailed).toBe(true);
+  expect(view.sendStatus).toBe(receipt);
+  expect(source).not.toHaveProperty('publicationFailed');
+  expect(messageFromItem(source, { ...ctx, nativePublicationFailures: new Set() }).publicationFailed).toBe(false);
+});
+it('matches a pending input by its existing admission alias', () => {
+  const source = { ...sample, id: 'input-one', _meta: { guguClientMessageId: 'input-one' } };
+  expect(messageFromItem(source, { actor: () => null, expanded: () => false, plan: () => null, translate: defaultChatTranslator, pendingToolCallIds: () => new Set<string>(), terminalSnapshot: () => null, active: true, caches: createChatCaches(), nativePublicationFailures: new Set(['input-one']) }).publicationFailed).toBe(true);
 });

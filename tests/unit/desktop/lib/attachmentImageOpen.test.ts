@@ -8,7 +8,7 @@ import type { ImageViewerRequest } from '@/lib/imageViewer'
 const files = vi.hoisted(() => ({ fileMetadata: vi.fn() }))
 vi.mock('@/lib/fileAccess', async (original) => ({ ...(await original<object>()), fileMetadata: files.fileMetadata }))
 
-const { openAttachmentImage } = await import('@/lib/attachmentBytes')
+const { openAttachmentImage, openViewerFromClick } = await import('@/lib/attachmentBytes')
 const { registerImageViewerHost } = await import('@/lib/imageViewer')
 
 const PIXELS = 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA='
@@ -32,13 +32,19 @@ function drawnThumbnail(): HTMLImageElement {
 }
 const ITEM = 'a1111111-2222-4333-8444-555555555551'
 
+it.each([-1, 0.5, NaN, 1])('rejects a click outside the available image indexes (%s)', async index => {
+  await expect(openViewerFromClick([{ url: PIXELS, alt: 'photo', thumb: drawnThumbnail() }], index))
+    .rejects.toThrow('The clicked image is not among the images to open')
+  expect(opened).toHaveLength(0)
+})
+
 it('opens a chat-folder picture out of the thumbnail the click was on, laid out at its record size', async () => {
   const picture = drawnThumbnail()
-  openAttachmentImage({ kind: 'item', itemId: ITEM, version: 2 }, 'photo.jpg', { chatId: 'chat' }, { picture })
+  openAttachmentImage({ kind: 'item', itemId: ITEM }, 'photo.jpg', { chatId: 'chat' }, { picture })
   await vi.waitFor(() => expect(opened).toHaveLength(1))
   const [item] = opened[0]!.items
   expect(item).toMatchObject({ url: PIXELS, thumb: picture, size: { width: 3000, height: 1687 }, source: { chatId: 'chat' },
-    resource: { kind: 'file', target: { kind: 'file', itemId: ITEM, version: 2 } } })
+    resource: { kind: 'file', target: { kind: 'file', itemId: ITEM } } })
   expect(item!.preview, 'the drawn pixels stand in for the thumbnail variant').toBeUndefined()
   expect(item!.full, 'the original still follows').toBeTypeOf('function')
 })
@@ -61,7 +67,7 @@ it('opens at once with the thumbnail variant to read when nothing is drawn yet',
 
 it('opens at once at the size its message knows, without asking the file record for it', async () => {
   const picture = drawnThumbnail()
-  openAttachmentImage({ kind: 'item', itemId: ITEM, version: 2 }, 'photo.jpg', undefined, { picture, size: { width: 2400, height: 1600 } })
+  openAttachmentImage({ kind: 'item', itemId: ITEM }, 'photo.jpg', undefined, { picture, size: { width: 2400, height: 1600 } })
   await vi.waitFor(() => expect(opened).toHaveLength(1))
   expect(opened[0]!.items[0]).toMatchObject({ url: PIXELS, thumb: picture, size: { width: 2400, height: 1600 } })
   expect(files.fileMetadata, 'no wait on the network for a size the message already has').not.toHaveBeenCalled()

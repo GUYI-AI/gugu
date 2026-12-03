@@ -1,7 +1,5 @@
-import type { FetchError, PushError } from '@gugu/session-core/git';
-import { match } from 'ts-pattern';
+import type { PushError } from '@gugu/session-core/git';
 import type { useSessionMessages } from '@renderer/localization/use-session-messages';
-import type { GitFetchFailure } from './stores/session-failure';
 
 type PushLikeError = PushError | { type: string; message?: string };
 
@@ -20,47 +18,6 @@ export function splitPath(filePath: string) {
   const filename = parts.pop() || filePath;
   const directory = parts.length > 0 ? parts.join('/') : '';
   return { filename, directory };
-}
-
-/** 纯语义：把已知 fetch 失败映射成领域 kind。不成句、不读 locale、不认识 catalog。 */
-function fetchErrorFailure(error: FetchError): GitFetchFailure {
-  return match<FetchError, GitFetchFailure>(error)
-    .with({ type: 'no_remote' }, () => ({ kind: 'no-remote' }))
-    .with({ type: 'auth_failed' }, (e): GitFetchFailure =>
-      e.message.toLowerCase().includes('github.com')
-        ? { kind: 'github-auth-failed' }
-        : { kind: 'git-auth-failed' }
-    )
-    .with({ type: 'network_error' }, () => ({ kind: 'network-error' }))
-    .with({ type: 'remote_not_found' }, () => ({ kind: 'remote-not-found' }))
-    .with({ type: 'git_error' }, (e) => ({ kind: 'unexpected' as const, detail: e.message }))
-    .exhaustive();
-}
-
-/** 渲染边界：领域 kind → catalog 外壳。 */
-function describeGitFetchFailure(failure: GitFetchFailure, translate: Translate): string {
-  const machine = translate('git.machineLocal');
-  switch (failure.kind) {
-    case 'no-remote':
-      return translate('git.noRemoteConfigured');
-    case 'github-auth-failed':
-      return translate('git.githubAuthFailed', { machine });
-    case 'git-auth-failed':
-      return translate('git.gitAuthFailed', { machine });
-    case 'network-error':
-      return translate('git.networkError');
-    case 'remote-not-found':
-      return translate('git.remoteNotFound');
-    case 'unexpected':
-      // 未知失败：外壳可翻，底层 message 逐字带出（spec: 未知错误保留可诊断详情）。
-      return failure.detail
-        ? translate('git.fetchUnexpectedDetail', { detail: failure.detail })
-        : translate('git.fetchUnexpected');
-  }
-}
-
-export function formatFetchErrorDetail(error: FetchError, translate: Translate): string {
-  return describeGitFetchFailure(fetchErrorFailure(error), translate);
 }
 
 export function formatPushErrorDetail(error: PushLikeError, translate: Translate): string {

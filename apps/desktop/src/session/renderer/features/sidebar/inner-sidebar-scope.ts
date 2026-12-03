@@ -1,4 +1,5 @@
 import { computed } from 'mobx';
+import type { ScreenBlockContent } from '@renderer/app/screen-layout';
 import type { ChatSummary } from '@/lib/chatSummariesBridge';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
@@ -67,6 +68,25 @@ export function roomOfEntry(entry: string | null, summaries: ReadonlyMap<string,
   if (kind === 'project') return viewAnchor({ kind: 'project', chatId: accountProjectsStore.projectOfLocal(id)?.chatId });
   if (kind === 'chat') return viewAnchor(chatViewOf(id, summaries));
   return null;
+}
+
+/** The home listed beside content, shared by screen rendering and split eligibility. */
+export function homeRoomOfContent(
+  content: ScreenBlockContent | undefined,
+  summaries: ReadonlyMap<string, ChatSummary>,
+  unlistedSource: (chatId: string) => string | null = () => null,
+): InnerSidebarRoomAnchor | null {
+  switch (content?.kind) {
+    case 'chat':
+    case 'chat-app':
+      return viewAnchor(chatViewOf(content.chatId, summaries, unlistedSource));
+    case 'project':
+      return viewAnchor({ kind: 'project', chatId: accountProjectsStore.projectOfLocal(content.projectId)?.chatId });
+    case 'session':
+      return homeRoomOfSession(content.sessionId, summaries);
+    default:
+      return null;
+  }
 }
 
 /**

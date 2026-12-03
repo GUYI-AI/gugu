@@ -6,7 +6,6 @@ import { shallowEqualMessage } from '../../../../packages/core/src/shared/ui/mes
 const revision: FileRevision = {
   source: 'local',
   item_id: 'file',
-  version: 2,
   chat_id: 'chat',
   file_name: 'summary.txt',
   content_type: 'text/plain',

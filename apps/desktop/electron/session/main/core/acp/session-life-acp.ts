@@ -1,9 +1,8 @@
-import { turnFileText } from '../session-timeline/turn-files';
-import { firstTurnPlacement } from '../sessions/first-turn-placement';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { isHumanDmDelivery } from '@gugu/core/local/agent/deliveryEnvelope';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import { KeyedMutex } from '@gugu/session-core/lib';
+import { withAbort } from '@gugu/session-shared/result';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
 import type { StartSessionInput } from '@gugu/session-core/acp';
 import { isAgentHomeImportCode } from '@gugu/session-core/workspace-server/agent-config';
@@ -17,7 +16,7 @@ import { getSessions } from '@main/core/sessions/getSessions';
 import { sessionService } from '@main/core/sessions/session-service';
 import { recordRuntimeForkOwnership } from '@main/core/sessions/runtime-fork-ownership';
 import type { LegAdapter, PendingRow } from '../sessions/session-life-adapter';
-import type { RuntimeFork } from '../sessions/session-life-forks';
+import { forkStore, type RuntimeFork } from '../sessions/session-life-forks';
 import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { acpAgentStatusBridge } from './agent-status-bridge';
 import type { EmdashSessionIdentity } from './emdash-mcp-injector';
@@ -36,28 +35,13 @@ import { renderFirstTurn } from '@gugu/core/local/agent/firstTurnRender';
 import { ACP_START_FAILED } from '@shared/core/sessions/session-life';
 import { lifeStore } from '../sessions/session-pending';
 import { sessionLifeSources } from '../sessions/session-life-host';
-import { forkStore } from '../sessions/session-life-forks';
 import { log } from '@main/lib/logger';
 import { persistAcpStartResult } from './runtime-process/session-persistence-policy';
 
 /**
- * The ACP leg of session-life. One instance per attempt: what a stage learned (the provisioned identity, the
- * injected start command) stays private to this attempt and reaches later stages only through `have`.
- *
- * Stage → existing operation:
- *   identity     the single ACP identity step (provisionStartIdentity)
- *   workspace    mount the session's workspace
- *   capabilities session facts + capability injection (consumes the identity, never provisions)
- *   platform     platform model ticket (none when the capability step already pinned it)
- *   cli          host-resolved CLI + resume history
- *   process      the ACP worker lease
- *   channel      this attempt's startSession returned: the worker answers only after SessionReady
- *
- * A runtime fork (side chat, `fork` given) is the same leg over its parent's record: identity is the parent's binding
- * (read only; the fork's grant stays private, as the injector gives every runtime fork), the workspace is the parent's,
- * and it has no provider session of its own — it branches from the parent's.
+ * The ACP leg owns one attempt and passes its stage leases through `have`. The channel is ready after SessionReady.
+ * A runtime fork reads its parent's identity and mounts the parent's workspace, with a private grant and new provider session.
  */
-
 type Row = Awaited<ReturnType<typeof getSessions>>[number];
 type StartInput = { input: StartSessionInput };
 type Facts = Awaited<ReturnType<typeof readSessionInjectionFacts>>;
@@ -74,31 +58,9 @@ const read = <T>(value: object): T => value as T;
 const piStartup = new KeyedMutex();
 export const PI_STARTUP_TIMEOUT_MS = 90_000;
 
-function beforeStartupDeadline<T>(work: Promise<T>, deadline: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const expired = () => reject(deadline.reason);
-    if (deadline.aborted) expired();
-    else deadline.addEventListener('abort', expired, { once: true });
-    const detach = () => deadline.removeEventListener('abort', expired);
-    void work.then(value => { detach(); resolve(value); }, (error: unknown) => { detach(); reject(error); });
-  });
-}
-
-/**
- * A billing-route switch left this conversation's native session to be forked onto the new route (descriptor
- * `sourceChangeSession: 'fork'`): the start forks it as the same agent instead of resuming it. Still a resume of this
- * conversation for everything else (identity, capabilities, history facts), so the lifecycle stays `resume`.
- */
-function routeSwitchForkSource(row: Row): string | undefined {
-  // Valid only while it names the recorded session: once the fork's new id is written, the mark is spent.
-  const pending = row.forkOnStartProviderSessionId;
-  return pending && pending === row.providerSessionId ? pending : undefined;
-}
-
 function lifecycleOf(row: Row, fork: RuntimeFork | null): Lifecycle {
   if (fork) return 'fork';
-  if (row.providerSessionId) return 'resume';
-  return row.forkFromProviderSessionId ? 'fork' : 'fresh';
+  return row.providerSessionId ? 'resume' : row.forkFromProviderSessionId ? 'fork' : 'fresh';
 }
 
 async function sessionRow(sessionId: string): Promise<Row> {
@@ -117,33 +79,30 @@ interface AcpAttempt {
   row: Row | null;
   facts: Facts | null;
   identity: EmdashSessionIdentity | null;
-  platformPreparation: Promise<string | null> | null;
-  lateTeardown: Promise<void> | null;
+  platformPreparation?: Promise<string | null>;
+  lateTeardown?: Promise<void>;
   /** A close before the start answers belongs to that start's typed result. */
-  starting: Promise<boolean> | null;
+  starting?: Promise<boolean>;
   stopping: boolean;
   /** The rows already waiting at admission are separate turns, even for a next-tool-call harness. */
   backlogThrough: number | null;
   /** The current dispatch, settling to whether it lost its channel. */
-  admitting: Promise<boolean> | null;
+  admitting?: Promise<boolean>;
 }
 
 export function createAcpLegAdapter(sessionId: string, fork: RuntimeFork | null): LegAdapter {
   const attempt: AcpAttempt = {
     sessionId, fork, startup: createAcpPiStartup(),
     row: null, facts: null, identity: null,
-    platformPreparation: null, lateTeardown: null,
-    starting: null, stopping: false, backlogThrough: null, admitting: null,
+    stopping: false, backlogThrough: null,
   };
   const stages = createAcpStages(attempt);
   return {
     leg: 'acp',
     timing: 'next-tool-call',
-    run(at, have, ctx) {
-      return runAcpStage(attempt, stages, at, have, ctx);
-    },
-    async dispatch(have, pending, ctx) {
-      const admission = admitAcpPendingTurn(attempt, have, pending, ctx.signal);
+    run: (at, have, ctx) => runAcpStage(attempt, stages, at, have, ctx),
+    async dispatch(have, pending) {
+      const admission = admitAcpPendingTurn(attempt, have, pending);
       attempt.admitting = admission.then(result => result.result === 'channel-lost', () => false);
       return admission;
     },
@@ -188,12 +147,13 @@ function knownAcpRow(attempt: AcpAttempt): Row {
 }
 
 function prepareAcpPlatform(attempt: AcpAttempt, cwd: string): void {
-  const { sessionId, fork } = attempt;
-  if (!attempt.facts?.platformModel) return;
+  const { sessionId, fork, facts } = attempt;
+  // a session on its own model asks no ticket early
+  if (!facts?.platformModel) return;
   const session = knownAcpRow(attempt);
   attempt.platformPreparation = prepareEmdashPlatformSession({ sessionId, ...(fork ? { sourceSessionId: fork.parentId } : {}),
     providerId: session.providerId, projectId: session.projectId, workspaceId: session.workspaceId!, cwd,
-    lifecycle: lifecycleOf(session, fork), platformModel: attempt.facts!.platformModel, agentDisplayName: attempt.facts!.agentDisplayName });
+    lifecycle: lifecycleOf(session, fork), platformModel: facts.platformModel, agentDisplayName: facts.agentDisplayName });
   // The capabilities stage owns the error. Do not turn an early issue refusal into an unhandled rejection.
   void attempt.platformPreparation.catch(() => {});
 }
@@ -202,44 +162,40 @@ async function acpStartInput(attempt: AcpAttempt, workspace: Workspace): Promise
   const { sessionId, fork } = attempt;
   const { acpStartInputFor } = await import('./acp-start-input');
   const session = knownAcpRow(attempt);
-  if (fork) {
-    return { input: { ...acpStartInputFor(session, workspace.workspaceId, workspace.path), sessionId,
-      sourceSessionId: fork.parentId, forkFromProviderSessionId: fork.forkFromProviderSessionId, providerSessionId: null } } as StartInput;
-  }
-  // Not yet claimed by a first start: a pending persistent fork rides on it. The creation turns are pending
-  // rows (one queue), never part of the start.
-  const unclaimed = session.providerSessionId == null;
-  const forkSource = routeSwitchForkSource(session);
-  return {
-    input: {
-      ...acpStartInputFor(session, workspace.workspaceId, workspace.path),
-      ...(unclaimed && session.forkFromProviderSessionId ? { forkFromProviderSessionId: session.forkFromProviderSessionId } : {}),
-      ...(forkSource ? { forkFromProviderSessionId: forkSource, forkKeepsAgent: true } : {}),
-    },
-  } as StartInput;
+  const input = acpStartInputFor(session, workspace.workspaceId, workspace.path);
+  if (fork) return { input: { ...input, sessionId, sourceSessionId: fork.parentId,
+    forkFromProviderSessionId: fork.forkFromProviderSessionId, providerSessionId: null } };
+  /**
+   * A billing-route switch left this conversation's native session to be forked onto the new route (descriptor
+   * `sourceChangeSession: 'fork'`): the start forks it as the same agent instead of resuming it. Still a resume of this
+   * conversation for everything else (identity, capabilities, history facts), so the lifecycle stays `resume`.
+   */
+  const source = session.forkOnStartProviderSessionId;
+  if (source && source === session.providerSessionId) return { input: { ...input, forkFromProviderSessionId: source, forkKeepsAgent: true } };
+  return { input: session.providerSessionId == null && session.forkFromProviderSessionId
+    ? { ...input, forkFromProviderSessionId: session.forkFromProviderSessionId } : input };
 }
 
 async function bindAcpIdentity(attempt: AcpAttempt): Promise<BoundIdentity> {
   const { sessionId, fork } = attempt;
+  const row = attempt.row = await sessionRow(fork?.parentId ?? sessionId);
   if (fork) {
-    attempt.row = await sessionRow(fork.parentId);
     attempt.facts = await readSessionInjectionFacts({ sessionId, sourceSessionId: fork.parentId });
     const agentUserId = (await localAgentForSession(fork.parentId, process.env))?.gugu_user_id;
     if (!agentUserId) throw new Error(`Side chat ${sessionId}: its session ${fork.parentId} has no gugu identity`);
-    const cwd = attempt.row.workspaceId ? persistedWorkspacePath(attempt.row.workspaceId) : null;
+    const cwd = row.workspaceId ? persistedWorkspacePath(row.workspaceId) : null;
     if (!cwd) throw new Error(RETIRED_REMOTE_WORKSPACE_MESSAGE);
     prepareAcpPlatform(attempt, cwd);
     return { kind: 'bound', agentUserId };
   }
-  attempt.row = await sessionRow(sessionId);
-  if (!attempt.row.workspaceId) throw new Error(`Session ${sessionId} has no workspace`);
+  if (!row.workspaceId) throw new Error(`Session ${sessionId} has no workspace`);
   // Read-only: the same path the workspace stage will mount (bootstrap mounts exactly this row's path), from its
   // persisted record. The in-memory registry holds it only once mounted: after a restart, a session no page has
   // opened is first started by a delivery, before anything mounted it.
-  const cwd = persistedWorkspacePath(attempt.row.workspaceId);
+  const cwd = persistedWorkspacePath(row.workspaceId);
   if (!cwd) throw new Error(RETIRED_REMOTE_WORKSPACE_MESSAGE);
   attempt.facts = await readSessionInjectionFacts({ sessionId });
-  attempt.identity = await provisionStartIdentity({ sessionId, providerId: attempt.row.providerId, projectId: attempt.row.projectId, cwd }, lifecycleOf(attempt.row, null), attempt.facts);
+  attempt.identity = await provisionStartIdentity({ sessionId, providerId: row.providerId, projectId: row.projectId, cwd }, lifecycleOf(row, null), attempt.facts);
   // A persisted session is never a runtime fork: no identity here means tombstoned or not provisionable.
   if (!attempt.identity) throw new Error(`Session ${sessionId} has no gugu identity and cannot be given one`);
   prepareAcpPlatform(attempt, cwd);
@@ -299,9 +255,7 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
       const history = await resumeHistoryFacts(resolved.input, {});
       return lease<Cli>({ command: { ...resolved, input: { ...resolved.input, ...history } } }) as ResolvedCli;
     },
-    async process(): Promise<ProcessLease> {
-      return lease<Worker>(await acpWorkerLease()) as ProcessLease;
-    },
+    process: async () => lease<Worker>(await acpWorkerLease()) as ProcessLease,
     async channel(have, signal, gen): Promise<AdmittedChannel> {
       const admitted = admitAcpChannel(attempt, have, signal, gen);
       attempt.starting = admitted.then(() => true, () => false);
@@ -314,7 +268,7 @@ async function admitAcpChannel(attempt: AcpAttempt, have: Have<'channel'>, signa
   const { sessionId, fork } = attempt;
   const worker = read<Worker>(have.process);
   const { command } = read<Cli>(have.cli);
-  const platformTicket = read<Platform>(have.platform).injected && !command.input.runContext?.customModel;
+  const platformTicket = read<Platform>(have.platform).injected && !command.input.runContext.customModel;
   const result = await callSessionStart(() => worker.client.startSession(command), sessionId, platformTicket, command.input.providerId);
   if (knownAcpRow(attempt).providerId === 'pi') signal.throwIfAborted();
   attempt.startup.finish();
@@ -323,9 +277,9 @@ async function admitAcpChannel(attempt: AcpAttempt, have: Have<'channel'>, signa
   });
   // The runtime's typed reason travels whole (in `data`): the task page turns it back into its specific
   // remedies (sign in, install, update, pick another model), the same as when a page started the runtime itself.
+  // The engine no longer has the session's record: no retry of the same start can bring it back, so later input
+  // waits for the person (a new engine session, or their retry once the record is back).
   if (!result.success) {
-    // The engine no longer has the session's record: no retry of the same start can bring it back, so later input
-    // waits for the person (a new engine session, or their retry once the record is back).
     throw Object.assign(new Error(`ACP session ${sessionId} did not start: ${result.error.message ?? result.error.type}`),
       { name: ACP_START_FAILED, data: JSON.stringify(result.error),
         ...(result.error.type === 'provider_session_missing' ? { awaitsPerson: true } : {}) });
@@ -367,51 +321,33 @@ async function leadsWithHarnessCommand(providerId: string, text: string): Promis
 type AcpAdmission = Awaited<ReturnType<typeof injectEmdashPromptDetached>>;
 type AcpTurnFiles = Pick<NonNullable<Parameters<typeof injectEmdashPromptDetached>[2]>, 'attachments' | 'files' | 'annotations'>;
 
-async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending: PendingRow, signal: AbortSignal): ReturnType<LegAdapter['dispatch']> {
-  const { sessionId } = attempt;
+async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending: PendingRow): ReturnType<LegAdapter['dispatch']> {
   const delivery = pending.message.delivery;
-  const stopped = { result: 'rejected-before-admission', cause: { name: 'AdmissionCancelled', message: 'The session stopped before dispatch' } } as const;
-  // A new task's first turn is queued before its files have landed in the agent's folder: preparing them starts by
-  // waiting for the page that is placing them (#2558).
-  const placing = delivery?.files?.length ? firstTurnPlacement(sessionId, signal) : null;
-  if (placing) {
-    await placing;
-    if (signal.aborted) return stopped;
-  }
-  const turn = delivery?.files?.length ? await turnFileText(sessionId, delivery.files, true, delivery.attachments) : null;
-  // A stop during file preparation still precedes every provider byte. Use Life's existing refusal receipt.
-  if (signal.aborted) return stopped;
-  const attachments = acpTurnFiles(delivery, turn);
+  // What rides with the words: replayed images, the files sent with the turn (each carries the lines its agent reads), comments.
+  const attachments: AcpTurnFiles = {
+    ...(delivery?.attachments?.length ? { attachments: delivery.attachments } : {}),
+    ...(delivery?.files?.length ? { files: delivery.files } : {}),
+    ...(delivery?.annotations?.length ? { annotations: delivery.annotations } : {}),
+  };
   let sent: AcpAdmission;
   switch (pending.turn.kind) {
-    case 'prompt':
-      sent = await sendAcpPrompt(attempt, pending, pending.turn, delivery, attachments);
-      break;
-    case 'chat-page-first-turn':
-      sent = await sendAcpFirstTurn(attempt, have, pending, attachments);
-      break;
+    case 'prompt': sent = await sendAcpPrompt(attempt, pending, pending.turn, attachments); break;
+    case 'chat-page-first-turn': sent = await sendAcpFirstTurn(attempt, have, pending, attachments); break;
   }
   return acpDispatchReceipt(attempt, pending, sent);
-}
-
-function acpTurnFiles(delivery: PendingRow['message']['delivery'], turn: Awaited<ReturnType<typeof turnFileText>> | null): AcpTurnFiles {
-  const images = [...(delivery?.attachments ?? []), ...(turn?.images ?? [])];
-  return { ...(images.length ? { attachments: images } : {}), ...(turn?.files?.length ? { files: turn.files } : {}),
-    ...(delivery?.annotations?.length ? { annotations: delivery.annotations } : {}) };
 }
 
 function sendAcpPrompt(
   attempt: AcpAttempt,
   pending: PendingRow,
   turn: Extract<PendingRow['turn'], { kind: 'prompt' }>,
-  delivery: PendingRow['message']['delivery'],
   attachments: AcpTurnFiles,
 ): Promise<AcpAdmission> {
   const { sessionId } = attempt;
+  const { delivery } = pending.message;
   // The row carries the sender's choice; an envelope's own origin is still read from its text.
   const origin = turn.origin ?? delivery?.origin;
-  // A delivery into a harness that takes input at its next tool call steers the running turn, unless the
-  // sender asked to queue or it is a person's own DM (moved here from the old ACP delivery target, #4708).
+  // A next-tool-call delivery can steer. Backlog, explicit queueing and personal DMs wait by default (#4708).
   const backlog = attempt.backlogThrough !== null && pending.seq <= attempt.backlogThrough;
   const steerIfBusy = delivery?.steerIfBusy || (!backlog && !delivery?.queue && !isHumanDmDelivery(pending.message.text)
     && declaredInjectionTiming(resolveSessionpageSessionIntegration(knownAcpRow(attempt).providerId, 'acp')) === 'next-tool-call');
@@ -430,10 +366,7 @@ async function sendAcpFirstTurn(attempt: AcpAttempt, have: StageOut, pending: Pe
   const { sessionId } = attempt;
   const render = read<Capabilities>(have.capabilities).injection.firstTurn;
   if (!render) throw new Error(`Session ${sessionId}: the first turn's gugu message did not land in this attempt`);
-  // gugu-dev#1644: an Agent card's first sentence that is one of the harness's commands (`/goal …`) runs as that
-  // command. Inside the card's delivery envelope it would only be words to the agent, so the command goes first on
-  // its own, and the envelope (the card, and where to answer) follows it as the next input. The card itself and
-  // the delivery contract are unchanged.
+  // An Agent card's opening harness command goes before its delivery envelope, which would turn it into text.
   if (render.kind === 'envelope' && await leadsWithHarnessCommand(knownAcpRow(attempt).providerId, pending.message.text)) {
     const command = await injectEmdashPromptDetached(sessionId, pending.message.text, {
       clientMessageId: `${pending.message.id}:command`, origin: 'manual', sentAt: pending.sentAt });
@@ -465,7 +398,7 @@ async function runAcpStage<K extends StageName>(attempt: AcpAttempt, stages: Acp
   signal.throwIfAborted();
   try {
     const stage = (stages[at] as (have: unknown, signal: AbortSignal, gen: Gen) => Promise<StageOut[typeof at]>)(have, signal, ctx.gen);
-    return await (pi ? beforeStartupDeadline(stage, attempt.startup.deadline) : stage);
+    return await (pi ? withAbort(stage, attempt.startup.deadline) : stage);
   } catch (error) {
     if (error instanceof Error && 'code' in error && isAgentHomeImportCode(error.code)) {
       const cause = { name: error.name, message: error.code, code: error.code };
@@ -481,13 +414,13 @@ async function teardownAcpAttempt(attempt: AcpAttempt, have: Partial<StageOut>):
   try {
     if (have.process || have.channel) {
       await stopAcpSessionAndSettle(have.process ? read<Worker>(have.process) : await acpWorkerLease(), sessionId);
-    } else if (have.platform) await releaseEmdashPlatformSession(sessionId);
+    } else if (have.platform || (!attempt.platformPreparation && have.capabilities)) await releaseEmdashPlatformSession(sessionId);
     else if (attempt.platformPreparation) {
       // The attempt can stop before the platform stage took the ticket (its issue may still be out, or never answer):
       // settle only the generation this early operation owns, without waiting for it.
       attempt.lateTeardown = attempt.platformPreparation.then(generation => generation ? releaseEmdashPlatformSession(sessionId, generation) : undefined);
       void attempt.lateTeardown.catch((error: unknown) => log.warn('early platform preparation could not settle', { sessionId, error: String(error) }));
-    } else if (have.capabilities) await releaseEmdashPlatformSession(sessionId); // a session on its own model asks no ticket early
+    }
   } finally {
     attempt.startup.finish();
   }
@@ -523,16 +456,15 @@ function watchAcpAttemptExit(attempt: AcpAttempt, have: Pick<StageOut, 'process'
   // Only a summary this attempt has seen alive counts: a stale lost/closed of an earlier attempt is not this exit.
   let alive = false;
   const offSummary = acpAgentStatusBridge.watch(sessionId, summary => {
-    if (!summary) { if (alive) exit(gone('ACP session left the runtime')); return; }
-    if (summary.lifecycle !== 'lost' && summary.lifecycle !== 'closed') { alive = true; return; }
+    if (summary && summary.lifecycle !== 'lost' && summary.lifecycle !== 'closed') { alive = true; return; }
     if (!alive) return;
     // Our own stop also ends here; Life ignores it while stopping (state + generation).
-    exit(summary.failure
-      ? { ...(summary.failure.kind === 'adapter-exit' ? { processExited: true as const } : {}),
-        cause: { name: summary.failure.kind, message: summary.failure.message },
-        code: 'exitCode' in summary.failure ? summary.failure.exitCode : null,
-        signal: 'signal' in summary.failure ? summary.failure.signal ?? null : null }
-      : gone(`ACP session ${summary.lifecycle}`));
+    const failure = summary?.failure;
+    if (!failure) return exit(gone(summary ? `ACP session ${summary.lifecycle}` : 'ACP session left the runtime'));
+    exit({ cause: { name: failure.kind, message: failure.message },
+      ...(failure.kind === 'adapter-exit' ? { processExited: true as const } : {}),
+      code: 'exitCode' in failure ? failure.exitCode : null,
+      signal: 'signal' in failure ? failure.signal ?? null : null });
   });
   return () => { offWorker(); offSummary(); };
 }

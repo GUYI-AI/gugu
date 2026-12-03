@@ -5,7 +5,7 @@ import { assertResumeRecordOwner, completedSingleProvisionSession, defaultResume
 import { getCurrentAuthUserId } from '../supabase'
 import { clearCancelledStarter } from '../starterContinuation'
 import { cancelTeamProvision, type CancelTeamProvisionResult } from '../teamProvisionSaga'
-import type { CleanupStage } from '../cleanupStageCopy'
+import type { CleanupStage } from '../devices/cleanupStageCopy'
 
 type UnfinishedSingleAgentOutcome =
   | { operationId: string; kind: 'discarded' }

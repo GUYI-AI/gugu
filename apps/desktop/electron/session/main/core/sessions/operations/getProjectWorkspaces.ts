@@ -2,7 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { workspaceRegistry } from '@main/core/workspaces/workspace-registry';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
-import type { ProjectWorkspace } from '@shared/core/workspaces/project-workspace';
+import type { ProjectWorkspace } from '@main/core/workspaces/project-workspace';
 import { resolveWorkspaceKind } from '../../workspaces/resolve-workspace-kind';
 import { sessionName } from '../session-name';
 

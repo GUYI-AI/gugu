@@ -13,7 +13,7 @@ import { chatLayoutOf, closeChatTab, panelTabsOf } from '@renderer/features/chat
 import { installSessionTabViews } from '@renderer/features/sessions/session-tab-views';
 import { BrowserWorkspaceStartContent } from '@renderer/features/browser/browser-workspace-start-page';
 import { recentToolPanel, type RecentTool } from '@renderer/features/browser/workspace-recent-tools';
-import { TabKindMark } from '@renderer/features/extensions/extension-mark';
+import { TabKindMark } from '@renderer/features/apps/app-mark';
 import { WORKSPACE_APP_KIND } from '@renderer/features/chats/chat-tabs/chat-panel-item';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { appState } from '@renderer/lib/stores/app-state';
@@ -113,7 +113,7 @@ it('shows the context tools, opens recent resources, and removes them only from 
       actions={[
         { id: 'files', label: '文件', icon: <Folder />, onClick: openFolder },
         { id: 'browser', label: '浏览器', icon: <Globe />, onClick: () => {} },
-        { id: 'browser-app', label: '浏览器', icon: <Globe />, section: 'extensions', onClick: openApp },
+        { id: 'browser-app', label: '浏览器', icon: <Globe />, section: 'apps', onClick: openApp },
       ]}
       onOpenUrl={openUrl}
     />

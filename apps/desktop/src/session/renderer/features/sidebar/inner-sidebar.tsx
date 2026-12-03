@@ -59,7 +59,7 @@ import { SidebarSessionItem } from './sidebar-session-item';
 // 这一列只重排现有的组件:头一行是侧栏顶上那几行动作行(SidebarMenuButton)画这个群 / 项目自己,分区头是侧栏分区头,
 // 智能体行是任务区那一行(SidebarSessionItem,行首换成 agent 自己的头像:agentAvatar),话题行由壳画进「话题」那一格(components/ChatListSlotHost.tsx →
 // InnerSidebarTopics,同一个动作行的样子)。这一列里 ❌ 找的框:找东西用列表顶上那个搜索(开着群时先搜这个群,sidebar-search-trigger)。
-// 这一列是一块的家那一列(@@@block-home,home-column.tsx),画在那一块里;可以收起(inner-sidebar-fold):收起是全局的,那一块正文左上角浮出展开钮。
+// 这一列属于整屏的群入口(@@@screen-home,home-column.tsx),在分屏消息区左边画一份;收起时屏幕左上角浮出一颗展开钮。
 
 /** 主区此刻打开着的会话(不在会话页 = null)。 */
 function openSessionId(): string | null {
@@ -80,7 +80,7 @@ export { chatScope, hasOwnMountedFolders, mySidebarAgents } from './inner-sideba
 export const innerSidebarShownFor = observable.box<string | null>(null);
 
 /**
- * One block's column (@@@block-home, home-column.tsx): its home group's or project's, or the sample's. The head row is lit
+ * The screen's shared column (@@@screen-home, home-column.tsx): its home group's or project's, or the sample's. The head row is lit
  * while the block shows that group itself (`active`), ❌ a topic or a task of it.
  */
 export const HomeColumnBody = observer(function HomeColumnBody({ home, active, place }: { home: InnerSidebarRoomAnchor | 'sample'; active: boolean; place: string }) {

@@ -3,8 +3,8 @@ import type { GroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { knownPictureSize } from '../../lib/files/pictureSizes'
 import { inlineImageStyle } from '../chat/inlineImageBox'
 
-/** Which picture a size is remembered under (pictureSizes.ts): a group file's version, or the file as it is now; a web address. */
-export const filePictureKey = (link: GroupFileLink) => `file:${link.itemId}@${link.version ?? 'now'}`
+/** Which picture a size is remembered under (pictureSizes.ts): a group file; a web address. */
+export const filePictureKey = (link: GroupFileLink) => `file:${link.itemId}`
 export const webPictureKey = (url: string) => `web:${url}`
 
 /**

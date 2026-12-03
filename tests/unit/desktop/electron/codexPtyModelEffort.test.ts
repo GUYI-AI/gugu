@@ -15,6 +15,8 @@ import {
 } from '../../../../apps/desktop/electron/capability-bundle'
 import { codexNotifyConfigValue } from '@gugu/session-plugins/agents'
 import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context'
+const recordObservers: Array<(record: { providerSessionId: string; path: string }) => void> = []
+let startupRecord: { providerSessionId: string; path: string } | undefined
 const modelObservers: Array<(model: { model: string; modelProvider: string }) => void> = []
 function codexAppServerCapabilities(bundle: SessionCapabilityBundle) {
   return loadCodexAppServerCapabilities(
@@ -22,9 +24,9 @@ function codexAppServerCapabilities(bundle: SessionCapabilityBundle) {
       ...bundle,
       env: { GUGU_HOME: '/tmp/gugu-codex-test', ...bundle.env },
       packages: PRODUCT_CAPABILITY_PACKAGES,
-      extensionSkills: [],
-      extensionApps: [],
-      extensionServerOrigins: [],
+      appSkills: [],
+      apps: [],
+      appServerOrigins: [],
     },
     { cwd: '/tmp/worktree', lifecycle: 'fresh' },
   )
@@ -102,8 +104,9 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/codex-app-server-delivery
       public agentUserId: string,
       public bin: string,
       _lifecycle?: unknown,
-      options?: { onThreadModel?: typeof modelObservers[number] },
+      options?: { onThreadModel?: typeof modelObservers[number]; onThreadRecord?: typeof recordObservers[number] },
     ) {
+      if (options?.onThreadRecord) recordObservers.push(options.onThreadRecord)
       if (options?.onThreadModel) modelObservers.push(options.onThreadModel)
     }
     async start(
@@ -120,6 +123,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/codex-app-server-delivery
         tuiLoads?: 'create' | 'resume'
       },
     ): Promise<string | null> {
+      if (startupRecord) recordObservers.at(-1)?.(startupRecord)
       started.push({
         cwd,
         extraArgs: opts?.extraArgs ?? [],
@@ -241,9 +245,9 @@ const deps = {
     autonomy,
     promptBlocks: includePromptBlocks ? { platform: PLATFORM, identity: IDENTITY } : {},
     packages: [],
-    extensionSkills: [],
-    extensionApps: [],
-    extensionServerOrigins: [],
+    appSkills: [],
+    apps: [],
+    appServerOrigins: [],
   })),
 } as unknown as Parameters<typeof provisionAndOverride>[1]
 describe('codex-app-server loader 的 model 单元', () => {
@@ -254,9 +258,9 @@ describe('codex-app-server loader 的 model 单元', () => {
     autonomy: null,
     promptBlocks: {},
     packages: [],
-    extensionSkills: [],
-    extensionApps: [],
-    extensionServerOrigins: [],
+    appSkills: [],
+    apps: [],
+    appServerOrigins: [],
   }
   it.each<readonly [string, SessionModelCapability, string[]]>([
     ['两项都选', { dialect: 'codex-config-flags', model: 'gpt-5.6-sol', reasoningEffort: 'xhigh' }, [
@@ -286,6 +290,8 @@ describe('codex-app-server loader 的 model 单元', () => {
 describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
   beforeEach(() => {
     modelObservers.length = 0
+    recordObservers.length = 0
+    startupRecord = undefined
     started.length = 0
     initialPrompts.length = 0
     waitedFirstDeliveryThreads.length = 0
@@ -298,6 +304,18 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
     emittedProvisionEvents.length = 0
     waitForFirstDelivery = null
     provisionCalls = 0
+  })
+  it('#2075 does not fail PTY startup when the provider reports an invalid record location', async () => {
+    const sessionId = 'pty-invalid-record-location'
+    const cwd = mkdtempSync(join(tmpdir(), 'codex-record-2075-'))
+    try {
+      startupRecord = { providerSessionId: 'thread-1', path: 'relative.jsonl' }
+      await expect(provisionAndOverride({ sessionId, providerId: 'codex', permissionMode: 'edit', cwd, baseCommand: '/x/codex' }, deps)).resolves.not.toBeNull()
+      expect(started).toHaveLength(1)
+    } finally {
+      await teardown(sessionId)
+      rmSync(cwd, { recursive: true, force: true })
+    }
   })
   it('#2038 reports native PTY model observations and changes to the backend without a startup model', async () => {
     const sessionId = 'pty-reported-model'
@@ -424,9 +442,9 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
         autonomy,
         promptBlocks: includePromptBlocks ? { platform: PLATFORM, identity: IDENTITY } : {},
         packages: [],
-        extensionSkills: [],
-        extensionApps: [],
-        extensionServerOrigins: [],
+        appSkills: [],
+        apps: [],
+        appServerOrigins: [],
       })),
     } as unknown as Parameters<typeof provisionAndOverride>[1]
     const out = await provisionAndOverride(

@@ -1,10 +1,10 @@
 import { browserSessionAppPagePacketChannel, browserSessionAppPageStateChannel } from '@shared/events/browserEvents';
 import type { SessionAppPageControl, SessionAppPageControlResult } from '@shared/browser-session-app-page';
-import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
+import { type ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import { ProjectionInputFailure } from '../extensions/extension-projections';
-import { watchRemoteProjection } from '../extensions/projection-remote-viewer';
+import { failedProjectionInput } from '../app-pages/projection-input';
+import { watchRemoteProjection } from '../app-pages/projection-remote-viewer';
 
 /**
  * #1607 node 5, this computer's side: a browser tab showing a task's page that lives on another of the person's
@@ -36,10 +36,7 @@ export async function sendRemoteSessionAppPage(args: { watchId: string; packet: 
     return { status: 'applied' };
   } catch (error) {
     if ((args.packet as { type?: unknown } | null)?.type !== 'input') throw error;
-    if (error instanceof ProjectionInputFailure && error.outcome) return error.outcome;
-    log.warn('Remote task page input failed', { error: String(error) });
-    return error instanceof ProjectionInputFailure && error.uncertain
-      ? { status: 'unknown', reason: PROJECTION_UNCONFIRMED } : { status: 'rejected', reason: PROJECTION_NOT_SENT };
+    return failedProjectionInput(error, () => log.warn('Remote task page input failed', { error: String(error) }));
   }
 }
 

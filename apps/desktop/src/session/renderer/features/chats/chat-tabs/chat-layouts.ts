@@ -163,7 +163,7 @@ export const openPanelItem = action(function openPanelItem(
   // A waiting page becomes what was asked, in place: the one this open put up (`wait`); else, for a waiting page asked
   // again, the chat's waiting page (the later ask takes it over); else the one waiting for this same file.
   const waiting = panelTabsOf(chatId).find((tab) => isWaitingItem(tab.item)
-    && (opts?.wait ? tab.item.waitId === opts.wait : isWaitingItem(item) || tab.item.itemId === item.itemId && tab.item.snapshot === item.snapshot));
+    && (opts?.wait ? tab.item.waitId === opts.wait : isWaitingItem(item) || tab.item.itemId === item.itemId));
   if (waiting) {
     replacePanelItem(chatId, waiting.tabId, item);
     return waiting.tabId;
@@ -308,7 +308,7 @@ type ChatOpenAsk =
   | { app: string; tab?: string; from?: string }
   | { itemId: string; at?: Record<string, string>; opener: AppOpenWithDetail; message?: MessageItem; restore?: () => void; from?: string; receipt?: ChatFileOpenReceipt }
   | { waiting: FileWait & { waitId: string } };
-type FileWait = { itemId: string; snapshot?: number; fileName?: string; message?: MessageItem; from?: string; intent?: TabOpenIntent };
+type FileWait = { itemId: string; fileName?: string; message?: MessageItem; from?: string; intent?: TabOpenIntent };
 
 const asks = new Map<string, ChatOpenAsk>();
 /**

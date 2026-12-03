@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { contactsService } from '@/lib/contacts'
+import { chatDb } from '@/lib/supabase'
+
+const fetchLists = vi.hoisted(() => vi.fn<(input: RequestInfo | URL) => Promise<Response>>())
+
+vi.mock('@/lib/supabase', async original => {
+  const { createClient } = await import('@supabase/supabase-js')
+  const dataClient = createClient('https://contacts.fixture.invalid', 'fixture-key', {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: fetchLists },
+  })
+  return {
+    ...await original<typeof import('@/lib/supabase')>(),
+    dataClient,
+    identityDb: dataClient.schema('identity'),
+    chatDb: dataClient.schema('chat'),
+  }
+})
+
+const ownerId = 'contact-owner'
+const agent = {
+  id: 'owned-agent', type: 'agent', display_name: 'Owned agent', avatar: null, gugu_number: null,
+  bio: null, owner_user_id: ownerId, agent_public: null, desired_status: null, device_id: null,
+  category: null, is_official: null, local_path: null, created_at: null, updated_at: null,
+}
+const group = {
+  id: 'group', owner_user_id: ownerId, name: 'Contacts', sort_order: 0,
+  created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+}
+
+function respondWithNull(table: string, otherRows: Record<string, unknown[]> = {}) {
+  fetchLists.mockImplementation(async input => {
+    const url = new URL(String(input))
+    const resource = url.pathname.split('/').at(-1)!
+    if (resource !== table && !Object.hasOwn(otherRows, resource)) {
+      throw new Error(`Unexpected contacts read: ${resource}`)
+    }
+    return Response.json(resource === table ? null : otherRows[resource])
+  })
+}
+
+beforeEach(() => {
+  fetchLists.mockReset()
+})
+afterEach(() => vi.restoreAllMocks())
+
+it('uses an empty discoverable group list when the RPC returns a null JSON body', async () => {
+  respondWithNull('search_discoverable_groups')
+  await expect(contactsService.searchDiscoverableGroups('group')).resolves.toEqual([])
+  expect(fetchLists).toHaveBeenCalledTimes(1)
+})
+
+describe('discoverable group searches', () => {
+  it.each([undefined, null])('sends an empty query for a missing argument (%s)', async (query) => {
+    fetchLists.mockResolvedValueOnce(Response.json([]))
+    const rpc = vi.spyOn(chatDb, 'rpc')
+    await Reflect.apply(contactsService.searchDiscoverableGroups, contactsService, [query])
+
+    expect(rpc).toHaveBeenLastCalledWith('search_discoverable_groups', {
+      p_query: '',
+      p_limit: 30,
+    })
+  })
+})
+
+it('still returns owned agents when the friendships query returns a null JSON body', async () => {
+  respondWithNull('active_friendships', { active_users: [agent], contact_overrides: [], agent_profiles: [] })
+  await expect(contactsService.getContacts(ownerId)).resolves.toEqual([{ ...agent, alias: null }])
+  expect(fetchLists).toHaveBeenCalledTimes(4)
+})
+
+it('still returns contacts without aliases when the overrides query returns a null JSON body', async () => {
+  respondWithNull('contact_overrides', { active_friendships: [], active_users: [agent], agent_profiles: [] })
+  await expect(contactsService.getContacts(ownerId)).resolves.toEqual([{ ...agent, alias: null }])
+  expect(fetchLists).toHaveBeenCalledTimes(4)
+})
+
+it('uses empty user search results when the RPC returns a null JSON body', async () => {
+  respondWithNull('search_users')
+  await expect(contactsService.searchUsers('user', ownerId)).resolves.toEqual([])
+  expect(fetchLists).toHaveBeenCalledTimes(1)
+})
+
+it('keeps groups without members when the membership query returns a null JSON body', async () => {
+  respondWithNull('contact_group_members', { contact_groups: [group] })
+  await expect(contactsService.getContactGroups(ownerId)).resolves.toEqual([{ ...group, contactIds: [] }])
+  expect(fetchLists).toHaveBeenCalledTimes(2)
+})
+
+it('uses an empty contacts group list when the groups query returns a null JSON body', async () => {
+  respondWithNull('contact_groups', { contact_group_members: [] })
+  await expect(contactsService.getContactGroups(ownerId)).resolves.toEqual([])
+  expect(fetchLists).toHaveBeenCalledTimes(2)
+})
+
+it('uses an empty common group list when the current membership query returns a null JSON body', async () => {
+  respondWithNull('active_members')
+  await expect(contactsService.getCommonGroupChats(ownerId, 'contact')).resolves.toEqual([])
+  expect(fetchLists).toHaveBeenCalledTimes(1)
+})

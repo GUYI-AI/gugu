@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { currentGroupWebhooks, type GroupWebhook } from '../../lib/groupWebhooks'
+import { currentGroupWebhooks, type GroupWebhook } from '../../lib/groups/groupWebhooks'
 import { refreshFailure, replica, useReplica, valueOf } from '../../lib/replica'
 import { messageForUser } from '../../lib/userFacingError'
 

@@ -58,7 +58,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   const closeCheckPages = vi.fn()
   const forgetSessionStatus = vi.fn()
   const noteAgentEvent = vi.fn()
-  const notifyExtensionAgentsChanged = vi.fn()
+  const notifyAppAgentsChanged = vi.fn()
   const checkpoint = vi.fn(async () => {})
   const agentHooks: Array<(event: { type: string; sessionId: string }) => void> = []
   const statusHooks: Array<(event: unknown) => void> = []
@@ -125,9 +125,9 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
       on: (_name: string, callback: (event: unknown) => void) => { statusHooks.push(callback); return () => {} },
     } },
     '@main/core/acp/emdash-platform-injector': { checkpointEmdashPlatformSession: checkpoint },
-    '@main/core/extensions/extension-check': { closeCheckPages },
-    '@main/core/extensions/extension-agents': { heardAgentEvent: noteAgentEvent },
-    '@main/core/extensions/extension-bridge': { notifyExtensionAgentsChanged },
+    '@main/core/apps/app-check': { closeCheckPages },
+    '@main/core/apps/app-agents': { heardAgentEvent: noteAgentEvent },
+    '@main/core/apps/app-bridge': { notifyAppAgentsChanged },
     '@main/core/agent-hooks/agent-hook-service': { agentHookService: new Proxy({
       on: (_name: string, callback: (event: { type: string; sessionId: string }) => void) => { agentHooks.push(callback); return () => {} },
     }, { get: (target, key) => key === 'on' ? target.on : stub[key as string] }) },
@@ -206,7 +206,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     await presenceProbe?.inspect?.(registered, delivery)
     await booting
     return { paneRelay, sessions, registered, statusHooks, sessionHooks, rows, states, pending, lifeRows,
-      closeCheckPages, forgetSessionStatus, noteAgentEvent, notifyExtensionAgentsChanged, checkpoint, agentHooks,
+      closeCheckPages, forgetSessionStatus, noteAgentEvent, notifyAppAgentsChanged, checkpoint, agentHooks,
       onSessionsGone: module.exports.onSessionsGone,
       activity: module.exports.sessionpageVersionSwitchActivity, readFailures: module.exports.sessionpageBootFailures,
       failures: module.exports.sessionpageBootFailures(), readFacts: module.exports.emdashSessionpageSessionFacts,
@@ -352,7 +352,7 @@ describe('real session host boot entry', () => {
       for (const event of events) for (const tap of f.agentHooks) tap(event)
       expect(f.checkpoint.mock.calls).toEqual([['stopped'], ['failed']])
       expect(f.noteAgentEvent.mock.calls).toEqual(desktop ? events.map(event => [event]) : [])
-      expect(f.notifyExtensionAgentsChanged.mock.calls).toEqual(desktop ? events.map(event => [event.sessionId]) : [])
+      expect(f.notifyAppAgentsChanged.mock.calls).toEqual(desktop ? events.map(event => [event.sessionId]) : [])
     }
   })
   it('keeps a new host busy during runtime installation before any session exists', async () => {

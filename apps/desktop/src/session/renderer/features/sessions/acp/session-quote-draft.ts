@@ -2,7 +2,7 @@ import { messageQuoteText, readMessageQuote, type MessageQuoteSource } from '@gu
 import { inferAttachmentKind, resolveFileMimeType, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels';
 import { groupFileLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { markdownLiteral, readMarkdownLiteral } from '@gugu/core/shared/markdownLiteral';
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
+import type { TranscriptFileRef } from '@gugu/session-core/acp/client';
 import { createSelectStore, patch } from '@/lib/selectStore';
 
 /**
@@ -21,18 +21,18 @@ export function consumeSessionQuote(owner: object, sent: SessionQuoteDraft | nul
   if (getSessionQuote(owner) === sent) setSessionQuote(owner, null);
 }
 
-/** A file a person attached to a task prompt, as a chat message's attachment (its folder version is its source). */
-export function turnFileAttachment(file: TurnFileRef): ParsedAttachment {
+/** A file a person attached to a task prompt, as a chat message's attachment (its folder file is its source). */
+export function turnFileAttachment(file: TranscriptFileRef): ParsedAttachment {
   return {
     kind: inferAttachmentKind({ name: file.name, type: file.mimeType }), fileName: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes,
-    source: { kind: 'item', itemId: file.itemId, version: file.version }, ...(file.imageDimensions ? { imageDimensions: file.imageDimensions } : {}),
+    source: { kind: 'item', itemId: file.itemId }, ...(file.imageDimensions ? { imageDimensions: file.imageDimensions } : {}),
   };
 }
 
 /** A file as the agent reads it in a quote: its name, linked to where it can open it. */
 function fileLine(file: ParsedAttachment): string {
   const name = markdownLiteral(file.fileName.replace(/[\r\n]+/g, ' '));
-  if (file.source.kind === 'item') return `[${name}](${groupFileLink(file.source.itemId, { version: file.source.version })})`;
+  if (file.source.kind === 'item') return `[${name}](${groupFileLink(file.source.itemId)})`;
   if (file.source.kind === 'session-file') return `[${name}](<${file.source.path}>)`;
   return name;
 }
@@ -53,10 +53,10 @@ export function sessionQuoteOf(text: string): SessionQuoteDraft | null {
   for (let line = lines.at(-1); line !== undefined; line = lines.at(-1)) {
     const match = FILE_LINE.exec(line);
     const link = match ? parseGroupFileLink(match[2]!) : null;
-    if (!match || !link?.version) break;
+    if (!match || !link) break;
     const fileName = readMarkdownLiteral(match[1]!);
     files.unshift({ kind: inferAttachmentKind({ name: fileName }), fileName, mimeType: resolveFileMimeType({ name: fileName }), sizeBytes: 0,
-      source: { kind: 'item', itemId: link.itemId, version: link.version } });
+      source: { kind: 'item', itemId: link.itemId } });
     lines.pop();
   }
   return { source: quoted.source, text: lines.join('\n'), sender: quoted.sender, ...(files.length ? { files } : {}) };

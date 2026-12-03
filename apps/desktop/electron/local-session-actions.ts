@@ -37,16 +37,12 @@ export type LocalSessionActionDispatcher = (
 export function createLocalSessionActionPort() {
   let dispatch: LocalSessionActionDispatcher | null = null
 
-  function set(value: LocalSessionActionDispatcher | null): void {
-    dispatch = value
-  }
-
   const run: LocalSessionActionDispatcher = (auth, context, action, signal) => {
     if (!dispatch) throw new Error('local session actions are unavailable')
     return dispatch(auth, context, action, signal)
   }
 
-  return { run, set }
+  return { run, set(value: LocalSessionActionDispatcher | null) { dispatch = value } }
 }
 
 /** What the dispatcher reads from main.ts and from app.whenReady's `if (emdash)` block. */
@@ -141,38 +137,26 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
         createLogger('device-actions').warn({ err: error instanceof Error ? error.message : String(error) }, 'device_call caller identity unavailable')
         return null
       })
+      const args = record.args && typeof record.args === 'object' ? record.args as Record<string, unknown> : {}
+      const phoneFile = record.name === 'recordings.read' || record.name === 'photos.read'
       const call = {
-        device: String(record.device ?? ''),
-        name: String(record.name ?? ''),
-        args: { ...(record.args && typeof record.args === 'object' ? record.args as Record<string, unknown> : {}), ...((record.name === 'recordings.read' || record.name === 'photos.read') ? { _phone_file_transport: 1 } : {}) },
-      }
-      const caller = who ? { ...(who.agentUserId ? { agent_user_id: who.agentUserId } : {}), ...(who.name ? { name: who.name } : {}) } : undefined
-      const result = await deviceActionCaller().call({
-        deviceId: call.device,
-        action: call.name,
-        args: call.args,
+        deviceId: String(record.device ?? ''),
+        action: String(record.name ?? ''),
         ...(typeof record.timeout_ms === 'number' ? { timeoutMs: record.timeout_ms } : {}),
-        ...(caller ? { caller } : {}),
+        ...(who ? { caller: { ...(who.agentUserId ? { agent_user_id: who.agentUserId } : {}), ...(who.name ? { name: who.name } : {}) } } : {}),
         signal,
-        // Only this computer's actions are called (device_scope_mismatch otherwise): what it lacks is asked here.
-        askGrant: () => askForCapability({ sessionId: context.sessionId, action: call.name, requester: { name: who?.name ?? 'Agent', agentUserId: who?.agentUserId ?? null }, runtime: deviceActionsRuntime(), signal }),
-      })
-      if (record.name === 'recordings.read' || record.name === 'photos.read') {
-        const args = record.args && typeof record.args === 'object' ? record.args as Record<string, unknown> : {}
-        const transfer = await receivePhoneDeviceFile({
-          first: result,
-          args,
-          root: join(resolveGuguHome(process.env), 'device-reads', context.sessionId),
-          signal,
-          read: (next) => deviceActionCaller().call({
-            deviceId: String(record.device ?? ''), action: String(record.name), args: { ...next, _phone_file_transport: 1 },
-            ...(typeof record.timeout_ms === 'number' ? { timeoutMs: record.timeout_ms } : {}),
-            ...(who ? { caller: { ...(who.agentUserId ? { agent_user_id: who.agentUserId } : {}), ...(who.name ? { name: who.name } : {}) } } : {}),
-            signal,
-          }),
-        })
-        return hoistDevicePictures(transfer)
       }
+      const result = await deviceActionCaller().call({
+        ...call,
+        args: { ...args, ...(phoneFile ? { _phone_file_transport: 1 } : {}) },
+        // A grant is requested here only for an action that runs on this computer.
+        askGrant: () => askForCapability({ sessionId: context.sessionId, action: call.action, requester: { name: who?.name ?? 'Agent', agentUserId: who?.agentUserId ?? null }, runtime: deviceActionsRuntime(), signal }),
+      })
+      if (phoneFile) return hoistDevicePictures(await receivePhoneDeviceFile({
+        first: result, args, signal,
+        root: join(resolveGuguHome(process.env), 'device-reads', context.sessionId),
+        read: next => deviceActionCaller().call({ ...call, args: { ...next, _phone_file_transport: 1 } }),
+      }))
       return hoistDevicePictures(result)
     }
     if (record.action === 'project_add_device') {

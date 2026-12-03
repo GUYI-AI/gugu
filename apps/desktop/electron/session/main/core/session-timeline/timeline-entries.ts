@@ -1,5 +1,3 @@
-import { nativeConversationHistoryFloor } from '../sessions/native-publication-host';
-import { clearedHistoryResult } from '@gugu/session-core/session-record/conversation-history-clear';
 import { type SessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
 import { followSessionIndex } from '../session-index/session-index';
 import {
@@ -90,6 +88,10 @@ function scheduleIdleDispose(entry: TimelineEntry): void {
   entry.idleTimer.unref?.();
 }
 
+function recordMoved(cached: TimelineEntry, providerSessionId: string | undefined, recordPath: string | undefined): boolean {
+  return cached.recordPath !== recordPath || Boolean(cached.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId);
+}
+
 export async function acquire(conversationId: string): Promise<SessionTimelineResult<TimelineEntry>> {
   const row = readSessionRow(conversationId);
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
@@ -97,7 +99,8 @@ export async function acquire(conversationId: string): Promise<SessionTimelineRe
   // @@@record-moved - a model switch across billing routes forks the agent session onto a new record
   // (reloadEmdashSession); the cached timeline still reads the old one and would never show the next turn.
   const providerSessionId = row.providerSessionId?.trim();
-  if (cached?.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId) {
+  const recordPath = row.config?.nativeRecord?.providerSessionId === providerSessionId ? row.config?.nativeRecord?.path : undefined;
+  if (cached && recordMoved(cached, providerSessionId, recordPath)) {
     evict(cached);
     cached = undefined;
   }
@@ -181,6 +184,7 @@ function registerOpenedTimeline(
     runtimeRequests: [],
     disposed: false,
     providerSessionId: location.supported ? location.locator.providerSessionId : null,
+    ...(location.supported && location.locator.recordPath ? { recordPath: location.locator.recordPath } : {}),
   };
   entries.set(conversationId, entry);
   try {
@@ -289,13 +293,12 @@ export function release(entry: TimelineEntry): void {
 
 export async function withTimeline<T>(
   conversationId: string,
-  use: (timeline: SessionTimeline, floor: string | null) => T | Promise<T>
+  use: (timeline: SessionTimeline) => T | Promise<T>
 ): Promise<SessionTimelineResult<T>> {
   const acquired = await acquire(conversationId);
   if (!acquired.ok) return acquired;
   try {
-    const floor = await nativeConversationHistoryFloor(conversationId);
-    return { ok: true, value: clearedHistoryResult(await use(acquired.value.timeline, floor), floor) };
+    return { ok: true, value: await use(acquired.value.timeline) };
   } catch (error) {
     return fail('timeline_failed', (error as Error)?.message ?? String(error));
   } finally {
