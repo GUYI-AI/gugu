@@ -2,4 +2,4 @@
 export { openPhysicalDatabase } from '../../session/main/db/physical-connection'
 export { desktopWorkerPath } from '../../session/main/worker-manifest'
 export { plainHomePath, thisMachine, type SetupMachine } from '../../session/main/core/environment-import/grok-bot/setup-machine'
-export { readGrokChats } from '../../session/main/core/environment-import/grok-bot'
+export { scanGrokChats, readGrokChats } from '../../session/main/core/environment-import/grok-bot'

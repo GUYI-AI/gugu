@@ -54,7 +54,7 @@ const folders = (machine: SetupMachine, path: string) =>
 function readSkill(machine: SetupMachine, folder: string): ImportedAgent['skills'][number] | null {
   const skill = readMarkdown(machine, join(folder, 'SKILL.md'));
   if (!skill?.body) return null;
-  return { name: text(skill.fields.name) || folder.split(/[\\/]/).pop()!, description: text(skill.fields.description), body: skill.body };
+  return { name: text(skill.fields.name) || folder.split(/[\\/]/).pop()!, description: text(skill.fields.description), body: skill.body, path: join(folder, 'SKILL.md') };
 }
 
 function emptyAgent(name: string): ImportedAgent {

@@ -95,14 +95,18 @@ function appCache(machine: SetupMachine) {
   if (rosters.length !== 1) return null;
   const rosterId = sliceId(rosters[0]!)!;
   const accountPrefix = rosterId.slice(0, rosterId.indexOf(".", SLICE_PREFIX.length) + 1);
-  const read = (kind: string) => {
+  const pathFor = (kind: string) => {
     const slice = listing.find((name) => {
       const id = sliceId(name);
       return id?.startsWith(accountPrefix) && sliceKind(id) === kind;
     });
-    return slice ? sliceValue(machine, join(folder, slice)) : null;
+    return slice ? join(folder, slice) : null;
   };
-  return { bots: rows(read(ROSTER_SLICE)?.rows).filter((row) => !row.isGroup), read };
+  const read = (kind: string) => {
+    const path = pathFor(kind);
+    return path ? sliceValue(machine, path) : null;
+  };
+  return { bots: rows(read(ROSTER_SLICE)?.rows).filter((row) => !row.isGroup), read, pathFor };
 }
 
 /** A hint only: a missing or unreadable cache, or a layout this does not know, answers nothing. */
@@ -128,6 +132,18 @@ function rosterRow(bots: Array<Record<string, unknown>>, exportName: string): Re
 }
 
 export type GrokChat = { entries: unknown[] } | { reason: GrokHistoryReason };
+
+/** The import preview counts matching transcript files without opening a conversation. */
+export function availableGrokChats(machine: SetupMachine, names: string[]): string[] {
+  const cache = appCache(machine);
+  if (!cache) return [];
+  return names.filter(name => {
+    const bot = rosterRow(cache.bots, name);
+    const path = typeof bot !== 'string' && cache.pathFor(`${CHAT_SLICE}${bot.id as string}`);
+    const info = path && machine.fs.lstat(path);
+    return !!info && info.isFile() && info.nlink === 1 && info.size <= MAX_SLICE_BYTES;
+  });
+}
 
 /** One Bot's chat, as the entries of its slice; only the roster and that one slice are opened. */
 export function readGrokChat(machine: SetupMachine, exportName: string): GrokChat {

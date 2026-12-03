@@ -11,6 +11,9 @@ import { grokBotSource, readGrokChats } from './grok-bot';
 const scanGrokBot = (category: Parameters<typeof scanAgentFolders>[1], machine: Parameters<typeof scanAgentFolders>[2]) => scanAgentFolders(grokBotSource, category, machine);
 const importGrokBot = (category: Parameters<typeof scanAgentFolders>[1], selection: Parameters<typeof importAgentFolders>[2], options: Parameters<typeof importAgentFolders>[3]) => importAgentFolders(grokBotSource, category, selection, options);
 
+const recordImported = vi.hoisted(() => vi.fn());
+vi.mock('../skill-library/service', () => ({ skillLibraryService: { recordImported } }));
+
 const registered = vi.hoisted(() => [] as { directory: string; name: string }[]);
 vi.mock('./projects', () => ({ isImportedProjectRegistered: async () => true,
   registerImportedProject: async (directory: string, name: string) => { registered.push({ directory, name }); return { status: 'imported' }; },
@@ -62,7 +65,8 @@ it('writes one source-owned library copy and preserves a local edit', async () =
   const scan = await scanGrokBot('skills', here);
   await importGrokBot('skills', chosen(scan), { machine: here });
   const folder = scan.items[0]!.folder;
-  expect(folder).toContain(join('skill-library', 'imported', '.sources', 'grok-bot'));
+  expect(folder).toContain(join('skill-library', 'imported', 'grok-bot-weekly-account-health'));
+  expect(recordImported).toHaveBeenCalledWith([{ dir: folder, from: 'grok-bot', path: join(here.home, 'Downloads') }]);
   expect(readFileSync(join(folder, 'SKILL.md'), 'utf8')).toContain('1. Pull usage.');
   expect((await scanGrokBot('skills', here)).items[0]!.status).toBe('exists');
   writeFileSync(join(folder, 'SKILL.md'), 'edited');

@@ -5,7 +5,7 @@ import { stringify } from 'yaml';
 import { clip, oneLine, shortHash, uniqueSlug } from '@shared/core/session-import/grok-bot/grok-import';
 import type { EnvironmentImportCategory, EnvironmentImportSelection } from '@shared/core/session-import/environment-import';
 import type { SetupMachine } from './grok-bot/setup-machine';
-import { agentSkillsRoot, importedSkillsRoot, type AgentSkillSource } from '../skill-library/plan';
+import { importedSkillsRoot } from '../skill-library/plan';
 import { isImportedProjectRegistered, registerImportedProject } from './projects';
 
 /**
@@ -26,12 +26,12 @@ export type ImportedAgent = {
   /** Further AGENTS.md sections (a Grok Bot's routines), already Markdown. */
   notes: string[];
   memory: { count: number; text: string } | null;
-  skills: { name: string; description: string; body: string }[];
+  skills: { name: string; description: string; body: string; path?: string }[];
   /** One line each: the app, and where it was reached; never a key or a header value. */
   apps: { name: string; where: string }[];
 };
 export type AgentSource = {
-  id: AgentSkillSource;
+  id: 'grok-bot' | 'workbuddy';
   /** The app's name, as people know it. */
   label: string;
   /** The folder under the home folder that holds one folder per imported agent. */
@@ -44,7 +44,7 @@ type Category = Exclude<EnvironmentImportCategory, 'tasks'>;
 type Status = 'ready' | 'exists' | 'conflict' | 'skipped' | 'imported' | 'failed';
 export type AgentItem = {
   localSourceId: string; name: string; fingerprint: string | null; status: Status; reason?: string;
-  folder: string; files: Record<string, string>; agentName: string;
+  folder: string; files: Record<string, string>; agentName: string; sourcePath?: string;
 };
 export type AgentScan = { count: number; items: AgentItem[]; absent?: true };
 
@@ -91,7 +91,7 @@ function itemsFor(source: AgentSource, category: Category, agent: ImportedAgent,
     const name = uniqueSlug(skill.name, `skill-${index + 1}`, taken);
     const description = clip(oneLine(skill.description || body.split('\n').find(line => line.trim())!.replace(/^#+\s*/, '')), 1024);
     const text = `---\n${stringify({ name, description }).trimEnd()}\n---\n\n${body}\n`;
-    return [{ ...base, folder: join(agentSkillsRoot(source.id), `${name}-${hash(id).slice(0, 12)}`),
+    return [{ ...base, folder: join(importedSkillsRoot(), `${source.id}-${name}-${hash(id).slice(0, 12)}`), sourcePath: skill.path,
       localSourceId: `${id}:${name}`, name: `${agent.name} / ${oneLine(skill.name) || name}`,
       files: { 'SKILL.md': text } }];
   });
@@ -166,6 +166,12 @@ export async function importAgentFolders(source: AgentSource, category: Category
     try {
       const root = targetRoot(options.machine, category);
       if (!await usableFolder(root, item.folder, true)) throw new Error('Import folder changed');
+      if (category === 'skills') {
+        // Record provenance before publishing SKILL.md. A failed or interrupted write remains retryable.
+        const { skillLibraryService } = await import('../skill-library/service');
+        await skillLibraryService.recordImported([{ dir: item.folder, from: source.id,
+          path: item.sourcePath ?? join(options.machine.home, 'Downloads') }]);
+      }
       for (const [path, text] of Object.entries(item.files)) {
         const target = join(item.folder, path);
         if (await fileState(target, text) === 'same') continue;

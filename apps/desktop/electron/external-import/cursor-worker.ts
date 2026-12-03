@@ -1,4 +1,4 @@
-import { readGrokChats } from '../sessionpage/host-api/external-import'
+import { readGrokChats, scanGrokChats } from '../sessionpage/host-api/external-import'
 import { workBuddyConversation, workBuddySessions } from './workbuddy'
 import { scanCursorHistory, importCursorHistoryBatch } from './cursor'
 import type { CursorRequest, CursorResponse } from './cursor-process'
@@ -8,11 +8,10 @@ process.once('disconnect', () => process.exit(0))
 process.once('message', (request: CursorRequest) => {
   void (async (): Promise<CursorResponse> => {
     const signal = new AbortController().signal
-    const grok = request.source === 'grok-bot' ? readGrokChats() ?? [] : []
     if (request.action === 'scan') {
       const result = request.source === 'cursor' ? await scanCursorHistory(signal)
         : request.source === 'workbuddy' ? workBuddySessions()
-        : { rows: grok.map(({ sourceId, title }) => ({ sourceId, title })), failed: 0 }
+        : { rows: scanGrokChats(), failed: 0 }
       return { action: 'scan', result }
     }
     const store = new ExternalHistoryStore(request.directory)
@@ -21,11 +20,13 @@ process.once('message', (request: CursorRequest) => {
       const workBuddy = request.source === 'workbuddy' ? workBuddySessions().rows : []
       const total = request.selection.rows.length
       const done = Math.min(total, request.offset + request.size)
+      const rows = request.selection.rows.slice(request.offset, done)
+      const pending = rows.filter(row => !store.has(request.owner, request.source, row.sourceId))
+      const grok = request.source === 'grok-bot' && pending.length ? readGrokChats(undefined, new Set(pending.map(row => row.sourceId))) ?? [] : []
       const imported = []
-      let alreadyImported = 0
+      let alreadyImported = rows.length - pending.length
       let failed = 0
-      for (const row of request.selection.rows.slice(request.offset, done)) {
-        if (store.has(request.owner, request.source, row.sourceId)) { alreadyImported++; continue }
+      for (const row of pending) {
         try {
           const current = workBuddy.find(one => one.sourceId === row.sourceId && one.path === row.path)
           const conversation = current ? workBuddyConversation(current) : grok.find(one => one.sourceId === row.sourceId)

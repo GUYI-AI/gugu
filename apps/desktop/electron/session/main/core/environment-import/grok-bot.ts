@@ -5,7 +5,7 @@ import {
 import type { ExternalConversation } from '@shared/core/session-import/external-conversation-import';
 import type { AgentSource, ImportedAgent } from './agent-folders';
 import { grokChatMessages } from './grok-bot/grok-history';
-import { lookForGrokBot, readGrokChat } from './grok-bot/grok-local';
+import { availableGrokChats, lookForGrokBot, readGrokChat } from './grok-bot/grok-local';
 import { thisMachine, type SetupMachine } from './grok-bot/setup-machine';
 
 /**
@@ -66,8 +66,13 @@ export const grokBotSource: AgentSource = {
  * Each exported Bot's chat that the Grok Bot app keeps on this computer, as read-only history; null when the app is not
  * here. Only the roster and the chat slices of the exported Bots are opened (grok-local.ts).
  */
-export function readGrokChats(machine: SetupMachine = thisMachine()): ExternalConversation[] | null {
-  const chats = readBots(machine).bots.map(bot => ({ bot, chat: readGrokChat(machine, bot.name) }));
+export function scanGrokChats(machine: SetupMachine = thisMachine()) {
+  return availableGrokChats(machine, readBots(machine).bots.map(bot => bot.name))
+    .map(title => ({ sourceId: title.toLowerCase(), title }));
+}
+
+export function readGrokChats(machine: SetupMachine = thisMachine(), selected?: ReadonlySet<string>): ExternalConversation[] | null {
+  const chats = readBots(machine).bots.filter(bot => !selected || selected.has(bot.name.toLowerCase())).map(bot => ({ bot, chat: readGrokChat(machine, bot.name) }));
   if (chats.length && chats.every(({ chat }) => 'reason' in chat && chat.reason === 'noApp')) return null;
   return chats.flatMap(({ bot, chat }) => {
     if ('reason' in chat) return [];
