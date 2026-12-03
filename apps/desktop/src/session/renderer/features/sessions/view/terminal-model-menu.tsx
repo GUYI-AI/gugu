@@ -155,7 +155,6 @@ export function TerminalModelMenu({
   const panel = resolveComposerModelPanel({
     modelCount: modelItems.length,
     effortCount: effortItems.length,
-    unlock: false,
     notice: !!modelPreparationNotice,
   });
 
