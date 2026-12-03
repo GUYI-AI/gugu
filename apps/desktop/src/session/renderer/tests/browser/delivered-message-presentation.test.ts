@@ -113,11 +113,12 @@ it("draws a picture this device sent from its own bytes, and reads it once", asy
   } finally { forgetSentFiles(); }
 });
 
-it.each([true, false])('keeps the picture and following row in place as metadata arrives (stored size: %s)', async storedSize => {
+it.each(['stored', 'receipt', 'cold'] as const)('keeps the picture and following row in place as metadata arrives (%s)', async source => {
+  const storedSize = source !== 'cold';
   const host = document.body.appendChild(document.createElement('div'));
   host.style.cssText = 'position:fixed;top:0;left:0;width:640px;height:640px';
   const file = { itemId: id, name: 'portrait.png', mimeType: 'image/png', sizeBytes: 3200, imageDimensions: { width: 300, height: 1200 } };
-  const first = { kind: 'message' as const, id: 'portrait', seq: 0, role: 'user' as const, text: storedSize ? 'Portrait caption' : 'Portrait caption\n\n[portrait.png](gugu-file://' + id + ')', ...(storedSize ? { files: [file] } : {}) };
+  const first = { kind: 'message' as const, id: 'portrait', seq: 0, role: 'user' as const, text: source === 'stored' ? 'Portrait caption' : 'Portrait caption\n\n[portrait.png](gugu-file://' + id + ')', ...(source === 'stored' ? { files: [file] } : source === 'receipt' ? { _meta: { guguFilePictureSizes: { [id]: file.imageDimensions } } } : {}) };
   let release!: () => void;
   const response = new Promise<void>(resolve => { release = resolve; });
   const metadata = vi.fn(async () => { await response; return { status: 'pending' as const, sha256: null, width: 300, height: 1200 }; });

@@ -70,10 +70,12 @@ describe.each(['codex', 'claude'] as const)('a %s record shows what the person s
   it('a receipt kept before files were linked in the words reads with them linked after the words', async () => {
     const root = await record(harness, ['look at this']);
     const [digest, prompt] = receipt('look at this');
-    const file = { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'shot.png', mimeType: 'image/png', sizeBytes: 4 };
+    const file = { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'shot.png', mimeType: 'image/png', sizeBytes: 4, imageDimensions: { width: 300, height: 1200 } };
     const timeline = await createSessionTimeline(createSessionRecordSource({ harness, providerSessionId, roots: [root] }),
       { sessionId: 'S', hostPrompts: (asked) => asked === digest ? { ...prompt, files: [file] } as HostPrompt : undefined });
     try {
+      const picture = timeline.getSnapshot({ limit: 100 }).turns.flatMap(turn => turn.items).find(item => item.kind === 'message' && item.role === 'user');
+      expect(picture).toMatchObject({ _meta: { guguFilePictureSizes: { [file.itemId]: file.imageDimensions } } });
       expect(users(timeline.getSnapshot({ limit: 100 }).turns)).toEqual([{ text: `look at this\n\n[shot.png](gugu-file://${file.itemId})` }]);
     } finally { timeline.dispose(); }
   });

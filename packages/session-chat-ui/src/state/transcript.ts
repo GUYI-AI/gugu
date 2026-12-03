@@ -1,7 +1,7 @@
 import { batch, createSignal } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import type { ChatItem, TranscriptTurn } from '@session-chat/model';
-import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
+import { isStoredPictureSize, STORED_PICTURE_SIZES, upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 
 /**
  * Global turn lifecycle status.
@@ -163,12 +163,21 @@ export function createTranscript(readSize?: (id: string) => PictureSize | undefi
   // today, its files linked in the words (`upgradeStoredTurnFiles`): every host's stored turns (the runtime's, the
   // journal's, a renderer's cached rows, a phone's) come into the transcript here. The same upgraded turn for the same
   // stored turn, and the very array when none needed it, so identity-keyed readers see nothing change.
-  const upgradedTurns = new WeakMap<TranscriptTurn, TranscriptTurn>();
+  let upgradedTurns = new WeakMap<TranscriptTurn, TranscriptTurn>();
   function upgradeStoredTurn(turn: TranscriptTurn): TranscriptTurn {
-    if (!turn.items.some(item => item.kind === 'message' && 'files' in item)) return turn;
     const known = upgradedTurns.get(turn);
     if (known) return known;
-    const upgraded = { ...turn, items: turn.items.map(item => item.kind === 'message' && 'files' in item ? upgradeStoredTurnFiles(item, (id, size) => pictureSizes.set(id, size)) : item) };
+    let changed = false;
+    const remember = (id: string, size: PictureSize) => { if (!pictureSizes.has(id)) pictureSizes.set(id, size); };
+    for (const item of turn.items) {
+      if (item.kind !== 'message') continue;
+      const sizes = item._meta?.[STORED_PICTURE_SIZES];
+      if (sizes && typeof sizes === 'object') {
+        for (const [id, size] of Object.entries(sizes)) if (isStoredPictureSize(size)) remember(id, size);
+      }
+      if ('files' in item) changed = true;
+    }
+    const upgraded = changed ? { ...turn, items: turn.items.map(item => item.kind === 'message' ? upgradeStoredTurnFiles(item, remember) : item) } : turn;
     upgradedTurns.set(turn, upgraded);
     return upgraded;
   }
@@ -309,6 +318,7 @@ export function createTranscript(readSize?: (id: string) => PictureSize | undefi
 
     reset() {
       pictureSizes.clear();
+      upgradedTurns = new WeakMap();
       batch(() => {
         setCommitted([]);
         setLive({ activeTurn: null, turnStatus: 'done' });

@@ -1,5 +1,5 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
-import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
+import { STORED_PICTURE_SIZES, type StoredPictureSize, upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 import { HOST_PROMPT_HASH, indexNativePrompts, indexPromptTurns, ownMessageId, recordedPromptDigest, sameHostPrompt, type HostPrompt, type PromptTurn } from '../acp/native-prompt';
 
 /** The host's own receipts of what a person sent (`native-prompt-receipts`), by digest: undefined = none kept. */
@@ -152,8 +152,10 @@ export class HostPrompts {
     if (!sent) return { item: marked, unknown: sent === undefined };
     const { annotations: _annotations, ...rest } = marked;
     // A receipt kept before files were linked in the words lists them beside the words: read as one written today.
-    const restored = upgradeStoredTurnFiles({ ...rest, text: sent.text, ...('files' in sent ? { files: sent.files } : {}) });
-    return { item: { ...restored, content: [{ type: 'text', text: restored.text }],
+    const sizes = new Map<string, StoredPictureSize>();
+    const restored = upgradeStoredTurnFiles({ ...rest, text: sent.text, ...('files' in sent ? { files: sent.files } : {}) },
+      (id, size) => sizes.set(id, size));
+    return { item: { ...restored, ...(sizes.size ? { _meta: { ...restored._meta, [STORED_PICTURE_SIZES]: Object.fromEntries(sizes) } } : {}), content: [{ type: 'text', text: restored.text }],
       ...(sent.annotations?.length ? { annotations: sent.annotations } : {}) }, unknown: false };
   }
 
