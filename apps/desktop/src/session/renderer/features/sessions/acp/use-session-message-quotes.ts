@@ -103,17 +103,16 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const text = selection ?? message.text;
       const { carried, file, quotedFiles, unavailable } = messageFiles(message, current.sessionId, clicked, selection);
       if (!text.trim() && !quotedFiles.length) return;
+      const range = selection !== undefined && Capacitor.getPlatform() === 'android'
+        ? root.ownerDocument.getSelection()?.getRangeAt(0).cloneRange() : undefined;
       event.preventDefault();
       event.stopPropagation();
       // Android's handles stay with the system: Copy reads the adjusted selection.
-      if (selection !== undefined && Capacitor.getPlatform() === 'android') {
-        const range = root.ownerDocument.getSelection()?.getRangeAt(0).cloneRange();
-        if (range) {
-          void showRendererContentMenu([{ id: 'copy', label: translateCurrent('transcript.copySelection') }], { x: event.clientX, y: event.clientY }, range).then(action => {
-            if (alive.current && latest.current.store === current && action === 'copy') copy(text, root.ownerDocument.getSelection()?.toString());
-          }).catch(error => log.error({ error }, 'Message copy menu failed'));
-          return;
-        }
+      if (range) {
+        void showRendererContentMenu([{ id: 'copy', label: translateCurrent('transcript.copySelection') }], { x: event.clientX, y: event.clientY }, range).then(action => {
+          if (alive.current && latest.current.store === current && action === 'copy') copy(text, root.ownerDocument.getSelection()?.toString());
+        }).catch(error => log.error({ error }, 'Message copy menu failed'));
+        return;
       }
       if (before && selection === undefined) root.ownerDocument.getSelection()?.removeAllRanges();
       const present = () => {
