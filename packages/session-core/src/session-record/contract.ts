@@ -377,6 +377,8 @@ export const TIMELINE_SUBAGENT_STEPS = 200;
 
 /** 整份快照：从最新往回取 `limit` 轮。 */
 export type TimelineSnapshot = {
+  /** Process-local publication refusals: publication UUIDs and existing input aliases, never engine receipts. */
+  nativePublicationFailures?: string[];
   cursor: RecordCursor;
   turns: TranscriptTurn[];
   settlements: Settlement[];
@@ -421,6 +423,8 @@ export type TurnPatch = Omit<TranscriptTurn, 'items'> & {
  * `removedTurnIds` 给分叉/回滚用。
  */
 export type TimelineBatch = {
+  /** Whole current read-only publication-failure set, absent on older hosts. */
+  nativePublicationFailures?: string[];
   /**
    * 这一批是从哪个序号接上的（= 收批人应有的当前 seq）。
    *
