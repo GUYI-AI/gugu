@@ -7,10 +7,7 @@ import {
   type SessionTimeline,
 } from '@gugu/session-core/session-record';
 import { log } from '@main/lib/logger';
-import {
-  pruneTimelineArchives,
-  timelineArchiveFile,
-} from './archive-store';
+import { timelineArchiveFile } from './archive-store';
 import { createFoldClient, type FoldClient } from './fold-client';
 import { readSessionRow } from './session-rows';
 import { countTurnHandover } from './turn-handovers';
@@ -94,7 +91,7 @@ async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: 
   const checkpoint = timelineArchiveFile(input.sessionId);
   if (!checkpoint) return null;
   try {
-    const archive = await (foldClient ??= createFoldClient((message, detail) => log.warn(message, detail),
+    return await (foldClient ??= createFoldClient((message, detail) => log.warn(message, detail),
       (message, detail) => log.info(message, detail))).fold({
       locator: input.locator,
       sessionId: input.sessionId,
@@ -102,8 +99,6 @@ async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: 
       ...(input.parentLineage ? { parentLineage: input.parentLineage } : {}),
       ...(input.answerableQuestions ? { answerableQuestions: true } : {}),
     });
-    void pruneTimelineArchives();
-    return archive;
   } catch (error) {
     log.warn('sessionTimeline: fold thread failed; folding on the main thread', { sessionId: input.sessionId, error: String(error) });
     return null;

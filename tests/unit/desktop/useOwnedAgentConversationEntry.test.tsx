@@ -8,6 +8,7 @@ import { APP_SHOW_SESSION_EVENT } from '../../../apps/desktop/src/session/shared
 
 const mocks = vi.hoisted(() => ({
   retiredId: null as string | null,
+  raiseWindow: vi.fn(),
   readStore: vi.fn(),
   findSession: vi.fn(),
   compose: vi.fn(),
@@ -32,6 +33,8 @@ vi.mock('@/store/chatContext', async () => ({
   useChatStoreReader: () => mocks.readStore,
 }))
 vi.mock('@/lib/composeDraft', () => ({ composeSessionDraft: mocks.compose }))
+vi.mock('@renderer/app/screen-layout-actions', () => ({ raiseWindowOf: mocks.raiseWindow }))
+vi.mock('@renderer/lib/machine-routing', () => ({ machineCodec: () => ({ inbound: (id: string) => `remote:${id}` }) }))
 vi.mock('@/lib/guguLinks', () => ({ openTarget: mocks.openTarget }))
 vi.mock('@/lib/sessionpageViewRequestBridge', () => ({ readSessionpageViewRequestBridge: () => ({ prepareGroupSession: mocks.prepareGroup }) }))
 vi.mock('@/lib/ownedAgentResources', () => ({
@@ -174,4 +177,15 @@ it('pushes a remote task on mobile without changing the underlying chat', async 
   } finally {
     window.removeEventListener(APP_SHOW_SESSION_EVENT, shown)
   }
+})
+
+// Clicking the same sidebar entry again must raise its existing native window even when main navigation is unchanged.
+it('raises the existing Agent window without changing the main selection', async () => {
+  mocks.raiseWindow.mockReturnValue(true)
+  await render()
+  await act(async () => { expect(open(chatId, agent.id)).toBe(true) })
+  await vi.waitFor(() => expect(mocks.raiseWindow).toHaveBeenCalledWith({ kind: 'session', projectId: 'project', sessionId: 'session' }))
+  expect(mocks.openTarget).not.toHaveBeenCalled()
+  expect(store.setActiveChatId).not.toHaveBeenCalled()
+  expect(onOpen).not.toHaveBeenCalled()
 })
