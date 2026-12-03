@@ -23,7 +23,9 @@ function setup(headless: boolean) {
   type ActionOptions = { headless: boolean; requestInstallConsent: (request: unknown) => Promise<unknown>; notifyInstalledChanged?: () => Promise<void> }
   const runAppAgentAction = vi.fn(async (_action: unknown, options: ActionOptions) =>
     options.requestInstallConsent('install request'))
-  const askInstallInSession = vi.fn(async () => 'session decision')
+  const askInstallInSession = vi.fn<(
+    sessionId: string, request: unknown, requester: unknown, timeout: unknown, signal: AbortSignal,
+  ) => Promise<string>>(async () => 'session decision')
   const requestAppInstallConsent = vi.fn(async () => 'window decision')
   const toolResults = {
     saveHumanToolRecord: vi.fn(),
@@ -97,6 +99,32 @@ describe('embedded session host extension wiring', () => {
     expect(f.requestAppInstallConsent).not.toHaveBeenCalled()
     await expect(f.runEmdashExtensionAction(action)).resolves.toBe('window decision')
     expect(f.askInstallInSession).toHaveBeenCalledOnce()
+  })
+
+  it('ends a pending App installation approval when the caller cancels', async () => {
+    const f = setup(true)
+    const caller = new AbortController()
+    const waiting = Promise.withResolvers<AbortSignal>()
+    const consent = Promise.withResolvers<string>()
+    f.askInstallInSession.mockImplementationOnce(async (sessionId, _request, _requester, _timeout, signal) => {
+      const unregister = f.registerHumanToolAsk(sessionId, 'approval-1')
+      const cancel = () => consent.reject(signal.reason)
+      signal.addEventListener('abort', cancel, { once: true })
+      waiting.resolve(signal)
+      try { return await consent.promise } finally {
+        signal.removeEventListener('abort', cancel)
+        unregister()
+      }
+    })
+    const answer = f.runEmdashExtensionAction({ kind: 'install' }, { sessionId: 'session-1', signal: caller.signal })
+    try {
+      const approvalSignal = await waiting.promise
+      caller.abort()
+      expect(approvalSignal.aborted).toBe(true)
+      await expect(answer).rejects.toMatchObject({ name: 'AbortError' })
+    } finally {
+      consent.resolve('session decision')
+    }
   })
 
   it('answers pending for the registered App install if a new message interrupts its wait', async () => {
