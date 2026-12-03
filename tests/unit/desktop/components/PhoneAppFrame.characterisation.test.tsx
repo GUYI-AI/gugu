@@ -21,7 +21,7 @@ vi.mock('@/components/appSlot/phoneAppHost', () => ({ hostAppFrame: fixtures.hos
 vi.mock('@/components/appSlot/phoneApps', () => ({ phoneApps: { pageUrl: () => 'about:blank' } }))
 vi.mock('@/components/session-watch/sessionpage-rpc', () => ({ onMachineChannel: fixtures.onMachine }))
 vi.mock('@/components/ui/sheetStack', () => ({ useBackLayer: fixtures.backLayer }))
-vi.mock('@renderer/features/extensions/installed-extensions', () => ({
+vi.mock('@renderer/features/apps/installed-apps', () => ({
   PHONE_HOST: 'phone',
   useInstalledApps: () => fixtures.installed === 'unknown' ? { state: 'unknown' } : {
     state: 'value',
@@ -122,7 +122,7 @@ it('uses the current conversation and the latest navigation callback without rem
   expect(back).toHaveBeenCalledExactlyOnceWith(-1)
   const file: AppOpenWithDetail = {
     chatId: 'file-chat', itemId: 'file', name: 'example.txt', typedName: 'example.txt',
-    file: { document: false, contentType: 'text/plain', version: 1, size: 2 }, choice: { kind: 'none' },
+    file: { document: false, contentType: 'text/plain', size: 2, readOnly: false }, choice: { kind: 'none' },
   }
   hooks.openWith(file)
   expect(onOpenWith).toHaveBeenCalledWith({ ...file, askedIn: 'current-chat' })

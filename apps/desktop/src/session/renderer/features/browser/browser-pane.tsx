@@ -33,8 +33,8 @@ import {
 import { decideBrowserReload } from './browser-navigation-controls';
 import { fitBrowserPageToPane } from './browser-page-fit';
 import { browserSessionStore } from './browser-session-store';
-import { peekInstalledAppsTracked } from '../extensions/installed-extensions';
-import { ExtensionMark, TabKindMark } from '../extensions/extension-mark';
+import { peekInstalledAppsTracked } from '../apps/installed-apps';
+import { AppMark, TabKindMark } from '../apps/app-mark';
 import { openPanelItem } from '../chats/chat-tabs/chat-layouts';
 import { folderItem, WORKSPACE_APP_KIND } from '../chats/chat-tabs/chat-panel-item';
 import { openFileInSessionEditor } from '../sessions/stores/open-file-in-file-editor';
@@ -149,13 +149,13 @@ export const ChatBrowserPane = observer(function ChatBrowserPane({ chatId, tabId
     // The group's own Apps first: those in this group (owner 11-27: opened beside the group they are in).
     // Not known yet: none until it is.
     ...(groupApps ? groupApps.map((app): WorkspacePanelAction => ({
-      id: `group:${app.extensionId}`, label: app.name, icon: <ExtensionMark iconDataUrl={app.iconDataUrl} />, section: 'extensions',
-      onClick: () => { void openGroupApp(app, resourceChatId, (extensionId) => openApp(extensionId, chatId, tabId)); },
+      id: `group:${app.extensionId}`, label: app.name, icon: <AppMark iconDataUrl={app.iconDataUrl} />, section: 'apps',
+      onClick: () => { void openGroupApp(app, resourceChatId, (appId) => openApp(appId, chatId, tabId)); },
     })) : []),
     // What is installed here not read yet: only the host's own actions (the Apps appear when it is read).
     ...(peekInstalledAppsTracked()?.appsIn('page') ?? []).map((app): WorkspacePanelAction => ({
-      id: app.extensionId, label: app.name, icon: <ExtensionMark iconDataUrl={app.iconDataUrl} />,
-      section: 'extensions',
+      id: app.extensionId, label: app.name, icon: <AppMark iconDataUrl={app.iconDataUrl} />,
+      section: 'apps',
       onClick: () => openApp(app.extensionId, chatId, tabId),
     })),
   ];

@@ -1,7 +1,6 @@
 /**
  * Every kind of view-state entry that reaches the disk, with its caps (client state model: a persisted model declares its
- * limits). The whole store is handed to the renderer synchronously before its first frame, so its worst case — the sum
- * of every model's maxBytes — must stay under VIEW_STATE_BUDGET_BYTES; a test adds it up.
+ * limits). The whole store is handed to the renderer synchronously before its first frame.
  *
  * maxBytes bounds a model's entries together (key plus serialized value, in UTF-16 units), not each one: a single entry
  * may use all of it (one long draft is kept whole). Over maxEntries or maxBytes, a model drops its least recently written
@@ -12,7 +11,6 @@
  * first, whichever account wrote it. Per-conversation entries are capped, so the store no longer grows with the number of chats. 256 KB is read in about
  * 2 ms by the first synchronous call of a fresh renderer (measured on Electron's sendSync, gpu rig 11-15).
  */
-export const VIEW_STATE_BUDGET_BYTES = 256 * 1024;
 
 interface ViewStateModel {
   name: string;

@@ -9,6 +9,7 @@ import { log } from '@main/lib/logger';
 import { applyHarnessTitle } from '../sessions/renameSession';
 import { announceSessionModelChanged } from '../sessions/session-model-events';
 import { recordReportedSessionModel } from '../sessions/session-reported-model';
+import { observeSessionRecordLocation } from '../sessions/session-record-location';
 import { SessionActivityObserver } from '../activity/session-observation';
 import {
   applyContextUsageChange,
@@ -150,6 +151,7 @@ class AcpAgentStatusBridge {
       if (summary.title && summary.title !== previous?.title) this.applyTitle(summary);
       // harness 报来的会话记录路径:与终端腿的 hook 走同一个入口,认出它实际用的配置目录(见 harness-config-roots)。
       if (summary.transcriptPath && summary.transcriptPath !== previous?.transcriptPath) {
+        this.recordLocation(summary);
         learnHarnessConfigRoot({ sessionId: summary.sessionId, providerId: summary.providerId, report: { transcript_path: summary.transcriptPath } });
       }
       this.applyContextUsage(summary);
@@ -174,6 +176,11 @@ class AcpAgentStatusBridge {
       this.recordedUsage.delete(sessionId);
       this.notify(sessionId, undefined);
     }
+  }
+
+  private recordLocation(summary: SessionSummary): void {
+    if (!summary.providerSessionId || !summary.transcriptPath) return;
+    observeSessionRecordLocation(summary.sessionId, summary.providerId, summary.providerSessionId, summary.transcriptPath);
   }
 
   /**
@@ -229,17 +236,10 @@ class AcpAgentStatusBridge {
       if (action.kind === 'event') {
         agentHookService.emitAgentEvent(action.event);
       } else {
-        void agentStatusWriter
-          .interrupt({
-            sessionId: action.sessionId,
-            projectId: action.projectId,
-          })
-          .catch((error: unknown) => {
-            log.warn('ACP agent status bridge failed to reset session status', {
-              sessionId: action.sessionId,
-              error: String(error),
-            });
-          });
+        const { sessionId, projectId } = action;
+        void agentStatusWriter.interrupt({ sessionId, projectId }).catch((error: unknown) => {
+          log.warn('ACP agent status bridge failed to reset session status', { sessionId, error: String(error) });
+        });
       }
     }
   }
@@ -248,14 +248,7 @@ class AcpAgentStatusBridge {
     const summaries = [...this.summaries.values()];
     this.summaries.clear();
     this.recordedUsage.clear();
-    await Promise.all(
-      summaries.map((summary) =>
-        agentStatusWriter.interrupt({
-          sessionId: summary.sessionId,
-          projectId: summary.projectId,
-        })
-      )
-    );
+    await Promise.all(summaries.map(({ sessionId, projectId }) => agentStatusWriter.interrupt({ sessionId, projectId })));
   }
 }
 

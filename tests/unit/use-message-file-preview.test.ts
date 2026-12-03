@@ -105,7 +105,7 @@ describe('useMessageFilePreview', () => {
   it.each([false, true])('opens images without creating or closing a file panel (mobile=%s)', async (phone) => {
     mobile = phone
     await act(async () => { root.render(React.createElement(Probe)) })
-    const image: PreviewFile = { ...file, fileName: 'photo.png', mimeType: 'image/png', source: { kind: 'item', itemId: 'image', version: 2 } }
+    const image: PreviewFile = { ...file, fileName: 'photo.png', mimeType: 'image/png', source: { kind: 'item', itemId: 'image' } }
     const message = { id: 'message', chat_id: 'chat' } as MessageItem
     act(() => openPreview?.(image, message))
     expect(bytesMocks.openAttachmentImage).toHaveBeenCalledWith(image.source, image.fileName, { chatId: 'chat', messageId: 'message' })
@@ -115,7 +115,7 @@ describe('useMessageFilePreview', () => {
   })
 
   it.each([
-    ['a group item', { kind: 'item', itemId: 'item-1', version: 2 }, true],
+    ['a group item', { kind: 'item', itemId: 'item-1' }, true],
     ['an old URL attachment', { kind: 'url', url: 'https://files.test/deck.pptx' }, false],
   ] as const)('%s: uses the shared group opener = %s', async (_label, source, toApp) => {
     appMocks.openResource.mockResolvedValue(undefined)
@@ -132,7 +132,7 @@ describe('useMessageFilePreview', () => {
   it('passes the originating message into the shared group-file route', async () => {
     appMocks.openResource.mockResolvedValue(undefined)
     const message = { id: 'origin', content: 'attachment' } as MessageItem
-    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file', version: 1 } }
+    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file' } }
     await act(async () => { root.render(React.createElement(Probe)) })
     const restore = vi.fn()
     await act(async () => { openPreview?.(attachment, message, restore) })
@@ -144,7 +144,7 @@ describe('useMessageFilePreview', () => {
   it('uses the built-in preview for a read-only group file and leaves out forwarding', async () => {
     bytesMocks.attachmentBytes.mockResolvedValue(bytesOf(async () => 'body'))
     const message = { id: 'origin', content: 'attachment', retracted_at: null } as MessageItem
-    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file', version: 1 } }
+    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file' } }
     readOnly = true
     await act(async () => { root.render(React.createElement(Probe)) })
 
@@ -156,7 +156,7 @@ describe('useMessageFilePreview', () => {
   })
 
   it('reports a group opener failure while ignoring a superseded opening', async () => {
-    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file', version: 1 } }
+    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file' } }
     appMocks.openResource
       .mockRejectedValueOnce(new appMocks.OpenSuperseded())
       .mockRejectedValueOnce(new Error('Group file unavailable'))
@@ -176,7 +176,7 @@ describe('useMessageFilePreview', () => {
     portalTarget = target
     const restore = vi.fn(), onOpenChange = vi.fn()
     bytesMocks.attachmentBytes.mockResolvedValue(bytesOf(async () => 'portal body'))
-    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file', version: 1 } }
+    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file' } }
     const host = { target, onOpenChange, chatNavigation: true }
     await act(async () => { root.render(React.createElement(FilePreviewHost.Provider, { value: host }, React.createElement(Probe))) })
     await act(async () => { openPreview?.(attachment, undefined, restore) })

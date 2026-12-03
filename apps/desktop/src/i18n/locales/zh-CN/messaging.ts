@@ -61,6 +61,45 @@ export default {
       }
     },
     "turnFailure": {
+      "reply": {
+        "quota": {
+          "lead": "我的模型账号",
+          "cause": "额度用完",
+          "tail": "了，"
+        },
+        "rateLimited": {
+          "lead": "我的模型账号被",
+          "cause": "限流",
+          "tail": "了，"
+        },
+        "modelUnavailable": {
+          "lead": "我用的",
+          "cause": "模型不可用",
+          "tail": "，"
+        },
+        "network": {
+          "lead": "我和模型服务的",
+          "cause": "连接断开",
+          "tail": "了，"
+        },
+        "timeout": {
+          "lead": "模型",
+          "cause": "响应超时",
+          "tail": "，"
+        },
+        "authentication": {
+          "lead": "我的模型账号",
+          "cause": "没有授权",
+          "tail": "，"
+        },
+        "one": "这条没回上，",
+        "many": "刚才的消息没回上，",
+        "changeModel": "换个模型再发我一次。",
+        "afterRecovery": "恢复后再发我一次。",
+        "tryAgain": "再发我一次试试。",
+        "openSession": "打开会话",
+        "sessionUnavailable": "找不到这个 Agent 的会话。"
+      },
       "card": {
         "appUnavailable": "应用不可用",
         "deliveryRejected": "消息未送达",
@@ -146,6 +185,7 @@ export default {
     "loadFailedRetry": "重试",
     "loadFailedStale": "无法加载最新的聊天记录，以下为之前加载的内容。",
     "loadFailedTitle": "无法加载聊天记录",
+    "loadingMessages": "正在读取消息…",
     "management": {
       "actionFailed": "{{action}}失败：{{reason}}",
       "clear": "清空",
@@ -385,7 +425,7 @@ export default {
   "attachmentView": {
     "types": {"pdf": "PDF 文档", "word": "Word 文档", "excel": "Excel 表格", "presentation": "演示文稿", "text": "文本", "markdown": "Markdown 文档", "csv": "CSV 表格", "html": "网页", "json": "JSON 文档", "archive": "压缩文件", "image": "图片", "audio": "音频", "video": "视频"},
     "fileGone": "文件已删除",
-    "fileVersion": "第 {{n}} 版",
+    "readOnly": "只读",
     "fileExpired": "文件已过期",
     "originalExpired": "原图已过期，只剩这张缩略图",
     "fileMissing": "已失效",
@@ -412,7 +452,6 @@ export default {
     "uploading": "正在上传",
     "notUploaded": "尚未上传完成",
     "uploadFailed": "上传失败，点按重试", "uploadOriginalChanged": "没发出去：文件在上传完成前被改动或删除了，请重新发送",
-    "newerInFolder": "文件夹里有新版",
     "retry": "重试"
   },
   "dispatchPick": {
@@ -1138,8 +1177,5 @@ export default {
     "pathConflict": "此文件夹已属于其他项目，请选择其他文件夹。",
     "stateChanged": "项目状态已变化，请重新确认。",
     "failed": "操作未完成，请检查文件夹访问权限和项目群权限后重试。"
-  },
-  "filePill": {
-    "picked": "选自第 {{version}} 版"
   }
 } as const;

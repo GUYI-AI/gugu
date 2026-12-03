@@ -1,4 +1,4 @@
-import { globalStyle, style } from '@vanilla-extract/css';
+import { globalStyle, style, type StyleRule } from '@vanilla-extract/css';
 import { popupShadow, popupSurface } from '@session-ui/styles/recipes/popup-surface.css';
 import { vars } from '@session-ui/theme/core/contract/contract.css';
 import { tokenVars } from '@session-ui/theme/tokens.css';
@@ -58,8 +58,7 @@ export const menuLabel = style({
   },
 });
 
-export const menuItem = style({
-  position: 'relative',
+const menuItemLayout = {
   display: 'flex',
   cursor: 'default',
   alignItems: 'center',
@@ -72,6 +71,11 @@ export const menuItem = style({
   fontSize: tokenVars.textSm,
   outline: 'none',
   userSelect: 'none',
+} satisfies StyleRule;
+
+export const menuItem = style({
+  position: 'relative',
+  ...menuItemLayout,
   selectors: {
     '&:focus': { backgroundColor: vars.surfaceHover, color: vars.foreground },
     '&[data-inset]': { paddingLeft: '2rem' },
@@ -90,18 +94,7 @@ globalStyle(`${menuItem} svg`, { pointerEvents: 'none', flexShrink: 0 });
 globalStyle(`${menuItem} svg:not([class*='size-'])`, { width: '1rem', height: '1rem' });
 
 export const menuSubTrigger = style({
-  display: 'flex',
-  cursor: 'default',
-  alignItems: 'center',
-  gap: '0.5rem',
-  borderRadius: tokenVars.radiusSm,
-  paddingLeft: '0.5rem',
-  paddingRight: '0.5rem',
-  paddingTop: '0.375rem',
-  paddingBottom: '0.375rem',
-  fontSize: tokenVars.textSm,
-  outline: 'none',
-  userSelect: 'none',
+  ...menuItemLayout,
   selectors: {
     '&:focus': { backgroundColor: vars.surfaceHover, color: vars.foreground },
     '&[data-inset]': { paddingLeft: '2rem' },
@@ -114,7 +107,7 @@ export const menuSubTrigger = style({
 globalStyle(`${menuSubTrigger} svg`, { pointerEvents: 'none', flexShrink: 0 });
 globalStyle(`${menuSubTrigger} svg:not([class*='size-'])`, { width: '1rem', height: '1rem' });
 
-export const menuCheckboxItem = style({
+const menuChoiceItem = {
   position: 'relative',
   display: 'flex',
   cursor: 'default',
@@ -135,32 +128,13 @@ export const menuCheckboxItem = style({
     '&[data-inset]': { paddingLeft: '2rem' },
     '&[data-disabled]': { pointerEvents: 'none', opacity: 0.5 },
   },
-});
+} satisfies StyleRule;
+
+export const menuCheckboxItem = style(menuChoiceItem);
 globalStyle(`${menuCheckboxItem} svg`, { pointerEvents: 'none', flexShrink: 0 });
 globalStyle(`${menuCheckboxItem} svg:not([class*='size-'])`, { width: '1rem', height: '1rem' });
 
-export const menuRadioItem = style({
-  position: 'relative',
-  display: 'flex',
-  cursor: 'default',
-  alignItems: 'center',
-  gap: '0.5rem',
-  borderRadius: tokenVars.radiusSm,
-  paddingTop: '0.375rem',
-  paddingBottom: '0.375rem',
-  paddingRight: '2rem',
-  paddingLeft: '0.5rem',
-  fontSize: tokenVars.textSm,
-  outline: 'none',
-  userSelect: 'none',
-  color: vars.foregroundMuted,
-  selectors: {
-    '&[data-checked]': { color: vars.foreground, backgroundColor: vars.surfaceSelected },
-    '&:focus': { backgroundColor: vars.surfaceHover, color: vars.foreground },
-    '&[data-inset]': { paddingLeft: '2rem' },
-    '&[data-disabled]': { pointerEvents: 'none', opacity: 0.5 },
-  },
-});
+export const menuRadioItem = style(menuChoiceItem);
 globalStyle(`${menuRadioItem} svg`, { pointerEvents: 'none', flexShrink: 0 });
 globalStyle(`${menuRadioItem} svg:not([class*='size-'])`, { width: '1rem', height: '1rem' });
 

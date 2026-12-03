@@ -48,9 +48,8 @@ const REMOTE_ALLOWED_APP = new Set([
   'app.getElectronVersion',
   'app.readUserFile',
   'app.readUserImageDataUrl',
-  // The assistant's books belong to this host and signed-in owner, including when read on a phone.
 ]);
-const REMOTE_DENIED_EXTENSIONS = /^extensions\.(bindSurface|retargetSurface|invokeCommand|reportLayout|setAppState|programNotifiedElsewhere|downloadWorkingCopyFile|saveFile)$/;
+const REMOTE_DENIED_APPS = /^extensions\.(bindSurface|retargetSurface|invokeCommand|reportLayout|setAppState|programNotifiedElsewhere|downloadWorkingCopyFile|saveFile)$/;
 /** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */
 const REMOTE_DENIED_CHANNELS = new Set(['sessions.reportSessionsOnScreen']);
 
@@ -58,7 +57,7 @@ const remoteInvokePolicy: FrameInvokePolicy = (channel) => {
   const namespace = channel.split('.', 1)[0] ?? '';
   if (REMOTE_DENIED_NAMESPACES.has(namespace) || REMOTE_DENIED_CHANNELS.has(channel)) return false;
   if (namespace === 'app') return REMOTE_ALLOWED_APP.has(channel);
-  return !REMOTE_DENIED_EXTENSIONS.test(channel);
+  return !REMOTE_DENIED_APPS.test(channel);
 };
 
 /**

@@ -34,10 +34,12 @@ export function machineNotice(input: {
   deviceId?: string;
   translate: Translate;
 }): MachineNoticeSpec | null {
-  const { connection, label, dials, translate } = input;
-  const update = input.serverUpdate;
+  const { connection, label, dials, translate, serverUpdate: update, signIn, deviceId } = input;
   const versionNotice = machineNoticeLabel(input.notices, label ?? '', translate, { connection, protocolOnly: true, serverUpdate: update });
-  if (versionNotice) return versionNoticeSpec(versionNotice, input.notices, update);
+  if (versionNotice) {
+    const updateNotice = input.notices?.some(notice => notice.kind === 'desktop-too-old') ? undefined : update;
+    return { title: versionNotice, tier: updateNotice && updateNotice.state !== 'failed' ? 'info' : 'error', waiting: updateNotice?.state === 'downloading', delayed: false };
+  }
   if (connection === 'connected' || connection === 'disconnected') return null;
   const trying = connection === 'connecting' || connection === 'reconnecting';
   // 第一次拨不算「重试」;连上过的机器断了,拨的每一次都是。
@@ -48,31 +50,12 @@ export function machineNotice(input: {
     // 离线 / 休眠 / 正在连只是那台此刻用不了;叫醒没成、要先登录、版本太旧是要人知道、可能要人去做点什么的事。
     tier: machineBlockIsStatus(connection, input.signInExpiredAt) ? 'info' : 'error',
     waiting: trying || connection === 'waking' || connection === 'updating',
-    action: machineNoticeAction(connection, input, translate),
+    action: connection === 'sign-in' && signIn ? { label: translate('remoteHost.signIn'), onClick: signIn }
+      : deviceId && isSshAttention(connection) ? {
+          label: translate('remoteHost.ssh.settings'), onClick: () => openDeviceRecovery(deviceId),
+        } : undefined,
     delayed: trying,
   };
-}
-
-/** The server or this desktop is too old: updating it, or not. */
-function versionNoticeSpec(
-  title: string,
-  notices: readonly ServerMachineNotice[] | undefined,
-  update: DeviceServerUpdate | undefined,
-): MachineNoticeSpec {
-  const updateNotice = notices?.some(notice => notice.kind === 'desktop-too-old') ? undefined : update;
-  return { title, tier: updateNotice && updateNotice.state !== 'failed' ? 'info' : 'error', waiting: updateNotice?.state === 'downloading', delayed: false };
-}
-
-/** The notice's one action: sign in first, or open the machine's SSH settings. */
-function machineNoticeAction(
-  connection: HostConnectionState | null,
-  input: { signIn?: () => void; deviceId?: string },
-  translate: Translate,
-): MachineNoticeSpec['action'] {
-  return connection === 'sign-in' && input.signIn ? { label: translate('remoteHost.signIn'), onClick: input.signIn }
-    : input.deviceId && isSshAttention(connection) ? {
-        label: translate('remoteHost.ssh.settings'), onClick: () => openDeviceRecovery(input.deviceId!),
-      } : undefined;
 }
 
 const noticeKey = (deviceId: string) => `machine:${deviceId}`;
@@ -160,6 +143,5 @@ export function useMachineNotice(deviceId: string | null, label: string, spec: M
     }, CONNECTING_NOTICE_DELAY_MS);
     pending.set(deviceId, { spec, timer });
     // 按提示的内容重跑:spec 每次渲染都是新对象,signature 才是变没变。translate 只在切换语言时换(use-session-messages),
-    // 那时 signature 也变了;列上它,「已连上」那句才说新语言。
-  }, [deviceId, signature, translate]);
+      }, [deviceId, signature, translate]);
 }

@@ -1,5 +1,5 @@
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import type { SessionDirectoryRow } from '@/session/shared/remote-sessions/session-directory'
+import type { SessionDirectoryRow } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 export type NativeUnreadTarget = {
   deviceId: string | null

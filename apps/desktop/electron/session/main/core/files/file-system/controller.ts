@@ -14,7 +14,7 @@ import {
   resolveWorkspacePath,
 } from './workspace-file-policy';
 import { isAbsoluteMachinePath, joinMachinePath } from '../path-utils';
-import { createChatFolderPreview, createDocumentPreview, createPreview, createRemotePreview, previewAssetsChanged, releasePreview, setPreviewDocument, type PreviewFailureCopy } from '../preview-protocol';
+import { createChatFolderPreview, createDocumentPreview, createPreview, createRemotePreview, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles, type PreviewFailureCopy } from '../preview-protocol';
 import {
   createWorkspaceUploads,
   readWorkspaceChunk,
@@ -22,11 +22,8 @@ import {
   type WorkspaceWriteChunk,
 } from '../workspace-transfer';
 
-import { createAttachmentUploads } from '../attachment-uploads';
 import { changedOnItsMachine, machineStreams, workspaceFileRange } from '../machine-file-streams';
-import type { AttachmentUploadSpec, AttachmentUploadChunk } from '@gugu/session-core/session-record/contract';
 
-const attachmentUploads = createAttachmentUploads();
 const uploads = createWorkspaceUploads();
 /** watchDirectory 的租约:id → 撤掉它。 */
 const directoryWatches = new Map<string, () => void>();
@@ -55,14 +52,7 @@ async function resolveWorkspaceFiles(projectId: string, workspaceId: string) {
   return ok({ env, fileSystem: env.fileSystem });
 }
 
-export const workspaceFileSystemController = createRPCController({
-  /** 已授权读出的群正文:没有项目、目录或文件系统权限。 */
-  createDocumentPreview: async (documentHtml: string) => ok(createDocumentPreview(documentHtml)),
-  /** A document in a chat's folder, previewed with the files beside it (its place read here, as the signed-in person). */
-  createChatFolderPreview: async (itemId: string, documentHtml: string, failureCopy: PreviewFailureCopy) => {
-    const created = await createChatFolderPreview(itemId, documentHtml, failureCopy);
-    return created ? ok(created) : err({ type: 'not_found' as const, message: 'This document is not in a chat folder you can read' });
-  },
+const workspaceFileMethods = {
   readExternalFile: async (
     projectId: string,
     workspaceId: string,
@@ -203,36 +193,6 @@ export const workspaceFileSystemController = createRPCController({
       log.warn('Streamed read of a file on another machine failed', { deviceId, type, error: String(error) });
       return err({ type, message: (error as Error)?.message ?? String(error) });
     }
-  },
-
-  attachmentUploadBegin: async (projectId: string, workspaceId: string, request: AttachmentUploadSpec) => {
-    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    return transfer(() => attachmentUploads.begin(resolved.data.env.path, request));
-  },
-
-  attachmentUploadStatus: async (projectId: string, workspaceId: string, request: AttachmentUploadSpec) => {
-    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    return transfer(() => attachmentUploads.status(resolved.data.env.path, request));
-  },
-
-  attachmentUploadWrite: async (projectId: string, workspaceId: string, request: AttachmentUploadChunk) => {
-    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    return transfer(() => attachmentUploads.write(resolved.data.env.path, request));
-  },
-
-  attachmentUploadCommit: async (projectId: string, workspaceId: string, request: AttachmentUploadSpec) => {
-    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    return transfer(() => attachmentUploads.commit(resolved.data.env.path, request));
-  },
-
-  attachmentUploadAbort: async (projectId: string, workspaceId: string, request: AttachmentUploadSpec) => {
-    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    return transfer(() => attachmentUploads.abort(resolved.data.env.path, request));
   },
 
   /** #6264 按块写一份文件(从别的电脑上传 / 在别的电脑上存大文件),最后一段落盘并核版本。 */
@@ -497,4 +457,15 @@ export const workspaceFileSystemController = createRPCController({
     if (!made.success) return err({ type: 'fs_error' as const, message: fileErrorToMessage(made.error) });
     return ok({ path: target.data.path });
   },
+};
+
+export const createWorkspaceFileSystemController = (chatFiles: () => Promise<ChatPreviewFiles>) => createRPCController({
+  /** 已授权读出的群正文:没有项目、目录或文件系统权限。 */
+  createDocumentPreview: async (documentHtml: string) => ok(createDocumentPreview(documentHtml)),
+  /** A document in a chat's folder, previewed with the files beside it (its place read here, as the signed-in person). */
+  createChatFolderPreview: async (itemId: string, documentHtml: string, failureCopy: PreviewFailureCopy) => {
+    const created = await createChatFolderPreview(itemId, documentHtml, failureCopy, await chatFiles());
+    return created ? ok(created) : err({ type: 'not_found' as const, message: 'This document is not in a chat folder you can read' });
+  },
+  ...workspaceFileMethods,
 });

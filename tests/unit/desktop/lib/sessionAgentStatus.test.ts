@@ -8,7 +8,7 @@ vi.mock('@/lib/agentPresenceMobx', () => ({
   observedAgentPresence: () => ({ reading: presence.reading, presentation: presentAgentStatus({ reading: presence.reading, reachability: presence.reachability }) }),
 }))
 
-const { sessionStatusLook: sessionStatusLook } = await import('@/lib/sessionAgentStatus')
+const { sessionStatusLook: sessionStatusLook } = await import('@/lib/agents/sessionAgentStatus')
 const row = (unseen: boolean) => sessionStatusLook({ agentUserId: 'agent-1', reading: null, unseen, hostOnline: true })
 
 /** NOTIFY-N15: a task row of an identified agent is bold when its turn is done and the task is unseen. */

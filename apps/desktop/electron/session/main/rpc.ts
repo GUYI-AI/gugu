@@ -6,18 +6,18 @@ import { automationsController } from './core/automations/controller';
 import { browserController } from './core/browser/controller';
 import { sessionController } from './core/sessions/controller';
 import { editorBufferController } from './core/editor/controller';
-import { extensionsController } from './core/extensions/controller';
+import { appLabel, appMcpServers, appMcpTools, appsController, enabledAppSkills } from './core/apps/library-contributions';
 import { machineFilesController } from './core/files/controller';
 import { machineController } from './core/machine/controller';
-import { workspaceFileSystemController } from './core/files/file-system/controller';
+import { createWorkspaceFileSystemController } from './core/files/file-system/controller';
 import { gitRepositoryController } from './core/git/repository/controller';
 import { gitWorktreeController } from './core/git/worktree/controller';
 import { githubController } from './core/github/controller';
 import { integrationsController } from './core/integrations/controller';
 import { issueController } from './core/issues/controller';
-import { mcpController } from './core/mcp/controller';
-import { mcpLibraryController } from './core/mcp-library/controller';
-import { skillLibraryController } from './core/skill-library/controller';
+import { createMcpController } from './core/mcp/controller';
+import { createMcpLibraryController } from './core/mcp-library/controller';
+import { createSkillLibraryController } from './core/skill-library/controller';
 import { previewServersController } from './core/preview-servers/controller';
 import { projectController } from './core/projects/controller';
 import { promptLibraryController } from './core/prompt-library/controller';
@@ -46,7 +46,7 @@ export const rpcRouter = createRPCRouter({
   appSettings: appSettingsController,
   providerSettings: providerSettingsController,
   browser: browserController,
-  extensions: extensionsController,
+  extensions: appsController,
   gitRepository: gitRepositoryController,
   pty: ptyController,
   // #6264 别的机器上的「编程」会话:经 SSH 直连那台机器的终端(只给用 SSH 装上的机器)。
@@ -65,9 +65,9 @@ export const rpcRouter = createRPCRouter({
   sessionCreate: sessionCreateController,
   sessions: sessionController,
   terminals: terminalsController,
-  mcp: mcpController,
-  mcpLibrary: mcpLibraryController,
-  skillLibrary: skillLibraryController,
+  mcp: createMcpController(appLabel),
+  mcpLibrary: createMcpLibraryController({ servers: appMcpServers, tools: appMcpTools }),
+  skillLibrary: createSkillLibraryController(enabledAppSkills),
   pullRequests: pullRequestController,
   viewState: viewStateController,
   search: searchController,
@@ -78,7 +78,7 @@ export const rpcRouter = createRPCRouter({
   usage: usageController,
   workspace: createRPCNamespace({
     gitWorktree: gitWorktreeController,
-    files: workspaceFileSystemController,
+    files: createWorkspaceFileSystemController(() => import('./core/apps/app-files').then(({ documentPlace, besideDocument }) => ({ documentPlace, besideDocument }))),
     editor: editorBufferController,
   }),
 });

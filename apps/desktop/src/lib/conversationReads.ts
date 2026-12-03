@@ -1,7 +1,10 @@
 import type { ImMessageBatch, ImMessageRange } from '../session/shared/core/im-messages'
 import { chatDb } from './supabase'
 import { messageFromChannelRow } from './channelMessageRow'
-import { channelMessageWrite, readConversationEvent, ROOM_KINDS, type NumberedEvent, type RoomVersions } from './conversationChannel'
+import {
+  channelMessageWrite, readConversationEvent, requireConversationCount as count, requireConversationRecord as record,
+  ROOM_KINDS, type NumberedEvent, type RoomVersions,
+} from './conversationChannel'
 import { ingestMessages, readMessageCoverage } from './messageIngest'
 
 /**
@@ -15,15 +18,6 @@ const OPEN_RANGES = 50
 /** open_chat answers this many newest main-stream messages when the local tail is behind. */
 const OPEN_LATEST = 30
 
-function record(value: unknown, what: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${what} is malformed`)
-  return value as Record<string, unknown>
-}
-function count(raw: Record<string, unknown>, field: string, what: string): number {
-  const value = raw[field]
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`${what} requires a numeric ${field}`)
-  return value
-}
 function rows(value: unknown, what: string): unknown[] {
   if (!Array.isArray(value)) throw new Error(`${what} is not a list`)
   return value

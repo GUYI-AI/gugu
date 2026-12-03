@@ -1,6 +1,6 @@
 import { getCurrentAuthUserId } from '../supabase'
 import { i18n } from '@/i18n'
-import { CHAT_MEDIA_BUCKET } from '../publicMedia'
+import { CHAT_MEDIA_BUCKET } from '../files/publicMedia'
 import { clearGroupAvatar, setGroupAvatar } from '@gugu/core/cloud/groupAdmin'
 import { currentGroupAdmin } from '../groupAdmin'
 import { dataClient } from '../supabase'

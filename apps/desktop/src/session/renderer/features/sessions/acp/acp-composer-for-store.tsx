@@ -29,7 +29,7 @@ import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt } from './ses
 import { inlineImageOrder, inlineImageTurnText } from './inline-image-turn';
 import { continueSessionTurn } from './continue-session-turn';
 import { reloadWorkingModel } from './reload-working-model';
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
+import type { TurnFile } from '@gugu/session-core/session-record/contract';
 import type {
   ComposerAgentOption,
   ComposerAttachment,
@@ -61,9 +61,9 @@ import { scheduleSlotShown, SessionScheduleSlot } from '../session-schedule-chip
 import { sessionComposerFrameLiftClassName, sessionComposerTrayClassName, sessionComposerTrayStyle } from '../session-composer-styles';
 import { useSessionSchedules } from '@renderer/features/automations/use-session-schedules';
 import { toComposerPermission } from './composer-permission';
-import { useHostAskBand } from '@renderer/features/extensions/use-session-host-ask';
-import { SessionHostQuestion } from '@renderer/features/extensions/session-host-question';
-import { SessionPasswordRequest } from '@renderer/features/extensions/session-password-request';
+import { useHostAskBand } from '@renderer/features/apps/use-session-host-ask';
+import { SessionHostQuestion } from '@renderer/features/apps/session-host-question';
+import { SessionPasswordRequest } from '@renderer/features/apps/session-password-request';
 import { useComposerAttachActions, useComposerAttachments } from './use-composer-attachments';
 import { useComposerMentions, useComposerSlashItems } from './use-composer-mentions';
 import { useAgents } from '@renderer/lib/stores/use-agents';
@@ -212,7 +212,7 @@ export const ComposerForStore = observer(function ComposerForStore({
    * 那一件的 chip 上写着为什么、能重试。正文在等的时候留在输入框里,❌ 先清掉再说。
    */
   const sendWhenReady = useCallback(
-    async (value: string, deliver: (text: string, files: TurnFileRef[], annotations?: TurnAnnotation[]) => void | Promise<void>) => {
+    async (value: string, deliver: (text: string, files: TurnFile[], annotations?: TurnAnnotation[]) => void | Promise<void>) => {
       if (sendingRef.current) return;
       sendingRef.current = true;
       const annotated = annotationDraft.items;
@@ -572,7 +572,8 @@ export const ComposerForStore = observer(function ComposerForStore({
     () => Object.keys(store.modelOptions ?? startupOwnOptions ?? {}),
     [store.modelOptions, startupOwnOptions]
   );
-  const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, runningPlatformModel);
+  const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, runningPlatformModel,
+    composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel }));
 
   const planForOption = useCallback((id: string) => planModelSwitch({
     selection: composerModelSelection(id),
@@ -586,7 +587,7 @@ export const ComposerForStore = observer(function ComposerForStore({
 
   const canSwitchDuringReply = !store.isTransient
     && store.session?.sessionState.current().lifecycle === 'working'
-    && !!store.session?.activeTurn.current();
+    && !!store.runningTurn;
   const lockedForTurn = !canSwitchDuringReply && store.modelLockedForTurn(providerCapabilities?.acp.liveSettings?.model);
   const sessionModelOptions = useMemo(() => {
     // 能力声明还没到 ⇒ 还答不出「哪些能当场换」:❌ 不拿「未声明」去判(那会把整张菜单暂时置灰)。
@@ -776,7 +777,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     const selection = composerModelSelection(model);
     const source = selection.source === 'platform' ? 'platform' : 'own';
     const label = sessionModelOptions?.[model]?.name ?? selection.modelId;
-    const reply = store.session?.sessionState.current().lifecycle === 'working' ? store.session.activeTurn.current() : null;
+    const reply = store.session?.sessionState.current().lifecycle === 'working' ? store.runningTurn : null;
     writingModel.current = true;
     try {
       if (reply) toast({ tier: 'info', title: translate('chat.modelSwitchContinuing', { model: label }), position: 'bottom-right' });
@@ -801,7 +802,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   // a switch made while replying (`applyReload` with its id, 1b361b96). The MCP, permission and manual restarts still ask.
   const restartOntoModel = useCallback((target: RestartTarget) => {
     const reply = !store.isTransient && store.session?.sessionState.current().lifecycle === 'working'
-      ? store.session.activeTurn.current() : null;
+      ? store.runningTurn : null;
     if (reply) toast({ tier: 'info', title: translate('chat.modelSwitchContinuing', { model: target.label }), position: 'bottom-right' });
     return applyReload(target, reply?.id);
   }, [store, translate, applyReload]);
@@ -836,7 +837,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       const plan = planForOption(optionId);
       const session = store.session;
       const reply = !store.isTransient && session?.sessionState.current().lifecycle === 'working'
-        ? session.activeTurn.current() : null;
+        ? store.runningTurn : null;
       if (reply && (plan.kind === 'hot' || plan.kind === 'reload')) {
         const source = composerModelSelection(optionId).source === 'platform' ? 'platform' : 'own';
         const label = sessionModelOptions?.[optionId]?.name ?? runtimeModelId(plan.modelId) ?? plan.modelId;

@@ -1,6 +1,6 @@
 import { handoffNativeComposer } from '../nativeComposerHandoff'
 import { APP_COMPOSE_EVENT, APP_SHOW_SESSION_EVENT, type AppComposeDetail } from '@/session/shared/extensions/app-runtime-protocol'
-import type { SessionDirectoryRow } from '@/session/shared/remote-sessions/session-directory'
+import type { SessionDirectoryRow } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { readMobileShell } from '@/hooks/useMobileShell'
 
 export function composeChatDraft(detail: AppComposeDetail) {
@@ -13,7 +13,7 @@ export async function composeSessionDraft(row: Pick<SessionDirectoryRow, 'sessio
   }
   const [{ openLink }, { getProjectManagerStore }, { composeWhenOpen }] = await Promise.all([
     import('@/lib/guguLinks'), import('@/session/renderer/features/projects/stores/project-selectors'),
-    import('@/session/renderer/features/extensions/compose-in-session'),
+    import('@/session/renderer/features/apps/compose-in-session'),
   ])
   // Opened the one way a session is opened, then the draft in its composer.
   const requestArgs: [] | [string] = groupParticipantRequestId ? [groupParticipantRequestId] : []

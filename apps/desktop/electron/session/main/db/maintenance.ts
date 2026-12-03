@@ -15,14 +15,6 @@ function runWorker(job: MaintenanceJob): Promise<MaintenanceReading[]> {
   });
 }
 
-function rememberLegacyTargets(readings: MaintenanceReading[], targets: MaintenanceTarget[], identities: Set<string>): void {
-  for (const reading of readings) {
-    if (reading.result?.state !== 'legacy') continue;
-    const target = targets.find(candidate => candidate.path === reading.path);
-    if (target) identities.add(target.identity);
-  }
-}
-
 /** start() installs only a timer. No DB open, page reading or worker on boot. */
 export function createDatabaseMaintenance(options: {
   idle(): boolean;
@@ -58,17 +50,20 @@ export function createDatabaseMaintenance(options: {
       schedule();
       return;
     }
-    control = beginDatabaseMaintenance();
+    const jobControl = control = beginDatabaseMaintenance();
     running = (async () => {
       let reclaimed = false;
       try {
-        const readings = await (options.run ?? runWorker)({ targets, cancellation: control!.buffer });
-        rememberLegacyTargets(readings, targets, legacyIdentities);
+        const readings = await (options.run ?? runWorker)({ targets, cancellation: jobControl.buffer });
+        for (const reading of readings) {
+          const legacyTarget = reading.result?.state === 'legacy' ? targets.find(target => target.path === reading.path) : undefined;
+          if (legacyTarget) legacyIdentities.add(legacyTarget.identity);
+        }
         reclaimed = readings.some(reading => reading.result?.state === 'reclaimed');
         options.report(readings);
       }
       catch (error) { options.report([{ path: '', error: String(error) }]); }
-      finally { control?.release(); control = undefined; running = undefined; schedule(reclaimed ? 1_000 : DATABASE_IDLE_MS); }
+      finally { jobControl.release(); control = undefined; running = undefined; schedule(reclaimed ? 1_000 : DATABASE_IDLE_MS); }
     })();
   };
   return {

@@ -7,11 +7,7 @@ import { replica, useReplica } from '@/lib/replica'
 
 export type { GroupNotificationRules } from './groupNotificationRuleModel'
 
-/**
- * Existing member-scoped SELECTs only. A visible topic is not necessarily a joined topic: absent rows stay unknown,
- * except one case the backend settles before delivery: in a topic, an @ of a source-line member who has no row of their
- * own joins them at the column default (chat.join_topic_participants), so `joinOnMention` lists who that applies to.
- */
+// Members visible only on a topic's source line get the default row on @ via chat.join_topic_participants.
 async function readGroupNotificationRules(chatId: string): Promise<GroupNotificationRules> {
   const [members, chat]: [
     PostgrestSingleResponse<{ user_id: string; notification_level: string }[]>,
@@ -24,17 +20,15 @@ async function readGroupNotificationRules(chatId: string): Promise<GroupNotifica
   if (chat.error) throw chat.error
   if (!chat.data) throw new Error('Chat notification scope is unavailable')
   const levels: Record<string, NotificationLevel> = {}
-  for (const row of members.data ?? []) {
-    if (!['all', 'important', 'none'].includes(row.notification_level)) throw new Error('Invalid member notification level')
-    levels[row.user_id] = row.notification_level as NotificationLevel
+  for (const { user_id, notification_level } of members.data ?? []) {
+    if (notification_level !== 'all' && notification_level !== 'important' && notification_level !== 'none') throw new Error('Invalid member notification level')
+    levels[user_id] = notification_level
   }
-  const joinOnMention: string[] = []
-  if (chat.data.kind === 'topic' && chat.data.source_chat_id) {
-    const source: PostgrestSingleResponse<{ user_id: string }[]> = await chatDb.from('chat_members').select('user_id').eq('chat_id', chat.data.source_chat_id)
-    if (source.error) throw source.error
-    for (const row of source.data ?? []) if (levels[row.user_id] === undefined) joinOnMention.push(row.user_id)
-  }
-  return { creatorId: chat.data.creator_user_id, levels, joinOnMention }
+  const { creator_user_id: creatorId, kind, source_chat_id: sourceId } = chat.data
+  if (kind !== 'topic' || !sourceId) return { creatorId, levels, joinOnMention: [] }
+  const source: PostgrestSingleResponse<{ user_id: string }[]> = await chatDb.from('chat_members').select('user_id').eq('chat_id', sourceId)
+  if (source.error) throw source.error
+  return { creatorId, levels, joinOnMention: (source.data ?? []).filter(row => !Object.hasOwn(levels, row.user_id)).map(row => row.user_id) }
 }
 
 const groupNotificationRules = replica({ name: 'groupNotificationRules', scope: 'account',

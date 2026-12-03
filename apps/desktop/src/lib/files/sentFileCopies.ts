@@ -8,12 +8,12 @@ import { createManagedSource } from '@gugu/session-wire/util'
 export const THUMB_GC_MS = 30 * 60_000
 
 type SentFile = { file: Blob; messageId: string; previewUrl: string; picture?: LocalPicture; releasePreview: () => void; committedKey?: string }
-type LocalCopy = { file: Blob; messages: Map<string, SentFile>; task?: boolean }
+type LocalCopy = { file: Blob; messages: Map<string, SentFile> }
 const bySource = new Map<string, LocalCopy>()
 const sending = new Map<string, { sent: SentFile; lease: PendingLease<SentFile> }>()
 
 const keyOf = (source: AttachmentSource): string | null =>
-  source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}@${source.version}` : source.kind === 'message' ? `msg:${source.messageId}` : null
+  source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}` : source.kind === 'message' ? `msg:${source.messageId}` : null
 
 function localCopy(key: string, file: Blob): LocalCopy {
   let copy = bySource.get(key)
@@ -25,7 +25,7 @@ function localCopy(key: string, file: Blob): LocalCopy {
 }
 
 // The outbox and visible thumbnails hold the same display address. The receipt adds an alias for the
-// committed version. Releasing the last holder starts the usual idle retention, including on a chat switch.
+// committed address. Releasing the last holder starts the usual idle retention, including on a chat switch.
 function createSentFiles() {
   return createManagedSource<string, SentFile, SentFile>({
     key: id => id,
@@ -39,7 +39,7 @@ function createSentFiles() {
           const copy = bySource.get(key)
           if (!copy || copy.messages.get(sent.messageId) !== sent) continue
           copy.messages.delete(sent.messageId)
-          if (!copy.messages.size && !copy.task) bySource.delete(key)
+          if (!copy.messages.size) bySource.delete(key)
         }
         sent.releasePreview()
       })
@@ -52,11 +52,6 @@ let files = createSentFiles()
 export function holdSentFile(messageId: string, file: Blob, previewUrl: string, picture?: LocalPicture, releasePreview = () => URL.revokeObjectURL(previewUrl)): void {
   const sent = { file, previewUrl, picture, messageId, releasePreview }
   sending.set(messageId, { sent, lease: files.acquire(messageId, sent) })
-}
-
-/** A new task's attachment, named before it is placed. */
-export function holdSentItem(itemId: string, version: number, file: Blob): void {
-  localCopy(`item:${itemId}@${version}`, file).task = true
 }
 
 export function sentFileCopy(source: AttachmentSource): Blob | null {

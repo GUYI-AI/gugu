@@ -27,6 +27,20 @@ function readStoredSession(raw: string): Session {
 const sameSession = (left: Session, right: Session): boolean =>
   left.user.id === right.user.id && left.access_token === right.access_token && left.refresh_token === right.refresh_token
 
+/** Local iOS exit also retires a refresh already committing for this exact login. */
+function sameIOSLogin(left: Session, right: Session): boolean {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios' || left.user.id !== right.user.id) return false
+  const scope = (session: Session): string | null => {
+    try {
+      const claims = JSON.parse(atob(session.access_token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: unknown; session_id?: unknown }
+      return claims.sub === session.user.id && typeof claims.session_id === 'string'
+        && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(claims.session_id) ? claims.session_id : null
+    } catch { return null }
+  }
+  const id = scope(left)
+  return id !== null && id === scope(right)
+}
+
 function ordered<T>(work: () => Promise<T>): Promise<T> {
   const result = storageTail.then(work)
   storageTail = result.then(() => undefined, () => undefined)
@@ -115,7 +129,7 @@ export const mainAuthSessionStorage = {
         const result = await nativeAuthStorage.get({ key: MAIN_AUTH_STORAGE_KEY })
         if (result.value === null) throw new Error('Native auth storage is uninitialized during cleanup')
         const current = readEnvelope(result.value)
-        if (current.session && !sameSession(current.session, session)) throw new Error('Persisted auth session changed before cleanup')
+        if (current.session && !sameSession(current.session, session) && !sameIOSLogin(current.session, session)) throw new Error('Persisted auth session changed before cleanup')
         if (current.session) await nativeAuthStorage.write({ key: MAIN_AUTH_STORAGE_KEY, value: JSON.stringify({ state: 'RETIRED_EMPTY' }) })
         cleanLegacyStorage()
       } else {

@@ -72,7 +72,7 @@ const verbs = {
       if (!found) throw new Error(`Unknown test file: ${id}`);
       return { type: 'binary', entry: found, blob: async () => image, close: () => {} };
     },
-    readVersion: async () => file, onChanged: () => () => {}, upload, replace, remove, showSelection: reported,
+    onChanged: () => () => {}, upload, replace, remove, showSelection: reported,
     list: async () => folderEntries,
   },
 };

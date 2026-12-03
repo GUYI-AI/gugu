@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { delimiter } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { hydrateLoginShellPath, loginShellEnvSnapshot, loginShellProbeArgs, refreshUserPath } from '../../../../apps/desktop/electron/shellPath'
 
@@ -15,6 +16,44 @@ describe('login shell probe args', () => {
 
   it('bash / zsh / fish keep -lic', () => {
     for (const shell of ['/bin/bash', '/bin/zsh', '/usr/bin/fish', '/bin/sh']) expect(loginShellProbeArgs(shell)[0]).toBe('-lic')
+  })
+
+  it('passes a scrubbed copy of the AppImage environment to the login shell probe', () => {
+    const appDir = '/fixtures/appimage-root'
+    const env: NodeJS.ProcessEnv = {
+      SHELL: '/bin/bash',
+      APPDIR: appDir,
+      APPIMAGE: '/home/user/gugu.AppImage',
+      PATH: ['/custom/bin', appDir + '/usr/bin', '/usr/bin'].join(delimiter),
+      PYTHONPATH: appDir + '/python',
+      LC_ALL: 'C',
+      DISABLE_AUTO_UPDATE: 'false',
+    }
+
+    const result = hydrateLoginShellPath({
+      platform: 'linux',
+      env,
+      probe: (_shell, _args, captured) => {
+        expect(captured).not.toBe(env)
+        expect(captured).toEqual({
+          SHELL: '/bin/bash',
+          PATH: ['/custom/bin', '/usr/bin'].join(delimiter),
+          LC_ALL: 'C',
+          DISABLE_AUTO_UPDATE: 'true',
+          ZSH_TMUX_AUTOSTART: 'false',
+          ZSH_TMUX_AUTOSTARTED: 'true',
+        })
+        return '\x1f/usr/bin\x1f\x1f'
+      },
+    })
+
+    expect(result.hydrated).toBe(true)
+    expect(env).toMatchObject({
+      APPDIR: appDir,
+      APPIMAGE: '/home/user/gugu.AppImage',
+      PYTHONPATH: appDir + '/python',
+      DISABLE_AUTO_UPDATE: 'false',
+    })
   })
 
   const realShell = (path: string) =>

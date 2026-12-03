@@ -8,23 +8,22 @@ import { canonicalPath, inWorkingCopy } from '@gugu/session-core/files';
 import { events } from '@main/lib/events';
 import { normalizeBrowserUrl } from '@shared/browser';
 import { fileUrlToMachinePath } from '@shared/preview/remote-page-url';
-import { claimedSuffixes, declaredContexts, extensionTabKind, parseExtensionTabKind } from '@shared/extensions/manifest';
+import { claimedSuffixes, declaredContexts, extensionTabKind, parseExtensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest';
 import { fileOpenersFor } from '@shared/extensions/file-openers';
 import {
   sessionOpenBrowserInPaneChannel,
   sessionCancelBrowserAcquireChannel,
   sessionOpenBrowserInPaneResultChannel,
-  sessionOpenExtensionInPaneChannel,
-  sessionOpenExtensionInPaneResultChannel,
+  sessionOpenAppInPaneChannel,
+  sessionOpenAppInPaneResultChannel,
   sessionOpenFileInPaneChannel,
   sessionOpenFileInPaneResultChannel,
 } from '@shared/events/appEvents';
-import { extensionsService } from '../../extensions/extensions-root';
 import { recordSessionOutput } from '../session-outputs';
 import {
   REMOTE_PANE_PAGE_NOT_FILE,
   describePageOutsideWorkspace,
-  REMOTE_PANE_NO_EXTENSIONS,
+  REMOTE_PANE_NO_APPS,
   remotePaneQueuedNote,
   describeOutsideWorkspace,
   type RemotePaneRoute,
@@ -99,6 +98,8 @@ export function setRemoteSessionViewers(viewers: RemoteSessionViewers | null): v
   remoteSessionViewers = viewers;
 }
 
+let appManifestOf: (id: string) => ExtensionManifest | undefined;
+export const setTabAppManifestReader = (read: typeof appManifestOf): void => { appManifestOf = read; };
 type OpenInTabIntent = 'preview' | 'pinned';
 /** 没人看着、已攒下:tab 下次有人打开这条会话时出现。 */
 type QueuedOpen = { opened: false; queued: true; intent: OpenInTabIntent; note: string };
@@ -129,7 +130,7 @@ export async function openFileInTab(
   const tabKind = action.app_tab ? claimingTab(action.app_tab.trim(), absolutePath) : undefined;
 
   if (remotePaneOpener) {
-    if (tabKind) throw new Error(REMOTE_PANE_NO_EXTENSIONS);
+    if (tabKind) throw new Error(REMOTE_PANE_NO_APPS);
     // 桌面那一格只读得到会话工作目录里的文件(远端工作区的边界):目录外的当场说清,❌ 推过去再开出一个打不开的 tab。
     if (!inWorkspace) throw new Error(describeOutsideWorkspace(workspace.path));
     const outcome = await remotePaneOpener.open(
@@ -196,10 +197,10 @@ export async function openSessionFileForApp(input: { projectId: string; sessionI
 function claimingTab(requestedKind: string, absolutePath: string): string {
   const parsed = parseExtensionTabKind(requestedKind);
   if (!parsed) throw new Error(`app_tab must be "<App id>.<tab name>": ${requestedKind}`);
-  const installed = extensionsService().list().extensions.find((entry) => entry.manifest.id === parsed.extensionId);
-  if (!installed) throw new Error(`no installed App with id: ${parsed.extensionId}`);
-  if (fileOpenersFor(absolutePath, [installed.manifest], 'session').some((opener) => opener.tabKind === requestedKind)) return requestedKind;
-  const tab = installed.manifest.contributes.tabs.find((entry) => entry.name === parsed.tabName);
+  const manifest = appManifestOf(parsed.extensionId);
+  if (!manifest) throw new Error(`no installed App with id: ${parsed.extensionId}`);
+  if (fileOpenersFor(absolutePath, [manifest], 'session').some((opener) => opener.tabKind === requestedKind)) return requestedKind;
+  const tab = manifest.contributes.tabs.find((entry) => entry.name === parsed.tabName);
   const claims = tab ? claimedSuffixes(tab, 'session') : [];
   throw new Error(`${requestedKind} does not open this file: in a session it opens ${claims.length > 0 ? claims.join(', ') : 'no files'}`);
 }
@@ -268,7 +269,7 @@ export async function openBrowserInTab(
 
   // A file of a group (`gugu-file://<itemId>`, 摩擦单 F10) is no page to load: the window opens it in its group, where
   // the person is taken — the same as a click on that link in the chat. It goes the browser request's way there, with the
-  // place a pill's link points at (`?v=`, `#…`) kept: the App that opens it is taken there too.
+  // place a pill's link points at (`#…`) kept: the App that opens it is taken there too.
   const resource = parseGuguLink(action.url);
   const url = resource ? action.url : canonicalFileUrl(normalizeOpenInTabUrl(action.url));
   if (remotePaneOpener) {
@@ -314,7 +315,7 @@ async function requireRemotePageFile(
   if (!stat.success || stat.data.type !== 'file') throw new Error(REMOTE_PANE_PAGE_NOT_FILE);
 }
 
-export async function openExtensionInTab(
+export async function openAppInTab(
   context: SessionCallerContext,
   action: Extract<SessionAction, { action: 'open_in_tab'; app_tab: string }>,
   signal?: AbortSignal,
@@ -331,11 +332,9 @@ export async function openExtensionInTab(
   if (!parsed) {
     throw new Error(`app_tab must be "<App id>.<tab name>": ${requestedKind}`);
   }
-  const installed = extensionsService()
-    .list()
-    .extensions.find((entry) => entry.manifest.id === parsed.extensionId);
-  if (!installed) throw new Error(`no installed App with id: ${parsed.extensionId}`);
-  const tab = installed.manifest.contributes.tabs.find((entry) => entry.name === parsed.tabName);
+  const manifest = appManifestOf(parsed.extensionId);
+  if (!manifest) throw new Error(`no installed App with id: ${parsed.extensionId}`);
+  const tab = manifest.contributes.tabs.find((entry) => entry.name === parsed.tabName);
   if (!tab) {
     throw new Error(`App ${parsed.extensionId} contributes no tab named: ${parsed.tabName}`);
   }
@@ -355,8 +354,8 @@ export async function openExtensionInTab(
       ? { opened: false, queued: true, app_tab: requestedKind, intent: action.intent, note: remotePaneQueuedNote(outcome) }
       : { opened: true, app_tab: requestedKind, intent: action.intent, ...tabHygiene(outcome.tabs) };
   }
-  const ack = await requestPaneOpen(sessionOpenExtensionInPaneResultChannel, 'App tab', (requestId) => {
-    events.emit(sessionOpenExtensionInPaneChannel, {
+  const ack = await requestPaneOpen(sessionOpenAppInPaneResultChannel, 'App tab', (requestId) => {
+    events.emit(sessionOpenAppInPaneChannel, {
       requestId,
       projectId: context.projectId,
       sessionId: context.sessionId,
@@ -375,14 +374,12 @@ export async function openExtensionInTab(
  */
 export async function openSessionAppPagesOfApp(
   target: { projectId: string; sessionId: string },
-  extensionId: string,
+  appId: string,
   signal?: AbortSignal,
 ): Promise<string[]> {
-  const installed = extensionsService()
-    .list()
-    .extensions.find((entry) => entry.manifest.id === extensionId);
-  if (!installed) throw new Error(`no installed App with id: ${extensionId}`);
-  const kinds = installed.manifest.contributes.tabs.filter((tab) => tab.perSession).map((tab) => extensionTabKind(extensionId, tab.name));
+  const manifest = appManifestOf(appId);
+  if (!manifest) throw new Error(`no installed App with id: ${appId}`);
+  const kinds = manifest.contributes.tabs.filter((tab) => tab.perSession).map((tab) => extensionTabKind(appId, tab.name));
   for (const tabKind of kinds) {
     // #1607 On a Gugu server the desktop showing this task draws it (or gets it when it opens the task).
     // Not bound to the program's call: once handed over, the desktop opens it whether or not that call is still running
@@ -391,8 +388,8 @@ export async function openSessionAppPagesOfApp(
       await remotePaneOpener.open(target.sessionId, { kind: 'app-tab', tabKind, ifAbsent: true }, 'pinned');
       continue;
     }
-    const here = requestPaneOpen(sessionOpenExtensionInPaneResultChannel, 'App tab', (requestId) => {
-      events.emit(sessionOpenExtensionInPaneChannel, { requestId, ...target, tabKind, intent: 'pinned', ifAbsent: true });
+    const here = requestPaneOpen(sessionOpenAppInPaneResultChannel, 'App tab', (requestId) => {
+      events.emit(sessionOpenAppInPaneChannel, { requestId, ...target, tabKind, intent: 'pinned', ifAbsent: true });
     }, signal);
     // A desktop task watched from another computer: that computer draws it too (the same hand-over as a server's).
     const elsewhere = remoteSessionViewers?.watching(target.sessionId)

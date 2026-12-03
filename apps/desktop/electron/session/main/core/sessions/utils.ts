@@ -85,6 +85,8 @@ export function mapSessionRowToSession(
   resume: boolean = false
 ): Session {
   const config = row.config;
+  const acp = config?.type === 'acp' ? config : undefined;
+  const agentStatus = parseAgentStatus(row.agentStatus);
   return {
     id: row.id,
     // The task's one name (session-name.ts): its identity's when bound, else its pending-bind record.
@@ -95,41 +97,12 @@ export function mapSessionRowToSession(
     ...(row.linkedIssue ? { linkedIssue: row.linkedIssue } : {}),
     ...(row.automationRunId ? { automationRunId: row.automationRunId } : {}),
     providerId: row.provider as AgentProviderId,
-    // @@@5597-permission-mode-survives-the-row — 落库的四档必须**读回来**。
-    //
-    // 这一格此前**整个缺席**:写入端(build-session-row)老老实实把 `permissionMode` 写进
-    // config,而这里 —— 行 → Conversation 的**唯一**映射器 —— 只摊了旁边那个旧布尔。
-    // 于是每一个从行上读档的消费者拿到的都是 `undefined`,而 `undefined` 会被下游当作
-    // 「这条会话没有显式选过档」,回落到只认布尔的老路:
-    //  · 终端腿 `local-session.ts` 的 argv 因此一个权限 flag 都不推 ⇒ claude 落 `default`
-    //    (只读),用户选的规划/编辑一个字节都没到达进程(#5597 的第三处病根,实测:选 plan
-    //    的 claude Code 腿 argv 上既没有 `--permission-mode plan` 也没有别的档位 flag);
-    //  · ACP 腿只在**新建那一刻**侥幸正确 —— renderer 的乐观 Conversation 自带这个字段;
-    //    一旦重开/重载走回这个映射器,档就没了。
-    // ⚠️ 布尔在旁边活着,正是它让这个缺席**不报错**:两个字段一个在一个不在,读起来像
-    //    「这条会话本来就只有布尔」。⇒ 写入端写了什么,读取端就必须读回什么。
+    // #5597 Reopen and reload use the persisted permission mode for both transports.
+    // @@@5597-permission-mode-survives-the-row The reader must restore the saved four-way mode.
+    // The legacy bool hid its omission: a terminal Claude plan had no permission flag and fell back to read-only,
+    // while ACP kept the mode only in the new optimistic row and lost it on reopen or reload.
     permissionMode: config?.permissionMode,
     providerSessionId: row.providerSessionId ?? undefined,
-    ...sessionModelFields(config),
-    ...sessionMcpFields(config),
-    initialQueue: initialQueueFromRow(row),
-    messageOutbox: row.providerSessionId === null ? config?.messageOutbox : undefined,
-    resume: resume,
-    lastInteractedAt: row.lastInteractedAt ?? null,
-    agentStatus: parseAgentStatus(row.agentStatus),
-    agentStatusDetail: parseAgentStatusDetail(row.agentStatusDetail, parseAgentStatus(row.agentStatus)),
-    agentStatusSeen: row.agentStatusSeen === 1,
-    ...(row.agentStatus === 'idle' || row.agentStatus === 'error' ? interruptedBy(row.id) : {}),
-    runtime: (row.runtime as SessionRuntime | null) ?? 'pty',
-    isPinned: row.isPinned === 1,
-    isPinnedToSidebar: row.isPinnedToSidebar === 1,
-    archivedAt: row.archivedAt ?? null,
-    ...sessionLineageFields(row, config),
-  };
-}
-
-function sessionModelFields(config: SessionRow['config']) {
-  return {
     providerSessionState: config?.providerSessionState,
     pendingRestart: config?.pendingRestart,
     model: runtimeModelId(config?.model),
@@ -137,27 +110,27 @@ function sessionModelFields(config: SessionRow['config']) {
     effort: config?.effort,
     fastMode: config?.fastMode,
     contextChoice: config?.contextChoice,
-  };
-}
-
-function sessionMcpFields(config: SessionRow['config']) {
-  return {
-    // MCP 会话级开关**只在 ACP 那一支上有**:pty 会话不经 ACP 拿 MCP,
-    // 所以那两个键没有加到 pty 配置里 —— 这里按 `type` 收窄,而不是给 pty 也补两个恒空的字段。
-    // ⚠️ 原样摊出来,❌ 不在这里把 `[]` 归一成 undefined:
-    //    `[]` = 用户决定过一台没关(会话仍要独占适配器),缺席 = 从没碰过。
-    mcpDisabledServers: config?.type === 'acp' ? config.mcpDisabledServers : undefined,
-    mcpToggleDecided: config?.type === 'acp' ? config.mcpToggleDecided : undefined,
-    mcpSessionServers: config?.type === 'acp' ? config.mcpSessionServers : undefined,
-    mcpSessionExtensions: config?.type === 'acp' ? config.mcpSessionExtensions : undefined,
-    contextUsage: config?.type === 'acp' ? config.contextUsage : undefined,
+    // ACP only. [] records an explicit choice that still needs a dedicated adapter.
+    // PTY has no ACP MCP switches. Preserve an explicit empty list so inheritance can distinguish it from absence.
+    mcpDisabledServers: acp?.mcpDisabledServers,
+    mcpToggleDecided: acp?.mcpToggleDecided,
+    mcpSessionServers: acp?.mcpSessionServers,
+    mcpSessionExtensions: acp?.mcpSessionExtensions,
+    contextUsage: acp?.contextUsage,
     libraryMcp: config?.libraryMcp,
     mcpSessionLibrary: config?.mcpSessionLibrary,
-  };
-}
-
-function sessionLineageFields(row: SessionRow, config: SessionRow['config']) {
-  return {
+    initialQueue: initialQueueFromRow(row),
+    messageOutbox: row.providerSessionId === null ? config?.messageOutbox : undefined,
+    resume,
+    lastInteractedAt: row.lastInteractedAt ?? null,
+    agentStatus,
+    agentStatusDetail: parseAgentStatusDetail(row.agentStatusDetail, agentStatus),
+    agentStatusSeen: row.agentStatusSeen === 1,
+    ...(row.agentStatus === 'idle' || row.agentStatus === 'error' ? interruptedBy(row.id) : {}),
+    runtime: (row.runtime as SessionRuntime | null) ?? 'pty',
+    isPinned: row.isPinned === 1,
+    isPinnedToSidebar: row.isPinnedToSidebar === 1,
+    archivedAt: row.archivedAt ?? null,
     parentSessionId: sessionParentId(row),
     spawnedBySessionId: sessionSpawnerId(row),
     spawnedByExtensionId: row.spawnedByExtensionId,
@@ -165,7 +138,7 @@ function sessionLineageFields(row: SessionRow, config: SessionRow['config']) {
     // 谱系两种 runtime 都有(spec session-fork-share「任意会话可 fork」),
     // ❌ 别再只读 pty 那一支:ACP 分叉会因此在侧栏丢掉「fork 自 ×」。
     forkedFrom: config?.forkedFrom,
-    forkFromProviderSessionId: config?.type === 'acp' ? config.forkFromProviderSessionId : undefined,
+    forkFromProviderSessionId: acp?.forkFromProviderSessionId,
     forkOnStartProviderSessionId: config?.forkOnStartProviderSessionId,
     providerSessionEndpoint: config?.providerSessionEndpoint,
     // Its one name: a bound task's pending-bind record is empty (session-name.ts).

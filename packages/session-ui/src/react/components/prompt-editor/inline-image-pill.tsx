@@ -38,14 +38,8 @@ export function InlineImageChip({ src, className, ...props }: { src?: string | n
   );
 }
 
-type InlineImageViewProps = Omit<NodeViewProps, 'node'> & {
-  node: Omit<NodeViewProps['node'], 'attrs'> & { attrs: Partial<InlineImageAttrs> };
-};
-
-export function InlineImagePill({ node, selected, extension }: InlineImageViewProps) {
-  const id = node.attrs.id as string;
-  const src = node.attrs.src as string | null;
-  const name = (node.attrs.name as string | null) ?? '';
+export function InlineImagePill({ node, selected, extension }: NodeViewProps) {
+  const { id, src, name } = node.attrs as InlineImageAttrs;
   // Portaled like every popup (portal-container.ts), so neither the editor's scroll box nor a stacking context around the
   // composer can clip or bury it; it then layers with the composer's menus by the one popup rule.
   const [preview, setPreview] = useState<{ left: number; bottom: number } | null>(null);

@@ -24,8 +24,8 @@ const CORNER: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'flex-start', zIndex: 'var(--z-pane-resident-chrome)', pointerEvents: 'none',
 };
 
-function report(extensionId: string, tabKind: string, shown: { chatId: string; collapsed: boolean } | null): void {
-  void rpc.extensions.reportConversationSurface({ extensionId, tabKind, tabId: DOCK, shown }).then((result) => {
+function report(appId: string, tabKind: string, shown: { chatId: string; collapsed: boolean } | null): void {
+  void rpc.extensions.reportConversationSurface({ extensionId: appId, tabKind, tabId: DOCK, shown }).then((result) => {
     if (!result.success) log.warn('App conversation surface report refused:', result.error);
   }, (error: unknown) => log.warn('App conversation surface report failed:', error));
 }
@@ -41,7 +41,7 @@ function report(extensionId: string, tabKind: string, shown: { chatId: string; c
  * panel as on the built-in's top row, the panel's state remembered on this computer. The App's page fills the panel, so a
  * page drawing its own top row (name, tabs) lines up with the built-in's; `panel.inset` tells it which corner to keep clear.
  */
-export function AppConversationFrame({ extensionId, tabKind }: {
+export function AppConversationFrame({ extensionId: appId, tabKind }: {
   extensionId: string;
   tabKind: string;
 }) {
@@ -49,24 +49,24 @@ export function AppConversationFrame({ extensionId, tabKind }: {
   const bridge = readAppConversationSurfaceBridge();
   const chatId = useSyncExternalStore(
     (listener) => bridge?.subscribe(listener) ?? (() => undefined),
-    () => bridge?.getSnapshot()[extensionId] ?? null,
+    () => bridge?.getSnapshot()[appId] ?? null,
   );
-  const collapsed = useAppConversationPanelCollapsed(extensionId);
+  const collapsed = useAppConversationPanelCollapsed(appId);
   // What main tells the App's pages (`gugu.bindings.onSurface`): drawn beside this conversation, the panel as it is; or not.
-  useEffect(() => report(extensionId, tabKind, chatId ? { chatId, collapsed } : null), [extensionId, tabKind, chatId, collapsed]);
-  useEffect(() => () => report(extensionId, tabKind, null), [extensionId, tabKind]);
+  useEffect(() => report(appId, tabKind, chatId ? { chatId, collapsed } : null), [appId, tabKind, chatId, collapsed]);
+  useEffect(() => () => report(appId, tabKind, null), [appId, tabKind]);
   const column = useCallback(
-    (element: HTMLDivElement | null) => readShellSlots()?.setSlot(appConversationSlotKey(extensionId), element),
-    [extensionId],
+    (element: HTMLDivElement | null) => readShellSlots()?.setSlot(appConversationSlotKey(appId), element),
+    [appId],
   );
 
   if (!chatId) return <AppPagePlace tabKind={tabKind} />;
-  const setCollapsed = (next: boolean) => setAppConversationPanelCollapsed(extensionId, next);
+  const setCollapsed = (next: boolean) => setAppConversationPanelCollapsed(appId, next);
   return (
     <div className="ta-app" data-panel={collapsed ? 'closed' : 'open'} data-testid="app-conversation-surface">
       <div className="ta-chat-col" data-testid="app-conversation-column">
         <AppChatTop chatId={chatId} panelOpen={!collapsed} onExpand={() => setCollapsed(false)} />
-        <div ref={column} className="ta-chat" data-app-conversation-slot={extensionId} />
+        <div ref={column} className="ta-chat" data-app-conversation-slot={appId} />
       </div>
       {collapsed ? null : (
         <section className="ta-panel" data-testid="app-conversation-panel">

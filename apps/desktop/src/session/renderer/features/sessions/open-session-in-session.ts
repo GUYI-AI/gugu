@@ -61,58 +61,42 @@ export function openSessionInSessionWhenReady({
   const paneReady = withoutWorkspace() ? () => false : sessionPaneReady(projectId, sessionId, { reviveArchived: false });
   return when(
     () => {
-      const session = sessionRegistry
-        .get(sessionId)
-        ?.sessions.get(sessionId);
+      const session = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
       return Boolean((paneReady() || withoutWorkspace()) && getSessionView(host?.projectId ?? projectId, host?.sessionId ?? sessionId) && session);
     },
-    () => showReadyConversation({ projectId, sessionId, host, onlyIfNoTabs, onReady }),
+    () => {
+      const session = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
+      if (!session) return;
+      const paneLayout = getSessionView(host?.projectId ?? projectId, host?.sessionId ?? sessionId)?.paneLayout;
+      if (paneLayout && (!onlyIfNoTabs || !paneLayout.groups.some(group => group.pane.tabOrder.length > 0))) {
+        const tabKind = sessionTabKind(session.data.runtime);
+        const existing = paneLayout.groups.flatMap(group => [...group.pane.entries.values()]
+          .filter(entry => entry.kind === tabKind && (entry.state as { sessionId?: string } | null)?.sessionId === sessionId)
+          .map(entry => ({ group, entry }))).at(0);
+        if (existing) {
+          paneLayout.setActiveGroup(existing.group.paneId);
+          existing.group.pane.setActiveTab(existing.entry.tabId);
+        } else paneLayout.open(tabKind, { sessionId, ...(host ? { projectId, ownerSessionId: sessionId } : {}) }, { from: null, intent: 'newTab' });
+      }
+      onReady?.();
+    },
     {
       timeout,
-      onError: (error) => reportOpenFailure(error, projectId, sessionId, onReady),
+      onError: (error: unknown) => {
+        console.error('[gugu] Timed out while opening a session-page session', {
+          projectId,
+          sessionId,
+          error,
+        });
+        // Already on screen (no onReady): SessionContentGate says loading, offline or the failure in place (❌ a toast over
+        // a page still saying it is loading). Placement held back until ready: nothing is on screen, this is the answer.
+        if (!onReady) return;
+        toast({
+          title: translateSessionMessage('sidebar.conversationNotOpenable'),
+          description: machineUnavailableLabel(projectId) ?? translateSessionMessage('sidebar.workspaceNotReady'),
+          variant: 'destructive',
+        });
+      },
     }
   );
-}
-
-function showReadyConversation({
-  projectId, sessionId, host, onlyIfNoTabs, onReady,
-}: Pick<OpenSessionInSessionOptions, 'projectId' | 'sessionId' | 'host' | 'onlyIfNoTabs' | 'onReady'>): void {
-  const session = sessionRegistry
-    .get(sessionId)
-    ?.sessions.get(sessionId);
-  if (!session) return;
-  const paneLayout = getSessionView(host?.projectId ?? projectId, host?.sessionId ?? sessionId)?.paneLayout;
-  if (!onlyIfNoTabs || !paneLayout?.groups.some((g) => g.pane.tabOrder.length > 0)) {
-    const existing = paneLayout?.groups.flatMap((group) => [...group.pane.entries.values()]
-      .filter((entry) => entry.kind === sessionTabKind(session.data.runtime) && (entry.state as { sessionId?: string } | null)?.sessionId === sessionId)
-      .map((entry) => ({ group, entry })))[0];
-    if (existing) {
-      paneLayout!.setActiveGroup(existing.group.paneId);
-      existing.group.pane.setActiveTab(existing.entry.tabId);
-      onReady?.();
-      return;
-    }
-    paneLayout?.open(
-      sessionTabKind(session.data.runtime),
-      { sessionId, ...(host ? { projectId, ownerSessionId: sessionId } : {}) },
-      { from: null, intent: 'newTab' }
-    );
-  }
-  onReady?.();
-}
-
-function reportOpenFailure(error: unknown, projectId: string, sessionId: string, onReady?: () => void): void {
-  console.error('[gugu] Timed out while opening a session-page session', {
-    projectId,
-    sessionId,
-    error,
-  });
-  // Already on screen (no onReady): SessionContentGate says loading, offline or the failure in place (❌ a toast over
-  // a page still saying it is loading). Placement held back until ready: nothing is on screen, this is the answer.
-  if (!onReady) return;
-  toast({
-    title: translateSessionMessage('sidebar.conversationNotOpenable'),
-    description: machineUnavailableLabel(projectId) ?? translateSessionMessage('sidebar.workspaceNotReady'),
-    variant: 'destructive',
-  });
 }

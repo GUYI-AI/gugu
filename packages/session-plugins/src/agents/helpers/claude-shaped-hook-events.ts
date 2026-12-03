@@ -6,6 +6,19 @@ import { defaultHookEventParser } from '@gugu/session-core/agents/plugins/helper
  * 这里只放逐字相同的那几段;各家自己的分支(等人、Stop 的后台任务、登录失效……)仍在各家 hooks.ts。
  */
 
+export const claudeShapedManagedHookEvents = {
+  SessionStart: 'session',
+  UserPromptSubmit: 'start',
+  PreToolUse: 'start',
+  PostToolUse: 'tool-use',
+  PostToolUseFailure: 'error',
+  PermissionRequest: 'notification',
+  Notification: 'notification',
+  Stop: 'stop',
+  SessionEnd: 'stop',
+  StopFailure: 'error',
+} as const;
+
 /**
  * `StopFailure` 代替 Stop 到达:失败类别与细节进 `message`,成为 error 的原因。
  * `error` 由调用方先验过(各家报错串带自己的名字),这里只拼形状。

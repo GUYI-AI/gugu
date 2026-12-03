@@ -30,7 +30,7 @@ import {
 import { Switch } from '@/components/ui/Switch';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
-import { PRODUCT_NAME } from '@shared/app-identity';
+import { PRODUCT_NAME } from '@renderer/lib/app-identity';
 import {
   BROWSER_ISOLATED_PROFILE_ID,
   DEFAULT_BROWSER_PROFILE_ID,

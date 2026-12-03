@@ -16,8 +16,8 @@ vi.mock('../../../../apps/desktop/src/components/appSlot/phoneApps', () => ({
     market: { onRefreshed: () => () => {}, refresh: async () => ({ outcome: 'unchanged' }) },
   },
 }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions')>(),
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps')>(),
   useInstalledApps: () => ({ state: 'value', stale: false, error: null, value: { manifests: [manifest], unreadable: null, isEnabled: () => true, isPreinstalled: () => false, mainTabOf: () => null } }),
 }))
 // The catalog's reading, as the page reads it (`useReplica(phoneMarketCatalog, …)`).
@@ -39,7 +39,7 @@ vi.mock('../../../../apps/desktop/src/components/settings/AppsSection', () => ({
 vi.mock('../../../../apps/desktop/src/components/settings/PhoneAppManage', () => ({
   PhoneAppManage: ({ onViewInMarket }: { onViewInMarket: () => void }) => createElement('button', { 'data-testid': 'manage', onClick: onViewInMarket }),
 }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/panel/app-product-page', () => ({
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/panel/app-product-page', () => ({
   AppProductPage: ({ onBack, backLabel }: { onBack: () => void; backLabel?: string }) => createElement('button', { 'data-testid': 'product', onClick: onBack }, backLabel ?? 'market'),
 }))
 

@@ -118,7 +118,7 @@ export function appSearchText(manifest: ExtensionManifest): string {
   ].join('\n');
 }
 
-export function matchesExtensionQuery(manifest: ExtensionManifest, query: string): boolean {
+export function matchesAppQuery(manifest: ExtensionManifest, query: string): boolean {
   return queryWords(query).length === 0 || queryScore(query, appSearchText(manifest)) > 0;
 }
 
@@ -129,7 +129,7 @@ export function matchesExtensionQuery(manifest: ExtensionManifest, query: string
  * emoji or a CJK character must not be cut in half. Falls back to the first
  * code point where `Intl.Segmenter` is unavailable.
  */
-export function extensionMonogram(name: string): string {
+export function appMonogram(name: string): string {
   const trimmed = name.trim();
   if (trimmed === '') return '?';
   if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {

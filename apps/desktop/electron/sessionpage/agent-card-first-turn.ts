@@ -28,7 +28,7 @@ interface AgentCardFirstTurnInput {
   chatId: string
   messageId: string
   text: string
-  files?: import('@gugu/session-core/session-record/contract').TurnFileRef[]
+  files?: import('@gugu/session-core/session-record/contract').TurnFile[]
   deviceId: string
   machineLabel: string
   senderIdentities: Map<string, GuguIdentity>

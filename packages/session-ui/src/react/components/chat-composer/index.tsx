@@ -1,99 +1,8 @@
 /**
- * ChatComposer —— 任务会话的输入区。
- *
- * # `data-slot` 词汇表（#3334 W2）
- *
- * `data-slot` 在本仓是**对外契约**，不是标注：chrome 已有 163 个，CSS 与测试正按它们选元素。
- * ⇒ 这批名字自本次落地起就是契约，改名要走 deprecation，不能就地改字符串。
- * 判据：`tests/composer-slot-contract-source-3334.test.ts`（源码层，进 CI 闸）
- *      + `tests/browser/composer-slot-contract-3334.test.tsx`（真 DOM，`session-browser`）。
- * ⚠️ 本行原写「不进闸，见 #3434」——**那是假的**：#3436 已把两个 browser project 接进必需闸
- * （`ci.yml` 的 `pnpm test:browser`）。两条判据都进闸，区别在覆盖的失败种类，不在谁进闸。
- *
- * 参照物是 assistant-ui 的 `elements-composer`（上游 660 行，我们 1100+ 行，是它的超集）。
- * 逐元素对照见 design notes #74–#85。
- * **「上游对应名」为 `—` 的是我们自己的概念**——下一个人拿它去上游 registry 里对不上时，
- * 那一列直接说明这不是抄错了。
- *
- * ## 规则：slot 名只描述真实存在的元素；没有元素就没有名字
- *
- * | 我们的 slot | 是哪个元素 | 上游对应名 | 归属 |
- * |---|---|---|---|
- * | `composer` | 最外层根 | `composer` | 共同词汇 |
- * | `composer-bar` | 输入卡片本体（`composerShell`） | `composer-bar` | 共同词汇 |
- * | `composer-input` | 编辑器区（含 @提及 / 斜杠弹层） | `composer-input` | 共同词汇 |
- * | `composer-toolbar` | 底排工具栏 | `composer-toolbar` | 共同词汇 |
- * | `composer-attachments` | 附件缩略图条 | `composer-attachments` | 共同词汇 |
- * | `composer-attachment` | 单个附件块 | `composer-attachment` | 共同词汇 |
- * | `composer-actions-start` | 工具栏左组（附件 + 权限档） | `composer-actions` ⚠️ | 解剖不同 |
- * | `composer-actions-end` | 工具栏右组（用量/agent/模型/发送） | `composer-actions` ⚠️ | 解剖不同 |
- * | `composer-effort` | 模型触发器内就地显示的推理强度 | — | 我们的 |
- * | `composer-model` | 包住模型触发器+面板的结构槽(`display:contents`) | `model-selector-trigger` ⚠️ | 解剖不同 |
- * | `composer-model-icon` | 一行左边那枚**厂商 logo** | `ModelIcon`(无 slot) | 共同解剖 |
- * | `composer-model-name` | 一行第一段:模型名 | — | 我们的 |
- * | `composer-effort-row` | 面板底部的「思考」那一段 | `model-selector-effort` | 共同词汇 |
- * | `composer-effort-value` | 那一段的读数:当前生效的档名 | — | 我们的 |
- * | `composer-effort-indicator` | 滑杆上走过的那一段填充 | — | 我们的 |
- * | `composer-effort-tick` | 滑杆上的一个刻点(一档一个) | — | 我们的 |
- * | `composer-permission-mode` | 权限档选择器的触发内容 | — | 我们的 |
- * | `data-permission-mode-id` | 权限档触发器/选项的稳定 item id（native 或 Gugu 档） | — | 稳定 DOM 合同 |
- * | `composer-queued-prompts` | 排队消息条 | — | 我们的 |
- * | `composer-permission-request` | ACP 权限请求条 | — | 我们的 |
- * | `composer-notice` | 通知条（stop reason 等） | — | 我们的 |
- *
- * ⚠️ `composer-actions-start` / `-end`：上游只有**一个** `composer-actions`，我们是左右两组
- * （Codex 版式）。两个都叫 `composer-actions` 会让选择器有歧义，而歧义选择器会长出
- * 「随便抓到哪个都算过」的判据。**没有**为了容纳上游那个名字新建包裹节点 ——
- * `composer-toolbar` 天然是两组的共同祖先，上游「一组 actions」的概念仍可表达。
- * 为了容纳一个名字而增加一个节点，和设一个空槽是同一个错误，且更难发现。
- *
- * ## 上游有、我们没有 —— 不设空槽
- *
- * `composer-voice` / `composer-voice-button`：我们没有语音管线（全仓实测 0 命中，
- * 见对照表 §2.9）。没有 DOM 就不给名字。
- *
- * ## 有面但不在上表里的两类
- *
- * **① primitive 渲染的控件不在这里命名**：附件 + 号、发送/停止、用量圆环、agent 选择器、
- * 模型触发器都由 `Button` / `Combobox.Trigger` / `DropdownMenu.Trigger` / `Popover.Trigger`
- * 渲染，而这些 primitive **先写自己的 `data-slot` 再 `{...props}` 展开**
- * （`primitives/button/index.tsx:19,21`）⇒ 调用点传 `data-slot` 会**静默顶掉**它们自己的那个。
- * 实测代价：第一版 W2 把 composer 里的 `dropdown-menu-trigger` 顶没了，而
- * `composer-model-menu-3249.test.tsx:72` 与 `composer-surface-3334.test.tsx:122` 正按它选元素
- * （后者用 `?.click()`，选不中不报错，红出现在几十行外「模型面板没打开」上）。
- * ⇒ 它们靠**结构 slot 限定作用域**定位，不覆盖：
- *   `[data-slot="composer-actions-end"] [data-slot="composer-model"] [data-slot="combobox-trigger"]`（模型触发器）
- *   `[data-slot="composer-actions-start"] [data-slot="button"]`（附件 + 号）
- *
- * ⚠️ 2026-09-05 模型触发器从 `DropdownMenu` 换成了 `Combobox`(套上游那版的搜索+过滤+分组),
- * 所以它现在报的是 `combobox-trigger`。而 `composer-actions-end` 里**有两颗** combobox 触发器
- * (agent 与模型),光靠 `combobox-trigger` 已经不唯一 —— 这正是 `composer-model` 这个
- * `display:contents` 结构槽存在的理由(上游自己也有一个 `model-selector-trigger` slot)。
- *
- * ### 这四个上游名字**现在没有**，以及为什么（缺席也需要一个写下来的理由）
- *
- * | 上游 slot | 我们的控件 | 现在怎么定位 |
- * |---|---|---|
- * | `composer-attach` | 附件 + 号 | `[data-slot="composer-actions-start"] [data-slot="button"]` |
- * | `composer-send` | 发送 / 停止键 | `[data-slot="composer-actions-end"] [data-slot="button"]` |
- * | `composer-context` | 用量圆环 | `[data-slot="composer-actions-end"] [data-slot="popover-trigger"]` |
- * | `composer-model-trigger` | 模型触发器 | `[data-slot="composer-actions-end"] [data-slot="composer-model"] [data-slot="combobox-trigger"]` |
- *
- * ❌ **不是漏了，是不能。** 给它们同名 slot 必然顶掉 primitive 自己的那个（上一段的实测），
- * 而作用域定位零基础设施改动、不造节点、不吃掉任何既有选择器，是满足需求的最小实现。
- * 要真正拿到这四个名字，得先修 primitive 的契约（让它合并而不是被顶掉）——
- * 那是 **#3486**，不是这张 PR。#3486 落地后这张表应当重审。
- *
- * ⚠️ 顺带记一笔实测（服务 #3486）：**截至 2026-08-12，走 TS AST 扫全仓 236 个 JSX `data-slot`
- * 属性（阳性对照：总数 236 ≠ 0，扫描器没瞎），没有任何调用点在向 primitive 传 `data-slot`**
- * ——非 primitive 目录里写 `button` /
- * `dropdown-menu-trigger` 这类名字的，全都是**原生 `<button>` 上的定义处**（如
- * `features/sidebar/sidebar-primitives.tsx:91`、`features/sessions/pane-empty-state.tsx:132`），
- * 不是调用点覆盖。⇒ 这个洞真实存在但**尚未被踩中**，本 PR 的第一版差点成为第一例。
- *
- * **② prompt history 没有 slot，因为它没有 DOM**：它是 `prompt-history-keymap.ts` 里的
- * 纯函数 + keymap，一个元素都不渲染（对照：同目录 `mention.ts` 有 render/element，因为它真有 pill）。
- * 它是一条按键**行为**，不是一个面。
+ * Session composer. The data-slot names are CSS and test contracts.
+ * Keep the start and end action groups distinct. Locate primitive triggers through
+ * their enclosing slots, such as composer-model, so the primitive keeps its own slot.
+ * Contract tests cover both source declarations and mounted DOM.
  */
 import { Button } from '@session-ui/react/primitives/button';
 import { cx } from '@session-ui/styles/utilities/cx';
@@ -133,12 +42,6 @@ export type {
 export type { ContextUsage } from './context-usage-indicator';
 export type { ComposerQueuedPrompt } from './queued-prompts-band';
 
-// ── 拆出去的几块（#4981 A1）─────────────────────────────────────────────────────
-//
-// `index.tsx` 在 `scripts/im-architecture-migration-gate.json` 的 `migrationProduction`
-// 逐文件名单里（按精确路径匹配），该类别有净增行数上限；同目录的新文件不在名单里。
-// ⇒ 与渲染主体无关的东西（数据形状、纯函数、两个自成一体的控件）搬到隔壁，
-//   **公开 API 仍从这里 re-export**，外部调用点一个都不用改。
 export type {
   ComposerAgentOption,
   ComposerAttachment,
@@ -206,7 +109,6 @@ import { ComposerModelMenu, resolveComposerModelPanel } from './composer-model-m
 import { ComposerAgentLoading, ComposerAgentSelector } from './composer-agent-selector';
 import { usePhoneComposer } from './use-phone-composer';
 import './phone-composer.css';
-// ── Props ─────────────────────────────────────────────────────────────────────
 
 export type ComposerQueuedPromptEdit = { id: string; text: string; originalDraftText: string; pending?: boolean };
 
@@ -232,15 +134,9 @@ export interface ChatComposerProps {
   agentOptionsLoading?: boolean;
   selectedAgent?: string;
   onAgentChange?: (agentId: string) => void;
-  /**
-   * 点了一个带 `action` 的 agent 行(目前只有没装的 agent → 去安装)。宿主决定这一步做什么;
-   * composer 只知道「这一行的点击不是选中」。
-   */
+  /** The host handles an agent row's action, such as installing it. */
   onAgentAction?: (agentId: string) => void;
-  /**
-   * True once the session has history (any prompt sent). ACP cannot switch
-   * agents mid-conversation, so the trigger becomes a disabled icon button.
-   */
+  /** Once a prompt is sent, ACP locks the agent and the trigger becomes a disabled icon. */
   agentLocked?: boolean;
   /** The conversation header already identifies an agent that cannot be changed. */
   hideLockedAgent?: boolean;
@@ -262,10 +158,7 @@ export interface ChatComposerProps {
   /** A passing fact shown inside the open model menu only; unlike `modelSettingNotice` it does not replace the trigger. */
   modelMenuNotice?: string;
   onModelMenuOpen?: () => void;
-  /**
-   * 拿不到模型时「模型」那一行放什么。设了它,面板即使一个模型都没有也照常打开 ——
-   * 否则触发器整颗消失,用户连「为什么没有模型」都无处可问。
-   */
+  /** Shows the model unlock row and keeps the panel available when there are no models. */
   modelUnlock?: ComposerModelUnlock | null;
   /** 点了那枚标签。宿主决定这一步做什么;composer 只知道「这一行的点击不是选中」。 */
   onModelUnlock?: (anchor?: HTMLElement) => void;
@@ -278,10 +171,7 @@ export interface ChatComposerProps {
   effortOptions?: Record<string, ComposerEffortOption> | null;
   selectedEffort?: string;
   onEffortChange?: (effortId: string) => void;
-  /**
-   * Level the agent would pick for itself when none is armed. Named in the 「默认」 row so the
-   * unset state still says what will happen, rather than leaving the user to guess.
-   */
+  /** The agent's automatic level, displayed in the Default row. */
   defaultEffort?: string;
   /** The level the person picked by hand; only it follows a model switch (see `ComposerModelMenu`). */
   pickedEffort?: string;
@@ -305,100 +195,54 @@ export interface ChatComposerProps {
   onInputChange?: (text: string) => void;
   /** Called after a mention node is inserted. Raw insertText entries do not trigger this. */
   onMentionInsert?: (item: MentionItem) => void;
-  /**
-   * Called instead of onSubmit when the user attempts to send while the
-   * session is actively working (isWorking === true). Lets the host queue,
-   * confirm interruption, or otherwise resolve the conflict.
-   * When absent, submit attempts while working are silently ignored.
-   */
+  /** Handles sends while working, e.g. queue or confirm interruption. Omission blocks the send. */
   onSubmitWhileWorking?: (text: string) => void | Promise<void>;
   onStop?: () => void;
   onAttach?: () => void;
-  /**
-   * The session's context-window usage, for the toolbar ring. `null`: a session with no usage yet (the ring shows the
-   * model's window, empty, next to the model); not given: no session yet (a new task's composer), so no ring.
-   */
+  /** Toolbar context usage. Null shows an empty ring for an existing session; omission hides it. */
   contextUsage?: ContextUsage | null;
   contextThresholds?: ComposerContextThresholds;
 
-  /**
-   * Host-controlled attachment list. By default the composer creates image
-   * attachments itself from drag-drop and forwards them via `onAttachmentsChange`.
-   * Hosts can override image handling with `onImageFilesDropped`.
-   */
+  /** The host's attachment list. The composer adds dropped images unless the host owns image handling. */
   attachments?: ComposerAttachment[];
   /** Host-owned context attachments, displayed beside the regular attachment strip. */
   attachmentExtra?: React.ReactNode;
   /** Automatic-send waiting hint, displayed beside the attachment chips. */
   attachmentStatus?: string;
   onAttachmentsChange?: (next: ComposerAttachment[]) => void;
-  /**
-   * Called with pasted or dropped image files before the default data-url attachment path.
-   * When supplied, the host owns uploading and adding preview attachments.
-   */
+  /** Lets the host handle pasted and dropped images instead of the data-URL path. */
   onImageFilesDropped?: (files: File[], source?: 'paste' | 'drop') => void;
-  /**
-   * Images are placed in the text where they were pasted, dropped or attached (a chip with a thumbnail), not on the
-   * attachment strip. The text then carries each one's place as a marker (`inlineImageParts`): only for hosts that send it.
-   * Not on the phone capsule: its photo tiles are where a photo is edited and its quality chosen.
-   */
+  /** Places images at their draft markers. Phone capsules retain their photo tiles and quality controls. */
   inlineImages?: boolean;
   onAttachmentQualityChange?: (id: string) => void;
   attachmentQualityLocked?: boolean;
-  /**
-   * Called whenever files are dropped onto the composer.
-   * The host should resolve real filesystem paths and insert non-image files
-   * as path mentions via the `editorApiRef` (using `insertMention`).
-   */
+  /** Given: each attachment chip has a 「只读」 toggle (off by default); read-only is decided when the message is sent. */
+  onAttachmentReadOnlyChange?: (id: string) => void;
+  /** Hands ordinary files to the host for filesystem path mentions. */
   onFilesDropped?: (files: File[]) => void;
-  /**
-   * 拖进来的是**文件夹**时走这里,❌ 不进附件通道:文件夹没有可读的字节,
-   * 附件管线对它只能静默失败;宿主应把它的绝对路径放进正文(譬如经 `editorApiRef`
-   * 插一枚 `file` 提及)。未提供时文件夹回落进 `onFilesDropped`(旧行为,仅供未迁移宿主)。
-   * `entries` 与 `files` 一一对应:会话在别的机器上时,宿主据此读出文件夹里的东西传过去(#6264)。
-   */
+  /** Receives directory files and matching entries for remote transfer. Otherwise directories go to onFilesDropped. */
   onDirectoriesDropped?: (files: File[], entries: FileSystemDirectoryEntry[]) => void;
 
-  /**
-   * 应用内部拖拽(不是 OS 文件)的载荷类型 —— 宿主用 `DataTransfer` 上的自定义 MIME 认领它。
-   * 列在这里的类型,输入框不碰(❌ 不会被 ProseMirror 当文本插进正文),整条交给 `onDataDropped`。
-   */
+  /** Custom MIME types the host handles before ProseMirror can insert text. */
   dataDropTypes?: readonly string[];
-  /**
-   * 落下了一次 `dataDropTypes` 认领的拖拽。宿主自己决定它变成什么 —— 譬如把一条会话行
-   * 变成一枚 @ 提及(经 `editorApiRef.insertMention`)。
-   */
+  /** Accepts the complete drag payload when its MIME type is claimed by dataDropTypes. */
   onDataDropped?: (dataTransfer: DataTransfer) => void;
 
-  /**
-   * Optional ref forwarded to the inner PromptEditor imperative API, giving
-   * the host access to `insertMention` (and focus/clear/getText).
-   */
+  /** Forwards the editor's imperative API, including mention insertion. */
   editorApiRef?: React.Ref<PromptEditorRef>;
 
-  /**
-   * 用户点了附件条上的一枚 chip —— 宿主拿它开预览对话框(#5269)。
-   * 只有手上真有可看内容的 chip 才点得开(`attachmentPreviewKind`),所以宿主这里不必再判类型。
-   */
+  /** Opens the preview for a chip with viewable content. */
   onViewAttachment?: (att: ComposerAttachment, cell: HTMLElement) => void;
   /** 点了失败 chip 上的「重试」(只对 `retryable` 的 chip 出现)。 */
   onRetryAttachment?: (id: string) => void;
 
-  /**
-   * Preferred: typed provider for @ mention suggestions.
-   * When both `mentionProvider` and `queryMentions` are provided,
-   * `mentionProvider` takes precedence.
-   */
+  /** Typed mention provider, preferred when both suggestion APIs are supplied. */
   mentionProvider?: ContextMentionProvider;
   /** Optional host renderer for inline mention pill icons. */
   renderMentionIcon?: RenderMentionIcon;
   /** Legacy: async callback returning @ mention suggestions for the given query. */
   queryMentions?: (query: string) => Promise<MentionItem[]>;
-  /**
-   * This session's already-sent prompts, oldest first, for ↑↓ recall in the editor
-   * (behavior session-page「键盘导航」). Read on the keypress, so hosts may derive it from a live
-   * transcript. Omit to leave ↑↓ as plain caret movement.
-   */
+  /** Sent prompts, oldest first, read at each recall keypress. Omission leaves arrow keys to the caret. */
   getPromptHistory?: () => readonly string[];
   /** Async callback returning / command suggestions for the given query. */
   queryCommands?: (query: string) => Promise<CommandItem[]>;
@@ -406,11 +250,7 @@ export interface ChatComposerProps {
   onCommand?: (item: CommandItem) => void;
   /** Session-state notice shown flush above the input (e.g. ACP stop reasons). */
   notice?: ComposerNotice | null;
-  /**
-   * Pending ACP permission request to show in the band above the input.
-   * When present, the notice band is replaced by the permission band.
-   * Pass null/undefined when no request is pending.
-   */
+  /** A pending ACP request takes precedence over the notice band. */
   permissionRequest?: ComposerPermissionRequest | null;
   /** Total number of queued permission requests. Drives the "1 of N" counter. */
   permissionQueueCount?: number;
@@ -430,10 +270,7 @@ export interface ChatComposerProps {
   onDeleteQueuedPrompt?: (id: string) => void;
   onReorderQueuedPrompts?: (ids: string[]) => void;
   onSendQueuedPromptNow?: (id: string) => void;
-  /**
-   * 这一框此刻不是发消息而是新任务:框整张换成那件事的色,`leading` 那枚标签
-   * 排在输入行的最前面、紧挨占位文字。
-   */
+  /** Styles the composer for a new task and permits a leading input label. */
   tone?: 'task';
   leading?: React.ReactNode;
   /** Host-owned context chips inside the input, without replacing the mounted editor. */
@@ -441,7 +278,6 @@ export interface ChatComposerProps {
   className?: string;
 }
 
-// ── Main component ────────────────────────────────────────────────────────────
 
 type ComposerInteraction = ReturnType<typeof useComposerInteraction>;
 type EditorRef = React.RefObject<PromptEditorRef | null>;
@@ -489,7 +325,6 @@ function useComposerInteraction(props: ChatComposerProps) {
   const handlePastedText = (text: string) => handleComposerTextPaste(text, disabled, onFilesDropped);
   const handlePaste = (event: React.ClipboardEvent<HTMLDivElement>) => pasteComposerFiles(event, props, attachments);
 
-  // ── Drag-and-drop ───────────────────────────────────────────────────────────
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -603,9 +438,7 @@ function useComposerAttachments(
   inlineImages: boolean,
   queueEdit: ComposerQueuedPromptEdit | null,
 ) {
-  const {
-    onAttachmentsChange, onViewAttachment,
-  } = props;
+  const { onAttachmentsChange, onViewAttachment } = props;
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
   // ── Inline images ───────────────────────────────────────────────────────────
@@ -705,51 +538,34 @@ async function submitComposerFromPhone(text: string, submit: ChatComposerProps['
   }
 }
 
-/**
- * 超长的纯文本粘贴自己变成一个 `.txt` 文件(#5269,owner 2026-09-08 的预期)。
- *
- * 走 `onFilesDropped` —— 与「把一个 .txt 拖进来」完全同一条路,所以每个宿主已有的编码方式
- * (chat 附件 / 绝对路径 mention)照旧成立,这里不替它们选。宿主没有那个口子就**放行**:
- * 拦下一段收不走的文字 = 用户的话凭空消失,比让它长一点糟得多。
- *
- * 返回 true 才算收走 —— 这个签名由 `PromptEditor.onPasteText` 定,它在 ProseMirror 插入
- * **之前**问,是唯一拦得住的时机(见那个 prop 的注释)。
- */
+// Oversized pasted text uses the host's file path. With no handler, let the editor paste it normally.
 function handleComposerTextPaste(text: string, disabled: boolean, onFilesDropped: ChatComposerProps['onFilesDropped']) {
-  if (disabled || !onFilesDropped) return false;
-  if (text.length < PASTED_TEXT_AS_FILE_MIN_CHARS) return false;
+  if (disabled || !onFilesDropped || text.length < PASTED_TEXT_AS_FILE_MIN_CHARS) return false;
   onFilesDropped([pastedTextFile(text)]);
   return true;
 }
 
 function pasteComposerFiles(e: React.ClipboardEvent<HTMLDivElement>, props: ChatComposerProps, attachments: ComposerAttachment[]) {
-  const {
-    disabled = false, onImageFilesDropped, onAttachmentsChange, onFilesDropped,
-  } = props;
+  const { disabled, onFilesDropped } = props;
   if (disabled) return;
-  const files = Array.from(e.clipboardData.items).flatMap((item) => {
-    if (item.kind !== 'file') return [];
+  const images: File[] = [], files: File[] = [];
+  for (const item of Array.from(e.clipboardData.items)) {
+    if (item.kind !== 'file') continue;
     const file = item.getAsFile();
-    if (!file) return [];
-    return [{ file, isImage: isImageFile(file, item.type || file.type) }];
-  });
-  if (files.length === 0) return;
-
-  const imageFiles = files.filter((entry) => entry.isImage).map((entry) => entry.file);
-  const nonImageFiles = files.filter((entry) => !entry.isImage).map((entry) => entry.file);
-
-  if (!e.clipboardData.types.some((type) => type.startsWith('text/'))) e.preventDefault();
-  if (onImageFilesDropped) {
-    onImageFilesDropped(imageFiles, 'paste');
-  } else if (onAttachmentsChange) {
-    const base = attachments;
-    void Promise.all(imageFiles.map(readImageAttachment)).then((newAttachments) => {
-      onAttachmentsChange([...base, ...newAttachments]);
-    });
+    if (file) (isImageFile(file, item.type || file.type) ? images : files).push(file);
   }
-  // Keep file semantics identical to drag/drop: task-local files become local
-  // path mentions, while image bytes use the ACP attachment upload path above.
-  onFilesDropped?.(nonImageFiles);
+  if (images.length === 0 && files.length === 0) return;
+  if (!e.clipboardData.types.some((type) => type.startsWith('text/'))) e.preventDefault();
+  acceptComposerImages(props, attachments, images, 'paste');
+  onFilesDropped?.(files);
+}
+
+function acceptComposerImages(props: ChatComposerProps, attachments: ComposerAttachment[], images: File[], source: 'paste' | 'drop') {
+  const { onImageFilesDropped, onAttachmentsChange } = props;
+  if (onImageFilesDropped) onImageFilesDropped(images, source);
+  else if (onAttachmentsChange) {
+    void Promise.all(images.map(readImageAttachment)).then(next => onAttachmentsChange([...attachments, ...next]));
+  }
 }
 
 function claimComposerDataDrop(
@@ -773,29 +589,16 @@ function dropComposerFiles(
   e: React.DragEvent<HTMLDivElement>, props: ChatComposerProps,
   attachments: ComposerAttachment[], inlineImages: boolean, dropPointRef: ComposerAttachments['dropPointRef'],
 ) {
-  const {
-    onDirectoriesDropped, onImageFilesDropped, onAttachmentsChange, onFilesDropped,
-  } = props;
+  const { onDirectoriesDropped, onFilesDropped } = props;
   const split = splitDroppedFiles(e.dataTransfer);
-  // 宿主没接文件夹那条道时保持旧行为(与普通文件同路),❌ 不替它静默丢掉。
-  const directoryHandler = onDirectoriesDropped;
-  const files = directoryHandler ? split.files : [...split.files, ...split.directories];
-  const directories = directoryHandler ? split.directories : [];
-  if (files.length === 0 && directories.length === 0) return;
-
-  const imageFiles = files.filter((file) => isImageFile(file));
-  const nonImageFiles = files.filter((file) => !isImageFile(file));
-  if (inlineImages && imageFiles.length > 0) dropPointRef.current = { left: e.clientX, top: e.clientY };
-  if (imageFiles.length > 0 && onImageFilesDropped) {
-    onImageFilesDropped(imageFiles, 'drop');
-  } else if (imageFiles.length > 0 && onAttachmentsChange) {
-    const base = attachments;
-    void Promise.all(imageFiles.map(readImageAttachment)).then((newAttachments) => {
-      onAttachmentsChange([...base, ...newAttachments]);
-    });
+  const files = onDirectoriesDropped ? split.files : [...split.files, ...split.directories];
+  const imageFiles: File[] = [], nonImageFiles: File[] = [];
+  for (const file of files) (isImageFile(file) ? imageFiles : nonImageFiles).push(file);
+  if (imageFiles.length > 0) {
+    if (inlineImages) dropPointRef.current = { left: e.clientX, top: e.clientY };
+    acceptComposerImages(props, attachments, imageFiles, 'drop');
   }
-
-  if (directoryHandler && directories.length > 0) directoryHandler(directories, split.directoryEntries);
+  if (split.directories.length > 0) onDirectoriesDropped?.(split.directories, split.directoryEntries);
   // 只有文件夹时 nonImageFiles 为空 —— 文件通道对空载荷保持沉默,❌ 不发空数组。
   if (nonImageFiles.length > 0) onFilesDropped?.(nonImageFiles);
 }
@@ -806,12 +609,9 @@ function composerMenuValues(props: ChatComposerProps) {
     effortOptions, modelUnlock, modelMenuNotice, modelSettingNotice, contextThresholds,
     contextUsage, selectedModel, modelUnknown,
   } = props;
-  // ── Model items ─────────────────────────────────────────────────────────────
 
   const modelItems: ComposerModelItem[] = optionItems(modelOptions);
   const { item: selectedAgentItem, title: selectedAgentTitle } = selectedAgentView(agentOptions, selectedAgent, agentLocked, hideLockedAgent);
-
-  // ── Effort items ─────────────────────────────────────────────────────────────
 
   const effortItems: ComposerEffortItem[] = optionItems(effortOptions);
 
@@ -993,12 +793,8 @@ function renderComposerTopBand(props: ChatComposerProps, retainedNotice: Compose
 }
 
 function renderComposer(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
-  const {
-    className, renderPhoneHeader,
-  } = props;
-  const {
-    rootRef, mobile, phoneCapsule, phoneEditor,
-  } = state;
+  const { className, renderPhoneHeader } = props;
+  const { rootRef, mobile, phoneCapsule, phoneEditor } = state;
   const { queueEdit, finishQueueEdit } = state.queue;
   const menus = composerMenuValues(props);
   const renderHeader = mobile ? renderPhoneHeader : undefined;
@@ -1025,7 +821,7 @@ function renderComposerBar(
 ) {
   const {
     permissionRequest, notice, tone, attachmentStatus, attachmentExtra, onViewAttachment,
-    onAttachmentsChange, onRetryAttachment, onAttachmentQualityChange, attachmentQualityLocked,
+    onAttachmentsChange, onRetryAttachment, onAttachmentQualityChange, attachmentQualityLocked, onAttachmentReadOnlyChange,
   } = props;
   const {
     disabled, dragActive, phoneCapsule, phoneEditor, handlePaste, handleDragOver, handleDragLeave,
@@ -1047,7 +843,8 @@ function renderComposerBar(
     >
       {/* Attachment chips — anatomy vendored from assistant-ui (#5269), see composer-attachment-chip.tsx */}
       {!queueEdit && <ComposerAttachmentStrip attachments={stripAttachments} status={attachmentStatus} extra={attachmentExtra}
-        onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment} onQualityChange={onAttachmentQualityChange} qualityLocked={disabled || attachmentQualityLocked} />}
+        onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment} onQualityChange={onAttachmentQualityChange} qualityLocked={disabled || attachmentQualityLocked}
+        onReadOnlyChange={onAttachmentReadOnlyChange} readOnlyLocked={disabled} />}
 
       {renderComposerEditorArea(props, state, promptEditor)}
       {renderComposerPhoneToggle(phoneCapsule, phoneEditor, translate)}
@@ -1057,25 +854,15 @@ function renderComposerBar(
 }
 
 function renderComposerEditorArea(props: ChatComposerProps, state: ComposerInteraction, promptEditor: React.ReactNode) {
-  const {
-    inputHeader, leading,
-  } = props;
-  const {
-    disabled, editorRef,
-  } = state;
+  const { inputHeader, leading } = props;
+  const { disabled, editorRef } = state;
   return (
     <div
       data-slot="composer-input"
       className={styles.editorArea}
-      // @@@composer-click-target 的收尾:编辑器已经长满内容盒,只剩这块的**内距**接不到
-      // 点击(padding 不属于任何子元素)。落在内距上的那一下在这里转成聚焦,光标停在
-      // 上一次的位置。`preventDefault` 是必须的:不拦的话浏览器会把焦点收给这个 div
-      // 自己,紧接着把刚给出去的焦点又抢回来。
-      // 判 `e.target !== e.currentTarget` 才不会抢编辑器自己的点击(那一下要让
-      // ProseMirror 原样处理,否则拖选、点某个字定位光标全废)。
+      // @@@composer-click-target: focus when clicking padding and leave editor hit-testing alone.
       onMouseDown={(e) => {
-        if (disabled) return;
-        if (e.target !== e.currentTarget) return;
+        if (disabled || e.target !== e.currentTarget) return;
         e.preventDefault();
         editorRef.current?.focus();
       }}
@@ -1155,12 +942,8 @@ function renderComposerToolbar(
 }
 
 function renderComposerAttachmentButton(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
-  const {
-    onAttach,
-  } = props;
-  const {
-    phoneCapsule, disabled,
-  } = state;
+  const { onAttach } = props;
+  const { phoneCapsule, disabled } = state;
   const { queueEdit } = state.queue;
   /* 附件在最左,用 + 而不是回形针 —— 这一格的语义是「往这条消息里加东西」,
       回形针窄化成了「附文件」。图标换了,行为没换,插的还是文件绝对路径的 @提及。 */
@@ -1281,7 +1064,7 @@ function renderComposerAgent(
     selectedAgent, onAgentChange, onAgentAction,
   } = props;
   if (agentOptionsLoading) return <ComposerAgentLoading title={translate('composer.agentsLoading')} />;
-  return !agentOptionsLoading && agentOptions && agentOptions.length > 0 && !(agentLocked && hideLockedAgent) && (
+  return agentOptions && agentOptions.length > 0 && !(agentLocked && hideLockedAgent) && (
     <ComposerAgentSelector
       options={agentOptions}
       selectedId={selectedAgent}
@@ -1301,9 +1084,7 @@ function renderComposerAgent(
 }
 
 function renderComposerSendActions(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
-  const {
-    showSubmitButton = true,
-  } = props;
+  const { showSubmitButton = true } = props;
   const { showStop } = state;
   if (state.queue.queueEdit) return renderComposerSaveActions(state, state.queue.queueEdit, translate);
   if (!showSubmitButton) return null;
@@ -1311,9 +1092,7 @@ function renderComposerSendActions(props: ChatComposerProps, state: ComposerInte
 }
 
 function renderComposerSaveActions(state: ComposerInteraction, queueEdit: ComposerQueuedPromptEdit, translate: Translate) {
-  const {
-    editorRef, disabled,
-  } = state;
+  const { editorRef, disabled } = state;
   const { finishQueueEdit } = state.queue;
   return (
     <>
@@ -1326,12 +1105,8 @@ function renderComposerSaveActions(state: ComposerInteraction, queueEdit: Compos
 }
 
 function renderComposerStopAction(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
-  const {
-    stopDisabled = false, onStop,
-  } = props;
-  const {
-    disabled, phoneCapsule, phoneActions, stopPointer,
-  } = state;
+  const { stopDisabled = false, onStop } = props;
+  const { disabled, phoneCapsule, phoneActions, stopPointer } = state;
   return (
     <Button
       variant="primary"

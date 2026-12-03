@@ -152,16 +152,16 @@ export const HOST_CALLS = {
   'appFiles.watch': { verb: 'filesWatch' },
   'appFiles.replace': { verb: 'filesReplace' },
   'appFiles.canDelete': { verb: 'filesCanDelete' },
-  'appFiles.versions': { verb: 'filesVersions' },
-  'appFiles.readVersion': { verb: 'filesReadVersion' },
+  'appFiles.copy': { verb: 'filesCopy' },
   /** Bytes the caller has, or (no `files`) the person's picker — a page's, inside a gesture. */
   'appFiles.upload': {
     verb: 'filesUpload',
-    pack: (args: { place?: unknown; files?: unknown; sourceMessageIds?: unknown; folder?: unknown }) => ({
+    pack: (args: { place?: unknown; files?: unknown; sourceMessageIds?: unknown; folder?: unknown; readOnly?: unknown }) => ({
       place: args?.place,
       ...(Array.isArray(args?.files) ? { files: args.files } : { pick: true }),
       sourceMessageIds: args?.sourceMessageIds,
       ...(typeof args?.folder === 'string' ? { folder: args.folder } : {}),
+      ...(args?.readOnly === true ? { readOnly: true } : {}),
     }),
   },
   'appFiles.openWith': { verb: 'filesOpenWith' },

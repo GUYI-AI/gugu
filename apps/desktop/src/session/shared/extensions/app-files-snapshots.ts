@@ -2,16 +2,16 @@ import type { FileHandle } from '@gugu/core/shared/fileResolver';
 import type { FileSurface, FilesPlatform } from './app-files-core';
 import type { Grant } from './file-sync-core';
 
-// The held reads of stored file versions that `gugu.files` serves ranges from; `createAppFiles` builds one cache per instance.
+// The held reads of stored files that `gugu.files` serves ranges from; `createAppFiles` builds one cache per instance.
 
-// @@@read-snapshot - one read of a file version per page (and program call, which owns its cancellable reads): the page
+// @@@read-snapshot - one read of a file's content (by its `updatedAt` stamp) per page (and program call, which owns its cancellable reads): the page
 // that made it owns it, and it goes with the page — gone, closed or revoked (taken out of the group: read-contract §2.5).
 // A page is not torn down by leaving its chat for another (App pages stay resident), so nothing waits for a next page.
 export type ReadSnapshot = { pageId: number; extensionId: string; itemId: string; needs: Grant['needs']; actor: string | null; leases: number; active: number; file?: Promise<FileHandle>; timer?: ReturnType<typeof setTimeout> };
 
 export function createReadSnapshots(platform: Pick<FilesPlatform, 'warn' | 'sync' | 'hasCapability'>) {
   const snapshots = new Map<string, ReadSnapshot>();
-  const snapshotKey = (surface: FileSurface, itemId: string, version: number) => JSON.stringify([surface.pageId, surface.extensionId, surface.asAgent ?? null, surface.callId ?? null, itemId, version]);
+  const snapshotKey = (surface: FileSurface, itemId: string, stamp: string) => JSON.stringify([surface.pageId, surface.extensionId, surface.asAgent ?? null, surface.callId ?? null, itemId, stamp]);
   const disposeSnapshot = (key: string, entry: ReadSnapshot): Promise<void> => {
     clearTimeout(entry.timer);
     const file = entry.file;
@@ -26,10 +26,10 @@ export function createReadSnapshots(platform: Pick<FilesPlatform, 'warn' | 'sync
     entry.timer.unref?.();
   };
   // The same capability check as `has` in `createAppFiles`, on the same platform, asked when a snapshot is taken.
-  const has = (extensionId: string, capability: 'files:read' | 'files:write') => platform.hasCapability(extensionId, capability);
-  const snapshot = (surface: FileSurface, itemId: string, version: number): ReadSnapshot => {
+  const has = (appId: string, capability: 'files:read' | 'files:write') => platform.hasCapability(appId, capability);
+  const snapshot = (surface: FileSurface, itemId: string, stamp: string): ReadSnapshot => {
     surface.signal?.throwIfAborted();
-    const key = snapshotKey(surface, itemId, version);
+    const key = snapshotKey(surface, itemId, stamp);
     let entry = snapshots.get(key);
     if (!entry) {
       // This registers the existing port's navigation/destruction lifecycle, not another byte transport.

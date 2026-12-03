@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { personalConversationMenu } from './conversation-row-menu';
-import { sessionMenu, type SessionMenuAction } from './session-menu';
+import { personalConversationMenu } from '@renderer/lib/conversation-row-menu';
+import { sessionMenu, type SessionMenuAction } from '@renderer/lib/session-menu';
 
 // 取消并排: an inner-column row's menu offers it only while the row's content is one of the blocks side by side.
 describe('取消并排 in the row menus', () => {

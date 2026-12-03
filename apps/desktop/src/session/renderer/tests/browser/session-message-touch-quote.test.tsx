@@ -145,6 +145,35 @@ it('offers copying for selected text on Android and keeps its handle adjustments
   } finally { window.removeEventListener(RENDERER_CONTENT_MENU_OPEN, capture); }
 });
 
+it('leaves the Android context-menu event available if the text range disappears after the press', async () => {
+  const android = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+  const { text } = await mountMessage();
+  const onRangeError = (event: ErrorEvent) => {
+    if (event.error?.name !== 'IndexSizeError') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  const onContextMenu = vi.fn();
+  window.addEventListener('error', onRangeError, true);
+  document.body.addEventListener('contextmenu', onContextMenu);
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const selection = document.getSelection()!;
+    selection.addRange(range);
+    text.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', button: 2 }));
+    selection.removeAllRanges();
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    text.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(onContextMenu).toHaveBeenCalledExactlyOnceWith(event);
+  } finally {
+    android.mockRestore();
+    window.removeEventListener('error', onRangeError, true);
+    document.body.removeEventListener('contextmenu', onContextMenu);
+  }
+});
+
 it('offers the selection menu for selected text on the phone web build', async () => {
   vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('web');
   vi.mocked(platform.writeClipboardText).mockResolvedValue(undefined);

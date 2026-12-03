@@ -106,11 +106,11 @@ type KeyInput = {
  * 明知的取舍:mac 上的 Cmd+R 会让 github-device-flow-modal 里「重开授权页」那个快捷键失效。
  * 今天按下去是整窗重载、OAuth 直接中断,比快捷键不响应更糟。
  */
-function isReloadOrDevtoolsChord(input: KeyInput, platform: NodeJS.Platform = process.platform): boolean {
+function isReloadOrDevtoolsChord(input: KeyInput): boolean {
   if (input.type !== 'keyDown' && input.type !== 'rawKeyDown') return false
   const key = (input.key ?? '').toLowerCase()
   const code = input.code ?? ''
-  const isMac = platform === 'darwin'
+  const isMac = process.platform === 'darwin'
   // 本平台的「重载」修饰键:mac 是 Command,其余是 Control。
   const reloadModifier = isMac ? Boolean(input.meta) : Boolean(input.control)
 

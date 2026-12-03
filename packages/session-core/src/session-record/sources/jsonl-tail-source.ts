@@ -242,10 +242,9 @@ class JsonlTailSource<S> {
 
   // A fill read: every entry carries the state its line was decoded from, so a later read can start at that line.
   private readonly decodeNoting = (record: Record<string, unknown>) => {
-    const { format } = this;
-    const { state } = this.record;
+    const { format, record: { state } } = this;
     const before = format.snapshot ? format.snapshot(state) : structuredClone(state);
-    const entries = format.decode(record, this.record.state);
+    const entries = format.decode(record, state);
     for (const entry of entries ?? []) entry.state = before;
     return entries;
   };

@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import type { IntegrationCliTool } from '@gugu/session-plugins/integrations';
 import JSZip from 'jszip';
 import { log } from '@main/lib/logger';
-import { resolvesInside } from '../../extensions/path-containment';
+import { resolvesInside } from '@shared/extensions/path-containment';
 import { cliToolsRoot } from './cli-paths';
 import { preinstalledCliDirectory, preinstalledCliVersions } from './cli-preinstalled';
 import { DWS_LINUX_PRODUCT, installManagedProduct, managedProductRoot } from './cli-managed-products';

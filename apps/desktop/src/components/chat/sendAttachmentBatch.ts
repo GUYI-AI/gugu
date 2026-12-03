@@ -81,6 +81,8 @@ type BatchArgs = {
   isThreadRoot?: boolean
   caption?: string
   annotations?: TurnAnnotation[]
+  /** The files among them sent read-only: the commit makes each a file nobody can change. */
+  readOnly?: ReadonlySet<File>
   outbox: Pick<OutboxWiring, 'stageAttachment' | 'commitAttachment' | 'failAttachmentUpload'> & { outbox: Pick<OutboxWiring['outbox'], 'discard'> }
   appendMessage: (message: MessageItem) => void
 }
@@ -162,6 +164,7 @@ async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, p
       ...(words?.caption ? { caption: words.caption } : {}),
       ...(words?.annotations?.length ? { annotations: words.annotations } : {}),
       ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size } : {}),
+      ...(args.readOnly?.has(file) ? { read_only: true } : {}),
     }, timing, undefined, uploadAgain)
   } catch (error) {
     rendererLogger('chat/send').error({ chatId: args.chatId, messageId: row.message.id, error: String(error) }, 'attachment send failed')

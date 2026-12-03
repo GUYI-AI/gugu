@@ -6,5 +6,5 @@ export const chatFileMetadata = replica({
   name: 'fileMetadata',
   scope: 'account',
   keep: 5 * 60_000,
-  read: (_accountId: string, itemId: string, version: number | null) => readFileMetadata(itemId, version ?? undefined),
+  read: (_accountId: string, itemId: string) => readFileMetadata(itemId),
 })

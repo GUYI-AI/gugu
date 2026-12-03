@@ -232,20 +232,17 @@ export async function runLink(
         io.stdin.on('error', () => current.end())
         io.stdin.resume?.()
       })
-      current.on('error', (error: NodeJS.ErrnoException) => {
+      const disconnected = (error?: NodeJS.ErrnoException) => {
         if (acked) return done(0)
         if (socket !== current) return
         socket = null
+        if (!error) return notRunning('账号进程没有应答就断开了')
         current.destroy()
         if (error.code && NOT_LISTENING.has(error.code)) return waitForServer(error)
         notRunning(describeConnectError(error, account.email))
-      })
-      current.on('close', () => {
-        if (acked) return done(0)
-        if (socket !== current) return
-        socket = null
-        notRunning('账号进程没有应答就断开了')
-      })
+      }
+      current.on('error', disconnected)
+      current.on('close', () => disconnected())
     }
     attempt()
   })

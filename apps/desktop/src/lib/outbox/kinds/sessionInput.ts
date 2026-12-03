@@ -12,7 +12,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { nativeMessageKey } from '@gugu/session-core/session-record/native-read'
 import { sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
-import { liveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { liveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { sessionInputBaseline } from '../../pendingSessionInput'
 import { SessionInputFailureError, type SessionInput, type SessionInputFailure } from '../../sessionInput'
@@ -196,30 +196,24 @@ export function reorderQueuedSessionInputs(sessionId: string, ids: readonly stri
   })
 }
 
-function completedUserMessageIds(turns: readonly TranscriptTurn[]): Set<string> {
+/** Call only with an authoritative foreground-idle snapshot, or the person's explicit send-now action. */
+export async function releaseQueuedSessionInput(sessionId: string, turns: readonly TranscriptTurn[], nowId?: string, steers = false, canRelease: () => boolean = () => true): Promise<SessionInput | null> {
+  if (steers && !sessionInputSteeringAvailable(sessionId)) throw new Error(translateSessionMessage('composer.steeringHostUpdateRequired'))
   const completed = new Set<string>()
   for (const turn of turns) if (turn.outcome) for (const item of turn.items) if (item.kind === 'message' && item.role === 'user') {
     completed.add(nativeMessageKey(item.id))
     if (typeof item._meta?.guguClientMessageId === 'string') completed.add(item._meta.guguClientMessageId)
   }
-  return completed
-}
-
-const waitsForPredecessor = (rows: readonly SessionInput[], completed: ReadonlySet<string>, predecessor: string | undefined) =>
-  predecessor && !completed.has(predecessor) && !rows.some(row => row.id === predecessor && row.admission === 'rejected')
-
-/** Call only with an authoritative foreground-idle snapshot, or the person's explicit send-now action. */
-export async function releaseQueuedSessionInput(sessionId: string, turns: readonly TranscriptTurn[], nowId?: string, steers = false, canRelease: () => boolean = () => true): Promise<SessionInput | null> {
-  if (steers && !sessionInputSteeringAvailable(sessionId)) throw new Error(translateSessionMessage('composer.steeringHostUpdateRequired'))
-  const completed = completedUserMessageIds(turns)
   return write(async () => {
     const rows = sessionRows(sessionId)
     // One foreground completion releases one input, never all of a session's queue.
     if (!canRelease() || (!nowId && rows.some(row => !row.sendQueue && row.admission !== 'rejected'))) return null
-    const queued = rows.filter(row => row.sendQueue).sort((a, b) => a.sendQueue!.order - b.sendQueue!.order)
-    const input = nowId ? queued.find(row => row.id === nowId) : queued[0]
-    const predecessor = input?.sendQueue?.afterInputId
-    if (!input || input.sendQueue!.edit || (!nowId && waitsForPredecessor(rows, completed, predecessor))) return null
+    const queued = rows.filter((row): row is SessionInput & Required<Pick<SessionInput, 'sendQueue'>> => !!row.sendQueue)
+      .sort((a, b) => a.sendQueue.order - b.sendQueue.order)
+    const input = nowId ? queued.find(row => row.id === nowId) : queued.at(0)
+    if (!input || input.sendQueue.edit) return null
+    const predecessor = input.sendQueue.afterInputId
+    if (!nowId && predecessor && !completed.has(predecessor) && !rows.some(row => row.id === predecessor && row.admission === 'rejected')) return null
     // Remaining entries wait for this exact input to finish, including across a restart.
     for (const row of queued.filter(row => row.id !== input.id)) await outbox().edit(row.id, { ...sendOf(row), sendQueue: { ...row.sendQueue!, afterInputId: input.id } })
     const { sendQueue: _queue, ...released } = sendOf(input)
@@ -229,10 +223,7 @@ export async function releaseQueuedSessionInput(sessionId: string, turns: readon
   })
 }
 
-/**
- * The host's first answer to a send-now: resolves when it took the input, rejects on the first attempt that did not (the
- * input itself stays in the outbox and keeps its own retries; the person who pressed "send now" hears at once).
- */
+/** The first send-now answer resolves on acceptance or rejects immediately while the outbox keeps its own retries. */
 export const sessionInputTaken = (id: string): Promise<void> => outbox().answered(id)
 
 export function sessionInputSteeringAvailable(sessionId: string): boolean {

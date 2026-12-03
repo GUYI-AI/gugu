@@ -1,19 +1,12 @@
 import { AGENT_FAILURE_REASONS, type AgentFailureReason } from '../agentQuotaReason'
 import type { MessageItem } from '../types/chat'
 
-// @@@system-notice 系统行的结构:编在 client_message_id = `<种类>:<本条消息 id>:<载荷>`。
-//
-// content 是给旧客户端、agent 读的纯文本;界面认出种类就按自己的语言画,认不出就照 content 显示。
-// 这一列本来就在 messages_view 与实时载荷里,所以不用加列、不用改 RPC。三段形式的中段必须等于本条消息 id:
-// 别人自己发的消息伪造不出一条。
-//  · member-joined(#6386,gugu-supabase 的 chat_members 触发器落,无发送者):载荷 = 入群者 id,逗号分隔。
-//  · turn-failure(宿主替失败的 agent 落,发送者 = 那个 agent):载荷 = AgentFailureReason。
-//  · topic-opened(服务端开话题时落):沿用它的 topic-opened:<话题 chat id>,不从文案猜话题身份。
-//  · agent-flood(服务端自动调档时落,无发送者):agent-flood:<本条消息 id>,没有载荷。
-//  · member-managed(服务端退群、移出、改管理员时落,无发送者):载荷 = 操作者与对象的 id。
-//  · webhook-changed(服务端添加、停用、重新启用、删除群 Webhook 时落,无发送者):载荷 = 操作者 id。
-//  · group-rules(agent 入群、群规改了时服务端落,无发送者,只悄悄发给那个 agent,GUYI-AI/gugu-dev#1992):
-//    载荷 = set(content 是此刻生效的群规原文)或 cleared(这里现在没有群规)。
+// @@@system-notice 系统行用 client_message_id = `<种类>:<本条消息 id>:<载荷>`，核对中段来拒绝伪造。
+// `content` 给旧客户端和 agent，也是未知种类的默认显示；实时与历史消息共用同一列。
+// `member-joined` (#6386) 由 chat_members 触发器无发送者写入，带逗号分隔的入群者 id。
+// `member-managed` 带操作者与对象，`webhook-changed` 带操作者。
+// `group-rules` 带 `set`（原文在 content 中）或 `cleared`，`agent-flood` 只有本条消息 id。
+// `turn-failure` 是宿主以失败 agent 的身份写入的 `AgentFailureReason`；`topic-opened` 二段式只带话题 chat id。
 
 export type SystemNotice =
   | { kind: 'member-joined'; userIds: string[] }
@@ -27,9 +20,8 @@ export type SystemNotice =
 
 type NoticeRow = Pick<MessageItem, 'id' | 'content_type' | 'sender_user_id' | 'client_message_id'>
 
-export function turnFailureMarker(messageId: string, reason: AgentFailureReason): string {
-  return `turn-failure:${messageId}:${reason}`
-}
+export const turnFailureMarker = (messageId: string, reason: AgentFailureReason): string =>
+  `turn-failure:${messageId}:${reason}`
 
 export function parseSystemNotice(msg: NoticeRow): SystemNotice | null {
   if (msg.content_type !== 'system') return null
@@ -49,7 +41,8 @@ export function parseSystemNotice(msg: NoticeRow): SystemNotice | null {
   }
   const topicChatId = msg.client_message_id?.match(/^topic-opened:([^:]+)$/)?.[1]
   if (topicChatId) return { kind: 'topic-opened', topicChatId }
-  const reason = AGENT_FAILURE_REASONS.find((known) => known === payload('turn-failure'))
+  const failure = payload('turn-failure')
+  const reason = AGENT_FAILURE_REASONS.find((known) => known === failure)
   return reason ? { kind: 'turn-failure', reason } : null
 }
 
@@ -66,44 +59,46 @@ export function isPendingDelivery(msg: NoticeRow): boolean {
   return reason === 'notAdmitted' || reason === 'undelivered'
 }
 
-export function visibleDeliveryMessages<T extends MessageItem>(messages: readonly T[]): T[] {
-  return messages.filter(msg => !isPendingDelivery(msg))
-}
+export const visibleDeliveryMessages = <T extends MessageItem>(messages: readonly T[]): T[] =>
+  messages.filter(msg => !isPendingDelivery(msg))
 
 type WaitLine = Pick<MessageItem, 'id' | 'seq' | 'is_mine' | 'retracted_at' | 'thread_root_id' | 'content_type' | 'sender_user_id' | 'client_message_id' | 'readers' | 'delivery_blocks'>
 /** undelivered: no running instance holds the agent, so waiting alone will not bring it. */
-type DeliveryWait = 'undelivered'
-export type HeldMessage = { wait: DeliveryWait; undeliveredTo: readonly string[] }
-type Waiting = { message: WaitLine; agentId: string; rowSeq: number; wait: DeliveryWait }
-type DeliveryRow = { seq: number; wait: DeliveryWait | null }
+export type HeldMessage = { wait: 'undelivered'; undeliveredTo: readonly string[] }
+type Waiting = { message: WaitLine; agentId: string; rowSeq: number }
+type DeliveryRow = { seq: number; undelivered: boolean }
 
 function latestDeliveryRows(messages: readonly WaitLine[]) {
   const rowsByThread = new Map<string | null, Map<string, DeliveryRow>>()
   for (const msg of messages) {
     const reason = turnFailureReason(msg)
     if (!msg.sender_user_id || !reason) continue
-    const rows = rowsByThread.get(msg.thread_root_id ?? null) ?? new Map<string, DeliveryRow>()
+    const thread = msg.thread_root_id ?? null
+    const rows = rowsByThread.get(thread) ?? new Map<string, DeliveryRow>()
     // The agent's newest row is what is true of it now.
-    if ((rows.get(msg.sender_user_id)?.seq ?? 0) < msg.seq) rows.set(msg.sender_user_id, { seq: msg.seq, wait: reason === 'undelivered' ? 'undelivered' : null })
-    rowsByThread.set(msg.thread_root_id ?? null, rows)
+    if ((rows.get(msg.sender_user_id)?.seq ?? 0) < msg.seq) rows.set(msg.sender_user_id, { seq: msg.seq, undelivered: reason === 'undelivered' })
+    rowsByThread.set(thread, rows)
   }
   return rowsByThread
 }
 
-/** My messages an agent with a pending-delivery row in their line has not read yet (its precise read row or watermark). */
-function waitingOn(messages: readonly WaitLine[], memberReadSeqs: Readonly<Record<string, number>>): Waiting[] {
+function waitingLines(messages: readonly WaitLine[], memberReadSeqs: Readonly<Record<string, number>>, wakes: ReadonlyMap<string, ReadonlySet<string>>) {
   const rowsByThread = latestDeliveryRows(messages)
-  const waiting: Waiting[] = []
+  const byLine = new Map<string, Waiting[]>()
   for (const message of messages) {
     if (!message.is_mine || message.seq <= 0 || message.retracted_at || message.content_type === 'system') continue
-    for (const [agentId, row] of rowsByThread.get(message.thread_root_id ?? null) ?? []) {
-      if (row.wait === null) continue
+    const thread = message.thread_root_id ?? null
+    for (const [agentId, row] of rowsByThread.get(thread) ?? []) {
+      if (!row.undelivered || !wakes.get(message.id)?.has(agentId)) continue
       if (message.readers?.includes(agentId) || (memberReadSeqs[agentId] ?? 0) >= message.seq) continue
       if (message.delivery_blocks?.some((block) => block.agent_user_id === agentId)) continue
-      waiting.push({ message, agentId, rowSeq: row.seq, wait: row.wait })
+      const key = JSON.stringify([thread, agentId])
+      const line = byLine.get(key) ?? []
+      line.push({ message, agentId, rowSeq: row.seq })
+      byLine.set(key, line)
     }
   }
-  return waiting
+  return byLine.values()
 }
 
 /**
@@ -116,17 +111,11 @@ export function deliveryWaits(
   memberReadSeqs: Readonly<Record<string, number>>,
   wakes: ReadonlyMap<string, ReadonlySet<string>>,
 ): Map<string, HeldMessage> {
-  const byLine = new Map<string, Waiting[]>()
-  for (const wait of waitingOn(messages, memberReadSeqs)) {
-    if (!wakes.get(wait.message.id)?.has(wait.agentId)) continue
-    const key = JSON.stringify([wait.message.thread_root_id ?? null, wait.agentId])
-    byLine.set(key, [...(byLine.get(key) ?? []), wait])
-  }
   const held = new Map<string, HeldMessage>()
-  for (const waits of byLine.values()) {
+  for (const waits of waitingLines(messages, memberReadSeqs, wakes)) {
     if (!waits.some((wait) => wait.message.seq < wait.rowSeq)) continue
-    for (const { message, wait, agentId } of waits) {
-      held.set(message.id, { wait, undeliveredTo: [...(held.get(message.id)?.undeliveredTo ?? []), agentId] })
+    for (const { message, agentId } of waits) {
+      held.set(message.id, { wait: 'undelivered', undeliveredTo: [...(held.get(message.id)?.undeliveredTo ?? []), agentId] })
     }
   }
   return held

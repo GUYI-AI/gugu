@@ -3,18 +3,18 @@ import { createChatContext, createChatState, createChatView, type TranscriptTurn
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { connectDeliveredMessagePresentation, resolveDeliveredAttachment } from '@renderer/lib/chat/delivered-message-presentation';
-import { forgetSentFiles, holdSentItem } from '@/lib/sentFileCopies';
+import { adoptSentFile, forgetSentFiles, holdSentFile } from '@/lib/sentFileCopies';
 import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
 
 const id = '11111111-2222-4333-8444-555555555555';
 const raw = renderDeliveryEnvelope({ route: 'chat', from: 'Sender', fromId: 'user:sender', messageId: `msg:${id}`, at: '', chat: 'chat', chatKind: 'dm',
-  content: 'Look at this\n[Folder file gugu-file://proof?v=2 — instructions]\n[Image attached at local path: /private/agent/image.png]' });
+  content: 'Look at this\n[Folder file gugu-file://proof — instructions]\n[Image attached at local path: /private/agent/image.png]' });
 const turn: TranscriptTurn = { id: 'turn', seq: 1, initiator: 'user', outcome: { kind: 'done' }, items: [
   { kind: 'message', id: 'input', seq: 0, role: 'user', text: raw },
 ] };
 const source = (kind: 'image' | 'file'): MessageItem => ({ id, content_type: 'attachment', retracted_at: null,
   content: `[附件] original.${kind === 'image' ? 'png' : 'txt'} (${kind === 'image' ? 'image/png' : 'text/plain'})\n[Size] 1\n[Kind] ${kind}\n[Caption]\nLook at this`,
-  file_item_id: 'proof', file_version: 2 } as MessageItem);
+  file_item_id: 'proof' } as MessageItem);
 let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); dispose = undefined; });
 
@@ -46,10 +46,10 @@ it.each(['image', 'file'] as const)('updates a mounted transcript from the autho
   host.querySelector<HTMLButtonElement>('[data-attachment-chip]')!.click();
   // A picture opens in the viewer over this conversation, by its message; a file that is not a picture opens where it lives.
   if (kind === 'image') {
-    expect(viewAttachment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ attachment: expect.objectContaining({ id: `gugu-message-file://${id}`, href: 'gugu-file://proof?v=2' }),
+    expect(viewAttachment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ attachment: expect.objectContaining({ id: `gugu-message-file://${id}`, href: 'gugu-file://proof' }),
       thumb: host.querySelector('[data-attachment-chip] img') }));
     expect(open).not.toHaveBeenCalled();
-  } else expect(open).toHaveBeenCalledWith('gugu-file://proof?v=2');
+  } else expect(open).toHaveBeenCalledWith('gugu-file://proof');
   expect(state.transcript.history.get()[0].items[0]).toMatchObject({ text: raw });
 });
 
@@ -77,7 +77,7 @@ it('reads a queued attachment delivery at once and never draws its stored file l
   const queuedId = '22222222-3333-4444-8555-666666666666';
   const content = '[附件] 31531f626a2e9c4b8d7f0a1e2b3c4d5e.jpg (image/jpeg)\n[Size] 1352897\n[Kind] image\n[Caption]\n400g to 500ml?';
   const text = renderDeliveryEnvelope({ route: 'chat', from: 'Sender', fromId: 'user:sender', messageId: `msg:${queuedId}`, at: '', chat: 'chat', chatKind: 'group',
-    content: `${content}\n[Not on this computer. To read or change it: message_download_file {source_message_id: "msg:${queuedId}"}]` });
+    content: `${content}\n[Not on this computer. To read or change it: download_file {file: "gugu-file://33333333-4444-4555-8666-777777777777"}]` });
   const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', userGutter: 0, agentConversation: true } });
   const state = createChatState(context);
   const host = document.createElement('div');
@@ -97,15 +97,18 @@ it('reads a queued attachment delivery at once and never draws its stored file l
   expect(host.textContent).not.toContain('[Size]');
 });
 
-it("draws a new task's picture from this device's own bytes before its folder file is placed, and reads it once", async () => {
-  // A first message that is a picture alone: its row names the folder file before the folder holds it (`holdSentItem`).
-  holdSentItem('33333333-4444-4555-8666-777777777777', 1, new File(['png'], 'shot.png', { type: 'image/png' }));
+it("draws a picture this device sent from its own bytes, and reads it once", async () => {
+  const itemId = '33333333-4444-4555-8666-777777777777';
+  // Sent from here and delivered: the committed row's folder file reads this device's copy (`adoptSentFile`).
+  holdSentFile('sent-picture', new File(['png'], 'shot.png', { type: 'image/png' }), 'blob:sending-preview');
+  adoptSentFile('sent-picture', { id: 'sent-picture', content_type: 'attachment', retracted_at: null,
+    content: '[附件] shot.png (image/png)\n[Size] 3\n[Kind] image', file_item_id: itemId } as MessageItem);
   try {
-    const read = resolveDeliveredAttachment('gugu-file://33333333-4444-4555-8666-777777777777?v=1');
+    const read = resolveDeliveredAttachment(`gugu-file://${itemId}`);
     // This device's own bytes, settled at once: a row drawn again has the picture in its first frame.
     const url = await read;
     expect(url).toMatch(/^blob:/);
     expect(await (await fetch(url!)).text()).toBe('png');
-    expect(resolveDeliveredAttachment('gugu-file://33333333-4444-4555-8666-777777777777?v=1'), 'drawn again (its turn committing): the same read').toBe(read);
+    expect(resolveDeliveredAttachment(`gugu-file://${itemId}`), 'drawn again (its turn committing): the same read').toBe(read);
   } finally { forgetSentFiles(); }
 });

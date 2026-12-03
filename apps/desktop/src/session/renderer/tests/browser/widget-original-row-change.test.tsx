@@ -12,13 +12,13 @@ vi.mock('@/store/auth', async original => ({ ...(await original<object>()), useA
 vi.mock('@/store/theme', async original => ({ ...(await original<object>()), useTheme: () => ({ theme: 'light' }) }))
 vi.mock('@/store/chatContext', async original => ({ ...(await original<object>()), useChatStore: () => ({ subscribeAccountRevision: () => () => {} }) }))
 vi.mock('@/lib/widgetRegistry', async original => ({ ...(await original<object>()), widgetForOriginal: async () => ({ id: 'widget', widget: { v: 2, app: 'vote', view: 'poll', text: 'Dinner', height: 240 }, senderId: 'sender' }) }))
-vi.mock('@/lib/widgetSnapshots', async original => ({ ...(await original<object>()), widgetSnapshots: { read: async () => null, capture: () => ({ accountId: 'reader', generation: 0 }) } }))
+vi.mock('@/lib/messages/widgetSnapshots', async original => ({ ...(await original<object>()), widgetSnapshots: { read: async () => null, capture: () => ({ accountId: 'reader', generation: 0 }) } }))
 vi.mock('@/components/appSlot/appsHere', () => ({ appsHere: {} }))
 vi.mock('@/components/chat/useConversationVisibility', () => ({ useConversationVisibility: () => ({ ref: useRef(null), shown: true }) }))
 vi.mock('@/components/chat/useWidgetPresence', () => ({ useWidgetPresence: () => ({ active: true, preload: false, locate: () => {} }) }))
 // The App's page: counts how often it is started.
-vi.mock('@renderer/features/extensions/extension-view-layer', () => ({ ExtensionPage: () => { useEffect(() => { fixture.mounts++ }, []); return <div data-page /> } }))
-vi.mock('@/session/renderer/features/extensions/installed-extensions', async original => {
+vi.mock('@renderer/features/apps/app-view-layer', () => ({ AppPage: () => { useEffect(() => { fixture.mounts++ }, []); return <div data-page /> } }))
+vi.mock('@/session/renderer/features/apps/installed-apps', async original => {
   const installed = { isLoaded: true, isEnabled: () => true,
     manifestFor: () => ({ id: 'vote', version: '1', contributes: { tabs: [{ name: 'poll', widget: { height: 240 } }] } }) }
   return { ...(await original<object>()), useInstalledApps: () => ({ state: 'value', stale: false, error: null, value: installed }),

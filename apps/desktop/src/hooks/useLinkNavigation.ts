@@ -29,10 +29,10 @@ interface LinkNavigationState {
   openChat: (chatId: string, beside?: boolean) => string | void
   openSender?: (sender: ContactUser, sourceChatId?: string, beside?: boolean) => Promise<void> | void
   openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore'>, opener: AppOpenWithDetail) => void | Promise<void>
-  openApp: (chatId: string, extensionId: string, tab: string) => void
+  openApp: (chatId: string, appId: string, tab: string) => void
   openProject: (projectId: string) => void
   openAppDetail?: (target: ExtensionAppDetailLink) => void | Promise<void>
-  openOwnApp: (extensionId: string, tab: string) => void
+  openOwnApp: (appId: string, tab: string) => void
 }
 
 type LinkTarget = LinkNavigation['target']
@@ -122,8 +122,8 @@ async function openSenderTarget(
 async function openFileTarget(
   request: LinkNavigation, target: LinkFileTarget, state: LinkNavigationState, isCurrent: () => boolean,
 ): Promise<undefined> {
-  const { panelChat, here, from, intent, version } = linkFileContext(request, target, state)
-  const wait = waitForLinkFile(request, target, { here, from, intent, version })
+  const { panelChat, here, from, intent } = linkFileContext(request, target, state)
+  const wait = waitForLinkFile(request, target, { here, from, intent })
   const mark = asksSoFar()
   try {
     // One answer from the host: the file's chat, what it is and who opens it. The chat opens what was answered.
@@ -131,7 +131,7 @@ async function openFileTarget(
     if (!appsHere) throw new Error('The file opener is unavailable')
     // A topic's files are its source's: asked from a topic, the file is looked up in the chat it is in.
     const fileChat = request.chatId ? panelChat(request.chatId) ?? request.chatId : undefined
-    const found = await appsHere.groupFileOpener(linkFileLookupArgs(request, target, fileChat, version))
+    const found = await appsHere.groupFileOpener(linkFileLookupArgs(request, target, fileChat))
     if (!isCurrent()) throw new OpenSuperseded()
     if (!found.success || !found.data) throw Object.assign(new Error(found.error || 'File reference is unavailable'), 'code' in found && found.code ? { code: found.code } : {})
     const resourceChat = panelChat(found.data.chatId)
@@ -166,22 +166,18 @@ function linkFileContext(request: LinkNavigation, target: LinkFileTarget, state:
   const { from, intent } = request
   const messageChat = request.message?.chat_id
   const here = from?.chatId ?? (rowOf(messageChat) ? messageChat : undefined)
-  // The version the link or its message names: that snapshot is what opens (a message's attachment stays what was sent,
-  // gugu-dev#1865), from this machine's bytes too if the server cannot be asked.
-  const version = target.version ?? (request.message?.file_item_id === target.itemId ? request.message.file_version ?? undefined : undefined)
-  return { panelChat, here, from, intent, version }
+  return { panelChat, here, from, intent }
 }
 
 type LinkFileContext = ReturnType<typeof linkFileContext>
 
 function waitForLinkFile(
-  request: LinkNavigation, target: LinkFileTarget, { here, from, intent, version }: Pick<LinkFileContext, 'here' | 'from' | 'intent' | 'version'>,
+  request: LinkNavigation, target: LinkFileTarget, { here, from, intent }: Pick<LinkFileContext, 'here' | 'from' | 'intent'>,
 ): ReturnType<typeof beginWait> | null {
   // An image viewer opens over the chat. Other files get a waiting page in the chat where they were requested.
   if (!here || (request.fileName && opensInImageViewer(request.fileName, null, intent))) return null
   return beginWait(here, {
     itemId: target.itemId,
-    ...(version !== undefined ? { snapshot: version } : {}),
     ...(request.fileName ? { fileName: request.fileName } : {}),
     ...(request.message ? { message: request.message } : {}),
     ...(from?.tabId ? { from: from.tabId } : {}),
@@ -189,13 +185,12 @@ function waitForLinkFile(
   })
 }
 
-function linkFileLookupArgs(request: LinkNavigation, target: LinkFileTarget, fileChat: string | undefined, version: number | undefined) {
+function linkFileLookupArgs(request: LinkNavigation, target: LinkFileTarget, fileChat: string | undefined) {
   return {
     itemId: target.itemId,
     ...(fileChat ? { chatId: fileChat } : {}),
     ...(target.at ? { at: target.at } : {}),
     ...(request.among ? { among: request.among } : {}),
-    ...(version ? { version } : {}),
   }
 }
 
@@ -230,7 +225,7 @@ async function openAppDetailTarget(
   if (readMobileShell()) {
     if (target.kind === 'agent-app-detail' || !state.openAppDetail) {
       const { translateSessionMessage } = await import('../session/renderer/localization/locale-store')
-      throw new Error(translateSessionMessage('extensions.appLinkOnPhone'))
+      throw new Error(translateSessionMessage('apps.appLinkOnPhone'))
     }
     await state.openAppDetail(target)
   } else {
@@ -244,7 +239,7 @@ async function openProjectTarget(target: Extract<LinkTarget, { kind: 'project' }
   if (!readMobileShell()) state.openProject(target.projectId)
   else {
     const [{ deviceSessionsOf, liveDeviceSessions }, { readCachedDevices }, { APP_SHOW_SESSION_EVENT }] = await Promise.all([
-      import('../session/shared/remote-sessions/session-directory'), import('../store/devicesCache'), import('../session/shared/extensions/app-runtime-protocol'),
+      import('../session/renderer/lib/remote-sessions/session-directory'), import('../store/devicesCache'), import('../session/shared/extensions/app-runtime-protocol'),
     ])
     if (!readCachedDevices().some((device) => deviceSessionsOf(device, liveDeviceSessions()).projects.some((project) => project.id === target.projectId))) throw new Error('Project is not in your task list')
     window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: { projectId: target.projectId } }))

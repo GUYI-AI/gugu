@@ -41,6 +41,9 @@ export type SerializedError = {
   readonly code?: number | string;
 };
 
+const isScalar = (value: unknown): value is string | number | boolean =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+
 /**
  * 只收**明显可克隆**的 `data`:字符串,或一层内全是原始值的普通对象/数组。
  *
@@ -53,9 +56,7 @@ const serializableData = (value: unknown): Serializable | undefined => {
   if (!value || typeof value !== 'object') return undefined;
   const out: Record<string, Serializable> = {};
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') {
-      out[key] = item;
-    }
+    if (isScalar(item)) out[key] = item;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 };
@@ -72,14 +73,10 @@ const dataSentence = (data: unknown): string | undefined => {
 
 /** `data`'s own scalar fields as `key=value` onto `fields`, minus the one already used as the sentence. */
 const pushDataFields = (fields: string[], data: unknown, sentence: string | undefined): void => {
-  if (data && typeof data === 'object' && !Array.isArray(data)) {
-    for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
-      // 已经当句子用掉的那一句(`details`,或与 `message` 一字不差的那一格),再列一遍就是同一句话说两遍。
-      if (typeof value === 'string' && (key === 'details' || value.trim() === sentence)) continue;
-      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-        fields.push(`${key}=${value}`);
-      }
-    }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+  for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+    if (!isScalar(value) || (typeof value === 'string' && (key === 'details' || value.trim() === sentence))) continue;
+    fields.push(`${key}=${value}`);
   }
 };
 
@@ -112,20 +109,16 @@ export const errorDetail = (error: unknown): string | undefined => {
   if (!error || typeof error !== 'object') return undefined;
   const record = error as { message?: unknown; data?: unknown; code?: unknown };
   const message = typeof record.message === 'string' ? record.message.trim() || undefined : undefined;
-  const sentence = dataSentence(record.data) ?? (message !== undefined ? errorSentence(message) : undefined);
-  // `message` 本身是一份结构化负载(见 errorSentence):第一行换成从里面取出的那句,负载原样跟在最后,❌ 丢。
-  const structured = message !== undefined && errorSentence(message) !== message ? message : undefined;
+  const plain = message === undefined ? undefined : errorSentence(message);
+  const sentence = dataSentence(record.data) ?? plain;
+  const structured = plain !== message ? message : undefined;
 
   const fields: string[] = [];
   if (typeof record.code === 'number' || typeof record.code === 'string') {
     fields.push(`code=${record.code}`);
   }
-  const data = record.data;
-  pushDataFields(fields, data, sentence);
-
-  const payload = fields.length > 0 ? fields.join(', ') : undefined;
-  const lines = [sentence, payload, structured].filter((line): line is string => line !== undefined);
-  return lines.length > 0 ? lines.join('\n') : undefined;
+  pushDataFields(fields, record.data, sentence);
+  return [sentence, fields.join(', '), structured].filter(Boolean).join('\n') || undefined;
 };
 
 /**
