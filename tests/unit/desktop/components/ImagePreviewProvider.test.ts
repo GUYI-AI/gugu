@@ -214,6 +214,7 @@ describe('ImagePreviewProvider', () => {
   })
 
   it('without a recorded size, a thumbnail sets no box: the original\'s own pixels do, and it opens whole', async () => {
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(window.innerWidth)
     let finish!: (url: string) => void
     const instances = await capturePhotoSwipe()
     const thumb = document.body.appendChild(document.createElement('img'))
