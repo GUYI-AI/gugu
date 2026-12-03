@@ -22,6 +22,7 @@ import { groupParticipantPanes } from '@renderer/features/chats/group-participan
 import { chatViewOf, homeRoomOfContent, roomListsSession, roomOfEntry } from '@renderer/features/sidebar/inner-sidebar-scope';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
 import { dropShapeOf, hideDropHighlight, showDropHighlight, type DropShape } from '@renderer/lib/drop-highlight';
+import { focusConversationWindow } from './focus-conversation-window';
 
 export { isScreenView };
 
@@ -231,7 +232,7 @@ function showNavigationBlock(content: ScreenBlockContent | undefined): void {
 export function raiseWindowOf(content: ScreenBlockContent): boolean {
   const windowed = auxWindows.windowOf(content);
   if (!windowed) return false;
-  windowed.handle?.focus();
+  if (windowed.handle) focusConversationWindow(windowed.handle);
   return true;
 }
 
@@ -241,13 +242,13 @@ export function showInWindow(windowId: string, content: Extract<WindowableConten
   if (!target) return; // The originating window may have closed while a session was being prepared.
   const existing = auxWindows.windowOf(content);
   if (existing) {
-    existing.handle?.focus();
+    if (existing.handle) focusConversationWindow(existing.handle);
     return;
   }
   const onMain = blockOf(content);
   if (onMain) {
     focusScreenBlock(onMain);
-    window.focus();
+    focusConversationWindow(window);
     return;
   }
   screenLayout.release(content);
