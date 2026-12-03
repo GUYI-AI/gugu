@@ -30,6 +30,8 @@ import type { AcpStartInput } from './types';
 export type StartupNotice = {
   code: SessionNoticeCode;
   detail: string;
+  /** What the harness says it means (`IAcpBehavior.explainError`): a session-catalog key the row translates. */
+  explanation?: { key: string; params?: Record<string, string> };
   effectiveValue?: string;
 };
 

@@ -431,7 +431,7 @@ const sessionRuntimeCompatibilitySchema = z.discriminatedUnion('kind', [
     kind: z.literal('semver-supported-floor'),
     supportedFloor: semverSchema,
     unsupportedFrom: semverSchema.optional(),
-    unsupportedHint: z.string().min(1).optional(),
+    unsupportedHintKey: z.string().min(1).optional(),
     versionArgs: z.array(z.string().min(1)).min(1),
     runtime: z.enum(['harness', 'node']).optional(),
   }).strict(),

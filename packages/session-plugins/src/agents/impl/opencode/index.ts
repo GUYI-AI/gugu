@@ -277,9 +277,7 @@ export const provider = registerPluginBehavior(plugin, {
       const data = cause.data;
       const stderrTail = data && typeof data === 'object' && !Array.isArray(data) ? (data as { stderrTail?: unknown }).stderrTail : undefined;
       return typeof stderrTail === 'string' && /Database is not empty and has no session table/.test(stderrTail)
-        ? 'This OpenCode 1.x cannot open the session database, because OpenCode 2.x created it'
-          + ' (~/.local/share/opencode/opencode.db). Use OpenCode 2.x (Gugu installs it), or move that file'
-          + ' (with its -wal and -shm files) aside before using 1.x; 1.x will then not see the 2.x history.'
+        ? { key: 'chat.opencodeDatabaseFrom2x' }
         : undefined;
     },
     async resolveForkSource({ sourceProviderSessionId, sourceSession, sourceConnection, host }) {

@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { FakeAcpAgent, FakeAcpProcessHost } from '../acp-test-support';
 import { createAcpAgentConnection } from './acp-agent-connection';
 
-function connectionFixture(explainError?: (cause: { message?: string; data?: unknown }) => string | undefined) {
+function connectionFixture(explainError?: (cause: { message?: string; data?: unknown }) => { key: string } | undefined) {
   const host = new FakeAcpProcessHost();
   const agent = new FakeAcpAgent();
   const scope = createScope({ label: 'acp-connection-test' });
@@ -98,8 +98,8 @@ it.each([false, true])('reports the ready adapter exit only after child cleanup 
   }
 }, 5_000);
 
-it('says what an exit before initialize means when the harness knows (OpenCode 1.x on a 2.x database)', async () => {
-  const explain = vi.fn((cause: { data?: unknown }) => (/no session table/.test(String((cause.data as { stderrTail?: string } | undefined)?.stderrTail)) ? 'Use OpenCode 2.x, or move the database aside.' : undefined));
+it('carries what an exit before initialize means, as a catalog key, when the harness knows (OpenCode 1.x on a 2.x database)', async () => {
+  const explain = vi.fn((cause: { data?: unknown }) => (/no session table/.test(String((cause.data as { stderrTail?: string } | undefined)?.stderrTail)) ? { key: 'chat.opencodeDatabaseFrom2x' } : undefined));
   const { start, scope, agent, host } = connectionFixture(explain);
   agent.initialize.mockRejectedValueOnce(Object.assign(new Error('broken pipe'), { code: 'EPIPE' }));
   try {
@@ -112,7 +112,7 @@ it('says what an exit before initialize means when the harness knows (OpenCode 1
       success: false,
       error: {
         type: 'initialize_failed',
-        cause: { message: 'broken pipe Use OpenCode 2.x, or move the database aside.', data: { exitCode: 1, stderrTail: 'Error: Database is not empty and has no session table' } },
+        cause: { message: 'broken pipe', data: { exitCode: 1, stderrTail: 'Error: Database is not empty and has no session table', explanation: { key: 'chat.opencodeDatabaseFrom2x' } } },
       },
     });
     expect(explain).toHaveBeenCalledOnce();
