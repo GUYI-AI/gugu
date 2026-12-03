@@ -152,37 +152,6 @@ export interface ComposerModelOption {
   aliasOf?: string;
 }
 
-/**
- * 模型清单**里**的一条「去登录」—— 渐进披露(owner 2026-08-28 定稿)。
- *
- * ## 它为什么长这样
- *
- * 用咕咕自己的模型**不需要**登录任何一家。所以「去登录」这件事在用户打开任务、
- * 在底排扫一眼的那一刻是**噪音**:它跟他当下要做的事无关。等他点开模型清单、
- * 正在挑模型时,「添加个人 X 连接」才第一次成为一条相关的信息 ——
- * 而且它就在他的视线里,不用回头去别处找。
- *
- * ## 与旧实现的两处不同(❌ 别照旧版推理)
- *
- *  · 旧版是「一个模型都拿不到时**顶掉**模型那一行」。它几乎**永远不出现** ——
- *    咕咕自家的模型一直在,清单从来不空。写的是空态,而空态不存在。
- *  · 旧版另有一条右下角 toast(「X 未登录」)。它离模型选择器隔了大半屏、会自己消失,
- *    消失之后那条登录的路就没了。已随本刀一并去掉。
- *
- * ⚠️ 它是清单里的一条,但**不是**一个可选取值:选它不会变成「当前模型」,
- *    所以渲染成 `Item` 而不是 `RadioItem`(见渲染处)。
- */
-export interface ComposerModelUnlock {
-  /** 这一组的组头,与「咕咕提供的模型」对仗 —— 如「Kimi 自家模型」。 */
-  groupLabel: string;
-  /** 那一条的文案,如「添加个人 Kimi 连接」。 */
-  label: string;
-  /** Smaller second line: the ways to connect it, such as "Account sign-in / API Key / Custom API address". */
-  detail?: string;
-  /** 悬停提示 —— 说清点下去会发生什么,别让一条菜单项自己去猜。 */
-  title?: string;
-}
-
 /** 悬浮详情卡里的一行事实。 */
 export interface ComposerModelFact {
   label: string;
