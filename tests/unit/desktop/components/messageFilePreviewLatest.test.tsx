@@ -12,7 +12,7 @@ vi.mock('react-i18next', async original => ({ ...await original<typeof import('r
 // The bytes read are those the metadata handed to the read names (its sha256 starts with the content's number); the
 // opener's read, with no metadata, is the content it was opened at.
 const attachmentBytes = vi.hoisted(() => vi.fn(async (_source: unknown, _variant: unknown, _onLink: unknown, metadata?: FileMetadata) => {
-  const content = metadata?.status === 'ready' ? Number(metadata.revision.sha256[0]) : 1
+  const content = metadata?.status === 'ready' && metadata.revision.sha256 ? Number(metadata.revision.sha256[0]) : 1
   if (state.bytesError && content !== 1) throw state.bytesError
   if (content === 2) await new Promise<void>(resolve => { state.finish = resolve })
   return { status: 'ready', blob: new Blob([`body v${content}`]), link: {}, acknowledged: Promise.resolve() }
@@ -83,7 +83,7 @@ it('does not reread for changes to another file and removes a file that is gone'
 it('an App peek shows the file as it is now', async () => {
   await harness.render(createElement(AppPeek, { slotKey: 'peek', beside: true, onClose() {}, target: { kind: 'chat', detail: {
     chatId: 'chat1', itemId: 'f1', name: 'notes.txt', typedName: 'notes.txt',
-    file: { document: false, contentType: 'text/plain', size: 16 }, choice: { kind: 'none' },
+    file: { document: false, contentType: 'text/plain', size: 16, readOnly: false }, choice: { kind: 'none' },
   } } }))
   await vi.waitFor(() => expect(harness.container.textContent).toContain('body v1'))
   await act(async () => { chatFileMetadata.set(['f1'], metadata(3)) })
