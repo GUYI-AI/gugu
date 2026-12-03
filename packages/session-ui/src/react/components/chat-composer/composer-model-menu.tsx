@@ -148,7 +148,7 @@ type ModelDetailProps = {
 function modelContextControl(item: ComposerModelItem, contextThresholds: ComposerContextThresholds | undefined) {
   const f = item.modelFeatures;
   const threshold = !item.disabled ? contextThresholds?.(item.id, f?.contextWindowSize) : undefined;
-  if (!threshold?.selectWindow && !threshold?.windowDisabledReason) return null;
+  if (!threshold?.selectWindow) return null;
   const maximum = threshold.windowMaximum ?? f?.contextWindowSize;
   const reported = modelContextLengths(f?.contextLengths, f?.defaultContextLength, maximum);
   const lengths = reported?.contextLengths ?? (maximum ? contextTierChoice(maximum).contextLengths : []);
@@ -300,14 +300,8 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
       </div>}
       {canEditEffort && detailTrigger('effort', effortLabel, effort?.name)}
       {fastControl}
-      {contextControl?.threshold.selectWindow && detailTrigger('context', translate('composer.contextWindowThreshold'),
+      {contextControl && detailTrigger('context', translate('composer.contextWindowThreshold'),
         contextControl.window ? formatModelContextLength(contextControl.window) : undefined)}
-      {contextControl?.threshold.windowDisabledReason && <>
-        <button type="button" disabled className={styles.contextThresholdTrigger}>
-          {translate('composer.contextWindowThreshold')}
-        </button>
-        <p className={styles.effortMenuLockedReason}>{translate(contextControl.threshold.windowDisabledReason)}</p>
-      </>}
       {renderDetailSubmenu()}
       {item.disabled && item.disabledReason && (
         <p className={styles.modelDetailSummary}>{item.disabledReason}</p>

@@ -153,6 +153,24 @@ it('sets a custom window on a subscription model without a catalog limit', async
   expect(selectWindow).toHaveBeenCalledExactlyOnceWith({ model: 'subscription', window: 300_000 }, undefined);
 });
 
+it('only offers the compaction threshold on a model with a fixed native window', async () => {
+  await page.viewport(1200, 720);
+  appSettingsModel.set(['contextThresholds', LOCAL_SETTINGS_HOST_KEY], { value: {}, defaults: {}, overrides: {} });
+  const name = 'Kilo native model';
+  render(<MessageProvider locale="en-US" translate={translate}>
+    <EngineContextControls harness="kilocode" model="kilo/native" name={name} select={vi.fn()} />
+  </MessageProvider>);
+  await page.getByTestId('context-usage-trigger').click();
+  const panel = page.getByTestId('context-usage-panel');
+  await expect.element(panel.getByText('10.0%')).toBeVisible();
+  await expect.element(panel.getByRole('button', { name: /Auto.?compact/i })).toBeEnabled();
+  await panel.getByRole('button', { name: 'Close context usage' }).click();
+  await page.getByTestId('composer-model-trigger').click();
+  await page.getByRole('option', { name, exact: true }).hover();
+  await expect.poll(() => document.querySelector('[data-slot="composer-model-detail"]')?.textContent).toBe(name);
+  await expect.element(page.getByText(enUSMessages['composer.contextWindowThreshold'], { exact: true })).not.toBeInTheDocument();
+});
+
 it.each([
   { surface: 'a new task (no session yet)', contextUsage: undefined, ring: false },
   { surface: 'a session with no usage yet', contextUsage: null, ring: true },

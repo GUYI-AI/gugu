@@ -47,8 +47,7 @@ function formatCost(cost: { amount: number; currency: string }, locale: string):
 
 function AutoCompactSetting({ threshold, limits }: { threshold: ContextThreshold; limits?: ContextUsage['autoCompact'] }) {
   const { translate } = useMessages();
-  const reason = threshold.thresholdDisabledReason;
-  if (!threshold.set && !reason) return null;
+  if (!threshold.set && !threshold.setWindowFirst) return null;
   const value = formatAutoCompactThreshold(effectiveAutoCompactThreshold(threshold, limits));
   return (
     <div className={styles.contextUsageFooter}>
@@ -59,7 +58,7 @@ function AutoCompactSetting({ threshold, limits }: { threshold: ContextThreshold
           {threshold.set && <ChevronRight size={14} aria-hidden />}
         </span>
       </>} />
-      {reason && <p className={styles.effortMenuLockedReason}>{translate(reason)}</p>}
+      {threshold.setWindowFirst && <p className={styles.effortMenuLockedReason}>{translate('composer.setContextWindowFirst')}</p>}
     </div>
   );
 }

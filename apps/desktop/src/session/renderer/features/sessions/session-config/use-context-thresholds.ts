@@ -6,8 +6,6 @@ import type { ComposerContextThresholds } from '@gugu/session-ui/react/component
 
 type SelectContextWindow = (choice: SessionContextChoice, effort?: string) => Promise<void>;
 
-const enginesWithoutContextControls = new Set(['zcode', 'kiro', 'copilot']);
-
 function contextWindowControl(
   harness: string,
   model: string,
@@ -21,12 +19,9 @@ function contextWindowControl(
   const selectedWindow = ownChoice?.window;
   const canSetWindow = supportsContextWindow(harness, model)
     && (windowMaximum === undefined || windowMaximum >= windowMinimum);
-  const windowDisabledReason = harness === 'kilocode'
-    ? 'composer.kiloContextWindowLimited' : 'composer.contextSettingUnsupported';
   return {
     minimum: contextThresholdMinimum(harness), maximum: selectedWindow ?? maximum ?? 0,
     selectedWindow, windowMinimum, windowMaximum,
-    windowDisabledReason: canSetWindow ? undefined : windowDisabledReason,
     selectWindow: canSetWindow && select ? async (window: number, effort?: string) => {
       if (!Number.isSafeInteger(window) || window < windowMinimum || (windowMaximum != null && window > windowMaximum)) {
         throw new Error('Context window is out of range');
@@ -48,21 +43,15 @@ export function useContextThresholds(
   const canSetThreshold = Boolean(harness && supportsContextThreshold(harness));
   const reading = useReplica(appSettingsModel, canSetThreshold ? ['contextThresholds', host] : null);
   return (model, maximum) => {
-    if (!harness || enginesWithoutContextControls.has(harness)) return undefined;
+    if (!harness) return undefined;
     const windowControl = contextWindowControl(harness, model, maximum, choice, select);
     const { minimum, maximum: limit } = windowControl;
-    const needsWindow = limit === 0 && !supportsAbsoluteContextThreshold(harness);
-    if (!canSetThreshold) return {
+    if (!canSetThreshold) return windowControl.selectWindow ? { ...windowControl, value: null } : undefined;
+    if (limit === 0 && !supportsAbsoluteContextThreshold(harness)) return {
       ...windowControl, value: null,
-      thresholdDisabledReason: 'composer.contextSettingUnsupported',
+      setWindowFirst: Boolean(windowControl.selectWindow),
     };
-    const windowTooSmall = limit > 0 && limit <= minimum;
-    if (reading.state !== 'value' || needsWindow || windowTooSmall) return {
-      ...windowControl, value: null,
-      ...(needsWindow && { thresholdDisabledReason: windowControl.windowDisabledReason
-        ? 'composer.contextWindowNotReported' : 'composer.setContextWindowFirst' }),
-      ...(windowTooSmall && { thresholdDisabledReason: 'composer.contextWindowTooSmall' }),
-    };
+    if (reading.state !== 'value' || (limit > 0 && limit <= minimum)) return { ...windowControl, value: null };
     const key = contextThresholdKey(harness, model);
     const stored = (reading.value as SettingsMeta<'contextThresholds'>).value[key];
     const write = async (change: (existing: typeof stored) => typeof stored | undefined) => {

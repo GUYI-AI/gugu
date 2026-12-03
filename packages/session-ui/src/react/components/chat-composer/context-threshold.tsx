@@ -13,8 +13,7 @@ export interface ContextThreshold {
   selectedWindow?: number;
   windowMinimum?: number;
   windowMaximum?: number;
-  windowDisabledReason?: string;
-  thresholdDisabledReason?: string;
+  setWindowFirst?: boolean;
   selectWindow?: (window: number, effort?: string) => Promise<void>;
 }
 
