@@ -37,7 +37,7 @@ const ID = /^[A-Za-z0-9_-]{8,128}$/;
 const text = (value: unknown, max = 256): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 const refuse = (code: string, message: string) => ({ error: { code, message } });
 
-export function createProjectionRemoteHost(sources: () => ProjectionRemoteSources) {
+export function createProjectionRemoteHost(sources: ProjectionRemoteSources) {
   const sourceWatches = new Map<string, () => void>();
   const viewers = new Map<string, { viewer: Viewer; stop(): void }>();
   const end = (watch: string) => {
@@ -52,7 +52,7 @@ export function createProjectionRemoteHost(sources: () => ProjectionRemoteSource
     [PROJECTION_REMOTE_RPC.sources]: async (payload) => {
       const body = (payload ?? {}) as { session?: unknown };
       if (Object.keys(body).some(key => key !== 'session') || !text(body.session)) return refuse('invalid_payload', 'A session is required');
-      const list = sources().list;
+      const list = sources.list;
       if (!list) return refuse('unavailable', 'This host cannot describe live picture sources');
       try { return { result: { sources: await list(body.session) } }; }
       catch (error) { return refuse('refused', error instanceof Error ? error.message : String(error)); }
@@ -62,10 +62,9 @@ export function createProjectionRemoteHost(sources: () => ProjectionRemoteSource
       if (Object.keys(body).some(key => !['watch', 'session'].includes(key)) || !text(body.watch) || !ID.test(body.watch) || !text(body.session)) {
         return refuse('invalid_payload', 'A watch and session are required');
       }
-      const list = sources().list;
+      const { list, observe } = sources;
       if (!list) return refuse('unavailable', 'This host cannot describe live picture sources');
       try { await list(body.session); } catch (error) { return refuse('refused', error instanceof Error ? error.message : String(error)); }
-      const observe = sources().observe;
       if (!observe) return refuse('unavailable', 'This host cannot observe live picture sources');
       sourceWatches.get(body.watch)?.();
       if (sourceWatches.size >= PROJECTION_REMOTE_VIEWERS) return refuse('busy', 'Too many source lists are observed');
@@ -116,8 +115,8 @@ export function createProjectionRemoteHost(sources: () => ProjectionRemoteSource
           void Promise.resolve(ctx.publishEvent({ type: PROJECTION_REMOTE_PAGE_STATE, watch, state } satisfies ProjectionRemotePageStateEvent))
             .catch((error: unknown) => log.warn('[projection-remote] page state push failed', { error: String(error) }));
         };
-        viewer = page ? await sources().page(session, send, state, body.presentation === 1)
-          : await sources().connect({ app: body.app as string, version: body.version as string, session, source: body.source as string,
+        viewer = page ? await sources.page(session, send, state, body.presentation === 1)
+          : await sources.connect({ app: body.app as string, version: body.version as string, session, source: body.source as string,
             ...(body.presentation === 1 ? { presentation: 1 } : {}) }, send);
       } catch (error) {
         const code = typeof (error as { code?: unknown } | null)?.code === 'string' ? (error as { code: string }).code : 'refused';

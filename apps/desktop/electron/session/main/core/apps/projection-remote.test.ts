@@ -19,14 +19,14 @@ function twoComputers(overrides: Partial<ProjectionSource> = {}, admit?: (input:
   const resources = new AppProjections(() => {});
   const source: ProjectionSource = { input: vi.fn(async () => {}), disconnect: vi.fn(async () => {}), refresh: vi.fn(), close: vi.fn(), ...overrides };
   const resource = resources.open(owner, source);
-  const host = createProjectionRemoteHost(() => ({
+  const host = createProjectionRemoteHost({
     connect: async (input, send) => {
       admit?.(input);
       const viewer = resources.connect({ extensionId: input.app, sessionId: input.session }, input.source, { transport: 'device', presentation: input.presentation === 1, send, onClose: () => () => {} });
       return { receive: viewer.receive, close: viewer.close };
     },
     page: page ?? (async () => { throw Object.assign(new Error('This task has no browser page'), { code: 'not-found' }); }),
-  }));
+  });
   const detached = new Set<() => void>();
   const pushed: unknown[] = [];
   setProjectionRemoteCaller({
