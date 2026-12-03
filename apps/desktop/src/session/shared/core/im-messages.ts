@@ -73,7 +73,10 @@ export interface ImMessagePageResult {
 }
 
 /** The local host owns these rows even when the workbench is connected to another machine. */
+export type MessageKey = Pick<MessageItem, 'id' | 'chat_id'>
+
 export interface MessageStore {
+  hiddenIds(accountId: string, messages: readonly MessageKey[]): Promise<string[]>
   ingest(accountId: string, batch: ImMessageBatch): Promise<ImMessageWrite[]>
   windows(accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]>
   page(accountId: string, page: ImMessagePage): Promise<ImMessagePageResult>

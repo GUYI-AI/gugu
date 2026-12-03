@@ -7,7 +7,8 @@ import { UNREAD_LOCATOR_ANCHOR_PAGE, UNREAD_LOCATOR_FORWARD_PAGE } from '../chat
 import { heldMessageEv, ingestMessagePage } from '../messageIngest'
 
 type UnreadLocatorWindowPages = {
-  /** `seq <= 锚点` 的最近一页，正序，必定含锚点本身。 */
+  anchorHidden?: true
+  /** `seq <= 锚点` 的最近一页，正序；已在本机隐藏的锚点会被滤掉。 */
   anchorRows: MessageItem[]
   /** `seq > 锚点` 的最早一页，正序。 */
   forwardRows: MessageItem[]
@@ -43,6 +44,10 @@ async function readLocatorStreamPage(
   const items = rows
     .map((row) => messageItemFromRow(row, userId))
     .filter((message): message is MessageItem => message !== null)
+  // Membership and legacy visibility are server facts. The device may subsequently hide the anchor from this page.
+  if (!ascending && !items.some(row => row.id === locator.message_id && row.seq === locator.message_seq)) {
+    throw new Error(`Unread locator message ${locator.message_id} is not visible in ${chatId}`)
+  }
   const ordered = ascending ? items : items.reverse()
   const stored = await ingestMessagePage(userId, ordered, ev, chatId, page.limit,
     ascending ? undefined : locator.message_seq + 1, ascending ? locator.message_seq : undefined,
@@ -83,11 +88,9 @@ export async function getUnreadLocatorWindow(
     readLocatorStreamPage(chatId, locator, userId, { direction: 'forward', limit: forwardLimit }),
     readStreamTailSeq(chatId, userId),
   ])
-  if (!anchorPage.items.some((message) => message.id === locator.message_id && message.seq === locator.message_seq)) {
-    throw new Error(`Unread locator message ${locator.message_id} is not visible in ${chatId}`)
-  }
   const overlaid = await applyMessageOverlays([...anchorPage.items, ...forwardPage.items], userId)
   return {
+    ...(!anchorPage.items.some(row => row.id === locator.message_id) && { anchorHidden: true as const }),
     anchorRows: overlaid.slice(0, anchorPage.items.length),
     forwardRows: overlaid.slice(anchorPage.items.length),
     // limit 与「取没取满」的判定在同一处，两者不会各自漂移成两个独立默认值。
