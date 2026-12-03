@@ -19,6 +19,7 @@ import type { TopicPort } from './listChannels'
 import { userChannel } from './chatChannelNames'
 import { announceRoomChange } from './roomChanges'
 import { reconcileMemberReadSeqs } from '../store/chatRealtimeMutations'
+import { watchRendererRevisionReconcile } from './accountRevisionReconcile'
 
 const log = rendererLogger('chat/line')
 
@@ -67,6 +68,8 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
       announceRoomChange(userId, chatId, kind)
     },
     failed: line.failed,
+    // Offline, the read could only fail; the network coming back wakes it again.
+    wake: listener => watchRendererRevisionReconcile(() => { if (navigator.onLine) listener() }),
   })
   // My own view of this conversation changed (I hid messages for myself or cleared it, on any device): user: says row
   // without a seq. The open compares view_v and reads the conversation anew (@@@view-v). A row with a seq is a public
