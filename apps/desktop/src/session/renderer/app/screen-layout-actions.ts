@@ -152,9 +152,9 @@ function forgetChatOnScreen(chatId: string): void {
   if (navigation.currentViewId === 'chat' && asked?.chatId === chatId) navigation.navigate('home');
 }
 
-/** The groups this screen shows: a conversation's block, or a project's block (its group). */
+/** The groups drawn in the main screen or a standalone window. */
 function groupsOnScreen(): string[] {
-  return [...screenLayout.blocks.values()].flatMap((block) => {
+  return [...screenLayout.blocks.values(), ...[...auxWindows.windows.values()].map(({ content }) => content)].flatMap((block) => {
     if (block.kind === 'chat') return [block.chatId];
     const chatId = block.kind === 'project' ? accountProjectsStore.projectOfLocal(block.projectId)?.chatId : undefined;
     return chatId ? [chatId] : [];

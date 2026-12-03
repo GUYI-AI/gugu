@@ -1,6 +1,6 @@
 import { reaction, when } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
 import { AUX_WINDOW_HIDE, AUX_WINDOW_SHOW } from '@shared/aux-window';

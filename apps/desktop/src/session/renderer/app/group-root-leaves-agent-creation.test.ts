@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readComposerVerb, setComposerVerb, takeComposerCarry } from '@/lib/composerVerbBridge';
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts';
 import { sessionDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
-import { leaveCreationWithGroup, navigateToGroupRoot, showGroupOnScreen } from './screen-layout-actions';
+import { leaveCreationWithGroup, navigateToGroupRoot, showGroupOnScreen, showInWindow } from './screen-layout-actions';
+import { auxWindows } from './aux-windows';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { projectDraftKey } from '@renderer/features/sessions/composer-drafts';
 import { screenLayout } from './screen-layout';
@@ -50,11 +51,28 @@ describe('the group itself is its timeline', () => {
 
 describe('leaving the group ends the creation started in it', () => {
   afterEach(() => {
+    for (const id of [...auxWindows.windows.keys()]) auxWindows.remove(id);
     for (const id of ['g1', 'g2']) setComposerVerb(id, null);
     composerDrafts.discard(sessionDispatchDraftKey('g1'));
     composerDrafts.discard(projectDraftKey('p1'));
     screenLayout.replaceWith(null);
     vi.restoreAllMocks();
+  });
+
+  it('creates inside the standalone group, keeps the main view, and leaves creation when that window switches to a topic', () => {
+    showGroupOnScreen('g2');
+    const id = auxWindows.add({ kind: 'chat', chatId: 'g1' });
+    const stop = leaveCreationWithGroup();
+    try {
+      setComposerVerb('g1', 'task', '', creating);
+      showGroupOnScreen('g1', false, id);
+      expect(readComposerVerb('g1')).toBe('task');
+      expect(screenLayout.blockOf({ kind: 'chat', chatId: 'g2' })).not.toBeNull();
+      composerDrafts.set(sessionDispatchDraftKey('g1'), 'draft from the pop-out');
+      showInWindow(id, { kind: 'chat', chatId: 'topic' });
+      expect(readComposerVerb('g1')).toBeNull();
+      expect(composerDrafts.get(sessionDispatchDraftKey('g1'))).toBe('draft from the pop-out');
+    } finally { stop(); }
   });
 
   it('switching to another conversation and back shows the chat; the words wait in the draft for the next 「创建 Agent」', () => {

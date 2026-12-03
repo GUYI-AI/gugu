@@ -95,7 +95,7 @@ function useActiveTopicViewport(active: string | null, all: boolean) {
 }
 
 function useWindowChatId(windowId: string | undefined): string | null {
-  return useSyncExternalStore(useCallback((listener) => {
+  return useSyncExternalStore(useCallback((listener: () => void) => {
     if (!windowId) return () => {}
     const bridge = readSessionpageViewRequestBridge()
     if (!bridge?.subscribeWindowContent) throw new Error('sessionpage view request bridge cannot subscribe to a window')
