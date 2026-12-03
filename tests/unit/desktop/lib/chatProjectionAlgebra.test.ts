@@ -45,11 +45,6 @@ it.each([
   expect(rows[0]).toMatchObject({ last_message_at: expectedAt, last_message_preview: preview })
 })
 
-it('hides message activity at the clear floor and keeps later native activity', () => {
-  const rows = assemble(projection({ conversation_cleared_at: messageAt, native_personal_activity_at: nativeAt }), viewer)
-  expect(rows[0]).toMatchObject({ last_message_at: nativeAt, last_message_preview: null, conversation_cleared_at: messageAt })
-})
-
 function event(name: string, changes: Partial<ProjectionOperation> = {}): ProjectionOperation {
   return { event: name, revision: '9', chatId, entityId: viewer, ...changes }
 }

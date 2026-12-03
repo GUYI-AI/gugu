@@ -11,16 +11,14 @@ import { isChatOnScreen } from '../lib/onScreenChat'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { chatPreviewText } from '../lib/systemNoticeText'
 import { imSelectors, type AccountImRepository, type IdentityPublication } from '../lib/imRepository'
-import type { PersonalConversationDeletion } from '../lib/deleteListedConversation'
-import type { PersonalConversationStateReceipt } from '../lib/hideListedConversation'
 import { prepareProjectedReadWatermark } from './chatRealtimeMutations'
 import { currentAuthSessionSignal } from '../lib/authSessionLoss'
-import { publishChatRemovalFacts, publishChatRemoved } from '../lib/chatRemovalBridge'
+import { publishChatRemovalFacts } from '../lib/chatRemovalBridge'
 import {
   createChatProjection, readProjectionCursor,
   type ChatProjection, type ChatProjectionAttachment,
 } from '../lib/chatProjection'
-import { compareStamp, shareRows } from '../lib/chatProjectionAlgebra'
+import { shareRows } from '../lib/chatProjectionAlgebra'
 import { presentChatMessage } from '../lib/chatNotificationPresentation'
 import { unknownMemberName } from '../lib/memberFallbackName'
 import { rendererLogger } from '@/lib/log'
@@ -292,34 +290,6 @@ export function useChatProjectionBinding(deps: {
   const identityPublication = useCallback((accountId: string) => ownerFor(accountId).identities, [ownerFor])
   deps.conversations.readSeqsOf = (chatId) => ownerRef.current?.owner.memberReadSeqs(chatId)
 
-  const confirmPersonalHiding = useCallback(async (accountId: string, receipt: PersonalConversationStateReceipt) => {
-    const binding = ownerRef.current
-    if (!binding || binding.accountId !== accountId) throw new Error('Conversation projection is not attached')
-    const rows = await binding.owner.confirmPersonalHiding(receipt, currentAuthSessionSignal())
-    if (ownerRef.current !== binding) return
-    await publish(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current,
-      notify: false, preserveMissingActive: true })
-  }, [publish, requestSeqRef])
-
-  const isHideReceiptSuperseded = useCallback((accountId: string, receipt: PersonalConversationStateReceipt) => {
-    if (repositoryRef.current?.accountId !== accountId) return false
-    const row = chatsRef.current.find(chat => chat.id === receipt.chat_id)
-    return row?.conversation_hidden_at === null && row.conversation_visibility_revision !== undefined
-      && compareStamp(row.conversation_visibility_revision, receipt.account_revision) > 0
-  }, [chatsRef, repositoryRef])
-
-  const confirmPersonalDeletion = useCallback(async (accountId: string, receipt: PersonalConversationDeletion): Promise<boolean> => {
-    const binding = ownerRef.current
-    if (!binding || binding.accountId !== accountId) return false
-    binding.owner.confirmPersonalDeletion(receipt) // Synchronous, before any older result can publish.
-    publishChatRemoved(accountId, receipt.chat_id)
-    ledger.forgetChat(receipt.chat_id)
-    const repository = await getRepository()
-    if (ownerRef.current !== binding || repository.accountId !== accountId) return false
-    await repository.transaction(transaction => transaction.delete('chat', [accountId, receipt.chat_id]))
-    return ownerRef.current === binding
-  }, [getRepository, ledger])
-
   /** A conversation named before the list holds it (a topic I just made, a link to one I just joined): read its row,
    * the same list_rows re-read a channel `row` event makes. */
   const readRows = useCallback(async (accountId: string, chatIds: readonly string[]) => {
@@ -348,5 +318,5 @@ export function useChatProjectionBinding(deps: {
   }, [ownerFor, publish, repositoryRef, requestSeqRef])
 
   // Keep subscriptions stable across renders (#4314).
-  return useMemo(() => ({ hydrate, identityPublication, publish, attach, hasDeletedConversation, confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion, readRows }), [hydrate, identityPublication, publish, attach, hasDeletedConversation, confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion, readRows])
+  return useMemo(() => ({ hydrate, identityPublication, publish, attach, hasDeletedConversation, readRows }), [hydrate, identityPublication, publish, attach, hasDeletedConversation, readRows])
 }

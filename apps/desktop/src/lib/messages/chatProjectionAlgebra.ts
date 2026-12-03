@@ -9,11 +9,11 @@
 // 与到达顺序无关这三件事就是这个代数的**定理**(见 spec 的 I1–I4),不再是调用点要守的纪律。
 
 import { replaceEqualDeep } from '@tanstack/react-query'
-import { historyMessageVisible, historyTime } from '@gugu/core/shared/conversationHistoryTime'
+import { historyTime } from '@gugu/core/shared/conversationHistoryTime'
 import { IN_FILTER_CHUNK } from '@gugu/core/shared/inChunks'
 import type { SystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import type { ChatItem, ChatKind, ChatMessagePosition, ChatStatus, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { compareChatsByActivityDesc, fallbackChatName, isRoomChat, mergeConversationVisibility } from '@gugu/core/shared/ui/chatModels'
+import { compareChatsByActivityDesc, fallbackChatName, isRoomChat } from '@gugu/core/shared/ui/chatModels'
 
 /** 实体族 = 批量取数的单位:一个族一波,该族这一轮要的键按**有界批**放进 `in()`(见 FAMILY_BATCH_KEYS)。 */
 export const ENTITY_FAMILIES = [
@@ -115,11 +115,9 @@ export type MembershipValue = {
   joined_at: string
   inbox_published: boolean
   conversation_deleted_at?: string | null
-  conversation_cleared_at?: string | null
   native_personal_activity_at?: string | null
   native_personal_activity_revision?: string
   personal_state_observed_revision?: string
-  conversation_hidden_at?: string | null
   role: GroupMemberRole | null
 }
 
@@ -514,11 +512,11 @@ function assembleChat(source: AssembleSource, viewerId: string, chatId: string):
   // list_rows read this conversation and listed no row (@@@list-line): it is not in my list now — my agent archived, my
   // seat hidden. Read, not unread: a line never read yet stays undecided.
   if (!line && source.stamp('line', chat.id) !== undefined) return null
-  return assembleChatRow(source, viewerId, chat, own, peerUserId, line)
+  return assembleChatRow(source, chat, own, peerUserId, line)
 }
 
 function assembleChatRow(
-  source: AssembleSource, viewerId: string, chat: ChatValue, own: MembershipValue,
+  source: AssembleSource, chat: ChatValue, own: MembershipValue,
   peerUserId: string | null, line: LineValue | null,
 ): ChatItem {
   const activity = readChatListActivity(line?.preview ?? null, own)
@@ -546,14 +544,8 @@ function assembleChatRow(
     my_role: isRoomChat(chat.kind) ? own.role : undefined,
     source_chat_id: chat.source_chat_id,
     source_message_id: chat.source_message_id,
-    conversation_hidden_at: own.conversation_hidden_at ?? null,
-    conversation_cleared_at: own.conversation_cleared_at ?? null,
     native_personal_activity_revision: own.native_personal_activity_revision,
     personal_state_observed_revision: own.personal_state_observed_revision,
-    conversation_visibility_revision: source.stamp('membership', membershipId(chat.id, viewerId)),
-    source_conversation_visibility_revision: chat.source_chat_id ? source.stamp('membership', membershipId(chat.source_chat_id, viewerId)) : undefined,
-    source_conversation_hidden_at: chat.source_chat_id
-      ? source.value<MembershipValue>('membership', membershipId(chat.source_chat_id, viewerId))?.conversation_hidden_at ?? null : null,
   }
 }
 
@@ -573,16 +565,14 @@ function chatRowPeople(source: AssembleSource, chat: ChatValue, peerUserId: stri
 }
 
 function readChatListActivity(preview: PreviewValue | null, own: MembershipValue) {
-  // The line is read with the conversation; no preview there means none for me (cleared, all whispers to others).
+  // The line is read with the conversation; no preview there means none for me (all whispers to others).
   const messageAt = preview?.created_at ?? null
   const nativeAt = own.native_personal_activity_at
-  const messageVisible = messageAt && historyMessageVisible(messageAt, own.conversation_cleared_at)
-  const nativeVisible = nativeAt && historyMessageVisible(nativeAt, own.conversation_cleared_at)
-  const nativeNewer = nativeVisible && (!messageVisible || historyTime(nativeAt) > historyTime(messageAt))
+  const nativeNewer = !!nativeAt && (!messageAt || historyTime(nativeAt) > historyTime(messageAt))
   return {
-    last_message_at: nativeNewer ? nativeAt : messageVisible ? messageAt : null,
-    last_message_preview: nativeNewer || !messageVisible ? null : preview!.preview,
-    last_message_notice: messageVisible && !nativeNewer ? preview?.notice ?? null : null,
+    last_message_at: nativeNewer ? nativeAt : messageAt,
+    last_message_preview: nativeNewer || !messageAt ? null : preview!.preview,
+    last_message_notice: messageAt && !nativeNewer ? preview?.notice ?? null : null,
     native_personal_activity_at: nativeAt ?? null,
   }
 }
@@ -631,7 +621,6 @@ export function reassemble(
   touched: ReadonlySet<string>,
   source: AssembleSource,
   viewerId: string,
-  keep: (chatId: string) => boolean = () => true,
 ): ChatItem[] {
   if (touched.size === 0) return rows as ChatItem[]
   const previous = new Map<string, ChatItem>()
@@ -641,11 +630,11 @@ export function reassemble(
     return false
   })
   for (const chatId of touched) {
-    let row = keep(chatId) ? assembleChat(source, viewerId, chatId) : null
+    let row = assembleChat(source, viewerId, chatId)
     if (!row) continue
     const held = previous.get(chatId)
     // This assembly is not published yet; reuse its unchanged nested member arrays as well.
-    if (held) row = replaceEqualDeep(held, mergeConversationVisibility(row, held))
+    if (held) row = replaceEqualDeep(held, row)
     let low = 0, high = next.length
     while (low < high) {
       const middle = (low + high) >> 1

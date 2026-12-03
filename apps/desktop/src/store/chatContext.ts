@@ -1,6 +1,4 @@
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
-import type { PersonalConversationHiding } from '../lib/hideListedConversation'
-import type { PersonalConversationUndo } from '../lib/undoListedConversation'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
 import type { CreateTopicInput, CreatedTopic } from '../lib/topics'
 import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
@@ -164,9 +162,8 @@ export interface ChatContextValue {
   upsertChat: (chat: ChatItem) => void
   pinChat: (chatId: string, pinned: boolean) => Promise<void>
   deleteChat: (chatId: string, persist?: boolean) => Promise<void>
-  hideConversation: (chatId: string) => Promise<PersonalConversationHiding | undefined>
-  undoConversationHide: (chatId: string, hideOperationId: string) => Promise<PersonalConversationUndo | undefined>
-  clearConversation: (chatId: string) => Promise<void>
+  /** Hides the row on this device until it shows newer activity (useLocalConversationHiding). */
+  hideConversation: (chatId: string) => void
   // #901 退出群聊（成员自删 chat_members 行 + 本地移除）；区别于 deleteChat(owner 归档解散)。
   leaveGroup: (chatId: string) => Promise<void>
   setChatNotificationLevel: (chatId: string, level: NotificationLevel) => Promise<void>
@@ -240,9 +237,7 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   upsertChat: () => {},
   pinChat: async () => {},
   deleteChat: async () => {},
-  hideConversation: async () => undefined,
-  undoConversationHide: async () => undefined,
-  clearConversation: async () => {},
+  hideConversation: () => {},
   leaveGroup: async () => {},
   setChatNotificationLevel: async () => {},
   patchChat: () => {},

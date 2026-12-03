@@ -4,7 +4,7 @@
 // come from the account project list, which reads the dissolve on its own a moment later (or never, if that read fails).
 //
 // Only read facts are written: the chat projection's read of the group's row (status archived, or no longer), and the
-// group admin's answer to this account archiving it (deleteListedConversation). One per account: the projection clears it
+// group admin's answer to this account archiving it (projectRecovery). One per account: the projection clears it
 // when it is reset for another account.
 
 let read: ReadonlySet<string> = new Set()
