@@ -66,7 +66,7 @@ it('queues the selected body and forwards text with one stable id, without a sou
   f.wiring.dispose()
 })
 
-const ref = { itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }
+const ref = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }
 function session(files = [ref]): MessageItem {
   return { ...source('card'), content: JSON.stringify({ v: 1, type: 'task', text: 'read these', deviceId: 'device', machineLabel: 'Computer',
     agentUserId: 'agent', agentName: 'Agent', sessionId: 'session', projectId: 'project', files }) }
@@ -118,7 +118,7 @@ it('resolves as the forwarding person, skips unreadable files, warns by name and
   expect(prepare).toHaveBeenCalledTimes(2)
   expect(commit).toHaveBeenCalledTimes(2)
   expect(disposeFile).toHaveBeenCalledTimes(2)
-  expect(resolveFile).toHaveBeenNthCalledWith(2, { item_id: 'denied', version: 1 }, { accountId: 'me', actorId: 'me' }, expect.anything())
+  expect(resolveFile).toHaveBeenNthCalledWith(2, { item_id: 'denied' }, { accountId: 'me', actorId: 'me' }, expect.anything())
   expect(f.io.toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('private.txt'), 'warning')
   f.wiring.dispose()
 })
@@ -195,14 +195,14 @@ it('folder file forwarding reuses its queued id after a lost response and never 
   fileShare.mockRejectedValueOnce(new TypeError('response lost')).mockImplementation(async (_endpoint, args) => ({
     ...source('attachment'), id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, seq: 10,
   }))
-  await f.wiring.forward({ itemId: 'file-id', version: 4, document: false, name: 'proof.pdf' }, 'destination', 'me')
+  await f.wiring.forward({ itemId: 'file-id', document: false, name: 'proof.pdf' }, 'destination', 'me')
   const id = f.rows()[0].id
   const delivered = f.wiring.outbox.delivered(id)
   await vi.advanceTimersByTimeAsync(2000)
   await delivered
   expect(fileShare.mock.calls.map(([, args]) => args)).toEqual([
-    { item_id: 'file-id', version: 4, message_id: id, chat_id: 'destination', sender_user_id: 'me' },
-    { item_id: 'file-id', version: 4, message_id: id, chat_id: 'destination', sender_user_id: 'me' },
+    { item_id: 'file-id', message_id: id, chat_id: 'destination', sender_user_id: 'me' },
+    { item_id: 'file-id', message_id: id, chat_id: 'destination', sender_user_id: 'me' },
   ])
   f.wiring.dispose()
 })

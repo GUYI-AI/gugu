@@ -2,7 +2,7 @@ import { buildSessionPermissionOptions, PERMISSION_OPTIONS_UNREADABLE } from '@s
 import { nativeConversationHistoryFloor, nativePublicationFailures, nativePublicationResult } from '../sessions/native-publication-host';
 import { clearedHistoryResult, historyClearEpoch } from '@gugu/session-core/session-record/conversation-history-clear';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
-import { turnAnnotationSchema, promptAttachmentSchema, turnFileRefSchema } from '@gugu/session-core/acp/client';
+import { turnAnnotationSchema, promptAttachmentSchema, turnFileSchema } from '@gugu/session-core/acp/client';
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
 import { priorInputAdmission, sameInput, type InputAdmissionPayload } from './input-admission';
 import { resetAsks, respond as respondAsk, respondQuestion as respondAskQuestion, withdrawAll } from '../asks/ask';
@@ -770,7 +770,7 @@ type InputRequestError = { code: string; message: string };
 
 function invalidSendInput({ clientMessageId, text, files, attachments, annotations, steerIfBusy }: InputAdmissionPayload): InputRequestError | undefined {
   if (steerIfBusy !== undefined && steerIfBusy !== true) return { code: 'invalid_request', message: '插话意图无效' };
-  if ((files !== undefined && !turnFileRefSchema.array().safeParse(files).success)
+  if ((files !== undefined && !turnFileSchema.array().safeParse(files).success)
     || (attachments !== undefined && !promptAttachmentSchema.array().safeParse(attachments).success)) {
     return { code: 'invalid_request', message: '附件引用无效' };
   }

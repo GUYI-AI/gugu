@@ -53,7 +53,7 @@ async function canReadChat(token: string, chatId: string): Promise<boolean> {
 const named = (value: unknown) => value !== undefined && value !== null;
 
 /** `about` was the one file a call was about; `refs` say that and where in it (owner 10-14: no second way kept). */
-export const ABOUT_GONE = 'about is gone: name the file in refs — { refs: [{ file }] }, each { file, at?, label?, version? }';
+export const ABOUT_GONE = 'about is gone: name the file in refs — { refs: [{ file }] }, each { file, at?, label? }';
 
 /** At most this many pills in one call: each is a file read as the person. */
 export const APP_REFS_MAX = 20;
@@ -63,11 +63,8 @@ const PILL_LABEL_MAX = 60;
 /** One ref as the call gave it, checked: the file named as a call names any file (its entry, `ctx.file`, `{ id }`). */
 interface CheckedRef {
   file: { id: string; chat?: string };
-  /** The version the entry handed was listed at, when it is an entry. */
-  entryVersion?: number;
   at?: Record<string, string>;
   label?: string;
-  version?: number;
 }
 
 /** Line breaks would end the file mention early and expose its raw Markdown. */
@@ -99,36 +96,30 @@ function refFileOf(file: unknown, index: number): CheckedRef['file'] {
 }
 
 function refsOf(refs: unknown): CheckedRef[] {
-  if (!Array.isArray(refs) || refs.length === 0) throw new AppSendError('invalid', 'refs is a list of { file, at?, label?, version? }, at least one');
+  if (!Array.isArray(refs) || refs.length === 0) throw new AppSendError('invalid', 'refs is a list of { file, at?, label? }, at least one');
   if (refs.length > APP_REFS_MAX) throw new AppSendError('invalid', `At most ${APP_REFS_MAX} refs in one call`);
   return refs.map((ref: unknown, index) => {
-    const { file, at, label, version } = (ref ?? {}) as { file?: unknown; at?: unknown; label?: unknown; version?: unknown };
+    const { file, at, label } = (ref ?? {}) as { file?: unknown; at?: unknown; label?: unknown };
     const place = refFileOf(file, index);
     const where = at === undefined ? undefined : placeOf(at, index);
     if (label !== undefined && typeof label !== 'string') throw new AppSendError('invalid', `refs[${index}].label is what the pill says after the file's name, a string`);
-    if (version !== undefined && (typeof version !== 'number' || !Number.isInteger(version) || version < 1)) {
-      throw new AppSendError('invalid', `refs[${index}].version is the version the place was picked on, as the entry gave it`);
-    }
-    const entryVersion = (file as { version?: unknown }).version;
     return {
       file: place,
-      ...(typeof entryVersion === 'number' && Number.isInteger(entryVersion) ? { entryVersion } : {}),
       ...(where === undefined ? {} : { at: where }),
       ...(label !== undefined && oneLine(label) ? { label: oneLine(label) } : {}),
-      ...(version === undefined ? {} : { version }),
     };
   });
 }
 
 /**
  * Resolve file mentions under the person's permissions, all within one chat.
- * Use the folder's file name and the requested, listed or current version in that order.
+ * Use the folder's file name; a mention points at the file as it is.
  */
 async function pillsOf(token: string, refs: CheckedRef[]): Promise<{ chatId: string; pills: AppComposeRef[] }> {
   const ids = [...new Set(refs.map((ref) => ref.file.id.toLowerCase()))];
-  const { data, error } = await client(token, 'chat').from('workspace_items').select('id, chat_id, kind, filename, version').in('id', ids);
+  const { data, error } = await client(token, 'chat').from('workspace_items').select('id, chat_id, kind, filename').in('id', ids);
   if (error) throw new AppSendError('failed', error.message);
-  const rows = new Map(((data as { id: string; chat_id: string; kind?: string; filename: string; version: number | null }[] | null) ?? []).map((row) => [row.id.toLowerCase(), row]));
+  const rows = new Map(((data as { id: string; chat_id: string; kind?: string; filename: string }[] | null) ?? []).map((row) => [row.id.toLowerCase(), row]));
   const pills = refs.map((ref) => {
     const row = rows.get(ref.file.id.toLowerCase());
     if (!row) throw new AppSendError('not-found', `No file ${ref.file.id} here`);
@@ -137,12 +128,8 @@ async function pillsOf(token: string, refs: CheckedRef[]): Promise<{ chatId: str
     if (ref.file.chat !== undefined && row.chat_id !== ref.file.chat) {
       throw new AppSendError('invalid', `File ${ref.file.id} is in chat ${row.chat_id}, not ${ref.file.chat}: pass the entry or ctx.file as it is`);
     }
-    const version = ref.version ?? ref.entryVersion ?? row.version;
-    if (version != null && row.version != null && version > row.version) {
-      throw new AppSendError('invalid', `File ${ref.file.id} is at version ${row.version}: a place cannot be picked on version ${version}`);
-    }
     const words = `${oneLine(row.filename)}${ref.label ? ` (${ref.label})` : ''}`;
-    return { chatId: row.chat_id, label: clipped(words), link: groupFileLink(row.id, { version, at: ref.at }) };
+    return { chatId: row.chat_id, label: clipped(words), link: groupFileLink(row.id, { at: ref.at }) };
   });
   const chats = new Set(pills.map((pill) => pill.chatId));
   if (chats.size > 1) throw new AppSendError('invalid', `refs point at files of ${chats.size} chats: one message is in one chat`);

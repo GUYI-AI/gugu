@@ -122,7 +122,7 @@ it('uses the current conversation and the latest navigation callback without rem
   expect(back).toHaveBeenCalledExactlyOnceWith(-1)
   const file: AppOpenWithDetail = {
     chatId: 'file-chat', itemId: 'file', name: 'example.txt', typedName: 'example.txt',
-    file: { document: false, contentType: 'text/plain', version: 1, size: 2 }, choice: { kind: 'none' },
+    file: { document: false, contentType: 'text/plain', size: 2, readOnly: false }, choice: { kind: 'none' },
   }
   hooks.openWith(file)
   expect(onOpenWith).toHaveBeenCalledWith({ ...file, askedIn: 'current-chat' })

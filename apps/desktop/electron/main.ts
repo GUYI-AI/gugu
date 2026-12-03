@@ -674,7 +674,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   desktopClosureHost,
   adoptCloudSessionNames: () => adoptCloudSessionNames,
   createPrimaryDeviceRpcHandlers,
-  drainProjectFiles,
+  uploadHeldFile,
   heartbeatRowSources: () => heartbeatRowSources,
   deviceLabelOption,
   localCapabilitiesOnce,
@@ -745,13 +745,12 @@ const teamPaymentCheckout = registerTeamPaymentHost({
 })
 registerAuthLinkIpcHandlers({ mainWindow: () => mainWindow, linkScheme: () => GUGU_LINK_SCHEME, openedLinks: () => openedLinks })
 const {
-  remoteFileTempRoot, remoteFileOpenDirectories, desktopFiles, nativeFiles, drainProjectFiles, resumeDeclaredUploads, sessionSocialBridge,
+  remoteFileTempRoot, remoteFileOpenDirectories, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge,
 } = installDesktopFileHost({
   readAuth,
   requireAuth,
   links: () => sshLinks,
   linkReaches,
-  loadEmdashBridge,
   hasEmdashBridge: () => !!emdashBridge,
   appActionsFor,
 })

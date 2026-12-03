@@ -200,7 +200,7 @@ export function workingCopyEntry(place: WorkspacePlace, rel: string, stat: fs.St
     claimedBy: null,
     appState: false,
     size: stat?.size ?? null,
-    version: null,
+    readOnly: false,
     // A file system that keeps no creation time says 0: unknown, not 1970.
     createdAt: stat && stat.birthtimeMs > 0 ? stat.birthtime.toISOString() : null,
     updatedAt: stat?.mtime.toISOString() ?? null,

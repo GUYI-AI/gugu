@@ -1,12 +1,12 @@
 import z from 'zod';
-import { GUGU_PERMISSION_MODES, turnFileRefSchema, promptInputSchema } from '@gugu/session-core/acp/client';
+import { GUGU_PERMISSION_MODES, turnFileSchema, promptInputSchema } from '@gugu/session-core/acp/client';
 import { defineVersionedSchema } from '@shared/lib/versioned-schema/versioned-schema';
 import { linkedIssue } from '../linked-issue';
 import { sessionModelFields, sessionStartupFields } from './session-config';
 
 const initialQueuePromptSchema = z.object({
   text: z.string(),
-  files: z.array(turnFileRefSchema).optional(),
+  files: z.array(turnFileSchema).optional(),
   hiddenContext: z.string().optional(),
   origin: promptInputSchema.shape.origin.unwrap(),
 });

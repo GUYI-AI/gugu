@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsButton'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
-import { remoteFailureKind, type SessionpageSessionSummary, type TurnFileRef } from '@gugu/session-core/session-record/contract'
+import { remoteFailureKind, type SessionpageSessionSummary, type TurnFile } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { AgentFailureSlot } from '@/components/AgentFailureSlot'
 import { Button } from '@/components/ui/Button'
@@ -166,7 +166,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       throw new Error(t('settings:devices.notice.serverTooOldHint'))
     }
   }
-  const send = async (text: string, files?: TurnFileRef[], annotations?: TurnAnnotation[]) => {
+  const send = async (text: string, files?: TurnFile[], annotations?: TurnAnnotation[]) => {
     beforeSend()
     const request = { deviceId: device.device_id, sessionId: session.conversationId, text, composer: true as const,
       ...phoneInputQueueIntent(foregroundWorking, queuedInputs), ...sessionInputBaseline(conversation.turns), ...(files?.length ? { files } : {}),

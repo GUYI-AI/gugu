@@ -33,16 +33,12 @@ import { serverNow } from '@gugu/core/shared/serverClock'
 const fileOpenLog = rendererLogger('chat/file-open')
 /**
  * "Reading file…" is said once a read has taken this long, or as soon as its bytes are coming over the network (progress):
- * a version already on this machine (@@@local-first) is shown without it.
+ * bytes already on this machine (@@@local-first) are shown without it.
  */
 const READING_SAID_AFTER_MS = 500
 
 /** 预览、下载、交给系统应用打开的那个文件:名字、类型、大小,和字节从哪来(消息附件或历史「文件」页)。 */
-export type PreviewFile = Pick<ParsedAttachment, 'kind' | 'fileName' | 'mimeType' | 'sizeBytes' | 'source' | 'fileMetadata'> & {
-  document?: boolean
-  /** A current file, rather than the immutable version in source used to read its bytes. */
-  followLatest?: boolean
-}
+export type PreviewFile = Pick<ParsedAttachment, 'kind' | 'fileName' | 'mimeType' | 'sizeBytes' | 'source' | 'fileMetadata'> & { document?: boolean }
 
 /**
  * A file supplied directly by the opener, such as a workspace file or a draft attachment.
@@ -165,20 +161,20 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
 export function MessageFilePreview({ file: openedFile, mobile = false, fill = false, tabbed = false, readOnly = false, chatId, message, onForward, onBack, onClose }: { file: PreviewFile | HostedPreviewFile; mobile?: boolean; fill?: boolean; tabbed?: boolean; readOnly?: boolean; chatId?: string; message?: MessageItem; onForward?: (message: MessageItem) => void; onBack?: () => void; onClose: () => void }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
-  // The opener retains its current-file intent; messages and old-version links keep their named snapshot.
-  const currentId = openedFile.followLatest && openedFile.source.kind === 'item' ? openedFile.source.itemId : null
-  const resource = currentId ? `current:${currentId}` : openedFile.source.kind === 'hosted' ? openedFile.source.key : sourceKeyOf(openedFile.source)
+  // A folder file is shown as it is now: when it changes, the preview reads it again in place.
+  const currentId = openedFile.source.kind === 'item' ? openedFile.source.itemId : null
+  const resource = openedFile.source.kind === 'hosted' ? openedFile.source.key : sourceKeyOf(openedFile.source)
   const shownResource = useRef(resource)
   const [read, setRead] = useState<PreviewRead | null>(null)
-  const latest = useReplica(chatFileMetadata, currentId ? [currentId, null] : null)
-  const fetchingMetadata = useReplicaFetching(chatFileMetadata, currentId ? [currentId, null] : null)
+  const latest = useReplica(chatFileMetadata, currentId ? [currentId] : null)
+  const fetchingMetadata = useReplicaFetching(chatFileMetadata, currentId ? [currentId] : null)
   const metadata = valueOf(latest)
-  // Always start with the opener's version (local-first), even if a newer metadata read is already available.
+  // Always start with the opener's bytes (local-first), even if a newer metadata read is already available.
   const revision = read !== null && shownResource.current === resource && metadata?.status === 'ready' ? metadata.revision : null
   const latestFailure = refreshFailure(latest)
   const refusal = useMemo(() => metadataRefusal(metadata, latestFailure), [latestFailure, metadata])
   const readingFile = currentId && revision ? { ...openedFile, fileName: revision.file_name, mimeType: revision.content_type, sizeBytes: revision.size_bytes, fileMetadata: metadata,
-    source: { kind: 'item' as const, itemId: currentId, version: revision.version! } } : openedFile
+    source: { kind: 'item' as const, itemId: currentId } } : openedFile
   // Actions continue to name the bytes on screen while a replacement is being read, or could not be read.
   const file = shownResource.current === resource ? read?.file ?? readingFile : openedFile
   const kind = classifyDocumentPreview(file)
@@ -187,14 +183,15 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const readsUnknown = readingKind === 'unsupported' && readingFile.sizeBytes > 0 && readingFile.sizeBytes <= UNKNOWN_TEXT_MAX_BYTES
   const key = file.source.kind === 'hosted' ? file.source.key : sourceKeyOf(file.source)
   const readKey = readingFile.source.kind === 'hosted' ? readingFile.source.key : sourceKeyOf(readingFile.source)
-  // Live text edits need not increase the history version. The current record names the content, too.
+  // The file's stamp (or, without one, its bytes) names its content: a change of either is read again.
   const initialStamp = useRef<{ resource: string; stamp?: string | null }>({ resource })
   if (initialStamp.current.resource !== resource) initialStamp.current = { resource }
   const stamp = revision?.updated_at ?? revision?.sha256
   if (initialStamp.current.stamp === undefined) {
     const opened = openedFile.fileMetadata
     initialStamp.current.stamp = (shownResource.current === resource ? read?.updatedAt : undefined) ?? (opened?.status === 'ready' ? opened.revision.updated_at ?? opened.revision.sha256 : undefined)
-    if (initialStamp.current.stamp === undefined && openedFile.source.kind === 'item' && revision?.version === openedFile.source.version) initialStamp.current.stamp = stamp
+    // Neither the read nor the opener named it: the first record seen after the read names what is shown.
+    if (initialStamp.current.stamp === undefined && revision) initialStamp.current.stamp = stamp
   }
   const contentRevision = stamp === initialStamp.current.stamp ? undefined : stamp
   const desiredRead = JSON.stringify([readKey, contentRevision, readingKind])
@@ -215,10 +212,10 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     const hostedQuote = file.source.kind === 'hosted' ? file.source.quote : undefined
     if (readOnly || !viewerRef.current || (file.source.kind !== 'item' && !hostedQuote && !message)) return
     return bindFileViewerMenu(viewerRef.current, () => ({
-      resource: file.source.kind === 'item' ? { kind: 'file', target: { kind: 'file', itemId: file.source.itemId, version: file.source.version } } : undefined,
+      resource: file.source.kind === 'item' ? { kind: 'file', target: { kind: 'file', itemId: file.source.itemId } } : undefined,
       quote: async (selection) => {
         if (hostedQuote) return hostedQuote(selection)
-        if (file.source.kind === 'item') return quoteChatFile(file.source.itemId, file.source.version, selection)
+        if (file.source.kind === 'item') return quoteChatFile(file.source.itemId, selection)
         const { UI_EVENTS } = await import('@/lib/uiEvents')
         window.dispatchEvent(new CustomEvent(UI_EVENTS.quoteMessage, { detail: { messageId: message!.id, source: message, senderName: file.fileName, content: selection ? selectedTextQuote(selection) : file.fileName } }))
       },
@@ -234,7 +231,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   // A chat folder's HTML document is given its folder: the files its page names beside it are shown (preview-protocol).
   const [besideOffline, setBesideOffline] = useState<{ machine: string; deviceId: string } | null>(null)
   // The machine a failed read waits for: when the device list sees it go from off to on, the file is read again by itself.
-  const [waitingFor, setWaitingFor] = useState<{ deviceId: string; itemId?: string; version?: number } | null>(null)
+  const [waitingFor, setWaitingFor] = useState<{ deviceId: string; itemId?: string } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const readAgain = () => {
     if (refusal && latest.state !== 'unknown') void latest.retry?.()
@@ -275,7 +272,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       try { return await readPreview(readingFile, readingKind, (done, total, stuck) => { if (!live) return; setStalled(stuck === true); if (total > 0) setFraction(done / total) }) }
       catch (error) {
         if (!live) throw error
-        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId, source.version) : null
+        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId) : null
         if (holder) throw new OfflinePreviewRead(holder, error)
         throw error
       }
@@ -357,7 +354,6 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   // `key`: a read again (the machine back) gives the HTML preview a new registration, so its files are asked for again.
   const shown = read?.binary ? 'unsupported' : read?.text ? 'text' : kind
   const conversationChat = chatId ?? message?.chat_id
-  const itemVersion = file.source.kind === 'item' ? file.source.version : undefined
   const hostedSelectable = file.source.kind === 'hosted' ? file.source.selectable : undefined
   const selectable = useMemo((): FileTextSelection | undefined => {
     if (readOnly) return undefined
@@ -366,10 +362,10 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     const conversation = { kind: 'chat' as const, chatId: conversationChat }
     return {
       conversation,
-      file: { name: file.fileName, target: groupFileLink(itemId, { version: itemVersion }) },
+      file: { name: file.fileName, target: groupFileLink(itemId) },
       cite: (cite) => citeIntoConversation(conversation, cite),
       sends: true,
     }
-  }, [readOnly, hostedSelectable, itemId, itemVersion, conversationChat, file.fileName])
+  }, [readOnly, hostedSelectable, itemId, conversationChat, file.fileName])
   return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={viewerRef} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && fraction === undefined && !stalled} {...(fraction === undefined ? {} : { loadingFraction: fraction })} {...(stalled ? { loadingLabel: t('chatArea.filePreview.stalled') } : {})} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported') ? undefined : openExternal} />
 }

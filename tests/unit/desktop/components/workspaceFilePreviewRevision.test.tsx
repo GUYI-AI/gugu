@@ -5,9 +5,9 @@ import type { AccountRevisionEvent, AccountRevisionListener } from '@/lib/accoun
 import { createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 const state = vi.hoisted(() => ({ current: 1 }))
-const readMetadata = vi.hoisted(() => vi.fn(async (id: string, version?: number) => ({
+const readMetadata = vi.hoisted(() => vi.fn(async (id: string) => ({
   status: 'ready' as const,
-  revision: { source: 'managed-object' as const, item_id: id, version: version ?? state.current, file_name: 'notes.txt', content_type: 'text/plain', size_bytes: 16, sha256: 'a'.repeat(64) },
+  revision: { source: 'managed-object' as const, item_id: id, file_name: 'notes.txt', content_type: 'text/plain', size_bytes: state.current, sha256: 'a'.repeat(64) },
 })))
 vi.mock('@/lib/fileAccess', async original => ({ ...await original<object>(), fileMetadata: readMetadata }))
 vi.mock('@/platform', async original => ({ ...await original<object>(), platform: { capabilities: { agentRuntime: false } } }))
@@ -16,14 +16,13 @@ const { chatFileMetadata } = await import('@/lib/fileMetadataReplica')
 const { useReplica } = await import('@/lib/replica')
 function PreviewReadings() {
   useAppWorkspaceRevisions()
-  const latest = useReplica(chatFileMetadata, ['f1', null])
-  const snapshot = useReplica(chatFileMetadata, ['f1', 1])
-  const unrelated = useReplica(chatFileMetadata, ['f2', null])
-  return createElement('output', null, [latest, snapshot, unrelated].map(reading => reading.state === 'value' && reading.value.status === 'ready' ? reading.value.revision.version : '?').join(','))
+  const changed = useReplica(chatFileMetadata, ['f1'])
+  const unrelated = useReplica(chatFileMetadata, ['f2'])
+  return createElement('output', null, [changed, unrelated].map(reading => reading.state === 'value' && reading.value.status === 'ready' ? reading.value.revision.size_bytes : '?').join(','))
 }
 const harness = createReactHarness()
 afterEach(() => { if (harness.container.isConnected) harness.cleanup() })
-it('the existing workspace event refreshes current-file readings without touching snapshots or other files', async () => {
+it('the existing workspace event refreshes the changed file\'s readings without touching other files', async () => {
   const listeners = new Map<string, AccountRevisionListener>()
   const subscribeAccountRevision = vi.fn((event: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener) => {
     const events = typeof event === 'string' ? [event] : event
@@ -31,14 +30,13 @@ it('the existing workspace event refreshes current-file readings without touchin
     return () => { for (const name of events) listeners.delete(name) }
   })
   await renderWithAppProviders(harness, createElement(PreviewReadings), { chat: { subscribeAccountRevision } })
-  await vi.waitFor(() => expect(harness.container.textContent).toBe('1,1,1'))
+  await vi.waitFor(() => expect(harness.container.textContent).toBe('1,1'))
   state.current = 3
   await act(async () => {
     await listeners.get('workspace_changed')!([{ event: 'workspace_changed', revision: '2', payload: { chat_id: 'chat1', entity_id: 'f1', tombstone: false } }])
   })
-  await vi.waitFor(() => expect(harness.container.textContent).toBe('3,1,1'))
-  expect(readMetadata.mock.calls.filter(([id, version]) => id === 'f1' && version === undefined)).toHaveLength(2)
-  expect(readMetadata.mock.calls.filter(([, version]) => version === 1)).toHaveLength(1)
+  await vi.waitFor(() => expect(harness.container.textContent).toBe('3,1'))
+  expect(readMetadata.mock.calls.filter(([id]) => id === 'f1')).toHaveLength(2)
   expect(readMetadata.mock.calls.filter(([id]) => id === 'f2')).toHaveLength(1)
   harness.cleanup()
   expect(listeners.size).toBe(0)

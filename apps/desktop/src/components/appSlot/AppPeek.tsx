@@ -25,7 +25,7 @@ export function AppPeek({ target, slotKey, chatId, beside, onClose }: AppPeekPro
   // A chat file nobody here opens is the host's own preview, header and all (its back closes the peek).
   if (target.kind === 'chat' && target.detail.choice.kind === 'none') {
     const { detail } = target
-    return <MessageFilePreview chatId={chatId} key={`${detail.itemId}:${detail.snapshot}`} fill mobile={mobile} file={{ kind: 'file', document: detail.file.document, followLatest: detail.snapshot === undefined, fileName: detail.name, mimeType: detail.file.contentType, sizeBytes: detail.file.size, source: { kind: 'item', itemId: detail.itemId, version: detail.file.version } }} onClose={onClose} />
+    return <MessageFilePreview chatId={chatId} key={detail.itemId} fill mobile={mobile} file={{ kind: 'file', document: detail.file.document, fileName: detail.name, mimeType: detail.file.contentType, sizeBytes: detail.file.size, source: { kind: 'item', itemId: detail.itemId } }} onClose={onClose} />
   }
   const title = target.kind === 'chat' ? target.detail.name : target.kind === 'folder' ? target.name : t('chatArea.peek.session')
   const full = openFull(target)

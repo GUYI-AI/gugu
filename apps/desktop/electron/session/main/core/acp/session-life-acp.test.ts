@@ -15,7 +15,6 @@ const h = vi.hoisted(() => ({
   inject: vi.fn(),
   logError: vi.fn(),
   reportTurnFailure: vi.fn(async (_row: unknown, _cause: unknown) => {}),
-  turnFiles: vi.fn(),
   release: vi.fn(async (_id: string, _generation?: string) => undefined),
   preparePlatform: vi.fn(async (_info: unknown): Promise<string | null> => null),
   platformModel: null as { modelId: string } | null,
@@ -56,7 +55,6 @@ vi.mock('./runtime-process/host', () => ({
     return { command };
   },
 }));
-vi.mock('../session-timeline/turn-files', () => ({ turnFileText: h.turnFiles }));
 vi.mock('./inject-prompt', () => ({ injectEmdashPromptDetached: h.inject }));
 vi.mock('../agents/harness-model-catalog', () => ({ lookupHarnessModelCatalog: async () => ({ state: h.catalog, refreshing: false }) }));
 vi.mock('@main/lib/logger', () => ({ log: { error: h.logError } }));
@@ -76,7 +74,6 @@ vi.mock('./runtime-process/session-persistence-policy', () => ({ persistAcpStart
 
 import { acpWorkerLease } from './runtime-process/host';
 import { createAcpLegAdapter, PI_STARTUP_TIMEOUT_MS } from './session-life-acp';
-import { firstTurnFilesPlaced, holdFirstTurnForPlacement } from '../sessions/first-turn-placement';
 import { setEmdashPlatformRelease } from './emdash-platform-injector';
 
 const gen = { auth: 1, attempt: 1 } as unknown as Gen;
@@ -438,33 +435,6 @@ describe('session-life ACP leg', () => {
     expect(h.inject).toHaveBeenCalledExactlyOnceWith('s', '/goal ship it', { clientMessageId: 'm:command', origin: 'manual' });
   });
 
-  it('#2558 a turn whose files are still being placed waits for them before preparing them; a stop while it waits refuses it', async () => {
-    const adapter = await boundAdapter();
-    h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
-    h.turnFiles.mockResolvedValue({ text: '', images: [], files: [] });
-    const files = [{ itemId: 'f', version: 1, name: 'a.png', mimeType: 'image/png', sizeBytes: 1 }];
-    const first = { ...(row as object), message: { id: 'm', text: 'hi', delivery: { queue: true, files } } } as never;
-    const PAGE = 1_000_007;
-
-    holdFirstTurnForPlacement('s', PAGE);
-    const sent = adapter.dispatch({} as StageOut, first, ctx());
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(h.turnFiles, 'nothing prepared, nothing sent while the page is still placing').not.toHaveBeenCalled();
-    expect(h.inject).not.toHaveBeenCalled();
-    firstTurnFilesPlaced('s');
-    await expect(sent).resolves.toEqual({ result: 'accepted', nativeReceiptId: 't' });
-    expect(h.turnFiles).toHaveBeenCalledOnce();
-
-    holdFirstTurnForPlacement('s', PAGE);
-    const stop = new AbortController();
-    const stopped = adapter.dispatch({} as StageOut, first, { gen, signal: stop.signal });
-    stop.abort();
-    await expect(stopped).resolves.toMatchObject({ result: 'rejected-before-admission' });
-    expect(h.turnFiles).toHaveBeenCalledOnce();
-    expect(h.inject).toHaveBeenCalledOnce();
-    firstTurnFilesPlaced('s');
-  });
-
   it('#552: only the runtime\'s typed refusal (missing) is a lost channel; a thrown refusal is the owner\'s exit', async () => {
     const adapter = await boundAdapter();
     h.inject.mockRejectedValueOnce(new Error('Session not found'));
@@ -600,27 +570,13 @@ describe('session-life ACP leg', () => {
   });
 });
 
-it('resolves a queued missing file only at admission, sends its not-saved context and admits following text', async () => {
+it('a turn\'s files go to the agent as sent: each with the lines it reads, nothing fetched or prepared on the host', async () => {
   const adapter = await boundAdapter();
-  const files = [{ itemId: 'gone', version: 1, name: 'gone.txt', mimeType: 'text/plain', sizeBytes: 1 }];
-  h.turnFiles.mockResolvedValue({ files: [{ ...files[0], promptText: '[File not saved: File is no longer available]' }], images: [] });
+  const files = [{ itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt (text/plain)\n[Not on this computer. To read or change it: download_file {file: "gugu-file://brief"}]' }];
   h.inject.mockResolvedValue({ outcome: 'queued', turnId: 't', completion: Promise.resolve({ success: true, data: undefined }) });
   const pending = { ...(row as object), message: { id: 'm-file', text: 'original caption', delivery: { queue: true, origin: 'manual', files } }, turn: { kind: 'prompt' } } as never;
   await expect(adapter.dispatch({} as StageOut, pending, ctx())).resolves.toMatchObject({ result: 'accepted' });
-  expect(h.inject).toHaveBeenLastCalledWith('s', 'original caption', expect.objectContaining({ files: [expect.objectContaining({ promptText: expect.stringContaining('not saved') })] }));
+  expect(h.inject).toHaveBeenLastCalledWith('s', 'original caption', expect.objectContaining({ files }));
+  expect(h.inject.mock.lastCall?.[2]).not.toHaveProperty('attachments');
   expect((pending as { message: { text: string } }).message.text).toBe('original caption');
-  await expect(adapter.dispatch({} as StageOut, row, ctx())).resolves.toMatchObject({ result: 'accepted' });
-  expect(h.turnFiles).toHaveBeenCalledTimes(1);
-});
-
-it('a stop during file preparation refuses admission before sending any provider bytes', async () => {
-  const adapter = await boundAdapter(), controller = new AbortController();
-  h.inject.mockResolvedValue({ outcome: 'queued', turnId: 'cancelled-turn' });
-  let finish!: (value: { images: []; files: [] }) => void;
-  h.turnFiles.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  const pending = { ...(row as object), message: { id: 'cancel-file', text: 'caption', delivery: { queue: true, files: [{ itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] } } } as never;
-  const sending = adapter.dispatch({} as StageOut, pending, { gen, signal: controller.signal });
-  controller.abort(); finish({ images: [], files: [] });
-  await expect(sending).resolves.toMatchObject({ result: 'rejected-before-admission', cause: { name: 'AdmissionCancelled' } });
-  expect(h.inject).not.toHaveBeenCalled();
 });

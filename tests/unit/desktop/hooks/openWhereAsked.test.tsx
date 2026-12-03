@@ -28,7 +28,7 @@ vi.mock('@/components/appSlot/appsHere', () => ({
       if (state.fileLookupPending) await state.fileLookupPending;
       return {
         success: true,
-        data: { chatId: state.fileChat, itemId: request.itemId, name: 'gradient.png', typedName: 'gradient.png', file: { contentType: 'image/png', version: 1 }, choice: { kind: 'none' } },
+        data: { chatId: state.fileChat, itemId: request.itemId, name: 'gradient.png', typedName: 'gradient.png', file: { contentType: 'image/png' }, choice: { kind: 'none' } },
       };
     },
   },
@@ -71,7 +71,7 @@ describe("a page's files.openWith answer", () => {
     const listener = (event: Event) => { seen.push((event as CustomEvent).detail); };
     window.addEventListener(APP_OPEN_WITH_EVENT, listener);
     try {
-      const detail = { chatId: GROUP, itemId: ITEM, name: 'gradient.png', typedName: 'gradient.png', file: { contentType: 'image/png', version: 1 }, choice: { kind: 'none' } };
+      const detail = { chatId: GROUP, itemId: ITEM, name: 'gradient.png', typedName: 'gradient.png', file: { contentType: 'image/png' }, choice: { kind: 'none' } };
       await applyAppHostAction({ origin: { pageId: null, extensionId: 'cards', sessionId: null, tabId: 'widget:w1', chatId: TOPIC }, action: { kind: 'openWith', detail } as never });
     } finally { window.removeEventListener(APP_OPEN_WITH_EVENT, listener); }
     expect(seen).toEqual([expect.objectContaining({ chatId: GROUP, askedIn: TOPIC })]);
@@ -166,14 +166,14 @@ describe('opening links in the chat shell', () => {
     expect(opened).toHaveBeenCalledWith(OTHER);
   });
 
-  it('joins a second click on a pending file and resolves the named snapshot in the source group', async () => {
+  it('joins a second click on a pending file and resolves it in the source group', async () => {
     const pending = Promise.withResolvers<void>();
     state.fileLookupPending = pending.promise;
     await act(async () => {
-      const target = { kind: 'file' as const, itemId: ITEM, version: 3 };
+      const target = { kind: 'file' as const, itemId: ITEM };
       const first = openLinkTarget(target, { chatId: TOPIC, from: { chatId: TOPIC, tabId: 'asking-tab' } });
       const second = openLinkTarget(target);
-      await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledWith({ itemId: ITEM, chatId: GROUP, version: 3 }));
+      await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledWith({ itemId: ITEM, chatId: GROUP }));
       pending.resolve();
       await Promise.all([first, second]);
     });

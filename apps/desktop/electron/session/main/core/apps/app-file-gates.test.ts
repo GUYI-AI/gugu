@@ -44,7 +44,7 @@ vi.mock('@main/lib/events', () => {
 });
 vi.mock('@main/core/app/service', () => ({ appService: { openIn: f.openIn } }));
 vi.mock('@main/core/apps/apps-root', () => ({ appsService: () => ({ hasCapability: (_app: string, cap: string) => f.capabilities.has(cap), get: () => ({ manifest: { id: 'reader' } }) }) }));
-vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: f.token, resolveAccountFile: vi.fn(), publishAccountFile: vi.fn(), knownAccountFile: vi.fn(), forgetAccountFile: vi.fn() }));
+vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: f.token, resolveAccountFile: vi.fn(), publishAccountFile: vi.fn(), forgetAccountFile: vi.fn() }));
 vi.mock('@shared/extensions/app-files-core', async (original) => ({ ...(await original<object>()), recordedProjectFolder: f.recorded }));
 vi.mock('@main/core/apps/file-sync', () => ({ fileSync: {}, localFileService: { removed() {}, renamed() {} }, fileServiceUrl: vi.fn() }));
 vi.mock('@main/core/apps/app-icon', () => ({ renderAppIcon: vi.fn() }));

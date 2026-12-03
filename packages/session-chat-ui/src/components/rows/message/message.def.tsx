@@ -111,7 +111,7 @@ function messageAttachments(
 }
 
 function sentFileAttachment(file: NonNullable<ChatMessage['files']>[number]): ChatAttachment {
-  const href = `gugu-file://${file.itemId}?v=${file.version}`;
+  const href = `gugu-file://${file.itemId}`;
   return { id: href, href, name: file.name, kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }),
     ...(file.imageDimensions ? { imageDimensions: file.imageDimensions } : {}) };
 }

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { refreshFailure, useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
-import { FILE_RETENTIONS, TEMPORARY_RETENTIONS, deviceUploads, parseFileStorage, type FileStorage } from '@gugu/core/shared/fileStorage'
+import { TEMPORARY_RETENTIONS, deviceUploads, parseFileStorage, type FileStorage } from '@gugu/core/shared/fileStorage'
 import { messageForUser } from '@/lib/userFacingError'
 import { writeDeviceUpload, writeFileStorage } from '../../lib/fileStorage'
 import { ownSettings } from '../../lib/ownSettings'
@@ -19,7 +19,7 @@ import { SettingsChoice } from './SettingsChoice'
 /**
  * 「文件存储与读取」(owner 10-27):上面是仪表盘(FileStorageDashboard,只算自己上传的),下面一组设置。
  * 「从这台设备发的文件」(owner 11-28,D4):每台设备一份,这里改的是这台设备的;别的设备的在「设置 → 设备」里各自那一行
- * (DeviceFileUploadControl)。留在设备上时,有人打开才临时传一份到云端,那份留多久跟着下一行。
+ * (DeviceFileUploadControl)。留在设备上时,连不到那台设备的人第一次打开,由那台设备把它传到云端,此后就是普通的云端文件。
  * 「标了临时的文件」留多久(temporary_retention):人人都有。
  */
 export function FileStorageSection({ onBack }: { onBack: () => void }) {
@@ -59,11 +59,6 @@ export function FileStorageSection({ onBack }: { onBack: () => void }) {
         </>}>
         {here && <DeviceFileUploadControl id="settings-file-mode" uploads={uploads} mobile={mobile}
           onChange={upload => userId && saving(writeDeviceUpload(userId, here.device_id, upload))} />}
-        {!uploads && <SettingsRow title={<label htmlFor="settings-file-retention">{t('fileStorage.temporaryRetention')}</label>}
-          description={t('fileStorage.temporaryRetentionHint')}
-          control={<SettingsChoice id="settings-file-retention" label={t('fileStorage.temporaryRetention')} mobile={mobile} value={storage.retention}
-            options={FILE_RETENTIONS.map(value => ({ value, label: t(`fileStorage.retentions.${value}`) }))}
-            onChange={retention => update({ retention })} />} />}
         <SettingsRow title={<label htmlFor="settings-kept-retention">{t('fileStorage.kept')}</label>} description={t('fileStorage.keptHint')}
           control={<SettingsChoice id="settings-kept-retention" label={t('fileStorage.kept')} mobile={mobile} value={storage.temporary_retention}
             options={TEMPORARY_RETENTIONS.map(value => ({ value, label: t(`fileStorage.retentions.${value}`) }))}

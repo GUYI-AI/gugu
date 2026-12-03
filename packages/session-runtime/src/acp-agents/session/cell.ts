@@ -51,7 +51,6 @@ import type { Result } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
 import { GOAL_TOKENS_FLAG, goalAcceptsTokenBudget, invokesCommand, parseGoalCommand } from '@gugu/session-core/acp/commands';
 import { nativePromptDigest, nativePromptMeta, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
-import { inlinePromptParts } from './inline-images';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
 import { classifyTurnFailure, refusedTurnOutcome } from './turn-failure';
 import {
@@ -2380,8 +2379,8 @@ export class SessionCell {
         // Steering does not change who opened the turn; retain this input's own origin for conversation readers.
         ...(steered ? { guguOwnerInput: isOwnerOrigin(prompt.origin) } : {}),
       },
-      ...(prompt.files?.length ? { files: prompt.files.map(({ itemId, version, name, mimeType, sizeBytes, imageDimensions }) =>
-        ({ itemId, version, name, mimeType, sizeBytes, ...(imageDimensions ? { imageDimensions } : {}) })) } : {}),
+      ...(prompt.files?.length ? { files: prompt.files.map(({ itemId, name, mimeType, sizeBytes, imageDimensions }) =>
+        ({ itemId, name, mimeType, sizeBytes, ...(imageDimensions ? { imageDimensions } : {}) })) } : {}),
       ...(prompt.annotations?.length ? { annotations: prompt.annotations } : {}),
       content: [{ type: 'text', text: prompt.text }],
       contentMode: 'replace',
@@ -2460,13 +2459,12 @@ export class SessionCell {
     const contextBlocks = sessionContext
       ? [{ type: 'text' as const, text: sessionContext }]
       : [];
-    const { attachmentBlocks, buildTextBlocks } = this.promptImageBlocks(prompt, resolvedAttachments);
+    const { attachmentBlocks, textBlocks } = this.promptImageBlocks(prompt, resolvedAttachments);
     const turnContextBlocks = [prepared?.text, prepared?.beforeText, turnContext]
       .filter((text): text is string => !!text).map(text => ({ type: 'text' as const, text }));
     // The person's comments on what they were looking at go just ahead of their own words, as one block.
     const annotationText = annotationPromptText(prompt.annotations);
     const annotationBlocks = annotationText ? [{ type: 'text' as const, text: annotationText }] : [];
-    const textBlocks = buildTextBlocks();
     const trailingBlocks = this.trailingPromptBlocks(prompt);
     // behavior `acp 命令必须是第一个块` —— 三家 harness 都只在 prompt 的**开头**找命令:
     // claude 与 codex 只读 `prompt[0]`,opencode 把所有 text 块拼起来再判首字符。所以只要
@@ -2490,18 +2488,10 @@ export class SessionCell {
 
   private promptImageBlocks(prompt: QueuedPrompt, resolvedAttachments: ResolvedPromptAttachment[]) {
     const sendsImage = (index: number) => prompt.attachments?.[index]?.type !== 'local-file' || this.acceptsImagePrompts;
-    const imageBlock = (index: number) => ({ type: 'image' as const, data: resolvedAttachments[index].data, mimeType: resolvedAttachments[index].mimeType });
-    // Pictures the person placed in their words go there (inline-images.ts); the rest lead, as before.
-    const inline = prompt.text ? inlinePromptParts(prompt.text, (itemId) => {
-      const index = prompt.attachments?.findIndex((attachment) => attachment.type === 'local-file' && attachment.fileItemId === itemId) ?? -1;
-      return index >= 0 && sendsImage(index) ? index : null;
-    }) : null;
-    const placed = new Set(inline?.flatMap((part) => 'image' in part ? [part.image] : []));
-    const attachmentBlocks = resolvedAttachments.flatMap((_, index) => sendsImage(index) && !placed.has(index) ? [imageBlock(index)] : []);
-    const buildTextBlocks = () => inline
-      ? inline.map((part) => 'image' in part ? imageBlock(part.image) : { type: 'text' as const, text: part.text })
-      : prompt.text ? [{ type: 'text' as const, text: prompt.text }] : [];
-    return { attachmentBlocks, buildTextBlocks };
+    const attachmentBlocks = resolvedAttachments.flatMap((attachment, index) => sendsImage(index)
+      ? [{ type: 'image' as const, data: attachment.data, mimeType: attachment.mimeType }] : []);
+    const textBlocks = prompt.text ? [{ type: 'text' as const, text: prompt.text }] : [];
+    return { attachmentBlocks, textBlocks };
   }
 
   private trailingPromptBlocks(prompt: QueuedPrompt) {

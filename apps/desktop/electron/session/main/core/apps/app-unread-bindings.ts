@@ -189,7 +189,7 @@ async function draftRefsOf(appId: string, name: string, chatId: string, attach: 
         // A row of any other chat, whatever answered it, is not this conversation's file; a folder is not a file.
         const entry = entries.find((candidate) => candidate.chat === chatId && candidate.path === path && candidate.type !== 'folder');
         if (!entry) throw notFound('An attached file is not in the bound conversation\'s folder');
-        found.set(index, { label: entry.name, link: groupFileLink(entry.id, { version: entry.version }) });
+        found.set(index, { label: entry.name, link: groupFileLink(entry.id) });
       }
     }
   }

@@ -527,7 +527,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
             setViewer(open => open?.pswp === pswp ? { ...open } : open)
           }, async (item, error) => {
             const target = item.resource?.target
-            const holder = target?.kind === 'file' ? await unreadableHolder(target.itemId, target.version) : null
+            const holder = target?.kind === 'file' ? await unreadableHolder(target.itemId) : null
             if (pswp.isDestroying || !pswp.isOpen || request.items[pswp.currIndex] !== item) return null
             if (holder) return holderText(holder)
             const { t, toast } = latest.current
@@ -541,7 +541,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
             unbindMenu = (quote || resource) && pswp.element ? bindFileViewerMenu(pswp.element, () => ({ resource, quote: () => {
               pswp.close()
               if (quote) return quote()
-              if (resource?.target.kind === 'file' && resource.target.version !== undefined) return quoteChatFile(resource.target.itemId, resource.target.version, null)
+              if (resource?.target.kind === 'file') return quoteChatFile(resource.target.itemId, null)
               throw new Error('This image has no file reference to quote')
             } }), (error) => {
               log.error({ error: String(error) }, 'image citation failed')

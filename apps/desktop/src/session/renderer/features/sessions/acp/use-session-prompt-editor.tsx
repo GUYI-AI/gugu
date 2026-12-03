@@ -59,6 +59,6 @@ export function queuedPromptView(text: string, uri: string): ReactNode {
 /** The picture is read the way a sent picture is: this device's copy of what it just sent, else the folder's thumbnail. */
 function QueuedImageChip({ href, title }: { href: string; title: string }) {
   const file = parseGroupFileLink(href);
-  const view = useAttachmentObjectUrl({ kind: 'item', itemId: file?.itemId ?? '', version: file?.version ?? 0 }, 'thumb', file?.version !== undefined);
+  const view = useAttachmentObjectUrl({ kind: 'item', itemId: file?.itemId ?? '' }, 'thumb', file !== null);
   return <InlineImageChip src={view.status === 'ready' ? view.objectUrl : null} title={title} />;
 }

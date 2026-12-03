@@ -23,6 +23,7 @@ import { getSupabaseAnonKey, getSupabaseUrl } from '../../cloud/config'
 import { resolveListenModeDefault } from '../../cloud/listenMode'
 import type { ChatKind } from '../../shared/types/chat'
 import { parseAttachmentContent } from '../../shared/ui/attachmentModels'
+import { groupFileLink, storedMessageLink } from '../../shared/ui/guguLink'
 import { attachmentLocationLines, type AttachmentWhere } from '../../shared/attachmentFolderLine'
 import {
   buildAgentDeliveryEnvelope,
@@ -76,11 +77,10 @@ export interface AgentInboxUnreadRow {
   /** 群 Webhook 送来的那一行(#3934,没有发送者):Webhook 的 id 与它此刻的名字。 */
   viaWebhook?: { id: string; name: string } | null
   /**
-   * #7290 附件消息指向群文件夹的条目与版本(新式附件);条目删了 ⇒ itemId 为 null。从 pull_agent_inbox_v2 来的行一定带着
-   * (fileRefOf 要求库回这两列);本机会话直投的行不是附件,没有。
+   * #7290 附件消息指向群文件夹的条目(新式附件);条目删了 ⇒ itemId 为 null。从 pull_agent_inbox_v2 来的行一定带着
+   * (fileRefOf 要求库回这一列);本机会话直投的行不是附件,没有。
    */
   fileItemId?: string | null
-  fileVersion?: number | null
   /** 悄悄话的附件:消息直接指字节(不进群文件夹)。 */
   fileBlobId?: string | null
   /** #2581 Files sent at once share a send: each of its rows carries it and how many files it holds. */
@@ -285,15 +285,14 @@ export async function agentsWithInbox(agentUserIds: readonly string[], accessTok
   return rows.map(row => row.agent_user_id)
 }
 
-/** pull_agent_inbox_v2 必须回这三列(gugu-supabase #129 的 delta):没回就是库和客户端不配套,❌ 当成「文件已删」悄悄交下去。 */
-function fileRefOf(raw: Record<string, unknown>): { fileItemId: string | null; fileVersion: number | null; fileBlobId: string | null } {
-  if (!('file_item_id' in raw) || !('file_version' in raw) || !('file_blob_id' in raw)) {
-    throw new Error('pull_agent_inbox_v2 row has no file_item_id / file_version / file_blob_id: the database is older than this client')
+/** pull_agent_inbox_v2 必须回这两列(gugu-supabase #129 的 delta):没回就是库和客户端不配套,❌ 当成「文件已删」悄悄交下去。 */
+function fileRefOf(raw: Record<string, unknown>): { fileItemId: string | null; fileBlobId: string | null } {
+  if (!('file_item_id' in raw) || !('file_blob_id' in raw)) {
+    throw new Error('pull_agent_inbox_v2 row has no file_item_id / file_blob_id: the database is older than this client')
   }
   return {
     fileBlobId: typeof raw.file_blob_id === 'string' ? raw.file_blob_id : null,
     fileItemId: typeof raw.file_item_id === 'string' ? raw.file_item_id : null,
-    fileVersion: typeof raw.file_version === 'number' ? raw.file_version : null,
   }
 }
 
@@ -1157,14 +1156,16 @@ function startThreadSeed(
 function deliveredContent(row: AgentInboxUnreadRow): string {
   // Only an attachment message is one: a text that reads like an envelope is delivered as written.
   const attachment = row.contentType === 'attachment'
-    ? parseAttachmentContent(row.content, { id: row.id, file_item_id: row.fileItemId, file_version: row.fileVersion, file_blob_id: row.fileBlobId }) : null
+    ? parseAttachmentContent(row.content, { id: row.id, file_item_id: row.fileItemId, file_blob_id: row.fileBlobId }) : null
   // An attachment reaches its agent as a reference: what it is, then how to fetch it. Bytes move only when the agent calls
-  // message_download_file, on the machine it runs on; a deleted item says there are none.
-  const where: AttachmentWhere | null = !attachment ? null
-    : attachment.source.kind === 'gone' ? 'gone' : { fetch: { source_message_id: `msg:${row.id}` } }
-  const item = attachment?.source.kind === 'item' ? { itemId: attachment.source.itemId, version: attachment.source.version } : null
+  // download_file on the machine it runs on: with the folder file's link, or, for bytes kept outside the folder (a whisper),
+  // the message's own link. A deleted item says there are none.
+  const itemId = attachment?.source.kind === 'item' ? attachment.source.itemId : null
+  const where: AttachmentWhere | null = attachment?.source.kind === 'gone' ? 'gone'
+    : itemId ? { fetch: groupFileLink(itemId) }
+    : attachment?.source.kind === 'message' && row.fileBlobId ? { fetch: storedMessageLink(row.chatId, row.id) } : null
   // The comments sent beside the words follow the message (its first line stays the message's own head), as one block.
-  return [`${row.content}${attachmentLocationLines(item, where)}`, annotationPromptText(row.annotations ?? undefined)].filter(Boolean).join('\n\n')
+  return [`${row.content}${attachmentLocationLines(itemId, where)}`, annotationPromptText(row.annotations ?? undefined)].filter(Boolean).join('\n\n')
 }
 
 /** The chat as the envelope describes it; ownDm marks a DM or AI chat whose sender is the agent's owner. */

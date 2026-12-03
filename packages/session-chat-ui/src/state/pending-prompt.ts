@@ -14,7 +14,7 @@ export type PendingPrompt = {
   text: string;
   attachments?: ChatAttachment[];
   /** Folder files sent with it, drawn as its turn will draw them. */
-  files?: readonly import('@gugu/session-core/session-record/contract').TurnFileRef[];
+  files?: readonly import('@gugu/session-core/acp/client').TranscriptFileRef[];
   /** The comments sent with it, drawn as its turn will draw them. */
   annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[];
   /**

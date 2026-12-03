@@ -426,7 +426,7 @@ export default {
   "attachmentView": {
     "types": {"pdf": "PDF document", "word": "Word document", "excel": "Excel spreadsheet", "presentation": "Presentation", "text": "Text", "markdown": "Markdown document", "csv": "CSV spreadsheet", "html": "Web page", "json": "JSON document", "archive": "Archive", "image": "Image", "audio": "Audio", "video": "Video"},
     "fileGone": "File deleted",
-    "fileVersion": "Version {{n}}",
+    "readOnly": "Read-only",
     "fileExpired": "File expired",
     "originalExpired": "The original has expired; only this preview is left",
     "fileMissing": "Expired",
@@ -453,7 +453,6 @@ export default {
     "uploading": "Uploading",
     "notUploaded": "Not uploaded yet",
     "uploadFailed": "Upload failed, tap to retry", "uploadOriginalChanged": "Not sent: the file changed or was removed before its upload finished. Send it again.",
-    "newerInFolder": "Newer version in the folder",
     "retry": "Retry"
   },
   "dispatchPick": {
@@ -1183,8 +1182,5 @@ export default {
     "pathConflict": "This folder already belongs to another project. Choose a different folder.",
     "stateChanged": "The project status has changed. Confirm again.",
     "failed": "The operation did not complete. Check the folder access permissions and the project group permissions, then try again."
-  },
-  "filePill": {
-    "picked": "Picked on version {{version}}"
   }
 } as const;

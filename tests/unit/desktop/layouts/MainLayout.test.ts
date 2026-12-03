@@ -1207,13 +1207,13 @@ describe('MainLayout: files.openWith', () => {
 
 it.each(['owned', 'group'] as const)('opens a %s file on its file host and preserves the authorized source message', async kind => {
   const chatId = 'file-chat'
-  const source = message({ id: 'receipt', chat_id: chatId, file_item_id: 'F1', file_version: 1 })
+  const source = message({ id: 'receipt', chat_id: chatId, file_item_id: 'F1' })
   chatStoreMock.chats = [{ id: chatId, kind: kind === 'owned' ? 'dm' : 'group', peer_user_id: kind === 'owned' ? 'agent' : null }] as never
   if (kind === 'owned') { sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; sessionRoute.remote = true }
   fileOwner.mockResolvedValue({ data: { chat_id: chatId }, error: null })
   openNativeConversation.mockClear()
   await renderMainLayoutWithToast()
-  await act(async () => { await openLinkTarget({ kind: 'file', itemId: 'F1', version: 1 }, { message: source }) })
+  await act(async () => { await openLinkTarget({ kind: 'file', itemId: 'F1' }, { message: source }) })
   if (kind === 'owned') {
     expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
     expect(openNativeConversation).toHaveBeenCalledWith({ kind: 'session', sessionId: 'task-session', projectId: 'project', deviceId: 'host' })
@@ -1230,12 +1230,12 @@ it.each(['owned', 'group'] as const)('opens a %s file on its file host and prese
 // ask behind for the task page to open later.
 it.each(['owned', 'group'] as const)('a %s file the host refuses: nothing is left waiting in its chat', async kind => {
   const chatId = 'refused-file-chat'
-  const source = message({ id: 'receipt-refused', chat_id: chatId, file_item_id: 'F9', file_version: 1 })
+  const source = message({ id: 'receipt-refused', chat_id: chatId, file_item_id: 'F9' })
   chatStoreMock.chats = [{ id: chatId, kind: kind === 'owned' ? 'dm' : 'group', peer_user_id: kind === 'owned' ? 'agent' : null }] as never
   if (kind === 'owned') { sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; sessionRoute.remote = true }
   fileOwner.mockResolvedValue({ data: null, error: null })
   await renderMainLayoutWithToast()
-  await act(async () => { await expect(openLinkTarget({ kind: 'file', itemId: 'F9', version: 1 }, { message: source })).rejects.toThrow() })
+  await act(async () => { await expect(openLinkTarget({ kind: 'file', itemId: 'F9' }, { message: source })).rejects.toThrow() })
   expect(takeChatAsk(chatId)).toBeNull()
 })
 
@@ -1260,7 +1260,7 @@ it('opens an owned agent\'s file beside its task on the phone, as on a computer'
   fileOwner.mockResolvedValue({ data: { chat_id: chatId }, error: null })
   resourceHosts.host.mockClear()
   await renderMainLayoutWithToast()
-  await act(async () => { void openLinkTarget({ kind: 'file', itemId: 'F1', version: 1 }).catch(() => undefined) })
+  await act(async () => { void openLinkTarget({ kind: 'file', itemId: 'F1' }).catch(() => undefined) })
   await vi.waitFor(() => expect(resourceHosts.host).toHaveBeenCalledWith('user-1', chatId, expect.objectContaining({ sessionId: 'task-session', projectId: 'project' })))
   expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
   expect(takeChatAsk(chatId)).toMatchObject({ itemId: 'F1' })
@@ -1491,7 +1491,7 @@ describe('MainLayout: an App requested from a topic uses the shared source slot'
 
   it('appends a cited file and new image without replacing the existing draft attachment', async () => {
     const chatId = 'draft-citation-chat'
-    const link = 'gugu-file://0c000000-0000-4000-8000-0000000000a1?v=7'
+    const link = 'gugu-file://0c000000-0000-4000-8000-0000000000a1'
     const existing: DraftAttachment = {
       id: 'existing', kind: 'image', file: new File(['original'], 'existing.png', { type: 'image/png' }),
     }

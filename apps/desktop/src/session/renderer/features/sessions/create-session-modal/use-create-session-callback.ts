@@ -4,7 +4,7 @@ import { sessionpageLegOfView } from '@shared/core/sessions/sessions';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { messageForUser } from '@/lib/userFacingError';
 import { useCallback, useRef, useState } from 'react';
-import { getSessionPageStore, asProvisioned, getSessionManagerStore, sessionViewKind } from '@renderer/features/sessions/stores/session-selectors';
+import { getSessionPageStore, getSessionManagerStore, sessionViewKind } from '@renderer/features/sessions/stores/session-selectors';
 import {
   SessionCreationFailedError,
   type SessionFailure,
@@ -20,10 +20,7 @@ import { shellPort } from '@renderer/lib/shell-port';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { buildInitialSession } from './build-create-session-params';
 import { firstTurnTransportOf } from './first-turn-transport';
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
-import { turnAttachmentText } from '@gugu/core/shared/attachmentFolderLine';
-import { assertSessionAttachmentProtocol, sessionAttachmentUsesSsh, sessionAttachmentWorkspacePath } from '@/lib/sessionAttachmentTarget';
-import { readCachedDevices } from '@/store/devicesCache';
+import type { TurnFile } from '@gugu/session-core/session-record/contract';
 import type { CreateSessionState } from './use-create-session-state';
 import { composerDrafts, type PendingCreationMessage, type SubmittedComposerDraft } from '../composer-drafts';
 import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
@@ -34,11 +31,14 @@ interface CreatedSession {
 }
 
 type PendingMessage = PendingCreationMessage;
+type SessionDraft = InitialSessionState['draft'];
 type Submission = {
   draft: SubmittedComposerDraft;
   input: InitialSessionState;
   uploads: ReturnType<typeof createComposerFileUploads>;
   created: boolean;
+  /** The session exists but its first turn, with these files, is not sent yet: a failure gives the files back. */
+  filesUnsent: boolean;
 };
 
 interface UseCreateSessionCallbackParams {
@@ -52,7 +52,7 @@ interface UseCreateSessionCallbackParams {
   birthChatId?: string;
   /**
    * gugu-dev#181 派任务:这一轮由哪个对话的输入框派出。首句由宿主落成那里的一张 Agent 卡(agent-card-first-turn.ts),
-   * 结果回那里。ACP 首句的附件引用由 Life 准备;PTY 卡片只放文件夹引用,不带本机路径。
+   * 结果回那里。卡上的附件在建任务之前放进那个对话的文件夹,随首句走。
    * The sender stays where it is only because the card lands there (the session is started here); without a chat there is
    * no card, so the new task opens like any other (❌ created where nobody sees it).
    */
@@ -67,16 +67,74 @@ function retainNewerInput(submitted: string, current: string): string {
   return current;
 }
 
-async function sendOrdinaryMessage(message: PendingMessage): Promise<void> {
+/** Where a person puts files for a session: a chat's folder, as themselves. */
+async function turnFileTarget(chatId: () => Promise<string>) {
+  const owner = getRendererSession()?.user.id;
+  if (!owner) throw new Error('attachments: not signed in');
+  return { chatId: await chatId(), owner };
+}
+
+/**
+ * The first turn sent as the session's first input, once the session exists: its files go into the agent's DM folder
+ * first (the same placement as the task page's), then the turn is sent with them. A file that did not go in says so on
+ * its chip; the turn is not sent without it. Each file that went in is recorded (`files.byFile`): a retry places only
+ * the others. Once all are in they are the message's (`placed`): their chips leave the composer, and a
+ * send that fails is retried with them.
+ */
+async function sendOrdinaryMessage(message: PendingMessage, input: InitialSessionState, placed: (files: TurnFile[]) => void): Promise<void> {
+  let files = message.placed ?? [];
+  if (message.files && !message.placed) {
+    const placing = await input.placeAttachments(() => turnFileTarget(async () =>
+      (await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId })).chatId), message.files.byFile);
+    if (!placing) {
+      toast({ title: translateSessionMessage('composer.attachmentUploadFailed'), tier: 'warning' });
+      throw new Error('Not every attachment went into the agent\'s folder');
+    }
+    files = placing;
+    placed(files);
+    for (const { id } of input.pendingAttachmentFiles()) input.dropAttachment(id);
+  }
   const result = await rpc.sessions.sendMessage({
     projectId: message.projectId,
     sessionId: message.sessionId,
     clientMessageId: message.clientMessageId,
-    text: message.text,
-    ...(message.files?.length ? { delivery: { queue: true as const, files: message.files } } : {}),
+    text: message.files?.as === 'after-words' ? [message.text, ...files.map(file => file.promptText)].filter(Boolean).join('\n\n') : message.text,
+    ...(message.files?.as === 'beside' && files.length ? { delivery: { queue: true as const, files } } : {}),
   });
   if (result.status === 'outcome-unknown') {
     throw new Error(`Message ${message.clientMessageId} has an outcome-unknown dispatch`);
+  }
+}
+
+/** The pending message's files went into the agent's folder: it keeps them for a retry; the composer does not get them back. */
+function keepPlacedFiles(message: PendingMessage, submission: Submission | undefined, setPendingMessage: (message: PendingMessage) => void) {
+  return (placed: TurnFile[]) => {
+    setPendingMessage({ ...message, placed });
+    if (submission) submission.filesUnsent = false;
+  };
+}
+
+function takeDraftSubmission(draft: SessionDraft, initialSession: InitialSessionState): Submission | undefined {
+  if (draft && initialSession.takeDraft) {
+    const taken = initialSession.takeDraft();
+    let target!: Parameters<InitialSessionState['placeAttachments']>[0];
+    const uploads = createComposerFileUploads(() => ({
+      to: () => target(),
+      setAttachments: () => {},
+      translate: translateSessionMessage,
+    }));
+    const input: InitialSessionState = {
+      ...initialSession,
+      prompt: taken.prompt,
+      attachments: taken.pending.map(({ chip }) => chip),
+      placeAttachments: async (to, placed) => {
+        target = to;
+        return uploads.placeEach(taken.pending, placed);
+      },
+      pendingAttachmentFiles: () => [],
+      dropAttachment: () => {},
+    };
+    return { draft: taken, input, uploads, created: false, filesUnsent: false };
   }
 }
 
@@ -111,6 +169,13 @@ export function useCreateSessionCallback({
     else { creatingRef.current = value; setLocalIsCreating(value); }
   }, [draft]);
   const pendingMessage = useCallback(() => draft ? draft.pendingMessage : pendingMessageRef.current, [draft]);
+  const localCardFiles = useRef(new Map<string, Map<File, TurnFile>>());
+  const cardFilesIn = useCallback((chatId: string) => {
+    if (draft) return draft.cardFilesIn(chatId);
+    let files = localCardFiles.current.get(chatId);
+    if (!files) { files = new Map(); localCardFiles.current.set(chatId, files); }
+    return files;
+  }, [draft]);
   const setPendingMessage = useCallback((message: PendingMessage | null) => {
     if (draft) draft.setPendingMessage(message);
     else pendingMessageRef.current = message;
@@ -170,21 +235,24 @@ export function useCreateSessionCallback({
   const finishSubmission = useCallback((submission: Submission | undefined, failed = false) => {
     if (!submission || !draft) return;
     const restore = failed && composerDrafts.has(draft);
-    if (restore) draft.restore(submission.draft, !submission.created);
-    if (!restore || submission.created) for (const { chip } of submission.draft.pending) {
+    const withFiles = !submission.created || submission.filesUnsent;
+    if (restore) draft.restore(submission.draft, withFiles);
+    if (!restore || !withFiles) for (const { chip } of submission.draft.pending) {
       if (chip.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(chip.previewUrl);
     }
     submission.uploads.clear();
   }, [draft]);
 
-  const createSessionNow = useCallback((named: readonly TurnFileRef[], submission?: Submission) => {
+  const createSessionNow = useCallback((cardFiles: readonly TurnFile[], submission?: Submission) => {
     const input = submission?.input ?? initialSession;
     const submittedPrompt = input.prompt;
 
     const retry = pendingMessage();
     if (retry) {
-      void sendOrdinaryMessage(retry).then(
+      if (submission) { submission.created = true; submission.filesUnsent = !!retry.files && !retry.placed; }
+      void sendOrdinaryMessage(retry, input, keepPlacedFiles(retry, submission, setPendingMessage)).then(
         () => {
+          finishSubmission(submission);
           setPendingMessage(null);
           input.setPrompt((current) => retainNewerInput(retry.prompt, current));
           draft?.completeHandoff();
@@ -193,6 +261,7 @@ export function useCreateSessionCallback({
           onClose();
         },
         (error) => {
+          finishSubmission(submission, true);
           setDeliveryError(rawSessionFailure(error));
           log.error('send message to created session failed', error);
         },
@@ -215,24 +284,29 @@ export function useCreateSessionCallback({
     if (!baseSession) { finishSubmission(submission, true); setIsCreating(false); return; }
     const deviceId = machineRegistry.machineOf(selectedProjectId);
     const destination = { projectId: selectedProjectId, sessionId };
+    /**
+     * The first turn as the new session carries it. Its files (`cardFiles`) are already in the folder of the chat it lands
+     * in as a card; any other first turn with files is not queued at creation (`filesAfterCreation`): it is sent once the
+     * session and its agent's DM exist (`sendOrdinaryMessage`).
+     */
+    const filesAfterCreation = pendingAttachmentCount > 0 && cardFiles.length === 0;
+    const queued = firstTurnTransport === 'startup' && !filesAfterCreation;
     const prepareTurn = () => {
-      const files = named.map(ref => deviceId && sessionAttachmentUsesSsh(deviceId)
-        ? { ...ref, path: undefined, workspacePath: sessionAttachmentWorkspacePath(ref.itemId, ref.name) } : ref);
-      // ACP keeps the person's words: Life prepares file context only after placement. PTY retains its text-only leg.
-      const text = baseSession.type === 'acp' ? input.prompt.trim() : [input.prompt.trim(),
-        ...named.map(ref => turnAttachmentText(ref, deviceId || !ref.path || agentCardChatId ? null : { localPath: ref.path })),
-      ].filter(Boolean).join('\n');
+      const files = [...cardFiles];
+      // ACP keeps the person's words, the files beside them. A terminal reads one text: the files' lines after the words.
+      const text = baseSession.type === 'acp' ? input.prompt.trim()
+        : [input.prompt.trim(), ...files.map(file => file.promptText)].filter(Boolean).join('\n\n');
       // #2569 Context handed over with this draft rides beside the words where the first turn has room for host context (an
       // ACP startup queue), as mention context does. Every other first turn carries the person's words only: the context is
       // left out, ❌ appended to what the person sees as their message (#2589). The sample's files are in the project folder.
       const handedContext = draft?.handoff?.hiddenContext;
-      const contextBeside = firstTurnTransport === 'startup' && baseSession.type === 'acp';
+      const contextBeside = queued && baseSession.type === 'acp';
       if (handedContext && !contextBeside) log.warn('a handed-over first turn has no channel for its hidden context; sending the words only', { transport: firstTurnTransport });
       const hiddenContext = [input.mentionContext, contextBeside ? handedContext : undefined].filter(Boolean).join('\n\n');
-      const initialMessageId = firstTurnTransport === 'startup' && agentCardChatId && text ? crypto.randomUUID() : undefined;
+      const initialMessageId = queued && agentCardChatId && text ? crypto.randomUUID() : undefined;
       const startup = { startupOrigin: 'session-page' as const, initialMessageId,
         ...(agentCardChatId && initialMessageId ? { taskChatId: agentCardChatId } : {}) };
-      const session = firstTurnTransport !== 'startup' ? baseSession : baseSession.type === 'acp'
+      const session = !queued ? baseSession : baseSession.type === 'acp'
         ? {
             ...baseSession,
             ...startup,
@@ -241,7 +315,7 @@ export function useCreateSessionCallback({
             }] : undefined,
           }
         : { ...baseSession, ...startup, initialPrompt: text || undefined };
-      return { files, text, session };
+      return { text, session };
     };
     const prepare = () => {
       // #1570 The session page opens before this session's platform preselection has been read (about half a second), and
@@ -256,14 +330,14 @@ export function useCreateSessionCallback({
       if (selectionKey) {
         sessionPlatformSelection.set(selectionKey, { agentDefault: null, sessionSelection: input.platformModel ? { modelId: input.platformModel } : null });
       }
-      const { files, text, session } = prepareTurn();
-      const message = (text || pendingAttachmentCount > 0) && firstTurnTransport === 'local-session'
+      const { text, session } = prepareTurn();
+      const message = (text || filesAfterCreation) && (firstTurnTransport === 'local-session' || filesAfterCreation)
         ? {
             ...destination,
             clientMessageId: crypto.randomUUID(),
             prompt: submittedPrompt,
             text,
-            ...(baseSession.type === 'acp' && files.length ? { files } : {}),
+            ...(filesAfterCreation ? { files: { as: baseSession.type === 'acp' ? 'beside' as const : 'after-words' as const, byFile: new Map<File, TurnFile>() } } : {}),
           } satisfies PendingMessage
         : null;
       const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
@@ -281,13 +355,9 @@ export function useCreateSessionCallback({
         // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
         ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId) } } : {}),
       };
-
-      // #2558 The first turn is queued at creation with its files named; while this page places them the host holds its
-      // dispatch (not the turn itself), so the agent starts at once and the page draws the message from the queue.
-      const placingFiles = baseSession.type === 'acp' && files.length > 0;
-      return { createInput, message, selectionKey, placingFiles };
+      return { createInput, message, selectionKey };
     };
-    const { createInput, message, selectionKey, placingFiles } = prepare();
+    const { createInput, message, selectionKey } = prepare();
     // #6264 别的机器上还没装所选的家:先在那台机器上装好再建(装不上就不建,原因说出来)。
     const reportFailure = (error: unknown) => {
       // @@@5173 已知的建任务失败带着领域语义过来 ⇒ 成句在这里发生,给用户看的是产品文案。
@@ -299,7 +369,6 @@ export function useCreateSessionCallback({
     };
     let openedOptimistically = false;
     void (beforeCreate ? beforeCreate() : Promise.resolve()).then(() => sessionManager.createSession(createInput, {
-      ...(placingFiles ? { placingFiles: true } : {}),
       onOptimistic: () => {
         if (agentCardChatId) return;
         openedOptimistically = true;
@@ -307,7 +376,7 @@ export function useCreateSessionCallback({
         onClose();
       },
     })).then(async () => {
-      if (submission) submission.created = true;
+      if (submission) { submission.created = true; submission.filesUnsent = !!message?.files; }
       if (selectionKey) void sessionPlatformSelection.refresh(...selectionKey);
       input.clearSubmittedContextChoice?.();
       // The new-session memory never stands in the way (L11 复核 58): the session is made, its first line sent and the
@@ -318,39 +387,13 @@ export function useCreateSessionCallback({
         log.error('remember the started configuration failed', { error: error instanceof Error ? error.message : String(error) });
         toast({ title: translateSessionMessage('session.newSessionMemoryNotSaved'), description: messageForUser(error), tier: 'warning' });
       });
-      // The first ACP turn is already queued; its dispatch waits until DM placement (including SSH upload) has finished.
-      try {
-        if (named.length > 0) {
-          const placed = await input.placeAttachments(async () => {
-            const owner = getRendererSession()?.user.id;
-            if (!owner) throw new Error('attachments: not signed in');
-            return { chatId: (await shellPort().ensureAgentAddress({ projectId: selectedProjectId, sessionId })).chatId, owner, sessionId,
-              deviceId: machineRegistry.machineOf(selectedProjectId), projectId: selectedProjectId,
-              workspaceId: asProvisioned(getSessionPageStore(selectedProjectId, sessionId))?.workspaceId };
-          });
-          // ❌ 不 throw:任务已经建好,重试那条路会再建一个。没放成的那几件在日志与提示里说出来。
-          if (!placed) {
-            log.warn('new task attachments were not all placed in the agent folder', { sessionId });
-            toast({ title: translateSessionMessage('composer.attachmentUploadFailed'), tier: 'warning' });
-          }
-          for (const { id } of input.pendingAttachmentFiles()) input.dropAttachment(id);
-        }
-      } catch (error) {
-        log.warn('new task attachment placement failed', { sessionId, error: String(error) });
-        toast({ title: translateSessionMessage('composer.attachmentUploadFailed'), tier: 'warning' });
-      } finally {
-        // Placement errors still send the caption; the host gives the agent a not-saved line for each missing file. If
-        // this call is lost, the host lets the turn go when this page's window or connection goes away.
-        if (placingFiles) {
-          try { await rpcOn(deviceId ?? null).sessionCreate.admitFirstMessages(sessionId); }
-          catch (error) { log.warn('release the first task turn failed', { sessionId, error: String(error) }); }
-        }
-      }
       if (message) {
+        // Held as pending first: a failure (a file that did not go in, a send that failed) is retried as this message,
+        // ❌ by creating another task.
         setPendingMessage(message);
-        await sendOrdinaryMessage(message);
+        await sendOrdinaryMessage(message, input, keepPlacedFiles(message, submission, setPendingMessage));
         setPendingMessage(null);
-      }
+      } else for (const { id } of input.pendingAttachmentFiles()) input.dropAttachment(id);
     }).then(() => {
       if (!submission) input.setPrompt((current) => retainNewerInput(submittedPrompt, current));
       finishSubmission(submission);
@@ -400,58 +443,25 @@ export function useCreateSessionCallback({
 
   const handleCreateSession = useCallback(() => {
     if (creating() || !canCreate) return;
-    // Reject unsupported hosts before consuming any input.
-    if (pendingAttachmentCount > 0 && !pendingMessage()) {
-      const deviceId = selectedProjectId ? machineRegistry.machineOf(selectedProjectId) : null;
-      if (deviceId) {
-        const device = readCachedDevices().find(device => device.device_id === deviceId);
-        try { assertSessionAttachmentProtocol(device?.capabilities?.remote_protocol); }
-        catch (error) {
-          const detail = error instanceof Error ? error.message : String(error);
-          log.warn('Attachment protocol check failed', { machineId: deviceId, error: detail });
-          setDeliveryError({ kind: 'attachment-host-update-required', detail });
-          return;
-        }
-      }
-    }
     setIsCreating(true);
-    // A retry is not recovery: retain this failure episode until the send succeeds.
-    // A retry already owns its placed files. Keep the live draft for retainNewerInput on success.
-    if (pendingMessage()) { createSessionNow([]); return; }
-    let submission: Submission | undefined;
-    if (draft && initialSession.takeDraft) {
-      const taken = initialSession.takeDraft();
-      let target!: Parameters<InitialSessionState['placeAttachments']>[0];
-      const uploads = createComposerFileUploads(() => ({
-        to: () => target(),
-        setAttachments: () => {},
-        translate: translateSessionMessage,
-      }));
-      const input: InitialSessionState = {
-        ...initialSession,
-        prompt: taken.prompt,
-        attachments: taken.pending.map(({ chip }) => chip),
-        prepareAttachments: () => uploads.prepare(taken.pending.map(({ chip, file }) => ({ id: chip.id, file }))),
-        placeAttachments: async (to) => {
-          target = to;
-          for (const { chip, file } of taken.pending) void uploads.add(chip, file);
-          return await uploads.waitForUploads() ? uploads.files(taken.pending.map(({ chip }) => chip.id)) : null;
-        },
-        pendingAttachmentFiles: () => [],
-        dropAttachment: () => {},
-      };
-      submission = { draft: taken, input, uploads, created: false };
-    }
+    // A retry is not recovery: retain this failure episode until the send succeeds. A retry whose files have not gone
+    // in takes them again; otherwise keep the live draft for retainNewerInput on success.
+    const retry = pendingMessage();
+    if (retry) { createSessionNow([], retry.files && !retry.placed ? takeDraftSubmission(draft, initialSession) : undefined); return; }
+    const submission = takeDraftSubmission(draft, initialSession);
     const input = submission?.input ?? initialSession;
-    void Promise.resolve().then(() => input.attachments.length ? input.prepareAttachments() : []).then((named) => {
-      if (!named) throw new Error('Attachments of a new task are placed from a desktop');
-      createSessionNow(named, submission);
+    // A first turn that lands as a card in a chat carries its files into that chat's folder first; a file already there
+    // from an earlier try that did not create the task is not placed again (`cardFilesIn`).
+    const card = firstTurnTransport === 'startup' && agentCardChatId && input.prompt.trim() && input.attachments.length > 0 ? agentCardChatId : null;
+    void Promise.resolve().then(() => card ? input.placeAttachments(() => turnFileTarget(async () => card), cardFilesIn(card)) : []).then((cardFiles) => {
+      if (!cardFiles) throw new Error('Not every attachment went into the chat\'s folder');
+      createSessionNow(cardFiles, submission);
     }).catch((error: unknown) => {
       finishSubmission(submission, true);
       setIsCreating(false);
       setDeliveryError(rawSessionFailure(error));
     });
-  }, [canCreate, creating, createSessionNow, draft, initialSession, pendingAttachmentCount, pendingMessage, selectedProjectId, setIsCreating, setDeliveryError, finishSubmission]);
+  }, [canCreate, creating, createSessionNow, draft, initialSession, firstTurnTransport, agentCardChatId, pendingMessage, setIsCreating, setDeliveryError, finishSubmission, cardFilesIn]);
 
   return { handleCreateSession, canCreate, deliveryError };
 }

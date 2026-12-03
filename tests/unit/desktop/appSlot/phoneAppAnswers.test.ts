@@ -146,7 +146,7 @@ describe('file actions from an App page in a phone chat', () => {
     const ref = { chat: CHAT, name: 'notes.txt' }
     const target = {
       chatId: CHAT, itemId: REF.id, name: ref.name, typedName: ref.name,
-      file: { document: false, contentType: 'text/plain', version: 1, size: 5 },
+      file: { document: false, contentType: 'text/plain', size: 5, readOnly: false },
     }
     const open = vi.spyOn(files, 'openTarget').mockResolvedValue(target)
     const detail = { ...target, choice: { kind: 'none' }, intent: 'navigate' }

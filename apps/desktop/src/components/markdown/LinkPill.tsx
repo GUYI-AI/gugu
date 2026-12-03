@@ -64,16 +64,16 @@ type DrawProps = {
  */
 export function LinkPill({ messageChat, ...props }: DrawProps & { accountId: string; messageChat?: string }) {
   const target = linkPillTarget(props.href)
-  if (target?.kind === 'file') return <FilePill {...props} itemId={target.itemId} version={target.version} />
+  if (target?.kind === 'file') return <FilePill {...props} itemId={target.itemId} />
   if (target?.kind === 'msg') return messageChat ? <MessagePrefixPill {...props} chatId={messageChat} prefix={target.prefix} /> : <>{props.children}</>
   if (target?.kind === 'chat') return <ChatPill {...props} chatId={target.chatId} messageId={target.messageId} />
   if (target?.kind === 'session') return <SessionPill {...props} sessionId={target.sessionId} />
   return <>{props.children}</>
 }
 
-function FilePill({ href, onClick, children, rest, itemId, version }: DrawProps & { accountId: string; itemId: string; version?: number }) {
+function FilePill({ href, onClick, children, rest, itemId }: DrawProps & { accountId: string; itemId: string }) {
   const { t } = useTranslation('messaging')
-  const reading = useReplica(chatFileMetadata, [itemId, version ?? null])
+  const reading = useReplica(chatFileMetadata, [itemId])
   const file = reading.state === 'value' ? reading.value : null
   const ready = file?.status === 'ready' ? file.revision : null
   // A failed read, or one again failing over the name read before (it stays drawn): greyed with the reason (❌ drawn as current).
@@ -130,7 +130,7 @@ function SeveralPill({ href, icon, title, label, choices }: { href: string; icon
  * viewer, over the chat), since the pill names it by the file; any other message is gone to in its chat.
  */
 function openMessage(row: MessageItem): void {
-  if (row.file_item_id) followLink(groupFileLink(row.file_item_id, { version: row.file_version }), { message: row })
+  if (row.file_item_id) followLink(groupFileLink(row.file_item_id), { message: row })
   else followLink(conversationLink(row.chat_id, row.id))
 }
 

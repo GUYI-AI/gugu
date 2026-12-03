@@ -16,9 +16,9 @@ const ITEM = '66666666-6666-4666-8666-666666666666';
 const ITEM_ELSEWHERE = '99999999-9999-4999-8999-999999999999';
 const FOLDER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const items = new Map([
-  [ITEM, { id: ITEM, chat_id: GROUP, filename: 'proof.md', version: 7 }],
-  [FOLDER, { id: FOLDER, chat_id: GROUP, kind: 'folder', filename: '合同', version: 1 }],
-  [ITEM_ELSEWHERE, { id: ITEM_ELSEWHERE, chat_id: OTHER_GROUP, filename: 'other.md', version: 1 }],
+  [ITEM, { id: ITEM, chat_id: GROUP, filename: 'proof.md' }],
+  [FOLDER, { id: FOLDER, chat_id: GROUP, kind: 'folder', filename: '合同' }],
+  [ITEM_ELSEWHERE, { id: ITEM_ELSEWHERE, chat_id: OTHER_GROUP, filename: 'other.md' }],
 ]);
 function query(table: string) {
   const filters = new Map<string, unknown>();
@@ -119,8 +119,8 @@ describe('a press on Cite or Send', () => {
 
   it('a chat folder\'s file: the chat, the file by its link, as the folder names it', async () => {
     await bind({ conversation: GROUP, resourceChat: GROUP });
-    await press({ file: { chat: GROUP, id: ITEM, version: 7, name: 'payroll.xlsx' } });
-    expect(asked()).toMatchObject({ conversation: { kind: 'chat', chatId: GROUP }, file: { name: 'proof.md', target: groupFileLink(ITEM, { version: 7 }) } });
+    await press({ file: { chat: GROUP, id: ITEM, name: 'payroll.xlsx' } });
+    expect(asked()).toMatchObject({ conversation: { kind: 'chat', chatId: GROUP }, file: { name: 'proof.md', target: groupFileLink(ITEM) } });
     expect(JSON.stringify(state.invoke.mock.calls)).not.toContain('payroll');
   });
 
@@ -128,16 +128,7 @@ describe('a press on Cite or Send', () => {
     const TOPIC = '66666666-6666-4666-8666-000000000001';
     await bind({ conversation: TOPIC, resourceChat: GROUP });
     await press({ file: { chat: GROUP, id: ITEM } });
-    expect(asked()).toMatchObject({ conversation: { kind: 'chat', chatId: TOPIC }, file: { name: 'proof.md', target: groupFileLink(ITEM, { version: 7 }) } });
-  });
-
-  it('a pick on the version the page shows points at that version, though a newer one came in since; no version, the file as it is now', async () => {
-    await bind({ conversation: GROUP, resourceChat: GROUP });
-    // The page opened v1 and still draws it; the file is at v7 now.
-    await press({ file: { chat: GROUP, id: ITEM, version: 1 } });
-    expect(asked()).toMatchObject({ file: { target: groupFileLink(ITEM, { version: 1 }) } });
-    await press({ file: { chat: GROUP, id: ITEM } });
-    expect(asked()).toMatchObject({ file: { target: groupFileLink(ITEM, { version: 7 }) } });
+    expect(asked()).toMatchObject({ conversation: { kind: 'chat', chatId: TOPIC }, file: { name: 'proof.md', target: groupFileLink(ITEM) } });
   });
 });
 

@@ -48,8 +48,6 @@ export interface AppHandedFile {
   itemId: string;
   chatId: string;
   agentUserId: string;
-  /** Explicit file-card versions in the gateway's original arguments, before links become item IDs. */
-  versions?: readonly number[];
 }
 
 /** A1 A chat an agent handed a program in one call (`format: "gugu-chat"`): the agent is in it, checked at the gateway. */
@@ -116,8 +114,7 @@ function createProgramFilePage(pageId: number, appId: string, calls: Map<string,
     const scope = { pageId, extensionId: appId, ...(call ? { callId, signal: call.signal } : {}) };
     const ref = args.ref === undefined ? null : fileRefOf(args.ref);
     const handed = findHandedProgramFile(call, ref);
-    if (handed) return { ...scope, handed: { chat: handed.chatId, id: handed.itemId }, asAgent: handed.agentUserId,
-      ...(handed.versions ? { handedVersions: handed.versions } : {}) };
+    if (handed) return { ...scope, handed: { chat: handed.chatId, id: handed.itemId }, asAgent: handed.agentUserId };
     const batch = firstFileOfHandedBatch(args, call);
     if (batch) return { ...scope, handed: null, asAgent: batch.agentUserId };
     const place = !ref && args.place && typeof args.place === 'object' ? (args.place as { chat?: unknown }) : null;

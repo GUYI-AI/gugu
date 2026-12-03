@@ -29,7 +29,7 @@ import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt } from './ses
 import { inlineImageOrder, inlineImageTurnText } from './inline-image-turn';
 import { continueSessionTurn } from './continue-session-turn';
 import { reloadWorkingModel } from './reload-working-model';
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
+import type { TurnFile } from '@gugu/session-core/session-record/contract';
 import type {
   ComposerAgentOption,
   ComposerAttachment,
@@ -212,7 +212,7 @@ export const ComposerForStore = observer(function ComposerForStore({
    * 那一件的 chip 上写着为什么、能重试。正文在等的时候留在输入框里,❌ 先清掉再说。
    */
   const sendWhenReady = useCallback(
-    async (value: string, deliver: (text: string, files: TurnFileRef[], annotations?: TurnAnnotation[]) => void | Promise<void>) => {
+    async (value: string, deliver: (text: string, files: TurnFile[], annotations?: TurnAnnotation[]) => void | Promise<void>) => {
       if (sendingRef.current) return;
       sendingRef.current = true;
       const annotated = annotationDraft.items;

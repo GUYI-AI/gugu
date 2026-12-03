@@ -1057,7 +1057,7 @@ export class OpenFile {
 
   /** Decorations arrived after the first frame; a file change carries no text delta when only its entry changed. */
   entryChanged(entry: AppFileEntry): void {
-    if (entry.id !== this.entry.id || entry.version !== this.entry.version) return;
+    if (entry.id !== this.entry.id || entry.updatedAt !== this.entry.updatedAt) return;
     this.entry = entry;
     this.emitChange({ local: false, entry: true });
   }

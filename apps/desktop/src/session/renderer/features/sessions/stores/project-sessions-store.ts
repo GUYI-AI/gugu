@@ -336,7 +336,7 @@ export class ProjectSessionsStore {
     return this._loadPromise;
   }
 
-  async createSession(params: CreateSessionParams, options?: { placingFiles?: boolean; onOptimistic?: () => void }) {
+  async createSession(params: CreateSessionParams, options?: { onOptimistic?: () => void }) {
     const ic = params.sessionConfig.initialSession;
     if (!ic) throw new Error('createSession: a session is created together with its initial agent config');
     const id = ic.id;
@@ -384,7 +384,7 @@ export class ProjectSessionsStore {
       terminalRegistry.acquire(id, this.projectId);
     });
 
-    const pending = this._completeCreateSession(params, optimistic, options);
+    const pending = this._completeCreateSession(params, optimistic);
     this._provisionPromises.set(id, pending);
     try {
       options?.onOptimistic?.();
@@ -394,10 +394,10 @@ export class ProjectSessionsStore {
     }
   }
 
-  private async _completeCreateSession(params: CreateSessionParams, optimistic: Session, options?: { placingFiles?: boolean }) {
+  private async _completeCreateSession(params: CreateSessionParams, optimistic: Session) {
     const id = optimistic.id;
     const outcome = await rpc.sessionCreate
-      .createAndProvisionSession(JSON.parse(JSON.stringify(toJS(params))) as typeof params, options?.placingFiles ? { placingFiles: true } : undefined)
+      .createAndProvisionSession(JSON.parse(JSON.stringify(toJS(params))) as typeof params)
       .catch((e: unknown) => {
         // 抛出来的是未知错误：原文逐字存进 store，渲染时原样呈现、永不翻译。
         const message = e instanceof Error ? e.message : String(e);

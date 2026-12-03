@@ -26,7 +26,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('@main/core/apps/account-token', () => ({
   currentAccountAccessToken: readAccountToken,
-  resolveAccountFile: vi.fn(), publishAccountFile: vi.fn(), knownAccountFile: vi.fn(), forgetAccountFile: vi.fn(),
+  resolveAccountFile: vi.fn(), publishAccountFile: vi.fn(), forgetAccountFile: vi.fn(),
 }))
 vi.mock('@main/core/apps/file-sync', () => ({
   fileSync: {}, localFileService: {}, fileServiceUrl: () => 'https://files.example.invalid/files',

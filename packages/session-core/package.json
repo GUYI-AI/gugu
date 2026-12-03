@@ -25,7 +25,6 @@
     "./acp/native-prompt": "./src/acp/native-prompt.ts",
     "./acp/inline-file-images": "./src/acp/inline-file-images.ts",
     "./session-record/contract": "./src/session-record/contract.ts",
-    "./session-record/creation-attachment-protocol": "./src/session-record/creation-attachment-protocol.ts",
     "./session-record/team-credits": "./src/session-record/team-credits.ts",
     "./session-record/window-cache/*": "./src/session-record/window-cache/*.ts",
     "./session-record/conversation-history-clear": "./src/session-record/conversation-history-clear.ts",

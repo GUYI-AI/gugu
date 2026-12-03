@@ -130,7 +130,7 @@ const buffer = (bytes: Uint8Array) => bytes.slice().buffer;
 describe('app file sync relay', () => {
   it('reads entry decorations once, only when that granted page requests them', async () => {
     const p = openPage();
-    const entry = { id: 'decorated', version: 1, size: 3 } as AppFileEntry;
+    const entry = { id: 'decorated', updatedAt: 't1', size: 3 } as AppFileEntry;
     const details = vi.fn(async () => entry);
     fileSync.grant(p.page, { docName: 'decorated@0', itemId: 'decorated', access: 'rw', needs: null, details });
     expect(details).not.toHaveBeenCalled();
@@ -151,7 +151,7 @@ describe('app file sync relay', () => {
     p.port.postMessage({ t: 'entry', docName: 'revoked-entry@0' });
     await until(() => details.mock.calls.length === 1);
     await fileSync.revoke(p.id, 'signed-out');
-    finish({ id: 'revoked-entry', version: 1 } as AppFileEntry);
+    finish({ id: 'revoked-entry', updatedAt: 't1' } as AppFileEntry);
     await Promise.resolve();
     await Promise.resolve();
     expect(p.told.filter((m) => m.t === 'entry')).toEqual([]);

@@ -325,7 +325,6 @@ export const AppPage = observer(function AppPage({
         viewState: claim?.viewState,
         navigation: claim?.navigation,
         ...(claim?.itemId ? { itemId: claim.itemId } : {}),
-        ...(claim?.snapshot !== undefined ? { snapshot: claim.snapshot } : {}),
         ...(claim?.takeOpening ? { opening: claim.takeOpening() } : {}),
       };
       void guestBinding.aim(target)

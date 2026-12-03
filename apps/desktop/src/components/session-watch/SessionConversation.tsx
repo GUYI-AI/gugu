@@ -32,7 +32,7 @@ import { AgentConversationComposer } from '@renderer/lib/chat/agent-conversation
 import { useDraftAttachmentPreview } from '../chat/useDraftAttachmentPreview'
 import { useComposerFileUploads } from '@renderer/features/sessions/acp/use-composer-file-uploads'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import type { SettlementResponse, SessionpageSessionRespondResult, SessionpageSessionSummary, TurnFileRef } from '@gugu/session-core/session-record/contract'
+import type { SettlementResponse, SessionpageSessionRespondResult, SessionpageSessionSummary, TurnFile } from '@gugu/session-core/session-record/contract'
 import { chatService } from '@/lib/chat'
 import { getRendererSession } from '@/lib/sessionPublication'
 import type { AgentWatchTimeline } from './agent-watch-store'
@@ -83,7 +83,7 @@ type SessionConversationProps = {
   local?: boolean; nativeRecord?: boolean; hostReachable?: boolean; machineLabel?: string
   startupPrompt?: import('@gugu/session-chat-ui').PendingPrompt | null
   sessionRuntime: SessionpageSessionSummary['runtime']; respondingItemId: string | null
-  onRespond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>; onSend: (text: string, files?: TurnFileRef[], annotations?: TurnAnnotation[]) => Promise<void>
+  onRespond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>; onSend: (text: string, files?: TurnFile[], annotations?: TurnAnnotation[]) => Promise<void>
   onBeforeSend?: () => void
   pendingSends: readonly PendingSend[]; sending: boolean; agentWorking: boolean
   headerRunning?: boolean
@@ -148,7 +148,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
     { deviceId, sessionId, local, phoneHost, hostReachable, pendingSends, mobile, agentWorking, stopping, queueReady, steers: options.steers })
   const quotes = usePhoneSessionQuotes({ deviceId, sessionId, timeline, draftText, setDraftText, queue: queue.props, onLoadOlder, editor, view })
   const receiveEditor = useReceiveSessionEditor(editor, draftText, quotes.composer.queuedPromptEdit)
-  const { uploads, draftPreview } = useSessionAttachmentUploads({ deviceId, sessionId, local, agentUserId,
+  const { uploads, draftPreview } = useSessionAttachmentUploads({ agentUserId,
     localQueueKey, shown: visibility.shown, mobile }, editor, inFlight, setAttachments)
   const { addFiles, changeAttachments } = sessionAttachmentActions(attachmentState, uploads, inFlight, mobile)
   useConversationComposerHandoff(sessionId, visibility.shown, editor, { addFiles, setDraftText, draftText })
@@ -273,18 +273,17 @@ function useReceiveSessionEditor(editor: EditorRef, draftText: string,
 }
 
 function useSessionAttachmentUploads(
-  { deviceId, sessionId, local, agentUserId, localQueueKey, shown, mobile }:
-    Pick<SessionLocation, 'deviceId' | 'sessionId' | 'local'> & Pick<SessionConversationProps, 'agentUserId'>
+  { agentUserId, localQueueKey, shown, mobile }: Pick<SessionConversationProps, 'agentUserId'>
     & { localQueueKey: string; shown: boolean; mobile: boolean },
   editor: EditorRef, inFlight: InFlightSubmission, setAttachments: AttachmentState['setAttachments'],
 ) {
-  // 附件放进这个 agent 私聊的文件夹(P3;与通讯录「发消息」同一个 getOrCreateDM),这一轮带着引用发出去。
+  // 附件放进这个 agent 私聊的文件夹(P3;与通讯录「发消息」同一个 getOrCreateDM),这一轮带着它们发出去。
   const uploads = useComposerFileUploads({ setAttachments, translate: translateSessionMessage,
     to: async () => {
       const owner = getRendererSession()?.user.id
       if (!owner) throw new Error('attachments: not signed in')
       if (!agentUserId) throw Object.assign(new Error('attachments: no agent chat to place them in'), { code: 'task_identity_missing' })
-      return { chatId: await chatService.getOrCreateDM(owner, agentUserId), owner, deviceId: local ? null : deviceId, sessionId }
+      return { chatId: await chatService.getOrCreateDM(owner, agentUserId), owner }
     } })
   const draftPreview = useDraftAttachmentPreview(localQueueKey, shown, uploads.draftFile, (id, file, caption, original) => {
     if (inFlight.current) throw new Error(translateSessionMessage('composer.attachmentWaiting'))
@@ -427,7 +426,7 @@ function submissionFailure(failures: Map<string, SubmissionFailure>, scope: stri
   return failure
 }
 
-function hasSubmissionContent(text: string, files: TurnFileRef[], annotations: TurnAnnotation[] | undefined) {
+function hasSubmissionContent(text: string, files: TurnFile[], annotations: TurnAnnotation[] | undefined) {
   return !!(text || files.length || annotations)
 }
 

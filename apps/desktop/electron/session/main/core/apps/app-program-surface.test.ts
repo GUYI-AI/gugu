@@ -13,6 +13,7 @@ const BOARD_CHAT = '0c4a7e10-0000-4000-8000-00000000b0a2';
 const FOLDER_CHAT = '0c4a7e10-0000-4000-8000-00000000f01d';
 const OTHER_CHAT = '0c4a7e10-0000-4000-8000-0000000000e2';
 const TOPIC = '0c4a7e10-0000-4000-8000-0000000000e3';
+const STAMP = '2026-11-20T09:00:00Z';
 
 /**
  * 摩擦单 F16 An App's program answered as a caller of its App: the frames `gugu-program.mjs` (L3) sends over the
@@ -60,11 +61,11 @@ const openAppFile = vi.fn(async () => ({ docName: 'd@1' }));
 const listAppFiles = vi.fn(async () => []);
 const uploadAppFiles = vi.fn(async () => [{ id: 'new-file' }]);
 const renameAppFile = vi.fn(async () => ({ id: 'renamed' }));
-const replaceAppFile = vi.fn(async () => ({ id: 'replaced', version: 2 }));
+const replaceAppFile = vi.fn(async () => ({ id: 'replaced', updatedAt: STAMP }));
 const appFilesCanDelete = vi.fn(async (_page: unknown, args: { refs: unknown[] }) => args.refs.map(() => true));
 // #7257: the files a revision named, as the program reads them.
 const changedGroupFiles = vi.fn(async (chatId: string, _reader: string | null, wanted: { ids: readonly string[]; all: boolean }) =>
-  ({ entries: (wanted.all ? [] : wanted.ids).map((id) => ({ id, chat: chatId, name: 'board.json', version: 3 })), gone: [] as string[] }));
+  ({ entries: (wanted.all ? [] : wanted.ids).map((id) => ({ id, chat: chatId, name: 'board.json', updatedAt: STAMP })), gone: [] as string[] }));
 const chatsOf = vi.fn(async () => []);
 const chatMembersOf = vi.fn(async () => []);
 vi.mock('@main/core/apps/app-files', () => ({
@@ -148,11 +149,11 @@ describe('an App program as a caller of its App (F16)', () => {
       identities: async () => [], faces: async () => ({}), filesUrl: () => '', warn: vi.fn(),
       sync: { ensureFor: () => {}, pageFor: () => relay.page(program.pageId)!, grant: () => {}, ungrant: () => {},
         revoke: (id, reason, predicate) => { void relay.revoke(id, reason, predicate); }, onPageRelease: listener => relay.onPageRelease(listener) },
-      resolveFile: async (ref, actor, options) => {
+      resolveFile: async (ref, actor) => {
         if (!('id' in ref)) throw new Error('The fixture expects a file id');
         return {
           status: 'ready', purpose: 'file', reader: { accountId: 'person', actorId: actor ?? 'person' },
-          revision: { source: 'local', item_id: ref.id, version: options.version, chat_id: BOARD_CHAT, size_bytes: 2, file_name: 'data.bin', content_type: 'application/octet-stream', sha256: null },
+          revision: { source: 'local', item_id: ref.id, updated_at: STAMP, chat_id: BOARD_CHAT, size_bytes: 2, file_name: 'data.bin', content_type: 'application/octet-stream', sha256: null },
           read: async () => { if (ref.id === y) { started.resolve(); return finish.promise; } return new Uint8Array([1, 2]); },
           stream: async function* () { yield new Uint8Array([1, 2]); },
           dispose: async () => { disposed.push(ref.id); },
@@ -161,8 +162,8 @@ describe('an App program as a caller of its App (F16)', () => {
     });
     const a = { pageId: program.pageId, extensionId: 'board', itemId: needs === null ? x : null, asAgent: 'agent-a' };
     const b = { pageId: program.pageId, extensionId: 'board', itemId: y, asAgent: 'agent-b' };
-    await files.read(a, { ref: { id: x, version: 1 }, offset: 0, length: 2 });
-    const outcome = files.read(b, { ref: { id: y, version: 1 }, offset: 0, length: 2 }).then(value => ({ value }), error => ({ error }));
+    await files.read(a, { ref: { id: x, updatedAt: STAMP }, offset: 0, length: 2 });
+    const outcome = files.read(b, { ref: { id: y, updatedAt: STAMP }, offset: 0, length: 2 }).then(value => ({ value }), error => ({ error }));
     await started.promise;
     await releaseA();
     finish.resolve(new Uint8Array([3, 4]));
@@ -173,8 +174,8 @@ describe('an App program as a caller of its App (F16)', () => {
       await releaseB();
       expect(files.readHandleCount()).toBe(0);
       const readBoth = () => Promise.all([
-        files.read(a, { ref: { id: x, version: 1 }, offset: 0, length: 2 }),
-        files.read(b, { ref: { id: y, version: 1 }, offset: 0, length: 2 }),
+        files.read(a, { ref: { id: x, updatedAt: STAMP }, offset: 0, length: 2 }),
+        files.read(b, { ref: { id: y, updatedAt: STAMP }, offset: 0, length: 2 }),
       ]);
       await readBoth();
       expect(files.readHandleCount()).toBe(2);
@@ -258,7 +259,7 @@ describe('an App program as a caller of its App (F16)', () => {
     const place = { chat: TOPIC };
     expect(await call(child, 850, 'filesWatch', { watchId: 'owner', place })).toMatchObject({ ok: true });
     changedGroupFiles.mockImplementation(async (chat, reader, wanted) => ({
-      entries: wanted.ids.filter((id) => reader === null || id !== 'owner-only').map((id) => ({ id, chat, name: 'board.json', version: 3 })),
+      entries: wanted.ids.filter((id) => reader === null || id !== 'owner-only').map((id) => ({ id, chat, name: 'board.json', updatedAt: STAMP })),
       gone: reader === null ? [] : wanted.ids.filter((id) => id === 'owner-only'),
     }));
     for (const [index, agent] of ['agent-1', 'agent-2', 'agent-3'].entries()) {
@@ -294,7 +295,7 @@ describe('an App program as a caller of its App (F16)', () => {
     }
     surface.close();
     changedGroupFiles.mockReset();
-    changedGroupFiles.mockImplementation(async (chat, _reader, wanted) => ({ entries: wanted.ids.map((id) => ({ id, chat, name: 'board.json', version: 3 })), gone: [] }));
+    changedGroupFiles.mockImplementation(async (chat, _reader, wanted) => ({ entries: wanted.ids.map((id) => ({ id, chat, name: 'board.json', updatedAt: STAMP })), gone: [] }));
   });
 
   it('a handed topic grants its source files while message history keeps the topic address', async () => {
@@ -532,7 +533,7 @@ describe('an App program as a caller of its App (F16)', () => {
     expect(await call(child, 20, 'filesUpload', { place: { chat: BOARD_CHAT }, files })).toMatchObject({ ok: false, code: 'denied' });
     granted.add('files:write');
     expect(await call(child, 21, 'filesUpload', { place: { chat: BOARD_CHAT }, files })).toMatchObject({ ok: true, value: [{ id: 'new-file' }] });
-    expect(uploadAppFiles).toHaveBeenCalledWith(expect.objectContaining({ handed: null }), { chat: BOARD_CHAT }, files, undefined);
+    expect(uploadAppFiles).toHaveBeenCalledWith(expect.objectContaining({ handed: null }), { chat: BOARD_CHAT }, files, undefined, undefined, undefined, undefined);
     // The picker is a page's, in its gesture: refused at the door, before the verb.
     expect(await call(child, 22, 'filesUpload', { place: { chat: BOARD_CHAT }, pick: true })).toMatchObject({ ok: false, code: 'denied', message: expect.stringContaining('gesture') });
     expect(uploadAppFiles).toHaveBeenCalledTimes(1);
@@ -545,7 +546,7 @@ describe('an App program as a caller of its App (F16)', () => {
     const release = surface.hand('call-1', 'agent-1', [HANDED]);
     const files = [{ name: 'deck.pptx', contentType: 'application/octet-stream', bytes: new ArrayBuffer(2) }];
     expect(await call(child, 30, 'filesUpload', { place: { chat: BOARD_CHAT }, files }, 'call-1')).toMatchObject({ ok: true });
-    expect(uploadAppFiles).toHaveBeenLastCalledWith(expect.objectContaining({ handed: null, asAgent: 'agent-1' }), { chat: BOARD_CHAT }, files, undefined);
+    expect(uploadAppFiles).toHaveBeenLastCalledWith(expect.objectContaining({ handed: null, asAgent: 'agent-1' }), { chat: BOARD_CHAT }, files, undefined, undefined, undefined, undefined);
     // An agent's call works only as that agent (170 10-19): another chat is refused, never uploaded as the person.
     expect(await call(child, 31, 'filesUpload', { place: { chat: OTHER_CHAT }, files }, 'call-1')).toMatchObject({ ok: false, code: 'denied' });
     await release();
@@ -554,7 +555,7 @@ describe('an App program as a caller of its App (F16)', () => {
     expect(uploadAppFiles).toHaveBeenCalledTimes(1);
     // Made in no call: the App's own, as the person by files:write.
     expect(await call(child, 33, 'filesUpload', { place: { chat: BOARD_CHAT }, files })).toMatchObject({ ok: true });
-    expect(uploadAppFiles).toHaveBeenLastCalledWith({ pageId: surface.pageId, extensionId: 'board', handed: null }, { chat: BOARD_CHAT }, files, undefined);
+    expect(uploadAppFiles).toHaveBeenLastCalledWith({ pageId: surface.pageId, extensionId: 'board', handed: null }, { chat: BOARD_CHAT }, files, undefined, undefined, undefined, undefined);
   });
 
   it('A1: in a chat a call handed it, what the program lists, uploads and renames is the agent\'s — until that call ends', async () => {
@@ -570,7 +571,7 @@ describe('an App program as a caller of its App (F16)', () => {
     const files = [{ name: 'notes.md', contentType: 'text/markdown', bytes: new ArrayBuffer(2) }];
     const from = ['55555555-5555-4555-8555-555555555555'];
     expect(await call(child, 51, 'filesUpload', { place: { chat: FOLDER_CHAT }, files, sourceMessageIds: from }, 'call-1')).toMatchObject({ ok: true });
-    expect(uploadAppFiles).toHaveBeenLastCalledWith(asAgent, { chat: FOLDER_CHAT }, files, from);
+    expect(uploadAppFiles).toHaveBeenLastCalledWith(asAgent, { chat: FOLDER_CHAT }, files, from, undefined, undefined, undefined);
     // A file named in that chat, by its name: the agent's too.
     const rename = { ref: { chat: FOLDER_CHAT, name: 'notes.md' }, name: 'plan.md' };
     expect(await call(child, 52, 'filesRename', rename, 'call-1')).toMatchObject({ ok: true });
@@ -673,7 +674,7 @@ describe('an App program as a caller of its App (F16)', () => {
     expect(child.sent).toContainEqual({
       m: APP_FRAME_MARKER,
       t: 'event',
-      event: { type: 'filesChanged', watchId: 'board-watch', place: { chat: BOARD_CHAT }, change: { kind: 'entries', entries: [{ id: 'board-1', chat: BOARD_CHAT, name: 'board.json', version: 3 }], gone: [] } },
+      event: { type: 'filesChanged', watchId: 'board-watch', place: { chat: BOARD_CHAT }, change: { kind: 'entries', entries: [{ id: 'board-1', chat: BOARD_CHAT, name: 'board.json', updatedAt: STAMP }], gone: [] } },
     });
   });
 

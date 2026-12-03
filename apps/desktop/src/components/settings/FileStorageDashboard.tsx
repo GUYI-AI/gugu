@@ -74,8 +74,8 @@ export function FileStorageDashboard() {
   }
 
   const segments = storageBarSegments(overview)
-  // A machine that keeps no project file and no temporary copy has nothing to say here.
-  const machines = overview.machines.filter((machine) => Number(machine.files) > 0 || Number(machine.temporary_copy_bytes) > 0)
+  // A machine that keeps no file has nothing to say here.
+  const machines = overview.machines.filter((machine) => Number(machine.files) > 0)
   return (
     <div className="gg-usage" data-testid="file-storage-dashboard">
       <SessionUiTheme theme={theme} skin>
@@ -143,8 +143,7 @@ export function FileStorageDashboard() {
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[length:var(--font-body)] font-semibold text-[var(--fg)]">{machine.label}</div>
                 <div className="[overflow-wrap:anywhere] text-[length:var(--font-caption)] text-[var(--muted-fg)]">
-                  {t(Number(machine.temporary_copy_bytes) > 0 ? 'fileStorage.dashboard.machineHint' : 'fileStorage.dashboard.machineHintNone',
-                    { count: Number(machine.files), size: size(machine.bytes), copies: size(machine.temporary_copy_bytes) })}
+                  {t('fileStorage.dashboard.machineHint', { count: Number(machine.files), size: size(machine.bytes) })}
                 </div>
               </div>
               <span className="tabular-nums text-[length:var(--font-body)] text-[var(--muted-fg)]">{size(machine.bytes)}</span>

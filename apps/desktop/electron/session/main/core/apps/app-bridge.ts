@@ -466,7 +466,6 @@ type BindAppSurfaceInput = {
   /** The host opened `filePath` for an App (`files.openWith`, an App's link), not a person or an agent of theirs. */
   byHost?: boolean;
   itemId?: string;
-  snapshot?: number;
   /** Who works it: the person unless main binds it for an agent (`app_check`); never the renderer's to say. */
   operator?: ExtensionOperator;
   modal?: { id: string; data?: unknown };
@@ -487,7 +486,7 @@ export async function bindAppSurface(input: BindAppSurfaceInput): Promise<void> 
   const resourceChat = await surfaceResourceChat(input.conversation ?? undefined, input.operator, input.resourceChat).catch(recover);
   if (bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
   const previous = bindings.get(input.webContentsId);
-  if (previous && (previous.resourceChat !== resourceChat || previous.itemId !== (input.itemId ?? null) || previous.snapshot !== input.snapshot)) {
+  if (previous && (previous.resourceChat !== resourceChat || previous.itemId !== (input.itemId ?? null))) {
     fileSync.revoke(input.webContentsId, 'unbound');
   }
   bindings.set(input.webContentsId, createSurfaceBinding(input, identity, workspace, filePath, resourceChat, surface));
@@ -578,7 +577,6 @@ function createSurfaceBinding(
     filePath,
     ...personOpened(filePath, input.byHost, input.operator),
     itemId: input.itemId ?? null,
-    ...(input.snapshot !== undefined ? { snapshot: input.snapshot } : {}),
     pageId: input.webContentsId,
     embedderId: contents.hostWebContents?.id ?? null,
     operator: input.operator ?? { kind: 'person' },
@@ -628,7 +626,6 @@ type RetargetAppSurfaceInput = {
   filePath?: string;
   byHost?: boolean;
   itemId?: string;
-  snapshot?: number;
 } & Partial<AppWhere>;
 
 export async function retargetAppSurface(input: RetargetAppSurfaceInput): Promise<void> {
@@ -650,7 +647,7 @@ export async function retargetAppSurface(input: RetargetAppSurfaceInput): Promis
   verifyRetargetStillCurrent(input, binding, change, conversation);
   // Another handed-over file: the one it could open without a capability was the old one, so its open files go (it is
   // told, and reopens what it may). Its other files were never the place's to give.
-  if (workspace !== previousWorkspace || filePath !== binding.filePath || (input.itemId ?? null) !== binding.itemId || input.snapshot !== binding.snapshot) {
+  if (workspace !== previousWorkspace || filePath !== binding.filePath || (input.itemId ?? null) !== binding.itemId) {
     fileSync.revoke(input.webContentsId, 'unbound');
   }
   const was = fileOf(binding);
@@ -700,8 +697,6 @@ function applySurfaceRetarget(
   delete binding.personOpened;
   Object.assign(binding, personOpened(filePath, input.byHost, binding.operator));
   binding.itemId = input.itemId ?? null;
-  if (input.snapshot !== undefined) binding.snapshot = input.snapshot;
-  else delete binding.snapshot;
   binding.opening = input.opening;
   if (binding.widget && input.widget) binding.widget = structuredClone(input.widget);
   if (folderChanged) {
@@ -1102,8 +1097,7 @@ async function sessionMachineOf(sessionId: string): Promise<SessionMachine | nul
 
 /** The file this page was opened for (`ctx.file`), named where it lives. */
 function handedFileOf(binding: SurfaceBinding): (AppFileRef & { id: string }) | null {
-  // A version only when one was handed (a snapshot): the file as it is now names none (gugu-dev#1865).
-  if (binding.resourceChat && binding.itemId) return { chat: binding.resourceChat, id: binding.itemId, ...(binding.snapshot !== undefined ? { version: binding.snapshot } : {}) };
+  if (binding.resourceChat && binding.itemId) return { chat: binding.resourceChat, id: binding.itemId };
   if (binding.workspace && binding.filePath) return { workspace: binding.workspace, id: binding.filePath };
   return null;
 }
@@ -1547,21 +1541,21 @@ async function selectionMenuOf(page: SurfaceBinding, ref: AppFileRef) {
  * A file of this page's own places (another place's is refused): the conversation its quotes go to, and the file named for
  * its readers (`fileReferenceOf`, once per file; a chat file checked against the chat as its pill is read). Null where none.
  */
-async function pageFile(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation | null; file: FileReference | null }> {
+async function pageFile(page: SurfaceBinding, ref: AppFileRef): Promise<{ conversation: AnnotationConversation | null; file: FileReference | null }> {
   const { conversation, folders, own } = selectionPlace(page, ref);
   if (!own) throw Object.assign(new Error('A selection is in a file of this page\'s own places'), { code: 'denied' });
-  const key = JSON.stringify([ref, version ?? null]);
+  const key = JSON.stringify(ref);
   const named = selectionNames.get(page) ?? new Map<string, FileReference | null>();
   selectionNames.set(page, named);
   if (!named.has(key)) {
     const { fileReferenceOf } = await import('./file-selection-reference');
-    named.set(key, await fileReferenceOf(ref, version, { chat: page.resourceChat, folders }));
+    named.set(key, await fileReferenceOf(ref, { chat: page.resourceChat, folders }));
   }
   return { conversation, file: named.get(key) ?? null };
 }
 
-async function selectionTarget(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation; file: FileReference }> {
-  const { conversation, file } = await pageFile(page, ref, version);
+async function selectionTarget(page: SurfaceBinding, ref: AppFileRef): Promise<{ conversation: AnnotationConversation; file: FileReference }> {
+  const { conversation, file } = await pageFile(page, ref);
   if (!conversation) throw Object.assign(new Error('This page\'s selection has no conversation to go to'), { code: 'denied' });
   if (!file) throw Object.assign(new Error('Where this file is cannot be named from this computer'), { code: 'not-found' });
   return { conversation, file };
@@ -1717,7 +1711,7 @@ const pageDispatchHandlers = {
     if (!menu.file) return showAppContextMenu(caller.pageId, menu);
     // API 68: the host's file menu for the page's own file, its quotes into the page's conversation (as 60's Cite).
     const page = thePage(caller);
-    return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref, menu.file.version), embedderId: page.embedderId });
+    return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref), embedderId: page.embedderId });
   },
   async clipboardWriteText(_caller, args) {
     // The gesture was judged at the door (`callRefusal`, on what the preload read).
@@ -1978,8 +1972,7 @@ async function dispatchFileOperation(
     | 'filesRemove'
     | 'filesReplace'
     | 'filesCanDelete'
-    | 'filesVersions'
-    | 'filesReadVersion'
+    | 'filesCopy'
     | 'filesRename'
     | 'filesKeep'
     | 'filesMkdir'
@@ -2029,8 +2022,7 @@ async function dispatchFileOperation(
     filesDownloadStop: 'stopAppFileDownload',
     filesReplace: 'replaceAppFile',
     filesCanDelete: 'appFilesCanDelete',
-    filesVersions: 'appFileVersions',
-    filesReadVersion: 'readAppFileVersion',
+    filesCopy: 'copyAppFile',
   } as const satisfies Record<typeof method, keyof typeof files>;
   try {
     const answer = await (files[verbs[method]] as (on: typeof page, input: never) => unknown)(page, args as never);
@@ -2202,7 +2194,7 @@ const fileDispatchHandlers = {
     const page = thePage(caller);
     if (page.operator.kind !== 'person') throw Object.assign(new Error('A selection menu is the person\'s: a page an agent works draws none'), { code: 'denied' });
     const pressed = parseSelectionAction(args);
-    const { conversation, file } = await selectionTarget(page, pressed.file, pressed.version);
+    const { conversation, file } = await selectionTarget(page, pressed.file);
     const { invokeInEmbedder } = await import('@main/core/apps/app-bridge-relay');
     await invokeInEmbedder(page.embedderId, APP_FILE_SELECTION_METHOD, {
       webContentsId: caller.pageId, action: pressed.action, conversation, file, pick: pressed.pick, rect: pressed.rect, viewport: pressed.viewport,
@@ -2225,8 +2217,7 @@ const fileDispatchHandlers = {
   filesRemove(caller, args) { return dispatchFileOperation(caller, 'filesRemove', args); },
   filesReplace(caller, args) { return dispatchFileOperation(caller, 'filesReplace', args); },
   filesCanDelete(caller, args) { return dispatchFileOperation(caller, 'filesCanDelete', args); },
-  filesVersions(caller, args) { return dispatchFileOperation(caller, 'filesVersions', args); },
-  filesReadVersion(caller, args) { return dispatchFileOperation(caller, 'filesReadVersion', args); },
+  filesCopy(caller, args) { return dispatchFileOperation(caller, 'filesCopy', args); },
   filesRename(caller, args) { return dispatchFileOperation(caller, 'filesRename', args); },
   filesKeep(caller, args) { return dispatchFileOperation(caller, 'filesKeep', args); },
   filesMkdir(caller, args) { return dispatchFileOperation(caller, 'filesMkdir', args); },
@@ -2252,12 +2243,9 @@ const fileDispatchHandlers = {
     const owner = shown?.embedderId == null ? null : (webContents.fromId(shown.embedderId) ?? null);
     const picked = args.pick === true ? await files.pickFilesToUpload(owner) : (args.files as never);
     if (!Array.isArray(picked)) throw Object.assign(new Error('files.upload takes files, or none to pick'), { code: 'invalid' });
-    // 子文件夹: the folder they go in, when the call names one.
     if (picked.length === 0) return [];
-    if (args.keep !== undefined) return await files.uploadAppFiles(page, place, picked, args.sourceMessageIds, args.folder, args.keep);
-    return args.folder === undefined
-      ? await files.uploadAppFiles(page, place, picked, args.sourceMessageIds)
-      : await files.uploadAppFiles(page, place, picked, args.sourceMessageIds, args.folder);
+    // 子文件夹: the folder they go in, when the call names one; how long they are kept; whether they are read-only.
+    return await files.uploadAppFiles(page, place, picked, args.sourceMessageIds, args.folder, args.keep, args.readOnly);
   },
   filesDownload(caller, args) { return dispatchFilePresentation(caller, 'filesDownload', args); },
   filesForward(caller, args) { return dispatchFilePresentation(caller, 'filesForward', args); },

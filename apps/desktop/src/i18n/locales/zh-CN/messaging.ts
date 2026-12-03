@@ -425,7 +425,7 @@ export default {
   "attachmentView": {
     "types": {"pdf": "PDF 文档", "word": "Word 文档", "excel": "Excel 表格", "presentation": "演示文稿", "text": "文本", "markdown": "Markdown 文档", "csv": "CSV 表格", "html": "网页", "json": "JSON 文档", "archive": "压缩文件", "image": "图片", "audio": "音频", "video": "视频"},
     "fileGone": "文件已删除",
-    "fileVersion": "第 {{n}} 版",
+    "readOnly": "只读",
     "fileExpired": "文件已过期",
     "originalExpired": "原图已过期，只剩这张缩略图",
     "fileMissing": "已失效",
@@ -452,7 +452,6 @@ export default {
     "uploading": "正在上传",
     "notUploaded": "尚未上传完成",
     "uploadFailed": "上传失败，点按重试", "uploadOriginalChanged": "没发出去：文件在上传完成前被改动或删除了，请重新发送",
-    "newerInFolder": "文件夹里有新版",
     "retry": "重试"
   },
   "dispatchPick": {
@@ -1178,8 +1177,5 @@ export default {
     "pathConflict": "此文件夹已属于其他项目，请选择其他文件夹。",
     "stateChanged": "项目状态已变化，请重新确认。",
     "failed": "操作未完成，请检查文件夹访问权限和项目群权限后重试。"
-  },
-  "filePill": {
-    "picked": "选自第 {{version}} 版"
   }
 } as const;

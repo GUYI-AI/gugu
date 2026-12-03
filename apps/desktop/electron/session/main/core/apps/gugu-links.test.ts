@@ -134,7 +134,7 @@ describe('resource links share one parser and opener', () => {
   it('keeps stored references independent of the build and reads external invocation as the same target', async () => {
     const targets = [
       { kind: 'chat' as const, chatId: CHAT, messageId: MESSAGE },
-      { kind: 'file' as const, itemId: CHAT, version: 7, at: { range: 'R&D!A1', slide: '3' } },
+      { kind: 'file' as const, itemId: CHAT, at: { range: 'R&D!A1', slide: '3' } },
     ];
     for (const target of targets) {
       const stored = guguLink(target);

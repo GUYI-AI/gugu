@@ -215,7 +215,7 @@ test('a group-rules notice starts no job; it goes in with the next one, once', a
   const prompts = []
   const fx = await fixture(async (command) => { prompts.push(command.prompt); return { status: 'done', text: '[NO_REPLY]' } })
   const noticeId = randomUUID()
-  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'group', chat_public_id: 7, chat_name: '有规矩的群', id: noticeId, seq: 1, sender_user_id: null, sender_type: null, sender_display_name: null, content: '只在被点名时发言。', content_type: 'system', to_user_ids: [agentId], is_whisper: true, file_item_id: null, file_version: null, file_blob_id: null, client_message_id: `group-rules:${noticeId}:set`, named_identities: {}, created_at: new Date().toISOString(), listen_mode: 'passive' })
+  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'group', chat_public_id: 7, chat_name: '有规矩的群', id: noticeId, seq: 1, sender_user_id: null, sender_type: null, sender_display_name: null, content: '只在被点名时发言。', content_type: 'system', to_user_ids: [agentId], is_whisper: true, file_item_id: null, file_blob_id: null, client_message_id: `group-rules:${noticeId}:set`, named_identities: {}, created_at: new Date().toISOString(), listen_mode: 'passive' })
   try {
     const created = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: 'first task' }], randomUUID())
     await until(() => fx.inboxRows.length === 0 && !fx.host.state().execution, fx.events)
@@ -864,7 +864,7 @@ test('the envelope carries the message seq, and a reply written as #<seq> lands 
     return { status: 'done', text: '已回复' }
   })
   const messageId = randomUUID()
-  const row = { chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 3, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '看一下', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_version: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() }
+  const row = { chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 3, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '看一下', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() }
   fx.inboxRows.push(row)
   fx.history.push({ ...row, seq: 2, id: randomUUID() }, row, { ...row, seq: 4, id: randomUUID() })
   try {
@@ -889,7 +889,7 @@ test('a local initial message enters the shared inbox envelope and replies with 
     return { status: 'done', text: '已回复' }
   })
   const messageId = randomUUID()
-  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '查今天的日程', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_version: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
+  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '查今天的日程', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
   try {
     await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: '查今天的日程' }], 'local-create-request')
     await until(() => fx.messages.some((message) => message.p_sender_user_id === agentId), fx.events)
@@ -914,7 +914,7 @@ test('two separately admitted owner notices retain distinct IDs even when their 
     return { status: 'done', text: '[NO_REPLY]' }
   })
   const messageId = randomUUID()
-  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '通知我两次', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_version: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
+  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '通知我两次', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
   try {
     await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: '通知我两次' }], 'two-owner-notices')
     await until(async () => inboxJob(JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8')), messageId)?.status === 'done', fx.events)
@@ -943,7 +943,7 @@ test('a failed chat turn is said in the chat as the desktop says it: one system 
     }
     return query
   }
-  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '你好', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_version: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
+  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '你好', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
   try {
     await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: '你好' }], 'failing-chat-turn')
     await until(() => fx.notices.length > 0, fx.events)
@@ -981,7 +981,7 @@ test('a failed chat turn still posts its notice when saving the failure fails', 
     return query
   }
   const messageId = randomUUID()
-  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '你好', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_version: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
+  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '你好', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
   try {
     await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: '你好' }], 'failing-save-turn')
     await until(() => fx.notices.length > 0, fx.events)
@@ -996,7 +996,7 @@ test('a failed turn on a whispered message posts no public notice: it would tell
     return { status: 'failed', text: '', error: 'simulated model failure with private detail' }
   })
   const messageId = randomUUID()
-  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '悄悄话', content_type: 'text', to_user_ids: [agentId], is_whisper: true, file_item_id: null, file_version: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
+  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '悄悄话', content_type: 'text', to_user_ids: [agentId], is_whisper: true, file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
   try {
     await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: '悄悄话' }], 'failing-whisper-turn')
     await until(async () => inboxJob(JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8')), messageId)?.status === 'failed', fx.events)
@@ -1007,18 +1007,18 @@ test('a failed turn on a whispered message posts no public notice: it would tell
 
 test('an image attachment is durably admitted as the desktop reads it, a reference to fetch, without fetching bytes during inbox delivery', async () => {
   let prompt
+  const itemId = randomUUID()
   const fx = await fixture(async (command, hooks) => {
     if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
     prompt = command.prompt
-    assert.match(prompt, /message_download_file/)
     assert.match(prompt, /calendar\.png/)
-    assert.ok(prompt.includes('[Not on this computer. To read or change it: message_download_file {source_message_id: "msg:'), prompt)
+    assert.ok(prompt.includes(`[Not on this computer. To read or change it: download_file {file: "gugu-file://${itemId}"}]`), prompt)
     assert.equal(prompt.includes('[Image attached at local path:'), false)
     await hooks.extraTools.find((item) => item.name === 'message_send').execute('ack-image', { chat_id: chatId, text: '已收到附件消息', to_user_ids: [`user:${ownerId}`] })
     return { status: 'done', text: '已回复' }
   })
   const messageId = randomUUID()
-  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', content: '[附件] calendar.png (image/png)\n[URL] https://unreachable.invalid/image.png\n[Size] 42\n[Kind] image\n[Caption]\n收到后告诉我', content_type: 'attachment', to_user_ids: [agentId], file_item_id: null, file_version: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
+  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', content: '[附件] calendar.png (image/png)\n[Size] 42\n[Kind] image\n[Caption]\n收到后告诉我', content_type: 'attachment', to_user_ids: [agentId], file_item_id: itemId, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
   try {
     await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: '收附件' }], 'image-metadata')
     await until(() => fx.messages.some((message) => message.p_sender_user_id === agentId), fx.events)
@@ -1056,7 +1056,7 @@ test('revoking OS permission after a successful phone read prevents data from re
     },
   })
   const messageId = randomUUID()
-  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', content: '查询日历', content_type: 'text', to_user_ids: [agentId], file_item_id: null, file_version: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
+  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', content: '查询日历', content_type: 'text', to_user_ids: [agentId], file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
   try {
     await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: '查询日历' }], 'revoke-in-flight')
     await until(() => fx.events.some((event) => event.type === 'turn_failed'), fx.events)
@@ -2111,26 +2111,23 @@ test('the conversation queue reserves edits across entry points and resumes the 
   } finally { releaseFirst(); await fx.close() }
 })
 
-test('resolves files at run time, warns without blocking later text, and persists the public input projection beyond jobs', async () => {
+test('sends each file\'s lines after the words, without blocking later text, and persists the public input projection beyond jobs', async () => {
   const prompts = [];
-  const ref = { itemId: randomUUID(), version: 1, name: 'missing.txt', mimeType: 'text/plain', sizeBytes: 3 };
+  const ref = { itemId: randomUUID(), name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
+  const promptText = `[附件] brief.txt (text/plain)\n[Not on this computer. To read or change it: download_file {file: "gugu-file://${ref.itemId}"}]`;
   const fx = await fixture(async (command, hooks) => {
     prompts.push(command.prompt);
-    await recordTurn(command, hooks, '文件没能读取，请重新发送');
-    return { status: 'done', text: '文件没能读取，请重新发送' };
-  }, { prepare: ({ cloud }) => {
-    cloud.attachmentEndpoint = async () => ({ supabaseUrl: 'https://files.invalid', anonKey: 'public', token: 'test', fetch: async () => new Response(JSON.stringify({ status: 'gone', sha256: null }), { status: 200, headers: { 'Content-Type': 'application/json' } }) });
-  } });
+    await recordTurn(command, hooks, 'read it');
+    return { status: 'done', text: 'read it' };
+  });
   try {
     const created = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: 'initial plain input' }], randomUUID());
     await until(() => prompts.length === 1 && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events);
     let journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'));
     assert.equal(Object.values(journal.agents)[0].fileInputs, undefined);
-    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'original caption', files: [ref], clientRequestId: randomUUID() }], randomUUID());
+    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'original caption', files: [{ ...ref, promptText }], clientRequestId: randomUUID() }], randomUUID());
     await until(() => prompts.length === 2 && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events);
-    assert.match(prompts[1], /^original caption\n\n/);
-    assert.ok(prompts[1].includes(`[Not on this computer. To read or change it: message_download_file {file: "gugu-file://${ref.itemId}?v=${ref.version}"}]`), prompts[1]);
-    assert.ok(fx.events.some(event => event.type === 'host_log' && event.level === 'warn' && event.message.includes(ref.itemId) && event.message.includes(created.conversationId)));
+    assert.equal(prompts[1], `original caption\n\n${promptText}`);
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'following text', clientRequestId: randomUUID() }], randomUUID());
     await until(() => prompts.length === 3 && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events);
     assert.equal(prompts[2], 'following text');

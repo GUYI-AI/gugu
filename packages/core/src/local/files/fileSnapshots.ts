@@ -2,7 +2,7 @@ import { requireAgentFileAccess, requireAgentFileTreeAccess } from '../state/age
 import { constants, openAsBlob, createReadStream } from 'node:fs'
 import { chmod, copyFile, link, mkdir, mkdtemp, open, readdir, readFile, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import type { FileSink } from '../../shared/fileCipher'
+import type { FileSink } from '../../shared/fileDigest'
 import { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRange, requireFileRevision } from '../../shared/fileResolver'
 import type { FileChunkCache } from '../../shared/fileCache'
 import { byteBudget, trimToBytes, type BudgetRole } from '../../shared/byteBudget'
@@ -175,7 +175,7 @@ export function createFileChunkCache(tempRoot: string): FileChunkCache {
 }
 
 /**
- * This machine's one home for the bytes agents read: `<home>/file-store/<sha256>/<name>`. A version's bytes never change, so
+ * This machine's one home for the bytes agents read: `<home>/file-store/<sha256>/<name>`. One sha's bytes never change, so
  * one sha is stored once, whoever asked and whatever it was called; a second name is a hard link to the same bytes.
  * Read-only, because it is shared: an agent that wants to change a file copies it. That does not make a change impossible
  * (the owner of a file can clear the flag), so every hand-out checks the hash and replaces a file that no longer holds its sha.
@@ -430,7 +430,7 @@ export async function writeFileHandle(file: FileHandle, path: string, mode = 0o6
   }
   finally { await file.dispose() }
 }
-/** Bytes already verified (this machine's copy of a version), written the same way. */
+/** Bytes already verified (this machine's copy of a file), written the same way. */
 export async function writeFileBytes(bytes: Pick<FileBytes, 'size' | 'read'>, path: string, mode: number): Promise<void> {
   await writeFileAt(path, mode, async partial => {
     const output = await open(partial, 'wx', mode)
@@ -608,33 +608,30 @@ export async function localCopy(guguHome: string, sha256: string, strict = false
 }
 
 /**
- * The versions of a chat file this account read here, as the server named them: `<home>/file-versions/<account>/<item>/
- * <version>`. Only names: the bytes are kept elsewhere (the store, the file cache). Offline, a file opens at one of them.
+ * The chat files this account read here, each as the server last named it: `<home>/file-revisions/<account>/<item>`.
+ * Only names: the bytes are kept elsewhere (the store, the file cache), by sha256. Offline, a file opens as named here.
  */
-const versionsOf = (guguHome: string, accountId: string, itemId?: string) => {
-  if (!/^[\w-]+$/.test(accountId) || itemId !== undefined && !/^[\w-]+$/.test(itemId)) throw new Error('Invalid file version record')
-  return join(guguHome, 'file-versions', accountId, ...(itemId === undefined ? [] : [itemId]))
+const revisionsOf = (guguHome: string, accountId: string, itemId?: string) => {
+  if (!/^[\w-]+$/.test(accountId) || itemId !== undefined && !/^[\w-]+$/.test(itemId)) throw new Error('Invalid file revision record')
+  return join(guguHome, 'file-revisions', accountId, ...(itemId === undefined ? [] : [itemId]))
 }
-/** Recorded once: a version's record never changes, so one already there is left as it is. */
-export async function recordFileVersion(guguHome: string, accountId: string, revision: FileRevision): Promise<void> {
-  if (!revision.item_id || !revision.chat_id || !revision.version || !revision.sha256) return
-  const record = await requireAgentFileAccess(join(versionsOf(guguHome, accountId, revision.item_id), String(revision.version)))
-  if (await stat(record).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error })) return
+/** The latest read replaces what was recorded of the file before. */
+export async function recordFileRevision(guguHome: string, accountId: string, revision: FileRevision): Promise<void> {
+  if (!revision.item_id || !revision.chat_id || !revision.sha256) return
+  const record = await requireAgentFileAccess(revisionsOf(guguHome, accountId, revision.item_id))
   const part = `${record}.${randomUUID()}.part`
   await mkdir(dirname(record), { recursive: true, mode: 0o700 })
   await writeFile(part, JSON.stringify(revision), { mode: 0o600 }); await rename(part, record)
 }
-/** The versions of `itemId` this account read here, the latest first. */
-export async function knownFileVersions(guguHome: string, accountId: string, itemId: string): Promise<FileRevision[]> {
-  const directory = await requireAgentFileAccess(versionsOf(guguHome, accountId, itemId))
-  const names = await readdir(directory).catch(error => { if (error.code === 'ENOENT') return [] as string[]; throw error })
-  const versions = names.filter(name => /^[1-9][0-9]*$/.test(name)).map(Number).sort((a, b) => b - a)
-  return Promise.all(versions.map(async version => JSON.parse(await readFile(join(directory, String(version)), 'utf8')) as FileRevision))
+/** `itemId` as this account last read it here, or null. */
+export async function knownFileRevision(guguHome: string, accountId: string, itemId: string): Promise<FileRevision | null> {
+  const record = await requireAgentFileAccess(revisionsOf(guguHome, accountId, itemId))
+  const text = await readFile(record, 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error })
+  return text === null ? null : JSON.parse(text) as FileRevision
 }
-/** Forget one version (`version`), every version of `itemId`, or, with neither, everything this account read here. */
-export async function forgetFileVersions(guguHome: string, accountId: string, itemId?: string, version?: number): Promise<void> {
-  const path = versionsOf(guguHome, accountId, itemId)
-  await rm(await requireAgentFileTreeAccess(version === undefined ? path : join(path, String(version))), { recursive: true, force: true })
+/** Forget `itemId`, or, without it, everything this account read here. */
+export async function forgetFileRevisions(guguHome: string, accountId: string, itemId?: string): Promise<void> {
+  await rm(await requireAgentFileTreeAccess(revisionsOf(guguHome, accountId, itemId)), { recursive: true, force: true })
 }
 
 /** Keep outgoing bytes through the same verified, atomic, read-only store used for downloaded originals. */
@@ -646,7 +643,7 @@ export async function storeBytes(guguHome: string, sha256: string, name: string,
 export async function storeFileBytes(directory: string, sha256: string, name: string, contentType: string, bytes: Pick<FileBytes, 'size' | 'read'>): Promise<void> {
   const revision = { source: 'managed-object' as const, file_name: name, content_type: contentType || 'application/octet-stream', size_bytes: bytes.size, sha256 }
   const source = async () => ({ size: bytes.size, read: bytes.read, dispose: async () => {} })
-  const save = createFileSaver({ local: async () => null, metadata: async () => ({ status: 'ready', revision }), managed: source, ssh: async () => null, temporary: source })
+  const save = createFileSaver({ local: async () => null, metadata: async () => ({ status: 'ready', revision }), managed: source, ssh: async () => null })
   // The saver consumes these local bytes; its ref is a placeholder, never a cloud read or authorization.
   await save(revision, { ref: { message_id: sha256 }, actor: { accountId: 'local', actorId: 'local' } }, directory, name, true)
 }

@@ -16,7 +16,6 @@ import { messageSessionDeliveryFrom } from '@main/core/sessions/session-orchestr
 import { setProgramSurfaceBridge } from './core/apps/app-program-surface'
 import { answerCall, registerAppBridge, stopPageWatches } from '@main/core/apps/app-bridge'
 import { releaseSubscriptionsOf } from '@main/core/session-timeline/controller'
-import { releasePlacementsOf } from '@main/core/sessions/first-turn-placement'
 import { captureAgentHomeUpgradeProfile } from './core/apps/first-run-record'
 import { migrateAppInstallDirectory } from './migrations/app-install-directory'
 import { firstRunAtBoot } from './core/apps/first-run-apps'
@@ -76,8 +75,6 @@ export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SER
   setProgramSurfaceBridge({ answerCall, stopPageWatches })
   // 经网络连进来的线(别的电脑、手机)开的时间线 / 会话列表订阅,线断了一并拆:寿命跟着连接走,❌ 另设保活。
   options.hostIpc.onConnectionClosed?.(releaseSubscriptionsOf)
-  // #2558 一条线断了,它正在放的首轮附件不会再放完:那几句照已放好的发出,❌ 一直等。
-  options.hostIpc.onConnectionClosed?.(releasePlacementsOf)
   const { ipcMain } = options.hostIpc
   const { browserFeatures } = options
   const migrateAgentHomes = browserFeatures || HEADLESS_SERVER

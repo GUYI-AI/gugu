@@ -93,7 +93,7 @@ async function openLink(links: Pick<HeldFileSshLinks, 'open'>, deviceId: string)
  */
 export async function openProjectFileStream(revision: FileRevision, line: StreamLine, progress?: FileContext['progress']): Promise<FileBytes> {
   requireFileRevision(revision)
-  const ref = { item_id: revision.item_id!, version: revision.version! }
+  const ref = { item_id: revision.item_id! }
   return openLinkStream(line, PROJECT_FILE_STREAM, (offset, stream, etag) => ({ ref, offset, stream, ...(etag ? { etag } : {}) }), { size: revision.size_bytes }, progress)
 }
 

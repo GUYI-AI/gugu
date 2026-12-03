@@ -194,9 +194,9 @@ Free, from a click or key (they read and write no data):
 - \`showMessage(id)\` → its chat comes up, scrolled to it (a file's \`sourceMessageIds\`). \`not-found\`: not in its chat.
 - \`showSession(id)\` → that session comes up, as a click on it in the task list (\`ctx.workspace.sessionId\`, a tool's
   \`call.session\`). \`not-found\`: not in that list. \`{ peek: true }\`: beside your page, left as it is.
-- \`refs: [{ file, at?, label?, version? }]\`: pills to places in one chat's files, "file · \`label\`": \`file\` its
+- \`refs: [{ file, at?, label? }]\`: pills to places in one chat's files, "file · \`label\`": \`file\` its
   entry or \`ctx.file\`; \`at\` where (\`{ slide: 3, shape: 12 }\`), back as the \`onLink\` \`query\`
-  of the App a click opens it in; \`version\` picked on (else the entry's). Only with refs may \`text\` be empty.
+  of the App a click opens it in. Only with refs may \`text\` be empty.
 
 Needs \`notifications\`:
 
@@ -211,7 +211,7 @@ Needs \`notifications\`:
 Free:
 
 - \`linkTo(target)\` (API 13), desktop/phone/programs → a resource link: \`{ kind: 'chat', chat, message? }\`;
-  \`{ kind: 'file', file, at?, version? }\` (chat file id/entry); \`{ kind: 'session', session }\`;
+  \`{ kind: 'file', file, at? }\` (chat file id/entry); \`{ kind: 'session', session }\`;
   \`{ kind: 'project', project }\`; \`{ kind: 'app', app?, tab?, path?, query?, chat?, session? }\`.
   App defaults: yourself, your first tab; at most one chat/session. Stored chat/file links are build-independent;
   \`external: true\` uses the build scheme for OS invocation (email/browser), as App/session/project links do. Never spell schemes.
@@ -283,9 +283,9 @@ export const follow = {
   is handed by its id, \`{ id }\`, and \`gugu.dispatch(text, { to: { chat, member }, refs })\` whispers in that file's chat.
   A file it makes goes in with \`gugu.files.upload(place, file)\` (\`files:write\`) — into the chat of a file an agent
   handed it, as that agent, judged by the agent's membership; a file it is handed
-  gets its next version with \`gugu.files.replace(file, blob, { expectedVersion: entry.version })\` (needed;
-  \`content-changed\` if a write or edit came first) — the agent's write, its old version kept
-  (\`gugu.files.versions(file)\` lists them, \`gugu.files.readVersion(file, n)\` reads one).
+  gets new content with \`gugu.files.replace(file, blob, { expectedUpdatedAt: entry.updatedAt })\` (needed;
+  \`content-changed\` if a write or edit came first) — the agent's write. A read-only one (\`entry.readOnly\`) is
+  \`read-only\`: change a copy, \`gugu.files.copy(file)\`.
 - A parameter \`{ "type": "string", "format": "gugu-file" }\` is a chat file the agent hands you:
   gugu checks the agent can open it, and for that call your program opens it with no capability, as that
   agent — even in a chat the person is not in — and what the program writes is the agent's. No
@@ -376,6 +376,8 @@ A call names a file (an entry, \`ctx.file\`, \`{ chat | workspace, name }\`) or 
   \`gugu.files.move(entry, { folder, name })\`; remove takes a whole folder. A name the folder has (any case):
   a new file gets \` (2)\`, a rename or move is \`name-taken\`. 「附件」 (\`systemRole\`) stays put.
   \`files.create(place, content, { ifExists: 'use' })\` (API 39): the file already there instead (two at once: both get one).
+- \`entry.readOnly\` (API 71), fixed when made (sent; create/upload \`{ readOnly: true }\`): changes
+  throw \`read-only\`. \`gugu.files.copy(entry, { name?, folder? })\` (\`files:write\`) → a writable copy.
 - Listing and changing a session's working copy, on its machine: \`apps-working-copy\` doc.
 - \`gugu.files.onChanged(place, fn)\` → unsubscribe. Chat: \`{ kind: 'entries', entries, gone }\`.
 - \`gugu.files.openWith(entry)\`: claim or "always use"; \`{ ask: true }\`: pick among all.
@@ -388,14 +390,13 @@ A call names a file (an entry, \`ctx.file\`, \`{ chat | workspace, name }\`) or 
 - \`gugu.files.upload(place)\` (\`files:write\`, a click or key) opens the picker → the new entries (\`[]\`);
   a File: uploaded (≤ 25 MB, else \`too-large\`). \`gugu.files.download(entry)\` (a click or key) asks where
   to save → \`true\` saved; \`gugu.files.forward(entry|[…])\`: the forward page (working copy ≤ 512 MiB, else \`too-large\`).
-- Media opens read-only: \`URL.createObjectURL(await f.blob())\`; \`files.replace(entry,
-  blob, { expectedVersion: entry.version })\` makes its next version (needed; else \`content-changed\`).
-  \`files.versions(entry)\` / \`files.readVersion(entry, n)\`: its history.
-- Entry: \`{id,chat|workspace,name,savedName,contentType,type,parentId,path,systemRole,size,version,
+- Media opens read-only: \`URL.createObjectURL(await f.blob())\`; new content:
+  \`files.replace(entry, blob, { expectedUpdatedAt: entry.updatedAt })\` (stale: \`content-changed\`).
+- Entry: \`{id,chat|workspace,name,savedName,contentType,type,parentId,path,systemRole,size,readOnly,
   createdAt,updatedAt,createdBy,updatedBy,sourceMessageIds,metadata}\`. \`gugu.files.canDelete(entry|[…])\` → [bool]: as its menu opens, or before a program deletes several.
   23: \`savedName\`: save name. Authors: \`{id,name,kind:human|agent|system}\` or null.
 - API 19: \`keep: {expiresAt,mine}|null\`; \`gugu.files.keep(entry, 'temporary'|'permanent')\`; 20: [], as download.
-- Entries/versions: optional \`availability: available|expired|deleted|unavailable\`, \`expiredAt: ISO|null\`. Old services omit; offline devices stay available.
+- Entries: optional \`availability: available|expired|deleted|unavailable\`, \`expiredAt: ISO|null\`. Old services omit; offline devices stay available.
 
 ## Every opened handle
 
@@ -405,10 +406,9 @@ Document bytes are current UTF-8; JSON uses \`JSON.stringify(root, null, 2)\`. O
 branch on \`type\` or use \`f.bytes()\`, never poll for text.
 
 Stored binary or text >1 MiB shares working-copy \`f.read(offset,length)\`: host packets ≤512 KiB;
-\`f.bytes()\`/\`f.blob()\` read all. Chat ranges pin \`entry.version\`; unavailable old bytes throw \`stale-version\`
-(reopen for current), never mix revisions. \`await f.close()\`, page removal or five idle minutes release the
-snapshot. Remote working-copy size stays null until a range answers. Small stored text and \`readVersion\`
-read whole; beside-document/download/forward stay unchanged. Cross-machine workspace replies retain base64.
+\`f.bytes()\`/\`f.blob()\` read all. Chat ranges read the content opened; once changed: \`content-changed\` (reopen).
+\`f.close()\`, page removal or five idle minutes release the read. Remote working-copy size stays null until a range
+answers. Small stored text reads whole. Cross-machine workspace replies retain base64.
 
 ## A text file (markdown)
 

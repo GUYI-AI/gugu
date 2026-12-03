@@ -1,5 +1,3 @@
-import { turnFileText } from '../session-timeline/turn-files';
-import { firstTurnPlacement } from '../sessions/first-turn-placement';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { isHumanDmDelivery } from '@gugu/core/local/agent/deliveryEnvelope';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
@@ -103,8 +101,8 @@ export function createAcpLegAdapter(sessionId: string, fork: RuntimeFork | null)
     leg: 'acp',
     timing: 'next-tool-call',
     run: (at, have, ctx) => runAcpStage(attempt, stages, at, have, ctx),
-    async dispatch(have, pending, ctx) {
-      const admission = admitAcpPendingTurn(attempt, have, pending, ctx.signal);
+    async dispatch(have, pending) {
+      const admission = admitAcpPendingTurn(attempt, have, pending);
       attempt.admitting = admission.then(result => result.result === 'channel-lost', () => false);
       return admission;
     },
@@ -323,24 +321,12 @@ async function leadsWithHarnessCommand(providerId: string, text: string): Promis
 type AcpAdmission = Awaited<ReturnType<typeof injectEmdashPromptDetached>>;
 type AcpTurnFiles = Pick<NonNullable<Parameters<typeof injectEmdashPromptDetached>[2]>, 'attachments' | 'files' | 'annotations'>;
 
-async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending: PendingRow, signal: AbortSignal): ReturnType<LegAdapter['dispatch']> {
-  const { sessionId } = attempt;
+async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending: PendingRow): ReturnType<LegAdapter['dispatch']> {
   const delivery = pending.message.delivery;
-  const stopped = { result: 'rejected-before-admission', cause: { name: 'AdmissionCancelled', message: 'The session stopped before dispatch' } } as const;
-  // A new task's first turn is queued before its files have landed in the agent's folder: preparing them starts by
-  // waiting for the page that is placing them (#2558).
-  const placing = delivery?.files?.length ? firstTurnPlacement(sessionId, signal) : null;
-  if (placing) {
-    await placing;
-    if (signal.aborted) return stopped;
-  }
-  const turn = delivery?.files?.length ? await turnFileText(sessionId, delivery.files, true, delivery.attachments) : null;
-  // A stop during file preparation still precedes every provider byte. Use Life's existing refusal receipt.
-  if (signal.aborted) return stopped;
-  const images = [...(delivery?.attachments ?? []), ...(turn?.images ?? [])];
+  // What rides with the words: replayed images, the files sent with the turn (each carries the lines its agent reads), comments.
   const attachments: AcpTurnFiles = {
-    ...(images.length ? { attachments: images } : {}),
-    ...(turn?.files?.length ? { files: turn.files } : {}),
+    ...(delivery?.attachments?.length ? { attachments: delivery.attachments } : {}),
+    ...(delivery?.files?.length ? { files: delivery.files } : {}),
     ...(delivery?.annotations?.length ? { annotations: delivery.annotations } : {}),
   };
   let sent: AcpAdmission;

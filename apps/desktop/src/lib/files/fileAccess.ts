@@ -1,4 +1,4 @@
-import { cloudFileProviders, filePreviewCacheKey } from '@gugu/core/cloud/fileProviders'
+import { cloudFileProviders, filePreviewCacheKey, requestFileUpload } from '@gugu/core/cloud/fileProviders'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { attachmentRequest } from '@gugu/core/cloud/attachmentsApi'
 import { createCachedFileSink, type FileChunkCache } from '@gugu/core/shared/fileCache'
@@ -18,7 +18,7 @@ const CHUNK_WRITTEN_AT = 'x-gugu-written-at'
 const CHUNK_ORPHAN_MS = 24 * 60 * 60_000
 /**
  * On the desktop main keeps every file this machine reads (its file cache): the page cache holds only what the page draws
- * from (previews, which version a source is). Originals and chunks a version before this kept here are dropped.
+ * from (previews, which revision a source was last read at). Originals and chunks an earlier build kept here are dropped.
  */
 export const mainKeepsFiles = !!globalThis.window?.electronAPI
 const ORIGINAL = new RegExp(`^${attachmentCacheOrigin}/account/[^/]+/sha256/`)
@@ -89,7 +89,7 @@ const servedBytes = (context: FileContext, file: ServedFile): FileBytes => ({
   async dispose() { await native('dispose', context, { id: file.id }) },
 })
 const imageCache = { match: async (request: string) => (await attachmentCache()).match(request), put: async (request: string, response: Response) => putAttachment(request, await response.blob()) }
-type CloudProviders = Pick<FileProviders, 'metadata' | 'managed' | 'temporary' | 'preview' | 'expiredPreview'>
+type CloudProviders = Pick<FileProviders, 'metadata' | 'managed' | 'requestUpload' | 'preview' | 'expiredPreview'>
 /**
  * On the desktop main reads and saves every cloud file (`files:read` ops `cloud`…, `download`): it signs, reads, verifies
  * and keeps the bytes in this machine's file cache. The window downloads and hashes nothing: it reads the kept copy at its
@@ -130,7 +130,9 @@ function mainCloudProviders(): CloudProviders {
       context.signal?.throwIfAborted()
       return parseFileMetadata(row, context.ref)
     },
-    managed: read, temporary: read,
+    managed: read,
+    // Asked from the page: the server tells the device that keeps the file, and the read waits for it like any reader.
+    requestUpload: async context => requestFileUpload(await endpoint(context), context),
     async preview(revision, context, full) {
       const video = revision.content_type.startsWith('video/')
       if (!video && !revision.content_type.startsWith('image/')) throw new Error('File has no media preview')
@@ -168,17 +170,17 @@ export const resolveFile = createFileResolver({ ...cloud,
 const storedBytes = (context: FileContext, sha256: string, contentType = '') =>
   native('stored', context, { sha256, contentType }) as Promise<ServedFile | null>
 
-/** Main's record of the chat-folder versions this account read or sent here: the one of `itemId` at `version` whose bytes are here. */
-const versionContext = (itemId: string, version: number): FileContext => ({ ref: { item_id: itemId, version }, actor: fileReader() })
-export const knownFileVersion = async (itemId: string, version: number) => await native('known', versionContext(itemId, version)) as FileRevision | null
-/** Refused this reader: that version no longer opens offline. */
-export const forgetFileVersion = async (itemId: string, version: number) => { await native('refused', versionContext(itemId, version)) }
-/** A version this account just sent, recorded so it opens offline from the bytes it was sent from. */
+/** Main's record of the chat-folder files this account read or sent here: `itemId` as last read, when its bytes are here. */
+const recordContext = (itemId: string): FileContext => ({ ref: { item_id: itemId }, actor: fileReader() })
+export const knownFileRecord = async (itemId: string) => await native('known', recordContext(itemId)) as FileRevision | null
+/** Refused this reader, or its content moved on: what was read of it no longer opens offline. */
+export const forgetFileRecord = async (itemId: string) => { await native('refused', recordContext(itemId)) }
+/** A file this account just sent, recorded so it opens offline from the bytes it was sent from. */
 export async function recordSentFile(revision: FileRevision): Promise<void> {
-  await native('sent', versionContext(revision.item_id!, revision.version!), { revision })
+  await native('sent', recordContext(revision.item_id!), { revision })
 }
 
-/** The same bytes for a reader that holds no version, a thumbnail or a sent copy (`localAttachmentCopy`). */
+/** The same bytes for a reader that holds no revision, a thumbnail or a sent copy (`localAttachmentCopy`). */
 export async function nativeLocalBytes(sha256: string, contentType = ''): Promise<{ url: string; size: number; blob(): Promise<Blob>; release(): Promise<void> } | null> {
   if (!globalThis.window?.electronAPI) return null
   const context: FileContext = { ref: { attachment_id: sha256 }, actor: fileReader(), signal: fileReadSignal() }
@@ -193,9 +195,9 @@ export async function nativeLocalBytes(sha256: string, contentType = ''): Promis
 
 /**
  * A chat file saved to this computer by main: the save dialog asks where, and the bytes come from this machine's copy, read
- * into its file cache first when they are not here. `sha256`: the version this window already knows, saved from this
- * machine without asking the server when its bytes are here. `saved: false`: the person cancelled; `revision`: the
- * version the server named. Null where the page saves (the web, the phone).
+ * into its file cache first when they are not here. `sha256`: the bytes this window already knows, saved from this
+ * machine without asking the server when they are here. `saved: false`: the person cancelled; `revision`: the file as
+ * the server named it. Null where the page saves (the web, the phone).
  */
 type Unavailable = Exclude<FileMetadata['status'], 'ready'>
 export async function nativeDownload(ref: FileContext['ref'], fileName: string, sha256?: string | null): Promise<{ saved: boolean; revision?: FileRevision } | { status: Unavailable } | null> {
@@ -204,7 +206,7 @@ export async function nativeDownload(ref: FileContext['ref'], fileName: string, 
 }
 
 /** Where a chat file's bytes are kept, from the same metadata batch the resolver reads: no bytes, no transfer. */
-export const fileMetadata = (itemId: string, version?: number) => cloud.metadata({ ref: version === undefined ? { item_id: itemId } : { item_id: itemId, version }, actor: fileReader(), signal: fileReadSignal() })
+export const fileMetadata = (itemId: string) => cloud.metadata({ ref: { item_id: itemId }, actor: fileReader(), signal: fileReadSignal() })
 
 /** The UI's placement and recent-open tracking share the resolver's no-network local probe. */
 export async function localFileRevision(itemId: string): Promise<FileRevision | null> {

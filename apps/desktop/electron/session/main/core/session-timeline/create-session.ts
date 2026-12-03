@@ -1,7 +1,7 @@
 import { buildSessionPermissionOptions } from '@shared/session-permission-options';
 import { customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { createFailureLogFields } from './create-failure-log-fields';
-import { catalogAllowsAutoReview } from '@gugu/session-core/acp/client';
+import { catalogAllowsAutoReview, turnFileSchema } from '@gugu/session-core/acp/client';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -415,13 +415,7 @@ export async function createModels(
   }
 }
 
-export interface StagedAttachmentCreation {
-  sessionId: string; attachmentNames: readonly string[]; beforeCommit: () => Promise<void>;
-}
-
 export interface CreateSessionDeps {
-  /** Trusted host-only hook; no initial payload or model dispatch before file admission. */
-  stagedAttachmentCreation?: StagedAttachmentCreation;
   /** 这台机器上还没装所选 harness 时先装上;默认是云端 agent.create 用的**同一个** ensureAgentInstalled。 */
   ensureAgentInstalled: (provider: string) => Promise<void>;
 }
@@ -466,11 +460,6 @@ export async function createSession(
   return result;
 }
 
-/** Separate host verb. The request still passes every ordinary creation preflight. */
-export function createAttachmentDraft(request: SessionpageSessionCreateRequest, staged: StagedAttachmentCreation) {
-  return createSession(request, { ...defaultCreateSessionDeps, stagedAttachmentCreation: staged });
-}
-
 async function rejectUndeclaredFast(request: SessionpageSessionCreateRequest, sessionView: SessionpageSessionView) {
   const { harness, model } = request;
   const modelId = model?.trim();
@@ -508,14 +497,28 @@ function creationInstallFailure(provider: AgentProviderId, error: unknown): Crea
   return fail('harness_install_failed', message);
 }
 
+/** The first turn the request names: its words, and what titles the session (the words, else its files' names). */
+function requestedFirstTurn(request: SessionpageSessionCreateRequest): CreateSessionResult<{ prompt: string; titleSource: string }> {
+  const prompt = request.prompt.trim();
+  if (request.files !== undefined && (!request.taskChatId?.trim() || !turnFileSchema.array().safeParse(request.files).success)) {
+    return fail('invalid_request', 'First-turn files go with a card in a chat, each a file of its folder');
+  }
+  if (request.fileNames !== undefined && (request.files !== undefined || !Array.isArray(request.fileNames)
+    || request.fileNames.some(name => typeof name !== 'string' || !name.trim()))) return fail('invalid_request', 'Invalid first-turn file names');
+  const fileNames = request.fileNames ?? request.files?.map(file => file.name) ?? [];
+  if (!prompt && !fileNames.length) return fail('prompt_empty', '要开一条会话,总得先有一句话');
+  return { ok: true, value: { prompt, titleSource: prompt || fileNames.join(' ') } };
+}
+
 async function createSessionSteps(
   request: SessionpageSessionCreateRequest,
   deps: CreateSessionDeps
 ): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
-  const prompt = request.prompt.trim();
-  const staged = deps.stagedAttachmentCreation;
-  if (!prompt && !staged?.attachmentNames.length) return fail('prompt_empty', '要开一条会话,总得先有一句话');
-  const titleSource = prompt || staged!.attachmentNames.join(' ');
+  const firstTurn = requestedFirstTurn(request);
+  if (!firstTurn.ok) return firstTurn;
+  const { prompt, titleSource } = firstTurn.value;
+  // The first turn is sent by the caller once the session and its agent's DM exist (`fileNames`).
+  const firstTurnLater = !!request.fileNames?.length;
 
   const resolved = await resolveProjectWorkspace({ projectId: request.projectId, projectPath: request.projectPath });
   if (!resolved.ok) return resolved;
@@ -591,8 +594,9 @@ async function createSessionSteps(
       // 派任务(gugu-dev#181):第一句是一条真的咕咕消息(那张卡),要稳定 id —— 与桌面 use-create-session-callback 同。
       // 不派任务时首句用发起方铸的 id(#2296):手机画的乐观首句与待发行、原生消息是同一个身份。
       const agentCardChatId = request.taskChatId?.trim() || undefined;
-      const agentCardMessageId = agentCardChatId ? (staged ? request.initialMessageId : randomUUID()) : undefined;
-      const sessionId = staged?.sessionId ?? randomUUID();
+      const agentCardMessageId = agentCardChatId && !firstTurnLater ? randomUUID() : undefined;
+      const sessionId = randomUUID();
+      const files = request.files ?? [];
       // 与桌面 composer 同一个翻译点。首轮内容的投递方式跟着腿走:聊天腿把第一句放进 ACP 启动队列,
       // 终端腿放进 initialPrompt(与 use-create-session-callback 对 startup-capable provider 的做法同)。
       const initialSession = {
@@ -601,7 +605,7 @@ async function createSessionSteps(
           provider,
           sessionView,
           prompt: request.prompt,
-          ...(staged ? { attachmentNames: staged.attachmentNames } : {}),
+          attachmentNames: request.fileNames ?? files.map(file => file.name),
           permissionMode,
           model,
           effort,
@@ -609,8 +613,10 @@ async function createSessionSteps(
           ...(platformModel !== undefined ? { platformModel } : {}),
           startupOrigin: 'session-page',
         }),
-        ...(!staged ? (runtime === 'acp' ? { initialQueue: [{ text: prompt, origin: 'manual' as const }] } : { initialPrompt: prompt }) : {}),
-        ...(agentCardChatId ? { taskChatId: agentCardChatId, initialMessageId: agentCardMessageId } : request.initialMessageId ? { initialMessageId: request.initialMessageId } : {}),
+        // A terminal reads one text: the files' lines after the words.
+        ...(!firstTurnLater ? (runtime === 'acp' ? { initialQueue: [{ text: prompt, origin: 'manual' as const, ...(files.length ? { files } : {}) }] }
+          : { initialPrompt: [prompt, ...files.map(file => file.promptText)].filter(Boolean).join('\n\n') }) : {}),
+        ...(agentCardChatId ? { taskChatId: agentCardChatId, ...(agentCardMessageId ? { initialMessageId: agentCardMessageId } : {}) } : request.initialMessageId ? { initialMessageId: request.initialMessageId } : {}),
       };
       const params: CreateSessionParams = {
         projectId,
@@ -623,7 +629,6 @@ async function createSessionSteps(
       const prepared = await createSessionOps.prepareCreateSession(params);
       if (!prepared.success) return failStart('create_task_failed', JSON.stringify(prepared.error), provider, requestedPlatform);
 
-      await staged?.beforeCommit();
       const convRow = db.transaction(tx => createSessionOps.commitCreateSession(prepared.data, tx));
       createSessionOps.finalizeCreateSession(prepared.data, convRow);
 
@@ -638,8 +643,6 @@ async function createSessionSteps(
       //    (#6264 走查实测:侧栏一行灰字、红点,点不动)。改为照常进这条会话:第一句话在转录里,
       //    失败原因是其后的一行、可以再试一次(spec session-always-openable)。原因码记在这台机器上,
       //    另一台桌面、另一天打开它也看得到;日志只记固定原因码。
-      if (staged) return { ok: true, value };
-
       const launched = await launchCreatedSession({
         sessionId, projectId, runtime, launchWorkspace: () => sessionService.provisionWorkspace(sessionId),
       });

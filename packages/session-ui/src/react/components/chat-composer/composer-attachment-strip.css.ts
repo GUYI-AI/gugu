@@ -41,6 +41,22 @@ export const mobileQuality = style({
   },
 });
 
+/** The phone tile's 「只读」 toggle, in the corner across from the quality one; filled while it is on. */
+export const mobileReadOnly = style({
+  display: 'none',
+  selectors: {
+    [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: {
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      position: 'absolute', right: '0.125rem', bottom: '0.125rem',
+      width: '1.25rem', height: '1.25rem', padding: 0,
+      backgroundColor: vars.surfaceBase, color: vars.foregroundMuted, borderRadius: tokenVars.radiusSm,
+    },
+    [`${composerRoot}[data-mobile] &[aria-pressed="true"], [data-phone-shell] &[aria-pressed="true"]`]: { color: vars.link },
+    '&:disabled': { opacity: 0.5 },
+    '&:focus-visible:not([data-pointer-focus])': { outline: `1px solid ${vars.border1}` },
+  },
+});
+
 export const mobileName = style({
   display: 'none',
   selectors: {

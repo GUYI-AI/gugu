@@ -111,7 +111,7 @@ test('改名之前发出去的老写法(裸 @user:<id>)照样显示成名字', a
 })
 
 test('words with pictures placed in them show each picture as its chip, not its file link', async () => {
-  const text = 'First: ![Image 1](gugu-file://44d49788-0000-4000-8000-000000000001?v=1) then: ![Image 2](gugu-file://5b0c1d2e-0000-4000-8000-000000000002?v=2) ok'
+  const text = 'First: ![Image 1](gugu-file://44d49788-0000-4000-8000-000000000001) then: ![Image 2](gugu-file://5b0c1d2e-0000-4000-8000-000000000002) ok'
   mount(text)
   await until('the chips are in the document', () => host!.querySelectorAll('[data-label]').length === 2)
   await until('the first chip shows its picture', () => host!.querySelector('[data-label] img')?.getAttribute('src') === PIXEL)

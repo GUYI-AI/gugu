@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./turn-files', () => ({ prefetchFiles: vi.fn() }));
 
 vi.mock('../sessions/session-conversation-read', () => ({
   markNativeConversationVisible: vi.fn(), nativeConversationUnread: () => [], nativeOwnerNotificationUnread: () => [],

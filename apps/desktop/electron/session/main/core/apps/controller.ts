@@ -290,8 +290,6 @@ export const appsController = createRPCController({
     byHost?: boolean;
     /** The chat file it was opened for (L3). */
     itemId?: string;
-    /** The version of it shown, read-only (a message's attachment, a `?v=` link). */
-    snapshot?: number;
   } & Partial<import('@shared/extensions/app-runtime-protocol').AppWhere>) => {
     try {
       // A page the host draws is the person's to work (owner 10-14); only main's own `app_check` binds one for an agent.
@@ -320,12 +318,12 @@ export const appsController = createRPCController({
    * pill): when one App opens it, that App gets the place as the `link` event a gugu link brings — opened and placed here,
    * as `openExtensionLinkWith` opens and places (148 17:21). Several to choose from: the person picks, and no App is told.
    */
-  groupFileOpener: async (args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[]; version?: number }) => {
+  groupFileOpener: async (args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[] }) => {
     try {
       const [files, { viewedAmongOf }] = await Promise.all([import('@main/core/apps/app-files'), import('@shared/extensions/app-files-core')]);
       // API 57: the images an App page showed with it, read while the file is (`viewedAmong`, the phone's too).
       const among = viewedAmongOf(files.viewedAmong, args);
-      const target = await files.groupFile(args?.chatId === undefined ? undefined : String(args.chatId), String(args?.itemId ?? ''), typeof args?.version === 'number' ? args.version : undefined);
+      const target = await files.groupFile(args?.chatId === undefined ? undefined : String(args.chatId), String(args?.itemId ?? ''));
       const choice = files.openerChoice(target.typedName);
       const place = placeFor(choice, args?.at);
       if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, target.itemId), target.chatId, target.itemId);
@@ -433,7 +431,6 @@ export const appsController = createRPCController({
     filePath?: string;
     byHost?: boolean;
     itemId?: string;
-    snapshot?: number;
   } & Partial<import('@shared/extensions/app-runtime-protocol').AppWhere>) => {
     try {
       await retargetAppSurface(args);

@@ -192,7 +192,7 @@ describe('an App card installs on the machine the person picks', () => {
 
   it('#7290 a card in the group folder, too: that machine is asked by the message (it reads it as the same person), never a URL', async () => {
     host('dev-b', 'mac1 B')
-    const { pick, install } = await card({ source: { kind: 'item', itemId: 'i1', version: 1 }, messageId: 'm-new' })
+    const { pick, install } = await card({ source: { kind: 'item', itemId: 'i1' }, messageId: 'm-new' })
     await pick('dev-b')
     await act(async () => install().click())
     expect(remoteInstalls).toEqual([{ machine: 'dev-b', args: { messageId: 'm-new', chatId: 'g1', consent: { kind: 'return' } } }])

@@ -146,7 +146,9 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
           await beforeSend?.()
           // Resolves when file rows are on screen. Uploading continues after the composer is free.
           await onSendAttachments(pendingFiles, { toUserIds: sendOptions.toUserIds, replyToMessageId: replyToMessageId ?? undefined,
-            isWhisper: !!whisperTarget, caption: content || undefined, ...annotationFields })
+            isWhisper: !!whisperTarget, caption: content || undefined, ...annotationFields,
+            // The pending files sent read-only (their chips' 「只读」).
+            ...(attachments.some(a => a.readOnly) ? { readOnly: new Set(attachments.flatMap(a => a.readOnly ? [a.file] : [])) } : {}) })
           filesOwned = true
         } else if (content || annotations) {
           await onSend(content, { ...sendOptions, clientMessageId: submission.id, beforeDeliver: beforeSend, submittedAt, ...annotationFields })

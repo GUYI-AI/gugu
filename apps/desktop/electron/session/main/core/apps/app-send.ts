@@ -85,7 +85,7 @@ async function draftOfComputerRefs(args: Record<string, unknown>, page: { sessio
   if (!conversation) throw new AppSendError('invalid', 'This page has no conversation to cite its files into');
   const { fileReferenceOf } = await import('./file-selection-reference');
   const pills = await Promise.all(refs.map(async ({ file, label }) => {
-    const reference = await fileReferenceOf({ workspace: file!.workspace as string, id: file!.id as string }, undefined, { chat: page.files, folders: page.folders });
+    const reference = await fileReferenceOf({ workspace: file!.workspace as string, id: file!.id as string }, { chat: page.files, folders: page.folders });
     if (!reference) throw new AppSendError('not-found', `Where ${String(file!.id)} is cannot be named from this computer`);
     return { label: typeof label === 'string' && label ? `${reference.name} (${label})` : reference.name, target: reference.target };
   }));

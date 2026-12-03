@@ -163,7 +163,6 @@ import {
 } from '@main/core/sessions/session-orchestration'
 import { sharedRemotePaneRoute } from '@main/core/session-timeline/remote-pane'
 import '@main/core/session-timeline/controller' // load order only: used by ./boot-prepare
-import '@main/core/sessions/first-turn-placement' // load order only: used by ./boot-prepare
 import '@main/core/sessions/session-workspace-manager' // load order only: used by ./boot-prepare
 import '@main/core/pull-requests/pr-sync-scheduler' // load order only: used by ./boot-shutdown
 import '@main/core/pty/local-pty' // load order only: used by ./boot-shutdown
@@ -564,7 +563,6 @@ export async function emdashProjectName(projectId: string): Promise<string | nul
   const project = await getProjectById(projectId)
   return project?.name ?? null
 }
-export async function emdashProjectRoot(projectId: string): Promise<string | null> { return (await getProjectById(projectId))?.path ?? null }
 /** This device's project for a chat, as the account records it (device_projects): the same pick an agent's project:<chat> gets. */
 export async function emdashProjectOfGroup(chatId: string): Promise<string | undefined> { return (await machineLocalProjectsOf(chatId))[0] }
 export { sessionBirthGroup as emdashBirthGroup } from '@main/core/sessions/session-birth-group';

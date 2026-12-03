@@ -269,7 +269,7 @@ export async function openBrowserInTab(
 
   // A file of a group (`gugu-file://<itemId>`, 摩擦单 F10) is no page to load: the window opens it in its group, where
   // the person is taken — the same as a click on that link in the chat. It goes the browser request's way there, with the
-  // place a pill's link points at (`?v=`, `#…`) kept: the App that opens it is taken there too.
+  // place a pill's link points at (`#…`) kept: the App that opens it is taken there too.
   const resource = parseGuguLink(action.url);
   const url = resource ? action.url : canonicalFileUrl(normalizeOpenInTabUrl(action.url));
   if (remotePaneOpener) {

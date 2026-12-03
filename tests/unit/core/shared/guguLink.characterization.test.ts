@@ -31,9 +31,9 @@ describe('Gugu links', () => {
     expect(parseGuguLink('https://backend.invalid/functions/v1/server-login/?code=sample', options)).toBeNull()
   })
 
-  it('round-trips a file entry, version and numeric place values', () => {
-    const target = linkTargetOf({ kind: 'file', file: { id: file }, version: 3, at: { line: 12, view: 'overview' } }, owner)
-    expect(target).toEqual({ kind: 'file', itemId: file, version: 3, at: { line: '12', view: 'overview' } })
+  it('round-trips a file entry and numeric place values', () => {
+    const target = linkTargetOf({ kind: 'file', file: { id: file }, at: { line: 12, view: 'overview' } }, owner)
+    expect(target).toEqual({ kind: 'file', itemId: file, at: { line: '12', view: 'overview' } })
     expect(parseGuguLink(guguLink(target, 'gugu-test'))).toEqual(target)
   })
 
