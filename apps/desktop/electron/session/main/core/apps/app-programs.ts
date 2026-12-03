@@ -9,7 +9,7 @@ import type { AppAgentStatus, AppProgramFailure } from '@shared/extensions/agent
 import { log } from '@main/lib/logger';
 import { OwnedStdioTransport, lastStderrLine } from '@main/core/mcp/owned-stdio-transport';
 import { appsService } from './apps-root';
-import { revokeAppProgramAccess, withAppProgramAccess } from '../sessions/app-session-calls';
+import { revokeAppProgramAccess, withAppProgramAccess } from '../session-extension-services';
 import { programRuntimePath } from './app-runtime-dir';
 import { PROGRAM_CALL_META_KEY } from '@shared/extensions/app-runtime-protocol';
 import { recordLiveWindowActivity } from './live-window-activity';

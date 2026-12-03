@@ -31,7 +31,7 @@ export const enUSThemeMessages = {
   'themes.error.obsidian-incomplete': 'This theme only adjusts Obsidian’s built-in colors, so it cannot be used on its own.',
 } as const;
 
-export type ThemeMessageKey = keyof typeof enUSThemeMessages;
+type ThemeMessageKey = keyof typeof enUSThemeMessages;
 
 export const zhCNThemeMessages: Record<ThemeMessageKey, string> = {
   'themes.title': '主题',

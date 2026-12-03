@@ -110,24 +110,6 @@ function createLocalFileCopies(
   return { held, here, knownFile }
 }
 
-/**
- * The window's cloud reads (`nativeFileHost` op `cloud`…): this machine's copy when it has one, else read and kept. A
- * preview is a video's signed address, which Chromium's media loader reads itself, or an image's small copy as bytes; an
- * image without one is shown from the file, read like any file.
- */
-function createWindowFileReads(providers: FileProviders, here: ReturnType<typeof createLocalFileCopies>['here']) {
-  return {
-    async read(revision: FileRevision, context: FileContext) {
-      return (revision.sha256 ? await here(revision.sha256) : null) ?? await providers.managed(revision, context)
-    },
-    async preview(revision: FileRevision, context: FileContext) {
-      const shown = await providers.preview!(revision, context, async () => { throw new Error('File preview is the file itself') })
-      return shown instanceof Blob ? new Uint8Array(await shown.arrayBuffer()) : shown
-    },
-    expiredPreview: async (preview: FilePreview, context: FileContext) => new Uint8Array(await (await providers.expiredPreview!(preview, context)).arrayBuffer()),
-  }
-}
-
 function createDesktopFileDownload(
   cache: ReturnType<typeof createFileCache>,
   here: ReturnType<typeof createLocalFileCopies>['here'],
@@ -182,24 +164,6 @@ type DesktopFileAccessDependencies = {
   home: string
   /** The account's own settings rows, as the signed-in account: where this device's file storage choice is. */
   settings(accessToken: string): SettingsTableClient
-}
-
-function createDesktopFileSources(deps: DesktopFileAccessDependencies) {
-  const store = async () => { await mkdir(deps.deviceStore, { recursive: true, mode: 0o700 }); return deps.deviceStore }
-  const identity = async () => {
-    const auth = await deps.auth(); if (!auth) throw new Error('File reader is not signed in')
-    return { accountId: auth.userId, deviceId: await readCachedDeviceId(deps.env, auth.userId) }
-  }
-  const endpoint = async (context?: FileContext) => {
-    const auth = await deps.auth()
-    if (!auth || context && auth.userId !== context.actor.accountId) throw new Error('File reader account changed')
-    return accountAttachmentsEndpoint({ supabaseUrl: getSupabaseUrl(), anonKey: getSupabaseAnonKey(), getAccessToken: async () => auth.accessToken }, deps.fetch)
-  }
-  const later: ProjectFileLookup = async ref => {
-    const row = await attachmentRequest(await endpoint(), 'file-resolve', { ref, as: (await identity()).accountId }) as FileRevision & { status?: string }
-    return row?.status === 'ready' ? row : null
-  }
-  return { store, identity, endpoint, later }
 }
 
 function createCachedSshFileReader(
@@ -276,7 +240,20 @@ function createHeldFileUploader(deps: {
 }
 
 export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
-  const { store, identity, endpoint, later } = createDesktopFileSources(deps)
+  const store = async () => { await mkdir(deps.deviceStore, { recursive: true, mode: 0o700 }); return deps.deviceStore }
+  const identity = async () => {
+    const auth = await deps.auth(); if (!auth) throw new Error('File reader is not signed in')
+    return { accountId: auth.userId, deviceId: await readCachedDeviceId(deps.env, auth.userId) }
+  }
+  const endpoint = async (context?: FileContext) => {
+    const auth = await deps.auth()
+    if (!auth || context && auth.userId !== context.actor.accountId) throw new Error('File reader account changed')
+    return accountAttachmentsEndpoint({ supabaseUrl: getSupabaseUrl(), anonKey: getSupabaseAnonKey(), getAccessToken: async () => auth.accessToken }, deps.fetch)
+  }
+  const later: ProjectFileLookup = async ref => {
+    const row = await attachmentRequest(await endpoint(), 'file-resolve', { ref, as: (await identity()).accountId }) as FileRevision & { status?: string }
+    return row?.status === 'ready' ? row : null
+  }
   const read = createProjectFileReader({ identity, store, env: deps.env, later })
   /** The same held files as `read`, as one stream on a device link (`file.stream`). */
   const stream = createProjectFileStreamer({ identity, store, env: deps.env, later })
@@ -300,7 +277,21 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
     ssh: createCachedSshFileReader(ssh, cache, record, log),
   }
   const resolve = createFileResolver({ ...providers, saveTo })
-  const windowReads = createWindowFileReads(providers, here)
+  /**
+   * The window's cloud reads (`nativeFileHost` op `cloud`…): this machine's copy when it has one, else read and kept. A
+   * preview is a video's signed address, which Chromium's media loader reads itself, or an image's small copy as bytes; an
+   * image without one is shown from the file, read like any file.
+   */
+  const windowReads = {
+    async read(revision: FileRevision, context: FileContext) {
+      return (revision.sha256 ? await here(revision.sha256) : null) ?? await providers.managed(revision, context)
+    },
+    async preview(revision: FileRevision, context: FileContext) {
+      const shown = await providers.preview!(revision, context, async () => { throw new Error('File preview is the file itself') })
+      return shown instanceof Blob ? new Uint8Array(await shown.arrayBuffer()) : shown
+    },
+    expiredPreview: async (preview: FilePreview, context: FileContext) => new Uint8Array(await (await providers.expiredPreview!(preview, context)).arrayBuffer()),
+  }
   const download = createDesktopFileDownload(cache, here, resolve, saveTo)
   const uploadHeld = createHeldFileUploader({ identity, store, endpoint })
   const resolveAccount: AccountFileResolver = async (ref, actor, options) => {

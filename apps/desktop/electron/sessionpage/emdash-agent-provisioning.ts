@@ -84,7 +84,7 @@ import {
 // 无声分家 —— 读者查不到、回执悄悄退回点对点,正是 #4566 的病灶形状。所以键名只有一处定义。
 export const SESSION_CACHE_KEY = SESSIONPAGE_SESSION_CACHE_KEY
 export const GROUP_CACHE_KEY = SESSIONPAGE_GROUP_CHAT_CACHE_KEY
-export const DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
+const DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
 export const PROJECT_CACHE_KEY = SESSIONPAGE_PROJECT_CACHE_KEY
 const PROVIDER_CACHE_KEY = 'sessionpage_provider_id'
 export const OWNER_CACHE_KEY = SESSIONPAGE_OWNER_CACHE_KEY
@@ -97,7 +97,7 @@ const SURFACE_CACHE_KEY = 'sessionpage_session_surface'
  * 定义在 @gugu/core:设备运行时(packages/core)也要读它 —— 它的 gone-agent 守卫必须能认出
  * 「云端还没这一行」与「云端那一行没了」的区别,否则会把一条正在起的会话的名册行删掉。
  */
-export const CLOUD_STATE_CACHE_KEY = AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY
+const CLOUD_STATE_CACHE_KEY = AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY
 /** Fallback group name when the project's display name can't be resolved. */
 const FALLBACK_PROJECT_GROUP_NAME = '任务项目'
 /**

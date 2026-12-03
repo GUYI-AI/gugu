@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 export { events, tapMainEvents } from '../lib/events';
 export { log } from '../lib/logger';
+export { currentAccountAccessToken, forgetAccountFile, publishAccountFile, resolveAccountFile, uploadAccountKeptFile } from './apps/account-token';
 export { sessionHostLocale } from './host-locale';
 
 const loadDatabase = () => Promise.all([import('../db/client'), import('../db/schema')]);
@@ -9,12 +10,14 @@ const loadDatabase = () => Promise.all([import('../db/client'), import('../db/sc
 export { projectEvents } from './projects/project-events';
 export { sessionEvents } from './sessions/session-events';
 export { rememberSessionOnScreen } from './sessions/sessions-on-screen';
+export { openAppProgramAccess, revokeAppProgramAccess, withAppProgramAccess } from './sessions/app-session-calls';
+export { hostPasswordVault } from './password-vault/host-password-vault';
 export { activitySignal } from './activity/signals';
 export { appServerName, readAppSkills } from './agents/app-skills';
 export { isSupportedBrowserNavigationUrl } from './browser/browser-navigation';
 export { claimBeforeRequest, releaseBeforeRequest } from './shared/before-request';
 export { applyEmbeddedPagePermissions } from './shared/embedded-page-permissions';
-import './utils/exec';
+export { getGitExecutable } from './utils/exec';
 export { removeTreeSync } from './utils/remove-tree';
 export { changedOnItsMachine, MACHINE_FILE_STREAM, machineFileStreams, openStreamVersion, streamedRange, streamGoesOn } from './files/machine-file-streams';
 export { createWorkspaceUploads, inWorkspace, readWorkspaceChunk, streamFileRange, WorkspaceTransferError } from './files/workspace-transfer';
@@ -22,20 +25,12 @@ export { createWorkspaceUploads, inWorkspace, readWorkspaceChunk, streamFileRang
 export const getLocalSessionSource = async () => (await import('./session-import/host-source')).getLocalSessionSource();
 export const sessionHistoryGrouping = () => Promise.all([import('./session-history/local-session-group'), import('./session-history/repo-root')]);
 export const fileRuntime = () => import('./extension-file-runtime');
-export async function personalAppPrompts() {
-  const { promptLibraryService } = await import('./prompt-library/service');
-  return {
-    get getPrompts() { return promptLibraryService.getPrompts.bind(promptLibraryService); },
-    get editPrompts() { return promptLibraryService.editPrompts.bind(promptLibraryService); },
-  };
-}
-export async function desktopOpenIn() {
-  const { appService } = await import('./app/service');
-  return {
-    get openIn() { return appService.openIn.bind(appService); },
-    get openInMenu() { return appService.openInMenu.bind(appService); },
-  };
-}
+type PromptLibrary = typeof import('./prompt-library/service').promptLibraryService;
+export const personalAppPrompts = async (): Promise<Pick<PromptLibrary, 'getPrompts' | 'editPrompts'>> =>
+  (await import('./prompt-library/service')).promptLibraryService;
+type DesktopApp = typeof import('./app/service').appService;
+export const desktopOpenIn = async (): Promise<Pick<DesktopApp, 'openIn' | 'openInMenu'>> =>
+  (await import('./app/service')).appService;
 export const appAgentRoster = async (env: NodeJS.ProcessEnv) => (await import('./sessionpage/sessionpage-session-agent')).agentIdsBySession(env);
 export const appLocalSessionAgent = async (sessionId: string, env: NodeJS.ProcessEnv) => (await import('./sessionpage/sessionpage-session-agent')).localAgentForSession(sessionId, env);
 export const appSessionConversation = async (sessionId: string, env: NodeJS.ProcessEnv) =>
@@ -55,6 +50,12 @@ export const projectFolderOfWorkspace = async (workspaceId: string) => (await im
 export const persistedWorkspacePath = async (workspaceId: string) => (await import('./projects/utils')).persistedWorkspacePath(workspaceId);
 export const resolveWorkspace = async (projectId: string, workspaceId: string) => (await import('./projects/utils')).resolveWorkspace(projectId, workspaceId);
 export const appVersion = async () => (await import('./app/utils')).resolveAppVersion();
+export const appSessionPane = () => import('./sessions/session-pane-open');
+export const defaultAppGitHubCredential = async (site: string) =>
+  (await import('./github/accounts/github-token-vault-instance')).githubDefaultCredential(site);
+export const appForkGitHub = () => Promise.all([
+  import('./github/accounts/github-account-service-instance'), import('./github/services/github-api-auth-service-instance'), import('./github/services/octokit-provider'),
+]);
 export const projectGroupBindings = async () => (await import('./projects/operations/device-project-records')).recordedProjectGroupBindings();
 export async function sessionProject(sessionId: string) {
   const [{ db }, { sessions }] = await loadDatabase();
@@ -133,7 +134,8 @@ export const appEditableContext = async () => (await import('./context-menu/edit
 export const appContentMenu = async () => (await import('./context-menu/content-context-menu')).showContentContextMenu;
 export const serverBrowserFactory = async () => (await import('./browser/server-session-browser')).createServerSessionBrowser;
 export const nativeSessionPageForScreen = async (id: string) => (await import('./browser/native-session-app-page-screen')).nativeSessionAppPageForScreen(id);
-export const nativeSessionScreen = async () => (await import('./browser/session-app-page-screen')).connectSessionAppPageScreen;
+export const nativeSessionScreenModule = () => import('./browser/session-app-page-screen');
+export const nativeSessionScreen = async () => (await nativeSessionScreenModule()).connectSessionAppPageScreen;
 
 export async function sessionActions() {
   const actions = await import('./sessions/session-orchestration');

@@ -51,7 +51,7 @@ export function parseVersionedColumn<T>(
  *
  * Exported separately from `versionedJsonColumn` so it can be tested in isolation.
  */
-export function serializeVersionedColumn<T>(
+function serializeVersionedColumn<T>(
   schema: VersionedSchema<T>,
   value: T | null | undefined
 ): string | null {

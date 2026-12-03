@@ -7,12 +7,10 @@ import { loadAppNotifications } from './sessionpage/host-api/app-host'
 import { rendererScaleImage } from './imagePreview'
 import { resourceReadings } from './sessionpage/host-api/resources'
 
+/** Read the device ID on demand and the current host when grants change. */
 interface DeviceActionsRuntimeHostDeps {
-  /** main.ts `const localDeviceId`, declared after deviceActionsRuntime: a thunk, read each time the device id is asked for. */
   localDeviceId: () => Promise<string | null>
-  /** main.ts `let deviceRuntimeHost`: read each time the grants change. */
   deviceRuntimeHost: () => DeviceRuntimeHost | null
-  /** main.ts `const SERVER_MODE`. */
   SERVER_MODE: boolean
 }
 

@@ -55,7 +55,7 @@ function StoryViewport(props: { height?: number; width?: number; children: JSX.E
 }
 
 /** Props shared by story hosts. */
-export type ChatHostProps = {
+type ChatHostProps = {
   items?: Array<ChatItem | TranscriptTurn>;
   /** Override viewport width in px (default: 880). */
   width?: number;

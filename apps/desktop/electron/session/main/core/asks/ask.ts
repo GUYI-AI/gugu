@@ -86,7 +86,7 @@ export function ask(
     const spec: AskSourceSpec = ASK_SOURCE_SPEC[request.origin.source];
     const timeoutMs = options.timeoutMs ?? spec.timeoutMs;
     const timer = timeoutMs === undefined ? null : setTimeout(() => aborted('timeout'), timeoutMs);
-    timer?.unref?.();
+    timer?.unref();
     asks.set(request.itemId, { request, ...(options.refuse ? { refuse: options.refuse } : {}), answered: end, withdraw: () => aborted(), detach: () => end('withdrawn', false) });
     if (request.origin.source === 'app-install') {
       unregisterHumanTool = registerHumanToolAsk(conversationId, request.itemId);

@@ -13,7 +13,7 @@ import { createProjectionRemoteHost } from '../app-pages/projection-remote-host'
  */
 
 /** 预览订阅的清扫节拍。单测里注入 now/interval 把它钉死。 */
-export const SUBSCRIPTION_SWEEP_INTERVAL_MS = 30_000;
+const SUBSCRIPTION_SWEEP_INTERVAL_MS = 30_000;
 
 export function createSessionpageSessionDeviceRpcHandlers(options?: {
   now?: () => number;

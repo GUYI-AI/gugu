@@ -55,8 +55,8 @@
 .gg-model-card-heading .gg-model-icon-button { width: 28px; height: 28px; }
 .gg-model-page .gg-settings-row-control > div { gap: 12px; }
 .gg-model-page .gg-settings-row-control .gg-model-icon-button { width: 28px; height: 28px; }
-/* Every provider uses settings | connection test | removal, including empty action slots. */
-.gg-model-page .gg-model-connection-actions { display: grid; grid-template-columns: repeat(3, 28px); align-items: center; gap: 4px; }
+/* Keep review beside the existing icon actions; confirmed rows retain their empty action slots. */
+.gg-model-page .gg-model-connection-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; }
 .gg-model-expired { display: inline-flex; align-items: center; height: 20px; border-radius: 4px; padding: 0 6px; background: var(--model-sign-in-expired-bg); color: var(--model-sign-in-expired-fg); font-size: 12px; white-space: nowrap; }
 .gg-auxiliary-models .gg-settings-row-control { max-width: 100%; }
 .gg-model-page .gg-auxiliary-models .gg-settings-row-title { font-weight: 400; }
@@ -95,6 +95,7 @@
 .gg-model-check { display: inline-flex; height: 20px; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--text-primary); cursor: pointer; user-select: none; }
 .gg-model-check[data-disabled] { color: var(--text-tertiary); cursor: default; }
 .gg-model-hint { margin-top: 8px; font-size: var(--font-caption); line-height: 18px; color: var(--text-secondary); }
+.gg-model-import-description { margin-top: 0; margin-bottom: 14px; }
 .gg-model-hint[data-tone='warning'] { color: var(--warn-fg); }
 /* A box with a note under it takes its own row, so the note sits under that box with its text in the labels' column. */
 .gg-model-check-row { display: flex; flex-basis: 100%; flex-direction: column; align-items: flex-start; }

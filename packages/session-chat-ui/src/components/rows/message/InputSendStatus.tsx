@@ -46,7 +46,7 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
         <span style={{ overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{t('transcript.waitingToSend')}{status()?.reason ? `: ${status()?.reason}` : ''}</span>
       </div>
     </Show>
-    <Show when={status()?.state === 'failed' || status()?.state === 'unknown'}>
+    <Show when={ended()}>
       <div data-send-state={status()?.state} role="alert" title={props.item.publicationFailed ? undefined : status()?.error}
         style={{ height: `${INPUT_SEND_FAILURE_HEIGHT}px`, display: 'flex', 'align-items': 'center', 'justify-content': props.item.publicationFailed && props.item.role === 'assistant' ? 'flex-start' : 'flex-end', gap: '8px', 'font-size': '12px', color: vars.fgError }}>
         <Show when={manual()} fallback={<Show when={status()?.state !== 'unknown' || !canRetry()}><span style={{ overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{t(status()?.state === 'unknown' ? 'transcript.sendUnknown' : 'transcript.sendFailed')}{status()?.reason ? `: ${status()?.reason}` : ''}</span></Show>}>

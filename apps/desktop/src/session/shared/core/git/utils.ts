@@ -6,7 +6,7 @@ export function mergeBaseRange(base: GitObjectRef, head: GitObjectRef): MergeBas
   return { base, head };
 }
 
-export function toRefString(ref: GitObjectRef): string {
+function toRefString(ref: GitObjectRef): string {
   switch (ref.kind) {
     case 'branch':
       return ref.branch.type === 'remote'

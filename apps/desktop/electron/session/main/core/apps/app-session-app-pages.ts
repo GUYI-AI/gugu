@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
-import { appPageProtocol, isSupportedBrowserNavigationUrl, log } from '../session-extension-services';
+import { appPageProtocol, isSupportedBrowserNavigationUrl, log, openAppProgramAccess } from '../session-extension-services';
 import type { PageProtocol } from '../browser/page-protocol';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import type { SessionAppPageEvent, SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
-import { openAppProgramAccess } from '../sessions/app-session-calls';
 import type { BridgeCaller } from './app-bridge';
 import { ownProgramResource } from './program-resource-lifetime';
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';

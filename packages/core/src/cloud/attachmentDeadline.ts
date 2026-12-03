@@ -1,14 +1,12 @@
 import { serverNow } from '../shared/serverClock'
 
-// The minute is a socket-idle scale between observed writes, independent of transfer rate.
-// Chromium exposes no socket idle event. Bound the time between writes, independently of throughput.
+// Chromium exposes no socket idle event. A minute between writes caps inactivity independently of throughput.
 const ATTACHMENT_UPLOAD_IDLE_MS = 60_000
 export class AttachmentDeadlineError extends Error {
   constructor(readonly stage: string, message = 'Attachment send timed out') { super(message) }
 }
 
 type SignalWithReason = Omit<AbortSignal, 'reason'> & { readonly reason: unknown }
-
 export function waitForAttachmentRetry(ms: number, signal?: SignalWithReason): Promise<void> {
   signal?.throwIfAborted()
   return new Promise((resolve, reject) => {

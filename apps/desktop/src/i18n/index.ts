@@ -7,12 +7,10 @@ export {
   resolveLocale,
   resolveSystemLocale,
   type LocalePreference,
-  type LocaleSnapshot,
   type SupportedLocale,
 } from '../../shared/locale'
 export {
-  formatDate, formatNumber, formatRelativeTime, metadataSeparator,
-  type FormatRelativeTimeOptions,
+  formatDate, formatNumber, formatRelativeTime, metadataSeparator
 } from './format'
 export {
   getLocaleSnapshot,

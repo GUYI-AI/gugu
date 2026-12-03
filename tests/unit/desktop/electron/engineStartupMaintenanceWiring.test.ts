@@ -41,8 +41,8 @@ function setup() {
   }
   return {
     ...globals, reap, retired, stale, error, env,
-    runReap: () => runSection('    return reapDesktopStartupEngines(', '\n  }'),
-    runRetirement: () => runSection('    return removeRetiredDesktopCodexRuns(', '\n  }'),
+    runReap: () => runSection('    await reapDesktopStartupEngines(', '\n'),
+    runRetirement: () => runSection('    await removeRetiredDesktopCodexRuns(', '\n'),
     runStale: () => runSection('    sweepDesktopStartupSettings(', '\n  }'),
   }
 }

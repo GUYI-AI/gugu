@@ -206,7 +206,7 @@ export function applyBatch(state: AgentWatchTimeline, batch: TimelineBatch): Age
   const byId = new Map<string, TranscriptTurn>()
   for (const turn of state.turns) byId.set(turn.id, turn)
   for (const removedId of batch.removedTurnIds) byId.delete(removedId)
-  const oldestSeq = state.turns[0]?.seq
+  const oldestSeq = state.turns.at(0)?.seq
   for (const patch of batch.turns) {
     const merged = mergeTurnPatch(byId.get(patch.id), patch)
     if (merged) {

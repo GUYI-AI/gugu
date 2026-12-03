@@ -3,7 +3,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { LinkOpenOutcome } from '../session/shared/extensions/open-link'
 
 /** What lib/ asks of the phone's App host (components/appSlot/phoneAppHost). */
-export interface PhoneHostLinks {
+interface PhoneHostLinks {
   openPhoneLink(target: string | OpenTarget, source?: { message?: MessageItem }): Promise<LinkOpenOutcome>
   phoneLinkScheme(): string
 }

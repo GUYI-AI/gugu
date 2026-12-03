@@ -45,7 +45,6 @@ import {
   FORWARD_MAX_BYTES,
 } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
-import { currentAccountAccessToken, resolveAccountFile, uploadAccountKeptFile, publishAccountFile, forgetAccountFile } from '@main/core/apps/account-token';
 import { fileServiceUrl, fileSync, localFileService } from '@main/core/apps/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/apps/local-files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
@@ -53,7 +52,7 @@ import { workspaceFileText } from '@gugu/core/shared/workspaceUpload.mjs';
 import { renderAppIcon } from '@main/core/apps/app-icon';
 import { fileIconKey } from '@shared/extensions/app-icon';
 import { claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice } from '@shared/extensions/file-openers';
-import { changedOnItsMachine, desktopOpenIn, events, fileRuntime, log, machineFileStreams, openStreamVersion, remoteMachines, sessionHostLocale, streamedRange, streamGoesOn } from '../session-extension-services';
+import { changedOnItsMachine, currentAccountAccessToken, desktopOpenIn, events, fileRuntime, forgetAccountFile, log, machineFileStreams, openStreamVersion, publishAccountFile, remoteMachines, resolveAccountFile, sessionHostLocale, streamedRange, streamGoesOn, uploadAccountKeptFile } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
@@ -738,8 +737,7 @@ export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown
   if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
   if (!isValidOpenInAppId(args.app)) throw new AppFileError('invalid', 'Say which program, as files.openInApps lists it');
   const target = await localPathOf(page, ref, 'opening', true);
-  const { openIn } = await desktopOpenIn();
-  await openIn({ app: args.app, path: target }).catch((error: unknown) => {
+  await (await desktopOpenIn()).openIn({ app: args.app, path: target }).catch((error: unknown) => {
     throw new AppFileError('failed', error instanceof Error ? error.message : String(error));
   });
 }

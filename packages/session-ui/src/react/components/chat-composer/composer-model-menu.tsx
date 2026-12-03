@@ -340,6 +340,7 @@ export interface ComposerModelMenuProps {
   onModelUnlock?: (anchor?: HTMLElement) => void;
   /** 底部「管理模型」:宿主打开设置里的「模型」那一页(#7056)。不给 = 不画。 */
   onManageModels?: () => void;
+  manageModelsNotice?: string;
   /** 底部「升级解锁更多模型」(免费档才有,见 `ComposerModelUpgrade`)。 */
   modelUpgrade?: ComposerModelUpgrade | null;
   onModelUpgrade?: () => void;
@@ -425,7 +426,7 @@ function useComposerModelListFocus(
   }, [modelPanelOpen, panelEl, selectedRowId, modelCount, focusListOnOpen]);
 }
 
-function renderModelPanelEnd(onManageModels: (() => void) | undefined, closeAfterSelection: () => void, translate: ReturnType<typeof useMessages>['translate']) {
+function renderModelPanelEnd(onManageModels: (() => void) | undefined, closeAfterSelection: () => void, translate: ReturnType<typeof useMessages>['translate'], notice?: string) {
   return onManageModels && (
     <div className={styles.modelPanelActions} data-slot="composer-model-footer">
       <button
@@ -439,6 +440,7 @@ function renderModelPanelEnd(onManageModels: (() => void) | undefined, closeAfte
       >
         <span className={styles.composerPanelItemIcon} aria-hidden="true"><Pencil size={14} /></span>
         {translate('composer.manageModels')}
+        {notice && <span className="ml-auto text-xs text-foreground-muted">{notice}</span>}
       </button>
     </div>
   );
@@ -461,6 +463,7 @@ export function ComposerModelMenu({
   modelUnlock,
   onModelUnlock,
   onManageModels,
+  manageModelsNotice,
   contextThresholds,
   effortItems: allEffortItems,
   selectedEffort,
@@ -531,7 +534,7 @@ export function ComposerModelMenu({
     setModelPanelOpen(false);
   };
 
-  const modelPanelEnd = renderModelPanelEnd(onManageModels, closeAfterSelection, translate);
+  const modelPanelEnd = renderModelPanelEnd(onManageModels, closeAfterSelection, translate, manageModelsNotice);
 
   const handleOpenChange = (next: boolean, details: ComboboxRootChangeEventDetails) => {
     // 鼠标移进悬浮卡不算「离开面板」:与 ComboboxPopover 同一条判据,❌ 一碰卡面板就关。

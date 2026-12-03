@@ -9,7 +9,7 @@ function setup(hasStore = true) {
   const requireAuth = vi.fn(async () => ({ userId: 'owner' }))
   const findSshMachine = vi.fn<(_rows: unknown, _device: string, _owner: string) => object | null>(() => null)
   const linkMachine = vi.fn<(_id: string) => object | null>(() => null)
-  const globals = { sshMachineStore, requireAuth, findSshMachine, tunnelMachines: { linkMachine } }
+  const globals = { sshMachineStore, requireAuth, findSshMachine, state: { tunnelMachines: { linkMachine } } }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('function linkReaches(')
   const end = source.indexOf('// The cross-machine requester', start)

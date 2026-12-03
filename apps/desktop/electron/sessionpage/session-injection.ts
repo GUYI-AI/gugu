@@ -123,7 +123,7 @@ export interface SessionpageTurnReceipt {
   queued?: boolean
 }
 
-export type SessionpageInjectionTiming = 'next-tool-call' | 'idle-only'
+type SessionpageInjectionTiming = 'next-tool-call' | 'idle-only'
 
 interface SessionpageInjectionCapability {
   readonly providerId: string

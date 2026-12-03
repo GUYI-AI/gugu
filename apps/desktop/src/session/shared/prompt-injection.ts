@@ -12,7 +12,7 @@ export function buildPromptInjectionPayload(args: {
   return `\x1b[200~${trimmed}\x1b[201~`;
 }
 
-export type SessionpageProjectContext = {
+type SessionpageProjectContext = {
   projectId?: string | null
   projectName?: string | null
   projectPath?: string | null

@@ -7,7 +7,7 @@ import type { DeviceActionsRuntime } from './device-actions/runtime'
 import type { createProjectionDeviceRuntime } from './projection-device-runtime'
 import type { TunnelEndpoint } from './server/tunnel-endpoint'
 import type { HostLocalSessionSource } from './sessionpage/local-session-source'
-import { killAllMiseProcessesSync } from './sessionpage/host-api/resources'
+import { killAllMiseProcessesSync } from './foundation/mise-process'
 import { createLogger } from './lib/logger'
 import { cleanupRemoteFileDirectory } from './remoteFileOpen'
 import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-delivery'
@@ -19,11 +19,7 @@ import { runShutdownPhase, type ShutdownPhaseEvent } from './runtime-quit'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 
-/**
- * What the shutdown reads and writes in main.ts. The lets stay declared there: each is read through its getter at the
- * same point as before (some while the host legs start, the rest after an await), and the ones the shutdown clears
- * are written through their setters at the same moment.
- */
+/** Shutdown reads live state before and after the asynchronous host and session stops. */
 export interface DesktopOwnedShutdownDeps {
   /** main.ts `const projectionDeviceRuntime`. */
   projectionDeviceRuntime: ReturnType<typeof createProjectionDeviceRuntime>
@@ -33,32 +29,23 @@ export interface DesktopOwnedShutdownDeps {
   remoteFileOpenDirectories: Set<string>
   /** main.ts `let localSessionActionDispatcher`: cleared when the gugu MCP host phase starts. */
   setLocalSessionActionDispatcher: (value: null) => void
-  /** main.ts `let primaryGuguMcpHost`: read before and after the host's dispose. */
-  primaryGuguMcpHost: () => DesktopGuguMcpHost | null
-  setPrimaryGuguMcpHost: (value: null) => void
+  state: { primaryGuguMcpHost: DesktopGuguMcpHost | null; sessionpageLocalSessionSource: HostLocalSessionSource | null; readonly emdashBridge: EmdashBridgeModule | null; readonly closeTunnelMachines: (() => void) | null }
   /** Reads the existing instance without creating one. */
   deviceActionsRuntimeInstance: () => DeviceActionsRuntime | null
-  /** main.ts `let closeTunnelMachines`. */
-  closeTunnelMachines: () => (() => void) | null
   /** main.ts `let tunnelEndpoint`. */
   tunnelEndpoint: () => TunnelEndpoint | null
-  /** main.ts `let sessionpageLocalSessionSource`: read, then cleared, in the local session index phase. */
-  sessionpageLocalSessionSource: () => HostLocalSessionSource | null
-  setSessionpageLocalSessionSource: (value: null) => void
-  /** main.ts `let emdashBridge`: read after the host legs have settled. */
-  emdashBridge: () => EmdashBridgeModule | null
 }
 
 export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): Promise<void> {
-  const { projectionDeviceRuntime, reportShutdownPhase, remoteFileOpenDirectories } = deps
+  const { projectionDeviceRuntime, reportShutdownPhase, remoteFileOpenDirectories, state } = deps
   const phase = (name: string, action: () => Promise<void> | void) => runShutdownPhase(name, action, reportShutdownPhase)
   const hostResults = await Promise.allSettled([
     phase('projection-device', () => projectionDeviceRuntime.dispose()),
     phase('gugu-mcp-host', async () => {
       deps.setLocalSessionActionDispatcher(null)
-      const host = deps.primaryGuguMcpHost()
+      const host = state.primaryGuguMcpHost
       await host?.dispose()
-      if (deps.primaryGuguMcpHost() === host) deps.setPrimaryGuguMcpHost(null)
+      if (state.primaryGuguMcpHost === host) state.primaryGuguMcpHost = null
     }),
     phase('codex-app-servers', disposeAllCodexAppServerSessions),
     // @@@5163 这一段是「Desktop 拥有的原生腿」的关停位,而它此前只列了 codex ——
@@ -75,18 +62,19 @@ export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): P
     phase('device-actions', () => deps.deviceActionsRuntimeInstance()?.dispose()),
     // 远程隧道的 frpc(两头各一条):server 模式经 SIGTERM 走上面的 killEnginesOnCrash,桌面走这里。
     phase('remote-tunnel', async () => {
-      deps.closeTunnelMachines()?.()
+      const { closeTunnelMachines } = state
+      closeTunnelMachines?.()
       deps.tunnelEndpoint()?.stop()
     }),
   ])
   const results = await Promise.allSettled([
     phase('local-session-index', async () => {
-      const source = deps.sessionpageLocalSessionSource()
-      deps.setSessionpageLocalSessionSource(null)
-      deps.emdashBridge()?.setEmdashLocalSessionSource(null)
+      const source = state.sessionpageLocalSessionSource
+      state.sessionpageLocalSessionSource = null
+      state.emdashBridge?.setEmdashLocalSessionSource(null)
       await source?.dispose()
     }),
-    phase('session-main', () => deps.emdashBridge()?.disposeEmdashModule() ?? Promise.resolve()),
+    phase('session-main', () => state.emdashBridge?.disposeEmdashModule() ?? Promise.resolve()),
     phase('remote-open-files', async () => {
       const directories = [...remoteFileOpenDirectories]
       remoteFileOpenDirectories.clear()

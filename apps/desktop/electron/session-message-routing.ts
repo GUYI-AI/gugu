@@ -24,7 +24,7 @@ type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 // main.ts's LocalSessionBridgeContext: the same alias of the real start info, without `lifecycle`.
 type LocalSessionBridgeContext = Omit<EmdashStartInfo, 'lifecycle'>
 
-export interface SessionMessageRouterDeps {
+interface SessionMessageRouterDeps {
   /** main.ts module-level `let sessionpagePlatformRecovery`: assigned later in the same block, so read on each message. */
   sessionpagePlatformRecovery: () => SessionpagePlatformRecoveryCoordinator | null
   /** The callback's `const localDelivery`, declared before the router. */
@@ -94,7 +94,7 @@ export function createSenderBinding() {
   }
 }
 
-export interface LocalSessionsOfAgentsDeps {
+interface LocalSessionsOfAgentsDeps {
   /** The callback's `const localDelivery`, declared before this helper. */
   localDelivery: SessionpageLocalDeliveryRouter
 }
@@ -118,7 +118,7 @@ export function createLocalSessionsOfAgents(deps: LocalSessionsOfAgentsDeps) {
   }
 }
 
-export interface RemoteCallerDeps {
+interface RemoteCallerDeps {
   /** The callback's `const emdash`, loaded before this point and never reassigned. */
   emdash: EmdashBridgeModule
   /** main.ts function declaration. */
@@ -138,7 +138,7 @@ export function createRemoteCaller(deps: RemoteCallerDeps) {
   }
 }
 
-export interface ResolvePrefixesDeps {
+interface ResolvePrefixesDeps {
   /** main.ts function declaration. */
   crossMachine: () => CrossMachineSessions
   emdash: Pick<EmdashBridgeModule, 'listLocalSessions'>
@@ -153,7 +153,7 @@ export function createResolvePrefixes(deps: ResolvePrefixesDeps) {
     crossMachine().resolveIdPrefixes(input, localAddressRows, signal)
 }
 
-export interface UnifiedSessionMessageDeps {
+interface UnifiedSessionMessageDeps {
   /** The callback's `const emdash`, loaded before this point and never reassigned. */
   emdash: EmdashBridgeModule
   /** main.ts function declarations. */

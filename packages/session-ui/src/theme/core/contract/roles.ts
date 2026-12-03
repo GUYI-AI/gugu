@@ -13,7 +13,7 @@
  * two role-level scales that stay.
  */
 
-export type ScaleName =
+type ScaleName =
   | 'neutral'
   | 'accent'
   | 'green'

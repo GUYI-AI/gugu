@@ -28,7 +28,7 @@ import {
 import { RemoteSelectContent } from './remote-select-content';
 
 type BranchSelectorTab = 'local' | 'remote';
-export { getBranchLabel, type BranchLabelRemoteMode } from './branch-selector-utils';
+export { type BranchLabelRemoteMode } from './branch-selector-utils';
 
 interface BranchSelectorProps {
   branches: GitBranchRef[];

@@ -37,7 +37,7 @@ const chatTabView = createTabView([chatTabProvider, chatPanelTabProvider, chatIn
   makePersistor: (ctx) => new TabViewPersistor(ctx.viewId),
 });
 
-export type ChatLayout = PaneLayoutStore<typeof chatTabView.registry>;
+type ChatLayout = PaneLayoutStore<typeof chatTabView.registry>;
 
 const layouts = new Map<string, ChatLayout>();
 

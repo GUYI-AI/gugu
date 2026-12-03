@@ -35,7 +35,7 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
 
 const sessionBundle = mimocodeSessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'mimocode',
     name: 'MiMo Code',

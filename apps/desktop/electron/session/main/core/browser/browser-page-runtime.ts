@@ -305,7 +305,7 @@ export class BrowserPageRuntime {
       // Observe the operation even when cancellation won before this wrapper was entered.
       promise.then(value => { done(); resolve(value); }, (error: unknown) => { done(); reject(error); });
       if (signal.aborted) { abort(); return; }
-      timer?.unref?.();
+      timer?.unref();
       signal.addEventListener('abort', abort, { once: true });
     });
   }
