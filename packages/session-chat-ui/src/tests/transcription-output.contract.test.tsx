@@ -11,7 +11,7 @@ const call = {
   title: 'transcribe_audio', tool: 'transcribe_audio', server: 'media', status: 'running',
 } as const;
 const image = { kind: 'unknown-tool-call', id: 'illustration', seq: 2, toolCallId: 'illustration',
-  title: 'image_gen.imagegen', name: 'image_gen.imagegen', status: 'running' } as const;
+  title: 'image_gen.imagegen', toolName: 'image_gen.imagegen', toolKind: 'other', status: 'running' } as const;
 const steer = { kind: 'message', id: 'steer', seq: 3, role: 'user', text: 'Add speaker labels' } as const;
 
 describe('transcription in the output grid', () => {

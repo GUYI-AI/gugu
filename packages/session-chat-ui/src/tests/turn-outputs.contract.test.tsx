@@ -3,10 +3,10 @@ import { page } from 'vitest/browser';
 import { createChatContext } from '@session-chat/chat-context';
 import { createChatState } from '@session-chat/state/chat-state';
 import { createChatView } from '@session-chat/chat-view';
-import type { ChatMessage, TranscriptTurn } from '@session-chat/model';
+import type { TranscriptTurn } from '@session-chat/model';
 import { until, untilStable } from '../../../../tests/support/awaitCondition';
 
-const msg = (id: string, role: ChatMessage['role'], text: string): ChatMessage => ({ kind: 'message', id, seq: 0, role, text });
+const msg = (id: string, role: 'user' | 'assistant', text: string) => ({ kind: 'message', id, seq: 0, role, text } as const);
 const openCall = (id: string, target: { path?: string; url?: string }) => ({
   kind: 'mcp-tool-call',
   id,
@@ -153,7 +153,7 @@ for (const theme of ['light', 'dark'] as const) {
     document.body.appendChild(host);
     const view = createChatView({ context: ctx, state, parent: host, commands: { onViewAttachment } });
     const call = { kind: 'unknown-tool-call', id: 'generate', seq: 1, toolCallId: 'call-1', at: Date.now() - 5_000,
-      title: 'image_gen.imagegen', name: 'image_gen.imagegen', status: 'running' } as const;
+      title: 'image_gen.imagegen', toolName: 'image_gen.imagegen', toolKind: 'other', status: 'running' } as const;
     const steer = { ...msg('u2', 'user', 'Make the next version warmer.'), seq: 2 };
     const edit = { ...call, id: 'edit', toolCallId: 'call-2', seq: 3, at: Date.now() };
     const start = msg('u1', 'user', 'Draw a bookstore in the rain.');
@@ -181,7 +181,7 @@ for (const theme of ['light', 'dark'] as const) {
       expect(followup()!.compareDocumentPosition(next()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       const pending = tile();
 
-      const completed = { ...call, status: 'done', images: [pixel], completedAt: Date.now() } as const;
+      const completed = { ...call, status: 'done' as const, images: [pixel], completedAt: Date.now() };
       state.transcript.activeTurn.set({ ...active, items: [start, completed, steer, edit] });
       await until('the existing tile shows the completed image', () => tile()?.querySelector('img')?.naturalWidth, value => value === 1);
       expect(tile()).toBe(pending);
