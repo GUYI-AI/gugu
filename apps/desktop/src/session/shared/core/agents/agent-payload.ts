@@ -137,6 +137,8 @@ export type AgentCapabilities = {
   customModel?: { modelOptional?: true; convertFrom?: readonly import('@gugu/session-core/models/custom-model').ModelProtocol[] };
   hostDependency: AgentHostDependencyInfo;
   subscription?: boolean;
+  /** The program that holds this harness's account sign-in, when it is not the primary one (Antigravity: `agy`). */
+  subscriptionProgram?: string;
   models: AgentModelsCapability;
   effort: AgentEffortCapability;
   prompt: { kind: string; startupDelivery?: 'startup-prompt' | 'delivery-bridge' };

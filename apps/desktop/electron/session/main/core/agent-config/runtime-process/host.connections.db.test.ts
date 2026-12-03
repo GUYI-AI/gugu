@@ -210,6 +210,22 @@ it('switches to an Antigravity account signed in through agy, the program its ac
   expect(await state.fixture!.registry.getDefaultAccountId('harness:antigravity')).toBe(account.id);
 });
 
+it('reads a named Antigravity connection through agy, and the harness itself through its primary program', async () => {
+  const reads: Array<string | undefined> = [];
+  worker.refreshAuthStatus = (async (input: { program?: string }) => {
+    reads.push(input.program);
+    return { success: true, data: { kind: 'unauthenticated' } };
+  }) as typeof worker.refreshAuthStatus;
+  try {
+    await host.refreshAuthStatus({ providerId: 'antigravity', connectionId: 'native' });
+    await host.refreshAuthStatus({ providerId: 'antigravity' });
+    await host.refreshAuthStatus({ providerId: 'mimocode', connectionId: 'native' });
+  } finally {
+    worker.refreshAuthStatus = readFakeCliStatus;
+  }
+  expect(reads).toEqual(['antigravity-cli', undefined, undefined]);
+});
+
 it('removing the only, current key goes through the switch: refused while a session is busy, then falls back to native', async () => {
   const keyId = await selectKey('mimocode', 'mimo-secret');
   state.switches = [];

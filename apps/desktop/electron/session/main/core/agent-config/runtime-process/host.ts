@@ -268,9 +268,7 @@ export function withHostResolvedCli(
         await switchSubscription(input.providerId, input.connectionId, {}, { stopBusySessions });
         return;
       }
-      // A connection's sign-in is the one its declared subscription program holds (Antigravity: `agy`, not the ACP
-      // server) — the same reading the account rows show, so a row shown signed in can be switched to.
-      const signIn = { ...input, program: subscriptionProgram(input.providerId) };
+      const signIn = connectionSignIn(input);
       const status = await client.refreshAuthStatus({ ...signIn, runContext: await runContextFor(signIn) });
       if (!status.success) throw new Error('Cannot read the connection’s sign-in status');
       if (input.connectionId !== 'native' && status.data.kind !== 'authenticated') throw new Error('Sign in before using this connection');
@@ -293,8 +291,10 @@ export function withHostResolvedCli(
         { ...input, runContext: await runContextFor({ ...input, connectionId: harnessLoginConnectionId(input.providerId, input.connectionId), forLogin: true }) },
         options
       ),
-    refreshAuthStatus: async (input, options) =>
-      client.refreshAuthStatus({ ...input, runContext: await runContextFor(input) }, options),
+    refreshAuthStatus: async (input, options) => {
+      const signIn = connectionSignIn(input);
+      return client.refreshAuthStatus({ ...signIn, runContext: await runContextFor(signIn) }, options);
+    },
     modelCredential: async (input, options) =>
       client.modelCredential(
         { ...input, runContext: await resolveLocalAgentRunContext(input.providerId, { role: 'primary', connectionId: input.connectionId }) },
@@ -311,6 +311,17 @@ export function withHostResolvedCli(
 async function connectionOperation<T>(operation: () => Promise<T>): Promise<Result<T, AgentConfigAuthError>> {
   try { return ok(await operation()); }
   catch (error) { return err(connectionFailure(error)); }
+}
+
+/**
+ * A named connection's sign-in is the one its plugin's declared subscription program holds (Antigravity: `agy`, not
+ * the ACP server). Every connection-scoped status read — account rows, the switch gate — asks it here, so a row shown
+ * signed in is the row that can be switched to. A read that names a program, or no connection, is unchanged.
+ */
+function connectionSignIn<T extends { providerId: string; program?: string; connectionId?: string }>(input: T): T {
+  return input.program === undefined && input.connectionId !== undefined
+    ? { ...input, program: subscriptionProgram(input.providerId) }
+    : input;
 }
 
 function subscriptionProgram(providerId: string): string | undefined {
