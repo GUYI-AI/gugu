@@ -1,6 +1,5 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessageState } from '@gugu/core/shared/ui/messageState'
-import { historyMessageVisible, historyTime } from '@gugu/core/shared/conversationHistoryTime'
 import type { ImChatAccess, ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessagePageResult, ImMessageRange, ImMessageWrite } from './im-messages'
 
 // @@@client-state-model - one IM message storage contract. Every rule about which rows exist, which sequence
@@ -16,7 +15,6 @@ export type ChatAccessRow = {
   archived: boolean
   membershipRevision: string | null
   chatRevision: string | null
-  historyClearedAt: string | null
   /** My own view of the conversation's version (open_chat's view_v) the stored rows were read at; null: none yet. */
   viewV: number | null
 }
@@ -175,22 +173,11 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     }
   }
 
-  function historyCleared(message: MessageItem): boolean {
-    const seen = new Set<string>()
-    for (let chatId: string | null = message.chat_id; chatId && !seen.has(chatId);) {
-      seen.add(chatId)
-      const access = store.access(chatId)
-      if (access?.historyClearedAt && !historyMessageVisible(message.created_at, access.historyClearedAt)) return true
-      chatId = access?.sourceChatId ?? null
-    }
-    return false
-  }
-
   function put(message: MessageItem, revision?: string, ev?: number): ImMessageWrite[] {
     requireId(message.id)
     requireId(message.chat_id)
     if (!Number.isSafeInteger(message.seq)) throw new Error('Invalid message sequence')
-    if (message.seq < 1 || store.tombstoned(message.chat_id, message.id) || historyCleared(message)) return []
+    if (message.seq < 1 || store.tombstoned(message.chat_id, message.id)) return []
     const old = store.row(message.id)
     // A row that comes with my agent's name (a read of my own message) gives it to the overlay (@@@mine-overlay); so
     // does a row stored with it inline before overlays existed.
@@ -233,14 +220,6 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     return { type: 'deleteChat', chatId }
   }
 
-  function descendants(chatId: string): string[] {
-    const found = [chatId]
-    for (let index = 0; index < found.length; index++) {
-      for (const child of store.accessChildren(found[index]!)) if (!found.includes(child.chatId)) found.push(child.chatId)
-    }
-    return found
-  }
-
   /** Permission facts decide which histories may stay on disk, including observer topics absent from the chat list. */
   function applyAccess(access: ImChatAccess, revision?: string): ImMessageWrite[] {
     requireId(access.chatId)
@@ -256,14 +235,14 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     const revoked = (membership && access.membershipRevoked) || (old?.ownMember === true && member === false)
       ? true : member === true ? false : old?.membershipRevoked ?? false
     const archived = !chat || access.archived === undefined ? old?.archived ?? false : access.archived
-    // @@@view-v - my private view changed (I hid messages for myself, cleared, deleted the conversation) since the rows
+    // @@@view-v - my private view changed (I hid messages for myself) since the rows
     // were stored: they may show what I no longer see, so they and their coverage go, and the conversation opens anew.
     const viewChanged = access.viewV !== undefined && access.viewV !== (old?.viewV ?? null)
     if (access.viewV !== undefined && (!Number.isSafeInteger(access.viewV) || access.viewV < 0)) throw new Error('Invalid conversation view version')
     store.putAccess({ chatId: access.chatId, sourceChatId: source, ownMember: member, membershipRevoked: revoked, archived,
       membershipRevision: (membership ? stamp : undefined) ?? old?.membershipRevision ?? null,
       chatRevision: (chat ? stamp : undefined) ?? old?.chatRevision ?? null,
-      historyClearedAt: old?.historyClearedAt ?? null, viewV: access.viewV ?? old?.viewV ?? null })
+      viewV: access.viewV ?? old?.viewV ?? null })
     // Observer reads do not receive every revision. Joining starts a new coverage baseline.
     if (membership && member === true && old?.ownMember !== true) store.dropRanges(access.chatId)
     const applied: ImMessageWrite[] = []
@@ -271,18 +250,6 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       for (const stored of store.createdAt(access.chatId)) applied.push({ type: 'delete', chatId: access.chatId, id: stored.id })
       dropRows(access.chatId)
       store.dropRanges(access.chatId)
-    }
-    if (access.clearedAt && (!old?.historyClearedAt || historyTime(access.clearedAt) > historyTime(old.historyClearedAt))) {
-      for (const chatId of descendants(access.chatId)) {
-        const row = store.access(chatId)
-        const cutoff = row?.historyClearedAt && historyTime(row.historyClearedAt) > historyTime(access.clearedAt)
-          ? row.historyClearedAt : access.clearedAt
-        if (row) store.putAccess({ ...row, historyClearedAt: cutoff })
-        const hidden = store.createdAt(chatId).filter(stored => !historyMessageVisible(stored.createdAt, cutoff)).map(stored => stored.id)
-        dropRows(chatId, hidden)
-        for (const id of hidden) applied.push({ type: 'delete', chatId, id })
-        store.dropRanges(chatId)
-      }
     }
     if (archived || revoked || (member === false && source && departed(source))) applied.push(removeChat(access.chatId))
     else if (member === true || (member === false && source && !departed(source))) store.clearDeparture(access.chatId)

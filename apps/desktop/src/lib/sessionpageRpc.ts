@@ -1,4 +1,5 @@
 import type { RpcRouter } from '@main/rpc'
+import { observeHostClock } from './devices/hostClocks'
 import type { RemoteLibraryTransport } from '@renderer/features/apps/apps-host'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { invokePhoneHost } from '../mobile/local-agent/phoneHostRpc'
@@ -161,8 +162,10 @@ export function phoneLibraryTransport(deviceId: string): RemoteLibraryTransport 
 function once(deviceId: string) {
   return createRPCClient<RpcRouter>(async (channel, ...args) => {
     if (!reachable(deviceId)) throw new SessionpageRpcError('unreachable', translateSessionMessage('deviceScope.unreachable', { device: deviceId.slice(0, 8) }))
-    const reply = await callDeviceRpc<{ value: unknown; protocol?: number }>(deviceId, SESSION_HOST_RPC.call,
+    const sentAt = Date.now()
+    const reply = await callDeviceRpc<{ value: unknown; protocol?: number; now?: number }>(deviceId, SESSION_HOST_RPC.call,
       { channel, args, protocol: REMOTE_PROTOCOL_VERSION }, { timeoutMs: 12_000 })
+    observeHostClock(deviceId, reply.result?.now, sentAt, Date.now())
     if (reply.error) throw new SessionpageRpcError(reply.error.code, reply.error.message)
     return reply.result?.value
   })

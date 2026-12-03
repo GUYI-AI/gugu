@@ -1,4 +1,5 @@
 import { valueOf } from '@/lib/replica';
+import { hostNow } from '@/lib/devices/hostClocks';
 import { sessionStartFailureLine } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { agentOffersConnections, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
@@ -631,6 +632,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       flashMessageId: sourceMessage.flashMessageId,
       conversationAgentName: () => conversationAgentName,
       conversationAgentSession: () => store?.sessionId ?? null,
+      // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
+      conversationClock: () => hostNow(store ? machineRegistry.machineOf(store.runtimeSessionId) : null),
       readConversationFile: (request) => { const machine = store ? machineRegistry.machineOf(store.runtimeSessionId) : null; return readConversationFile(!machine, machine ?? '', request); },
       onOpenSender: openMessageSender,
       classifyLink: classifyFileLink,

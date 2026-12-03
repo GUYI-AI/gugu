@@ -4,7 +4,7 @@ import { chatDisplayName } from '@renderer/lib/chat/chat-name'
 import { readChatSummary, resolveChatId, useChatSummaries } from '@/lib/chatSummariesBridge'
 import { translateSessionMessage } from '../../localization/locale-store'
 import { readSignal, refreshFailure, replica, useReplica, valueOf, type Reading } from '@/lib/replica'
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { chatDb } from '@/lib/supabase'
 import { rpc } from '@renderer/lib/ipc'
@@ -50,7 +50,7 @@ export interface SearchView {
 const messageSearch = replica({
   name: 'messageSearch',
   scope: 'account',
-  read: async (_owner, query: string, chatId: string | null, _clears: string): Promise<MessageRow[]> => {
+  read: async (_owner, query: string, chatId: string | null): Promise<MessageRow[]> => {
     // Words typed on leave this search unshown: its request stops, and the database stops running it.
     const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT }).abortSignal(readSignal())
     if (error) throw new Error(error.message)
@@ -65,7 +65,7 @@ const sessionTurnSearch = replica({
   scope: 'account',
   // This computer's own index: answers offline.
   networkMode: 'always',
-  read: async (_owner, query: string, _clears: string): Promise<{ hits: SessionTurnHit[]; index: SessionTurnIndexStatus }> => {
+  read: async (_owner, query: string): Promise<{ hits: SessionTurnHit[]; index: SessionTurnIndexStatus }> => {
     const [index, hits] = await Promise.all([
       rpc.search.taskTurnIndexStatus(),
       rpc.search.taskTurns({ query, limit: SEARCH_LIMIT }),
@@ -171,18 +171,15 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const me = useSelfId()
   const online = useNetworkOnline()
   const { query, scopes, unresolved, inChat, inSession, from, kinds, runnable } = resolveSearchText(text, chips, summaries, identities)
-  // A history clear invalidates every search key, including in-flight answers. Hiding a chat keeps its history.
-  const clears = useMemo(() => JSON.stringify([...summaries].flatMap(([id, chat]) =>
-    chat.historyClearedAt ? [[id, chat.historyClearedAt] as const] : []).sort(([a], [b]) => a.localeCompare(b))), [summaries])
   const messagesApply = runnable && !inSession
   const turnsAnswer = runnable && !!query && sessions && !from && kinds.length === 0
   const turnsApply = turnsAnswer && !inChat
   const options = { keepPrevious: true }
-  const messages = useReplica(messageSearch, messagesApply ? [query, inChat?.chatId ?? null, clears] : null, options)
+  const messages = useReplica(messageSearch, messagesApply ? [query, inChat?.chatId ?? null] : null, options)
   // Read outside in: as well so removing the chip can report what it will add.
-  const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, clears] : null, options)
+  const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null] : null, options)
   // Read indexed turns even inside a chat so removing the in: chip can report the newly visible turns.
-  const turns = useReplica(sessionTurnSearch, turnsAnswer ? [query, clears] : null, options)
+  const turns = useReplica(sessionTurnSearch, turnsAnswer ? [query] : null, options)
   const shownRow = (row: MessageRow) => row.content_type !== 'system' && (!from || row.sender_user_id === from.userId)
     && kinds.every(kind => messageKinds(row, me).has(kind))
   const shownTurn = (hit: SessionTurnHit) => !inSession || hit.sessionId === inSession.taskId
@@ -198,7 +195,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     }
   }
   const error = () => {
-    if (messagesApply && messageSearch.key(query, null, clears) === null) return new Error(translateSessionMessage('globalSearch.signedOut'))
+    if (messagesApply && messageSearch.key(query, null) === null) return new Error(translateSessionMessage('globalSearch.signedOut'))
     if (messagesApply && !online && messages.state === 'unknown') return new Error(translateSessionMessage('globalSearch.offline'))
     return (messagesApply ? refreshFailure(messages) : null) ?? refreshFailure(everywhere) ?? (turnsApply ? refreshFailure(turns) : null)
   }

@@ -14,7 +14,6 @@
 
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import type { ChatItem, ChatMessagePosition, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { mergeConversationVisibility } from '@gugu/core/shared/ui/chatModels'
 import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import {
   assemble,
@@ -111,10 +110,6 @@ export type ChatProjectionLedgerEntry = {
 }
 
 export type ChatProjection = {
-  /** Versioned list maintenance; a newer cleared membership supersedes a delayed hide receipt. */
-  confirmPersonalHiding: (receipt: import('../hideListedConversation').PersonalConversationStateReceipt, signal?: AbortSignal) => Promise<ChatItem[]>
-  /** RPC receipt has no revision stamp; retain this monotonic list fact until account reset. */
-  confirmPersonalDeletion: (receipt: import('../deleteListedConversation').PersonalConversationDeletion) => void
   /**
    * 快照:先采用本地已存的列表(@@@durable-snapshot,零发);本地没有完整列表时才一次「哪些会话属于我」的读
    * → 键集合 → **与增量同一套**族读与 assemble ⇒ 2 波。快照成立之后再调只返回当前行,追新是 journal 的事。
@@ -285,7 +280,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     members: chatId => sortMembers([...(membersByChat.get(chatId)?.values() ?? [])]),
     stamp: (family, id) => cache.get(entityKey(family, id))?.stamp,
   }
-  const confirmedDeletions = new Map<string, string>()
   /**
    * @@@head-gap — each group's head channel number this owner is as of: the highest head_seq any read of the group or
    * one of its topics returned, or the head channel delivered. One number per group, kept by both.
@@ -547,8 +541,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   /** Settled cells remain pending across superseded/failed batches until a successful publication. */
   const republish = (snapshot = false): ChatItem[] => {
     const next = snapshot
-      ? assemble(cache, viewerId).filter(row => !confirmedDeletions.has(row.id))
-      : reassemble(rows, touchedChats(unpublished, userId => chatsByUser.get(userId) ?? []), source, viewerId, chatId => !confirmedDeletions.has(chatId))
+      ? assemble(cache, viewerId)
+      : reassemble(rows, touchedChats(unpublished, userId => chatsByUser.get(userId) ?? []), source, viewerId)
     setRows(snapshot ? shareRows(held?.rows() ?? rows, next) : next)
     unpublished.clear()
     return rows
@@ -637,40 +631,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   }
 
   const owner: ChatProjection = {
-    async confirmPersonalHiding(receipt, signal = new AbortController().signal) {
-      signal.throwIfAborted()
-      assertRevision(receipt.account_revision, 'hide receipt')
-      const key = entityKey('membership', membershipId(receipt.chat_id, viewerId))
-      const current = cache.get(key)
-      if (!receipt.cleared_at) {
-        const index = rows.findIndex(row => row.id === receipt.chat_id)
-        if (index !== -1) {
-          const row = rows[index]!
-          // The committed receipt covers personal visibility. The journal still owns the rest of the membership row.
-          const newer = current?.value && compareStamp(current.stamp, receipt.account_revision) >= 0
-          const confirmed = mergeConversationVisibility(row, {
-            conversation_hidden_at: newer ? (current.value as MembershipValue).conversation_hidden_at ?? null : receipt.hidden_at,
-            conversation_visibility_revision: newer ? current.stamp : receipt.account_revision,
-          })
-          if (confirmed !== row) setRows(rows.map(item => item === row ? confirmed : item))
-          return rows
-        }
-      }
-      // A clear receipt revokes retained bytes before any further IO.
-      if (current?.value && receipt.cleared_at) {
-        merge([[key, { stamp: receipt.account_revision,
-          value: { ...current.value, conversation_hidden_at: receipt.hidden_at, ...(receipt.cleared_at ? { conversation_cleared_at: receipt.cleared_at } : {}) } }]])
-        if (receipt.cleared_at) await ingestMessages(viewerId, { writes: messageAccessWrites(cache, viewerId, [key]), revisions: [] })
-        return republish()
-      }
-      // A conversation not in the list: my seat's hidden time reaches the list on user: (self hidden), which reads the
-      // row if this list does not hold my seat.
-      return rows
-    },
-    confirmPersonalDeletion({ chat_id, deleted_at }) {
-      confirmedDeletions.set(chat_id, deleted_at)
-      setRows(rows.filter(row => row.id !== chat_id))
-    },
     async hydrate(cursor, signal) {
       assertRevision(cursor, 'projection cursor')
       adoptDurable(cursor)
@@ -749,7 +709,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           const next: MembershipValue = { ...seat, ...(event.version === null ? {} : { version: event.version }),
             ...(event.is_pinned === undefined ? {} : { is_pinned: event.is_pinned }),
             ...(event.notification_level === undefined ? {} : { notification_level: event.notification_level as MembershipValue['notification_level'] }),
-            ...(event.conversation_hidden_at === undefined ? {} : { conversation_hidden_at: event.conversation_hidden_at }),
             ...(activity ? { native_personal_activity_at: activity.at, native_personal_activity_revision: activity.revision } : {}) }
           cache.set(key, { value: next as unknown as Cell['value'], stamp: current.stamp })
           membersByChat.get(event.chat_id)?.set(viewerId, next)
@@ -884,7 +843,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       return (cache.get(entityKey('chat', chatId))?.value as { status?: unknown } | null | undefined)?.status === 'archived'
     },
     isConversationDeleted(chatId) {
-      if (confirmedDeletions.has(chatId)) return true
       const cell = cache.get(entityKey('membership', membershipId(chatId, viewerId)))
       return !!cell?.value && typeof (cell.value as { conversation_deleted_at?: unknown }).conversation_deleted_at === 'string'
     },
@@ -928,7 +886,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     },
     reset() {
       forgetArchivedGroups()
-      confirmedDeletions.clear()
       heads.clear()
       topicListsBehind.clear()
       restoredMembershipReads.clear()
@@ -998,8 +955,6 @@ export function membershipValue(row: Record<string, unknown>): Record<string, un
     joined_at: String(row.joined_at ?? row.updated_at ?? ''),
     inbox_published: row.inbox_published_at != null,
     conversation_deleted_at: typeof row.conversation_deleted_at === 'string' ? row.conversation_deleted_at : null,
-    conversation_hidden_at: typeof row.conversation_hidden_at === 'string' ? row.conversation_hidden_at : null,
-    conversation_cleared_at: typeof row.conversation_cleared_at === 'string' ? row.conversation_cleared_at : null,
     native_personal_activity_at: typeof row.native_personal_activity_at === 'string' ? row.native_personal_activity_at : null,
     native_personal_activity_revision: typeof row.native_personal_activity_revision === 'string' ? row.native_personal_activity_revision : undefined,
     personal_state_observed_revision: typeof row.personal_state_observed_revision === 'string' ? row.personal_state_observed_revision : undefined,

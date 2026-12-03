@@ -8,7 +8,7 @@ const { assemble } = await import('../../../../apps/desktop/src/lib/messages/cha
 const at = '2026-12-01T21:50:01.255+00:00'
 const member = (userId: string, extra: Record<string, unknown>) => ({
   chat_id: 'dm1', user_id: userId, role: 'member', version: 1, is_pinned: false, joined_at: at, updated_at: at, last_read_seq: 0,
-  historical_only: false, is_marked_unread: false, inbox_published_at: at, notification_level: 'all', conversation_hidden_at: null,
+  historical_only: false, is_marked_unread: false, inbox_published_at: at, notification_level: 'all',
   conversation_cleared_at: null, conversation_deleted_at: null, native_personal_activity_at: null, personal_state_observed_revision: null,
   native_personal_activity_revision: null, ...extra,
 })

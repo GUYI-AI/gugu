@@ -66,7 +66,6 @@ export const imMessageChats = sqliteTable('im_message_chats', {
   membershipRevision: text('membership_revision'),
   chatRevision: text('chat_revision'),
   archived: integer('archived').notNull().default(0),
-  historyClearedAt: text('history_cleared_at'),
   viewV: integer('view_v'),
 }, table => ({
   key: primaryKey({ columns: [table.accountId, table.chatId] }),

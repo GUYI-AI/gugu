@@ -1,6 +1,6 @@
 import { useChatListState } from './chatListState'
 import { publishChatRemoved } from '../lib/chatRemovalBridge'
-import { useConversationHiding } from './useConversationHiding'
+import { useLocalConversationHiding } from './useLocalConversationHiding'
 import { useChatCatchupPriority, useChatCatchupResume } from './chatCatchupPriority'
 import { useChatListRefresh } from './chatListRefresh'
 import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
@@ -590,15 +590,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
 
   const createGroupChat = useGroupCreation({ userId, loadChats, setChats, toast })
 
-  const clearMessages = useCallback(async (chatId = activeChatIdRef.current) => {
-    if (!chatId) return
-    // @@@mutation-window - first invalidate older snapshots, then invalidate snapshots started while the RPC was in flight.
-    invalidateMessageSnapshots(chatId)
-    await chatService.clearMessagesForMe(chatId)
-    invalidateMessageSnapshots(chatId)
-    // The store drops the cleared rows when the membership's cleared_at arrives (the chat access write).
-    cache.delete(chatId)
-  }, [cache, invalidateMessageSnapshots])
 
   const removeMessage = useCallback((messageId: string, chatId = activeChatIdRef.current) => {
     if (chatId) setMessagesAndCache((rows) => rows.filter((row) => row.id !== messageId), chatId)
@@ -653,7 +644,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     }
   }, [chatsRef, setChats, userId])
 
-  const { hideConversation, clearConversation, undoConversationHide } = useConversationHiding(userId, chatProjection)
+  const { chats: listedChats, hideConversation } = useLocalConversationHiding(userId, chats)
   const removeLocalChat = useCallback((chatId: string) => {
     projectionRef.current.forgetChat(chatId)
     if (userId) publishChatRemoved(userId, chatId)
@@ -696,8 +687,8 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   // ── Dock / 托盘角标:与通知同一把尺 —— 群与话题只算叫到你的；列表内仍安静显示全部未读 ──────
   useEffect(() => {
     if (!platform.capabilities.badge) return
-    platform.setBadge(chats.reduce((sum, c) => sum + chatAttention(c).askingYou, 0))
-  }, [chats])
+    platform.setBadge(listedChats.reduce((sum, c) => sum + chatAttention(c).askingYou, 0))
+  }, [listedChats])
 
   const conversationActions = useCallback<ChatConversationAccess['actions']>((chatId, viewport = {}) => ({
     sendAttachments: (files, options) => {
@@ -714,12 +705,12 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     loadOlderMessages: () => loadHistoryPage('older', chatId, viewport), loadNewerMessages: () => loadHistoryPage('newer', chatId, viewport),
     loadMessageAnchor: (id, commit) => loadMessageAnchor(id, chatId, viewport, commit), returnToLatestMessages: () => loadHistoryPage('latest', chatId, viewport),
     markMessageVisible,
-    clearMessages: () => clearMessages(chatId), removeMessage: (id) => removeMessage(id, chatId),
+    removeMessage: (id) => removeMessage(id, chatId),
     deleteMessage: (id) => deleteMessage(id, chatId), appendMessage, openThread: (rootId) => openThread(rootId, chatId),
     openUnreadChat, unreadEntry: entryFor(chatId),
     jumpToUnreadEntry: (viewport) => jumpToUnreadEntry(chatId, viewport),
   }), [cache, sendAttachmentsToChat, sendMessageToChat, toggleReaction, refreshMessages, loadHistoryPage, loadMessageAnchor,
-    markMessageVisible, clearMessages, removeMessage, deleteMessage, appendMessage, openThread, openUnreadChat, entryFor, jumpToUnreadEntry])
+    markMessageVisible, removeMessage, deleteMessage, appendMessage, openThread, openUnreadChat, entryFor, jumpToUnreadEntry])
   const conversations = useMemo<ChatConversationAccess>(() => ({
     read: (id, viewport) => {
       readChatWindow(id)
@@ -746,7 +737,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         getImRepository,
         subscribeAccountRevision, conversations,
         identitiesById,
-        chats,
+        chats: listedChats,
         activeChatId,
         ...line,
         loadingChats: chatsLoad === 'loading', chatsLoadFailed: chatsLoad === 'failed', chatsRead: chatsLoad === 'idle',
@@ -759,7 +750,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         upsertChat,
         pinChat,
         deleteChat,
-        hideConversation, clearConversation, undoConversationHide,
+        hideConversation,
         leaveGroup,
         setChatNotificationLevel,
         patchChat,

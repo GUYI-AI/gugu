@@ -7,7 +7,7 @@ vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('./native-publication-journal', () => ({
   onNativePublicationQueued: () => () => {},
   pendingNativePublications: () => [{ id: 'publication-a', sessionId: 'session-a', ownerUserId: 'owner-a', deviceId: 'device-a', agentUserId: 'agent-a', chatId: 'chat-a' } as NativePublication],
-  saveNativePublication: vi.fn(), nativePublicationInputId: () => [], nativeHistoryFloorCache: vi.fn(), saveNativeHistoryFloor: vi.fn(),
+  saveNativePublication: vi.fn(), nativePublicationInputId: () => [],
 }));
 vi.mock('../session-timeline/session-rows', () => ({ readSessionRow: () => ({ runtime: 'acp' }), recordReadable: () => true }));
 vi.mock('../session-timeline/timeline-entries', () => ({

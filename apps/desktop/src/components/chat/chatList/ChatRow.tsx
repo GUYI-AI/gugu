@@ -1,4 +1,3 @@
-import type { PersonalConversationHiding } from '../../../lib/hideListedConversation'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { memo, type KeyboardEventHandler } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -39,7 +38,7 @@ export interface ChatRowActions {
   /** #2548 取消固定到左侧栏: the pinned session of an agent pinned to the one list. */
   unpinFromSidebar: (sessionId: string) => void
   setNotificationLevel: (chatId: string, level: NotificationLevel) => void
-  remove: (chatId: string) => Promise<PersonalConversationHiding | undefined>
+  remove: (chatId: string) => void
   focus: (chatId: string) => void
   keyDown: (event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], chat: ChatItem) => void
 }

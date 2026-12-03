@@ -16,25 +16,30 @@
  * renderer only sees `Date` where the backend exposes it to cross-origin pages (PostgREST does; edge functions and
  * GoTrue do not), the Node-side runtimes see it on every answer. The iOS native host keeps the same rule in
  * `GuguServerClock` (GuguIOSCloudBroker.swift).
+ *
+ * The same reading serves another machine's clock: a session host stamps its turns on its own clock, and a desktop
+ * viewing that session reads them against that host's clock (`hostNow`, apps/desktop/src/lib/devices/hostClocks.ts).
  */
-type ServerClock = {
-  /** The backend's clock now, in epoch ms. */
+/**
+ * Another clock read through answers: each answer says what that clock read (`at`, epoch ms, rounded down to `grain`
+ * ms) and when the request went out and the answer came back on this one. `now()` is that clock now, on this device.
+ */
+export type ClockReading = {
   now(): number
-  /** One answer: its `Date` header and the local times the request went out and the answer came back. */
-  observe(date: string | null | undefined, sentAt: number, receivedAt: number): void
+  observe(at: number, sentAt: number, receivedAt: number): void
 }
 
-function createServerClock(localNow: () => number = () => Date.now()): ServerClock {
+/** The intersection described above; `grain` is how coarse `at` is (1000 for an HTTP `Date`, 0 for a stamped ms). */
+export function createClockReading(grain: number, localNow: () => number = () => Date.now()): ClockReading {
   let low = 0
   let high = 0
   let known = false
   return {
     now: () => localNow() + (known ? (low + high) / 2 : 0),
-    observe(date, sentAt, receivedAt) {
-      const at = Date.parse(date ?? '')
+    observe(at, sentAt, receivedAt) {
       if (!Number.isFinite(at) || receivedAt < sentAt) return
       const from = at - receivedAt
-      const to = at + 1_000 - sentAt
+      const to = at + grain - sentAt
       if (known && from <= high && to >= low) {
         low = Math.max(low, from)
         high = Math.min(high, to)
@@ -45,6 +50,18 @@ function createServerClock(localNow: () => number = () => Date.now()): ServerClo
       }
     },
   }
+}
+
+type ServerClock = {
+  /** The backend's clock now, in epoch ms. */
+  now(): number
+  /** One answer: its `Date` header and the local times the request went out and the answer came back. */
+  observe(date: string | null | undefined, sentAt: number, receivedAt: number): void
+}
+
+function createServerClock(localNow: () => number = () => Date.now()): ServerClock {
+  const reading = createClockReading(1_000, localNow)
+  return { now: reading.now, observe: (date, sentAt, receivedAt) => reading.observe(Date.parse(date ?? ''), sentAt, receivedAt) }
 }
 
 const runtimeClock = createServerClock()

@@ -139,7 +139,7 @@ it('phone group long-press reuses all row actions and marks only the group and d
   await render(true)
   await hold(row())
   expect([...document.querySelectorAll('[role=menuitem]')].map(item => item.getAttribute('data-testid'))).toEqual([
-    'conversation-row-pin', 'conversation-row-mark-read', 'conversation-row-notifications', 'conversation-row-hide-chat', 'conversation-row-delete-chat',
+    'conversation-row-pin', 'conversation-row-mark-read', 'conversation-row-notifications', 'conversation-row-hide-chat',
   ])
   expect(state.select).not.toHaveBeenCalled()
   expect(state.open).not.toHaveBeenCalled()
@@ -153,7 +153,7 @@ it('phone group long-press keeps personal removal when the member cannot dissolv
   await render(true)
   await hold(row())
   expect(document.querySelector('[data-testid=conversation-row-hide-chat]')?.textContent).toContain('从列表隐藏')
-  expect(document.querySelector('[data-testid=conversation-row-delete-chat]')?.textContent).toContain('删除')
+  expect(document.querySelector('[data-testid=conversation-row-delete-chat]')).toBeNull()
   expect(chatService.getGroupChatSettings).not.toHaveBeenCalled()
   expect(readAction()).not.toBeNull()
   expect(document.querySelector('[data-testid=conversation-row-pin]')).not.toBeNull()

@@ -1,5 +1,4 @@
-import { onNativePublicationQueued, pendingNativePublications, saveNativePublication, nativeHistoryFloorCache, saveNativeHistoryFloor, type NativePublication, type NativePublicationContext, nativePublicationInputId } from './native-publication-journal';
-import { historyTime } from '@gugu/core/shared/conversationHistoryTime';
+import { onNativePublicationQueued, pendingNativePublications, saveNativePublication, type NativePublication, type NativePublicationContext, nativePublicationInputId } from './native-publication-journal';
 import { events } from '@main/lib/events';
 import { nativePersonalPublicationChannel } from '@shared/core/sessions/sessionEvents';
 import type { TimelineAfterResult } from '@gugu/session-core/session-record/contract';
@@ -12,40 +11,12 @@ export function onNativePublicationState(listener: (state: NativePublicationStat
   return () => { stateListeners.delete(listener); };
 }
 
-let currentHost: { failures(sessionId: string): string[]; context(sessionId: string): Promise<NativePublicationContext | null>; historyFloor?(sessionId: string): Promise<string | null> } | null = null;
+let currentHost: { failures(sessionId: string): string[]; context(sessionId: string): Promise<NativePublicationContext | null> } | null = null;
 export const nativePublicationFailures = (sessionId: string): string[] => currentHost?.failures(sessionId) ?? [];
 export function nativePublicationResult(sessionId: string, result: TimelineAfterResult): TimelineAfterResult {
   const failures = nativePublicationFailures(sessionId);
   return result.ok ? { ...result, batch: { ...result.batch, nativePublicationFailures: failures } }
     : { ...result, snapshot: { ...result.snapshot, nativePublicationFailures: failures } };
-}
-const readingFloors = new Map<string, Promise<string | null>>();
-export async function nativeConversationHistoryFloor(sessionId: string): Promise<string | null> {
-  const host = currentHost;
-  if (!host?.historyFloor) return null;
-  const owner = await host.context(sessionId);
-  if (!owner) return null;
-  const key = JSON.stringify([owner.ownerUserId, sessionId]);
-  if (readingFloors.has(key)) return readingFloors.get(key)!;
-  const read = (async () => {
-    const cached = nativeHistoryFloorCache(owner.ownerUserId, sessionId);
-    const sameOwner = async () => {
-      if (currentHost !== host || (await host.context(sessionId))?.ownerUserId !== owner.ownerUserId) throw new Error('Native history account changed while reading');
-    };
-    try {
-      const incoming = await host.historyFloor!(sessionId);
-      await sameOwner();
-      const floor = cached?.floor && (!incoming || historyTime(cached.floor) > historyTime(incoming)) ? cached.floor : incoming;
-      if (!cached || cached.floor !== floor) saveNativeHistoryFloor(owner.ownerUserId, sessionId, floor);
-      return floor;
-    } catch (error) {
-      await sameOwner();
-      if (cached && /fetch failed|failed to fetch|network|timeout/i.test(String(error))) return cached.floor;
-      throw error;
-    }
-  })().finally(() => { readingFloors.delete(key); });
-  readingFloors.set(key, read);
-  return read;
 }
 export async function nativePublicationContext(sessionId: string, requireOwner = false): Promise<NativePublicationContext | null> {
   const host = currentHost;
@@ -70,7 +41,6 @@ export function startNativeConversationPublicationHost(deps: {
   address(entry: NativePublication): Promise<{ chatId: string; agentUserId: string }>;
   publish(entry: NativePublication & { chatId: string; agentUserId: string }): Promise<{ accountRevision: string; already: boolean }>;
   failed(error: unknown): void;
-  historyFloor?(sessionId: string): Promise<string | null>;
 }) {
   if (currentHost) throw new Error('Native conversation publication host is already running');
   const denied = new Map<string, { sessionId: string; ids: string[] }>();

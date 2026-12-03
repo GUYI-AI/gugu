@@ -1,4 +1,3 @@
-import { clearedHistoryResult, historyClearEpoch } from '../../../packages/session-core/src/session-record/conversation-history-clear.ts'
 import { readdir, stat, realpath } from 'node:fs/promises'
 import { join, relative, isAbsolute } from 'node:path'
 import { createPiJsonlSource } from '../../../packages/session-core/src/session-record/sources/pi-jsonl.ts'
@@ -17,7 +16,7 @@ const timestamp = (value) => { const at = Date.parse(value); return Number.isFin
 const message = (key, at, text, role = 'user') => ({ key, ...(at === undefined ? {} : { at }), event: { kind: 'message', role, messageId: key, text } })
 
 /** Decode Pi's JSONL. The host journal supplies admitted inputs, real failures and interruption boundaries. */
-export function createPhoneTimelineRuntime({ root, store, authorize, historyFloor = async () => null, confirmations = () => [] }) {
+export function createPhoneTimelineRuntime({ root, store, authorize, confirmations = () => [] }) {
   const open = new Map()
   const hidden = new Map()
   const opening = new Map()
@@ -189,8 +188,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, historyFloo
   })
   const deliver = async (agent, read) => {
     const epoch = agent.contextEpoch
-    const floor = await historyFloor(agent)
-    const raw = read(await timeline(agent), floor)
+    const raw = read(await timeline(agent))
     const identify = turns => phoneInputIdentity(turns, jobsOf(agent), agent.inputIdentities?.epoch === agent.contextEpoch ? agent.inputIdentities.records : undefined)
     const value = Array.isArray(raw.turns) ? { ...raw, turns: identify(raw.turns) }
       : raw.ok === true && raw.batch ? { ...raw, batch: { ...raw.batch, turns: identify(raw.batch.turns) } }
@@ -198,7 +196,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, historyFloo
     // Recheck authorization and epoch after asynchronous file reads, before returning content.
     await checkAuthorization(agent)
     if (agent.contextEpoch !== epoch) throw failure('record_unreadable', '手机任务上下文已更新，请重新读取时间线')
-    return clearedHistoryResult(value, floor)
+    return value
   }
   const readable = async (agent, read) => {
     try { return await deliver(agent, read) }
@@ -213,7 +211,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, historyFloo
     async finish(agent, job) { await open.get(agent.sessionId)?.timeline.catchUp(); live.finish(agent, job) },
     reset(sessionId) { live.reset(sessionId); discard(open, sessionId); discard(hidden, sessionId) },
     async snapshot(agent, input) { pageSize(input); return readable(agent, (read) => { const result = read.getSnapshot({ limit: input.limit }); return input.trim ? trimSnapshotForTransport(result) : result }) },
-    async after(agent, input) { if (!input.cursor || typeof input.cursor.epoch !== 'string' || !Number.isSafeInteger(input.cursor.seq) || input.cursor.seq < 0) throw failure('invalid_args', '手机任务时间线游标无效'); return readable(agent, (read, floor) => { const suffix = floor ? historyClearEpoch(floor) : ''; const result = floor && !input.cursor.epoch.endsWith(suffix) ? { ok: false, reset: 'epoch_changed', snapshot: read.getSnapshot() } : read.getAfter(suffix ? { ...input.cursor, epoch: input.cursor.epoch.slice(0, -suffix.length) } : input.cursor); return input.trim ? trimAfterResultForTransport(result) : result }) },
+    async after(agent, input) { if (!input.cursor || typeof input.cursor.epoch !== 'string' || !Number.isSafeInteger(input.cursor.seq) || input.cursor.seq < 0) throw failure('invalid_args', '手机任务时间线游标无效'); return readable(agent, (read) => { const result = read.getAfter(input.cursor); return input.trim ? trimAfterResultForTransport(result) : result }) },
     async older(agent, input) { pageSize(input); if (typeof input.beforeTurnId !== 'string') throw failure('invalid_args', '请指定要往前读取的任务轮次'); return readable(agent, (read) => { const result = read.getOlder(input); return input.trim ? trimOlderForTransport(result) : result }) },
     async close() { closed = true; await Promise.allSettled([...opening.values()]); for (const { timeline } of [...open.values(), ...hidden.values()]) timeline.dispose(); open.clear(); hidden.clear(); live.clear() },
   }

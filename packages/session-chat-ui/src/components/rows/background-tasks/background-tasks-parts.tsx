@@ -205,10 +205,12 @@ export function BackgroundTasksList(props: {
   const commands = useCommands();
 
   // 单子挂着才数秒:收着时屏上没有跟着时间走的数(与原来那张卡「开着才跳」同一条)。
-  const [now, setNow] = createSignal(Date.now());
+  // Tasks are stamped on the session's machine: count on that clock (`conversationClock`).
+  const clock = () => commands().conversationClock?.() ?? Date.now();
+  const [now, setNow] = createSignal(clock());
   createEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    setNow(clock());
+    const timer = setInterval(() => setNow(clock()), 1000);
     onCleanup(() => clearInterval(timer));
   });
   // 后台命令不画时长:它的起点没记在调用上,❌ 为了对称编一个(原来那张卡同一条)。

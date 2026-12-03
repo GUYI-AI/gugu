@@ -1,5 +1,4 @@
 import { agentReceiptNote } from '../../../packages/core/src/shared/agentReceiptNote.ts'
-import { createPhoneConversationHistory } from './phone-conversation-history.mjs'
 import { archiveIdentity } from '../../../packages/core/src/cloud/agentIdentityRemoval.ts'
 import { SessionInputAdmissionError, sessionInputAdmission } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 import { archiveAgentRecord, agentsForOwner } from '../../../packages/core/src/local/state/agentOwner.ts'
@@ -201,8 +200,8 @@ function createPhoneCommandHandlers(host, createFromCommand) {
 }
 
 function createPhoneHostTimelines(host) {
-  const { root, store, ownerId } = host
-  return createPhoneTimelineRuntime({ root, store, historyFloor: createPhoneConversationHistory({ cloud: host.cloud, store, ownerId }), confirmations: (agent) => host.actions?.settlements?.(agent) ?? [], authorize: async (agent) => {
+  const { root, store } = host
+  return createPhoneTimelineRuntime({ root, store, confirmations: (agent) => host.actions?.settlements?.(agent) ?? [], authorize: async (agent) => {
     const proof = agent.dataProof ?? { groups: [], permissionRequirements: [] }
     const current = host.activeJob?.agentUserId === agent.agentUserId ? host.activeJob : null
     const inputs = Object.values(store.state.jobs).filter((job) => job.agentUserId === agent.agentUserId && (!job.contextEpoch || job.contextEpoch === agent.contextEpoch)).map((job) => job.inputDataProof).filter(Boolean)
