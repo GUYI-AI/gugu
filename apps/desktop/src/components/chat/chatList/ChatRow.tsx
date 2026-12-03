@@ -51,6 +51,8 @@ interface ChatRowProps {
   /** #2548 the desktop one list's layout: the bigger avatar, no time. */
   oneList?: boolean
   agentStatus?: AgentDisplayStatus
+  /** 我的 agent 回完一轮、它的会话还没看过(useDoneUnreadAgents):与聊天未读一样加粗。 */
+  agentDoneUnread?: boolean
   isActive: boolean
   draft?: string
   // @@@1787 移动触控放大(对齐 ContactsPanel.ContactRow 的 mobile 规格)
@@ -68,7 +70,7 @@ interface ChatRowProps {
 
 // @@@chat-row-memo - 一条消息只重画它那一行:props 只有这一行自己的数据(store 里没变的会话行是同一个对象,
 // 见 applyFetchedChatList 的结构共享) + 一份稳定的动作。❌ 每次渲染新建的闭包 / 对象 props —— 那会让一次更新重画整列。
-export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId }: ChatRowProps) {
+export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agentStatus, agentDoneUnread = false, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId }: ChatRowProps) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
   const menu = useRowContextMenu()
@@ -97,7 +99,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = fals
         data-unread-message-id={chat.first_unread?.message_id ?? undefined}
         selected={isActive}
         pinned={chat.is_pinned}
-        emphasis={unreadCount > 0 || newsDot}
+        emphasis={unreadCount > 0 || newsDot || agentDoneUnread}
         mobile={mobile}
         role="option"
         aria-selected={isActive}

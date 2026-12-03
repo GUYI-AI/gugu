@@ -44,6 +44,7 @@ import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { deepActiveElement } from '@renderer/features/sidebar/session-navigation-focus'
 import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
 import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
+import { useDoneUnreadAgents } from './chat/chatList/agentDoneUnread'
 import { chatIsAgent } from './chat/chatList/chatListRowModel'
 
 
@@ -189,6 +190,7 @@ export function ChatListPanel({
   // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
   // the peers of the private chats. A group row draws none, so its agent members are not followed here.
   const agentStatuses = useAgentDisplayStatuses(membership.agentIds)
+  const doneUnreadAgents = useDoneUnreadAgents()
   const shownAgent = useShownAgentStatus() // #7199 宿主闲时收回着的自己的 agent:不画睡团 / 「不在线」
   const [showGroupModal, setShowGroupModal] = useState<boolean | string>(false)
   const [showAddFriendModal, setShowAddFriendModal] = useState(false)
@@ -327,6 +329,7 @@ export function ChatListPanel({
         joinPos={join?.pos}
         joinOnScreen={join?.onScreen}
         agentStatus={rowAgentStatus(chat, identitiesById, agentStatuses, shownAgent)}
+        agentDoneUnread={chat.kind === 'dm' && doneUnreadAgents.includes(chat.peer_user_id ?? '')}
         isActive={chat.id === selectedChatId || chat.id === selectedTopicSource}
         mobile={mobile}
         draft={drafts[chat.id]}
