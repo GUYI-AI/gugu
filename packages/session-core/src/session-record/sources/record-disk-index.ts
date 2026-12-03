@@ -1,8 +1,9 @@
 import Database from 'better-sqlite3';
-import { randomUUID } from 'node:crypto';
-import { constants, copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { appendFileSync, closeSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { deserialize, serialize } from 'node:v8';
 
 export function sourceIndexUnavailable(): Error { return Object.assign(new Error('Record decoder index needs rebuilding'), { code: SOURCE_INDEX_UNAVAILABLE }); }
 import type { RecordEntry } from '../contract';
@@ -13,9 +14,10 @@ import { deliverInSlices, readSlices, SOURCE_INDEX_UNAVAILABLE } from './shared'
 export class RecordDiskIndex {
   private readonly db!: Database.Database;
   private readonly work: string;
-  private spool: Database.Database | null = null;
+  private spool = false;
   private generation?: string;
   private dirty = false;
+  private branched = false;
   private readonly statements = new Map<string, Database.Statement>();
   leaf: string | null = null;
   fresh = false;
@@ -40,6 +42,7 @@ export class RecordDiskIndex {
         if (saved.generation !== generation || !Number.isSafeInteger(saved.state?.revision)) throw sourceIndexUnavailable();
       }
       this.generation = generation;
+      this.branched = Boolean(this.db.prepare('SELECT 1 FROM forks LIMIT 1').get());
       this.db.exec('BEGIN');
     } catch (error) { this.db?.close(); rmSync(work, { recursive: true, force: true }); throw error; }
   }
@@ -71,9 +74,14 @@ export class RecordDiskIndex {
     const row = this.query('SELECT value FROM facts WHERE scope=? AND key=? AND revision<=? ORDER BY revision DESC LIMIT 1').get(scope, key, this.revision) as { value: string } | undefined;
     return row ? JSON.parse(row.value) as T : undefined;
   }
-  has(scope: string, key?: string): boolean {
-    return Boolean(key === undefined ? this.query('SELECT 1 FROM facts WHERE scope=? AND revision<=? LIMIT 1').get(scope, this.revision)
-      : this.query('SELECT 1 FROM facts WHERE scope=? AND key=? AND revision<=? LIMIT 1').get(scope, key, this.revision));
+  has(scope: string, key: string): boolean {
+    return Boolean(this.query('SELECT 1 FROM facts WHERE scope=? AND key=? AND revision<=? LIMIT 1').get(scope, key, this.revision));
+  }
+  visit(key: string): boolean {
+    const fresh = !key || this.query(`INSERT OR REPLACE INTO facts SELECT 'seen',?,'true',? WHERE NOT EXISTS
+      (SELECT 1 FROM facts WHERE scope='seen' AND key=? AND revision<=?)`).run(key, this.revision + 1, key, this.revision).changes > 0;
+    if (fresh) { this.revision++; this.dirty = true; }
+    return fresh;
   }
   keys(scope: string, revision = this.revision): string[] {
     return (this.query('SELECT key FROM facts WHERE scope=? AND revision<=? GROUP BY key ORDER BY MIN(rowid)').all(scope, revision) as { key: string }[]).map(row => row.key);
@@ -85,6 +93,7 @@ export class RecordDiskIndex {
   reset(keepForks = false): void {
     this.dirty = true; this.discardEntries();
     this.db.exec(`DELETE FROM facts; ${keepForks ? 'UPDATE forks SET met=0, opened=0' : 'DELETE FROM forks'};`);
+    if (!keepForks) this.branched = false;
     this.leaf = null; this.fresh = false; this.revision = 0;
   }
   restoreForks(): void {
@@ -94,7 +103,7 @@ export class RecordDiskIndex {
   }
   keep(node: RecordNode): boolean {
     this.dirty = true;
-    for (let after: string | null = null;;) {
+    for (let after: string | null = null; this.branched;) {
       const fork = this.query('SELECT at,met FROM forks WHERE (at=? OR parent=?) AND (? IS NULL OR at>?) ORDER BY at LIMIT 1')
         .get(node.id, node.parent, after, after) as { at: string; met: number } | undefined;
       if (!fork) break;
@@ -102,28 +111,39 @@ export class RecordDiskIndex {
       if (fork.at === node.id) { this.query('UPDATE forks SET opened=0 WHERE at=?').run(fork.at); this.put('forks', fork.at, { met: fork.met, opened: 0 }); }
       else if (!fork.met) { this.query('UPDATE forks SET met=1,opened=1 WHERE at=?').run(fork.at); this.put('forks', fork.at, { met: 1, opened: 1 }); }
     }
-    if (this.query('SELECT 1 FROM forks WHERE opened=1 LIMIT 1').get()) return false;
+    if (this.branched && this.query('SELECT 1 FROM forks WHERE opened=1 LIMIT 1').get()) return false;
     if (node.kind !== 'line' && node.parent !== null && this.leaf !== null && node.parent !== this.leaf
-      && !this.query('SELECT 1 FROM forks WHERE at=?').get(node.id)) {
-      this.query('INSERT INTO forks(at,parent) VALUES (?,?)').run(node.id, node.parent); this.fresh = true;
+      && (!this.branched || !this.query('SELECT 1 FROM forks WHERE at=?').get(node.id))) {
+      this.query('INSERT INTO forks(at,parent) VALUES (?,?)').run(node.id, node.parent); this.fresh = this.branched = true;
     }
     this.leaf = node.id;
     return true;
   }
   append(entries: RecordEntry[], owner = ''): void {
     if (!entries.length) return;
-    if (!this.spool) { this.spool = new Database(''); this.spool.exec(`PRAGMA cache_size=-1024; PRAGMA temp_store=FILE;
-      PRAGMA journal_mode=OFF; CREATE TABLE entries(id INTEGER PRIMARY KEY, owner TEXT, value TEXT); CREATE INDEX entry_owner ON entries(owner,id); BEGIN;`); }
-    this.spool.prepare('INSERT INTO entries(owner,value) VALUES (?,?)').run(owner, JSON.stringify(entries));
+    if (!this.spool) { mkdirSync(join(this.work, 'entries')); this.spool = true; }
+    const value = serialize(entries), header = Buffer.allocUnsafe(4);
+    header.writeUInt32LE(value.length);
+    appendFileSync(this.bodyFile(owner), Buffer.concat([header, value]));
   }
-  discardEntries(): void { this.spool?.close(); this.spool = null; }
+  private bodyFile(owner: string): string { return join(this.work, 'entries', createHash('sha256').update(owner).digest('hex')); }
+  discardEntries(): void { if (this.spool) rmSync(join(this.work, 'entries'), { recursive: true, force: true }); this.spool = false; }
   *batches(owner = '', after = 0, stopped = () => false): Generator<[number, RecordEntry[]]> {
-    while (this.spool && !stopped()) {
-      const row = this.spool.prepare('SELECT id,value FROM entries WHERE owner=? AND id>? ORDER BY id LIMIT 1').get(owner, after) as { id: number; value: string } | undefined;
-      if (!row) return;
-      after = row.id;
-      yield [after, JSON.parse(row.value) as RecordEntry[]];
-    }
+    if (!this.spool || !existsSync(this.bodyFile(owner))) return;
+    const file = openSync(this.bodyFile(owner), 'r'), header = Buffer.allocUnsafe(4);
+    try { while (this.spool && !stopped()) {
+      const got = readSync(file, header, 0, 4, after);
+      if (!got) return;
+      if (got !== 4) throw new Error('Incomplete record entry frame');
+      const value = Buffer.allocUnsafe(header.readUInt32LE());
+      for (let offset = 0; offset < value.length;) {
+        const read = readSync(file, value, offset, value.length - offset, after + 4 + offset);
+        if (!read) throw new Error('Incomplete record entry batch');
+        offset += read;
+      }
+      after += 4 + value.length;
+      yield [after, deserialize(value) as RecordEntry[]];
+    } } finally { closeSync(file); }
   }
   async drain(deliver: (entries: RecordEntry[]) => void, stopped: () => boolean, owner = '', after = 0): Promise<number> {
     const pause = readSlices();

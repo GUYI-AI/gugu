@@ -104,7 +104,7 @@ export class TailReader {
       if (!options?.openTail && endByteOffset > 0 && (await source.read(last, 0, 1, endByteOffset - 1) !== 1 || last[0] !== 10)) {
         throw new Error('JSONL prefix does not end at a record boundary');
       }
-      const buffer = new Uint8Array(Math.min(64 * 1024, endByteOffset));
+      const buffer = new Uint8Array(Math.min(1024 * 1024, endByteOffset));
       for (let position = 0; position < endByteOffset;) {
         if (this.stopped) return;
         const got = await source.read(buffer, 0, Math.min(buffer.length, endByteOffset - position), position);

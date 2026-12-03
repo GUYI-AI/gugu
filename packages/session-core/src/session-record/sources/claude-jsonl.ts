@@ -381,8 +381,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
 
   private decodeLine(record: Record<string, unknown>): RecordEntry[] {
     // A uuid already read (a continuation file copies its ancestors' lines) is not a new tree line.
-    const fresh = typeof record.uuid === 'string' && !this.index!.has('seen', record.uuid);
-    if (fresh) this.index!.revision++;
+    const fresh = typeof record.uuid === 'string' && this.index!.visit(record.uuid);
     const line = fresh ? claudeLine(record, this.index!.set('marks')) : null;
     const kept = line?.node ? this.index!.keep(line.node) : true;
     const entries = fresh ? this.decodeRecord(record) : [];
@@ -447,8 +446,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     const uuid = typeof record.uuid === 'string' ? record.uuid : null;
     // A continuation copies ancestor UUIDs unchanged.
     if (!uuid) return [];
-    if (!this.index!.has('seen') || record.subtype === 'compact_boundary') this.index!.put('anchors', uuid);
-    this.index!.put('seen', uuid);
+    if (this.lastUuid === null || record.subtype === 'compact_boundary') this.index!.put('anchors', uuid);
     this.lastUuid = uuid;
     if (!this.nativeChild && record.isSidechain === true) return [];
     if (!this.recordSnapshotLineage(record, uuid)) return [];
