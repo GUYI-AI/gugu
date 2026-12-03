@@ -4,6 +4,7 @@ import { applySnapshot, applyTimelineResult, emptyAgentWatchTimeline, prependOld
 import { sessionpageRecordStatusChannel, sessionpageSessionTimelineChannel } from '@shared/core/session-timeline/sessionTimelineEvents';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import { loadRetryDelay, recordWaitDelay } from '@/components/session-watch/record-wait';
+import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 
 export async function value<T>(result: Promise<{ ok: true; value: T } | { ok: false; error: { code: string; message: string } }>): Promise<T> {
   const next = await result;
@@ -14,6 +15,10 @@ export async function value<T>(result: Promise<{ ok: true; value: T } | { ok: fa
 /** The newest turns read when a page opens; older ones come a page at a time as the reader scrolls up. */
 const OLDER_PAGE = 100;
 const FIRST_PAGE = 50;
+
+function canLearnLocation(error: unknown): boolean {
+  return ['record_not_found', 'record_unreadable'].includes((error as { code?: string })?.code ?? '');
+}
 
 /**
  * A session page's history: the session's timeline, the one fold of its record (with the Gugu journal and the running
@@ -47,6 +52,7 @@ export class AcpTimelineFeed implements TimelineFeed {
   private generation = 0;
   private subscription: { id: string; stop: () => void } | null = null;
   private abandon: (() => void) | null = null;
+  private stopLocationWatch: (() => void) | null = null;
   /** Pages of this computer are whole: nothing is held back, nothing to read again. */
   readonly fillHeld = (): void => undefined;
 
@@ -56,6 +62,7 @@ export class AcpTimelineFeed implements TimelineFeed {
     /** A read the feed started itself (a new snapshot after a gap) failed. */
     private readonly failed: (error: unknown) => void,
     private readonly eventDriven: () => boolean = () => false,
+    private readonly locationReady: () => void = () => {},
   ) {}
 
   get opened(): boolean {
@@ -111,7 +118,11 @@ export class AcpTimelineFeed implements TimelineFeed {
       await value(this.host.sessionSubscribe({ conversationId, subscriptionId: id, cursor: null, terminalPatch: true, recordEvents: true }));
       if (generation === this.generation) await firstPush;
     } catch (error) {
-      if (generation === this.generation) { this.restart(); throw error; }
+      if (generation === this.generation) {
+        this.restart();
+        if (canLearnLocation(error)) this.watchReportedLocation();
+        throw error;
+      }
     } finally { if (generation === this.generation) this.abandon = null; }
   }
 
@@ -163,6 +174,8 @@ export class AcpTimelineFeed implements TimelineFeed {
   }
 
   private restart(): number {
+    this.stopLocationWatch?.();
+    this.stopLocationWatch = null;
     const generation = ++this.generation;
     this.abandon?.();
     this.abandon = null;
@@ -176,10 +189,17 @@ export class AcpTimelineFeed implements TimelineFeed {
     return generation;
   }
 
+  /** An old session learns its location on resume; one native observation wakes the existing reader. */
+  private watchReportedLocation(): void {
+    this.stopLocationWatch = onMachineEvent<{ sessionId: string; changes?: { nativeRecordPath?: true } }>(null, sessionChangedChannel, event => {
+      if (event.sessionId === this.sessionId && event.changes?.nativeRecordPath) void this.follow(true).then(() => { if (this.subscription) this.locationReady(); }).catch(this.failed);
+    });
+  }
+
   private apply(next: AgentWatchTimeline): void {
     // A batch of another generation, or one after a gap: what is held cannot be continued, read the snapshot again.
     if (next.needsSnapshot) {
-      void this.follow(true).catch(this.failed);
+      void this.follow(true).then(() => { if (this.subscription) this.locationReady(); }).catch(this.failed);
       return;
     }
     this.state = next;

@@ -72,3 +72,19 @@ it('keeps a pending input until its own live user message arrives', () => {
   expect(state.session.state.pendingPrompt).toBeNull();
   expect(state.transcript.state.activeTurnSnapshot?.items.map(item => item.id)).toEqual(['own']);
 });
+
+it('keeps the publication projection cache stable across unchanged timeline pushes, while denial and ACK invalidate it', () => {
+  const { state } = attach(null);
+  const empty = state.session.state.nativePublicationFailures;
+  state.session.setNativePublicationFailures([]);
+  expect(state.session.state.nativePublicationFailures).toBe(empty);
+  state.session.setNativePublicationFailures(['publication-one']);
+  const failed = state.session.state.nativePublicationFailures;
+  expect(failed).not.toBe(empty);
+  state.session.setNativePublicationFailures(['publication-one']);
+  expect(state.session.state.nativePublicationFailures).toBe(failed);
+  state.session.setNativePublicationFailures(['publication-two']);
+  expect(state.session.state.nativePublicationFailures).not.toBe(failed);
+  state.session.setNativePublicationFailures([]);
+  expect(state.session.state.nativePublicationFailures?.size).toBe(0);
+});

@@ -6,6 +6,7 @@ import { sessionStartupFailureCopy } from '@/session/renderer/features/sessions/
 import { authSessionFailureCopy } from './authSessionFailureCopy'
 
 const CONVERSATION_FAILURES = {
+  native_conversation_publication_denied: 'nativePublication.denied',
   dm_friendship_required: 'humanDm.friendshipRequired',
   conversation_delete_owner_required: 'conversationDelete.ownerRequired',
   conversation_dm_identity_unverified: 'conversationDelete.identityUnverified',
@@ -31,6 +32,7 @@ export function serverDenial(error: unknown): ServerDenial | null {
     .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
     .replace(/^Error:\s*/, '').split(/\r?\n/, 1)[0]!.trim()
     .replace(/^attachments\/[a-z-]+:\s*/, '')
+    .replace(/^Native personal-message publication failed:\s*/, '')
   return isServerDenial(line) ? line : null
 }
 

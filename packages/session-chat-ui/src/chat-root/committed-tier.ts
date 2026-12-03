@@ -16,6 +16,7 @@ export type CommittedBuild = {
   state: ChatState;
   source: readonly TranscriptTurn[];
   folds: Record<string, boolean>;
+  publicationFailures?: ReadonlySet<string>;
   units: ReturnType<typeof flattenTier>;
   indexById: ReadonlyMap<string, number>;
   dayKey: string | undefined;
@@ -29,7 +30,7 @@ function canAppendCommitted(
   folds: CommittedBuild['folds'],
 ): boolean {
   const old = previous.source;
-  return folds === previous.folds
+  return ctx.nativePublicationFailures === previous.publicationFailures && folds === previous.folds
     && next.length > old.length
     && (old.length === 0 || next[old.length - 1] === old[old.length - 1])
     // The previous acknowledgement stops being the latest when another turn arrives.
@@ -64,7 +65,7 @@ function appendCommittedTier(
   const indexById = new Map(previous.indexById);
   indexCommittedUnits(newUnits, indexById, previousUnits.length);
   return {
-    state, source: next, folds, units: appendActivityUnits(previousUnits, newUnits), indexById,
+    state, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units: appendActivityUnits(previousUnits, newUnits), indexById,
     dayKey: trailingDayKey(tail, previous.dayKey, ctx.latestTurnId), reseed: false,
   };
 }
@@ -86,7 +87,7 @@ export function buildCommittedTier(
   const indexById = new Map<string, number>();
   indexCommittedUnits(units, indexById);
   return {
-    state, source: next, folds, units, indexById,
+    state, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units, indexById,
     dayKey: trailingDayKey(next, undefined, ctx.latestTurnId),
     // Folding, prepending and tail replacement can all move units between numeric slots.
     reseed: previousUnits.some((unit, index) => units[index]?.id !== unit.id),

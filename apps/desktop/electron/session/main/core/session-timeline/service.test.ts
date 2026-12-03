@@ -157,6 +157,18 @@ vi.mock('@main/lib/events', () => ({
   },
 }));
 
+const publicationListeners = vi.hoisted(() => new Set<(event: { sessionId: string; failures: string[] }) => void>());
+vi.mock('../sessions/native-publication-host', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  onNativePublicationState: (listener: (event: { sessionId: string; failures: string[] }) => void) => {
+    publicationListeners.add(listener);
+    return () => { publicationListeners.delete(listener); };
+  },
+}));
+function publicationChanged(event: { sessionId: string; failures: string[] }): void {
+  for (const listener of publicationListeners) listener(event);
+}
+
 // 三家都是 runtime 注入 ⇒ 没有托管配置根。这里钉住那条事实，让用例不依赖真实插件表。
 vi.mock('@gugu/session-core/agents/plugins/helpers', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -405,6 +417,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
     syncTerminals: () => {},
     syncLiveReply: () => undefined,
     syncActiveTurn: () => undefined,
+    syncRuntime: () => undefined,
     syncQueuedPrompts: (prompts) => {
       queuedPrompts = prompts.map(({ id, text }) => ({ id, text }));
     },
@@ -1178,6 +1191,64 @@ describe('session timeline service', () => {
     expect(timeline.listenerCount()).toBe(0);
     emit({ ok: true, batch: { from: 3, cursor: { epoch: 'e1', seq: 4 }, turns: [], removedTurnIds: [], settlements: [] } });
     expect(events).toHaveLength(1);
+  });
+
+  it('pushes publication failure and ACK as view-only batches without changing the record cursor or items', async () => {
+    const { timeline } = makeTimeline();
+    service.setSessionTimelineFactory(async () => timeline);
+    const before = timeline.getSnapshot();
+    const pushed: Array<{ result: TimelineAfterResult }> = [];
+    await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'publication-watch', cursor: null }, event => pushed.push(event));
+    publicationChanged({ sessionId: 'another', failures: ['foreign'] });
+    expect(pushed).toEqual([]);
+    for (const failures of [['publication-one', 'input-one'], []]) {
+      publicationChanged({ sessionId: 'conv-1', failures });
+      expect(pushed.at(-1)?.result).toEqual({ ok: true, batch: { from: before.cursor.seq, cursor: before.cursor,
+        turns: [], removedTurnIds: [], settlements: [], nativePublicationFailures: failures } });
+    }
+    expect(timeline.getSnapshot()).toEqual(before);
+    service.unsubscribe('publication-watch');
+    expect(publicationListeners.size).toBe(0);
+    publicationChanged({ sessionId: 'conv-1', failures: ['late'] });
+    expect(pushed).toHaveLength(2);
+  });
+
+  it('keeps a publication notification contiguous when another listener emits it before this subscriber receives the advancing batch', async () => {
+    const { createSessionRecordSource, createSessionTimeline } = await import('@gugu/session-core/session-record');
+    const { applySnapshot, applyTimelineResult, emptyAgentWatchTimeline } = await import('../../../../../src/components/session-watch/agent-watch-store');
+    const root = await mkdtemp(join(tmpdir(), 'publication-cursor-'));
+    await writeFile(join(root, 'record.jsonl'), JSON.stringify({ type: 'user', uuid: 'q', parentUuid: null, sessionId: 'record',
+      timestamp: '2026-10-31T00:00:00Z', message: { id: 'q', role: 'user', content: [{ type: 'text', text: 'hello' }] } }) + '\n');
+    const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: 'record', roots: [root] }), { sessionId: 'conv-1' });
+    const before = timeline.getSnapshot();
+    let held = applySnapshot(emptyAgentWatchTimeline(), before);
+    const pushed: TimelineAfterResult[] = [];
+    const resets: unknown[] = [];
+    const stopEarlier = timeline.subscribe(before.cursor, () => {
+      publicationChanged({ sessionId: 'conv-1', failures: ['publication-one'] });
+    });
+    service.setSessionTimelineFactory(async () => timeline);
+    try {
+      await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'publication-interleaved', cursor: before.cursor }, event => {
+        pushed.push(event.result);
+        held = applyTimelineResult(held, event.result);
+        if (held.needsSnapshot) resets.push(held.needsSnapshot);
+      });
+      timeline.syncQueuedPrompts([{ id: 'q1', clientMessageId: 'c1', text: 'next' }]);
+      expect(resets).toEqual([]);
+      expect(pushed[0]).toMatchObject({ ok: true, batch: { from: before.cursor.seq, cursor: before.cursor, nativePublicationFailures: ['publication-one'] } });
+      expect(held.queuedPrompts.map(prompt => prompt.id)).toEqual(['q1']);
+      expect(held.cursor).toEqual(timeline.getCursor());
+      publicationChanged({ sessionId: 'conv-1', failures: [] });
+      expect(held.needsSnapshot).toBeNull();
+      expect(held.nativePublicationFailures).toEqual([]);
+      expect(held.queuedPrompts.map(prompt => prompt.id)).toEqual(['q1']);
+    } finally {
+      service.unsubscribe('publication-interleaved');
+      stopEarlier();
+      timeline.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('同一个 subscriptionId 再订阅会顶掉前一条,不留下双份监听', async () => {

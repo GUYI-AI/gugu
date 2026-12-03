@@ -9,7 +9,7 @@ import {
   type SessionState,
   type SessionSummary,
 } from '@gugu/session-core/acp';
-import type { PendingRequest } from '@gugu/session-core/session-record/contract';
+import type { PendingRequest, TimelineRuntime } from '@gugu/session-core/session-record/contract';
 import { permissionToPendingRequest } from '@gugu/session-core/session-record/live-requests';
 import { ReplicaState } from '@gugu/session-wire';
 import { z } from 'zod';
@@ -38,6 +38,33 @@ const sessionSummaryListSchema = z.record(z.string(), sessionSummarySchema);
 
 export type SessionStateWatch = { dispose(): void };
 
+/** The runtime's own state of a session, as the timeline carries it (`TimelineRuntime`); null when nothing reports on it. */
+export type RuntimeState = Omit<TimelineRuntime, 'activeTurnId'> | null;
+
+type LiveStateListener = (requests: PendingRequest[], queuedPrompts: QueuedPrompt[], liveReply: SessionLiveReply | null,
+  terminals: readonly TerminalState[], activeTurn?: TranscriptTurn | null, runtime?: RuntimeState) => void;
+
+function runtimeOf(state: SessionState): RuntimeState {
+  return {
+    lifecycle: state.lifecycle,
+    ...(state.failure ? { failure: state.failure } : {}),
+    generating: state.isGenerating,
+    ...(state.backgroundCommandTaskIds ? { backgroundCommandTaskIds: state.backgroundCommandTaskIds } : {}),
+    backgroundAgentCount: state.backgroundAgentCount,
+  };
+}
+
+/** A session the runtime lists as over (`closed`, `lost`): nothing runs in it any more. */
+function endedRuntimeOf(summary: SessionSummary): RuntimeState {
+  return {
+    lifecycle: summary.lifecycle,
+    ...(summary.failure ? { failure: summary.failure } : {}),
+    generating: false,
+    backgroundCommandTaskIds: [],
+    backgroundAgentCount: 0,
+  };
+}
+
 /**
  * 订阅一条会话的待答审批与排队提示。
  *
@@ -51,7 +78,7 @@ export type SessionStateWatch = { dispose(): void };
  */
 async function watchRunningSessionState(
   sessionId: string,
-  onChange: (requests: PendingRequest[], queuedPrompts: QueuedPrompt[], liveReply: SessionLiveReply | null, terminals: readonly TerminalState[], activeTurn?: TranscriptTurn | null) => void
+  onChange: LiveStateListener
 ): Promise<SessionStateWatch | null> {
   const client = await peekAcpRuntimeClient();
   if (!client) return null;
@@ -67,7 +94,7 @@ async function watchRunningSessionState(
     terminals = [];
   };
   const emitLatest = () => {
-    if (state) onChange(state.pendingPermissions.map(permissionToPendingRequest), state.queuedPrompts, state.isGenerating ? liveReplyOf(turn) : null, terminals, turn);
+    if (state) onChange(state.pendingPermissions.map(permissionToPendingRequest), state.queuedPrompts, state.isGenerating ? liveReplyOf(turn) : null, terminals, turn, runtimeOf(state));
   };
   const emit = (next: SessionState) => { state = next; emitLatest(); };
 
@@ -126,9 +153,17 @@ async function watchRunningSessionState(
       }
     );
   };
-  const detachSession = () => {
+  // The list changes with every session on this runtime: an ended session is told so once, not on each of them.
+  let toldEnded: string | null = null;
+  const detachSession = (ended: SessionSummary | undefined) => {
     const replica = session;
-    if (!replica) return;
+    const endedKey = ended ? JSON.stringify(endedRuntimeOf(ended)) : null;
+    if (!replica) {
+      if (ended && endedKey !== toldEnded) onChange([], [], null, [], null, endedRuntimeOf(ended));
+      toldEnded = endedKey;
+      return;
+    }
+    toldEnded = endedKey;
     session = null;
     state = null;
     turn = null;
@@ -137,15 +172,16 @@ async function watchRunningSessionState(
     activeTurn = null;
     if (active) void active.dispose();
     void replica.dispose();
-    onChange([], [], null, []);
+    onChange([], [], null, [], null, ended ? endedRuntimeOf(ended) : null);
   };
   // `sessions.list` 里有记录 ≠ 还活着:结束的会话留在表里、lifecycle 变 closed,它的 session.state
   // 已经没了(同一条判据见 live-options.ts 的 readConfig)。
   const follow = (list: Record<string, SessionSummary>) => {
-    const lifecycle = list[sessionId]?.lifecycle;
+    const summary = list[sessionId];
+    const lifecycle = summary?.lifecycle;
     const live = lifecycle !== undefined && lifecycle !== 'closed' && lifecycle !== 'lost';
-    if (live && !session) attachSession();
-    else if (!live && session) detachSession();
+    if (live && !session) { toldEnded = null; attachSession(); }
+    else if (!live) detachSession(lifecycle === undefined ? undefined : summary);
   };
 
   const sessions = new ReplicaState<Record<string, SessionSummary>>(
@@ -173,7 +209,7 @@ async function watchRunningSessionState(
 /** A timeline may open before its runtime, or survive a model switch that replaces that runtime. */
 export async function watchSessionState(
   sessionId: string,
-  onChange: (requests: PendingRequest[], queuedPrompts: QueuedPrompt[], liveReply: SessionLiveReply | null, terminals: readonly TerminalState[], activeTurn?: TranscriptTurn | null) => void
+  onChange: LiveStateListener
 ): Promise<SessionStateWatch> {
   let disposed = false;
   let generation = 0;
@@ -184,8 +220,8 @@ export async function watchSessionState(
     current = null;
     if (!disposed) onChange([], [], null, []);
     try {
-      const next = await watchRunningSessionState(sessionId, (requests, queue, reply, terminals, activeTurn) => {
-        if (!disposed && generation === own) onChange(requests, queue, reply, terminals, activeTurn);
+      const next = await watchRunningSessionState(sessionId, (requests, queue, reply, terminals, activeTurn, runtime) => {
+        if (!disposed && generation === own) onChange(requests, queue, reply, terminals, activeTurn, runtime);
       });
       if (disposed || generation !== own) next?.dispose();
       else current = next;

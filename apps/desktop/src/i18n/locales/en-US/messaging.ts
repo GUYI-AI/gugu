@@ -186,6 +186,7 @@ export default {
     "loadFailedRetry": "Retry",
     "loadFailedStale": "Could not load the latest messages. Showing messages loaded earlier.",
     "loadFailedTitle": "Could not load this chat",
+    "loadingMessages": "Loading messages…",
     "management": {
       "actionFailed": "{{action}} failed: {{reason}}",
       "clear": "Clear",

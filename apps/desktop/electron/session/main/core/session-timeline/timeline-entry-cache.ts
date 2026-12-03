@@ -23,6 +23,7 @@ export type TimelineEntry = {
   stopIndex?: () => void;
   /** The agent session whose record this timeline reads; null = journal only. */
   providerSessionId: string | null;
+  recordPath?: string;
   /** Out of the cache because the row moved to another record; disposed when its last holder lets go. */
   evicted?: boolean;
 };

@@ -137,11 +137,11 @@ vi.mock('@renderer/lib/acp/running-sessions', () => ({
 
 const attachment = vi.hoisted(() => ({ wait: null as Promise<void> | null, calls: vi.fn() }));
 vi.mock('@renderer/lib/acp/acp-session-attachment', () => ({
-  attachAcpSessionWhenReady: async (id: string, signal: AbortSignal) => {
+  attachAcpSessionWhenReady: async (id: string, signal: AbortSignal, options: { transcript: boolean }) => {
     attachment.calls(id);
     await attachment.wait;
     signal.throwIfAborted();
-    return (await import('@renderer/lib/acp/acp-live-session')).AcpLiveSession.create(id);
+    return (await import('@renderer/lib/acp/acp-live-session')).AcpLiveSession.create(id, options);
   },
 }));
 
@@ -173,7 +173,12 @@ const host = {
   storedPending: null as Promise<StoredPage> | null,
 };
 
-installAcpChatStoreHost();
+let nativeRecordChanged: ((data: unknown) => void) | undefined;
+installAcpChatStoreHost(undefined, (channel, receive) => {
+  if (channel !== 'session:changed') return () => {};
+  nativeRecordChanged = receive;
+  return () => { if (nativeRecordChanged === receive) nativeRecordChanged = undefined; };
+});
 timeline.read = async () => {
   host.storedReads += 1;
   if (host.storedFailure) throw host.storedFailure;
@@ -499,6 +504,23 @@ describe('#980 打开一条没在跑的会话', () => {
     store.releaseTranscript();
     expect(committedIds(store)).toEqual([]);
     expect(parse.parseBlocks('s0-m', 'a **parsed** reply'), 'parsed again: the old blocks were let go').not.toBe(blocks);
+    store.dispose();
+  });
+
+  it('#2075 resumes drawing an old history and attaches the live runtime when its native location arrives', async () => {
+    const { store } = storeFor({ providerId: 'codex', providerSessionId: 'native-old' });
+    host.storedFailure = Object.assign(new Error('native record not found'), { code: 'record_not_found' });
+    store.bootstrap();
+    await vi.waitFor(() => expect(store.loadError?.kind).toBe('history_unavailable'));
+    expect(nativeRecordChanged).toBeTypeOf('function');
+    host.storedFailure = null;
+    create.mockResolvedValue(liveSession());
+    running.set(store.sessionId, 'running');
+    nativeRecordChanged!({ sessionId: store.sessionId, changes: { nativeRecordPath: true } });
+    await vi.waitFor(() => expect(committedIds(store)).toEqual(['s0', 's1']));
+    await vi.waitFor(() => expect(store.session).not.toBeNull());
+    expect(store.loadError).toBeNull();
+    expect(life.start).not.toHaveBeenCalled();
     store.dispose();
   });
 

@@ -42,6 +42,7 @@ import {
   effectiveMessageVars,
   type MessageVars,
 } from './metrics';
+import { InputSendStatus, inputSendStatusHeight } from './InputSendStatus';
 import { UserMessageCard } from './UserMessageCard';
 import { estimateUserMessage, measureUserMessage } from './user-message-metrics';
 import { DELIVERY_VARS, DeliveryCard, estimateDelivery, measureDelivery } from './DeliveryCard';
@@ -171,6 +172,7 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
 export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage {
   return {
     ...normalizeMessage(item, ctx.deliveredMessage),
+    publicationFailed: !!ctx.nativePublicationFailures?.has(String(item._meta?.guguPublicationId ?? item._meta?.guguClientMessageId)),
     streaming: ctx.active && item.role === 'assistant' && !item.ownerNotification,
   };
 }
@@ -207,7 +209,7 @@ export function measureMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: Mes
   if (usesUserMessageMeasurement(item)) return measureUserMessage(item, ctx, baseVars);
 
   // assistant / thought
-  const footer = isFinalReply(item, ctx) ? vars.footerH : 0;
+  const footer = (isFinalReply(item, ctx) ? vars.footerH : 0) + inputSendStatusHeight(item);
   if (blocks.length === 0) {
     return ctx.theme.fonts.body.lineHeight + footer;
   }
@@ -291,6 +293,7 @@ function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Messa
       <StreamContext.Provider value={props.data.streaming ? streamAnimation : null}>
         <Show when={stack()}>{(s) => <BlockStackView node={s()} />}</Show>
       </StreamContext.Provider>
+      <Show when={props.data.publicationFailed}><InputSendStatus item={props.data} right={0} top={0} /></Show>
       <Show when={showFooter()}>
         <div class={footerRow} style={{ height: `${props.vars.footerH}px` }}>
           <CopyButton text={props.data.text} variant="inline" />
@@ -413,7 +416,7 @@ export const messageUnitDef = defineUnit<ChatMessage, MessageVars>({
     }
     if (item.role === 'user' || item.sentAttachment || item.sentAttachments || item.ownerNotification?.files?.length) return estimateUserMessage(item, ctx, baseVars);
     const lines = Math.max(1, Math.ceil(item.text.length / 60));
-    const footer = isFinalReply(item, ctx) ? vars.footerH : 0;
+    const footer = (isFinalReply(item, ctx) ? vars.footerH : 0) + inputSendStatusHeight(item);
     return proseLinesHeight(lines, ctx.theme) + footer;
   },
 
