@@ -213,13 +213,13 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
     abort = () => reject(signal?.reason ?? new Error('Codex preparation cancelled'));
     signal?.addEventListener('abort', abort, { once: true });
   });
-  const timedRequest = async (method: string, params: unknown, phase: 'initialize' | 'request') => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`Codex app-server ${phase} timed out`)), options.requestTimeoutMs ?? APP_SERVER_TIMEOUT_MS);
-    });
-    try { return await Promise.race([request(method, params), exited, aborted, timeout]); }
-    finally { clearTimeout(timer); }
+  const timedRequest = (method: string, params: unknown, phase: 'initialize' | 'request') => {
+    const timeout = Promise.withResolvers<never>();
+    const timer = setTimeout(() => timeout.reject(new Error(`Codex app-server ${phase} timed out`)), options.requestTimeoutMs ?? APP_SERVER_TIMEOUT_MS);
+    const response = Promise.race([request(method, params), exited, aborted, timeout.promise]);
+    const clearTimer = () => clearTimeout(timer);
+    void response.then(clearTimer, clearTimer);
+    return response;
   };
   try {
     if (options.processObserver) await options.processObserver.spawned(child.pid ?? 0);
@@ -227,7 +227,7 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
     child.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n');
     const server: CodexAppServer = { initialized, request: async (method, params) => {
       signal?.throwIfAborted();
-      return timedRequest(method, params, 'request');
+      return await timedRequest(method, params, 'request');
     } };
     for (const expected of options.verifyThreads ?? []) {
       const response = await server.request('thread/read', { threadId: expected.id, includeTurns: false });
