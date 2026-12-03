@@ -5,11 +5,12 @@ import { FileMark, IconGlobe } from '@session-chat/components/primitives/icons';
 import { defineUnit } from '@session-chat/core/units';
 import type { MeasureCtx } from '@session-chat/core/define';
 import { useChatTranslator } from '@session-chat/localization';
-import type { TurnOutput, TurnOutputsItem } from '@session-chat/model';
+import type { ImageOrFileOutput, TurnOutput, TurnOutputsItem } from '@session-chat/model';
 import { openedOutputLook } from '@session-chat/state/opened-outputs';
 import { OutputRowEnd } from '../file-change-summary/file-change-controls';
 import { conversationColumnWidth } from '../message/metrics';
 import * as css from './turn-outputs.css';
+import { TranscriptionTile } from './transcription-tile';
 
 const widthOf = (ctx: MeasureCtx) => ctx.theme.layout.agentConversation ? conversationColumnWidth(ctx.width) : ctx.width;
 const columnsOf = (width: number) => Math.max(1, Math.min(css.MAX_COLUMNS, Math.floor((width + css.GAP) / (css.SIZE + css.GAP))));
@@ -37,6 +38,19 @@ export const turnOutputsUnitDef = defineUnit<TurnOutputsItem, Record<string, nev
 });
 
 function OutputTile(props: { output: () => TurnOutput; index: number; animate: boolean; imageName: string }) {
+  const transcription = () => { const output = props.output(); return output.kind === 'transcription' ? output : undefined; };
+  const imageOrFile = () => { const output = props.output(); return output.kind !== 'transcription' ? output : undefined; };
+  return (
+    <div class={css.tile} data-output-id={props.output().id} data-state={transcription()?.status ?? props.output().kind}
+      data-generated={imageOrFile()?.generated ? '' : undefined} data-animate={props.animate ? '' : undefined}
+      style={{ '--output-delay': `${Math.min(props.index, 4) * 65}ms` }}>
+      <Show when={transcription()}>{output => <TranscriptionTile output={output()} />}</Show>
+      <Show when={imageOrFile()}>{output => <ImageOrFileTile output={output} animate={props.animate} imageName={props.imageName} />}</Show>
+    </div>
+  );
+}
+
+function ImageOrFileTile(props: { output: () => ImageOrFileOutput; animate: boolean; imageName: string }) {
   const t = useChatTranslator();
   const commands = useCommands();
   const result = () => props.output();
@@ -78,8 +92,7 @@ function OutputTile(props: { output: () => TurnOutput; index: number; animate: b
     else if (output && !reason()) commands().onOpenOutput?.({ output, itemId: id });
   };
   return (
-    <div class={css.tile} data-output-id={result().id} data-state={result().kind} data-generated={result().generated ? '' : undefined}
-      data-animate={props.animate ? '' : undefined} style={{ '--output-delay': `${Math.min(props.index, 4) * 65}ms` }}>
+    <>
       <button data-pane-opener="" class={css.surface} type="button" disabled={!canOpen()}
         title={reason() || status() || name()}
         aria-label={canOpen() ? t('transcript.outputOpenLabel', { name: name() }) : undefined} onClick={open}>
@@ -97,6 +110,6 @@ function OutputTile(props: { output: () => TurnOutput; index: number; animate: b
       </button>
       <Show when={opened()}>{output => <span class={css.menu}><OutputRowEnd output={output()} itemId={result().id}
         name={name()} canOpen={canOpen()} /></span>}</Show>
-    </div>
+    </>
   );
 }

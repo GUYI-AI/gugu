@@ -2,6 +2,7 @@ import { toolCallName } from '@gugu/session-core/acp/client';
 import type { ChatItem, FileChangeSummaryItem, ToolStatus, TurnOutput, TurnOutputsItem } from '../model';
 import { isListedInSummary } from './file-change-summary';
 import { openedFilePath, type OpenedEntry } from './opened-outputs';
+import { transcriptionOutputs } from './transcription-output';
 
 function imageOutputStatus(status: ToolStatus, active: boolean, cancelled: boolean) {
   if (status === 'running') {
@@ -34,6 +35,7 @@ export function turnOutputs(
       outputs.push({ id: `${item.id}:opened`, kind: 'opened', output: file });
     }
     if (!('toolCallId' in item)) return;
+    outputs.push(...transcriptionOutputs(item, active, cancelled));
     const generated = toolCallName(item) === 'image_gen.imagegen';
     const screenshot = item.kind === 'mcp-tool-call' && item.server === 'browser_use' && item.tool === 'browser_take_screenshot';
     // Inspection images belong to the tool row. Only declared output tools get tiles.
