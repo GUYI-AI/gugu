@@ -107,7 +107,6 @@ export type { SessionTimelineFactory } from './record-timeline';
 export { locateRow, readSessionRow, setConnectionConfigRootResolver } from './session-rows';
 export type { ConnectionConfigRootResolver } from './session-rows';
 export { subscribe, subscribePreview, unsubscribe, unsubscribeAll } from './subscriptions';
-export { syncAsked } from './asked-sync';
 export { sessionHasRecordedTurn } from './recorded-turn';
 export type { SessionTimelineFailure, SessionTimelineResult } from './timeline-entries';
 
@@ -868,7 +867,7 @@ export async function updateSession(
       await renameSession(row.id, input.title);
     }
     if (typeof input.pinned === 'boolean') {
-      const { setSessionPinned } = await import('@main/core/sessions/setSessionPinned');
+      const { setSessionPinned } = await import('@main/core/sessions/session-pin-write');
       await setSessionPinned(row.id, input.pinned);
     }
     if (input.archived === true) {
