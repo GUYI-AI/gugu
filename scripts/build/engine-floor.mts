@@ -1,8 +1,7 @@
 // @@@engine-floor - the oldest browser engine the shipped renderer runs on. One number, read by:
 //   - vite.config.mts `build.target` and, through it, `build.cssTarget`: JS syntax is lowered to it, and lightningcss
 //     (the CSS minifier) writes an sRGB declaration ahead of every oklch()/lab() color for engines that lack them,
-//   - apps/desktop/index.html's first inline script (an engine below it gets a plain "update" page, not the app),
-//     which runs the `probe` of the API that sets the floor (tests/unit/desktop/engineFloorGate.test.ts pins this),
+//   - the inline engine-floor-gate.html shared by both HTML entries, which runs the probes below before any module,
 //   - apps/desktop/src/lib/engine-polyfills.ts: imports exactly the `polyfill` modules below, a standard core-js module
 //     wherever core-js has one (the same test keeps the two lists equal),
 //   - scripts/checks/check-engine-floor.mts (the built bundle may call nothing newer, beyond the polyfilled and the
@@ -17,7 +16,7 @@ export interface EngineApi {
   safari: number
   /** The module that supplies it on older engines, as engine-polyfills.ts imports it (it imports exactly these). */
   polyfill?: string
-  /** The expression index.html's gate evaluates to tell whether the engine has it (only the floor-setting API needs one). */
+  /** The expression the inline startup gate evaluates for a capability that sets the engine floor. */
   probe?: string
   /** Uses that do not raise the floor: they test for the API first, are lowered at build time, or an older engine only
    * loses polish. Say which. */
@@ -25,9 +24,12 @@ export interface EngineApi {
 }
 
 export const ENGINE_APIS: Record<string, EngineApi> = {
-  // The floor. Tailwind's theme, preflight and utilities live in @layer blocks; an engine without @layer drops all of them
+  // Chrome floor. Tailwind's theme, preflight and utilities live in @layer blocks; an engine without @layer drops all of them
   // (measured on Chromium 95 and 91: the app runs and sends, but buttons, chips and the composer lose their styles).
   '@layer': { pattern: /@layer\b/g, chrome: 99, safari: 15.4, probe: 'window.CSSLayerBlockRule' },
+  // Safari floor. Startup chunks use lookbehind, and rendered links use native user activation.
+  'RegExp lookbehind': { pattern: /\(\?<([=!])/g, chrome: 62, safari: 16.4, probe: "new RegExp('(?<=a)b')" },
+  'Navigator.userActivation': { pattern: /\bnavigator\.userActivation\b/g, chrome: 72, safari: 16.4, probe: 'navigator.userActivation' },
   // Measured on Chromium 99–104: every phone surface reads right without these. Phone CSS is written without them
   // (phone-composer.css, phone-look.css, phone-chat-dock.css, phone-composer-controls.css, phoneMessageMenu.css; the
   // composer root states its layout containment itself).
@@ -101,6 +103,6 @@ export const ENGINE_APIS: Record<string, EngineApi> = {
 }
 
 /** The floor itself. Raise or lower it here only; the gate probe, build target and bundle check follow. */
-export const ENGINE_FLOOR = { chrome: 99, safari: 15.4 }
+export const ENGINE_FLOOR = { chrome: 99, safari: 16.4 }
 
 export const ENGINE_FLOOR_BUILD_TARGET = [`chrome${ENGINE_FLOOR.chrome}`, `safari${ENGINE_FLOOR.safari}`]
