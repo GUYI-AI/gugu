@@ -42,7 +42,8 @@ async function identify(rows: readonly DmRow[], scope: LegacyDmScope): Promise<L
     if (!members.includes(scope.ownerUserId) || members.length > 2) return [];
     const peerId = members.find(id => id !== scope.ownerUserId);
     const peer = identities.find(identity => identity.id === peerId) ?? null;
-    if (peer?.type === 'human' || assistants.has(peerId ?? '')) return [];
+    // Its old live-chat exclusion must not hide the retired assistant after it has been archived.
+    if (peer?.type === 'human' || assistants.has(peerId ?? '') && !peer?.session_archived_at) return [];
     if (peer && (peer.type !== 'agent' || peer.owner_user_id !== scope.ownerUserId)) return [];
     if (scope.agentUserId && (peerId !== scope.agentUserId || !peer)) return [];
     return [{ id: row.id, publicId: row.public_id, name: row.name ?? peer?.display_name ?? null,
