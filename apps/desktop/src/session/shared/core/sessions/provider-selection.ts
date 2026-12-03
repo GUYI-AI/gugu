@@ -168,9 +168,7 @@ export function resolveSessionProviderSelection({
     };
   }
 
-  const candidates = [providerOverride, rememberedProviderId, defaultProviderId].filter(
-    (id): id is AgentProviderId => id !== null && id !== undefined
-  );
+  const candidates = [providerOverride, rememberedProviderId, defaultProviderId].filter((id) => id != null);
   /** 记忆/设置里那个在这里开不了会话,且换一个也换不出来 —— 这时才出声。 */
   const leglessNotice = (): SessionProviderSelection => {
     const legless = candidates.find((id) => isKnown(id) && !hasSessionpageLegHere(id)) ?? null;
@@ -212,7 +210,7 @@ export function resolveSessionProviderSelection({
   const selectableHere = [...new Set(sessionpageProviderIds.filter(isSelectable))];
   const fallback =
     PREFERRED_SESSION_PROVIDERS.find((id) => selectableHere.includes(id)) ??
-    selectableHere[0] ??
+    selectableHere.at(0) ??
     null;
   // chosenByUser=false:这是我方猜的,❌ 不许被记成「用户上次用过的」。
   if (fallback) {

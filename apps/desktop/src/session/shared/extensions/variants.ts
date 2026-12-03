@@ -25,6 +25,6 @@ export interface ForkBehind { upstream: string; behind: number; commit: string }
 export function forkBehind(base: string, versions: readonly MarketIndexVersion[]): ForkBehind | null {
   const newer = versions.filter((row) => !row.yanked && compareExtensionVersions(row.version, base) > 0)
     .sort((a, b) => compareExtensionVersions(b.version, a.version));
-  const latest = newer[0];
+  const latest = newer.at(0);
   return latest ? { upstream: latest.version, behind: newer.length, commit: latest.source.commit } : null;
 }
