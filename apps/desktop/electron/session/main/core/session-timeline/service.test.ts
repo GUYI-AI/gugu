@@ -1180,6 +1180,26 @@ describe('session timeline service', () => {
     expect(events).toHaveLength(1);
   });
 
+  it('pushes publication failure and ACK as view-only batches without changing the record cursor or items', async () => {
+    const { timeline } = makeTimeline();
+    service.setSessionTimelineFactory(async () => timeline);
+    const before = timeline.getSnapshot();
+    const pushed: Array<{ result: TimelineAfterResult }> = [];
+    await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'publication-watch', cursor: null }, event => pushed.push(event));
+    const { nativePublicationStateChannel } = await import('@shared/core/sessions/sessionEvents');
+    broadcast(nativePublicationStateChannel.name, { sessionId: 'another', failures: ['foreign'] });
+    expect(pushed).toEqual([]);
+    for (const failures of [['publication-one', 'input-one'], []]) {
+      broadcast(nativePublicationStateChannel.name, { sessionId: 'conv-1', failures });
+      expect(pushed.at(-1)?.result).toEqual({ ok: true, batch: { from: before.cursor.seq, cursor: before.cursor,
+        turns: [], removedTurnIds: [], settlements: [], nativePublicationFailures: failures } });
+    }
+    expect(timeline.getSnapshot()).toEqual(before);
+    service.unsubscribe('publication-watch');
+    broadcast(nativePublicationStateChannel.name, { sessionId: 'conv-1', failures: ['late'] });
+    expect(pushed).toHaveLength(2);
+  });
+
   it('同一个 subscriptionId 再订阅会顶掉前一条,不留下双份监听', async () => {
     const { timeline } = makeTimeline();
     service.setSessionTimelineFactory(async () => timeline);

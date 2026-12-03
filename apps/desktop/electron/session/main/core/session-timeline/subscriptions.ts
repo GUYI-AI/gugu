@@ -1,3 +1,4 @@
+import { nativePublicationResult } from '../sessions/native-publication-host';
 import {
   type RecordCursor,
   type SessionpageSessionEvent,
@@ -7,7 +8,7 @@ import { tapMainEvents } from '@main/lib/events';
 import { onNativeMessagePreviewChanged } from './native-preview-events';
 import { log } from '@main/lib/logger';
 import {
-  sessionChangedChannel,
+  sessionChangedChannel, nativePublicationStateChannel,
 } from '@shared/core/sessions/sessionEvents';
 import { readSessionRow, recordReadable } from './session-rows';
 import { acquire, entries, evict, fail, onRecordSourceFailed, release, type SessionTimelineResult, type TimelineEntry } from './timeline-entries';
@@ -100,7 +101,7 @@ export async function subscribe(
     try {
       unsubscribeTimeline = entry.timeline.subscribe(cursor ?? (input.recordEvents ? { epoch: 'initial-record', seq: 0 } : null), (result) => {
         if (stopped) return;
-        emit({ subscriptionId, result });
+        emit({ subscriptionId, result: nativePublicationResult(input.conversationId, result) });
       }, { terminalPatch: input.terminalPatch === true });
     } catch (error) {
       release(entry);
@@ -123,6 +124,14 @@ export async function subscribe(
   // follow it. A cursor from no epoch of the new timeline makes it answer with a reset and a whole snapshot, which the
   // viewer swaps in for what it holds.
   stopFollow = tapMainEvents((channel, data) => {
+    if (channel === nativePublicationStateChannel.name && attached && !stopped) {
+      const event = data as { sessionId: string; failures: string[] };
+      if (event.sessionId === input.conversationId) {
+        const cursor = attached.timeline.getCursor();
+        emit({ subscriptionId, result: { ok: true, batch: { from: cursor.seq, cursor, turns: [], removedTurnIds: [], settlements: [], nativePublicationFailures: event.failures } } });
+      }
+      return;
+    }
     if (channel !== sessionChangedChannel.name || !attached) return;
     const { sessionId, changes } = data as { sessionId?: string; changes?: { providerSessionId?: unknown; nativeRecordPath?: true } };
     if (sessionId !== input.conversationId) return;
