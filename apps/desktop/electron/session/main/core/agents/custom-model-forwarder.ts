@@ -109,7 +109,7 @@ async function forward(request: IncomingMessage, response: ServerResponse, token
 
   url.searchParams.delete('key');
   const endpoint = target.endpoint.replace(/\/$/, '');
-  const suffix = route[3] ?? '';
+  const suffix = route[3];
   const path = forwardPath(endpoint, suffix, gemini);
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${endpoint}${path}${url.search}`),

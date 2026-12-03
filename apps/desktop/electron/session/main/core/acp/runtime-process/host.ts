@@ -70,7 +70,6 @@ import { stripUntrustedSessionAuthority, trustedPlatformInputPatch } from './ses
 import { withSessionBrowserEnv } from '../../pty/server-browser-env';
 import { cancelAppSessionCalls } from '../../sessions/app-session-calls';
 
-export { mergeTrustedSessionMeta, stripUntrustedSessionAuthority } from './session-meta';
 
 import { withTerminalOutputNegotiation } from './terminal-output-negotiation';
 
@@ -344,7 +343,7 @@ export async function getAcpRuntimeClient(): Promise<AcpRuntimeClient> {
   return (await initializeAcpRuntimeProcess()).client;
 }
 
-export type AcpWorkerLease = {
+type AcpWorkerLease = {
   client: AcpRuntimeProcessClient;
   running(): boolean;
   onGone(listener: (cause: string) => void): () => void;

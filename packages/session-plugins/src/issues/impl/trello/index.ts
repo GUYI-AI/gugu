@@ -20,7 +20,7 @@ import { toIssueData } from './mapper';
 
 const TRELLO_CARD_FIELDS = 'name,desc,url,shortLink,dateLastActivity';
 
-export async function searchIssues(
+async function searchIssues(
   host: ConnectedIntegrationHostContext,
   opts: IssueSearchOpts
 ): Promise<IssueListResult> {
@@ -55,7 +55,7 @@ export async function searchIssues(
   }
 }
 
-export async function getIssue(
+async function getIssue(
   host: ConnectedIntegrationHostContext,
   opts: IssueGetOpts
 ): Promise<IssueGetResult> {

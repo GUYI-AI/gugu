@@ -16,7 +16,6 @@ import { notifyHostTheme, readEffectiveHostTheme, readThemePreference, writeThem
 import { THEME_PACK_CSS_KEY, THEME_PACK_SLOTS_KEY, THEME_PACK_STYLE_ID } from './theme-pack-ids';
 import { packModes, themePackStylesheet, type ThemeMode, type ThemePack } from './theme-packs';
 
-export { THEME_PACK_CSS_KEY, THEME_PACK_SLOTS_KEY, THEME_PACK_STYLE_ID };
 const IMPORTED_KEY = 'app-theme-packs-imported';
 
 /** 内置七族的上游配色:数据文件,由 scripts/theme-packs/generate-builtin-theme-packs.ts 从上游 .vsix 生成,❌ 手改。 */

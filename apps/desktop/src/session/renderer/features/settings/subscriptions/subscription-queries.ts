@@ -21,7 +21,7 @@ async function readPlan(machine: string | null, providerId: string): Promise<Sub
   return result.data;
 }
 
-export async function readUsage(machine: string | null, providerId: string, force: boolean, connectionId?: string): Promise<SubscriptionUsageReading> {
+async function readUsage(machine: string | null, providerId: string, force: boolean, connectionId?: string): Promise<SubscriptionUsageReading> {
   const result = await (await getAgentConfigRuntimeClient(machine)).readSubscriptionUsage({ providerId, force, connectionId });
   if (!result.success) throw new Error(errorText(result.error));
   return result.data;

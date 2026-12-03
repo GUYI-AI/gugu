@@ -865,6 +865,12 @@ describe('turnProcessLabel', () => {
   it('now 比起点还早(时钟往回跳)⇒ 0s,❌ 负数', () => {
     expect(turnProcessLabel({ live: true, startedAt: 10_000 }, 9_000, t)).toBe('Worked for 0s');
   });
+  it('启动中:带上在哪一步;没有步骤或在连模型服务时只说那一句', () => {
+    expect(turnProcessLabel({ live: true, starting: 'starting:engine', startedAt: 10_000 }, 26_400, t)).toBe('Starting · starting engine');
+    expect(turnProcessLabel({ live: true, starting: 'restoring:session' }, 26_400, t)).toBe('Restoring · opening session');
+    expect(turnProcessLabel({ live: true, starting: 'restoring' }, 26_400, t)).toBe('Restoring');
+    expect(turnProcessLabel({ live: true, starting: 'connecting' }, 26_400, t)).toBe('Connecting to Gugu model service');
+  });
 });
 
 describe('tool-only completion reading (#7324)', () => {

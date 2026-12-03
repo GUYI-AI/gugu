@@ -1,4 +1,4 @@
-export const MAX_SESSION_NAME_LENGTH = 64;
+const MAX_SESSION_NAME_LENGTH = 64;
 
 export const liveTransformSessionName = (input: string): string =>
   input.toLowerCase()

@@ -1,7 +1,6 @@
 import { egress } from '@gugu/core/shared/egress';
 import { appsService } from '@main/core/apps/apps-root';
-import { githubDefaultCredential } from '@main/core/github/accounts/github-token-vault-instance';
-import { hostPasswordVault } from '@main/core/password-vault/host-password-vault';
+import { defaultAppGitHubCredential, hostPasswordVault } from '../session-extension-services';
 import { createAppCredentials } from './app-credentials';
 import { invokeInEmbedder } from './app-bridge-relay';
 import { APP_CHOOSE_CREDENTIAL_METHOD } from '@shared/extensions/host-actions';
@@ -15,6 +14,6 @@ export const appCredentials = createAppCredentials({
   secret: (credentialId) => hostPasswordVault.secret(credentialId),
   save: (input) => hostPasswordVault.save(input),
   ask: (page, ask) => invokeInEmbedder(page.embedderId, APP_CHOOSE_CREDENTIAL_METHOD, ask).then(() => undefined),
-  connectorDefault: githubDefaultCredential,
+  connectorDefault: defaultAppGitHubCredential,
   fetch: (url, init) => egress.fetch(url, init),
 });

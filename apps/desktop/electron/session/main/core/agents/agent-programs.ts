@@ -66,10 +66,11 @@ export function foldAgentPrograms(
   parts: AgentProgramPart[],
   statusOf: (dependencyId: string) => AgentInstallationStatus | undefined,
 ): AgentInstallationStatus | undefined {
-  const [main, ...companions] = parts;
+  const main = parts.at(0);
   if (!main) return undefined;
+  const hasCompanions = parts.length > 1;
   const mainStatus = statusOf(main.dependencyId);
-  if (companions.length === 0 || !mainStatus) return mainStatus;
+  if (!hasCompanions || !mainStatus) return mainStatus;
 
   const programs = parts.map((part) => programStatus(part, statusOf(part.dependencyId)));
   const legReadings: Partial<Record<SessionpageLeg, InstallationReading>> = {};

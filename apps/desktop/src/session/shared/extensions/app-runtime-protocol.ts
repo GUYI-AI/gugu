@@ -202,7 +202,7 @@ export interface AppWhere {
 }
 
 /** What a workspace id names: a session's working copy, or a group's folder on one device. */
-export type WorkspaceTarget = { session: string } | { folder: { deviceId: string; path: string } };
+type WorkspaceTarget = { session: string } | { folder: { deviceId: string; path: string } };
 
 /**
  * A file, named so that where it lives is said: a working-copy file by its workspace and its path there (`id`, or `name`
@@ -960,7 +960,7 @@ class Writer {
 }
 
 /** What main needs to know about one frame. `null` for bytes that are not a keyed frame. */
-export interface FrameHead {
+interface FrameHead {
   key: string;
   type: number;
   /** Sync frames only: the Yjs handshake step or update kind. */

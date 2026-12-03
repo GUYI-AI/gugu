@@ -27,7 +27,7 @@ function setup() {
   const globals = { startQuestionCardSync, onElectronCloudAnswer, readAuth: getAuth, makeChatClient, createLogger, app }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const questionCardSync = startDesktopQuestionCardSync(')
-  const end = source.indexOf('let primaryGuguMcpHost:', start)
+  const end = source.indexOf('const stableMcpPersistence =', start)
   if (start < 0 || end < 0) throw new Error('Missing desktop question card wiring')
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },

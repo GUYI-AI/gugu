@@ -3,9 +3,9 @@ import type { IDisposable } from '@gugu/session-shared';
 import parcelWatcher from '@parcel/watcher';
 import type { WatchEvent } from '../api';
 import { createFseventsSubscribe } from './fsevents-transport';
+import { MAX_RESUBSCRIBE_DELAY_MS, RESUBSCRIBE_DELAY_MS } from './retry-delays';
 
-export const RESUBSCRIBE_DELAY_MS = 250;
-export const MAX_RESUBSCRIBE_DELAY_MS = 30_000;
+export { MAX_RESUBSCRIBE_DELAY_MS, RESUBSCRIBE_DELAY_MS } from './retry-delays';
 const RESYNC_DELAY_MS = 250;
 const NATIVE_UNSUBSCRIBE_TIMEOUT_MS = 5_000;
 
@@ -18,7 +18,7 @@ export type ParcelSubscribeFn = typeof parcelWatcher.subscribe;
  * fsevents-transport.ts 的注释与 #3051/#3061/#3318）,而 kqueue 按未忽略 entry 数逐个开 fd ——
  * 监听一个目录的代价由用户磁盘里有多少东西决定,没有上界。换传输是为了把它拉回常数。
  */
-export const defaultSubscribeFn: ParcelSubscribeFn =
+const defaultSubscribeFn: ParcelSubscribeFn =
   process.platform === 'darwin'
     ? (createFseventsSubscribe() as ParcelSubscribeFn)
     : parcelWatcher.subscribe;

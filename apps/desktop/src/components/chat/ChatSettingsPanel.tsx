@@ -1,3 +1,4 @@
+import { useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsEntryHint'
 import { useEffect, useState } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useChatStore } from '@/store/chatContext'
@@ -28,10 +29,11 @@ import { useRoomCollab } from '../../hooks/useRoomCollab'
 // 从 ChatAreaPanel 拆出来的(那份文件行数冻结,#7199 给它加「吃一个会话 id」时腾的位置)。
 // 群信息 / 会话信息(owner 10-26):成员、公告、设置合成一枚页签(chat-info),桌面在对话旁边、手机是整页。
 // 页签本身就是标题和 ×:桌面上一级页不画页头,手机左上返回 = 关掉这一页。
-type ChatSettingsPanelProps = ChatRightPanelBodyProps & { mobile?: boolean }
+type ChatSettingsPanelProps = ChatRightPanelBodyProps & { mobile?: boolean; visible?: boolean }
 
-export function ChatSettingsPanel({ mobile = false, ...body }: ChatSettingsPanelProps) {
+export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: ChatSettingsPanelProps) {
   const { activeChat, onClose } = body
+  useGroupDetailsEntryHintCompletion(visible && activeChat.kind === 'group')
   const { t } = useTranslation('messaging')
   // A topic is a main conversation of its own: its info page is its members (from its source line's roster).
   if (activeChat.kind === 'topic' && activeChat.source_chat_id) {

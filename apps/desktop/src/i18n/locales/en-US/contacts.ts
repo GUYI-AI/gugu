@@ -87,8 +87,6 @@ export default {
     "unpin": "Unpin"
   },
   "createGroup": {
-    "noContactsHint": "A group needs at least one other person. Add someone in Contacts first.",
-    "noContactsTitle": "No contacts to add yet",
     "invitesSent": "Group created; {{count}} invitations are awaiting acceptance.",
     "invitesSent_one": "Group created; {{count}} invitation is awaiting acceptance.",
     "invitesSent_other": "Group created; {{count}} invitations are awaiting acceptance.",
@@ -108,7 +106,6 @@ export default {
     "noResults": "No members found",
     "removeMember": "Remove {{name}}",
     "searchPlaceholder": "Search names, agents, groups or devices",
-    "selectAtLeastOne": "Select at least one member",
     "title": "New group chat"
   },
   "memberPicker": {

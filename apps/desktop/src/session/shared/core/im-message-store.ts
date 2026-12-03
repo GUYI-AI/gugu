@@ -1,6 +1,6 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessageState } from '@gugu/core/shared/ui/messageState'
-import type { ImChatAccess, ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessagePageResult, ImMessageRange, ImMessageWrite } from './im-messages'
+import type { ImChatAccess, ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessagePageResult, ImMessageRange, ImMessageWrite, MessageKey } from './im-messages'
 
 // @@@client-state-model - one IM message storage contract. Every rule about which rows exist, which sequence
 // ranges are verified contiguous and how a stored row merges with an arrival lives here, once. A platform supplies
@@ -347,6 +347,9 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
   return {
     ingest,
     page,
+    hiddenIds(messages: readonly MessageKey[]): string[] {
+      return messages.filter(row => store.tombstoned(row.chat_id, row.id)).map(row => row.id)
+    },
     windows(chatIds: readonly string[], limit: number): MessageItem[] {
       requireLimit(limit)
       chatIds.forEach(requireId)

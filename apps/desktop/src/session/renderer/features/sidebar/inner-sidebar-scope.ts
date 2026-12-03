@@ -72,7 +72,7 @@ export function homeRoomOfContent(
  * The group a task lives in: the column that lists it (myAgentsInChat, #2599) read the other way. Decided by its
  * top-level session (a fork stays with its parent): the group or topic where it was created.
  */
-export function homeRoomOfSession(sessionId: string, summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarRoomAnchor | null {
+function homeRoomOfSession(sessionId: string, summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarRoomAnchor | null {
   const { byId } = sidebarFamilies.get();
   let entry = byId.get(sessionId);
   const seen = new Set<string>();

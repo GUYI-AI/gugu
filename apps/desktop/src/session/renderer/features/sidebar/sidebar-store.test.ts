@@ -152,19 +152,20 @@ describe('SidebarStore', () => {
     }
   });
 
-  // #2548 the one list draws my standalone tasks as their agents' conversations; a task whose session has no 咕咕 identity
-  // (never driven, an engine that cannot be addressed) has no conversation, so it is a row of its own (oneListTail).
-  it('lists the top-level standalone tasks with no agent identity, once this machine\'s identities are read', () => {
+  // #2548 the one list draws my standalone tasks as their agents' conversations, and a task as a row of its own while its
+  // agent has no conversation in the list (withoutAgentDm); a task born in a group lives in that group, never here.
+  it('lists the top-level standalone tasks with their agent identity, once this machine\'s identities are read', () => {
     const home = 'tasks-workspace';
-    const record = (id: string, lastInteractedAt: string, parentSessionId?: string) => ({
+    const record = (id: string, lastInteractedAt: string, parentSessionId?: string, bornInChatId?: string) => ({
       id, projectId: home, providerId: 'codex', title: id, runtime: 'pty' as const, agentStatus: 'idle' as const,
-      parentSessionId, lastInteractedAt,
+      parentSessionId, lastInteractedAt, bornInChatId,
     });
     const records = [
       record('no-identity-old', '2026-01-01T00:00:01.000Z'),
       record('no-identity-new', '2026-01-01T00:00:03.000Z'),
       record('with-identity', '2026-01-01T00:00:02.000Z'),
       record('fork-no-identity', '2026-01-01T00:00:04.000Z', 'with-identity'),
+      record('born-in-group', '2026-01-01T00:00:05.000Z', undefined, 'group-chat'),
     ];
     for (const record of records) sessionRegistry.acquire(record.id, home, [record]);
     const identity = vi.spyOn(sessionAgentBindings, 'bindingFor').mockImplementation((id) =>
@@ -176,11 +177,12 @@ describe('SidebarStore', () => {
       (manager.projects.get(home) as unknown as { data: { kind?: string } }).data = { kind: 'workspace' };
       const store = new SidebarStore(manager);
       runInAction(() => { sessionAgentBindings.isLoaded = false; });
-      expect(store.sessionsWithoutAgent, 'not known yet: none rather than a row that is about to move').toEqual([]);
+      expect(store.standaloneSessions, 'not known yet: none rather than a row that is about to move').toEqual([]);
       runInAction(() => { sessionAgentBindings.isLoaded = true; });
-      expect(store.sessionsWithoutAgent).toEqual([
-        { projectId: home, sessionId: 'no-identity-new' },
-        { projectId: home, sessionId: 'no-identity-old' },
+      expect(store.standaloneSessions).toEqual([
+        { projectId: home, sessionId: 'no-identity-new', agentUserId: null },
+        { projectId: home, sessionId: 'with-identity', agentUserId: 'agent-1' },
+        { projectId: home, sessionId: 'no-identity-old', agentUserId: null },
       ]);
     } finally {
       runInAction(() => { sessionAgentBindings.isLoaded = false; });

@@ -223,6 +223,16 @@ describe('task locale resources', () => {
     ).toThrow('plural pairing mismatch: en-US missing [test.files_other]');
   });
 
+  it('translates the retired group history setting at the shared error boundary', async () => {
+    const { messageForUser } = await import('@/lib/userFacingError');
+    const error = Object.assign(new Error('隐藏历史功能已下线，设置未更改'), { code: 'GHH01' });
+    registerSessionLocaleResources();
+    await i18n.changeLanguage('en-US');
+    expect(messageForUser(error)).toBe('Hiding group history is no longer available. Your settings were not changed.');
+    await i18n.changeLanguage('zh-CN');
+    expect(messageForUser(error)).toBe('隐藏历史功能已下线，设置未更改');
+  });
+
   it('registers the task namespace and translates synchronously', async () => {
     registerSessionLocaleResources();
     await i18n.changeLanguage('en-US');

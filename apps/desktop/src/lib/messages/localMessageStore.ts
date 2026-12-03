@@ -9,6 +9,10 @@ import { MAX_WINDOW } from '../../store/chatMessageWindow'
 // transaction before the call returns. A chat's rows are read from IndexedDB the first time anything touches that chat,
 // so opening the account costs the same whether it has ten conversations or a thousand.
 
+function requireActiveAccount(retired: unknown) {
+  if (retired) throw Object.assign(new Error('im_account_retired'), { code: 'im_account_retired' })
+}
+
 const DB_NAME = 'gugu.messages.v1'
 const STORES = ['messages', 'ranges', 'tombstones', 'access', 'accounts', 'overlays'] as const
 const RETIRED_ACCOUNTS = 'retired_accounts'
@@ -193,23 +197,22 @@ class AccountRows {
 function openAccountRows(handle: ReturnType<typeof createIndexedDbHandle>, accounts: Map<string, Promise<AccountRows>>,
   accountId: string): Promise<AccountRows> {
   requireId(accountId)
-  let opened = accounts.get(accountId)
-  if (!opened) {
-    opened = (async () => {
-      const db = await handle.get()
-      const transaction = db.transaction(['access', 'accounts'], 'readonly')
-      const [access, progress] = await Promise.all([
-        requestResult(transaction.objectStore('access').getAll(accountRange(accountId))) as Promise<AccessRecord[]>,
-        requestResult(transaction.objectStore('accounts').get(accountId)) as Promise<{ through: string } | undefined>,
-      ])
-      const rows = new AccountRows(accountId)
-      for (const { accountId: _owner, ...row } of access) { rows.access.set(row.chatId, row); rows.link(row) }
-      rows.through = progress?.through ?? null
-      return rows
-    })()
-    accounts.set(accountId, opened)
-    opened.catch(() => { if (accounts.get(accountId) === opened) accounts.delete(accountId) })
-  }
+  const cached = accounts.get(accountId)
+  if (cached) return cached
+  const opened = (async () => {
+    const db = await handle.get()
+    const transaction = db.transaction(['access', 'accounts'], 'readonly')
+    const [access, progress] = await Promise.all([
+      requestResult(transaction.objectStore('access').getAll(accountRange(accountId))) as Promise<AccessRecord[]>,
+      requestResult(transaction.objectStore('accounts').get(accountId)) as Promise<{ through: string } | undefined>,
+    ])
+    const rows = new AccountRows(accountId)
+    for (const { accountId: _owner, ...row } of access) { rows.access.set(row.chatId, row); rows.link(row) }
+    rows.through = progress?.through ?? null
+    return rows
+  })()
+  accounts.set(accountId, opened)
+  opened.catch(() => { if (accounts.get(accountId) === opened) accounts.delete(accountId) })
   return opened
 }
 
@@ -290,7 +293,7 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       const check = transaction.objectStore(RETIRED_ACCOUNTS).get(accountId)
       check.onsuccess = () => {
         try {
-          if (check.result && !allowRetired) throw Object.assign(new Error('im_account_retired'), { code: 'im_account_retired' })
+          if (!allowRetired) requireActiveAccount(check.result)
           result = body(rows)
           for (const operation of rows.operations) {
             const store = transaction.objectStore(operation.store)
@@ -324,6 +327,19 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       run(accountId, rows => chatsOfBatch(batch, chatId => [...rows.children.get(chatId) ?? []],
         chatId => rows.access.get(chatId)?.sourceChatId ?? null),
         rows => operations(rows).ingest(batch), true),
+    async hiddenIds(accountId, messages) {
+      requireId(accountId)
+      // Search results can span the entire account. Read just their tombstone keys in one snapshot.
+      const db = await handle.get()
+      const tx = db.transaction([RETIRED_ACCOUNTS, 'tombstones'], 'readonly')
+      const tombstones = tx.objectStore('tombstones')
+      const [retired, keys] = await Promise.all([
+        requestResult(tx.objectStore(RETIRED_ACCOUNTS).get(accountId)),
+        Promise.all(messages.map(row => requestResult(tombstones.getKey([accountId, row.chat_id, row.id])))),
+      ])
+      requireActiveAccount(retired)
+      return messages.filter((_, index) => keys[index] !== undefined).map(row => row.id)
+    },
     windows: (accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]> =>
       run(accountId, () => chatIds, rows => operations(rows).windows(chatIds, limit)),
     async page(accountId: string, page: ImMessagePage): Promise<ImMessagePageResult> {

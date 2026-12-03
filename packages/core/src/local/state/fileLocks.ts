@@ -71,7 +71,7 @@ export async function acquireStateLock(
       `${label} lock held for over ${HOLD_REPORT_MS} ms and not released yet`
     )
   }, HOLD_REPORT_MS)
-  watchdog.unref?.()
+  watchdog.unref()
 
   let released = false
   return async () => {

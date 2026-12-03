@@ -71,6 +71,7 @@ export default {
     "removed": "已移除",
     "pending": "确认中",
     "starting": "启动中",
+    "resuming": "恢复中",
     "none": "状态不可用"
   },
   "agentShare": {

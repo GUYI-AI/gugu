@@ -41,13 +41,8 @@ export const ThreadScrollToBottom: FC<ThreadScrollToBottomProps> = ({
   >
     <Tooltip.Provider delay={0}>
       <Hint label={label} side="top" sideOffset={4}>
-        <Button
-          variant="outline"
-          size="icon-md"
-          disabled={atBottom}
-          onClick={onScrollToBottom}
-          className="aui-button-icon active:scale-90 aui-thread-scroll-to-bottom pointer-events-auto shadow-lift disabled:invisible"
-        >
+        <Button variant="outline" size="icon-md" disabled={atBottom} onClick={onScrollToBottom}
+          className="aui-button-icon active:scale-90 aui-thread-scroll-to-bottom pointer-events-auto shadow-lift disabled:invisible">
           <ArrowDownIcon />
           <span className="sr-only">{label}</span>
         </Button>

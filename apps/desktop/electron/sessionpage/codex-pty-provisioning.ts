@@ -62,7 +62,7 @@ function definedEnv(env: NodeJS.ProcessEnv | undefined): Record<string, string> 
 }
 
 /** 会话页后端交来的 pty 会话启动信息(取 gugu 需要的字段)。 */
-export interface CodexPtyStartInfo {
+interface CodexPtyStartInfo {
   sessionId: string
   providerId: string
   cwd: string

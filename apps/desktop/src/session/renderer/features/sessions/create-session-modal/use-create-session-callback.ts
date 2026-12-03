@@ -185,7 +185,7 @@ export function useCreateSessionCallback({
   const deliveryMachine = selectedProjectId ? machineRegistry.machineOf(selectedProjectId) ?? null : null;
   const deliveryLeg = sessionpageLegOfView(initialSession.sessionView);
   const setDeliveryError = useCallback((failure: SessionFailure | null) => {
-    if (failure?.kind === 'harness-unavailable' || failure?.kind === 'raw' && isCodexStartupFailure(failure)) {
+    if (failure && (failure.kind === 'harness-unavailable' || failure.kind === 'raw' && isCodexStartupFailure(failure))) {
       failure = { ...failure, target: {
         machineId: deliveryMachine,
         leg: deliveryLeg,
@@ -400,10 +400,9 @@ export function useCreateSessionCallback({
       // @@@start-failure-exit - A task dispatched from a chat stays in the chat because its card lands there; a task
       // whose workspace could not be prepared never lands one. Staying would leave the person with no card, no task and
       // no reason, so it opens like any other new task: the session's own failure screen says why and retries.
-      if (agentCardChatId && sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error') {
-        navigate('session', destination);
-      } else if (agentCardChatId) {
-        void rpcOn(machineRegistry.machineOf(selectedProjectId) ?? null).sessionTimeline.sessionStart({ conversationId: sessionId }).then((started) => {
+      if (agentCardChatId) {
+        if (sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error') navigate('session', destination);
+        else void rpcOn(machineRegistry.machineOf(selectedProjectId) ?? null).sessionTimeline.sessionStart({ conversationId: sessionId }).then((started) => {
           if (!started.ok) log.warn('start a session nobody opens failed', { sessionId, error: started.error });
         });
       }

@@ -59,7 +59,7 @@ async function follow(owner: string, trusted: MemberSnapshot, entry: LogEntry): 
 /** Where a device with nothing trusted yet may start. pending: an entry it wrote itself while not a member (creating
  * the vault, recovering). approverKey + self: an entry the device whose code the person compared signed, listing this
  * device under its key. recoveryKey: the entry the recovery code vouched for when it was made. */
-export interface Anchor { pending?: string; approverKey?: string; self?: { id: string; key: string }; recoveryKey?: string }
+interface Anchor { pending?: string; approverKey?: string; self?: { id: string; key: string }; recoveryKey?: string }
 async function anchors(owner: string, entry: LogEntry, anchor: Anchor): Promise<boolean> {
   const value = parseSnapshot(entry.body)
   if (!value || value.owner !== owner || value.seq !== entry.seq) return false

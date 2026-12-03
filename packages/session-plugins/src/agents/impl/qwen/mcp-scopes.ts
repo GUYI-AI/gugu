@@ -66,13 +66,11 @@ function matchesPattern(name: string, pattern: string): boolean {
   return regex.test(name);
 }
 
-function serversOf(value: unknown): Record<string, Record<string, unknown>> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>).filter(
-      (entry): entry is [string, Record<string, unknown>] =>
-        entry[1] !== null && typeof entry[1] === 'object' && !Array.isArray(entry[1])
-    )
+function serverEntries(value: unknown): [string, Record<string, unknown>][] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+  return Object.entries(value).filter(
+    (entry): entry is [string, Record<string, unknown>] =>
+      entry[1] !== null && typeof entry[1] === 'object' && !Array.isArray(entry[1])
   );
 }
 
@@ -98,19 +96,19 @@ export function qwenScopedMcpAdapter(): IMcpBehavior {
         const workspaceSettings = await tolerant(dirFs, '.qwen/settings.json');
         const excluded = [...excludedOf(userSettings), ...excludedOf(workspaceSettings)];
         const root = process.platform === 'win32' ? resolve(dir).toLowerCase() : resolve(dir);
-        const records = serversOf(approvals[root]);
+        const records = new Map(serverEntries(approvals[root]));
         const layered: [string, Record<string, unknown>][] = [
-          ...Object.entries(serversOf((await tolerant(dirFs, '.mcp.json'))?.mcpServers)).map(
+          ...serverEntries((await tolerant(dirFs, '.mcp.json'))?.mcpServers).map(
             ([name, raw]): [string, Record<string, unknown>] => [name, normalizeClaudeMcpServer(raw)]
           ),
-          ...Object.entries(serversOf(workspaceSettings?.mcpServers)),
+          ...serverEntries(workspaceSettings?.mcpServers),
         ];
         // 同名后者胜(工作区盖项目):Map 照插入覆盖。
         const byName = new Map(layered);
         const servers: McpServerRegistration[] = [...byName].map(([name, native]) => {
           // 方言照文件读法同一份(httpUrl → type:'http' + url,去掉注入的 Accept 头)。
           const reg = geminiFamilyNativeToRegistration(name, native);
-          const record = records[name];
+          const record = records.get(name);
           const state = record && record.hash === hashMcpServerConfig(native) ? record.status : 'pending';
           const connects = state === 'approved' && !excluded.some((pattern) => matchesPattern(name, pattern));
           return connects ? reg : { ...reg, enabled: false };

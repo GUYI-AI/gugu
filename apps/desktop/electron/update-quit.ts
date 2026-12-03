@@ -67,8 +67,7 @@ export interface UpdateQuit {
 }
 
 function defaultSchedule(run: () => void, ms: number): UpdateQuitTimer {
-  const timer = setTimeout(run, ms)
-  timer.unref?.()
+  const timer = setTimeout(run, ms).unref()
   return { cancel: () => clearTimeout(timer) }
 }
 

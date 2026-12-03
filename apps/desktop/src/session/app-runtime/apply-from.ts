@@ -78,7 +78,7 @@ function hunksOf(edits: readonly { a: number; b: number; kind: 'del' | 'ins' }[]
   // Consecutive edits (no equal token between) make one hunk.
   const hunks: { aFrom: number; aTo: number; bFrom: number; bTo: number }[] = [];
   for (const edit of edits) {
-    const last = hunks[hunks.length - 1];
+    const last = hunks.at(-1);
     if (last && last.aTo === edit.a && last.bTo === edit.b) {
       if (edit.kind === 'del') last.aTo += 1;
       else last.bTo += 1;

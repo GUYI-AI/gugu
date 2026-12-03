@@ -131,6 +131,8 @@ export const customModelMetaSchema = z.object({
     /** The model the check asked about. */
     modelId: z.string().max(200).optional(),
   }).optional(),
+  /** First explicit save by the person. Absent on older, still-usable saved connections. */
+  confirmedAt: z.number().int().positive().optional(),
   removed: z.boolean().optional(),
 });
 export type CustomModelMeta = z.infer<typeof customModelMetaSchema>;
@@ -247,6 +249,8 @@ export const customModelConnectionSchema = z.object({
   keySaved: z.boolean(),
   /** A key is stored but this device cannot read it now (the system keychain refused it); `keySaved` is false (#4043). */
   keyUnreadable: z.literal(true).optional(),
+  /** A read-only local candidate, never a saved connection or a runnable menu choice. */
+  pendingImport: z.literal(true).optional(),
   managedNativeHarnesses: z.array(z.enum(['codex', 'claude'])).optional(),
   keyLast4: z.string().max(4).optional(),
   ...customModelMetaSchema.shape,
@@ -255,13 +259,13 @@ export const customModelConnectionSchema = z.object({
    * Present when this machine already had the connection configured; `keyLast4` is all the wire carries of the key.
    * Only this computer's own window reads the whole key, through `CUSTOM_MODEL_KEY_CHANNEL`.
    */
-  discovered: z.object({ source: discoverySourceSchema, keyLast4: z.string().max(4) }).optional(),
+  discovered: z.object({ source: discoverySourceSchema, keyLast4: z.string().max(4), keyAvailable: z.boolean().optional() }).optional(),
 });
 export type CustomModelConnection = z.infer<typeof customModelConnectionSchema>;
 
 /** A managed native API configuration is represented by its saved models, not a second harness catalog. */
-export function nativeModelMenuOptions<T>(harnessId: string | null | undefined, connections: readonly Pick<CustomModelConnection, 'managedNativeHarnesses'>[], options: T): T | null {
-  return connections.some(connection => connection.managedNativeHarnesses?.some(id => id === harnessId)) ? null : options;
+export function nativeModelMenuOptions<T>(harnessId: string | null | undefined, connections: readonly Pick<CustomModelConnection, 'managedNativeHarnesses' | 'pendingImport'>[], options: T): T | null {
+  return connections.some(connection => !connection.pendingImport && connection.managedNativeHarnesses?.some(id => id === harnessId)) ? null : options;
 }
 
 /** Electron IPC from this computer's own window: the key a connection reads with, to show it. Never on the device wire. */

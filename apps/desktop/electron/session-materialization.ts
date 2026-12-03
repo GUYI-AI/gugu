@@ -310,7 +310,7 @@ async function retireArtifacts(
 }
 
 /** A skill link that could not be made: the session starts without that one skill. */
-export interface UnmountedSkill {
+interface UnmountedSkill {
   skill: string
   path: string
   /** The error as it was raised: the transcript row shows it on hover (owner 12-02 msg:d7980b6d, msg:54458bdc). */

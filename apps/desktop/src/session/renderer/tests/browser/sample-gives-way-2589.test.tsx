@@ -50,7 +50,7 @@ vi.mock('@renderer/features/sidebar/one-list-session-row', () => ({ OneListSessi
 vi.mock('@renderer/lib/stores/app-state', () => ({
   // The one list's walk ends (Mod+↓/↑) read navigation only when walked.
   appState: { navigation: { currentViewId: 'session', navigate: () => {} } },
-  sidebarStore: { sessionsWithoutAgent: [] },
+  sidebarStore: { standaloneSessions: [] },
 }));
 // Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
 vi.mock('@renderer/lib/stores/app-state-ref', async () => {

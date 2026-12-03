@@ -159,7 +159,7 @@ const unverifiedAutonomy = {
  *    (没有 `sessionpage['tui']`),所以界面上 Chat UI 那个开关会重新**锁死在开**
  *    (`initial-session-section.tsx`)—— owner 2026-08-28 实测时正是被这个锁挡住的。
  */
-export const KIMI_SESSION_TUI_ENABLED = true;
+const KIMI_SESSION_TUI_ENABLED = true;
 const SESSION_TUI_ENABLED = KIMI_SESSION_TUI_ENABLED;
 
 /**

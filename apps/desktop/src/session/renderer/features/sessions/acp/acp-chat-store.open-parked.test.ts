@@ -25,6 +25,7 @@ import type { Session } from '@shared/core/sessions/sessions';
 import { state as inputState, changed as inputsChanged, EMPTY as NO_INPUTS } from '@/lib/outbox/kinds/sessionInput';
 import { host as timeline, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
 import { sessionLifeView } from '../stores/session-life-views';
+import { startPhase } from '@shared/core/sessions/session-life';
 
 const records = vi.hoisted(() => new Map<string, Partial<Session>>());
 const link = vi.hoisted(() => ({
@@ -81,17 +82,21 @@ type Failure = { at: string; message: string; cause: { name: string; message: st
 type PendingRow = { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary'; sentAt?: number; discardable?: boolean; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown'; failure: string | null };
 vi.mock('../stores/session-life-views', async () => {
   const { observable, runInAction } = await import('mobx');
-  type View = { kind: string; hold: string | null; version: number; failure: Failure | null; pending: { items: PendingRow[]; count: number } };
+  type View = { kind: string; hold: string | null; version: number; failure: Failure | null; resumes: boolean; pending: { items: PendingRow[]; count: number } };
   const views = observable.map<string, View>();
+  // The host's own rule: a start continues the engine's session it already has or forks (session-pending), and a side
+  // chat's fork entry always continues its parent's (session-life-forks).
+  const resumes = (sessionId: string) => !!(records.get(sessionId)?.providerSessionId || records.get(sessionId)?.forkFromProviderSessionId)
+    || life.fork.mock.calls.some(([fork]) => (fork as { forkId: string }).forkId === sessionId);
   life.settle = (sessionId, kind, failure) => runInAction(() =>
-    views.set(sessionId, { kind, hold: null, version: (views.get(sessionId)?.version ?? 0) + 1, failure: failure ?? null, pending: { items: [], count: 0 } } as View));
+    views.set(sessionId, { kind, hold: null, version: (views.get(sessionId)?.version ?? 0) + 1, failure: failure ?? null, resumes: resumes(sessionId), pending: { items: [], count: 0 } } as View));
   life.pend = (sessionId, kind, items, hold = null, failure) => runInAction(() =>
-    views.set(sessionId, { kind, hold, version: (views.get(sessionId)?.version ?? 0) + 1, failure: failure ?? null, pending: { items, count: items.filter(row => row.state === 'queued' || row.state === 'dispatching').length } } as View));
+    views.set(sessionId, { kind, hold, version: (views.get(sessionId)?.version ?? 0) + 1, failure: failure ?? null, resumes: resumes(sessionId), pending: { items, count: items.filter(row => row.state === 'queued' || row.state === 'dispatching').length } } as View));
   return {
     sessionLifeView: (sessionId: string) => { life.viewed.add(sessionId); return views.get(sessionId) ?? null; },
     readSessionLife: async (sessionId: string) => {
       life.reads++;
-      if (!views.has(sessionId)) runInAction(() => views.set(sessionId, { kind: 'dormant', hold: null, version: 0, failure: null, pending: { items: [], count: 0 } } as View));
+      if (!views.has(sessionId)) runInAction(() => views.set(sessionId, { kind: 'dormant', hold: null, version: 0, failure: null, resumes: resumes(sessionId), pending: { items: [], count: 0 } } as View));
       return views.get(sessionId)!;
     },
     startSessionLife: (sessionId: string) => life.start(sessionId),
@@ -740,13 +745,13 @@ describe('restoring without a pending input is stoppable', () => {
     await parked(store);
     life.pend(store.sessionId, 'starting', []);
     expect(store.transcriptPendingId).toBeNull();
-    expect(store.startPhaseOf(sessionLifeView(store.runtimeSessionId))).toBe('restoring');
+    expect(startPhase(sessionLifeView(store.runtimeSessionId))).toBe('restoring');
     expect(store.affordances.isWorking).toBe(true);
     store.stop();
     expect(life.stop).toHaveBeenCalledWith(store.runtimeSessionId);
     life.pend(store.sessionId, 'dormant', [], 'user-stop');
     expect(store.affordances.isWorking).toBe(false);
-    expect(store.startPhaseOf(sessionLifeView(store.runtimeSessionId))).toBeUndefined();
+    expect(startPhase(sessionLifeView(store.runtimeSessionId))).toBeUndefined();
   });
 });
 

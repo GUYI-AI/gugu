@@ -8,7 +8,7 @@
 import type { ChatState, ScrollMode } from '@session-chat/state/chat-state';
 import type { FrameState } from './frame-state';
 
-export type HeightCoalescerDeps = {
+type HeightCoalescerDeps = {
   /** Read when a function runs: ChatRoot creates its frame scheduler after the coalescer. */
   readonly scheduler: { request: () => void };
   /** Read when a function runs: ChatRoot's scroll element, set by its ref on mount. */
@@ -19,7 +19,7 @@ export type HeightCoalescerDeps = {
   readonly writeScrollTop: (top: number) => void;
 };
 
-export type HeightCoalescer = {
+type HeightCoalescer = {
   onHeightChanged: (index: number, delta: number) => void;
   applyAboveCompensation: () => void;
   shiftScrollBy: (delta: number) => void;

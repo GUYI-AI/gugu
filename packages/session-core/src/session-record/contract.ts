@@ -187,8 +187,7 @@ export type TurnStart = { position: number; state?: unknown; timeline?: unknown 
  *
  * 为什么(#980):图本来就在记录里,时间线存档再抄一份,存档 72–96% 是 base64(一份 50MB 的存档里 36MB 是图),
  * 每次冷开都要整份读进来再解析。存档只记位置。
- * Nothing reads a picture back by its place any more (tool pictures are not drawn); the archive keeps the field so its
- * format does not change.
+ * The timeline reads the referenced bytes on demand for a visible tool output.
  */
 export type RecordImageRef = {
   readonly path: string;
@@ -547,6 +546,7 @@ export interface SessionTimeline {
   readonly epoch: string;
   getCursor(): RecordCursor;
   getRecordLineage?(): readonly RecordLineageNode[] | null;
+  readToolImage?(itemId: string, index: number): Promise<import('../acp/models/turns/tool-calls').ToolImage | null>;
   getSnapshot(options?: { limit?: number; committedOnly?: boolean }): TimelineSnapshot;
   /** 从 cursor 之后取；epoch 不对或 cursor 超前 → reset + 快照。`terminalPatch`: see `TimelineBatch.terminalIds`. */
   getAfter(cursor: RecordCursor, options?: { terminalPatch?: boolean }): TimelineAfterResult;

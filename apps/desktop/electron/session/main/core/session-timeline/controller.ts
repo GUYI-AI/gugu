@@ -110,6 +110,7 @@ export const sessionTimelineController = createRPCController({
     service.unsubscribeSessions(subscriptionId);
   }),
   /** 手机点开附件卡(#7193):这条会话打开给人看的那份文件,按块读;只认它真的打开过的。 */
+  sessionToolImageRead: service.readToolImage,
   sessionOpenedFileRead: (input: SessionpageOpenedFileReadRequest) => service.readOpenedFile(input),
   /** 这条会话给人打开过什么(桌面「输出」、手机):会话所在这台机器上的那一份(sessions/session-outputs.ts)。 */
   sessionOutputs: (input: { conversationId: string }) => service.outputs(input),

@@ -53,7 +53,7 @@ function dbRowToCheckRow(row: PrCheckRow): PullRequestCheck {
     commitSha: row.commitSha,
     name: row.name,
     status: row.status,
-    conclusion: row.conclusion ?? null,
+    conclusion: row.conclusion,
     detailsUrl: row.detailsUrl ?? null,
     startedAt: row.startedAt ?? null,
     completedAt: row.completedAt ?? null,

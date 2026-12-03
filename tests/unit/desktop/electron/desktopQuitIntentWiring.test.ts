@@ -8,8 +8,8 @@ function setup() {
   const createLogger = vi.fn(() => logger)
   const holdSessionStarts = vi.fn()
   const globals = {
-    isQuitting: false,
-    emdashBridge: { beginSessionLifeHostQuit: holdSessionStarts } as { beginSessionLifeHostQuit: () => void } | null,
+    state: { isQuitting: false,
+      emdashBridge: { beginSessionLifeHostQuit: holdSessionStarts } as { beginSessionLifeHostQuit: () => void } | null },
     createLogger,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
@@ -32,7 +32,7 @@ function setup() {
 describe('desktop quit intent', () => {
   it('sets quit intent before it holds session starts', () => {
     const f = setup()
-    f.holdSessionStarts.mockImplementationOnce(() => { expect(f.globals.isQuitting).toBe(true) })
+    f.holdSessionStarts.mockImplementationOnce(() => { expect(f.globals.state.isQuitting).toBe(true) })
     f.noteQuitIntent()
     expect(f.holdSessionStarts).toHaveBeenCalledOnce()
     expect(f.logger.warn).not.toHaveBeenCalled()
@@ -40,12 +40,12 @@ describe('desktop quit intent', () => {
 
   it('keeps quit intent when the session bridge is absent or refuses the hold', () => {
     const f = setup()
-    const bridge = f.globals.emdashBridge
-    f.globals.emdashBridge = null
+    const bridge = f.globals.state.emdashBridge
+    f.globals.state.emdashBridge = null
     f.noteQuitIntent()
-    expect(f.globals.isQuitting).toBe(true)
+    expect(f.globals.state.isQuitting).toBe(true)
     expect(f.holdSessionStarts).not.toHaveBeenCalled()
-    f.globals.emdashBridge = bridge
+    f.globals.state.emdashBridge = bridge
     const error = new Error('bridge refused the hold')
     f.holdSessionStarts.mockImplementationOnce(() => { throw error })
     expect(f.noteQuitIntent).not.toThrow()

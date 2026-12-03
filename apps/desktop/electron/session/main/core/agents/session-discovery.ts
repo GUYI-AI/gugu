@@ -298,7 +298,7 @@ export async function listModelsFrom(
   const harness = harnessGroup(provider, catalog)
   const native = nativeModelMenuOptions(harnessId, connections, harness.models) ?? []
   const { modelProtocols: protocols, customModel } = customModelHarnessCapabilities(harnessId, provider.capabilities.sessionBundle)
-  const custom = connections.filter(connection => connection.keySaved).flatMap(connection => connection.models.filter(chatModel)
+  const custom = connections.filter(connection => connection.keySaved && !connection.pendingImport).flatMap(connection => connection.models.filter(chatModel)
     .filter(model => !matchCustomModel({ connection, modelId: model.id, harness: harnessId, nativeProtocol: protocols[0], protocols,
       convertFrom: customModel?.convertFrom ?? [] }).reason)
     .map(model => ({ id: customModelOptionId({ connectionId: connection.id, modelId: model.id }), name: model.label || model.id,

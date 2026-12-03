@@ -51,7 +51,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export function relocatedAway(ctx: Pick<AgentAuthContext, 'env' | 'fsFollowsConfigRoot'>, envVars: string[]): string | undefined {
   if (ctx.fsFollowsConfigRoot) return undefined;
-  return envVars.find((name) => Boolean(ctx.env?.[name]?.trim()));
+  return envVars.find((name) => Boolean(ctx.env[name]?.trim()));
 }
 
 export function relocatedReading(envVar: string): SubscriptionPlanReading {

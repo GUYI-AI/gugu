@@ -6,6 +6,7 @@ import { sessionStartupFailureCopy } from '@/session/renderer/features/sessions/
 import { authSessionFailureCopy } from './authSessionFailureCopy'
 
 const CONVERSATION_FAILURES = {
+  GHH01: 'groupSettings.hideHistoryRetired',
   native_conversation_publication_denied: 'nativePublication.denied',
   dm_friendship_required: 'humanDm.friendshipRequired',
   conversation_delete_owner_required: 'conversationDelete.ownerRequired',

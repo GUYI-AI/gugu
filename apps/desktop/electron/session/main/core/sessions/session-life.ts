@@ -9,14 +9,15 @@ import type {
 } from '@gugu/core/local/session-life/types';
 import type { Logger } from '@gugu/session-shared/logger';
 import type { LifeStatus, LifeView, NativeInputRetryOptions, NativeInputRetryResult } from '@shared/core/sessions/session-life';
-import type { LegAdapter, PendingRow } from './session-life-adapter';
+import type { LegAdapter, LegStartStep, PendingRow } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
 import { LifeEvents, UncommittedLifeEvent } from './session-life-events';
 import { SessionLifeOwnerDrain } from './session-life-drain';
 import type { NativeInputEvidence, NativeInputLookup } from '@gugu/core/local/agent/deliveryIdentity';
 
 export interface LifeStore {
-  read(sessionId: string): { archived: boolean; hold: Hold | null };
+  /** resumes: a start would continue the engine's own session (it has a native session id, or forks one), not open a new one. */
+  read(sessionId: string): { archived: boolean; hold: Hold | null; resumes: boolean };
   pending(sessionId: string): PendingView;
   row(sessionId: string, seq: Seq): PendingRow;
   /** The rows not yet accepted (the projection's pending items); accepted ones are the transcript's. */
@@ -82,6 +83,10 @@ interface Entry {
   /** Ephemeral, one-use consent. Restart, account change, stop or replacing the row invalidates it. */
   resendConfirmations: Map<string, ResendConfirmation>;
   since: number;
+  /** The store's `resumes`, read when the entry is made and again as each run starts (a first start records its native id). */
+  resumes: boolean;
+  /** What the leg reported of the stage in `since`; cleared whenever the stage changes. */
+  step: LegStartStep | null;
   run: Run | null;
   /** IO ownership only. Life, not this promise, answers whether a session can accept a message. */
   effects: Promise<void>;
@@ -246,10 +251,11 @@ export class SessionLife {
   private entry(sessionId: string): Entry {
     const existing = this.entries.get(sessionId);
     if (existing) return existing;
+    const stored = this.ports.store(sessionId).read(sessionId);
     const entry: Entry = { events: new LifeEvents(event => this.apply(sessionId, entry, event),
       () => this.entries.get(sessionId) === entry, error => this.ports.failed(sessionId, error)),
-      life: hydrateLife(this.ports.store(sessionId).read(sessionId)), reconfigured: false, attempt: 0,
-      version: 0, recoveryEpoch: 0, resendConfirmations: new Map(), since: this.ports.now(), run: null, effects: this.draining.get(sessionId) ?? Promise.resolve() };
+      life: hydrateLife(stored), resumes: stored.resumes, reconfigured: false, attempt: 0,
+      version: 0, recoveryEpoch: 0, resendConfirmations: new Map(), since: this.ports.now(), step: null, run: null, effects: this.draining.get(sessionId) ?? Promise.resolve() };
     this.entries.set(sessionId, entry);
     return entry;
   }
@@ -664,12 +670,15 @@ export class SessionLife {
   /** Lifecycle facts only (status feed, session_get): no pending rows read. */
   status(sessionId: string): LifeStatus {
     const entry = this.known(sessionId);
-    return { kind: entry.life.kind, stage: stageOf(entry), processExited: entry.life.kind === 'dormant' && entry.life.lastExit?.processExited === true };
+    return { kind: entry.life.kind, stage: stageOf(entry), resumes: entry.resumes, processExited: entry.life.kind === 'dormant' && entry.life.lastExit?.processExited === true };
   }
 
   private known(sessionId: string): Omit<Entry, 'events'> {
-    return this.entries.get(sessionId) ?? { life: hydrateLife(this.ports.store(sessionId).read(sessionId)), reconfigured: false, attempt: 0,
-      version: 0, recoveryEpoch: 0, resendConfirmations: new Map(), since: this.ports.now(), run: null, effects: Promise.resolve() };
+    const existing = this.entries.get(sessionId);
+    if (existing) return existing;
+    const stored = this.ports.store(sessionId).read(sessionId);
+    return { life: hydrateLife(stored), resumes: stored.resumes, reconfigured: false, attempt: 0,
+      version: 0, recoveryEpoch: 0, resendConfirmations: new Map(), since: this.ports.now(), step: null, run: null, effects: Promise.resolve() };
   }
 
   /** Entries whose run holds a process or is building one (starting, ready, stopping); a side chat names its parent. */
@@ -735,6 +744,10 @@ export class SessionLife {
     for (const effect of effects) if (effect.e === 'abort') oldRun?.abort.abort();
     if (life.kind !== previous.kind || (life.kind === 'starting' && previous.kind === 'starting' && life.progress.at !== previous.progress.at)) {
       entry.since = this.ports.now();
+      // A start that failed keeps the step it failed on (through the teardown that leads to failed): the failure line names it.
+      const startFailed = life.kind === 'failed' ? life.hold.reason === 'start-failed'
+        : life.kind === 'stopping' && life.destination.kind === 'held' && life.destination.hold.reason === 'start-failed';
+      if (!startFailed) entry.step = null;
     }
     const removed = effects.some(effect => effect.e === 'remove');
     if (removed) {
@@ -758,6 +771,7 @@ export class SessionLife {
     if (life.kind === 'starting' && (!oldRun || !same(life.gen, oldRun.gen))) {
       entry.reconfigured = event.k === 'start' && event.origin === 'reconfigure';
       entry.attempt += 1;
+      entry.resumes = this.ports.store(sessionId).read(sessionId).resumes;
       if (this.account === null) throw new Error('Session start has no account owner');
       entry.run = { gen: life.gen, abort: new AbortController(), adapter: this.ownerDrain.track(this.account, this.ports.adapter(sessionId)), unlisten: null };
     } else if (effects.some(effect => effect.e === 'dispatch')) {
@@ -835,9 +849,21 @@ export class SessionLife {
       return;
     }
     if (run.abort.signal.aborted) { await run.adapter.teardown({ [out.at]: out.value }, { gen: run.gen }); return; }
-    if (out.at === 'process') run.unlisten = run.adapter.onExit({ process: out.value }, exit => this.send(sessionId, { k: 'exit', gen: run.gen, exit }));
+    if (out.at === 'process') {
+      const offExit = run.adapter.onExit({ process: out.value }, exit => this.send(sessionId, { k: 'exit', gen: run.gen, exit }));
+      const offStep = run.adapter.onStartStep?.(step => this.noteStartStep(sessionId, run, step));
+      run.unlisten = offStep ? () => { offExit(); offStep(); } : offExit;
+    }
     this.send(sessionId, { k: 'stage-ok', gen: run.gen, out });
     return;
+  }
+
+  /** Display only, never an event: the reducer does not see it. A step of another run or past `channel` is dropped. */
+  private noteStartStep(sessionId: string, run: Run, step: LegStartStep | null): void {
+    const entry = this.entries.get(sessionId);
+    if (!entry || entry.run !== run || entry.life.kind !== 'starting' || entry.life.progress.at !== 'channel') return;
+    entry.step = step;
+    this.publish(sessionId, entry);
   }
 
   private async dispatchEffect(
@@ -913,11 +939,13 @@ export class SessionLife {
     const rows = this.ports.store(sessionId).unaccepted(sessionId);
     const hold = life.kind === 'dormant' || life.kind === 'failed' ? life.hold : life.kind === 'stopping' && life.destination.kind === 'held' ? life.destination.hold : null;
     return { sessionId, version: entry.version, kind: life.kind,
-      stage: stageOf(entry),
+      stage: stageOf(entry), resumes: entry.resumes,
       pending: { count: rows.filter(row => row.state === 'queued' || row.state === 'dispatching').length,
         items: rows.map(row => pendingItem(row, life)) },
       hold: hold?.reason ?? null,
-      failure: life.kind === 'failed' ? { at: life.hold.reason === 'start-failed' ? life.hold.stage : null, message: life.hold.cause.message, cause: life.hold.cause } : null,
+      failure: life.kind === 'failed' ? { at: life.hold.reason === 'start-failed' ? life.hold.stage : null,
+        step: life.hold.reason === 'start-failed' && life.hold.stage === 'channel' ? entry.step?.at ?? null : null,
+        message: life.hold.cause.message, cause: life.hold.cause } : null,
       lastExit: life.kind === 'dormant' ? life.lastExit?.cause.message ?? null : null,
       processExited: life.kind === 'dormant' && life.lastExit?.processExited === true,
       nativeSession: life.kind === 'ready' && entry.reconfigured ? life.have.channel.nativeSession : null };
@@ -947,9 +975,9 @@ function pendingItem(row: PendingRow, life: Life): LifeView['pending']['items'][
     resendable: (row.state === 'unknown' || (row.state === 'failed' && settledByHand(row))) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
 }
 
-function stageOf(entry: Pick<Entry, 'life' | 'since'>): LifeView['stage'] {
+function stageOf(entry: Pick<Entry, 'life' | 'since' | 'step'>): LifeView['stage'] {
   const life = entry.life;
-  return life.kind === 'starting' ? { at: life.progress.at, index: STAGES.indexOf(life.progress.at) + 1, total: 7, since: entry.since } : null;
+  return life.kind === 'starting' ? { at: life.progress.at, index: STAGES.indexOf(life.progress.at) + 1, total: 7, since: entry.since, step: entry.step } : null;
 }
 
 function assertNever(value: never): never { throw new Error(`Unhandled lifecycle effect: ${String(value)}`); }

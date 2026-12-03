@@ -1,6 +1,6 @@
 import { rpcOn } from '@renderer/lib/ipc';
 import { appState } from '@renderer/lib/stores/app-state-ref';
-import { folderName } from './composer-device-folder-pickers';
+import { basenameFromAnyPath } from '@shared/path-name';
 
 /**
  * The folder at `path` on that machine as one an agent can start in: the engine's workspace for it there (its existing
@@ -27,7 +27,7 @@ export async function openFolderProject(machine: string | null, path: string) {
 async function createProjectOn(machine: string | null, path: string): Promise<string> {
   const started = await appState.projects.startProjectCreation(
     machine ? { type: 'local', machine } : { type: 'local' },
-    { mode: 'pick', path, name: folderName(path), initGitRepository: false, createDirectory: false, allowNonGit: true }
+    { mode: 'pick', path, name: basenameFromAnyPath(path) || path, initGitRepository: false, createDirectory: false, allowNonGit: true }
   );
   if (started.kind === 'existing') return started.projectId;
   const completion = await started.completion;

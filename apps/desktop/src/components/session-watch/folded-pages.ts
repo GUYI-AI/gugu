@@ -28,7 +28,7 @@ const heldTurnOf = (turns: readonly TranscriptTurn[], itemId: string) =>
 /** One turn whole: the turn before the one after it, or the newest page's last turn. Null when it is no longer there. */
 async function wholeTurn(pages: WholePages, turns: readonly TranscriptTurn[], id: string): Promise<TranscriptTurn | null> {
   const at = turns.findIndex((turn) => turn.id === id)
-  const next = turns[at + 1]
+  const next = turns.at(at + 1)
   const page = next ? await pages.older(next.id, 1) : await pages.snapshot(1)
   const turn = page.turns.at(-1)
   return turn?.id === id ? turn : null

@@ -42,8 +42,6 @@ function mentionDisplayOf(attrs: Partial<MentionAttrs>) {
   return { label, name, kind, role, engine, isParticipant, isFile, isSkill, title };
 }
 
-// ── Component ─────────────────────────────────────────────────────────────────
-
 export function MentionPill({ node, deleteNode }: NodeViewProps) {
   const attrs = node.attrs as Partial<MentionAttrs>;
   const { label, name, kind, role, engine, isParticipant, isFile, isSkill, title } = mentionDisplayOf(attrs);
@@ -94,7 +92,6 @@ export function MentionPill({ node, deleteNode }: NodeViewProps) {
             {removeBtn}
           </span>
         )}
-        {/* Display name */}
         <span className={styles.pillName}>{isParticipant || kind === 'custom' ? '@' : ''}{pillName}</span>
         {place && <span className={styles.pillPlace}>{place}</span>}
         {attrs.annotation && <small data-mention-annotation="" className={styles.pillAnnotation}>{String(attrs.annotation)}</small>}

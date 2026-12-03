@@ -107,7 +107,6 @@ export type { SessionTimelineFactory } from './record-timeline';
 export { locateRow, readSessionRow, setConnectionConfigRootResolver } from './session-rows';
 export type { ConnectionConfigRootResolver } from './session-rows';
 export { subscribe, subscribePreview, unsubscribe, unsubscribeAll } from './subscriptions';
-export { syncAsked } from './asked-sync';
 export { sessionHasRecordedTurn } from './recorded-turn';
 export type { SessionTimelineFailure, SessionTimelineResult } from './timeline-entries';
 
@@ -572,6 +571,12 @@ export async function readOpenedFile(
   }
 }
 
+/** Look up the requested image in this session before touching its record. */
+export async function readToolImage({ conversationId, itemId, index }: { conversationId: string; itemId: string; index: number }) {
+  // The visible tile already came from a loaded timeline. Reading it must not restart the record source.
+  return withTimeline(conversationId, timeline => timeline.readToolImage?.(itemId, index) ?? null, { cachedOnly: true });
+}
+
 /** 这条会话给人打开过的文件与网页,最近的在前(桌面「输出」、手机读的都是这一份)。 */
 export async function outputs(input: { conversationId: string }): Promise<SessionTimelineResult<OpenedOutput[]>> {
   return { ok: true, value: await sessionOutputs(input.conversationId) };
@@ -867,7 +872,7 @@ export async function updateSession(
       await renameSession(row.id, input.title);
     }
     if (typeof input.pinned === 'boolean') {
-      const { setSessionPinned } = await import('@main/core/sessions/setSessionPinned');
+      const { setSessionPinned } = await import('@main/core/sessions/session-pin-write');
       await setSessionPinned(row.id, input.pinned);
     }
     if (input.archived === true) {

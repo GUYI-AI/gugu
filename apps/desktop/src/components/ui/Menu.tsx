@@ -12,7 +12,7 @@
  */
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
 import { ContextMenu as ContextMenuPrimitive } from '@base-ui/react/context-menu'
-import { Children, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { Children, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { cn } from '@/lib/cn'
 import { Check, ChevronRight, Search } from '@/lib/icons'
 import { popupMotion } from './variants'
@@ -77,6 +77,13 @@ export const menuRowClassName = menuItem
 export const menuRowLabelClassName = menuItemLabel
 const menuSurfacePadding = 'var(--gg-menu-padding, 4px)'
 const menuRowPadding = 'var(--gg-menu-item-padding, 6px 10px)'
+export const menuOptionClassName = cn(menuItem, '[padding:var(--gg-menu-item-padding,6px_10px)]')
+const menuInset = 'data-[inset=true]:[padding-inline-start:2rem]'
+
+export function useMenuLayerStyle(override?: number | string) {
+  const inherited = useUiPopupZIndex('var(--z-menu)')
+  return { zIndex: override ?? inherited }
+}
 
 /** A row the size of a menu item that is not one: a placeholder while the items are not known, or why they are not. */
 export function MenuRow({ children }: { children: ReactNode }) {
@@ -124,9 +131,8 @@ export function Menu({
   backdropClassName,
 }: MenuProps) {
   const portalContainer = useUiPortalContainer()
-  const layered = useUiPopupZIndex('var(--z-menu)')
+  const layerStyle = useMenuLayerStyle(zIndexProp)
   const probe = useProbedRef<HTMLDivElement>('app-menu')
-  const zIndex = zIndexProp ?? layered
   const pointAnchor = useMemo(() => (
     elementAnchor || x === undefined || y === undefined
       ? null
@@ -166,7 +172,7 @@ export function Menu({
           collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}
           // 两侧都放不下(手机长按一条比屏幕剩余空间还高的气泡)就压着锚点滑回屏内,❌ 翻到屏幕外。
           sticky
-          style={{ zIndex }}
+          style={layerStyle}
         >
           <OpenLayer />
           <MenuPrimitive.Popup
@@ -311,7 +317,7 @@ export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, po
 }) {
   const style = { ...submenuPopupStyle, ...(search ? searchableSubmenuPopupStyle : null), ...popupStyle }
   const portalContainer = useUiPortalContainer()
-  const submenuPositionerStyle: CSSProperties = { zIndex: useUiPopupZIndex('var(--z-menu)') }
+  const submenuPositionerStyle = useMenuLayerStyle()
   return (
     <MenuPrimitive.SubmenuRoot>
       <MenuPrimitive.SubmenuTrigger className={cn('group/menu-item', menuItem)} style={submenuRowStyle} data-testid={testId}>
@@ -353,22 +359,24 @@ export function MenuFold({ icon, label, search, 'data-testid': testId, children 
  * 同一性质的行之间不画线 —— 页头 ⋯ 的「搜索 / 文件 / 群信息与设置」都是「打开一样东西」,是一组(owner 11-09)。
  * 与会话页 dropdown-menu 的分隔线同一画法:贴满菜单宽度的一条细线。
  */
-export function MenuSeparator({ className }: { className?: string }) {
+export function MenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props) {
   return (
     <MenuPrimitive.Separator
       data-slot="menu-separator"
       className={cn('gg-menu-separator -mx-1 my-1 h-px bg-[var(--border)]', className)}
+      {...props}
     />
   )
 }
 
-function DropdownMenuRoot<Payload = unknown>({ onOpenChange, ...props }: MenuPrimitive.Root.Props<Payload>) {
+export function DropdownMenuRoot<Payload = unknown>({ onOpenChange, ...props }: MenuPrimitive.Root.Props<Payload>) {
   // 同 Menu:开着时安卓返回键先关它。受控看 `open`,非受控跟 onOpenChange。
   const actions = useRef<MenuPrimitive.Root.Actions>(null)
   const [uncontrolledOpen, setUncontrolledOpen] = useState(Boolean(props.defaultOpen))
   useBackLayer((props.open ?? uncontrolledOpen) ? () => actions.current?.close() : undefined)
   return (
     <MenuPrimitive.Root<Payload>
+      data-slot="dropdown-menu"
       {...props}
       actionsRef={actions}
       onOpenChange={(open, details) => { setUncontrolledOpen(open); onOpenChange?.(open, details) }}
@@ -376,8 +384,8 @@ function DropdownMenuRoot<Payload = unknown>({ onOpenChange, ...props }: MenuPri
   )
 }
 
-function DropdownMenuTrigger<Payload = unknown>(props: MenuPrimitive.Trigger.Props<Payload>) {
-  return <MenuPrimitive.Trigger<Payload> {...props} />
+export function DropdownMenuTrigger<Payload = unknown>(props: MenuPrimitive.Trigger.Props<Payload>) {
+  return <MenuPrimitive.Trigger<Payload> data-slot="dropdown-menu-trigger" {...props} />
 }
 
 type DropdownMenuContentProps = Omit<MenuPrimitive.Popup.Props, 'className' | 'style'> & {
@@ -387,22 +395,24 @@ type DropdownMenuContentProps = Omit<MenuPrimitive.Popup.Props, 'className' | 's
   align?: MenuPrimitive.Positioner.Props['align']
   sideOffset?: number
   alignOffset?: number
+  anchor?: MenuPrimitive.Positioner.Props['anchor']
   zIndex?: number | string
 }
 
-function DropdownMenuContent({
+export function DropdownMenuContent({
   className,
   style,
   side = 'bottom',
   align = 'start',
   sideOffset = 6,
   alignOffset = 0,
+  anchor,
+  ref,
   zIndex: zIndexProp,
   ...props
 }: DropdownMenuContentProps) {
   const portalContainer = useUiPortalContainer()
-  const layered = useUiPopupZIndex('var(--z-menu)')
-  const zIndex = zIndexProp ?? layered
+  const layerStyle = useMenuLayerStyle(zIndexProp)
   return (
     <MenuPrimitive.Portal container={portalContainer}>
       <MenuPrimitive.Positioner
@@ -412,12 +422,15 @@ function DropdownMenuContent({
         align={align}
         sideOffset={sideOffset}
         alignOffset={alignOffset}
+        anchor={anchor}
         collisionPadding={8}
-        style={{ zIndex }}
+        style={layerStyle}
       >
         <OpenLayer />
         <MenuPrimitive.Popup
+          ref={useProbedRef('app-menu', ref)}
           className={cn(menuPopup, className)}
+          data-slot="dropdown-menu-content"
           data-occludes-browser-page
           style={{ padding: menuSurfacePadding, ...style }}
           {...props}
@@ -425,6 +438,67 @@ function DropdownMenuContent({
       </MenuPrimitive.Positioner>
     </MenuPrimitive.Portal>
   )
+}
+
+/** The label belongs inside its group. Base UI rejects an unattached group label. */
+export function DropdownMenuGroup({ label, labelClassName, children, ...props }:
+  MenuPrimitive.Group.Props & { label?: ReactNode; labelClassName?: string }) {
+  return <MenuPrimitive.Group data-slot="dropdown-menu-group" {...props}>
+    {label && <MenuPrimitive.GroupLabel data-slot="dropdown-menu-label" className={cn('px-2 py-1 text-[length:var(--font-caption)] text-[var(--menu-icon)]', labelClassName)}>{label}</MenuPrimitive.GroupLabel>}
+    {children}
+  </MenuPrimitive.Group>
+}
+
+const dropdownRow = 'group/dropdown-menu-item data-[variant=destructive]:text-[var(--menu-danger)]'
+
+export function DropdownMenuItem({ className, inset, variant = 'default', style, ...props }:
+  MenuPrimitive.Item.Props & { inset?: boolean; variant?: 'default' | 'destructive' }) {
+  return <MenuPrimitive.Item data-slot="dropdown-menu-item" data-inset={inset} data-variant={variant}
+    className={cn(menuOptionClassName, menuInset, dropdownRow, className)} style={style} {...props} />
+}
+
+export function DropdownMenuSub(props: MenuPrimitive.SubmenuRoot.Props) {
+  return <MenuPrimitive.SubmenuRoot data-slot="dropdown-menu-sub" {...props} />
+}
+
+export function DropdownMenuSubTrigger({ className, inset, children, style, ...props }: MenuPrimitive.SubmenuTrigger.Props & { inset?: boolean }) {
+  return <MenuPrimitive.SubmenuTrigger data-slot="dropdown-menu-sub-trigger" data-inset={inset}
+    className={cn(menuOptionClassName, menuInset, 'data-popup-open:bg-[var(--menu-item-hover)]', className)} style={style} {...props}>
+    {children}<ChevronRight size={14} aria-hidden className="ml-auto shrink-0 text-[var(--menu-icon)]" />
+  </MenuPrimitive.SubmenuTrigger>
+}
+
+export function DropdownMenuSubContent({ alignOffset = -3, side = 'right', sideOffset = 0, className, ...props }: ComponentProps<typeof DropdownMenuContent>) {
+  return <DropdownMenuContent data-slot="dropdown-menu-sub-content" alignOffset={alignOffset} side={side} sideOffset={sideOffset} className={cn('w-auto min-w-24', className)} {...props} />
+}
+
+const menuChoiceRow = cn(menuOptionClassName, menuInset, 'data-checked:bg-[var(--selected)]')
+const menuChoiceTick = <Check size={16} aria-hidden className="ml-auto shrink-0 text-[var(--menu-fg)]" />
+
+export function DropdownMenuCheckboxItem({ className, children, inset, style, ...props }: MenuPrimitive.CheckboxItem.Props & { inset?: boolean }) {
+  return <MenuPrimitive.CheckboxItem data-slot="dropdown-menu-checkbox-item" data-inset={inset}
+    className={cn(menuChoiceRow, className)} style={style} {...props}>
+    {children}<MenuPrimitive.CheckboxItemIndicator render={menuChoiceTick} />
+  </MenuPrimitive.CheckboxItem>
+}
+
+export function DropdownMenuRadioGroup(props: MenuPrimitive.RadioGroup.Props) {
+  return <MenuPrimitive.RadioGroup data-slot="dropdown-menu-radio-group" {...props} />
+}
+
+export function DropdownMenuRadioItem({ className, children, inset, closeOnClick = true, style, ...props }: MenuPrimitive.RadioItem.Props & { inset?: boolean }) {
+  return <MenuPrimitive.RadioItem data-slot="dropdown-menu-radio-item" data-inset={inset} closeOnClick={closeOnClick}
+    className={cn(menuChoiceRow, className)} style={style} {...props}>
+    {children}<MenuPrimitive.RadioItemIndicator render={menuChoiceTick} />
+  </MenuPrimitive.RadioItem>
+}
+
+export function DropdownMenuSeparator(props: MenuPrimitive.Separator.Props) {
+  return <MenuSeparator data-slot="dropdown-menu-separator" {...props} />
+}
+
+export function DropdownMenuShortcut({ className, ...props }: ComponentProps<'span'>) {
+  return <span data-slot="dropdown-menu-shortcut" className={cn('ml-auto shrink-0 text-[length:var(--font-caption)] text-[var(--menu-icon)]', className)} {...props} />
 }
 
 /**

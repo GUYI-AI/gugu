@@ -87,8 +87,6 @@ export default {
     "unpin": "取消置顶"
   },
   "createGroup": {
-    "noContactsHint": "群里至少要有另一个人。先去联系人里加一个人。",
-    "noContactsTitle": "还没有可以拉进群的人",
     "invitesSent": "群已创建，{{count}} 个邀请等待对方接受。",
     "invitesSent_one": "群已创建，{{count}} 个邀请等待对方接受。",
     "invitesSent_other": "群已创建，{{count}} 个邀请等待对方接受。",
@@ -108,7 +106,6 @@ export default {
     "noResults": "未找到成员",
     "removeMember": "移除 {{name}}",
     "searchPlaceholder": "搜索名字、Agent、群或设备",
-    "selectAtLeastOne": "请至少选择一个成员",
     "title": "新建群聊"
   },
   "memberPicker": {

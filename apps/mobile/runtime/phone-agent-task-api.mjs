@@ -24,12 +24,6 @@ const inputText = (input) => {
   const lines = Array.isArray(input.files) ? input.files.flatMap((file) => typeof file?.promptText === 'string' && file.promptText.trim() ? [file.promptText] : []) : []
   return lines.length ? [input.text.trim(), ...lines].filter(Boolean).join('\n\n') : input.text
 }
-/** Only a matching actual input job proves admission; a renderer upload flag cannot. */
-export function phoneTaskInputReceipt(store, ownerId, agentUserId, input) {
-  const existing = store.state.jobs[inputId(ownerId, input.conversationId, input.clientRequestId)]
-  if (!existing) return null
-  return existing.agentUserId === agentUserId && existing.inputFingerprint === inputFingerprint(inputText(input), input.annotations ?? []) ? 'accepted' : 'uncertain'
-}
 
 /** Task-page methods share the native and remote taskhost.call transport. No DM or workspace
  * pipe is needed; only a Java-originated native UI command may approve a phone operation. */

@@ -11,7 +11,7 @@ export function activitySourceOf(turn: TranscriptTurn | null): string | undefine
   if (turn.items.filter(item => item.kind === 'message' && item.role === 'user').length !== 1) return undefined;
   const facts = replySource(turn);
   const link = facts?.sourceLink ? parseConversationLink(facts.sourceLink) : null;
-  return link?.messageId && link.messageId === facts?.messageId?.replace(/^msg:/, '').toLowerCase() ? facts?.sourceLink : undefined;
+  return link?.messageId && link.messageId === facts?.messageId?.replace(/^msg:/, '').toLowerCase() ? facts.sourceLink : undefined;
 }
 
 export async function readCurrentActivitySource(sessionId: string): Promise<string | undefined> {

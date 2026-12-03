@@ -103,10 +103,26 @@ export function GroupMembersSection({
   }, [update])
 
   // #1730/#1731 离开/解散都 await 回调,失败进错误行;busy 防双击并发。确认改为抽屉内确认(与单聊清空同一形态)。
-  const handleExit = useCallback(() => runGroupExit({
-    busy, chatId, currentUserId, onDissolveGroup, onLeaveGroup, onReload, settings, viewerRole,
-    setBusy, setActionError, setConfirmExit,
-  }), [busy, chatId, currentUserId, onDissolveGroup, onLeaveGroup, onReload, settings, viewerRole])
+  const handleExit = useCallback(async () => {
+    if (busy || !currentUserId || !settings) return
+    setBusy(true)
+    setActionError(null)
+    try {
+      if (viewerRole === 'owner') {
+        await onDissolveGroup?.()
+      } else if (onLeaveGroup) {
+        await onLeaveGroup()
+      } else {
+        await chatService.removeGroupMember(chatId, currentUserId)
+        await onReload()
+      }
+      setConfirmExit(false)
+    } catch (err) {
+      setActionError(String((err as Error)?.message ?? err))
+    } finally {
+      setBusy(false)
+    }
+  }, [busy, chatId, currentUserId, onDissolveGroup, onLeaveGroup, onReload, settings, viewerRole])
 
   const { draft, setDraft, openTextPage, saveTextPage } = useGroupTextDraft({ page, settings, setSettingsError, push, pop, update })
 
@@ -132,38 +148,6 @@ export function GroupMembersSection({
   }
 
   return <SettingsPageFrame page={page}>{content}</SettingsPageFrame>
-}
-
-async function runGroupExit({
-  busy, chatId, currentUserId, onDissolveGroup, onLeaveGroup, onReload, settings, viewerRole,
-  setBusy, setActionError, setConfirmExit,
-}: Pick<GroupMembersSectionProps, 'currentUserId' | 'onDissolveGroup' | 'onLeaveGroup' | 'onReload'> & {
-  busy: boolean
-  chatId: string
-  settings: GroupChatSettingsState['settings']
-  viewerRole: NonNullable<GroupChatSettingsState['settings']>['my_role'] | null
-  setBusy: (value: boolean) => void
-  setActionError: (value: string | null) => void
-  setConfirmExit: (value: boolean) => void
-}) {
-  if (busy || !currentUserId || !settings) return
-  setBusy(true)
-  setActionError(null)
-  try {
-    if (viewerRole === 'owner') {
-      await onDissolveGroup?.()
-    } else if (onLeaveGroup) {
-      await onLeaveGroup()
-    } else {
-      await chatService.removeGroupMember(chatId, currentUserId)
-      await onReload()
-    }
-    setConfirmExit(false)
-  } catch (err) {
-    setActionError(String((err as Error)?.message ?? err))
-  } finally {
-    setBusy(false)
-  }
 }
 
 function renderGroupTextSettings({

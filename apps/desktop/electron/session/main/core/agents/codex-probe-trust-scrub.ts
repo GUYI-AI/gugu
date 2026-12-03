@@ -22,7 +22,7 @@ import { requireNativeHome } from '@gugu/session-plugins/agents';
 
 const PROBE_DIR_NAME = /^gugu-model-probe-codex-[A-Za-z0-9]{6}$/;
 const TABLE_HEADER = /^[ \t]*\[/;
-const PROJECT_HEADER = /^[ \t]*\[projects\.(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\][ \t]*(?:#.*)?\r?\n?$/;
+const PROJECT_HEADER = /^[ \t]*\[projects\.("(?:[^"\\]|\\.)*"|'[^']*')\][ \t]*(?:#.*)?\r?\n?$/;
 const TRUSTED_LINE = /^[ \t]*trust_level[ \t]*=[ \t]*(?:"trusted"|'trusted')[ \t]*(?:#.*)?\r?\n?$/;
 const BLANK = /^[ \t]*\r?\n?$/;
 
@@ -40,8 +40,7 @@ function stripGuguProbeTrustEntries(text: string): { text: string; removed: numb
   while (index < lines.length) {
     const line = lines[index]!;
     const header = PROJECT_HEADER.exec(line);
-    const path = header ? (header[1] ?? header[2] ?? '') : '';
-    if (!header || !isGuguProbePath(path)) {
+    if (!header || !isGuguProbePath(header[1].slice(1, -1))) {
       out.push(line);
       index += 1;
       continue;

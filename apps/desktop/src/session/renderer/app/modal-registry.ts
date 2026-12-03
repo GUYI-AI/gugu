@@ -19,7 +19,7 @@ import { AppCredentialDialog } from '@renderer/features/apps/panel/app-credentia
 import { GithubDeviceFlowModal } from '@renderer/lib/components/github-device-flow-modal'
 import { UnsavedChangesDialog } from '@renderer/lib/components/unsaved-changes-dialog'
 import { createModal, type ModalRegistryEntry } from '@/components/ui/modal-registry'
-export type { ModalSize, ModalPosition, ModalRegistryEntry } from '@/components/ui/modal-registry'
+export type { ModalRegistryEntry } from '@/components/ui/modal-registry'
 
 export const modalRegistry = {
   agentHomeReimportModal: createModal(ReimportDialog, { size: 'lg' }),

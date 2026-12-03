@@ -67,8 +67,9 @@ afterEach(async () => {
 
 // A failed install used to drop the dialog back to a bare 'Install' with only a toast, gone before anyone read it.
 it('says why the install failed and lets the person retry from the dialog', async () => {
+  const cause = 'Failed to install http:gugu-codex@0.173.0: error sending request: dns error: No such host is known. (os error 11001)';
   f.install.mockResolvedValue({ success: false, error: { type: 'command-failed', message: 'Managed installation failed.',
-    output: 'error sending request for url (https://registry.npmmirror.com/@openai/codex): connection reset', stage: 'download' } });
+    cause, output: 'WARN retrying download\nERROR ' + cause, stage: 'download' } });
   await act(async () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
     <AgentAppDetailDialog agentId='codex' onClose={() => {}} onCreate={() => {}} />
   </SessionLocalizationProvider></QueryClientProvider>));
@@ -80,8 +81,10 @@ it('says why the install failed and lets the person retry from the dialog', asyn
   await until('the failure is shown in the dialog', () => !!document.querySelector('[role=alert]'));
   const alert = document.querySelector('[role=alert]')!;
   expect(f.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', undefined);
-  expect(alert.textContent).toContain(translateSessionMessage('agentsPage.failureNetwork', { operation: translateSessionMessage('agentsPage.installation') }));
-  expect(alert.querySelector('pre')?.textContent).toContain('connection reset');
+  // The tool's own cause is the first thing read, not a category guessed from it.
+  expect(alert.querySelector('p')?.textContent).toBe(cause);
+  expect(alert.querySelector('pre')?.textContent).toBe('WARN retrying download\nERROR ' + cause + '\n\nFailed at stage: download');
+  expect(alert.querySelector('[data-streamdown=code-block-copy-button]')).not.toBeNull();
   const retry = [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('apps.retry'));
   expect(retry).toBeDefined();
   await act(async () => retry!.click());

@@ -127,21 +127,21 @@ export const pullRequestController = createRPCController({
         return ok({ prs: [], branchName: null });
       }
 
-      const [sessionRow] = await db
+      const sessionRow = (await db
         .select({ workspaceId: sessions.workspaceId })
         .from(sessions)
         .where(eq(sessions.id, sessionId))
-        .limit(1);
+        .limit(1)).at(0);
 
       if (!sessionRow?.workspaceId) {
         return ok({ prs: [], branchName: null });
       }
 
-      const [wsRow] = await db
+      const wsRow = (await db
         .select({ branchName: workspaces.branchName })
         .from(workspaces)
         .where(eq(workspaces.id, sessionRow.workspaceId))
-        .limit(1);
+        .limit(1)).at(0);
 
       if (!wsRow?.branchName) {
         return ok({ prs: [], branchName: null });

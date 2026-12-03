@@ -130,19 +130,15 @@ export function useAutomationFormState(
     const wsConfig = workspaceConfig.resolvedConfig;
     if (!wsConfig) return null;
 
-    const patchedConfig: WorkspaceConfig =
-      wsConfig.workspace.kind === 'repository-instance' && effectiveRepoWsId
-        ? {
-            ...wsConfig,
-            workspace: { kind: 'repository-instance' as const, workspaceId: effectiveRepoWsId },
-          }
-        : wsConfig;
+    const patchedConfig: WorkspaceConfig = effectiveRepoWsId
+      ? { ...wsConfig, workspace: { kind: 'repository-instance', workspaceId: effectiveRepoWsId } }
+      : wsConfig;
 
     const result: StoredAutomationSessionConfig = {
       version: '1',
       sessionConfig: {
         version: '1',
-        name: sessionName.effectiveSessionName?.trim() || name.trim(),
+        name: sessionName.effectiveSessionName.trim() || name.trim(),
         linkedIssue: seedConfig?.sessionConfig.linkedIssue,
       },
       workspaceConfig: patchedConfig,

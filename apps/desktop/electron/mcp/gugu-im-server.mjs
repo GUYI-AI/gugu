@@ -34,7 +34,7 @@ import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
 import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
-import { fileSha256 } from '../../../../packages/core/src/local/agent/sessionFileHandoff'
+import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
@@ -1900,10 +1900,6 @@ async function ownerPinnedChatIds(deps) {
   return new Set((Array.isArray(rows) ? rows : []).map((row) => row.chat_id))
 }
 
-function localAgentStatus(row) {
-  return { status: row.status ?? null, detail: row.detail ?? null, status_from: 'this_machine' }
-}
-
 function cloudAgentStatus(result) {
   const presence = result?.status === 'presence' ? result.presence : null
   if (!presence) return null
@@ -1936,7 +1932,7 @@ async function agentStatusReadings(deps, agentUserIds) {
       const local = await deps.context.runHostAction({ action: 'agent-status', agentUserIds })
       if (!Array.isArray(local)) throw new Error('host returned a non-list result')
       for (const row of local) {
-        readings.set(row.agentUserId, localAgentStatus(row))
+        readings.set(row.agentUserId, { status: row.status ?? null, detail: row.detail ?? null, status_from: 'this_machine' })
       }
     } catch (err) {
       problems.push(`this machine: ${err?.message ?? err}`)
@@ -2459,7 +2455,7 @@ async function uploadForSend(args, deps, requestId, send) {
   const bytes = await uploadBlob('message_send_as_owner', args, contentType)
   const endpoint = await deps.attachmentsEndpoint()
   // Bind the permit to this send and its bytes. A separate send of the same file has its own message request ID.
-  const sha = await fileSha256(String(args.file_path))
+  const sha = await blobSha256(bytes)
   const request_id = await contentRequestId('send', requestId, deps.context.agentId, String(args.friend_user_id), sha, String(bytes.size))
   return withUploadedAttachment(endpoint, { bytes, name: fileName, contentType, sha256: sha },
     { chat_id: null, as: deps.context.agentId, request_id }, (stagingKey) => send({ endpoint, fileName, contentType, stagingKey }))

@@ -46,6 +46,8 @@ export function presentationOfDisplayStatus(status: AgentDisplayStatus): AgentSt
       return presentAgentStatus({ reading: null, reachability: status })
     case 'starting':
       return presentAgentStatus({ reading: null, reachability: 'online', lifecycle: 'starting' })
+    case 'resuming':
+      return presentAgentStatus({ reading: null, reachability: 'online', lifecycle: 'resuming' })
   }
 }
 

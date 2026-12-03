@@ -55,7 +55,7 @@ const inRange = (day: string, range: { from: string; to: string }) => day >= ran
 
 // ── 总览 ──
 
-export type UsageTotals = {
+type UsageTotals = {
   sessions: number
   tokens: number
   /** tokens 里走咕咕自营模型(扣积分)的那部分。 */

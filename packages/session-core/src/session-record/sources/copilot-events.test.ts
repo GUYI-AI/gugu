@@ -71,3 +71,16 @@ describe('a Copilot turn that ended on an error', () => {
       said: 'Failed to get response from the AI model; retried 5 times. Last error: All accounts are rate-limited. (HTTP 429)' });
   });
 });
+
+it.each([
+  [true, 'result', { success: true, error: { message: 'ignored' }, result: { content: 'result' } }],
+  [false, 'failure', { success: false, error: { message: 'failure' }, result: { content: 'ignored' } }],
+  [false, 'result', { success: false, error: { message: null }, result: { content: 'result' } }],
+] as const)('keeps tool output for success=%s as %s', async (success, outputText, result) => {
+  const [turn] = await read(
+    event('user.message', T0, { content: 'run a tool' })
+    + event('assistant.message', T0 + 1_000, { toolRequests: [{ toolCallId: 'c1', name: 'view' }] })
+    + event('tool.execution_complete', T0 + 2_000, { toolCallId: 'c1', ...result })
+    + event('assistant.message', T0 + 3_000, { content: 'done' }));
+  expect(turn?.items).toContainEqual(expect.objectContaining({ toolCallId: 'c1', status: success ? 'done' : 'error', outputText }));
+});

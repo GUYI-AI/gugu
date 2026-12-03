@@ -159,11 +159,10 @@ function serialize<T>(
   return current;
 }
 
-async function readSession(params: {
-  projectId: string;
-  sessionId: string;
-}) {
-  const [row] = db
+type SessionKey = { projectId: string; sessionId: string };
+
+function readSessionRow(store: Pick<typeof db, 'select'>, params: SessionKey) {
+  const [row] = store
     .select()
     .from(sessions)
     .where(and(
@@ -172,6 +171,11 @@ async function readSession(params: {
     ))
     .limit(1)
     .all();
+  return row;
+}
+
+async function readSession(params: SessionKey) {
+  const row = readSessionRow(db, params);
   if (!row?.provider || !row.config) throw new Error('session not found');
   if (row.archivedAt) throw new SessionArchivedError();
   return { ...row, provider: row.provider, config: row.config };
@@ -219,26 +223,34 @@ function receiptState(
   throw new Error(`message receipt ${id} has incompatible metadata`);
 }
 
+function readOutboxConfig(store: Pick<typeof db, 'select'>, params: SessionKey) {
+  const row = readSessionRow(store, params);
+  if (!row?.config) throw new Error('session not found');
+  return row.config;
+}
+
+function writeOutboxConfig(
+  store: Pick<typeof db, 'update'>,
+  params: SessionKey,
+  config: ReturnType<typeof readOutboxConfig>,
+): void {
+  store.update(sessions)
+    .set({ config })
+    .where(and(eq(sessions.id, params.sessionId), eq(sessions.projectId, params.projectId)))
+    .run();
+}
+
 function persistDispatchState(
-  params: { projectId: string; sessionId: string },
+  params: SessionKey,
   pending: { id: string; text: string; kind?: SendSessionMessageParams['kind'] },
   state: 'queued' | 'dispatching',
 ): void {
   db.transaction((tx) => {
-    const [row] = tx
-      .select()
-      .from(sessions)
-      .where(and(
-        eq(sessions.id, params.sessionId),
-        eq(sessions.projectId, params.projectId),
-      ))
-      .limit(1)
-      .all();
-    if (!row?.config) throw new Error('session not found');
+    const config = readOutboxConfig(tx, params);
 
     const nextConfig = state === 'dispatching'
-      ? markSessionMessageDispatching(row.config, pending.id)
-      : markSessionMessagePending(row.config, pending.id);
+      ? markSessionMessageDispatching(config, pending.id)
+      : markSessionMessagePending(config, pending.id);
     const existing = readMessageReceipt(tx, pending.id);
     if (existing) {
       receiptState(existing, params.sessionId, pending, pending.kind);
@@ -256,38 +268,23 @@ function persistDispatchState(
         metadata: messageMetadata(pending.kind, state),
       }).run();
     }
-    tx.update(sessions)
-      .set({ config: nextConfig })
-      .where(and(
-        eq(sessions.id, params.sessionId),
-        eq(sessions.projectId, params.projectId),
-      ))
-      .run();
+    writeOutboxConfig(tx, params, nextConfig);
   });
 }
 
 function persistAcceptedMessage(
-  params: { projectId: string; sessionId: string },
+  params: SessionKey,
   pending: { id: string; text: string; kind?: SendSessionMessageParams['kind'] },
   receipt: { messageId: string; nativeReceiptId?: string },
 ): void {
   db.transaction((tx) => {
-    const [row] = tx
-      .select()
-      .from(sessions)
-      .where(and(
-        eq(sessions.id, params.sessionId),
-        eq(sessions.projectId, params.projectId),
-      ))
-      .limit(1)
-      .all();
-    if (!row?.config) throw new Error('session not found');
+    const config = readOutboxConfig(tx, params);
     // The inbox reader accepts a projected local row that is still pending. Promote that row
     // inside this transaction so the shared state helper keeps its dispatching guard.
-    const current = row.config.messageOutbox?.find((message) => message.id === pending.id);
+    const current = config.messageOutbox?.find((message) => message.id === pending.id);
     const acceptanceConfig = current?.kind === 'session-direct' && current.state === 'pending'
-      ? markSessionMessageDispatching(row.config, pending.id)
-      : row.config;
+      ? markSessionMessageDispatching(config, pending.id)
+      : config;
     const acceptedConfig = acceptSessionMessage(acceptanceConfig, pending, receipt.messageId);
     const existing = readMessageReceipt(tx, pending.id);
     if (!existing) throw new Error(`outbox ${pending.id} has no durable receipt row`);
@@ -296,34 +293,19 @@ function persistAcceptedMessage(
       .set({ metadata: messageMetadata(pending.kind, 'accepted', receipt.nativeReceiptId, parseMessageMetadata(existing.metadata)?.sourceInput) })
       .where(eq(messages.id, pending.id))
       .run();
-    tx.update(sessions)
-      .set({ config: acceptedConfig })
-      .where(and(
-        eq(sessions.id, params.sessionId),
-        eq(sessions.projectId, params.projectId),
-      ))
-      .run();
+    writeOutboxConfig(tx, params, acceptedConfig);
   });
   if (pending.kind === 'session-direct') sessionDirectAccepted(params.sessionId, pending);
 }
 
 function persistFailedMessage(
-  params: { projectId: string; sessionId: string },
+  params: SessionKey,
   pending: { id: string; text: string; kind?: SendSessionMessageParams['kind'] },
   error: unknown,
 ): void {
   const message = error instanceof Error ? error.message : String(error);
   db.transaction((tx) => {
-    const [row] = tx
-      .select()
-      .from(sessions)
-      .where(and(
-        eq(sessions.id, params.sessionId),
-        eq(sessions.projectId, params.projectId),
-      ))
-      .limit(1)
-      .all();
-    if (!row?.config) throw new Error('session not found');
+    const config = readOutboxConfig(tx, params);
     const existing = tx
       .select({ id: messages.id, metadata: messages.metadata })
       .from(messages)
@@ -345,13 +327,7 @@ function persistFailedMessage(
         .where(eq(messages.id, pending.id))
         .run();
     }
-    tx.update(sessions)
-      .set({ config: failSessionMessage(row.config, pending.id) })
-      .where(and(
-        eq(sessions.id, params.sessionId),
-        eq(sessions.projectId, params.projectId),
-      ))
-      .run();
+    writeOutboxConfig(tx, params, failSessionMessage(config, pending.id));
   });
   events.emit(sessionDeliveryFailedChannel, {
     sessionId: params.sessionId,

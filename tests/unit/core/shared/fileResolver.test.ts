@@ -174,6 +174,31 @@ describe('a file kept on a device: here, then over its SSH link, then asked of i
     expect(source.local).not.toHaveBeenCalled(); expect(source.ssh).not.toHaveBeenCalled()
   })
 
+  it('a kept file with a cloud copy is still read over this account\'s SSH link first, as the device keeps it', async () => {
+    const ssh = vi.fn(async () => bytes())
+    const source = providers({ ssh, metadata: vi.fn(async () => ({ status: 'ready' as const, revision: stored })) })
+    expect(await read(source)).toEqual(content)
+    expect(source.local).toHaveBeenCalledWith(expect.anything(), kept)
+    expect(ssh).toHaveBeenCalledWith(kept, expect.objectContaining({ actor: { accountId: 'reader-account', actorId: 'reader-account' } }))
+    expect(source.managed).not.toHaveBeenCalled()
+  })
+
+  it('a kept file with a cloud copy and no SSH link downloads the copy, asking nothing of its device', async () => {
+    const managed = vi.fn(async () => bytes())
+    const source = providers({ managed, metadata: vi.fn(async () => ({ status: 'ready' as const, revision: stored })) })
+    expect(await read(source)).toEqual(content)
+    expect(source.ssh).toHaveBeenCalledOnce()
+    expect(source.requestUpload).not.toHaveBeenCalled()
+    expect(managed).toHaveBeenCalledExactlyOnceWith(stored, expect.anything())
+  })
+
+  it('another account reads the cloud copy of a kept file at once', async () => {
+    const theirs = { ...stored, host_account_id: 'someone-else' }
+    const source = providers({ metadata: vi.fn(async () => ({ status: 'ready' as const, revision: theirs })), managed: vi.fn(async () => bytes()) })
+    expect(await read(source)).toEqual(content)
+    expect(source.local).not.toHaveBeenCalled(); expect(source.ssh).not.toHaveBeenCalled(); expect(source.requestUpload).not.toHaveBeenCalled()
+  })
+
   it('says the device is offline, by its name, when the server answers so, and reads nothing', async () => {
     const source = providers({ metadata: vi.fn(async () => ({ status: 'ready' as const, revision: kept })),
       requestUpload: vi.fn(async () => ({ status: 'offline' as const, host_label: 'Studio' })) })

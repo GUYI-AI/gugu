@@ -17,7 +17,7 @@ vi.mock('@renderer/features/sample-project/use-sample-project', () => ({
 }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
   sidebarStore: {
-    get sessionsWithoutAgent() { return state.sessions; },
+    get standaloneSessions() { return state.sessions.map((session) => ({ ...session, agentUserId: null })); },
   },
 }));
 // Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.

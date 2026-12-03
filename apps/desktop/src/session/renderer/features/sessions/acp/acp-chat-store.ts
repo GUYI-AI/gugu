@@ -35,12 +35,13 @@ import type {
 import type { TurnAnnotation } from '@gugu/session-core/acp/client';
 import { advertisedCommandItems } from './slash-command-matching';
 import { permissionWaitKind } from '@gugu/session-core/acp/models/permissions';
-import type { AgentState, HistoryPage, PermissionWaitKind, SessionState } from '@gugu/session-core/acp';
+import type { AcpStartStage, AgentState, HistoryPage, PermissionWaitKind, SessionState } from '@gugu/session-core/acp';
+import type { StageName } from '@gugu/core/local/session-life/types';
 import { isDeepEqual } from '@gugu/session-shared';
 import { action, computed, makeObservable, observable, reaction, runInAction, when } from 'mobx';
 import { flushSync } from 'react-dom';
 import { discardSessionLifeRow, endSessionLife, forkSessionLife, readSessionLife, retryUnknownSessionInput, sessionLifeView, startSessionLife, stopSessionLife } from '../stores/session-life-views';
-import { lifeHoldIsFailure, lifeIsStarting, type LifeView } from '@shared/core/sessions/session-life';
+import { lifeHoldIsFailure, lifeIsStarting, startPhase, type LifeView } from '@shared/core/sessions/session-life';
 import { sendThroughCustody } from './queue-native-input';
 import { sessionInputBubbles } from '@/lib/sessionInput';
 import { changeRejectedSessionInput, queuedSessionInputs, retrySessionInput, subscribeSessionInputs } from '@/lib/outbox/kinds/sessionInput';
@@ -781,7 +782,7 @@ export class AcpChatStore {
     state: SessionState | undefined,
     deliveryState: NonNullable<PendingPrompt['delivery']>['state'] | undefined,
   ): boolean {
-    return !!this.startPhaseOf(sessionLifeView(this.runtimeSessionId))
+    return !!startPhase(sessionLifeView(this.runtimeSessionId))
       || (!state && this.transcriptPendingId !== null && deliveryState !== 'waiting' && deliveryState !== 'failed' && deliveryState !== 'unknown');
   }
 
@@ -830,9 +831,10 @@ export class AcpChatStore {
     return failure ? toLoadError(lifeFailureError(failure), machineRegistry.machineOf(this.runtimeSessionId)) : this._loadError;
   }
 
-  /** The startup stage the shown failure came from; null when it is not a failed start. */
-  get startFailureStage(): string | null {
-    return this._lifeFailure()?.at ?? null;
+  /** Where the shown failed start stopped (stage, and the engine step inside `channel`); null when it is not a failed start. */
+  get startFailureAt(): { at: StageName; step?: AcpStartStage | null } | null {
+    const failure = this._lifeFailure();
+    return failure?.at ? { at: failure.at, step: failure.step } : null;
   }
 
   set loadError(error: AcpLoadError | null) {
@@ -864,22 +866,12 @@ export class AcpChatStore {
     }
   }
 
-  /** How a start in progress is said — the pending row and the loading overlay read this one answer. The platform stage is
-   * the model-access request (ticket): said as it is, so a slow or stuck one is visible and stoppable. */
-  startPhaseOf(view: LifeView | null): PendingPrompt['starting'] {
-    if (view === null || !lifeIsStarting(view)) return undefined;
-    if (view.stage?.at === 'platform') return 'connecting';
-    const record = this._sessionRecord();
-    const resumes = !!(record?.providerSessionId || record?.forkFromProviderSessionId || this.runtimeView?.forkFromProviderSessionId);
-    return resumes ? 'restoring' : 'starting';
-  }
-
   private _projectLifeHead(view: LifeView | null, sender: readonly SessionInput[]): void {
     const session = this.chatState.session;
     const prior = session.state.pendingPrompt;
     const ordinaryIds = ordinaryLifeInputIds(prior, sender);
     const projectionView = this._lifeViewWithRuntimeWaiting(view);
-    const starting = this.startPhaseOf(view);
+    const starting = startPhase(view);
     this._projectIncomingLifeInputs(session, sender, ordinaryIds, projectionView, starting);
     if (this._projectOrdinaryLifeInput(session, prior, sender, view, starting)) return;
     const drawn = this.transcriptPendingId;

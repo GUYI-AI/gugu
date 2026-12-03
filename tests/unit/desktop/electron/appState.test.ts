@@ -22,7 +22,7 @@ describe('desktop app-state wiring', () => {
     let userData = dir;
     const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8');
     const start = source.indexOf('const { readAppState, writeAppState } = createAppState(');
-    const end = source.indexOf('let hostThemeColors:', start);
+    const end = source.indexOf('const {\n  readWindowTone,', start);
     expect(start).toBeGreaterThanOrEqual(0);
     expect(end).toBeGreaterThan(start);
     const { outputText } = ts.transpileModule(source.slice(start, end) + '\n;({ readAppState, writeAppState })', {

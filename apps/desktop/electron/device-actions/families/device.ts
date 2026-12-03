@@ -94,7 +94,7 @@ const POWER_SOURCE: Record<string, string> = { 'AC Power': 'ac', 'Battery Power'
 function batteryResult(s: BatteryStatus) {
   const power = POWER_SOURCE[s.providing_power_source] ?? (s.providing_power_source || null)
   const common = { power_source: power, low_power_mode: s.low_power_mode, thermal_state: s.thermal_state }
-  const b = s.batteries[0]
+  const b = s.batteries.at(0)
   if (!s.has_battery || !b) {
     return { has_battery: false, ...common, note: 'This Mac has no battery (a desktop Mac); it runs on mains power.' }
   }

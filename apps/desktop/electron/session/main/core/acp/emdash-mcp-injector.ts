@@ -145,7 +145,7 @@ export interface EmdashSessionIdentity {
   chatContext?: SessionpageChatContext;
 }
 
-export interface EmdashIdentityRequest {
+interface EmdashIdentityRequest {
   sessionId: string;
   sourceSessionId?: string;
   providerId: string;
@@ -156,7 +156,7 @@ export interface EmdashIdentityRequest {
 }
 
 /** The single ACP identity step: bind (or reuse) the session's gugu identity. Throws when it cannot. */
-export type EmdashIdentityProvisioner = (request: EmdashIdentityRequest) => Promise<EmdashSessionIdentity | null>;
+type EmdashIdentityProvisioner = (request: EmdashIdentityRequest) => Promise<EmdashSessionIdentity | null>;
 
 let provisioner: EmdashIdentityProvisioner | null = null;
 

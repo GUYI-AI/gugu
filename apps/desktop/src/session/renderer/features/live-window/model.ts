@@ -65,9 +65,8 @@ export class LiveWindowModel {
       entry.presentation = { ...entry.presentation, selectedSourceId: current.id };
     }
     if (context.privateAgentChat && newcomers.length && !entry.opened) {
-      const selected = current ?? newcomers[0]!;
       entry.opened = true;
-      entry.presentation = { ...entry.presentation, mode: 'floating', selectedSourceId: selected.id, controlsRevealed: false,
+      entry.presentation = { ...entry.presentation, mode: 'floating', selectedSourceId: current.id, controlsRevealed: false,
         dismissedSourceIds: entry.presentation.dismissedSourceIds.filter(sourceId => !newcomers.some(source => source.id === sourceId)) };
     }
     if (!next.some(source => source.id === entry!.presentation.selectedSourceId) && next.length) {

@@ -42,7 +42,7 @@ export function parseVoiceAttachmentContent(content: string | null): VoiceAttach
     return null
   }
 
-  const fileName = headerMatch[1]?.trim() ?? ''
+  const fileName = headerMatch[1].trim()
   const mimeType = normalizeMimeType(headerMatch[2]) || null
   if (!fileName || !mimeType?.startsWith('audio/')) {
     return null

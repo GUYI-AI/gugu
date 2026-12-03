@@ -148,7 +148,7 @@ import {
 import {
   composerModelSelection,
   composerSelectedOptionId,
-  composerModelFooter,
+  useComposerModelFooter,
   composerOwnTierAgentName,
   useComposerModelOptions,
 } from './use-composer-model-options';
@@ -2258,6 +2258,7 @@ function initialSessionModelControls(
   refreshHarnessModels: ReturnType<typeof useHarnessModelOptions>['refresh'],
   modelPreparationNotice: ReturnType<typeof useCodexPreparationNotice>,
   contextThresholds: ReturnType<typeof useContextThresholds>,
+  modelFooter: ReturnType<typeof useComposerModelFooter>,
 ) {
   return {
     modelOptions: modelOptions === undefined ? null : modelOptions,
@@ -2281,7 +2282,7 @@ function initialSessionModelControls(
     modelUnlock: state.harnessModelUnlock,
     onModelUnlock: state.harnessSignIn ?? undefined,
     // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
-    ...composerModelFooter(state.platformModels),
+    ...modelFooter,
     contextThresholds,
     effortOptions: state.effortOptions,
     selectedEffort: state.effort ?? undefined,
@@ -2350,10 +2351,12 @@ export function InitialSessionField({
   // 翻译与图标由装配那边给成品 —— `platform-model-options` 自己不碰 i18n(它同时被黑盒 e2e 引用),
   // 也够不到 React。
   // 装配在 `useComposerModelOptions` 里(@@@composer-model-assembly),两个入口共用一份。
+  const modelFooter = useComposerModelFooter(state.platformModels, state.machine);
   const modelOptions = useComposerModelOptions(
     harnessModelOptions,
     state.platformModels,
     state.provider,
+    state.machine,
     null,
     composerSelectedOptionId(state)
   );
@@ -2453,7 +2456,7 @@ export function InitialSessionField({
           agentOptionsLoading={agentOptionsLoading}
           onAgentChange={(id) => state.setProvider(id as AgentProviderId)}
           onAgentAction={remoteCreateForActions ? undefined : (id) => openAgentAppDetail(navigate, id)}
-          {...initialSessionModelControls(state, modelOptions, refreshHarnessModels, modelPreparationNotice, contextThresholds)}
+          {...initialSessionModelControls(state, modelOptions, refreshHarnessModels, modelPreparationNotice, contextThresholds, modelFooter)}
           permissionModeOptions={withAutoReviewHint(permissionModeOptions, state.provider, state.autoReviewCostSource ?? 'unknown')}
           selectedPermissionMode={permissionModeOptions ? state.permissionMode : undefined}
           onPermissionModeChange={(modeId) => {

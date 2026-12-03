@@ -1,8 +1,7 @@
 import type { CodexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import type { CodexPreparation } from '@gugu/core/local/codex-initialize.mjs';
 import type { AgentAuthStatus } from '@gugu/session-core/agents/plugins';
-import type { AcpPlatformInjection } from '@gugu/session-core/acp';
-import type { SessionCommandDefinition } from '@gugu/session-core/acp';
+import type { AcpPlatformInjection, SessionCommandDefinition } from '@gugu/session-core/acp';
 
 /** 一条模型选项。字段就是协议给的那三个 —— 协议没有的，这里也不编。 */
 export interface HarnessModelChoice {

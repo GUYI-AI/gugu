@@ -983,7 +983,7 @@ export default {
       "openLinkSystem": "在系统浏览器中打开",
       "selectText": "选择文本",
       "delete": "删除",
-      "deleteConfirm": "删除这条消息？删除后无法恢复。",
+      "deleteConfirm": "在这台设备上隐藏这条消息？你的其他设备和其他成员仍然可以看到它。",
       "deleteTitle": "删除消息",
       "forward": "转发",
       "more": "更多",

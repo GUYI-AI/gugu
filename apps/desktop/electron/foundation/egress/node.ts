@@ -13,7 +13,7 @@ interface NodeBackendOptions {
   ca?: string[]
 }
 
-const NODE_ERRNO: Record<string, EgressErrorKind> = {
+const NODE_ERRNO: Partial<Record<string, EgressErrorKind>> = {
   ENOTFOUND: 'connect', EAI_AGAIN: 'connect', EAI_NONAME: 'connect',
   ECONNREFUSED: 'connect', EHOSTUNREACH: 'connect', ENETUNREACH: 'connect', EHOSTDOWN: 'connect', ENETDOWN: 'connect',
   ECONNRESET: 'connect', EPIPE: 'connect', ECONNABORTED: 'connect', UND_ERR_SOCKET: 'connect', UND_ERR_CLOSED: 'connect',

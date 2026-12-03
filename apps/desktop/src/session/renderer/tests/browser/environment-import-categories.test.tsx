@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { i18n } from '@/i18n'
 import { createReactHarness, clickElement } from '../../../../../../../tests/support/testHarness'
+import type { ImportJob } from '@/components/settings/data-import/import-queue'
 import { LocalImportSources } from '@/components/settings/data-import/ImportSourceRows'
 import { ImportSyncSettings } from '@/components/settings/data-import/ImportSyncSettings'
 import type { ImportProvider } from '@/components/settings/data-import/import-providers'
@@ -13,8 +14,8 @@ import '@/styles/tokens.css'
 import '@/components/settings/data-import/data-import.css'
 
 const state = vi.hoisted(() => ({
-  counts: {} as Record<string, number | 'error' | 'unknown' | 'pending'>,
-  enqueue: vi.fn(), refresh: vi.fn(), cancel: vi.fn(), cancelAutomatic: vi.fn(),
+  counts: {} as Record<string, number | 'error' | 'unknown' | 'pending' | 'denied-after-count'>,
+  jobs: [] as ImportJob[], enqueue: vi.fn(), refresh: vi.fn(), cancel: vi.fn(), cancelAutomatic: vi.fn(),
   owners: { fixture: { automatic: true, sources: ['codex'], categories: ['tasks'] as string[] } },
   update: vi.fn(),
   listIcons: vi.fn(async () => ({
@@ -29,10 +30,13 @@ vi.mock('@/lib/replica', async load => ({ ...await load<typeof import('@/lib/rep
   useReplicas: (_source: unknown, keys: [string, string | null][]) => keys.map(([id, deviceId]) => state.counts[id] === 'error'
     ? { state: 'error', error: new Error('fixture'), retry: async () => { state.refresh(id, deviceId) } }
     : state.counts[id] === 'unknown' ? { state: 'unknown' }
+    // A refresh that failed after an earlier count: the replica keeps the old value beside the error.
+    : state.counts[id] === 'denied-after-count' ? { state: 'value', value: { count: 0, pending: false }, error: new Error('import-permission-denied:skills') }
     : { state: 'value', value: { count: typeof state.counts[id] === 'number' ? state.counts[id] : 0, pending: state.counts[id] === 'pending' } }),
 }))
 vi.mock('@/components/settings/data-import/import-replicas', () => ({ importSourceCounts: { refresh: state.refresh } }))
 vi.mock('@/components/settings/data-import/import-queue', () => ({
+  importJobs: { getSnapshot: () => state.jobs },
   enqueueImport: state.enqueue, cancelImport: state.cancel, cancelAutomaticImports: state.cancelAutomatic,
   isActiveImport: (job: { state: string }) => ['running', 'queued', 'cancelling'].includes(job.state),
 }))
@@ -61,6 +65,8 @@ let language: string
 let viewport: { width: number; height: number }
 beforeEach(async () => {
   vi.clearAllMocks()
+  state.jobs = []
+  state.enqueue.mockReset()
   queryClient = new QueryClient()
   providers.forEach((provider, index) => { state.counts[provider.id] = index + 1 })
   state.owners.fixture = { automatic: true, sources: ['codex'], categories: ['tasks'] }
@@ -127,6 +133,14 @@ it('a failed category never becomes a complete total or blocks another category 
   expect(state.enqueue.mock.calls[0]![1].provider.category).toBe('projects')
 })
 
+it('says a refresh that lost permission instead of the count it had before', async () => {
+  state.counts['codex:skills'] = 'denied-after-count'
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} />))
+  const source = harness.container.querySelector('.gg-import-source')!.textContent
+  expect(source).toContain('无权读取 skills')
+  expect(importAll().disabled).toBe(true)
+})
+
 it('persists selected sync categories and reads the saved range after remount', async () => {
   await harness.render(withQueries(<ImportSyncSettings ownerId="fixture" />))
   await clickElement([...harness.container.querySelectorAll('button')].find(button => button.textContent === '自定义')!)
@@ -167,3 +181,40 @@ it('shows a confirmed empty native source without a perpetual checking label', a
   expect(harness.container.querySelector('.gg-import-row button')!.hasAttribute('disabled')).toBe(true);
 });
 
+
+it('queues the five existing categories before opening model confirmation and never adds models to sync', async () => {
+  const open = vi.fn();
+  const modelImports = { count: (source: string) => source === 'codex' ? 2 : 0, open };
+  state.enqueue.mockImplementation((ownerId: string, target: { provider: ImportProvider }) => {
+    state.jobs.push({ ...target, ownerId, id: target.provider.id, state: 'queued', devices: [], done: 0, total: 0 });
+  });
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} modelImports={modelImports} />));
+  await clickElement(harness.container.querySelector('.gg-import-source [aria-expanded]')!);
+  const rows = [...harness.container.querySelectorAll('.gg-import-row')];
+  expect(rows.at(-1)?.textContent).toContain('模型配置2');
+  await clickElement(importAll());
+  expect(state.enqueue.mock.calls.map(call => call[1].provider.category)).toEqual([...ENVIRONMENT_IMPORT_CATEGORIES]);
+  expect(open).not.toHaveBeenCalled();
+  state.jobs = state.jobs.map(job => ({ ...job, state: 'finished', finishedAt: Date.now() }));
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={state.jobs} modelImports={modelImports} />));
+  await expect.poll(() => open.mock.calls).toEqual([['codex']]);
+});
+
+it('imports only a candidate model without enqueueing an automatic import category', async () => {
+  const open = vi.fn();
+  providers.forEach(provider => { state.counts[provider.id] = 0 });
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} modelImports={{ count: () => 1, open }} />));
+  await clickElement(importAll());
+  expect(state.enqueue).not.toHaveBeenCalled();
+  expect(open).toHaveBeenCalledWith('codex');
+});
+
+it.each([false, true])('shows the model configuration completion check with no pending channels (saved=%s)', async hasSaved => {
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} modelImports={{ count: () => 0, hasSaved: () => hasSaved, open: vi.fn() }} />));
+  await clickElement(harness.container.querySelector('.gg-import-source [aria-expanded]')!);
+  const row = [...harness.container.querySelectorAll('.gg-import-row')].find(row => row.textContent?.includes('模型配置'))!;
+  expect(row.textContent).toContain(hasSaved ? '已导入' : '无待确认');
+  expect(row.querySelector('button')).toBeNull();
+  expect(row.querySelector('[role="status"] svg')).not.toBeNull();
+  expect(row.querySelector('.gg-settings-row-value')).toBeNull();
+});

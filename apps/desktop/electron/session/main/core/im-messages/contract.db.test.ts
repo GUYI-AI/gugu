@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openFixture, type FixtureDb } from '@tooling/utils/db'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessageWrite } from '@shared/core/im-messages'
+import type { ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessageWrite, MessageKey } from '@shared/core/im-messages'
 import { createImMessageStore } from './store'
 import { createLocalMessageStore } from '../../../../../src/lib/messages/localMessageStore'
 
@@ -14,6 +14,7 @@ vi.mock('@main/db/client', () => ({ db: {}, sqlite: {} }))
 // phone's IndexedDB store; a behaviour that differs between them is a failing case, not a platform note.
 
 type Store = {
+  hiddenIds(accountId: string, messages: readonly MessageKey[]): Promise<string[]>
   ingest(accountId: string, batch: ImMessageBatch): Promise<ImMessageWrite[]>
   windows(accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]>
   page(accountId: string, page: ImMessagePage): Promise<{ rows: MessageItem[]; covered: boolean; ev: number | null }>
@@ -27,6 +28,7 @@ const subjects: [string, () => Promise<Rig>][] = [
   ['sqlite', async () => {
     const fixture: FixtureDb = await openFixture('empty')
     const wrap = (store: ReturnType<typeof createImMessageStore>): Store => ({
+      hiddenIds: async (...args) => store.hiddenIds(...args),
       ingest: async (...args) => store.ingest(...args),
       windows: async (...args) => store.windows(...args),
       page: async (...args) => store.page(...args),
@@ -115,6 +117,20 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     // A body outside the conversation's events (an outbound acknowledgement) is stored, but proves nothing about the numbers before it.
     await store.ingest(account, batch(message('m9', 'ack', 9)))
     expect((await store.page(account, { chatId: 'chat-a', beforeSeq: 10, limit: 4 })).covered).toBe(false)
+  })
+
+  it('keeps device hides across a reopen and isolates them by account', async () => {
+    await setup()
+    const mine = message('mine')
+    const theirs = message('theirs', 'from another member', 2, { sender_user_id: 'other' })
+    const rows = [mine, theirs, message('kept', 'still visible', 3)]
+    await store.ingest(account, batch(...rows))
+    await store.ingest(account, { writes: [mine, theirs].map(row => ({ type: 'delete', chatId: row.chat_id, id: row.id })), revisions: [] })
+    const reopened = rig.reopen()
+    await reopened.ingest(account, batch(...rows))
+    expect(await reopened.hiddenIds(account, rows)).toEqual(['mine', 'theirs'])
+    expect(ids(await reopened.windows(account, ['chat-a'], 10))).toEqual(['kept'])
+    expect(await reopened.hiddenIds('other', rows)).toEqual([])
   })
 
   it('commits deletion and progress together, rejects late writes, and skips already consumed revision writes', async () => {

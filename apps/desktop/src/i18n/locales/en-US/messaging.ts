@@ -988,7 +988,7 @@ export default {
       "openLinkSystem": "Open in system browser",
       "selectText": "Select text",
       "delete": "Delete",
-      "deleteConfirm": "Delete this message? It cannot be restored.",
+      "deleteConfirm": "Hide this message on this device? Your other devices and other members will still see it.",
       "deleteTitle": "Delete message",
       "forward": "Forward",
       "more": "More",
