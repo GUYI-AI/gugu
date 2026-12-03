@@ -137,6 +137,10 @@ export const files = createAppFiles({
     const { resolveFile, fileReader, fileReadSignal } = await import('../../lib/fileAccess');
     return resolveFile({ item_id: ref.id }, fileReader(actorId), { signal: fileReadSignal() });
   },
+  async uploadKept(itemId, actorId) {
+    const { resolveFile, fileReader, fileReadSignal } = await import('../../lib/fileAccess');
+    await resolveFile.uploadKept({ item_id: itemId }, fileReader(actorId), fileReadSignal());
+  },
   // Who opens a group file of this kind here — the same choice a tap makes (摩擦单 F39).
   async claimant(typedName) {
     const candidate = claimantOf(typedName, appsHereNow(), 'chat', phoneApps.remembered)
