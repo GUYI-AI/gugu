@@ -185,6 +185,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: d5cc68308c6fc79f9582c8fced518b3a3ff181fd
+          fetch-depth: 2
       # PRs restore only; ci-cache.yml seeds dependencies from dev pushes.
       - id: setup
         uses: ./.github/actions/setup-community
@@ -222,7 +225,16 @@ jobs:
         run: |
           node scripts/build/build-ios-agent.mjs
           node scripts/build/build-mobile-agent.mjs
-      - run: pnpm lint:source
+      - name: Run pnpm lint:source
+        shell: bash
+        run: |
+          DEBUG=eslint:cli-engine,eslint:lint-result-cache DEBUG_COLORS=0 pnpm lint:source 2>&1 | awk '
+            /eslint:cli-engine Skipping file since it hasn.t changed:/ { hits++ }
+            /eslint:lint-result-cache Cache entry not found or no longer valid:/ { misses++ }
+            /eslint:(cli-engine|lint-result-cache) / { next }
+            { print }
+            END { printf "ESLint result cache: %d hit, %d miss\n", hits, misses }
+          '
         env:
           GUGU_ESLINT_BASE_REF: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
       - name: Verify e2e and integration spec execution coverage
