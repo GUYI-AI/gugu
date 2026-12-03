@@ -11,7 +11,7 @@ import {
   releaseNotesFeed,
   releaseNotesUrlFor,
   writeLastSeenVersion,
-} from '../lib/releaseNotes'
+} from '../lib/devices/releaseNotes'
 import { appVersion } from '../lib/appVersion'
 import { useReplica } from '../lib/replica'
 
