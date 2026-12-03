@@ -33,9 +33,7 @@ export function reachableMachines(
 }
 
 export function sectionsSpanMachines(sections: readonly HistorySection[]): boolean {
-  const spansMachines =
-    new Set(sections.flatMap((section) => [...section.members.map((member) => member.machine), ...section.offlineMachines])).size > 1;
-  return spansMachines;
+  return new Set(sections.flatMap((section) => [...section.members.map((member) => member.machine), ...section.offlineMachines])).size > 1;
 }
 
 export function findIdHit(
