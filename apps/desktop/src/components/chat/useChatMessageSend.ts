@@ -106,6 +106,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     const afterSend = () => {
       annotationDraft?.submitted(annotated)
       if (attempt.succeeded() && submissions.current.get(scope) === submission) submissions.current.delete(scope)
+      // The outbox now holds the sent files and their previews.
       revokeAttachmentPreviewUrls(attachments)
       if (!mobile && isGroupChat && currentUserId && chatId && !whisperTarget) {
         const first = firstMentionedUserId(typed, explicitIds, members)
@@ -122,13 +123,14 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       const unsent = filesOwned ? [] : attachments
       const mentions = sendOptions.toUserIds.length ? activeMentionTargets : []
       if (activeChatIdRef.current === draftChatId) {
-        // Preserve edits made while sending and replace the old preview URLs.
+        // Preserve edits made while sending; the restored draft reacquires the same files' previews.
         writeDraft(chatId, { at: 'start', text: typed })
         draft.setMentionTargets(current => [...mentions, ...current.filter(item => !mentions.some(mention => mention.userId === item.userId))])
         draft.setAttachments(current => [...unsent.map(withPreviewUrl), ...current])
       } else if (chatId) {
         draft.persistTo(chatId, { text: typed, mentions, attachments: unsent })
       }
+      // The restored draft now owns its preview. Release the submission's holder.
       revokeAttachmentPreviewUrls(attachments)
       if (unchanged) submission.revision = draft.revisionOf(draftChatId)
       attempt.failed(chatSendFailureNotice(unsent.map(attachment => attachment.file), error, t))

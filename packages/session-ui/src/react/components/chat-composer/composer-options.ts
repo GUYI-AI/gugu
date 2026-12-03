@@ -33,8 +33,8 @@ export interface ComposerAttachment {
   path?: string;
   kind: 'image' | 'file';
   /**
-   * Image source for the preview `<img>`. A `data:` URL for dropped images
-   * (so the bytes can be forwarded to the agent); needs no `revokeObjectURL`.
+   * Image address supplied and released by the attachment owner. Dropped images can carry a data URL
+   * so their bytes can be forwarded to the agent.
    */
   previewUrl?: string;
   /** MIME type of the image (e.g. `image/png`) — used when sending to the agent. */

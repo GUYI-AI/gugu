@@ -3,7 +3,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { formatAttachmentMetadata, inferAttachmentKind, resolveFileMimeType, sniffFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { rendererLogger } from '../../lib/log'
-import { imageSize } from '../../lib/imagePreview'
+import { acquireFilePreview, imageSize } from '../../lib/imagePreview'
 import { SEND_GROUP_MAX_FILES, type AttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
 import { attachmentsEndpoint, prepareChatAttachment, type PreparedChatAttachment } from '../../lib/attachmentsEndpoint'
 import { requireThreadCapableChat } from '../../lib/chatThreadGate'
@@ -28,7 +28,8 @@ type Words = { caption?: string; annotations?: TurnAnnotation[] }
 
 export async function placeholderRow(file: File, words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; threadRootId?: string | null; isThreadRoot?: boolean }, sendGroup?: SendGroup) {
   const dimensions: MessageItem['image_dimensions'] = inferAttachmentKind(file) === 'image' ? await imageSize(file) : undefined
-  const previewUrl = URL.createObjectURL(file)
+  const preview = acquireFilePreview(file)
+  const previewUrl = preview.url
   const message: MessageItem = {
     id: crypto.randomUUID(),
     chat_id: args.chatId,
@@ -60,7 +61,7 @@ export async function placeholderRow(file: File, words: Words | undefined, args:
     ...(words?.annotations?.length ? { annotations: words.annotations } : {}),
   }
   // The row reads its file from this device until it is delivered (then under its committed address) or discarded.
-  holdSentFile(message.id, file, previewUrl)
+  holdSentFile(message.id, file, previewUrl, dimensions ?? undefined, preview.release)
   const release = () => { dropSentFile(message.id) }
   return { message, release }
 }
