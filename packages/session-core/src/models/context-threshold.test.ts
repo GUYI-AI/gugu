@@ -35,8 +35,11 @@ it('separates window and threshold support across model routes', () => {
   expect(supportsContextWindow('kilocode', 'platform:glm')).toBe(true);
   expect(supportsContextWindow('kilocode', 'kilo/glm')).toBe(false);
   expect(supportsContextWindow('codex', 'gpt-5.5')).toBe(true);
-  expect(supportsContextThreshold('zcode')).toBe(false);
-  expect(supportsContextWindow('kiro', 'auto')).toBe(false);
+  for (const harness of ['zcode', 'kiro', 'copilot']) {
+    expect(supportsContextThreshold(harness)).toBe(false);
+    expect(supportsContextWindow(harness, 'platform:glm')).toBe(false);
+    expect(supportsContextWindow(harness, 'native-model')).toBe(false);
+  }
 });
 
 it('distinguishes the saved threshold bound from an explicit window override', () => {

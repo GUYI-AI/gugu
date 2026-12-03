@@ -6,11 +6,7 @@ import type { ComposerContextThresholds } from '@gugu/session-ui/react/component
 
 type SelectContextWindow = (choice: SessionContextChoice, effort?: string) => Promise<void>;
 
-const thresholdUnavailableReasons = new Map([
-  ['zcode', 'composer.zcodeAutoCompactUnsupported'],
-  ['kiro', 'composer.kiroAutoCompactScope'],
-  ['copilot', 'composer.copilotAutoCompactUnsupported'],
-]);
+const enginesWithoutContextControls = new Set(['zcode', 'kiro', 'copilot']);
 
 function contextWindowControl(
   harness: string,
@@ -25,9 +21,8 @@ function contextWindowControl(
   const selectedWindow = ownChoice?.window;
   const canSetWindow = supportsContextWindow(harness, model)
     && (windowMaximum === undefined || windowMaximum >= windowMinimum);
-  const windowDisabledReason = harness === 'kiro' ? 'composer.kiroContextWindowLimited'
-    : harness === 'copilot' ? 'composer.copilotContextWindowLimited'
-      : harness === 'kilocode' ? 'composer.kiloContextWindowLimited' : 'composer.contextSettingUnsupported';
+  const windowDisabledReason = harness === 'kilocode'
+    ? 'composer.kiloContextWindowLimited' : 'composer.contextSettingUnsupported';
   return {
     minimum: contextThresholdMinimum(harness), maximum: selectedWindow ?? maximum ?? 0,
     selectedWindow, windowMinimum, windowMaximum,
@@ -53,13 +48,13 @@ export function useContextThresholds(
   const canSetThreshold = Boolean(harness && supportsContextThreshold(harness));
   const reading = useReplica(appSettingsModel, canSetThreshold ? ['contextThresholds', host] : null);
   return (model, maximum) => {
-    if (!harness) return undefined;
+    if (!harness || enginesWithoutContextControls.has(harness)) return undefined;
     const windowControl = contextWindowControl(harness, model, maximum, choice, select);
     const { minimum, maximum: limit } = windowControl;
     const needsWindow = limit === 0 && !supportsAbsoluteContextThreshold(harness);
     if (!canSetThreshold) return {
       ...windowControl, value: null,
-      thresholdDisabledReason: thresholdUnavailableReasons.get(harness) ?? 'composer.contextSettingUnsupported',
+      thresholdDisabledReason: 'composer.contextSettingUnsupported',
     };
     const windowTooSmall = limit > 0 && limit <= minimum;
     if (reading.state !== 'value' || needsWindow || windowTooSmall) return {

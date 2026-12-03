@@ -112,38 +112,29 @@ function EngineContextControls({ model, name, harness = model, window = 1_000_00
   return <div style={{ position: 'fixed', left: 430, bottom: 48, width: 600 }}>
     <ChatComposer onSubmit={() => {}} onModelChange={() => {}} selectedModel={model}
       modelOptions={{ [model]: { name, modelFeatures: window == null ? undefined : { contextWindowSize: window } } }}
-      contextThresholds={contextThresholds} contextUsage={null} />
+      contextThresholds={contextThresholds}
+      contextUsage={window == null ? null : { used: window / 10, size: window, costSource: 'subscription' }} />
   </div>;
 }
 
-it('keeps the ZCode threshold disabled and explains the engine limit', async () => {
-  await page.viewport(1200, 720);
-  render(<MessageProvider locale="en-US" translate={translate}>
-    <EngineContextControls model="zcode" name="ZCode" />
-  </MessageProvider>);
-  await page.getByTestId('context-usage-trigger').click();
-  const panel = page.getByTestId('context-usage-panel');
-  await expect.element(panel.getByRole('button', { name: /Auto.?compact/i })).toBeDisabled();
-  await expect.element(panel.getByText(enUSMessages['composer.zcodeAutoCompactUnsupported'])).toBeVisible();
-});
-
 it.each([
-  { model: 'kiro', name: 'Kiro Auto', reason: 'composer.kiroContextWindowLimited', compact: 'composer.kiroAutoCompactScope' },
-  { model: 'copilot', name: 'Copilot subscription', reason: 'composer.copilotContextWindowLimited', compact: 'composer.copilotAutoCompactUnsupported' },
-] as const)('displays the $name context settings with their reasons', async ({ model, name, reason, compact }) => {
+  { harness: 'zcode', model: 'platform:glm', name: 'ZCode platform model' },
+  { harness: 'kiro', model: 'auto', name: 'Kiro Auto' },
+  { harness: 'copilot', model: 'subscription', name: 'Copilot subscription' },
+])('omits the $name context settings while keeping live usage', async ({ harness, model, name }) => {
   await page.viewport(1200, 720);
   render(<MessageProvider locale="en-US" translate={translate}>
-    <EngineContextControls model={model} name={name} />
+    <EngineContextControls harness={harness} model={model} name={name} select={vi.fn()} />
   </MessageProvider>);
   await page.getByTestId('context-usage-trigger').click();
   const panel = page.getByTestId('context-usage-panel');
-  await expect.element(panel.getByRole('button', { name: /Auto.?compact/i })).toBeDisabled();
-  await expect.element(panel.getByText(enUSMessages[compact])).toBeVisible();
+  await expect.element(panel.getByText('10.0%')).toBeVisible();
+  await expect.element(panel.getByText(enUSMessages['composer.autoCompact'], { exact: true })).not.toBeInTheDocument();
   await panel.getByRole('button', { name: 'Close context usage' }).click();
   await page.getByTestId('composer-model-trigger').click();
   await page.getByRole('option', { name, exact: true }).hover();
-  await expect.element(page.getByRole('button', { name: 'Context window', exact: true })).toBeDisabled();
-  await expect.element(page.getByText(enUSMessages[reason])).toBeVisible();
+  await expect.poll(() => document.querySelector('[data-slot="composer-model-detail"]')?.textContent).toContain(name);
+  await expect.element(page.getByText(enUSMessages['composer.contextWindowThreshold'], { exact: true })).not.toBeInTheDocument();
 });
 
 it('sets a custom window on a subscription model without a catalog limit', async () => {

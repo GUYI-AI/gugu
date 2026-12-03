@@ -11,7 +11,7 @@ export function supportsContextThreshold(harness: string): boolean {
 export function supportsContextWindow(harness: string, model: string): boolean {
   if (['codex', 'mimocode', 'hermes', 'qwen', 'codebuddy'].includes(harness)) return true;
   return (model.startsWith('platform:') || model.startsWith('custom:'))
-    && ['claude', 'opencode', 'pi', 'kilocode', 'zcode', 'dsh'].includes(harness);
+    && ['claude', 'opencode', 'pi', 'kilocode', 'dsh'].includes(harness);
 }
 
 export function supportsAbsoluteContextThreshold(harness: string): boolean {
