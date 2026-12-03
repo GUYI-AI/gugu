@@ -98,23 +98,23 @@ function MachineTile({ machine, solid, dot = true }: { machine: MachineChoice | 
  * 一台机器的一行:种类图标 · (别的机器才有的)在线点 · 名字 · 右边淡色的状态(machineMeta)。选择器菜单与安装卡的设备表同一副,
  * ❌ 各处再拼一个;`trailing` 是行尾的勾(安装卡多选)。外层的行容器由用处给(菜单项 / label)。
  */
-export function MachineRow({ machine, meta, trailing }: { machine: MachineChoice; meta: string | null; trailing?: ReactNode }) {
+export function MachineRow({ machine, meta, trailing, hideConnectionDot }: { machine: MachineChoice; meta: ReactNode; trailing?: ReactNode; hideConnectionDot?: boolean }) {
   return (
     <>
       <MachineKindIcon machine={machine} className="size-3.5" />
-      {!machine.isLocal ? <MachineDot machine={machine} /> : null}
+      {!machine.isLocal && !hideConnectionDot ? <MachineDot machine={machine} /> : null}
       <span title={machine.label} className="min-w-0 truncate">
         {machine.label}
       </span>
       {/* 淡色字可能是一整条文件夹路径(项目里在哪台跑):它至多占一半多一点、截断,❌ 把机器名挤没;短的淡色字照旧不截。 */}
-      {meta ? <small title={meta} className="ml-auto min-w-0 max-w-[55%] shrink-0 truncate pl-3 text-foreground-muted">{meta}</small> : null}
+      {meta ? <small title={typeof meta === 'string' ? meta : undefined} className="ml-auto min-w-0 max-w-[55%] shrink-0 truncate pl-3 text-foreground-muted">{meta}</small> : null}
       {trailing ? <span className={cn('flex shrink-0', meta ? 'pl-2' : 'ml-auto pl-3')}>{trailing}</span> : null}
     </>
   );
 }
 
 /** 名字在上、系统与连法(或「离线 · X 前」)在下,两行。 */
-function MachineLines({ label, meta, muted }: { label: string; meta: string | null; muted?: boolean }) {
+function MachineLines({ label, meta, muted }: { label: string; meta: ReactNode; muted?: boolean }) {
   return (
     <span className="grid min-w-0 flex-1 text-left leading-tight">
       <span title={label} className={cn('truncate text-sm font-medium', muted ? 'text-foreground-passive' : 'text-foreground')}>
@@ -148,6 +148,9 @@ type MachinePickerProps = {
   size?: 'title' | 'compact';
   /** 菜单往哪边开。缺省:页标题旁往下开,托盘(贴着页底)往上开。 */
   side?: 'top' | 'bottom';
+  align?: 'start' | 'end';
+  outlined?: boolean;
+  hideConnectionDot?: boolean;
   /**
    * 离线的机器也能选(淡着、写「离线 · X 前」)。新建框里选了也建不了,所以不给选;
    * 资源库这类页面选它是为了看它上次的样子(只读),所以给选。
@@ -171,7 +174,7 @@ type MachinePickerProps = {
    */
   stateInHeading?: boolean;
   /** 行上那段淡色字由上层给(项目里:那台机器上这个项目的文件夹路径);缺省 = 系统与连法。 */
-  metaOf?: (machine: MachineChoice) => string | null;
+  metaOf?: (machine: MachineChoice) => ReactNode;
   /**
    * 分隔线下的另一组:选它之前还差一步(项目里:那台机器上还没有这个项目的文件夹,点了先选文件夹)。
    * 点了调 `onPick`,❌ 当场选中 —— 那一步做完,由上层再选它。
@@ -186,6 +189,9 @@ export function MachinePicker({
   onAddMachine,
   size = 'title',
   side,
+  align,
+  outlined = false,
+  hideConnectionDot = false,
   offlineSelectable = false,
   variant = 'inline',
   testId = 'machine-picker',
@@ -240,9 +246,10 @@ export function MachinePicker({
   const trigger = () => (
     <button
       type="button"
-      className={sidebar
+      className={cn(sidebar
         ? 'flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left outline-none hover:bg-row-hover active:bg-row-press focus-visible:bg-row-hover data-popup-open:bg-row-selected'
-        : compact ? sessionComposerTrayTriggerClassName : titleTriggerClassName}
+        : compact ? sessionComposerTrayTriggerClassName : titleTriggerClassName,
+        outlined && 'border border-border bg-background px-3 text-foreground')}
       data-testid={testId}
       data-size={sidebar ? 'sidebar' : size}
       data-selected-id={selected?.id ?? ''}
@@ -261,7 +268,7 @@ export function MachinePicker({
         ) : (
           <Monitor aria-hidden="true" className={cn('shrink-0', iconSize)} />
         )}
-        {selected && !selected.isLocal && !stateInHeading ? <MachineDot machine={selected} /> : null}
+        {selected && !selected.isLocal && !stateInHeading && !hideConnectionDot ? <MachineDot machine={selected} /> : null}
         {/* 长名字截断,悬停看全名。 */}
         <span title={label} className={cn('min-w-0 truncate', compact ? 'max-w-[160px]' : 'max-w-[14rem]')}>
           {label}
@@ -332,6 +339,7 @@ export function MachinePicker({
       {/* 菜单面与新建框的项目选择器同一副:min-w-64、p-0、列表 max-h-72 py-1。 */}
       <DropdownMenuContent
         side={side ?? (compact ? 'top' : 'bottom')}
+        align={align}
         className={cn('p-0', sidebar ? 'min-w-56' : 'min-w-64')}
       >
         <div className="max-h-72 overflow-y-auto py-1">
@@ -377,7 +385,7 @@ export function MachinePicker({
                       {isSelected ? <Check aria-hidden="true" className="size-3.5 shrink-0" /> : null}
                     </>
                   ) : (
-                    <MachineRow machine={machine} meta={rowMeta} />
+                    <MachineRow machine={machine} meta={rowMeta} hideConnectionDot={hideConnectionDot} />
                   )}
                 </DropdownMenuItem>
               );
