@@ -184,7 +184,7 @@ jobs:
           reason='Only same-repository PRs targeting dev or main can use mac1'
           mac_prs='not checked'
           queue_seconds='not checked'
-          if [ "$EVENT_NAME" = pull_request ] &&
+          if false && [ "$EVENT_NAME" = pull_request ] &&
              [ "$GITHUB_REPOSITORY" = GUYI-AI/gugu ] && [ "$PR_HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ] &&
              { [ "$PR_BASE_REF" = dev ] || [ "$PR_BASE_REF" = main ]; }; then
             if load=$(
