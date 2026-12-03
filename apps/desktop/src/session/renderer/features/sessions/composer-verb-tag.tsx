@@ -38,7 +38,7 @@ export function composerVerbLook(
 
 function ComposerVerbTag({ tone, agentId, label, onCancel, testId }: {
   tone: ComposerVerbLook['tone'];
-  /** 所选 agent 的标(与任务卡卡头、按钮上的同一枚)。 */
+  /** 所选 agent 的标(与 Agent 卡 卡头、按钮上的同一枚)。 */
   agentId: string | undefined;
   label: string;
   onCancel?: () => void;

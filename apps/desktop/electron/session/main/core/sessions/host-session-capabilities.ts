@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { pluginRegistry } from '@gugu/session-plugins/agents'
 import { sessionMcpDeliveryOn, type ExtensionSkill } from '@gugu/session-core/agents/plugins'
-import { LIBRARY_SKILL_EXTENSION_ID } from '@shared/skill-library'
+import { LIBRARY_SKILL_APP_ID } from '@shared/skill-library'
 import type { LibraryMcpServer } from '@shared/mcp-library'
 import type { SessionLibraryMcpFact } from '@shared/core/sessions/session-config'
 import { db } from '@main/db/client'
@@ -86,14 +86,14 @@ export async function emdashLibraryMcpForSession(sessionId: string): Promise<Emd
 
 /**
  * #1800 资源库 → 技能:这条会话那一家会多拿到的用户技能 —— 开着的、它自己(用户级或这个项目里)还没有同名的。
- * 与 App 的技能同一条路进会话(`extensionSkills`),挂在哪由各家原样决定。
+ * 与 App 的技能同一条路进会话(`appSkills`),挂在哪由各家原样决定。
  */
 export async function emdashLibrarySkillsForSession(sessionId: string): Promise<ExtensionSkill[]> {
   const session = (await getSessions()).find((row) => row.id === sessionId)
   if (!session) return []
   const provision = await emdashSessionProvisionInput({ projectId: session.projectId, sessionId })
   const { skills } = await skillLibraryService.forSession(session.providerId, provision?.cwd)
-  return skills.map((skill) => ({ extensionId: LIBRARY_SKILL_EXTENSION_ID, name: skill.name, description: skill.description, dir: skill.dir }))
+  return skills.map((skill) => ({ extensionId: LIBRARY_SKILL_APP_ID, name: skill.name, description: skill.description, dir: skill.dir }))
 }
 
 /** 包建好以后记下这一次的送达事实(`/mcp` 面板读它)。 */

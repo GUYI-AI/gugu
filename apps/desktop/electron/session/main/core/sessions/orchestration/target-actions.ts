@@ -9,6 +9,7 @@ import { familyOf, setSessionParent } from '../session-family';
 import { archiveSession } from '../archiveSession';
 import { sessionPlatformModels } from '../platform-model-selection';
 import { sessionModelFromDecision } from '../session-model-fact';
+import { sessionReportedModels } from '../session-reported-model';
 import { refuseItself, sessionParentId } from '../utils';
 import type {
   SessionAction,
@@ -56,7 +57,7 @@ export async function childMetadata(parentSessionId: string, signal?: AbortSigna
   return childrenOf(rows, parentSessionId).map(row => sessionMetadata(row, outward)).sort(byLastActiveDesc);
 }
 
-/** One page batch owns one sessions query, one summaries read and one selected model-KV query. */
+/** One page batch owns one sessions query, one summaries read and bounded model-KV reads. */
 export async function readSessionDetails(sessionIds: readonly string[], signal?: AbortSignal) {
   if (!Array.isArray(sessionIds) || sessionIds.length > SESSION_DETAILS_BATCH_SIZE || sessionIds.some((id: unknown) => typeof id !== 'string' || !id)) {
     throw new Error(`get_many requires at most ${SESSION_DETAILS_BATCH_SIZE} session ids`);
@@ -65,7 +66,7 @@ export async function readSessionDetails(sessionIds: readonly string[], signal?:
   signal?.throwIfAborted();
   const rows = await db.select().from(sessions).where(inArray(sessions.id, [...new Set(sessionIds)]));
   const byId = new Map(rows.map(row => [row.id, row]));
-  const [summaries, models, outward] = await Promise.all([readAcpSessionSummaries(), sessionPlatformModels(sessionIds), machineOutwardProjectIds()]);
+  const [summaries, models, reported, outward] = await Promise.all([readAcpSessionSummaries(), sessionPlatformModels(sessionIds), sessionReportedModels(sessionIds), machineOutwardProjectIds()]);
   // Preview I/O runs on a small fixed pool inside the bounded batch (at most SESSION_PREVIEW_CONCURRENCY reads in flight,
   // never the unbounded per-row Promise.all). Serial reads gave up the overlap of file reads and parsing (#2007: ~2x slower
   // than the old unbounded fan-out on 512 KiB transcripts). Results are written by index so the order is the request's.
@@ -77,7 +78,7 @@ export async function readSessionDetails(sessionIds: readonly string[], signal?:
       const id: string = sessionIds[i];
       const row = byId.get(id);
       if (!row) { result[i] = { session_id: id, preview: { error: { code: 'session_not_found', message: '这台机器上没有这条会话' } } }; continue; }
-      const value = snapshot(row, summaries, sessionModelFromDecision(models.get(id), row.config?.model ?? null), outward);
+      const value = snapshot(row, summaries, sessionModelFromDecision(models.get(id), row.config?.model ?? null, reported.get(id) ?? null), outward);
       if (row.archivedAt) { result[i] = value; continue; }
       try { result[i] = { ...value, preview: await sessionPreview(id) }; }
       catch (error) { result[i] = { ...value, preview: { error: { code: 'preview_failed', message: error instanceof Error ? error.message : String(error) } } }; }

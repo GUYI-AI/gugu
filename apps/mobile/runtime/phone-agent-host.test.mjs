@@ -561,6 +561,8 @@ async function recordTurn(command, hooks, text) {
 
 test('the real host journals every personal reply before publication and transcript reads do not publish again', async () => {
   const durable = []
+  const revisions = ['9007199254740991', '9007199254740992', '9007199254740993']
+  const settled = Promise.withResolvers()
   const fx = await fixture(async (command, hooks) => {
     await recordTurn(command, hooks, '任务最终回复')
     for (const [id, text] of [['first', '个人过程回复'], ['second', '任务最终回复']]) {
@@ -569,7 +571,13 @@ test('the real host journals every personal reply before publication and transcr
       hooks.emit({ type: 'pi_live', kind: 'committed', id: event.id, recordId: `provider-${id}` })
     }
     return { status: 'done', text: '任务最终回复' }
-  }, { prepare: async ({ root, cloud }) => {
+  }, { prepare: async ({ root, cloud, events }) => {
+    const append = events.push.bind(events)
+    events.push = (event) => {
+      const length = append(event)
+      if (event.accountRevision === revisions.at(-1) && event.sessions[0].lastJobStatus === 'done') settled.resolve()
+      return length
+    }
     const rpc = cloud.rpc
     cloud.rpc = async (schema, name, args) => {
       if (name === 'publish_native_conversation_message') {
@@ -579,20 +587,22 @@ test('the real host journals every personal reply before publication and transcr
         const message = Object.values(saved.jobs[outbox.jobId].personalMessages).find(item => item.publicationId === args.p_message_id)
         assert.ok(message)
         assert.equal(message.occurredAt, args.p_occurred_at)
-        durable.push(args.p_message_id)
+        const account_revision = revisions[durable.push(args.p_message_id) - 1]
+        return { ...await rpc(schema, name, args), account_revision }
       }
       return rpc(schema, name, args)
     }
   } })
   try {
     const created = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: '真实个人输入' }], randomUUID())
-    await until(() => durable.length === 3 && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events)
+    await settled.promise
     assert.equal(new Set(durable).size, 3)
     await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: created.conversationId }])
     await fx.host.invoke('sessionTimeline.sessionsList', [])
     assert.equal(durable.length, 3)
     const saved = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
-    assert.ok(Object.values(saved.conversationOutbox).every(item => item.status === 'published' && item.receipt.account_revision === '9007199254740993'))
+    assert.deepEqual(Object.values(saved.conversationOutbox).map(item => [item.id, item.status, item.receipt.account_revision]),
+      durable.map((id, index) => [id, 'published', revisions[index]]))
   } finally { await fx.close() }
 })
 

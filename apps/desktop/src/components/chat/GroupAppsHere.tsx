@@ -1,11 +1,11 @@
 import { rendererLogger } from '@/lib/log'
 import { replica, useReplica } from '../../lib/replica'
 import { isInstallRefused } from '../../session/shared/extensions/attachment-install'
-import { useInstalledApps, type RailApp } from '../../session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps, type RailApp } from '../../session/renderer/features/apps/installed-apps'
 import { appsHere } from '../appSlot/appsHere'
 import { HERE_HOST } from '../appSlot/hereHost'
-import { sharedAppPackages } from '../extensionBundle/packageReplicas'
-import { installPackageOf, type PackageCard } from '../extensionBundle/sharedPackages'
+import { sharedAppPackages } from '../appBundle/packageReplicas'
+import { installPackageOf, type PackageCard } from '../appBundle/sharedPackages'
 
 const log = rendererLogger('chat/group-apps')
 
@@ -13,15 +13,15 @@ const log = rendererLogger('chat/group-apps')
 type GroupApp = RailApp & { card?: PackageCard }
 
 /** Which of these Apps have a file in this group's folder (`appInChat`); one that cannot be asked is left out and logged, not all of them. */
-export async function appsWithFilesIn(chatId: string, extensionIds: readonly string[]): Promise<string[]> {
+export async function appsWithFilesIn(chatId: string, appIds: readonly string[]): Promise<string[]> {
   if (!appsHere) return []
-  const ids = await Promise.all(extensionIds.map(async (extensionId) => {
+  const ids = await Promise.all(appIds.map(async (appId) => {
     try {
-      const result = await appsHere!.appInChat({ chatId, extensionId })
-      if (!result.success) log.warn({ appId: extensionId, chatId, error: result.error }, 'could not read whether a group App is in this group')
-      return result.success && result.data && 'files' in result.data && result.data.files.length > 0 ? extensionId : null
+      const result = await appsHere!.appInChat({ chatId, extensionId: appId })
+      if (!result.success) log.warn({ appId, chatId, error: result.error }, 'could not read whether a group App is in this group')
+      return result.success && result.data && 'files' in result.data && result.data.files.length > 0 ? appId : null
     } catch (error) {
-      log.warn({ appId: extensionId, chatId, error }, 'could not read whether a group App is in this group')
+      log.warn({ appId, chatId, error }, 'could not read whether a group App is in this group')
       return null
     }
   }))
@@ -32,7 +32,7 @@ export async function appsWithFilesIn(chatId: string, extensionIds: readonly str
 const groupAppsWithFiles = replica({
   name: 'groupAppsWithFiles',
   scope: 'account',
-  read: async (_owner: string, chatId: string, extensionIds: string): Promise<string[]> => appsWithFilesIn(chatId, extensionIds.split(' ').filter(Boolean)),
+  read: async (_owner: string, chatId: string, appIds: string): Promise<string[]> => appsWithFilesIn(chatId, appIds.split(' ').filter(Boolean)),
 })
 
 /**
@@ -61,7 +61,7 @@ export function useGroupApps(chatId: string): GroupApp[] | null {
 }
 
 /** A group App picked in its group's side panel: opened there, or installed from its card first — the card's own install, its consent included. */
-export async function openGroupApp(app: GroupApp, chatId: string, open: (extensionId: string) => void): Promise<void> {
+export async function openGroupApp(app: GroupApp, chatId: string, open: (appId: string) => void): Promise<void> {
   if (!app.card) return open(app.extensionId)
   if (!appsHere) return
   const result = await appsHere.installAttachment({ ...installPackageOf(app.card), chatId })

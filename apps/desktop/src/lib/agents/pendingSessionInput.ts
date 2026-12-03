@@ -35,7 +35,8 @@ function ordinarySenderInput(previous: PendingPrompt | null, sender: readonly Se
 function senderPrompt(input: SessionInput): PendingPrompt {
   return {
     id: input.id, text: input.text, sentAt: input.createdAt, baselineMessageIds: input.baseline, afterTurnId: input.afterTurnId,
-    attachments: input.files?.map(file => ({ id: file.itemId, name: file.name, href: `gugu-file://${file.itemId}`, kind: file.mimeType.startsWith('image/') ? 'image' : 'file' })),
+    // The folder files themselves, as its turn carries them: the row draws them as the echo will, same id and box.
+    ...(input.files?.length ? { files: input.files } : {}),
     ...(input.annotations?.length ? { annotations: input.annotations } : {}),
     held: true, delivery: input.undelivered && input.failure ? { state: 'failed', retryable: true, reason: i18n.t('message.sendStatus.notSentWillResend', { ns: 'messaging' }), error: sessionInputFailureText(input.failure) }
       : input.failure ? { state: 'waiting', retryable: false, reason: sessionInputWaitingReason(input.failure), error: sessionInputFailureText(input.failure) } : { state: 'sending' },
@@ -75,7 +76,7 @@ export function projectRejectedSessionInputs(sender: readonly SessionInput[], tu
   return sender.filter(input => input.admission === 'rejected').flatMap(input => {
     const prompt: PendingPrompt = { id: input.id, text: input.text, sentAt: input.createdAt, held: true, senderRejected: true,
       baselineMessageIds: input.baseline, afterTurnId: input.afterTurnId,
-      attachments: input.files?.map(file => ({ id: file.itemId, name: file.name, href: `gugu-file://${file.itemId}`, kind: file.mimeType.startsWith('image/') ? 'image' : 'file' })),
+      ...(input.files?.length ? { files: input.files } : {}),
       ...(input.annotations?.length ? { annotations: input.annotations } : {}),
       delivery: { state: 'failed', retryable: true, reason: input.failure ? sessionInputFailureText(input.failure) : undefined,
         error: input.failure ? sessionInputFailureText(input.failure) : undefined } }

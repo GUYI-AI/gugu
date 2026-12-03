@@ -75,6 +75,7 @@ const devicePreferencesSchema = z.object({
   confirmBeforeCancelAndSend: z.boolean().default(true),
   composerListeningHint: z.boolean().default(true),
   composerMentionHint: z.boolean().default(true),
+  groupDetailsEntryHint: z.boolean().nullable().default(null),
   composerListeningIntroSeen: z.boolean().default(false),
 }) satisfies z.ZodType<DevicePreferences>;
 

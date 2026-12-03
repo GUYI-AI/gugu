@@ -12,6 +12,7 @@ import { sessionLife } from '../session-life';
 import { displayStatus } from '@shared/core/sessions/session-life';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { sessionModelFromDecision, type SessionModel } from '../session-model-fact';
+import { sessionReportedModels } from '../session-reported-model';
 import { sessionParentId, sessionSpawnerId } from '../utils';
 import { sessionName } from '../session-name';
 import { transportOf } from '../session-row-readers';
@@ -31,13 +32,14 @@ export async function sessionPreview(sessionId: string): Promise<SessionPreview>
 }
 
 /**
- * 平台决策在会话**创建时**写一次、删除会话时收回，生命期内不变（`platform-model-selection` 的
- * 唯一两个写入点）。
+ * 模型来源选择与运行时实际模型一起投影；未启动的会话没有运行时读数。
  */
 export async function sessionModel(row: SessionRow): Promise<SessionModel> {
+  const [decision, reported] = await Promise.all([sessionPlatformModel(row.id), sessionReportedModels([row.id])]);
   return sessionModelFromDecision(
-    await sessionPlatformModel(row.id),
+    decision,
     row.config?.model ?? null,
+    reported.get(row.id) ?? null,
   );
 }
 

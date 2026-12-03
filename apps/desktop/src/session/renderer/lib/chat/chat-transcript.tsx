@@ -282,9 +282,9 @@ function renderTranscriptTooltip(entry: TranscriptTooltip, index: number) {
 function renderTranscriptInputFailure(entry: TranscriptInputFailure, propsRef: RefObject<ChatTranscriptProps>) {
   return createPortal(createElement(FailedSendStatus, {
     reason: entry.error,
-    label: [translateSessionMessage(entry.unknown ? 'transcript.sendUnknown' : 'transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 64)].filter(Boolean).join(metadataSeparator()),
+    label: entry.discardable === false ? translateSessionMessage('transcript.sendFailed') : [translateSessionMessage(entry.unknown ? 'transcript.sendUnknown' : 'transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 64)].filter(Boolean).join(metadataSeparator()),
     onRetry: entry.retryable ? () => propsRef.current.commands?.onRetrySend?.(entry.itemId) : undefined,
-    onDiscard: () => propsRef.current.commands?.onDiscardSend?.(entry.itemId),
+    onDiscard: entry.discardable === false ? undefined : () => propsRef.current.commands?.onDiscardSend?.(entry.itemId),
   }), entry.root, entry.itemId);
 }
 

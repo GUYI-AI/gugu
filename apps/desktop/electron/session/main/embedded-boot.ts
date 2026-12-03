@@ -22,20 +22,20 @@ import { resumeHostUpdate } from './core/agent-status/resume-host-update'
 export { readCurrentActivityInput } from './core/sessions/session-activity-source'
 import '@main/core/activity/collector' // load order only: used by ./boot-services
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
-import { openLink } from './core/extensions/gugu-links'
+import { openLink } from './core/apps/gugu-links'
 import './core/sessions/spawn-model-selection' // load order only: used by ./agent-session-start
 import './core/automations/actions/deliverToAgent' // load order only: used by ./boot-prepare
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
-import './core/extensions/extensions-root' // load order only: used by ./core/extensions/host-extension-apps
-import '@shared/extensions/app-identity' // load order only: used by ./core/extensions/host-extension-apps
-import './core/extensions/preinstalled-apps' // load order only: used by ./boot-services
-import './core/extensions/first-run-apps' // load order only: used by ./boot-prepare
-import './core/extensions/first-run-record' // load order only: used by ./boot-prepare
+import './core/apps/apps-root' // load order only: used by ./core/apps/host-app-management
+import '@shared/extensions/app-identity' // load order only: used by ./core/apps/host-app-management
+import './core/apps/preinstalled-apps' // load order only: used by ./boot-services
+import './core/apps/first-run-apps' // load order only: used by ./boot-prepare
+import './core/apps/first-run-record' // load order only: used by ./boot-prepare
 import './core/agents/agent-homes' // load order only: used by ./boot-lifecycle
-import './core/extensions/auto-update-apps' // load order only: used by ./boot-services
-import './core/extensions/extension-programs' // load order only: used by ./core/extensions/host-extension-apps
-import './core/extensions/extension-session-snapshot' // load order only: used by ./core/extensions/host-extension-apps
+import './core/apps/auto-update-apps' // load order only: used by ./boot-services
+import './core/apps/app-programs' // load order only: used by ./core/apps/host-app-management
+import './core/apps/app-session-snapshot' // load order only: used by ./core/apps/host-app-management
 // 每次检测前重新读用户当前 PATH 的注入口 —— 实现(refreshUserPath)住宿主,理由见
 // utils/userEnv.ts 的 setUserPathRefresher 注释:那个模块有模块级状态,跨 bundle
 // import 只会拿到复制品。
@@ -78,21 +78,21 @@ export { connectionLocal } from './core/app/connection-local'
 import '@main/app/webview-policy' // load order only: used by ./boot-prepare
 import '@main/core/files/preview-protocol' // load order only: used by ./boot-prepare
 import {
-  setExtensionHostWindowChannel as bindExtensionHostWindowChannel,
-  type ExtensionHostWindowChannel,
-} from '@main/core/extensions/extension-bridge-relay'
+  setAppHostWindowChannel as configureAppHostWindowChannel,
+  type AppHostWindowChannel,
+} from '@main/core/apps/app-bridge-relay'
 import {
   pushAppStateToAllSurfaces,
   pushContextToAllSurfaces,
-} from '@main/core/extensions/extension-bridge'
-import './core/extensions/extension-program-surface' // load order only: used by ./boot-prepare
-import '@main/core/extensions/extension-agent-actions' // load order only: used by ./core/extensions/host-extension-apps
-import '@main/core/extensions/extension-agents' // load order only: used by ./core/sessions/host-session-feeds
-import '@main/core/extensions/consent-in-session' // load order only: used by ./core/extensions/host-extension-apps
-import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/extensions/host-extension-apps
-import { closeCheckPages } from '@main/core/extensions/extension-check'
-import '@main/core/extensions/extension-look-picture' // load order only: used by ./core/extensions/host-extension-apps
-import '@main/core/extensions/extension-background' // load order only: used by ./boot-services and ./boot-shutdown
+} from '@main/core/apps/app-bridge'
+import './core/apps/app-program-surface' // load order only: used by ./boot-prepare
+import '@main/core/apps/app-agent-actions' // load order only: used by ./core/apps/host-app-management
+import '@main/core/apps/app-agents' // load order only: used by ./core/sessions/host-session-feeds
+import '@main/core/apps/consent-in-session' // load order only: used by ./core/apps/host-app-management
+import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/apps/host-app-management
+import { closeCheckPages } from '@main/core/apps/app-check'
+import '@main/core/apps/app-look-picture' // load order only: used by ./core/apps/host-app-management
+import '@main/core/apps/app-background' // load order only: used by ./boot-services and ./boot-shutdown
 import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
@@ -203,9 +203,9 @@ import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
 import { hasPendingSessionNames, loadSessionNames, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
 import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
-import { answerAppMessage } from '@main/core/extensions/extension-send'
-import { answerAppCall } from '@main/core/extensions/app-call-from-machine'
-export { spawnAgentForExtension } from '@main/core/extensions/extension-agents'
+import { answerAppMessage } from '@main/core/apps/app-send'
+import { answerAppCall } from '@main/core/apps/app-call-from-machine'
+export { spawnAgentForApp } from '@main/core/apps/app-agents'
 export { answerAppMessage, answerAppCall, setAgentSessionHost }
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
 import { setLogFileOwner } from '@main/lib/file-logger'
@@ -322,9 +322,9 @@ export {
 // @@@2374 — 扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)最后一步必须回到宿主
 // 那个渲染器。宿主的 renderer 通道住在 main.js 里,会话页这一侧 import 不到它——相对 import
 // 只会把那个模块**再打一份**进本 bundle,而那一份的窗口永远是 null。所以走注入。
-export type { ExtensionHostWindowChannel }
-export function setExtensionHostWindowChannel(channel: ExtensionHostWindowChannel | null): void {
-  bindExtensionHostWindowChannel(channel, {
+export type { AppHostWindowChannel }
+export function setAppHostWindowChannel(channel: AppHostWindowChannel | null): void {
+  configureAppHostWindowChannel(channel, {
     pushAppState: pushAppStateToAllSurfaces,
     pushContext: pushContextToAllSurfaces,
   })
@@ -362,9 +362,9 @@ import { initializeSessionHostDatabase } from './boot-database'
 import { prepareSessionHost, type SessionHostBootOptions } from './boot-prepare'
 import { connectSessionHostServices, initializeSessionHostSettings, prepareSessionHostApps } from './boot-services'
 import { createSessionHostShutdown } from './boot-shutdown'
-import { createHostExtensionApps, sweepExtensionSessionLeftovers } from './core/extensions/host-extension-apps'
+import { createHostAppManagement, sweepAppSessionLeftovers } from './core/apps/host-app-management'
 import {
-  installExtensionAgentChangeFeed,
+  installAppAgentChangeFeed,
   installPlatformCheckpointFeed,
   installSessionsGoneFeed,
   onAgentStatus,
@@ -444,11 +444,11 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   await initializeSessionHostProxy()
 
   const { updateInterrupted, lastExit, presenceReconciliation } = await recoverInterruptedSessionHostWork()
-  prepareSessionHostApps(browserFeatures, firstRun, sweepExtensionSessionLeftovers)
+  prepareSessionHostApps(browserFeatures, firstRun, sweepAppSessionLeftovers)
   await initializeSessionHostSettings(setStopActivityCollector)
   connectSessionHostServices({
     browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
-    installPlatformCheckpointFeed, installExtensionAgentChangeFeed, onAgentStatus,
+    installPlatformCheckpointFeed, installAppAgentChangeFeed, onAgentStatus,
     ensureEmdashSession, cancelEmdashTurn,
   })
 
@@ -478,15 +478,15 @@ export { disposeEmdashModule }
  * `getAcpRuntimeClient().sendPrompt(...)` call sessionCreate.ts uses; throws (fail-loud) when the target is
  * not a live session so the delivery never silently degrades to a pty write or a durable requeue.
  */
-const { runEmdashExtensionAction, emdashExtensionCheckAvailable } = createHostExtensionApps(HEADLESS_SERVER)
+const { runEmdashExtensionAction, emdashExtensionCheckAvailable } = createHostAppManagement(HEADLESS_SERVER)
 export { runEmdashExtensionAction, emdashExtensionCheckAvailable }
-export { emdashExtensionAgentContributions, emdashExtensionPrograms, emdashAppGiven, emdashLookPicture } from './core/extensions/host-extension-apps'
+export { emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture } from './core/apps/host-app-management'
 
 /**
  * #6387 系统交给咕咕的一条链接(gugu://ext/<扩展>/<tab>/…)。不是扩展链接的原样说「不是」,
  * 宿主据此不理它;失败带原因回去,由宿主按用户语言告诉人 —— 人点了链接正在等。
  */
-export { setSessionOpening } from '@main/core/extensions/gugu-links'
+export { setSessionOpening } from '@main/core/apps/gugu-links'
 
 export async function openEmdashLink(url: string): Promise<LinkOpenOutcome> {
   return await openLink(url)
@@ -686,7 +686,7 @@ export { emdashSessionpageSessionFacts, sessionpageSessionDigest } from './core/
  * DB / pty / services」那条规矩 —— 伸手进去的代价就是上面这种「读得到、发不出」。
  */
 export { createSessionpageSessionDeviceRpcHandlers } from './core/session-timeline/device-rpc'
-export { captureSessionpageProjectionViewer } from './core/extensions/extension-bridge'
+export { captureSessionpageProjectionViewer } from './core/apps/app-bridge'
 /** #6264 经云端中转的附件:这台机器取中转桶的实现(宿主按自己的登录态拼好交回给上面那组处理器)。 */
 
 export { sessionpageBootFailures, sessionpageVersionSwitchActivity } from './core/sessions/host-activity'

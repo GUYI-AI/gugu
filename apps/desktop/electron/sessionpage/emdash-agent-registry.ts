@@ -68,6 +68,7 @@ export interface LocalSessionFacts {
   status: AgentStatusView | null
   isPinned: boolean
   lastInteractedAt: string | null
+  model?: import('../session/main/core/sessions/session-model-fact').SessionModel
 }
 
 export interface LocalSessionPeer {
@@ -87,6 +88,7 @@ export interface LocalSessionPeer {
   last_active_at: string | null
   /** The harness engine recorded in the local agent roster. */
   engine?: string
+  model?: import('../session/main/core/sessions/session-model-fact').SessionModel
 }
 
 /**
@@ -139,6 +141,7 @@ export function resolveLocalSessionPeers(
       detail: session.status?.detail ?? null,
       pinned: session.isPinned,
       last_active_at: session.lastInteractedAt,
+      ...(session.model ? { model: session.model } : {}),
     }
   })
   // 侧栏那一种次序(compareByRecentActivity):最后交互新的在前,从没交互过的排最后,同一刻按会话 id ⇒ 次序稳定。

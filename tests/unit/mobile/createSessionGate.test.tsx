@@ -10,6 +10,7 @@ import { clickElement, createNode, createReactHarness, deferred } from '../../su
 import { until } from '../../support/awaitCondition'
 import { readComposer, writeComposer } from '../../support/composerEditor'
 import { freshReplicaAccount } from '../../support/replicaAccount'
+import { setLocalePreference } from '../../../apps/desktop/src/i18n'
 
 const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn(), place: vi.fn() }))
 vi.mock('../../../apps/desktop/src/lib/attachmentsEndpoint', async (original) => ({
@@ -69,6 +70,7 @@ beforeEach(async () => {
   await freshReplicaAccount('create-gate-owner')
 
   harness = createReactHarness()
+  setLocalePreference('zh-CN')
   Element.prototype.scrollTo = () => undefined
   composerDrafts.set(mobileCreationDraftKey('create-gate-owner'), '')
   composerDrafts.set(mobileCreationDraftKey('create-gate-owner', 'group-1'), '')
@@ -105,7 +107,7 @@ describe('phone first-send host readiness', () => {
   const prepareCodex = (signedIn = false, platformModel = 'platform:available-model') => {
     rpc.options.mockResolvedValue({
       ...options,
-      harnesses: ['claude', 'codex'].map((id) => ({ ...options.harnesses[0]!, id, name: id })),
+      harnesses: ['claude', 'codex'].map((id) => ({ ...options.harnesses[0]!, id, name: id === 'codex' ? 'Codex' : 'Claude Code' })),
       lastUsed: { projectId: 'phone-project', harness: 'claude', sessionView: 'general', permissionMode: null, model: null, effort: null },
     })
     rpc.models.mockImplementation(async (_device: string, harness: string) => ({
@@ -161,14 +163,22 @@ describe('phone first-send host readiness', () => {
       { id: request.initialMessageId, text: 'Keep one bubble', sentAt: expect.any(Number) }, expect.anything())
   })
 
-  it('a group New task lands its first sentence in that group as a task card (chatId + taskChatId)', async () => {
+  it('shows the selected engine in the group hint and sends the first message to the same group', async () => {
     prepareCodex()
     store.devices = [remote]
     await harness.render(createNode(CreateSessionSheet, { group: { chatId: 'group-1', name: 'Group' }, onClose: vi.fn(), onCreated: vi.fn() }))
+    const hint = () => form().querySelector('[data-testid="agent-card-group-hint"]')?.textContent
+    expect(hint()).toBe('这条消息将发给新建的 Claude Code Agent，它会加入这个群。')
     await pickCodex()
+    expect(hint()).toBe('这条消息将发给新建的 Codex Agent，它会加入这个群。')
     await write('Look at the build')
+    expect(hint()).toBe('这条消息将发给新建的 Codex Agent，它会加入这个群。')
+    await act(async () => { setLocalePreference('en-US') })
+    expect(hint()).toBe('Your message will go to the new Codex Agent, which will join this group.')
     await act(async () => { send().click() })
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ chatId: 'group-1', taskChatId: 'group-1' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
+      harness: 'codex', chatId: 'group-1', taskChatId: 'group-1', prompt: 'Look at the build',
+    }))
   })
 
   describe('a group task card with files', () => {

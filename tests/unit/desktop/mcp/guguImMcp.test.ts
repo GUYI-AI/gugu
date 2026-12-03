@@ -1,4 +1,5 @@
 import { testAttachmentUploads } from '../../../support/attachmentUploadHost'
+import { parseMarkdown } from '@gugu/session-shared/markdown/dialect'
 import { verifiedFileHandle } from '../../../support/verifiedFileHandle'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, openAsBlob, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
@@ -7,10 +8,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { describe, expect, test, vi } from 'vitest'
+import { afterAll, describe, expect, test, vi } from 'vitest'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { registerGuguExtensionTools } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
+import { registerGuguAppTools } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { registerGuguSessionTools, SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 vi.mock('node:fs/promises', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
@@ -25,7 +26,7 @@ vi.hoisted(() => {
   process.env.GUGU_ACCESS_TOKEN = `x.${Buffer.from(JSON.stringify({ sub: 'owner-1' })).toString('base64url')}.x`
 })
 // @ts-expect-error — 注入式 MCP server 是无类型 .mjs；运行时 import 可用。
-import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, sendExtensionCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
+import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, sendAppCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 import {
   dollarRunBoundaryFixtures,
   markdownStructureBoundaryFixtures,
@@ -43,11 +44,14 @@ const W_OTHER = '0d000000-0000-4000-8000-000000000003'
 const W_NEW = '0d000000-0000-4000-8000-000000000004'
 /** When a put file's content last changed, as the attachments service answers it: the stamp a replacement names. */
 const PUT_AT = '2026-12-02T08:00:00.000001+00:00'
+const fixtureRoot = mkdtempSync(join(tmpdir(), 'gugu-im-test-'))
+afterAll(() => rmSync(fixtureRoot, { recursive: true, force: true }))
+
 const TEST_CONTEXT = {
   supabaseUrl: 'https://db.example.test',
   anonKey: '',
   agentId: 'agent-1',
-  guguHome: '/tmp/gugu-im-test',
+  guguHome: fixtureRoot,
   getAccessToken: async () => process.env.GUGU_ACCESS_TOKEN || '',
 }
 function splitTestDeps(deps: Record<string, unknown> = {}) {
@@ -74,7 +78,6 @@ function restRpc(name: string, body: Record<string, unknown>, profile?: string) 
   return restRpcImpl(TEST_CONTEXT, name, body, profile)
 }
 // #5828：文件走 file_path，服务端自己读盘，所以测试要造真文件而不是编码串。
-const fixtureRoot = mkdtempSync(join(tmpdir(), 'gugu-upload-'))
 let fixtureSeq = 0
 function fixtureFile(name: string, bytes: Buffer | string = 'gugu'): string {
   const dir = mkdtempSync(join(fixtureRoot, `f${fixtureSeq++}-`))
@@ -344,20 +347,25 @@ describe('the gugu MCP server requires an explicit chat target', () => {
     expect(restGet).not.toHaveBeenCalled()
     expect(restRpc).not.toHaveBeenCalled()
   })
-  test('explicit public_id resolves to the conversation UUID at the tool boundary', async () => {
-    const restGet = vi.fn(async (path: string) => {
-      if (path === 'chats?public_id=eq.211983&select=id,public_id') {
-        return [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', public_id: 211983 }]
-      }
-      return []
-    })
-    const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => [])
+  // @@@public-id-as-agent: the number resolves as the agent (chat_facts), not through a bare `chats` read judged by the
+  // owner's JWT — a topic in a group the agent is in without its owner named no chat by number though its UUID worked.
+  test('explicit public_id resolves to the conversation UUID as the agent, at the tool boundary', async () => {
+    const restGet = vi.fn(async (_path: string) => [])
+    const restRpc = vi.fn(async (name: string, body: Record<string, unknown>) =>
+      name === 'chat_facts' && body.p_chat_id === '211983' ? [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', kind: 'topic', public_id: 211983 }] : [])
     await callTool('message_members', { chat_id: '211983' }, { restGet, restRpc })
-    expect(restGet).toHaveBeenNthCalledWith(1, 'chats?public_id=eq.211983&select=id,public_id')
-    expect(restRpc).toHaveBeenNthCalledWith(1, 'list_member_ids', {
+    expect(restGet).not.toHaveBeenCalled()
+    expect(restRpc).toHaveBeenNthCalledWith(1, 'chat_facts', { p_chat_id: '211983', p_as_user_id: 'agent-1' })
+    expect(restRpc).toHaveBeenNthCalledWith(2, 'list_member_ids', {
       p_chat_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
       p_as_user_id: 'agent-1',
     })
+  })
+  test('a public_id the agent cannot see fails at the tool boundary and says why', async () => {
+    const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => [])
+    await expect(callTool('message_members', { chat_id: '999999' }, { restGet: vi.fn(async () => []), restRpc }))
+      .rejects.toThrow('chat_id 999999: no conversation you can see has this public_id. Either no chat has this number, or neither you nor your owner is in it')
+    expect(restRpc).toHaveBeenCalledTimes(1)
   })
   test('a correct UUID reaches the member lookup unchanged', async () => {
     const chatId = '00000000-0000-4000-8000-000000000001'
@@ -661,8 +669,9 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     await client.close()
   })
   test('session_peers groups UUID and display aliases under one identity in registry order', async () => {
+    const model = { source: 'harness', id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' }
     const hostPeers = [
-      { identity: { users: { id: '11111111-1111-4111-8111-111111111111', gugu_number: 1001, display_name: 'Codex 1' } }, sessionId: 'conversation-a', title: 'Review delivery routing' },
+      { identity: { users: { id: '11111111-1111-4111-8111-111111111111', gugu_number: 1001, display_name: 'Codex 1' } }, sessionId: 'conversation-a', title: 'Review delivery routing', model },
       { identity: { users: { id: '22222222-2222-4222-8222-222222222222', gugu_number: 1002, display_name: 'Claude 1' } }, sessionId: 'conversation-b', title: 'Update docs' },
     ]
     const memberIds = hostPeers.map((row) => row.identity.users.id)
@@ -679,6 +688,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // 同一批身份、同一种 user: 写法;顺序各按各的(名录按最近活动,成员按名字)。
     expect(rows.map((row) => String(row.aid).replace(/^aid:/, 'user:')).sort()).toEqual(members.map((member) => member.user_id).sort())
     expect(rows[0]).toMatchObject({ name: 'Codex 1', title: 'Review delivery routing', session: 'session:conversation-a', gugu: 'gugu:1001' })
+    expect(rows[0].model).toEqual(model)
     expect(rows[0].identity).toBeUndefined()
     expect(rows[0].sessionId).toBeUndefined()
     expect(rows[0].user_id).toBeUndefined()
@@ -1626,6 +1636,26 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.inserts).toHaveLength(0)
     await client.close()
   })
+  test.each([
+    ['```html-render height=160\n<div>chart</div>\n```', 'code'],
+    ['~~~js\nconst answer = 42\n~~~', 'code'],
+    ['    indented code', 'code'],
+    ['| name | role |\n| --- | --- |\n| A | B |', 'table'],
+    ['name | role\n--- | ---\nA | B', 'table'],
+    ['# Heading', 'heading'],
+    ['Heading\n===', 'heading'],
+    ['- item', 'list'],
+    ['2. item', 'list'],
+    ['> quote', 'blockquote'],
+    ['---', 'thematicBreak'],
+  ])('auto-added mentions preserve the opening Markdown block: %s', (body, kind) => {
+    const { content } = reconcileMentionExpression([{ id: 'u-jia', display_name: '分析甲' }], body, ['u-jia'])
+    expect(content).toBe(`@分析甲\n\n${body}`)
+    const nodes = parseMarkdown(content).children
+    expect(nodes.map(node => node.type)).toEqual(['paragraph', kind])
+    if (body.startsWith('```html-render')) expect(nodes[1]).toMatchObject({ lang: 'html-render', value: '<div>chart</div>' })
+  })
+
   test('reconcileMentionExpression 纯函数', () => {
     const members = [
       { id: 'u-jia', display_name: '分析甲' },
@@ -2493,7 +2523,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   // 摩擦单 F15(L7-d):app_pack { chat_id } 打完包就以卡片发进群 —— 走的就是 message_send_file 这条路,以 agent 本人发。
   // F31(L5 S1 第三轮):同一版本带 chat_id 再装一次,又发了一张卡。一张卡是一个 App 的一个版本:群里已有同名(<id>-<版本>)
   // 的卡就不再发,答那条消息;同版本字节却不同(改了 App 没升版本)也不发,并说出来;升了版本照常发。id 一律裸的(工具层编码一次)。
-  test('sendExtensionCardOf: sends a card once per version — same version again answers the first card, a new version sends', async () => {
+  test('sendAppCardOf: sends a card once per version — same version again answers the first card, a new version sends', async () => {
     const h = harness()
     const sha = (text: string) => createHash('sha256').update(text).digest('hex')
     const deps = {
@@ -2505,7 +2535,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
 
     }
     const send = (fileName: string, bytes: string) =>
-      sendExtensionCardOf(TEST_CONTEXT, { chatId: '00000000-0000-4000-8000-000000000001', filePath: fixtureFile(fileName, bytes), fileName, sha256: sha(bytes) }, deps)
+      sendAppCardOf(TEST_CONTEXT, { chatId: '00000000-0000-4000-8000-000000000001', filePath: fixtureFile(fileName, bytes), fileName, sha256: sha(bytes) }, deps)
 
     const first = await send('dinner-vote-1.0.0.guguext', 'v1-bytes')
     const row = h.calls.inserts[0][1] as Record<string, unknown>
@@ -2519,7 +2549,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // Same version, other bytes (the App changed, its version did not): still nothing sent — and said.
     expect(await send('dinner-vote-1.0.0.guguext', 'v1-edited')).toEqual({ messageId: String(row.id), alreadyThere: true, differs: true })
     // Its bytes cannot be read back: answered as there, contents unknown — never a second card on a guess.
-    const unreadable = await sendExtensionCardOf(
+    const unreadable = await sendAppCardOf(
       TEST_CONTEXT,
       { chatId: '00000000-0000-4000-8000-000000000001', filePath: fixtureFile('again.guguext', 'v1-bytes'), fileName: 'dinner-vote-1.0.0.guguext', sha256: sha('v1-bytes') },
       { ...deps, resolveFile: async () => { throw new Error('503') } },
@@ -3216,7 +3246,7 @@ describe('MCP 工具对外声明的入参 schema', () => {
   test('all MCP input schemas forbid agent-owned message identifiers while allowing source references', async () => {
     const server = createGuguImServer({})
     registerGuguSessionTools(server, undefined, passThrough)
-    registerGuguExtensionTools(server, undefined, passThrough)
+    registerGuguAppTools(server, undefined, passThrough)
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     const client = new Client({ name: 'message-id-schema-probe', version: '1' })
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])

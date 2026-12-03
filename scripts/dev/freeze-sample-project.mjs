@@ -5,7 +5,7 @@
 //
 // What it reads, read-only:
 //   - the run's project group on the shared test database (service role from .envs/shared-test.env; it refuses the
-//     production host): the task card, the agent's replies to it, and the sha256 the server recorded for each file
+//     production host): the Agent card, the agent's replies to it, and the sha256 the server recorded for each file
 //     the agent put in the group folder;
 //   - the agent session's turns from the run instance's local database (gugu4.db): what it said on the way, what it
 //     searched, which files it wrote and shared;
@@ -69,15 +69,15 @@ async function rows(query, what) {
   return data
 }
 
-// The session's group and its task card, as the run instance recorded them; its turns: the process is kept only there.
+// The session's group and its Agent card, as the run instance recorded them; its turns: the process is kept only there.
 const local = new DatabaseSync(args['local-db'], { readOnly: true })
 const session = local.prepare('SELECT config FROM sessions WHERE id = ?').get(args.session)
 if (!session) fail(`session ${args.session} is not in ${args['local-db']}`)
 const { taskChatId: chatId, initialMessageId } = JSON.parse(session.config)
-if (!chatId || !initialMessageId) fail(`session ${args.session} was not started from a task card in a group`)
-const [cardRow] = await rows(chatDb.from('messages').select('*').eq('id', initialMessageId).eq('chat_id', chatId), 'the task card')
+if (!chatId || !initialMessageId) fail(`session ${args.session} was not started from an Agent card in a group`)
+const [cardRow] = await rows(chatDb.from('messages').select('*').eq('id', initialMessageId).eq('chat_id', chatId), 'the Agent card')
 const card = cardRow?.content_type === 'card' ? { row: cardRow, body: JSON.parse(cardRow.content) } : null
-if (card?.body.type !== 'task' || card.body.sessionId !== args.session) fail(`message ${initialMessageId} is not the task card of session ${args.session}`)
+if (card?.body.type !== 'task' || card.body.sessionId !== args.session) fail(`message ${initialMessageId} is not the Agent card of session ${args.session}`)
 const ownerId = card.row.sender_user_id
 const agentId = card.body.agentUserId
 if (card.body.agentType !== 'codex') fail(`the sample draws a Codex agent; this run's agent is ${card.body.agentType}`)
@@ -96,7 +96,7 @@ if (!turns.every((turn) => Number.isFinite(turn.startedAt) && Number.isFinite(tu
 // The group's messages from the card until the last frozen turn ended: the card, and what the agent posted.
 const messages = (await rows(chatDb.from('messages').select('*').eq('chat_id', chatId).gte('seq', card.row.seq).order('seq'), 'the group messages'))
   .filter((row) => Date.parse(row.created_at) <= endedAt && !row.deleted_at && !row.retracted_at)
-if (!messages.some((row) => row.id === card.row.id)) fail('the task card is not among the messages up to the end of the run')
+if (!messages.some((row) => row.id === card.row.id)) fail('the Agent card is not among the messages up to the end of the run')
 
 // Files in the frozen messages — posted as file cards, or linked from text: one sample id each, and the bytes that
 // match what the server recorded for the file (one file is one object: its row carries the device copy it points at).
@@ -135,7 +135,7 @@ function frozenMessage(row) {
   const from = row.sender_user_id === ownerId ? 'owner' : row.sender_user_id === agentId ? 'agent' : fail(`message ${row.seq} is from someone else`)
   // A project group's files are shared from the owner's computer, so their cards are the owner's: kept as they were.
   if (row.content_type === 'attachment') return { id, kind: 'file', from, time: time(row.created_at), file: sampleIdOf.get(row.file_item_id) }
-  if (row.content_type !== 'text') fail(`message ${row.seq} is a ${row.content_type}; the sample shows text, files and the task card only`)
+  if (row.content_type !== 'text') fail(`message ${row.seq} is a ${row.content_type}; the sample shows text, files and the Agent card only`)
   let text = String(row.content)
   const mentionsOwner = from === 'agent' && (row.to_user_ids ?? []).includes(ownerId) && text.startsWith(ownerMention)
   if (mentionsOwner) text = text.slice(ownerMention.length)

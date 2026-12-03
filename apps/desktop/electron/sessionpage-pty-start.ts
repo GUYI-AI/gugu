@@ -13,7 +13,7 @@ import {
 import { createLogger } from './lib/logger'
 import { makeChatClient, makeIdentityClient } from './supabase'
 import type { createAccountAuth } from './foundation/account'
-import { landTaskCardFirstTurn } from './sessionpage/task-card-first-turn'
+import { landAgentCardFirstTurn } from './sessionpage/agent-card-first-turn'
 import {
   openOwnerDirectChatForAgent,
   provisionSessionpageAgentForSession,
@@ -158,7 +158,7 @@ export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
     messageId: string
     text: string
     files?: import('@gugu/session-core/session-record/contract').TurnFile[]
-    /** gugu-dev#181 派任务:首句落成这个对话里的一张任务卡(task-card-first-turn.ts),❌ 进 agent 私聊。 */
+    /** gugu-dev#181 派任务:首句落成这个对话里的一张 Agent 卡(agent-card-first-turn.ts),❌ 进 agent 私聊。 */
     taskChatId?: string
     projectId: string
   }): Promise<{ chatId: string; render: FirstTurnRender }> => {
@@ -170,8 +170,8 @@ export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
     if (!auth) throw new Error('chat-page startup envelope: owner not authenticated')
     if (input.taskChatId) {
       const deviceId = await localDeviceId()
-      if (!deviceId) throw new Error(`task card for ${input.sessionId}: this device is not registered yet`)
-      return landTaskCardFirstTurn({
+      if (!deviceId) throw new Error(`Agent card for ${input.sessionId}: this device is not registered yet`)
+      return landAgentCardFirstTurn({
         auth,
         sessionId: input.sessionId,
         projectId: input.projectId,

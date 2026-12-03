@@ -14,12 +14,12 @@ const rpc = vi.hoisted(() => ({
 const warn = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/ipc', async (importOriginal) => ({ ...(await importOriginal<object>()), rpc }))
 vi.mock('../../../../apps/desktop/src/session/renderer/utils/logger', () => ({ log: { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() } }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/open-with', () => ({ pickSessionOpener: async () => ({ preview: true }) }))
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/open-with', () => ({ pickSessionOpener: async () => ({ preview: true }) }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/sessions/workspace-backend/workspace-surface', () => ({ workspaceReachLabel: () => null }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/sessions/file-view/workspace-file-view', () => ({ WorkspaceFileView: () => <div data-testid="preview" /> }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/extension-tab-pane', () => ({ ExtensionTabPane: () => null }))
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/app-tab-pane', () => ({ AppTabPane: () => null }))
 
-const { PeekFolderFile } = await import('../../../../apps/desktop/src/session/renderer/features/extensions/peek-folder-file')
+const { PeekFolderFile } = await import('../../../../apps/desktop/src/session/renderer/features/apps/peek-folder-file')
 
 let h: ReturnType<typeof createReactHarness>
 beforeEach(() => {

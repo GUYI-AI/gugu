@@ -817,17 +817,26 @@ async function startApp(servers) {
  * `session/list` is not gated. Shapes measured on codex 0.163 / 0.169 are in codexAccountGate.test.ts.
  */
 async function requireCodexAccount() {
-  const read = await appRequest('account/read', {})
+  // Login acknowledges installing credentials, not routing readiness. Retry this read before any thread RPC.
+  const read = await retryCodexPreparation(() => appRequest('account/read', {}), {
+    signal: preparationAbort.signal,
+    onProgress: reportCodexPreparation,
+    retryAccountRouting: true,
+  })
   if (read?.requiresOpenaiAuth === true && !read.account) {
     throw Object.assign(new Error('Authentication required: sign in to Codex (codex login) first.'), { code: -32000 })
   }
 }
 
 const preparationAbort = new AbortController()
+function reportCodexPreparation(value) {
+  if (shuttingDown) return
+  process.stderr.write(CODEX_PREPARATION_PREFIX + JSON.stringify(value) + '\n')
+}
 async function startAppOnce(servers) {
   return retryCodexPreparation(() => startAppAttempt(servers), {
     signal: preparationAbort.signal,
-    onProgress: value => process.stderr.write(CODEX_PREPARATION_PREFIX + JSON.stringify(value) + '\n'),
+    onProgress: reportCodexPreparation,
     stop: async () => { await appServer?.stop(); appReader?.close(); appServer = null; app = null },
   })
 }
@@ -1610,16 +1619,19 @@ function emitDeniedNativeReview(params) {
 
 function publishNativeSettings(params) {
   const settings = params.threadSettings ?? params
+  const model = typeof settings.model === 'string' ? settings.model.trim() : ''
+  if (model) selectedModel = model
+  if (Object.hasOwn(settings, 'effort')) selectedEffort = settings.effort
   const profile = permissionProfileId(
     settings.permissions ?? settings.permissionProfile ?? settings.activePermissionProfile,
   )
-  if (!profile) {
+  if (!profile && !model) {
     process.stderr.write(
       `[codex-app-server-acp] thread/settings/updated carried no permission profile; keys=[${Object.keys(params).join(', ')}]\n`,
     )
     return
   }
-  selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
+  if (profile) selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
   void (async () => {
     const modes = await probePermissionModes(null, selectedPermissionProfile)
     sessionUpdate({
@@ -2513,6 +2525,7 @@ async function forkAcpSession(id, params) {
   const models = await modelCatalogOnce()
   respond(id, {
     sessionId,
+    _meta: nativeRecordMeta(forked),
     configOptions: withModelConfigOptions(
       withPermissionModeConfigOptions(forked?.configOptions, responseModes),
       selectedModel,
@@ -2551,6 +2564,11 @@ function applyRequestedPermission(permission) {
 function markThreadEstablished(opened) {
   historyCanRevert = opened?.thread?.historyMode === 'paginated' && !opened?.thread?.ephemeral
   established = true
+}
+
+function nativeRecordMeta(opened) {
+  const path = opened?.thread?.path
+  return typeof path === 'string' && path ? { guguTranscript: { providerSessionId: sessionId, path } } : {}
 }
 
 function currentThreadProfile(opened) {
@@ -2612,6 +2630,7 @@ async function newAcpSession(id, params) {
   const models = await modelCatalogOnce()
   respond(id, {
     sessionId,
+    _meta: nativeRecordMeta(started),
     availableCommands: CODEX_OWN_COMMANDS,
     configOptions: withModelConfigOptions(
       withPermissionModeConfigOptions(started?.configOptions, responseModes),
@@ -2692,6 +2711,7 @@ async function resumeAcpSession(id, params) {
   if (resumedTurnId) beginCycle(resumedTurnId)
   sessionUpdate({ sessionUpdate: 'state_update', state: resumedTurnId ? 'running' : 'idle' })
   const setup = {
+    _meta: nativeRecordMeta(resumed),
     configOptions: withModelConfigOptions(
       withPermissionModeConfigOptions(resumed?.configOptions, responseModes),
       resumedModel,

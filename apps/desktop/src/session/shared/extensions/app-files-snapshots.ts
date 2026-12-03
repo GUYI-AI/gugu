@@ -26,7 +26,7 @@ export function createReadSnapshots(platform: Pick<FilesPlatform, 'warn' | 'sync
     entry.timer.unref?.();
   };
   // The same capability check as `has` in `createAppFiles`, on the same platform, asked when a snapshot is taken.
-  const has = (extensionId: string, capability: 'files:read' | 'files:write') => platform.hasCapability(extensionId, capability);
+  const has = (appId: string, capability: 'files:read' | 'files:write') => platform.hasCapability(appId, capability);
   const snapshot = (surface: FileSurface, itemId: string, stamp: string): ReadSnapshot => {
     surface.signal?.throwIfAborted();
     const key = snapshotKey(surface, itemId, stamp);

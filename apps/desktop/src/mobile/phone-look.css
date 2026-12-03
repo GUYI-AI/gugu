@@ -217,7 +217,7 @@
 [data-phone-shell] [style*='gap: 6px'] { gap: var(--spacing-sm) !important; }
 [data-phone-shell] .aui-tool-group-trigger { padding-block: var(--spacing-xs) !important; }
 
-/* 卡(批准 / 确认 / 任务卡):内距 16,外圆角 = 里面按钮 8 + 16 = 24;卡里的按钮左右 16。 */
+/* 卡(批准 / 确认 / Agent 卡):内距 16,外圆角 = 里面按钮 8 + 16 = 24;卡里的按钮左右 16。 */
 [data-phone-shell] :is(.gg-aw .gg-aw-card, .rounded-xl.border.p-3) {
   padding: var(--spacing-lg);
   border-radius: 24px;

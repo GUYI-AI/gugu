@@ -276,22 +276,21 @@ describe('a cite stays in the words; the strip draws attachments only', () => {
     expect(unsent.text).toBe('See ![Image 1](gugu-file://other)');
   });
 
-  it('two pastes of one name each keep their own size, echoed or not', () => {
+  it('two pastes of one name each keep their own file and size, echoed or not', () => {
     const file = (itemId: string, width: number, height: number) =>
       ({ itemId, name: 'image.png', mimeType: 'image/png', sizeBytes: 1, imageDimensions: { width, height } });
     const files = [file('wide', 1600, 900), file('tall', 300, 1200)];
     const text = '![Image 1](gugu-file://wide)![Image 2](gugu-file://tall)';
     const echoed = normalizeMessage({ kind: 'message', id: 'u-echo', role: 'user', text, files,
       attachments: [{ id: 'acp-0', name: 'image.png' }, { id: 'acp-1', name: 'image.png' }] });
-    expect(echoed.attachments?.map(each => [each.id, each.imageDimensions])).toEqual([
-      ['acp-0', { width: 1600, height: 900 }], ['acp-1', { width: 300, height: 1200 }]]);
+    // The echo is the sent file: the same id and size the row had before it, so the picture is not read again.
+    const sent = [['gugu-file://wide', { width: 1600, height: 900 }], ['gugu-file://tall', { width: 300, height: 1200 }]];
+    expect(echoed.attachments?.map(each => [each.id, each.imageDimensions])).toEqual(sent);
     // One echo of the two: the other file is still drawn, with its own size.
     const half = normalizeMessage({ kind: 'message', id: 'u-half', role: 'user', text, files, attachments: [{ id: 'acp-0', name: 'image.png' }] });
-    expect(half.attachments?.map(each => [each.id, each.imageDimensions])).toEqual([
-      ['acp-0', { width: 1600, height: 900 }], ['gugu-file://tall', { width: 300, height: 1200 }]]);
+    expect(half.attachments?.map(each => [each.id, each.imageDimensions])).toEqual(sent);
     const live = normalizeMessage({ kind: 'message', id: 'u-live', role: 'user', text, files });
-    expect(live.attachments?.map(each => [each.id, each.imageDimensions])).toEqual([
-      ['gugu-file://wide', { width: 1600, height: 900 }], ['gugu-file://tall', { width: 300, height: 1200 }]]);
+    expect(live.attachments?.map(each => [each.id, each.imageDimensions])).toEqual(sent);
     expect(live.text).toBe('');
   });
 

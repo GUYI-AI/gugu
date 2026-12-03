@@ -1,3 +1,4 @@
+import { AgentCardGroupHint } from '@/components/chat/AgentCardGroupHint';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import { resolveInitialEffort } from '@shared/core/agents/create-efforts';
 import { rememberPickedEffort } from './last-live-effort';
@@ -349,7 +350,7 @@ interface InitialSessionStateOptions {
    * 但用户已经写好的话要跟着走 —— ❌ 换一台机器就把草稿清空。
    */
   initialPrompt?: string;
-  /** 这个框把首句派成群里的一张任务卡(`taskChatId`):首句是一条真的咕咕消息,见 `terminalLegUnstartableForCreation`。 */
+  /** 这个框把首句派成群里的一张 Agent 卡(`agentCardChatId`):首句是一条真的咕咕消息,见 `terminalLegUnstartableForCreation`。 */
   dispatchesToChat?: boolean;
 }
 
@@ -1880,6 +1881,7 @@ interface InitialSessionFieldProps {
   placeholder?: string | ((agentName: string) => string);
   /** 这一框是一件事(新任务 / 定时任务,gugu-dev#181):框换那件事的色,标签排在输入行最前面。 */
   verb?: ComposerVerbLook;
+  showAgentCardGroupHint?: boolean;
   textareaClassName?: string;
   showAutoApproveToggle?: boolean;
   /**
@@ -2316,6 +2318,7 @@ export function InitialSessionField({
   enableMentions = true,
   onPromptBlur,
   placeholder,
+  showAgentCardGroupHint,
   verb,
   textareaClassName,
   showAutoApproveToggle = true,
@@ -2350,7 +2353,9 @@ export function InitialSessionField({
   const modelOptions = useComposerModelOptions(
     harnessModelOptions,
     state.platformModels,
-    state.provider
+    state.provider,
+    null,
+    composerSelectedOptionId(state)
   );
   const agentOptions = useInitialSessionAgentOptions(agents, state, remoteCreateForActions, translate);
   const defaultIssueContext = useMemo(
@@ -2415,6 +2420,9 @@ export function InitialSessionField({
   return (
     <Field>
       {state.connectionPanel}
+      {showAgentCardGroupHint && state.providerKnown && state.provider && !state.providerError
+        ? <AgentCardGroupHint engine={selectedAgentName} className="break-words px-3 pb-1 text-xs text-(--em-foreground-muted)" />
+        : null}
       <input
         ref={attachInputRef}
         type="file"

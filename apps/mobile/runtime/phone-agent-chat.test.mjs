@@ -65,3 +65,21 @@ test('a reply takes the replied-to message\'s thread, read as the agent; a whisp
   assert.equal(await access.messageId(`msg:${onMain}`, chat, 'thread_root_id'), onMain)
   assert.deepEqual(reads, [])
 })
+
+// @@@public-id-as-agent — a public_id resolves as the agent (chat_facts), never through a bare `chats` read judged by
+// the owner's token: a topic in a group the agent is in without its owner must resolve by number as it does by UUID.
+test('a public_id resolves through chat_facts as the agent; a number it cannot see names no chat', async () => {
+  const facts = []
+  const cloud = {
+    chat: { from: () => { throw new Error('a public_id must not be read from chats with the owner token') } },
+    rpc: async (schema, method, args) => {
+      assert.deepEqual([schema, method, args.p_as_user_id], ['chat', 'chat_facts', self])
+      facts.push(args.p_chat_id)
+      return args.p_chat_id === '227405' ? [{ id: chat, kind: 'topic', public_id: 227405 }] : []
+    },
+  }
+  const access = createPhoneChatAccess({ agent: { agentUserId: self }, cloud, store: { state: { agents: {} } } })
+  assert.equal(await access.chatId('227405'), chat)
+  await assert.rejects(access.chatId('999999'), /chat_id 999999: no conversation you can see has this public_id/)
+  assert.deepEqual(facts, ['227405', '999999'])
+})

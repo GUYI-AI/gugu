@@ -1,5 +1,5 @@
 import { observer } from 'mobx-react-lite';
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronLeft, Minimize2 } from '@/lib/icons';
 import { Button } from '@renderer/lib/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu';
@@ -267,6 +267,10 @@ export function TabStripShell({
   const leading = lane > base ? `(${baseCss} + (${lane}px - ${baseCss}) * var(--shell-restore-lane-shown, 1))` : baseCss;
   // 整条多宽:窄了挂标记,右端控制先让位(TAB_STRIP_NARROW_PX)。ResizeObserver,❌ 定时量。
   const barRef = useRef<HTMLDivElement>(null);
+  // Taking the lane, the strip starts from the column's folded rest (1); a move under way rides over it. ❌ keep the `0` an
+  // unfold's landing left on it while it was last a follower: its first tab sat under the expand button (owner 12-02).
+  const follows = lane > base;
+  useLayoutEffect(() => { if (follows) barRef.current?.style.setProperty('--shell-restore-lane-shown', '1'); }, [follows]);
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     const bar = barRef.current;
@@ -284,7 +288,7 @@ export function TabStripShell({
       ref={barRef}
       // 页签条的空白处拖窗口,三个平台、每种块都一样(项目块、对话块、App 块原先这里什么都没有);
       // 页签、按钮这些可交互的东西由 index.css 的 @@@4259 规则默认退订,照常能点。
-      className={cn('session-tab-bar relative flex shrink-0 items-stretch justify-between bg-tab-strip [-webkit-app-region:drag]', lane > base && RESTORE_LANE_FOLLOWER)}
+      className={cn('session-tab-bar relative flex shrink-0 items-stretch justify-between bg-tab-strip [-webkit-app-region:drag]', follows && RESTORE_LANE_FOLLOWER)}
       data-testid={testId}
       data-strip-narrow={(restNarrow ?? narrow) ? '' : undefined}
       style={{

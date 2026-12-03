@@ -1,5 +1,5 @@
 import { buildSessionPermissionOptions, PERMISSION_OPTIONS_UNREADABLE } from '@shared/session-permission-options';
-import { nativeConversationHistoryFloor } from '../sessions/native-publication-host';
+import { nativeConversationHistoryFloor, nativePublicationFailures, nativePublicationResult } from '../sessions/native-publication-host';
 import { clearedHistoryResult, historyClearEpoch } from '@gugu/session-core/session-record/conversation-history-clear';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { turnAnnotationSchema, promptAttachmentSchema, turnFileSchema } from '@gugu/session-core/acp/client';
@@ -275,7 +275,7 @@ export function snapshot(input: {
   limit?: number;
 }): Promise<SessionTimelineResult<TimelineSnapshot>> {
   return withTimeline(input.conversationId, (timeline) =>
-    timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit })
+    ({ ...timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) })
   );
 }
 
@@ -287,9 +287,9 @@ export function after(input: {
   return withTimeline(input.conversationId, async (timeline, floor) => {
     // Asked for now (a revert just landed, say): the record as written by now, wherever it now is.
     await timeline.catchUp();
-    if (floor && !input.cursor.epoch.endsWith(historyClearEpoch(floor))) return { ok: false as const, reset: 'epoch_changed' as const, snapshot: timeline.getSnapshot() };
+    if (floor && !input.cursor.epoch.endsWith(historyClearEpoch(floor))) return nativePublicationResult(input.conversationId, { ok: false, reset: 'epoch_changed', snapshot: timeline.getSnapshot() });
     const options = { terminalPatch: input.terminalPatch === true };
-    return timeline.getAfter(floor ? { ...input.cursor, epoch: input.cursor.epoch.slice(0, -historyClearEpoch(floor).length) } : input.cursor, options);
+    return nativePublicationResult(input.conversationId, timeline.getAfter(floor ? { ...input.cursor, epoch: input.cursor.epoch.slice(0, -historyClearEpoch(floor).length) } : input.cursor, options));
   });
 }
 

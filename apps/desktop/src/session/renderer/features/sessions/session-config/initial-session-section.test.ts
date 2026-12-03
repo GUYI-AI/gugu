@@ -658,7 +658,7 @@ const creationState = {
   sessionName: { effectiveSessionName: 'fixture-task' },
   workspaceConfig: { resolvedConfig: { version: '2' } },
 } as unknown as CreateSessionState;
-const CreationProbe = observer(function CreationProbe({ draftKey, local = false, taskChatId = 'chat-1' }: { draftKey: string; local?: boolean; taskChatId?: string }) {
+const CreationProbe = observer(function CreationProbe({ draftKey, local = false, agentCardChatId = 'chat-1' }: { draftKey: string; local?: boolean; agentCardChatId?: string }) {
   const draft = React.useMemo(() => composerDrafts.forKey?.(draftKey), [draftKey]);
   const state = useInitialSessionState('project-1', undefined, false, {
     resetPromptOnProjectChange: false,
@@ -671,7 +671,7 @@ const CreationProbe = observer(function CreationProbe({ draftKey, local = false,
   latestState = state;
   latestCreation = useCreateSessionCallback({
     selectedProjectId: 'project-1', state: creationState, initialSession: state,
-    navigate: mocks.navigate, onClose: () => {}, onCreated: mocks.created, taskChatId,
+    navigate: mocks.navigate, onClose: () => {}, onCreated: mocks.created, agentCardChatId,
   });
   return React.createElement(React.Fragment, null,
     React.createElement('textarea', { value: state.prompt, readOnly: true, 'data-draft-input': true }),
@@ -939,8 +939,8 @@ describe('useInitialSessionState', () => {
     });
   }
 
-  async function renderCreation(draftKey: string, local = false, taskChatId?: string) {
-    await act(async () => root.render(React.createElement(CreationProbe, { draftKey, local, taskChatId })));
+  async function renderCreation(draftKey: string, local = false, agentCardChatId?: string) {
+    await act(async () => root.render(React.createElement(CreationProbe, { draftKey, local, agentCardChatId })));
   }
   async function remountCreation(draftKey: string, local = false) {
     await act(async () => root.render(null));
@@ -1568,9 +1568,9 @@ describe('useInitialSessionState', () => {
     });
   });
 
-  // 派进群里的任务(项目里的新任务)首句是任务卡:终端腿要有吃得下消息首句的启动通道,
+  // 派进群里的任务(项目里的新任务)首句是 Agent 卡:终端腿要有吃得下消息首句的启动通道,
   // 与主进程起 pty 时那道闸同一个函数(providerTakesMessageStartupInPty)。
-  it('locks Terminal for a dispatched task when the terminal leg cannot take the task card at startup', () => {
+  it('locks Terminal for a dispatched task when the terminal leg cannot take the Agent card at startup', () => {
     const codexLike = {
       sessionpage: {
         'acp': { identity: 'addressable' as const, messageTransport: 'router' as const },

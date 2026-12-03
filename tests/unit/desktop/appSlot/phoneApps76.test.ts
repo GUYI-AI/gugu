@@ -4,7 +4,7 @@ import JSZip from 'jszip'
 import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { appOrigin, gateOrigin } from '../../../../apps/desktop/src/components/appSlot/appOrigin'
-import { extensionContentSecurityPolicy } from '../../../../apps/desktop/src/session/shared/extensions/app-csp'
+import { appContentSecurityPolicy } from '../../../../apps/desktop/src/session/shared/extensions/app-csp'
 import { APP_RUNTIME_FORGET_PAGE, APP_RUNTIME_GATE_PAGE, appRuntimeScriptTag, RUNTIME_SCRIPT_TAG } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 import { fileIconKey } from '../../../../apps/desktop/src/session/shared/extensions/app-icon'
 import { messageForUser } from '../../../../apps/desktop/src/lib/userFacingError'
@@ -141,12 +141,12 @@ vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
   readDisplayIdentities: async (ids: string[]) =>
     ids.map((id) => ({ id, type: 'human', owner_user_id: null, display_name: id.startsWith('1111') ? 'Alice' : 'Mallory' })),
 }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions', () => ({
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps', () => ({
   PHONE_HOST: 'phone',
-  installedExtensions: { set: (_args: [string], list: (typeof shell.lists)[number]) => shell.lists.push(list) },
+  installedApps: { set: (_args: [string], list: (typeof shell.lists)[number]) => shell.lists.push(list) },
   marketUpdates: { refresh: async (host: string) => { shell.marketAsked.push(host) } },
 }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/install-consent', () => ({
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/install-consent', () => ({
   installConsentPrompt: (request: (typeof shell.asked)[number]) => request,
   askInShell: async (prompt: (typeof shell.asked)[number]) => {
     shell.asked.push(prompt)
@@ -255,7 +255,7 @@ describe('U3 the phone App store: install, update, uninstall, re-tag', () => {
     // After the doctype, before the App's own script (injectAppRuntime).
     expect(text('vote@1.0.0', 'index.html')).toBe(`<!doctype html>${appRuntimeScriptTag(EXTENSION_API_VERSION)}<title>1.0.0</title><script src="app.js"></script>`)
     expect(text('vote@1.0.0', 'app.js')).toBe("document.title = '1.0.0'")
-    expect(index().serve.vote).toEqual({ root: 'file:vote@1.0.0', csp: extensionContentSecurityPolicy(`${SHELL} ${gateOrigin('vote')}`, []) })
+    expect(index().serve.vote).toEqual({ root: 'file:vote@1.0.0', csp: appContentSecurityPolicy(`${SHELL} ${gateOrigin('vote')}`, []) })
     // The one store the card, the group's panel and 「用 X 打开」 read on both platforms.
     expect(lastList().extensions.map((app) => app.id)).toEqual(['workspace', 'vote'])
     expect(lastList().origins).toEqual({ workspace: 'preinstalled', vote: 'attachment' })

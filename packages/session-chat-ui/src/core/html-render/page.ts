@@ -33,6 +33,8 @@
  */
 
 export const HTML_RENDER_LANGUAGE = 'html-render'
+/** The chat figure's preferred viewport; narrow bubbles can shrink it. html_preview uses this same width. */
+export const HTML_RENDER_BUBBLE_WIDTH = 300
 export const HTML_RENDER_MIN_HEIGHT = 80
 export const HTML_RENDER_MAX_HEIGHT = 2000
 /** Source bytes past this stay a code block. */
@@ -111,8 +113,8 @@ export function readHtmlRenderLinkRequest(data: unknown, frame: HTMLIFrameElemen
 }
 
 const BASE_CSS =
-  'html{box-sizing:border-box;padding:8px;color:var(--fg);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}' +
-  'html::-webkit-scrollbar{display:none}body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}'
+  'html{box-sizing:border-box;padding:8px;color:var(--fg);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;overflow-x:auto}' +
+  'body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}'
 
 /**
  * What a page takes from the surface its frame sits on (`element`, the frame's parent, as painted now): the host's

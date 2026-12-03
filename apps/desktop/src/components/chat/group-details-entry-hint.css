@@ -1,0 +1,64 @@
+.group-details-entry-dot {
+  position: absolute;
+  top: -1px;
+  inset-inline-end: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--live);
+  box-shadow: 0 0 0 2px var(--bg);
+  pointer-events: none;
+}
+
+/* A tab has no capsule padding: reserve the dot's 8px and a 2px gap before truncating the name. */
+[data-chat-workspace-conversation-tab] [data-chat-block-title]:has(> .group-details-entry-dot) {
+  padding-inline-end: 10px;
+}
+
+[data-chat-workspace-conversation-tab] .group-details-entry-dot {
+  inset-inline-end: 0;
+}
+
+/* The name already owns its ellipsis; the outer title must not clip the circle above its line box. */
+[data-chat-workspace-conversation-tab] [data-tool-tab-title]:has(.group-details-entry-dot) {
+  overflow: visible;
+}
+
+.group-details-entry-row {
+  position: relative;
+  overflow: hidden;
+  animation: group-details-entry-tint var(--dur-slow) ease-out;
+}
+
+.group-details-entry-row[class],
+.group-details-entry-row[class]:hover { background: var(--group-details-entry-tint); }
+
+.group-details-entry-label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--live-fg);
+}
+
+.group-details-entry-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, var(--group-details-entry-sheen) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: group-details-entry-sweep 900ms ease-out 250ms 1;
+}
+
+@keyframes group-details-entry-sweep {
+  to { transform: translateX(100%); }
+}
+
+@keyframes group-details-entry-tint {
+  from { background: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group-details-entry-row[class] { animation: none; }
+  .group-details-entry-row::after { display: none; }
+}

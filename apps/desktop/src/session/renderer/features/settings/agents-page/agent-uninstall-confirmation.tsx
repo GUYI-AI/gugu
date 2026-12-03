@@ -16,7 +16,7 @@ export function useAgentUninstallConfirmation() {
       <DialogContent className="rounded-2xl bg-background sm:max-w-[480px]" data-testid="agent-uninstall-confirmation">
         <DialogHeader className="pb-4" showCloseButton={false}>
           <DialogTitle className="text-base font-semibold">
-            {translate('extensions.uninstallConfirmTitle', { name: request.name })}
+            {translate('apps.uninstallConfirmTitle', { name: request.name })}
           </DialogTitle>
         </DialogHeader>
         <DialogDescription className="mx-6 mb-5 text-foreground-muted">
@@ -28,7 +28,7 @@ export function useAgentUninstallConfirmation() {
             cancel();
             uninstallAgentWithToast(request.name, request.uninstall, translate);
           }}>
-            {translate('extensions.uninstallAction')}
+            {translate('apps.uninstallAction')}
           </Button>
         </DialogFooter>
       </DialogContent>

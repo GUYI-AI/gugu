@@ -102,11 +102,11 @@ const initialSession = {
 
 function Probe({
   birthChatId,
-  taskChatId,
+  agentCardChatId,
   remoteInstall = false,
 }: {
   birthChatId?: string
-  taskChatId?: string
+  agentCardChatId?: string
   remoteInstall?: boolean
 }) {
   const { beforeCreate } = useRemoteInstallBeforeCreate(remoteInstall ? { deviceId: 'remote-1', label: 'Remote' } : null, initialSession.provider);
@@ -118,7 +118,7 @@ function Probe({
     onClose: mocks.onClose,
     onCreated: mocks.onCreated,
     birthChatId,
-    taskChatId,
+    agentCardChatId,
     beforeCreate,
   });
   return null;
@@ -344,18 +344,18 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     }
   });
 
-  // hook 的通用处理:只给出生群、不带 taskChatId 时,群原样进建会话的参数(主进程据此在身份建出来时进群),坐普通座位。
+  // hook 的通用处理:只给出生群、不带 agentCardChatId 时,群原样进建会话的参数(主进程据此在身份建出来时进群),坐普通座位。
   // 产品里现在没有这样的调用方 —— 群里「+ → 新建 Agent」走派任务,两个都带(见下一条)。
-  it('只给出生群(不带 taskChatId):birthGroup 进落库参数,坐普通座位', async () => {
+  it('只给出生群(不带 agentCardChatId):birthGroup 进落库参数,坐普通座位', async () => {
     await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1' })));
     act(() => latest?.handleCreateSession());
     await act(async () => {});
     expect(mocks.createSession.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ birthGroup: { chatId: 'chat-group-1', asTask: false } }));
   });
 
-  // gugu-dev#181:对话里派的新任务(带着任务卡的落点)坐任务座位(不发入群提示)。
+  // gugu-dev#181:对话里派的新任务(带着 Agent 卡 的落点)坐任务座位(不发入群提示)。
   it('对话里派的新任务:birthGroup 是任务座位', async () => {
-    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1', taskChatId: 'chat-group-1' })));
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1', agentCardChatId: 'chat-group-1' })));
     act(() => latest?.handleCreateSession());
     await act(async () => {});
     expect(mocks.createSession.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ birthGroup: { chatId: 'chat-group-1', asTask: true } }));
@@ -390,7 +390,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     initialSession.sessionView = 'code';
     initialSession.sessionpage = { 'tui': { identity: 'addressable', messageTransport: 'local-session' } };
     initialSession.promptCapability = { kind: 'argv', startupDelivery: 'startup-prompt' };
-    await act(async () => root.render(React.createElement(Probe, { taskChatId: 'chat-target' })));
+    await act(async () => root.render(React.createElement(Probe, { agentCardChatId: 'chat-target' })));
     try {
       await act(async () => latest?.handleCreateSession());
       expect(await placedIn()).toEqual({ chatId: 'chat-target', owner: 'owner' });
@@ -559,7 +559,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
       initialSession.sessionView = 'code';
       initialSession.sessionpage = { tui: { identity: 'none', messageTransport: 'local-session' } };
     }
-    await act(async () => root.render(React.createElement(Probe, { taskChatId: 'chat-1' })));
+    await act(async () => root.render(React.createElement(Probe, { agentCardChatId: 'chat-1' })));
     await act(async () => latest?.handleCreateSession());
     expect(initialSession.prompt).toBe('');
     expect(mocks.navigate).not.toHaveBeenCalled();
@@ -568,7 +568,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
 
   it('a task with no chat for its card (a project whose group is not known) opens, instead of starting where nobody sees it', async () => {
     initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
-    await act(async () => root.render(React.createElement(Probe, { taskChatId: undefined })));
+    await act(async () => root.render(React.createElement(Probe, { agentCardChatId: undefined })));
     await act(async () => latest?.handleCreateSession());
     expect(mocks.navigate).toHaveBeenCalledWith('session', { projectId: 'project-1', sessionId: expect.any(String) });
     expect(mocks.start).not.toHaveBeenCalled();
@@ -576,7 +576,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
 
   it('a dispatched task whose workspace could not be prepared opens, instead of vanishing from the chat', async () => {
     mocks.viewKind.mockReturnValue('provision-error');
-    await act(async () => root.render(React.createElement(Probe, { taskChatId: 'chat-1' })));
+    await act(async () => root.render(React.createElement(Probe, { agentCardChatId: 'chat-1' })));
     await act(async () => latest?.handleCreateSession());
     expect(mocks.navigate).toHaveBeenCalledWith('session', { projectId: 'project-1', sessionId: expect.any(String) });
     // Its life would only fail the same way; the session page's retry prepares it again.
@@ -638,7 +638,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     const draft = handedOver();
     try {
       initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
-      await act(async () => root.render(React.createElement(Probe, { taskChatId: 'chat-1' })));
+      await act(async () => root.render(React.createElement(Probe, { agentCardChatId: 'chat-1' })));
       await act(async () => latest?.handleCreateSession());
       expect(mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession.initialQueue).toEqual([
         { text: 'make one task', hiddenContext: 'the sample context', origin: 'manual' },
@@ -656,7 +656,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
       initialSession.sessionpage = { tui: { identity: 'addressable', messageTransport: 'local-session' } };
       initialSession.promptCapability = { kind: 'argv', startupDelivery: 'startup-prompt' };
       mocks.createSession.mockRejectedValueOnce(new Error('credits exhausted'));
-      await act(async () => root.render(React.createElement(Probe, { taskChatId: 'chat-1' })));
+      await act(async () => root.render(React.createElement(Probe, { agentCardChatId: 'chat-1' })));
       await act(async () => latest?.handleCreateSession());
       expect(mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession.initialPrompt).toBe('make one task');
       expect(mocks.logWarn).toHaveBeenCalledWith(expect.stringContaining('no channel for its hidden context'), expect.anything());

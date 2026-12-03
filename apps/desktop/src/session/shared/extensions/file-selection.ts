@@ -14,7 +14,7 @@ import type { AnnotationConversation } from '../browser-annotation';
  * and Send only opens the host's box — what a page can do is what `gugu.dispatch` drafts already can.
  */
 
-export const EXTENSION_FILE_SELECTION_METHOD = 'extensions.fileSelection';
+export const APP_FILE_SELECTION_METHOD = 'extensions.fileSelection';
 
 /**
  * A place in a file, as a pill's link carries it — the `{ at, label }` of `gugu.dispatch` refs: `at` the place's keys

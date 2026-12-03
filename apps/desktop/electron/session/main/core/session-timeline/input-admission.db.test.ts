@@ -16,7 +16,6 @@ vi.mock('@main/core/acp/runtime-process/host', () => ({ getAcpRuntimeClient: vi.
 vi.mock('@main/core/acp/session-summary-reader', () => ({ readAcpSessionSummaries: async () => ({}) }));
 vi.mock('@main/core/pty/answer-question', () => ({ writeKeyBeats: vi.fn() }));
 vi.mock('@main/core/agents/plugin-registry', () => ({ isValidProviderId: () => true, getPlugin: vi.fn() }));
-vi.mock('./turn-files', () => ({ turnFileText: async () => ({ text: '[file resolved for the provider]', images: [], files: [] }) }));
 
 import { enqueuePending } from '../sessions/session-pending';
 import { acceptPendingSessionDirectMessage, readAcceptedMessage, rejectPendingSessionDirectMessage } from '../sessions/sendMessage';

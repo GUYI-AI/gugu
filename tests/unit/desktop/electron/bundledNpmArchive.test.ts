@@ -179,6 +179,7 @@ describe('offline npm archive', () => {
     fs.cpSync(source, f.npm, {
       recursive: true,
       dereference: true,
+      mode: fs.constants.COPYFILE_FICLONE,
       filter: (file) => !file.endsWith('.map')
     })
     await archivePackedNpm({ appDir: f.app })
@@ -192,17 +193,7 @@ describe('offline npm archive', () => {
       npm_config_registry: 'http://127.0.0.1:1',
       npm_config_cache: path.join(f.root, 'npm-cache')
     }
-    expect(
-      execFileSync(process.execPath, [cli, '--version'], { env, encoding: 'utf8' }).trim()
-    ).toBe(JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8')).version)
     const npm = path.join(cli, '..', '..')
-    expect(
-      execFileSync(
-        process.execPath,
-        [path.join(npm, 'node_modules', 'node-gyp', 'bin', 'node-gyp.js'), '--version'],
-        { env, encoding: 'utf8' }
-      )
-    ).toMatch(/^v\d/)
     expect(fs.existsSync(path.join(npm, 'node_modules', 'node-gyp', 'gyp', 'gyp_main.py'))).toBe(
       true
     )
@@ -213,9 +204,11 @@ describe('offline npm archive', () => {
       '{"name":"offline-npm-fixture","version":"1.0.0"}'
     )
     const dest = path.join(f.root, 'installed')
-    execFileSync(
-      process.execPath,
-      [
+    const run = promisify(execFile)
+    const [{ stdout: npmVersion }, { stdout: gypVersion }] = await Promise.all([
+      run(process.execPath, [cli, '--version'], { env, encoding: 'utf8' }),
+      run(process.execPath, [path.join(npm, 'node_modules', 'node-gyp', 'bin', 'node-gyp.js'), '--version'], { env, encoding: 'utf8' }),
+      run(process.execPath, [
         cli,
         'install',
         '--offline',
@@ -226,9 +219,10 @@ describe('offline npm archive', () => {
         '--prefix',
         dest,
         pkg
-      ],
-      { env, encoding: 'utf8' }
-    )
+      ], { env, encoding: 'utf8' })
+    ])
+    expect(npmVersion.trim()).toBe(JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8')).version)
+    expect(gypVersion).toMatch(/^v\d/)
     expect(
       JSON.parse(
         fs.readFileSync(

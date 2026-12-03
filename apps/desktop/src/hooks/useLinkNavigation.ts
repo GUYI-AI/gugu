@@ -29,10 +29,10 @@ interface LinkNavigationState {
   openChat: (chatId: string, beside?: boolean) => string | void
   openSender?: (sender: ContactUser, sourceChatId?: string, beside?: boolean) => Promise<void> | void
   openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore'>, opener: AppOpenWithDetail) => void | Promise<void>
-  openApp: (chatId: string, extensionId: string, tab: string) => void
+  openApp: (chatId: string, appId: string, tab: string) => void
   openProject: (projectId: string) => void
   openAppDetail?: (target: ExtensionAppDetailLink) => void | Promise<void>
-  openOwnApp: (extensionId: string, tab: string) => void
+  openOwnApp: (appId: string, tab: string) => void
 }
 
 type LinkTarget = LinkNavigation['target']
@@ -68,7 +68,7 @@ function listenForLinkNavigation(readState: () => LinkNavigationState, readTrans
     const done: Promise<LinkOpenResult> = routeLinkRequest(request, state, isCurrent, readTranslate).catch((error: unknown) => {
       if ((asked !== generation || owner !== readState().ownerId) && request.target.kind !== 'file') return undefined
       // A file that did not open is not a deleted message: say so plainly (its cause stays on the error for App pages).
-      throw error instanceof OpenSuperseded ? error : targetError(request.target, error, readTranslate()(request.target.kind === 'file' ? 'fileOpenFailed' : 'unavailable'))
+      throw error instanceof OpenSuperseded ? error : targetError(request.target, error, readTranslate())
     }).finally(() => { if (opening?.done === done) opening = null })
     if (file) opening = { file, done }
     void done.then(request.resolve, request.reject)
@@ -225,7 +225,7 @@ async function openAppDetailTarget(
   if (readMobileShell()) {
     if (target.kind === 'agent-app-detail' || !state.openAppDetail) {
       const { translateSessionMessage } = await import('../session/renderer/localization/locale-store')
-      throw new Error(translateSessionMessage('extensions.appLinkOnPhone'))
+      throw new Error(translateSessionMessage('apps.appLinkOnPhone'))
     }
     await state.openAppDetail(target)
   } else {
@@ -251,15 +251,26 @@ async function openServerLoginTarget(target: Extract<LinkTarget, { kind: 'server
   if (window.dispatchEvent(new CustomEvent(SERVER_LOGIN_APPROVE_EVENT, { detail: { code: target.code }, cancelable: true }))) throw new Error('No login approval page in this shell')
 }
 
+class UnavailableChatReference extends Error {}
+
+async function readUnlistedChat(chatId: string, state: LinkNavigationState): Promise<ChatItem | undefined> {
+  // A topic's identity and a joined conversation's inbox row are independent reads. Either can identify the target.
+  let topicReadError: unknown
+  const topic = await readableTopic.reread(chatId).catch((error: unknown) => { topicReadError = error })
+  const chat = topic ?? await state.readChat(chatId)
+  if (!chat && topicReadError) throw topicReadError
+  return chat
+}
+
 async function openChatTarget(
   target: Extract<LinkTarget, { kind: 'chat' }>, state: LinkNavigationState, isCurrent: () => boolean,
 ): Promise<undefined> {
   const chatId = resolveChatId(target.chatId) ?? target.chatId
-  const chat = state.chats().find((row) => row.id === chatId) ?? await state.readChat(chatId) ?? await readableTopic.reread(chatId)
-  if (!chat) throw new Error('Conversation reference is unavailable')
+  const chat = state.chats().find((row) => row.id === chatId) ?? await readUnlistedChat(chatId, state)
+  if (!chat) throw new UnavailableChatReference('Conversation reference is unavailable')
   if (target.messageId) {
     const message = await chatService.getMessageById(target.messageId, state.ownerId)
-    if (!message || message.chat_id !== chat.id || message.retracted_at) throw new Error('Message reference is unavailable')
+    if (!message || message.chat_id !== chat.id || message.retracted_at) throw new UnavailableChatReference('Message reference is unavailable')
   }
   if (!isCurrent()) return
   const viewportKey = state.openChat(chat.id, target.beside === true)
@@ -270,6 +281,10 @@ async function openChatTarget(
   window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId: chat.id } }))
 }
 
-function targetError(target: LinkNavigation['target'], error: unknown, fallback: string) {
+function targetError(target: LinkNavigation['target'], error: unknown, t: LinkTranslate) {
+  if (target.kind === 'chat' && !(error instanceof UnavailableChatReference)) {
+    return new Error(t('main:shell.toast.openChatFailed'), { cause: error })
+  }
+  const fallback = t(target.kind === 'file' ? 'fileOpenFailed' : 'unavailable')
   return new Error((target.kind === 'app-detail' || target.kind === 'agent-app-detail' || (target.kind === 'sender' && target.file)) && error instanceof Error ? error.message : fallback, { cause: error })
 }

@@ -1,5 +1,6 @@
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { prependMentions } from '@gugu/core/shared/prependMentions';
 import { stringifyMention } from '@gugu/session-shared/markdown';
 import { APP_COMPOSE_IMAGE_MAX_BYTES, APP_COMPOSE_MAX_IMAGES, fileRefOf, isWorkspace, type AppComposeDetail, type AppComposeImage, type AppComposeRef, type AppFileRef } from './app-runtime-protocol';
 import { dispatchCallOf, dispatchOffers, type DispatchAsk, type DispatchCall, type DispatchPicked, type DispatchSpawn, type DispatchTarget } from './app-dispatch-core';
@@ -227,7 +228,7 @@ async function composePlace(
  */
 async function sendToMember(
   platform: AppSendPlatform,
-  extensionId: string,
+  appId: string,
   args: { member: string; chat: string; text: string; refs: unknown },
   options: { as?: string; visible?: boolean },
 ): Promise<{ id: string }> {
@@ -236,7 +237,7 @@ async function sendToMember(
   const { chatId, content: said } = await withPills(token, args.text, args.refs);
   if (chatId && chatId !== args.chat) throw new AppSendError('invalid', `refs point into chat ${chatId}, not ${args.chat}`);
   // Seen by the chat, it says whom it is for as any message does: `@` the member's name, the id in to_user_ids.
-  const content = options.visible ? `@${await nameOf(token, toId)} ${said}` : said;
+  const content = options.visible ? prependMentions([`@${await nameOf(token, toId)}`], said) : said;
   const id = globalThis.crypto.randomUUID();
   const { error } = await client(token, 'chat').rpc('send_message_idempotent', {
     p_message_id: id,
@@ -249,7 +250,7 @@ async function sendToMember(
     p_thread_root_id: null,
     p_is_thread_root: false,
     p_is_whisper: options.visible !== true,
-    p_via_app: extensionId,
+    p_via_app: appId,
   });
   if (error) {
     if (error.code === 'PT429' || /rate-limited/.test(error.message)) throw new AppSendError('rate-limited', error.message);
@@ -340,7 +341,7 @@ async function draftIntoChat(platform: AppDispatchPlatform, call: DispatchCall, 
  */
 export async function dispatchFromApp(
   platform: AppDispatchPlatform,
-  extensionId: string,
+  appId: string,
   args: Record<string, unknown>,
   here: DispatchHere,
 ): Promise<{ to: DispatchTarget; id?: string; deferred?: true } | { cancelled: true }> {
@@ -372,7 +373,7 @@ export async function dispatchFromApp(
   }
   if (!to) throw new AppSendError('invalid', 'Say whom: to { chat, member }, { agent } or { new: true }');
   if ('member' in to) {
-    const sent = await sendToMember(platform, extensionId, { member: to.member, chat: to.chat, text, refs: call.refs }, { as: here.as, visible });
+    const sent = await sendToMember(platform, appId, { member: to.member, chat: to.chat, text, refs: call.refs }, { as: here.as, visible });
     return { to: { chat: to.chat, member: to.member }, id: sent.id };
   }
   const { content: words } = await withPills((await platform.account()).token, text, call.refs);

@@ -416,7 +416,7 @@ async function sendAcpFirstTurn(attempt: AcpAttempt, have: StageOut, pending: Pe
   const { sessionId } = attempt;
   const render = read<Capabilities>(have.capabilities).injection.firstTurn;
   if (!render) throw new Error(`Session ${sessionId}: the first turn's gugu message did not land in this attempt`);
-  // gugu-dev#1644: a task card's first sentence that is one of the harness's commands (`/goal …`) runs as that
+  // gugu-dev#1644: an Agent card's first sentence that is one of the harness's commands (`/goal …`) runs as that
   // command. Inside the card's delivery envelope it would only be words to the agent, so the command goes first on
   // its own, and the envelope (the card, and where to answer) follows it as the next input. The card itself and
   // the delivery contract are unchanged.

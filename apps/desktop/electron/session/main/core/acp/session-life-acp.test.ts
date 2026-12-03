@@ -81,8 +81,8 @@ const ctx = () => ({ gen, signal: new AbortController().signal });
 const row = { seq: 1, sessionId: 's', kind: 'ordinary', state: 'dispatching', message: { id: 'm', text: 'hi' }, sources: [], turn: { kind: 'prompt' } } as never;
 const processLease = async () => (await acpWorkerLease()) as unknown as ProcessLease;
 const goalCatalog = { kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null, commands: [{ name: 'goal', description: 'Set a goal' }] };
-const taskCardTurn = (text: string) => ({ ...(row as object), message: { id: 'm', text }, turn: { kind: 'chat-page-first-turn' } }) as never;
-function taskCardCapabilities() {
+const agentCardTurn = (text: string) => ({ ...(row as object), message: { id: 'm', text }, turn: { kind: 'chat-page-first-turn' } }) as never;
+function agentCardCapabilities() {
   const envelope = { kind: 'envelope', envelope: { guguUserId: '11111111-1111-4111-8111-111111111111', chatId: '22222222-2222-4222-8222-222222222222', messageId: '33333333-3333-4333-8333-333333333333', senderUserId: '44444444-4444-4444-8444-444444444444', replyTo: null, threadRootId: null },
     identities: new Map(), chat: { publicId: 1, name: 'group', kind: 'group' }, timestamp: '2026-11-27 09:00 UTC+0' };
   return { capabilities: { injection: { firstTurn: envelope } } } as never;
@@ -386,16 +386,16 @@ describe('session-life ACP leg', () => {
     await expect(adapter.dispatch({ capabilities: { injection: {} } } as never, first, ctx())).rejects.toThrow(/did not land/);
   });
 
-  // gugu-dev#1644: in a group, a task card's first sentence that is one of the harness's commands runs as that command;
+  // gugu-dev#1644: in a group, an Agent card's first sentence that is one of the harness's commands runs as that command;
   // inside the card's envelope it would be words only. The command goes first, the envelope after it.
-  it('sends a task card that opens with a harness command as the command, then the card\'s envelope', async () => {
+  it('sends an Agent card that opens with a harness command as the command, then the card\'s envelope', async () => {
     const adapter = await boundAdapter();
     h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
-    const have = taskCardCapabilities();
+    const have = agentCardCapabilities();
     h.catalog = goalCatalog;
 
     h.inject.mockClear();
-    await adapter.dispatch(have, taskCardTurn('/goal ship it'), ctx());
+    await adapter.dispatch(have, agentCardTurn('/goal ship it'), ctx());
     expect(h.inject.mock.calls.map((call) => [call[1].startsWith('<gugu_delivery') ? 'envelope' : call[1], call[2].origin])).toEqual([
       ['/goal ship it', 'manual'], ['envelope', 'communication']]);
 
@@ -403,7 +403,7 @@ describe('session-life ACP leg', () => {
     for (const [text, catalog] of [['ship it', h.catalog], ['/Users/me/a.txt look', h.catalog], ['/goal ship it', { kind: 'unknown' }]] as const) {
       h.catalog = catalog;
       h.inject.mockClear();
-      await adapter.dispatch(have, taskCardTurn(text), ctx());
+      await adapter.dispatch(have, agentCardTurn(text), ctx());
       expect(h.inject).toHaveBeenCalledOnce();
       expect(h.inject.mock.calls[0]![2].origin).toBe('communication');
     }
@@ -412,12 +412,12 @@ describe('session-life ACP leg', () => {
   it.each([
     { outcome: 'declined', result: 'rejected-before-admission' },
     { outcome: 'missing', result: 'channel-lost' },
-  ])('keeps the task card envelope unsent after a $outcome first command', async ({ outcome, result }) => {
+  ])('keeps the Agent card envelope unsent after a $outcome first command', async ({ outcome, result }) => {
     const adapter = await boundAdapter();
     h.catalog = goalCatalog;
     h.inject.mockResolvedValueOnce({ outcome, reason: 'command did not run' });
 
-    await expect(adapter.dispatch(taskCardCapabilities(), taskCardTurn('/goal ship it'), ctx())).resolves.toMatchObject({ result });
+    await expect(adapter.dispatch(agentCardCapabilities(), agentCardTurn('/goal ship it'), ctx())).resolves.toMatchObject({ result });
     expect(h.inject).toHaveBeenCalledExactlyOnceWith('s', '/goal ship it', { clientMessageId: 'm:command', origin: 'manual' });
   });
 

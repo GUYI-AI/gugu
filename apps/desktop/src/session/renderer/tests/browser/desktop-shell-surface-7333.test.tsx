@@ -46,11 +46,17 @@ it.each(['light', 'dark'])('real contacts in the %s page modal open a selected d
   // 人在「个人」分组:先在左栏点开它,右边铺开这一组。
   await page.elementLocator(region.querySelector<HTMLElement>('[data-testid="contacts-section-nav"][data-section-key="people"]')!).click();
   await until('people group spreads on the right', () => !!region.querySelector('[data-contact-id="alice"]'));
+  const content = region.querySelector<HTMLElement>('[data-contacts-content]')!;
+  const contentStyle = getComputedStyle(content);
+  expect(content.getBoundingClientRect().width).toBeCloseTo(640, 0);
+  expect(contentStyle.boxShadow).toBe('none');
+  expect(contentStyle.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(contentStyle.borderRadius).toBe('0px');
   // Avatar loading can change the exact accessible name (Alice Alice → Alice).
   // Match the stable contact name while still exercising the real browser click.
   await page.getByRole('button', { name: /Alice/ }).click();
   await until('real contact profile opens', () => getDetail().textContent!.includes('Alice'));
-  // 资料在右边那一列抽屉里(ContactsPageFrame),外框还是同一张卡片。
+  // The contact profile opens in the right-hand drawer.
   expect(getDetail().querySelector('[data-testid="contacts-detail-drawer"] .gg-pane-title')?.textContent).toBe('Alice');
 });
 

@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { CodeBlock, defaultComponents, defaultRemarkPlugins, Streamdown, type CustomRendererProps, type PluginConfig } from 'streamdown'
 import 'katex/dist/katex.min.css'
 import '@gugu/session-shared/markdown.css'
+import './markdownPicture.css'
 import {
   markdownRehypePlugins,
   markdownRemarkPlugins,
@@ -30,6 +31,8 @@ import { readEffectiveHostTheme, subscribeToHostTheme } from '@renderer/lib/them
 import { MermaidDiagram } from '@renderer/lib/ui/mermaid-diagram'
 import { svgFigure, svgPalette } from '@gugu/session-chat-ui/svg'
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
+import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
+import { filePictureKey, pictureBox, webPictureKey } from './pictureBox'
 import { displayAgentReferences, isMentionMarkerUrl } from '../../lib/mentionMdast'
 import { markdownCodeHighlighter } from './codeHighlight'
 import { PlatformCodeBlock } from './PlatformCodeBlock'
@@ -47,6 +50,9 @@ import { MentionPill } from './MentionPill'
 // Lazy: a link pill reads through the chat's readers (file metadata, messages, topics); Markdown itself stays free of them.
 const LinkPill = lazy(() => import('./LinkPill').then(module => ({ default: module.LinkPill })))
 import { GroupFileName } from './GroupFileName'
+// Lazy for the same reason: a picture is drawn as the chat's attachments are, which render captions with Markdown.
+const FilePicture = lazy(() => import('./MarkdownPicture').then(module => ({ default: module.FilePicture })))
+const WebPicture = lazy(() => import('./MarkdownPicture').then(module => ({ default: module.WebPicture })))
 import { revealMarkdownAnchor } from './revealAnchor'
 import { besideLink, followLink } from '../../lib/guguLinks'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
@@ -280,10 +286,21 @@ export const Markdown = memo(function Markdown({
         // A link's site icon (link-icons.ts) is a bare image in the link's words, never a picture with controls.
         if (node?.properties?.dataLinkIcon !== undefined) return <img {...rest} src={src} alt="" />
         if (hasImageRenderer) return renderImageRef.current?.({ src: typeof src === 'string' ? src : undefined, alt: alt ?? '' })
+        // A picture in someone's words: a group's file or a web address (the dialect keeps only these images in `chat`).
+        if (trust === 'chat' && typeof src === 'string') {
+          const groupFile = parseGroupFileLink(src)
+          // While its code loads, the box the picture will have (pictureBox): the same answer, so nothing moves.
+          const waiting = (key: string) => {
+            const box = pictureBox(key)
+            return <span className="gg-md-picture-slot"><span className={box ? 'gg-md-picture' : 'gg-md-picture gg-md-picture--waiting'} data-picture="waiting" style={box} /></span>
+          }
+          if (groupFile) return <Suspense fallback={waiting(filePictureKey(groupFile))}><FilePicture link={groupFile} alt={alt ?? ''} message={messageRef.current} /></Suspense>
+          if (publicWebUrl(src)) return <Suspense fallback={waiting(webPictureKey(src))}><WebPicture url={src} alt={alt ?? ''} /></Suspense>
+        }
         return <DefaultImage {...rest} node={node as never} src={src} alt={alt} />
       },
     }),
-    [mentionMarker, hasImageRenderer, phoneTable, messageChat]
+    [mentionMarker, hasImageRenderer, phoneTable, messageChat, trust]
   )
 
   if (!content) return null

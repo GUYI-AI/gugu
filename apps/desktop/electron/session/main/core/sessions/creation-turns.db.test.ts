@@ -64,7 +64,7 @@ describe('creation turns: one row per creation entry, however often it is reache
     expect(rows('task')).toEqual({ pending: [{ id: 'task:creation:0' }], messages: [{ id: 'task:creation:0', content: FIRST }] });
   });
 
-  it('a session made elsewhere (another machine, the phone, a task card, an automation): its launch admits once, a replay adds nothing', async () => {
+  it('a session made elsewhere (another machine, the phone, an Agent card, an automation): its launch admits once, a replay adds nothing', async () => {
     insertSession('remote', { initialQueue: [{ text: FIRST, origin: 'manual' }], startupOrigin: 'session-page', taskChatId: 'chat', initialMessageId: 'card-1' });
     const launch = () => launchCreatedSession({ sessionId: 'remote', projectId: 'p', runtime: 'acp', launchWorkspace: () => mocks.provision('remote') });
     await expect(launch()).resolves.toEqual({ ok: true });

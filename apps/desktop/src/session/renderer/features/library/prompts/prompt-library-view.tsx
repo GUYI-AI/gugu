@@ -12,7 +12,7 @@ import { SearchInput } from '@renderer/lib/ui/search-input';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 import { APP_PROMPT_ACTIONS } from '@shared/prompt-library';
-import type { InstalledApps } from '@renderer/features/extensions/installed-extensions';
+import type { InstalledApps } from '@renderer/features/apps/installed-apps';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { messageForUser } from '@/lib/userFacingError';
 import { usePromptLibraryActions, type AppPromptRow, type PromptLibraryActions } from './use-prompt-library-actions';
@@ -83,7 +83,7 @@ function AppPromptBody({ prompt, actions, disabled, actionsShown }: { prompt: Ap
   const { translate } = useSessionMessages();
   const offered = APP_PROMPT_ACTIONS[prompt.state];
   const all = {
-    edit: { icon: Pencil, label: translate('prompts.editLabel', { title: prompt.title }), word: translate('extensions.manageEdit'), onClick: () => actions.editAppPrompt(prompt) },
+    edit: { icon: Pencil, label: translate('prompts.editLabel', { title: prompt.title }), word: translate('apps.manageEdit'), onClick: () => actions.editAppPrompt(prompt) },
     hide: { icon: EyeOff, label: translate('prompts.hide'), word: translate('prompts.hide'), onClick: () => actions.hideAppPrompt(prompt) },
     restore: { icon: RotateCcw, label: translate('prompts.restore'), word: translate('prompts.restore'), onClick: () => actions.restoreAppPrompt(prompt) },
   };
@@ -94,9 +94,9 @@ function AppPromptBody({ prompt, actions, disabled, actionsShown }: { prompt: Ap
 }
 
 /** One App's prompts, on its settings page. Same data and writes as the library page. */
-export function AppPromptsSection({ extensionId, store }: { extensionId: string; store: Pick<InstalledApps, 'appPrompts'> }) {
+export function AppPromptsSection({ extensionId: appId, store }: { extensionId: string; store: Pick<InstalledApps, 'appPrompts'> }) {
   const actions = usePromptLibraryActions(store);
-  return <>{(actions.appPrompts ?? []).filter((prompt) => prompt.key.startsWith(`${extensionId}/`)).map((prompt) => <div className="mg-row" key={prompt.key}><AppPromptBody prompt={prompt} actions={actions} disabled={actions.isBusy} actionsShown /></div>)}</>;
+  return <>{(actions.appPrompts ?? []).filter((prompt) => prompt.key.startsWith(`${appId}/`)).map((prompt) => <div className="mg-row" key={prompt.key}><AppPromptBody prompt={prompt} actions={actions} disabled={actions.isBusy} actionsShown /></div>)}</>;
 }
 
 /** Sections like the composer's `/` (prompt-slash-items.ts): the person's own, then each enabled App's. */

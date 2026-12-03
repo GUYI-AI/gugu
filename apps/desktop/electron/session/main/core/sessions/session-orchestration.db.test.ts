@@ -1,5 +1,9 @@
 import { formatDeliveryTimestamp } from '@gugu/core/local/agent/deliveryEnvelope';
 import { openFixture } from '@tooling/utils/db';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { registerGuguSessionTools } from '../../../../../shared/mcp/gugu-session-tool';
 import { HarnessNotInstalledError } from './impl/resolve-agent-executable';
 import { err, ok } from '@gugu/session-shared';
 import { setProjectGroupHost } from '../projects/project-group-host';
@@ -165,8 +169,8 @@ vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
 // 点名项目 → 项目根工作区那一步(登记 / 打开项目)由 create-session 自己的测试判;这里只看编排把谁交给它、落在哪。
 vi.mock('../session-timeline/create-session', () => ({ resolveProjectWorkspace: mocks.resolveProjectWorkspace, resolveCreateEffort: mocks.resolveCreateEffort, createModels: mocks.createModels }));
 vi.mock('@main/core/session-timeline/preview-rpc', () => ({ readSessionPreview: mocks.readSessionPreview }));
-vi.mock('../extensions/extensions-root', () => ({
-  extensionsService: () => ({
+vi.mock('../apps/apps-root', () => ({
+  appsService: () => ({
     list: () => ({ extensions: mocks.installedExtensions, invalid: [] }),
   }),
 }));
@@ -188,7 +192,7 @@ vi.mock('../agents/session-discovery', async () => {
 import {
   agentInstallationStatusUpdatedChannel,
   sessionOpenBrowserInPaneChannel,
-  sessionOpenExtensionInPaneChannel,
+  sessionOpenAppInPaneChannel,
   sessionOpenFileInPaneChannel,
 } from '@shared/events/appEvents';
 import {
@@ -199,6 +203,7 @@ import { restoreSession } from './archiveSession';
 import { enqueuePending } from './session-pending';
 import { getSessions } from './getSessions';
 import { sessionBirthGroup } from './session-birth-group';
+import { recordReportedSessionModel, forgetReportedSessionModel } from './session-reported-model';
 import { recordChildHarnessDefault } from './child-harness-default';
 import type { NewSessionMemory } from '@shared/core/app-settings';
 import { getPlugin } from '../agents/plugin-registry';
@@ -2410,7 +2415,7 @@ describe('session orchestration', () => {
       intent: 'pinned',
     });
 
-    expect(mocks.emit).toHaveBeenCalledWith(sessionOpenExtensionInPaneChannel, {
+    expect(mocks.emit).toHaveBeenCalledWith(sessionOpenAppInPaneChannel, {
       requestId: expect.any(String),
       projectId: 'project-1',
       sessionId: 'caller',
@@ -2466,7 +2471,7 @@ describe('session orchestration', () => {
       app_tab: 'store.todo',
       intent: 'pinned',
     })).rejects.toThrow('a file of this session: session_open_in_tab path=<the file>');
-    expect(mocks.emit).not.toHaveBeenCalledWith(sessionOpenExtensionInPaneChannel, expect.anything());
+    expect(mocks.emit).not.toHaveBeenCalledWith(sessionOpenAppInPaneChannel, expect.anything());
   });
 
   // 摩擦单 F122 (L10, F82): the agent asked to open TODO.md with its App — {path, app_tab} — and was refused
@@ -2754,6 +2759,46 @@ describe('session orchestration', () => {
     await expect(
       runSessionAction(context, { action: 'get', session_id: 'pty-child' })
     ).resolves.toEqual(expect.objectContaining({ status: 'working' }));
+  });
+
+  it('#2038 get and paged children report the actual Codex model before and after a live switch', async () => {
+    const id = 'codex-reported-2038';
+    insertPtyChild(id, 'idle', 'caller');
+    fixture.sqlite.prepare('UPDATE sessions SET provider = ?, runtime = ? WHERE id = ?').run('codex', 'acp', id);
+    await recordSessionPlatformModel(id, null);
+    const server = new McpServer({ name: 'session-model-regression', version: '1' });
+    registerGuguSessionTools(server,
+      (action, signal) => runSessionAction(context, action as Parameters<typeof runSessionAction>[1], signal),
+      work => work);
+    const client = new Client({ name: 'session-model-reader', version: '1' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const response = await client.callTool({ name, arguments: args });
+      expect(response.isError, JSON.stringify(response.content)).not.toBe(true);
+      const content = response.content as Array<{ type: string; text?: string }>;
+      return JSON.parse(content.filter(block => block.type === 'text').map(block => block.text).join('\n'));
+    };
+    try {
+      const before = await call('session_get', { session_id: `session:${id}` });
+      expect(before.model).toEqual({ source: 'harness', id: null });
+      await recordReportedSessionModel(id, 'gpt-6.2-sol', 'harness');
+      const after = await call('session_get', { session_id: `session:${id}` });
+      expect(after.model).toEqual({ source: 'harness', id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' });
+      const { emdashSessionpageSessionFacts } = await import('./session-bridge-facts');
+      expect((await emdashSessionpageSessionFacts()).find(row => row.sessionId === id)?.model).toEqual(after.model);
+      await recordReportedSessionModel(id, 'gpt-6.2-astra', 'harness');
+      const switched = await call('session_get', { session_id: `session:${id}` });
+      expect(switched.model).toEqual({ source: 'harness', id: 'gpt-6.2-astra', spawn_model_id: 'gpt-6.2-astra' });
+      const children = await call('session_children', {});
+      expect(children.items.find((row: { session_id: string }) => row.session_id === `session:${id}`)?.model)
+        .toEqual(switched.model);
+    } finally {
+      await client.close();
+      await server.close();
+      await forgetReportedSessionModel(id);
+    }
   });
 
   it('#2007 pages child metadata before reading model decisions/runtime/previews and batch-enriches only selected ids', async () => {
@@ -3340,7 +3385,7 @@ describe('session_archive', () => {
       viewers.open.mockResolvedValue({ opened: true });
       await expect(openSessionAppPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
       expect(viewers.open).toHaveBeenCalledWith('caller', { kind: 'app-tab', tabKind: 'computer-use.preview', ifAbsent: true }, 'pinned');
-      expect(mocks.emit).toHaveBeenCalledWith(sessionOpenExtensionInPaneChannel, expect.objectContaining({ sessionId: 'caller', tabKind: 'computer-use.preview', ifAbsent: true }));
+      expect(mocks.emit).toHaveBeenCalledWith(sessionOpenAppInPaneChannel, expect.objectContaining({ sessionId: 'caller', tabKind: 'computer-use.preview', ifAbsent: true }));
     });
 
     it('asks no other computer when nobody elsewhere is watching (nothing queued for later)', async () => {

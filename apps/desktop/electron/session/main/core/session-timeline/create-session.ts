@@ -589,8 +589,8 @@ function sessionCommitInput(context: SessionCreationContext, choices: SessionCre
   const { runtime, permissionMode, model, platformModel, effort } = choices;
   // 派任务(gugu-dev#181):第一句是一条真的咕咕消息(那张卡),要稳定 id —— 与桌面 use-create-session-callback 同。
   // 不派任务时首句用发起方铸的 id(#2296):手机画的乐观首句与待发行、原生消息是同一个身份。
-  const taskChatId = request.taskChatId?.trim() || undefined;
-  const taskMessageId = taskChatId && !firstTurnLater ? randomUUID() : undefined;
+  const agentCardChatId = request.taskChatId?.trim() || undefined;
+  const agentCardMessageId = agentCardChatId && !firstTurnLater ? randomUUID() : undefined;
   const sessionId = randomUUID();
   const files = request.files ?? [];
   // 与桌面 composer 同一个翻译点。首轮内容的投递方式跟着腿走:聊天腿把第一句放进 ACP 启动队列,
@@ -612,7 +612,7 @@ function sessionCommitInput(context: SessionCreationContext, choices: SessionCre
     // A terminal reads one text: the files' lines after the words.
     ...(!firstTurnLater ? (runtime === 'acp' ? { initialQueue: [{ text: prompt, origin: 'manual' as const, ...(files.length ? { files } : {}) }] }
       : { initialPrompt: [prompt, ...files.map(file => file.promptText)].filter(Boolean).join('\n\n') }) : {}),
-    ...(taskChatId ? { taskChatId, ...(taskMessageId ? { initialMessageId: taskMessageId } : {}) } : request.initialMessageId ? { initialMessageId: request.initialMessageId } : {}),
+    ...(agentCardChatId ? { taskChatId: agentCardChatId, ...(agentCardMessageId ? { initialMessageId: agentCardMessageId } : {}) } : request.initialMessageId ? { initialMessageId: request.initialMessageId } : {}),
   };
   const params: CreateSessionParams = {
     projectId: projectId,
@@ -622,10 +622,10 @@ function sessionCommitInput(context: SessionCreationContext, choices: SessionCre
       workspace: { kind: 'repository-instance', workspaceId },
     },
     // 派的任务进群坐任务座位(不发入群提示),与桌面派任务同一口径。
-    ...(request.chatId ? { birthGroup: { chatId: request.chatId, asTask: Boolean(taskChatId) } } : {}),
+    ...(request.chatId ? { birthGroup: { chatId: request.chatId, asTask: Boolean(agentCardChatId) } } : {}),
   };
 
-  return { params, initialSession, sessionId, taskMessageId };
+  return { params, initialSession, sessionId, agentCardMessageId };
 }
 
 async function commitSessionCreation(context: SessionCreationContext, choices: SessionCreationChoices):
@@ -657,7 +657,7 @@ async function commitSessionCreation(context: SessionCreationContext, choices: S
     import('@main/core/sessions/session-service'),
   ]);
   const { prepareCreateSession, commitCreateSession, finalizeCreateSession } = createSessionOps;
-  const { params, initialSession, sessionId, taskMessageId } = sessionCommitInput(context, choices, generateRandom);
+  const { params, initialSession, sessionId, agentCardMessageId } = sessionCommitInput(context, choices, generateRandom);
   const prepared = await prepareCreateSession(params);
   if (!prepared.success) {
     return failStart('create_task_failed', JSON.stringify(prepared.error), provider, requestedPlatform);
@@ -673,7 +673,7 @@ async function commitSessionCreation(context: SessionCreationContext, choices: S
     conversationId: sessionId,
     projectId: projectId,
     title: initialSession.title ?? titleSource.slice(0, 60),
-    ...(taskMessageId ? { taskMessageId } : {}),
+    ...(agentCardMessageId ? { taskMessageId: agentCardMessageId } : {}),
   };
 
   // ── 从这里起会话行已经写下了:再失败也 ❌ 回一个错误让发起方留在新建页 —— 那会留下一条点不开的死行

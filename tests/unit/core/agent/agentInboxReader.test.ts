@@ -415,9 +415,11 @@ describe('an enqueuing host (session-life)', () => {
     cloud.post({ ...row(3), id: `msg:${row(3).id}` })
     const held = new Map<string, boolean>()
     const marked: string[] = []
+    const postDisclosure = vi.fn(async () => {})
     const { deps } = makeDeps(cloud, {
       inject: async (input) => { for (const source of input.sources ?? []) held.set(source.row.id, true); return 'enqueued' },
       markRead: async ({ messageId }) => { marked.push(messageId) },
+      postDisclosure,
       recordFailure: async input => { for (const source of input.sources ?? []) held.set(source.row.id, false) },
       claimedSources: (_agent, ids) => new Map(ids.filter((id) => held.has(id)).map((id) => [id, held.get(id)!])),
     })
@@ -425,6 +427,7 @@ describe('an enqueuing host (session-life)', () => {
     await pullAgentInbox(AGENT, deps)
     expect(marked).toEqual([])
     expect(held.get(`msg:${row(3).id}`)).toBe(false)
+    expect(postDisclosure).toHaveBeenCalledOnce()
   })
 
   it('an unknown outcome is said truthfully, then settled; a retained one is said and stays unread', async () => {

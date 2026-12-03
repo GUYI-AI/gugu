@@ -49,7 +49,7 @@ export function isSessionView(value: unknown): value is SessionView {
 
 /**
  * #2599 The conversation this session's agent was created from: the group it joined at birth, else the chat whose
- * composer dispatched it (its task card's chat, kept since gugu-dev#181, so agents created before #2599 still read it).
+ * composer dispatched it (its Agent card's chat, kept since gugu-dev#181, so agents created before #2599 still read it).
  * null = not created from a conversation. The left sidebar places the agent by it, never by the groups it joins later.
  * One rule for the stored row and the renderer's optimistic session, so a just-created agent shows where it lives
  * before the host's copy arrives (the renderer keeps its optimistic object and ignores the later `session:created`).
@@ -211,7 +211,7 @@ export type Session = {
    */
   mcpSessionServers?: string[];
   /** #6387 起进程那一刻由扩展交付进来的 MCP 程序与技能(事实);缺席 = 老会话。 */
-  mcpSessionExtensions?: SessionExtensionDelivery;
+  mcpSessionExtensions?: SessionAppDelivery;
   /** 资源库 → MCP:新建时带上的那几台(名字);两条腿都有。缺席 = 一台都没带。 */
   libraryMcp?: string[];
   /** 资源库那几台这一次起进程时的送达事实(见 session-config 的 `mcpSessionLibrary`)。 */
@@ -227,7 +227,7 @@ export type Session = {
   initialQueue?: InitialQueuePrompt[];
   /** Stable id for the first startup-delivered user message. */
   initialMessageId?: string;
-  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as a task card. */
+  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
   taskChatId?: string;
   /** Ordinary messages waiting for the declared sessionpage transport to accept them. */
   messageOutbox?: SessionMessage[];
@@ -345,7 +345,7 @@ export const SESSION_PARENT_CYCLE = 'that makes a cycle';
  * #6387 What installed extensions put into one session when it started: each MCP program by the
  * name the harness knows it under, each skill by its own name, both with the extension it came from.
  */
-export interface SessionExtensionDelivery {
+export interface SessionAppDelivery {
   servers: { name: string; extensionId: string }[];
   skills: { name: string; extensionId: string }[];
 }

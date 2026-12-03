@@ -3,7 +3,7 @@ import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import type { VersionedSettingsTableClient } from '@gugu/core/cloud/userSettings';
 import type { IInitializable } from '@gugu/session-shared';
 import { eq } from 'drizzle-orm';
-import { currentAccountAccessToken } from '@main/core/extensions/account-token';
+import { currentAccountAccessToken } from '@main/core/apps/account-token';
 import { db } from '@main/db/client';
 import { KV } from '@main/db/kv';
 import { log } from '@main/lib/logger';

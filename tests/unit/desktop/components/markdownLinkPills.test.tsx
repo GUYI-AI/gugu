@@ -41,6 +41,16 @@ const { openPhoneLink } = vi.hoisted(() => ({ openPhoneLink: vi.fn(async (_targe
 vi.mock('@/components/appSlot/phoneAppHost', () => ({ openPhoneLink }))
 vi.mock('../../../../apps/desktop/src/lib/fileAccess', () => ({ fileMetadata: mocks.fileMetadata }))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: { getMessageById: mocks.getMessageById } }))
+vi.mock('../../../../apps/desktop/src/lib/readableTopic', async () => {
+  const { replica } = await import('../../../../apps/desktop/src/lib/replica')
+  return {
+    readableTopic: replica({
+      name: 'readableTopic',
+      scope: 'account',
+      read: async (_owner: string, _chatId: string) => null,
+    }),
+  }
+})
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 // Markdown loads the pill on first use; load it once here so a busy run does not spend a case's wait on compiling it.
