@@ -30,6 +30,14 @@ function fixtureRoot(): string {
   return root
 }
 
+function initFixtureRepo(root: string): void {
+  execFileSync('git', ['init', '--quiet'], { cwd: root })
+  // Commit and fetch can detach maintenance before returning. Keep it in the
+  // foreground so cleanup starts after Git has finished writing the fixture.
+  execFileSync('git', ['config', '--local', 'maintenance.autoDetach', 'false'], { cwd: root })
+  execFileSync('git', ['config', '--local', 'gc.autoDetach', 'false'], { cwd: root })
+}
+
 /**
  * 一棵**在仓库树之外**、能真跑 Playwright 收集的根:配置逐字节复制(testDir 相对它自己的目录解析),
  * 依赖与脚本软链回仓库。❌ 别把临时 spec 写进本仓的 tests/e2e/:并发跑着的其它用例在遍历 tests/e2e/**,
@@ -281,7 +289,7 @@ describe('CI e2e/integration spec coverage', () => {
     const root = fixtureRoot()
     const manifestPath = path.join(root, '.github/ci-spec-coverage.json')
     mkdirSync(path.dirname(manifestPath), { recursive: true })
-    execFileSync('git', ['init', '--quiet'], { cwd: root })
+    initFixtureRepo(root)
     execFileSync('git', ['config', 'user.name', 'ci-spec-coverage'], { cwd: root })
     execFileSync('git', ['config', 'user.email', 'ci-spec-coverage@example.invalid'], { cwd: root })
 
@@ -760,7 +768,8 @@ describe('immutable reusable workflow coverage', () => {
   it('loads pinned bytes from Git even when the working copy changes', () => {
     const root = fixtureRoot()
     const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-    git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@gugu.test')
+    initFixtureRepo(root)
+    git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@gugu.test')
     mkdirSync(path.join(root, '.github/workflows'), { recursive: true })
     const child = '.github/workflows/check.yml'
     const source = { on: { workflow_call: null }, jobs: { tests: { steps: [{ run: 'pnpm exec vitest run tests/integration/pinned.test.ts' }] } } }
@@ -784,7 +793,8 @@ describe('immutable reusable workflow coverage', () => {
     const origin = fixtureRoot()
     const shallow = fixtureRoot()
     const git = (root: string, ...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-    git(origin, 'init', '-q'); git(origin, 'config', 'user.name', 'Fixture'); git(origin, 'config', 'user.email', 'fixture@gugu.test')
+    initFixtureRepo(origin)
+    git(origin, 'config', 'user.name', 'Fixture'); git(origin, 'config', 'user.email', 'fixture@gugu.test')
     mkdirSync(path.join(origin, '.github/workflows'), { recursive: true })
     const child = '.github/workflows/ci-mac-build.yml'
     writeFileSync(path.join(origin, child), YAML.stringify({ on: { workflow_call: null }, jobs: { tests: { steps: [{ run: 'pnpm exec vitest run tests/integration/pinned.test.ts' }] } } }))
@@ -792,7 +802,8 @@ describe('immutable reusable workflow coverage', () => {
     const sha = git(origin, 'rev-parse', 'HEAD')
     writeFileSync(path.join(origin, '.github/workflows/ci.yml'), YAML.stringify({ on: { pull_request: null }, jobs: { delegate: { uses: `GUYI-AI/gugu/${child}@${sha}` } } }))
     git(origin, 'add', '.'); git(origin, 'commit', '-qm', 'caller')
-    git(shallow, 'init', '-q'); git(shallow, 'remote', 'add', 'origin', pathToFileURL(origin).href)
+    initFixtureRepo(shallow)
+    git(shallow, 'remote', 'add', 'origin', pathToFileURL(origin).href)
     git(shallow, 'fetch', '--quiet', '--no-tags', '--depth=1', 'origin', 'HEAD')
     git(shallow, 'checkout', '-q', '--detach', 'FETCH_HEAD')
     const base = git(shallow, 'rev-parse', 'FETCH_HEAD')
