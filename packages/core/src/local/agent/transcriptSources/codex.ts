@@ -213,16 +213,19 @@ export function readCodexRecord(entry: Record<string, unknown>): CodexRecord {
   if (typeof failure === 'string' && failure.trim()) record.failure = failure
   if (event === 'item_completed') readCompletedItem(record, payload)
   if (event === 'image_generation_begin' || event === 'image_generation_end') {
-    const id = nonEmptyString(payload?.call_id)
-    const status = event === 'image_generation_begin' ? 'in_progress' : payload?.status
-    if (id && (status === 'in_progress' || status === 'completed' || status === 'failed')) {
-      record.item = { kind: 'image_generation', id, status, result: payload?.result, savedPath: payload?.saved_path }
-    }
+    record.item = readImageGeneration(payload, event === 'image_generation_begin')
   }
   if (entry.type === 'session_meta' && payload) {
     record.meta = { providerSessionId: nonEmptyString(payload.id), cwd: nonEmptyString(payload.cwd), sidechain: isCodexSubagent(payload) }
   }
   return record
+}
+
+function readImageGeneration(payload: Record<string, unknown> | null, starting: boolean): CodexRecordItem | null {
+  const id = nonEmptyString(payload?.call_id)
+  const status = starting ? 'in_progress' : payload?.status
+  if (!id || (status !== 'in_progress' && status !== 'completed' && status !== 'failed')) return null
+  return { kind: 'image_generation', id, status, result: payload?.result, savedPath: payload?.saved_path }
 }
 
 /** event_msg/item_completed: the native items, and the completed input/output ids, the model history cannot express. */

@@ -1256,18 +1256,21 @@ function mcpToolRow(item) {
   }
 }
 
+/** @param {NativeItem} item */
+function imageGenerationTool(item) {
+  const image = item.status === 'completed' && codexGeneratedImage(item.result, item.savedPath,
+    [process.env.CODEX_HOME || join(homedir(), '.codex')], sessionId ?? '', String(item.id ?? ''))
+  return {
+    name: CODEX_IMAGE_TOOL, title: CODEX_IMAGE_TOOL, kind: 'other',
+    ...(item.revisedPrompt ? { rawInput: { prompt: item.revisedPrompt } } : {}),
+    ...(image ? { content: [{ type: 'content', content: image }] } : {}),
+  }
+}
+
 function itemTool(item, terminalId = item?.id) {
   const type = String(item?.type ?? '')
   if (type === 'imageView') return imageViewTool(item)
-  if (type === 'imageGeneration') {
-    const image = item.status === 'completed' && codexGeneratedImage(item.result, item.savedPath,
-      [process.env.CODEX_HOME || join(homedir(), '.codex')], sessionId ?? '', String(item.id ?? ''))
-    return {
-      name: CODEX_IMAGE_TOOL, title: CODEX_IMAGE_TOOL, kind: 'other',
-      ...(item.revisedPrompt ? { rawInput: { prompt: item.revisedPrompt } } : {}),
-      ...(image ? { content: [{ type: 'content', content: image }] } : {}),
-    }
-  }
+  if (type === 'imageGeneration') return imageGenerationTool(item)
   if (type === 'commandExecution') return commandExecutionTool(item, terminalId)
   if (type === 'fileChange') {
     const content = codexFilePatches(item)

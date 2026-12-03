@@ -27,6 +27,10 @@ export function codexGeneratedImage(result: unknown, savedPath: unknown, homes: 
   const relative = join('generated_images', threadId, `${callId}.png`);
   const home = homes.find(candidate => resolve(savedPath) === resolve(candidate, relative));
   if (!home) return;
+  return readArtifact(home, relative);
+}
+
+function readArtifact(home: string, relative: string) {
   try {
     const path = join(realpathSync(home), relative);
     if (realpathSync(path) !== path) return;

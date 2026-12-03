@@ -136,8 +136,11 @@ function decodeCodexLine(
   if (rolledBackTurns(record) !== null) return [];
   // A turn's bounds let out what it held: it was no compaction's summary.
   const released = (codex.turnStart || codex.end) ? ordinals.held.map((held) => held.entry) : [];
-  if (codex.turnStart || codex.end) { ordinals.held = []; ordinals.completed = []; }
-  if (codex.turnStart || codex.end) ordinals.failedImageCalls = [];
+  if (codex.turnStart || codex.end) {
+    ordinals.held = [];
+    ordinals.completed = [];
+    ordinals.failedImageCalls = [];
+  }
   const item = codex.item;
   if (item?.kind === 'image_generation' && item.status === 'failed') {
     ordinals.failedImageCalls = [...ordinals.failedImageCalls, item.id];
