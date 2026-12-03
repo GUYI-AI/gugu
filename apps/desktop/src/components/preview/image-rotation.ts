@@ -16,9 +16,13 @@ export function bindImageRotation(pswp: PhotoSwipe) {
   })
 }
 
+export function canRotateViewedImage(slide: PhotoSwipe['currSlide']): slide is NonNullable<PhotoSwipe['currSlide']> {
+  return Boolean(slide?.data.sizeKnown && slide.content.state === 'loaded')
+}
+
 export function rotateViewedImage(pswp: PhotoSwipe) {
   const slide = pswp.currSlide
-  if (!slide || !slide.data.sizeKnown || slide.content.state !== 'loaded') return
+  if (!canRotateViewedImage(slide)) return
   slide.data.quarterTurns = (Number(slide.data.quarterTurns ?? 0) + 1) % 4
   const { width, height } = slide
   slide.width = slide.content.width = slide.data.width = height

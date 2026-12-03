@@ -7,6 +7,7 @@
   --gg-viewer-scrim: color-mix(in srgb, var(--image-bg) 80%, transparent);
 }
 .pswp.gg-image-viewer {
+  --gg-image-viewer-gallery-width: 216px;
   --pswp-bg: var(--gg-viewer-scrim);
   --pswp-placeholder-bg: color-mix(in oklab, var(--color-white) 8%, transparent);
   --pswp-root-z-index: var(--z-overlay);
@@ -167,7 +168,7 @@
 
 .gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__bar {
   box-sizing: border-box;
-  height: 41px;
+  height: var(--gg-image-viewer-bar-height);
   padding: 2px 6px;
   gap: 4px;
   background: var(--page);
@@ -231,12 +232,12 @@
   .gg-image-viewer__edge:hover, .gg-image-viewer__edge:focus-visible:not([data-pointer-focus]) { opacity: 1; }
   .gg-image-viewer__edge[data-side='prev'] { left: 12px; }
   .gg-image-viewer__edge[data-side='next'] { right: 12px; }
-  .pswp[data-gallery] .gg-image-viewer__edge[data-side='next'] { right: calc(216px + 12px); }
+  .pswp[data-gallery] .gg-image-viewer__edge[data-side='next'] { right: calc(var(--gg-image-viewer-gallery-width) + 12px); }
 }
 @media (hover: none) { .gg-image-viewer__edge { display: none; } }
 .gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__gallery {
-  inset: 41px 0 0 auto;
-  width: 216px;
+  inset: var(--gg-image-viewer-bar-height) 0 0 auto;
+  width: var(--gg-image-viewer-gallery-width);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-auto-rows: 58px;
