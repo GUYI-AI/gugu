@@ -24,7 +24,6 @@ import { until, untilStable } from '../../../../tests/support/awaitCondition'
 import { makeContractCtx, renderAndMeasureUnit, type ContractInspector } from './contract'
 
 const CAPTION = { size: 12, leading: 18 } as const
-const COMPACT = { size: 14, leading: 20 } as const
 const px = (value: string) => Number.parseFloat(value) || 0
 
 /** One slot's type and how far its box pokes out of `box` (positive = out), keyed `${slot}:…`. */

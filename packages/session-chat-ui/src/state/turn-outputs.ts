@@ -1,6 +1,14 @@
-import type { ChatItem, FileChangeSummaryItem, TurnOutput, TurnOutputsItem } from '../model';
+import type { ChatItem, FileChangeSummaryItem, ToolStatus, TurnOutput, TurnOutputsItem } from '../model';
 import { isListedInSummary } from './file-change-summary';
 import { openedFilePath, type OpenedEntry } from './opened-outputs';
+
+function screenshotStatus(status: ToolStatus, active: boolean, cancelled: boolean) {
+  if (status === 'running') {
+    if (active) return 'pending';
+    if (cancelled) return 'cancelled';
+  }
+  return status === 'error' ? 'failed' : 'unavailable';
+}
 
 export function turnOutputs(
   items: readonly ChatItem[],
@@ -37,10 +45,7 @@ export function turnOutputs(
     } else if (refs?.length) {
       refs.forEach((_, index) => outputs.push({ id: id(index), kind: 'image-ref', itemId: item.id, index }));
     } else if (item.kind === 'mcp-tool-call' && item.server === 'browser_use' && item.tool === 'browser_take_screenshot') {
-      if (item.status === 'running' && active) outputs.push({ id: id(0), kind: 'pending' });
-      else if (cancelled && item.status === 'running') outputs.push({ id: id(0), kind: 'cancelled' });
-      else if (item.status === 'error') outputs.push({ id: id(0), kind: 'failed' });
-      else outputs.push({ id: id(0), kind: 'unavailable' });
+      outputs.push({ id: id(0), kind: screenshotStatus(item.status, active, cancelled) });
     }
   }
   items.forEach(collect);
