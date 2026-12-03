@@ -97,6 +97,7 @@ export default {
         "changeModel": "Switch models and send it to me again.",
         "afterRecovery": "Send it to me again after it recovers.",
         "tryAgain": "Try sending it to me again.",
+        "quotaReset": "Quota resets at {{time}}.",
         "openSession": "Open session",
         "sessionUnavailable": "This Agent’s session could not be found."
       },

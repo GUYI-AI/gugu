@@ -141,23 +141,21 @@ describe('ChatMessageComposer', () => {
     await harness.render(createElement(Profiler, { id: 'composer', onRender: () => { commits += 1 } },
       createElement(ChatMessageComposer, { onSend: vi.fn(async () => {}) })))
     await flush()
+    // Mounting leaves one frame callback: the prompt editor reports its mention menu closed on the next frame,
+    // a same-value state write that still commits once with nothing rendered. When that frame comes depends on
+    // the clock, so without this wait it lands in whichever key is being counted. Wait for the frame itself.
+    await act(() => new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()) }))
     const textarea = container.querySelector('[contenteditable]') as HTMLElement
-    // The first input after mount also yields one commit in which no component renders (no update origin —
-    // measured with a devtools commit hook); it is not a state write and never repeats, so count from key 2.
-    await act(async () => {
-      writeComposer(textarea, 'h')
-    })
-    await flush()
     const perKey: number[] = []
-    for (const value of ['he', 'hel', 'hell', 'hello']) {
+    for (const value of ['h', 'he', 'hel', 'hell', 'hello']) {
       const before = commits
       await act(async () => {
         writeComposer(textarea, value)
-        })
+      })
       await flush()
       perKey.push(commits - before)
     }
-    expect(perKey).toEqual([1, 1, 1, 1])
+    expect(perKey).toEqual([1, 1, 1, 1, 1])
     expect(readComposer(textarea)).toBe('hello')
   })
   it('revokes pending image preview urls when unmounted', async () => {

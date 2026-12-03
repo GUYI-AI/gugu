@@ -847,7 +847,7 @@ describe('claude jsonl 记录源', () => {
         'User rejected tool use'
       );
 
-      // 轮询间隔拉到一分钟:用例里的每一次读都只能来自 catchUp。
+      // 轮询间隔拉到一分钟:轮询不会在用例里读。fs.watch 照样会读(它是加速),所以只在 catchUp 返回后下结论。
       async function open(answerableQuestions?: boolean) {
         const staged = await stage(asked);
         const source = createClaudeJsonlSource(
@@ -887,9 +887,10 @@ describe('claude jsonl 记录源', () => {
 
       it('终端里答了:catchUp 一返回选择器就关了,结算与别的腿同一条规则 —— 已在其他端回答(没人认领、正常结束)', async () => {
         const { file, timeline, settlement } = await open(true);
-        await appendFile(file, answered + '\n');
-        // 阴性对照:不追就读不到(轮询一分钟一次),上面那条断言不是白绿。
+        // 阴性对照:答案写进去之前选择器开着,下面那条断言不是白绿。❌ 放在写入之后:fs.watch 写完十来毫秒就读到,
+        // 和这一行谁先到看时钟。
         expect(timeline.questionOpen(ASK)).toBe(true);
+        await appendFile(file, answered + '\n');
         await Promise.all([timeline.catchUp(), timeline.catchUp()]);
         expect(timeline.questionOpen(ASK)).toBe(false);
         expect(settlement()).toMatchObject({ state: 'resolved', resultRecorded: true, resolvedBy: null });
