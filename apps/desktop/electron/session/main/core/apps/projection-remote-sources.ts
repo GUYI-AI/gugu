@@ -1,3 +1,4 @@
+export { createSessionpageProjectionDeviceHost } from './projection-device-factory';
 import { observeLiveWindowSources } from '../app-pages/live-window-source-changes';
 import type { ProjectionRemoteSources } from '../app-pages/projection-remote-host';
 

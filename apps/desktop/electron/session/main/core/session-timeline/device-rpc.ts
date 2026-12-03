@@ -2,8 +2,7 @@ import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder';
 import { SUBSCRIPTION_IDLE_MS } from '@gugu/session-core/session-record';
 import { createSessionHostDeviceRpcHandlers } from '../../host-ws/device-session-host';
 import { createMessagePreviewHost, type MessagePreviewHostDeps } from './preview-rpc';
-import { createSessionpageProjectionDeviceHost, type ProjectionDeviceFactoryOptions } from '../apps/projection-device-factory';
-import { appProjectionSources } from '../apps/projection-remote-sources';
+import { appProjectionSources, createSessionpageProjectionDeviceHost } from '../apps/projection-remote-sources';
 import { createProjectionRemoteHost } from '../app-pages/projection-remote-host';
 
 /**
@@ -23,7 +22,7 @@ export function createSessionpageSessionDeviceRpcHandlers(options?: {
   /** MessagePreview(#6357);不给 = 不接 `taskpage.preview.*`。 */
   preview?: Omit<MessagePreviewHostDeps, 'now' | 'idleMs'>;
   /** Only the real authenticated cloud responder supplies this. SSH has no private asker proof. */
-  projection?: ProjectionDeviceFactoryOptions;
+  projection?: Parameters<typeof createSessionpageProjectionDeviceHost>[0];
 }): {
   handlers: DeviceRpcHandlers;
   dispose: () => Promise<void> | void;
