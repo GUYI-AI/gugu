@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { sessionPageEntry } from '@renderer/lib/lib/session-page-entry';
 import { installSessionTabViews, prewarmSessionTabViews } from '@renderer/features/sessions/session-tab-views';
 
+vi.mock('@/lib/engine-polyfills', () => ({}));
 vi.mock('@renderer/features/sessions/session-tab-views', () => ({
   installSessionTabViews: vi.fn(),
   prewarmSessionTabViews: vi.fn(),
