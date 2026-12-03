@@ -81,7 +81,7 @@ export const document = style({
   position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', justifyContent: 'end',
   alignItems: 'start', padding: 12, minWidth: 0, background: vars.bg, boxShadow: `inset 0 0 0 1px ${vars.border}`, borderRadius: 'inherit',
 });
-globalStyle(`${document} > span`, { marginBottom: 'auto', color: vars.fgMuted });
+globalStyle(`${document} > span`, { display: 'flex', width: 28, height: 28, marginBottom: 'auto', color: vars.fgMuted });
 globalStyle(`${document} svg`, { width: 28, height: 28 });
 globalStyle(`${document} strong`, {
   display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden',

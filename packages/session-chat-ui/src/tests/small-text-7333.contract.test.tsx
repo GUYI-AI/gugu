@@ -181,7 +181,7 @@ describe('the delivery tile typography', () => {
         const tile = host.querySelector<HTMLElement>('[data-output-id="report"]')!
         const box = tile.getBoundingClientRect()
         const read: Record<string, number> = {}
-        for (const [name, selector] of [['title', 'strong'], ['format', 'small'], ['menu', '[data-slot="file-change-mode"]']]) {
+        for (const [name, selector] of [['title', 'strong'], ['format', 'small'], ['icon', '[data-file-icon]'], ['menu', '[data-slot="file-change-mode"]']]) {
           readSlot(read, name, tile.querySelector(selector), box)
         }
         return read
@@ -190,6 +190,7 @@ describe('the delivery tile typography', () => {
       expect(reading.inspected['title:size']).toBe(13)
       expect(reading.inspected['format:size']).toBe(11)
       expect(reading.inspected['menu:height']).toBe(28)
+      expect(reading.inspected['icon:height']).toBeGreaterThan(0)
       expect(reading.spill).toBeLessThanOrEqual(0.5)
     }
   })
