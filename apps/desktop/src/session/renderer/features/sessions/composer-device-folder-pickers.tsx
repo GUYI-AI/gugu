@@ -9,6 +9,7 @@ import { useThisDeviceId } from '@/store/thisDevice';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
+import { basenameFromAnyPath } from '@shared/path-name';
 
 /**
  * The two pickers above an agent-creation composer: which computer the agent works on, then which folder on it
@@ -20,7 +21,7 @@ export type ComposerFolderPlace = { deviceId: string; path: string };
 /** The place resolved to the engine's workspace there (`openFolderProject`): what an agent is created in. */
 export type ComposerFolder = ComposerFolderPlace & { projectId: string; workspaceId: string };
 
-const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
+const folderName = (path: string) => basenameFromAnyPath(path) || path;
 
 const selectedMenuRow = 'aria-checked:bg-(--em-surface-base-hover)';
 const pickerTrigger = cn(sessionComposerTrayTriggerClassName,
