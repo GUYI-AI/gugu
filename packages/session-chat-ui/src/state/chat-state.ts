@@ -96,6 +96,8 @@ export type ChatSessionState = {
    */
   setBackgroundTasks(sessions: BackgroundTasks): void;
   setDeliveredMessages(messages: ReadonlyMap<string, DeliveryMessagePresentation>): void;
+  /** The pixel sizes of chat-folder pictures the words link, by item id, as the host read them from the files. */
+  setFolderFileSizes(sizes: ReadonlyMap<string, BodySize>): void;
   /** The host's drawn size of one sent message's MessageBody slot (`onMessageBodyMount`); rows re-measure with it. */
   setBodySize(messageId: string, size: BodySize): void;
 };
@@ -124,6 +126,8 @@ export type ChatSessionSnapshot = {
   /** 见 `setBackgroundTasks`。 */
   readonly backgroundTasks: BackgroundTasks;
   readonly deliveredMessages?: ReadonlyMap<string, DeliveryMessagePresentation>;
+  /** See `setFolderFileSizes`: a picture the words link is drawn at its file's size, in the same box before and after. */
+  readonly folderFileSizes?: ReadonlyMap<string, BodySize>;
   /** Last drawn size of a sent message's slot; kept with the conversation so a remounted view measures it at once. */
   bodySize(messageId: string): BodySize | undefined;
   terminalSnapshot(terminalId: string): TerminalState | null;
@@ -328,6 +332,7 @@ function sameBackgroundTasks(a: BackgroundTasks, b: BackgroundTasks): boolean {
 function createSessionState(transcript: TranscriptApi): ChatSessionState {
   const [deliveredMessages, setDeliveredMessages] = createSignal<ReadonlyMap<string, DeliveryMessagePresentation>>(new Map());
   const [bodySizes, setBodySizes] = createSignal<ReadonlyMap<string, BodySize>>(new Map());
+  const [folderFileSizes, setFolderFileSizes] = createSignal<ReadonlyMap<string, BodySize>>(new Map());
   const [permissions, setPermissions] = createSignal<readonly AcpPermissionRequest[]>([]);
   const [plan, setPlan] = createSignal<SessionPlans | null>(null);
   const [pendingPrompt, setPendingPrompt] = createSignal<PendingPrompt | null>(null);
@@ -375,6 +380,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     },
     get nativePublicationFailures() { return nativePublicationFailures(); },
     get deliveredMessages() { return deliveredMessages(); },
+    get folderFileSizes() { return folderFileSizes(); },
     bodySize: (messageId) => bodySizes().get(messageId),
     get backgroundTasks() {
       return backgroundTasks();
@@ -395,6 +401,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     setCondition,
     setBackgroundTasks,
     setDeliveredMessages,
+    setFolderFileSizes,
     setBodySize: (messageId, size) => {
       const known = bodySizes().get(messageId);
       if (known && known.width === size.width && known.height === size.height) return;

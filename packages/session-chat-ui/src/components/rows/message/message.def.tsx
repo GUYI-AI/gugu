@@ -112,39 +112,34 @@ function messageAttachments(
 }
 
 type SentFile = { itemId: string; name: string; image?: true };
+type PictureSize = { width: number; height: number };
 
-function sentFileAttachment(file: SentFile): ChatAttachment {
+/** A sent folder file as the strip draws it; a picture at its folder file's pixel size once the host has read it. */
+function sentFileAttachment(file: SentFile, size: PictureSize | undefined): ChatAttachment {
   const href = `gugu-file://${file.itemId}`;
-  return { id: href, href, name: file.name, kind: file.image ? 'image' : attachmentKind({ fileName: file.name, mimeType: '' }) };
+  const kind = file.image ? 'image' : attachmentKind({ fileName: file.name, mimeType: '' });
+  return { id: href, href, name: file.name, kind, ...(kind === 'image' && size ? { imageDimensions: size } : {}) };
 }
 
-/** The agent's echo of a sent file is that file: drawn by the file's id, the way the row drew it before the echo. */
-function echoedSentFile(file: ChatAttachment, unmatched: SentFile[]): ChatAttachment {
-  const at = unmatched.findIndex(each => each.name === file.name);
-  if (at < 0) return file;
-  const [match] = unmatched.splice(at, 1);
-  return sentFileAttachment(match);
-}
-
-function normalizeUserMessageAttachments(normalized: ChatMessage): void {
+function normalizeUserMessageAttachments(normalized: ChatMessage, folderFileSize?: (itemId: string) => PictureSize | undefined): void {
   // The files a person sent with the words are folder files the words link (`fileLinkLines`): the lines after the words,
   // and each picture placed in them (`![Image 1](gugu-file://<id>…)`), drawn above the words the way a chat draws a
-  // picture with its caption (owner 11-26): the words leave their places out.
+  // picture with its caption (owner 11-26): the words leave their places out. One folder file is drawn once, however
+  // often the words link it. The record's own `attachments` are the runtime's pictures, not folder files: a stored
+  // record's echoes of the files it sent are taken away where it is read (`upgradeStoredTurnFiles`).
   const linked = readFileLinkLines(normalized.text);
-  const sent: SentFile[] = [...fileImageLinks(linked.text).map(link => ({ itemId: link.itemId, name: link.label, image: true as const })), ...linked.files];
+  const sent: SentFile[] = [...fileImageLinks(linked.text).map(link => ({ itemId: link.itemId, name: link.label, image: true as const })), ...linked.files]
+    .filter((file, at, all) => all.findIndex(each => each.itemId === file.itemId) === at);
   if (sent.length) normalized.text = withoutFileImages(linked.text, () => true);
-  // An attachment the agent echoes back (a replayed turn) names no folder file, only the file's name: it is the first sent
-  // file of that name not taken yet. Echoes come in the turn's order, so two pastes both called `image.png` keep their own.
-  const unmatched = [...sent];
-  normalized.attachments = normalized.attachments?.map(file => echoedSentFile(file, unmatched));
-  const files = unmatched.map(sentFileAttachment);
+  const files = sent.map(file => sentFileAttachment(file, folderFileSize?.(file.itemId)));
   // Each comment sent with the words is a row of its own: what it points at, and the comment.
   const annotations = (normalized.annotations ?? []).map(annotation => ({ id: `annotation:${annotation.number}`, kind: 'annotation' as const,
     name: `${annotation.number} · ${annotationTargetName(annotation.target)}`, title: annotation.target, detail: annotation.comment }));
   if (files.length || annotations.length) normalized.attachments = [...(normalized.attachments ?? []), ...files, ...annotations];
 }
 
-export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: string) => DeliveryMessagePresentation | undefined): ChatMessage {
+export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: string) => DeliveryMessagePresentation | undefined,
+  folderFileSize?: (itemId: string) => PictureSize | undefined): ChatMessage {
   // A message the agent sent to people is drawn by the host's MessageBody (its own text and files go with it).
   const sentMessages = item.sentMessages ?? ownerNotificationMessages(item);
   if (sentMessages?.length) return { ...item, sentMessages, attachments: undefined };
@@ -168,13 +163,13 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
   };
   // 用户消息上的附件条只画结构化附件(上传的、发出的文件)。正文里的 `@[name](path)` 是引用,
   // 不论路径是不是绝对的,都留在正文里画成胶囊 —— 引用不是「我附了它」。
-  if (normalized.role === 'user') normalizeUserMessageAttachments(normalized);
+  if (normalized.role === 'user') normalizeUserMessageAttachments(normalized, folderFileSize);
   return normalized;
 }
 
 export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage {
   return {
-    ...normalizeMessage(item, ctx.deliveredMessage),
+    ...normalizeMessage(item, ctx.deliveredMessage, ctx.folderFileSize),
     publicationFailed: !!ctx.nativePublicationFailures?.has(String(item._meta?.guguPublicationId ?? item._meta?.guguClientMessageId)),
     streaming: ctx.active && item.role === 'assistant' && !item.ownerNotification,
   };

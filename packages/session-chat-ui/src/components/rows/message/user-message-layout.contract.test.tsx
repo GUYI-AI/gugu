@@ -256,35 +256,32 @@ describe('a cite stays in the words; the strip draws attachments only', () => {
     }
   });
 
-  it('a picture placed in the words and each file linked after them are drawn above the words, the words without their places; measure === offsetHeight', async () => {
-    const item = normalizeMessage({ kind: 'message', id: 'u-inline', role: 'user',
-      text: `First: ![Image 1](gugu-file://red) then: ![Image 2](gugu-file://blue)\n\n[kept.png](gugu-file://${KEPT})` });
-    expect(item.text).toBe('First: then:');
-    expect(item.attachments?.map(file => [file.id, file.name, file.kind])).toEqual([
+  it('a picture placed in the words and each file linked after them are drawn above the words, at their files\' sizes once read; measure === offsetHeight', async () => {
+    const text = `First: ![Image 1](gugu-file://red) then: ![Image 2](gugu-file://blue)\n\n[kept.png](gugu-file://${KEPT})`;
+    const unread = normalizeMessage({ kind: 'message', id: 'u-inline', role: 'user', text });
+    expect(unread.text).toBe('First: then:');
+    expect(unread.attachments?.map(file => [file.id, file.name, file.kind])).toEqual([
       ['gugu-file://red', 'Image 1', 'image'], ['gugu-file://blue', 'Image 2', 'image'], [`gugu-file://${KEPT}`, 'kept.png', 'image']]);
+    // The host read two of the three files' pixel sizes (`folderFileSize`); the third keeps the unknown size's box.
+    const sizes = new Map([['red', { width: 1600, height: 900 }], ['blue', { width: 300, height: 1200 }]]);
+    const read = normalizeMessage({ kind: 'message', id: 'u-inline', role: 'user', text }, undefined, itemId => sizes.get(itemId));
+    expect(read.attachments?.map(file => file.imageDimensions)).toEqual([{ width: 1600, height: 900 }, { width: 300, height: 1200 }, undefined]);
     for (const layout of [DOUBLE, SINGLE]) {
-      const mounted = await mountUser(item, layout);
-      // A chat bubble's picture of unknown size gets a box 160 high.
-      expect(mounted.boxes).toEqual([[280, 160], [280, 160], [280, 160]]);
+      // A chat bubble's picture: its proportions inside 280 × 280; one of unknown size gets a box 160 high.
+      expect((await mountUser(unread, layout)).boxes).toEqual([[280, 160], [280, 160], [280, 160]]);
+      const mounted = await mountUser(read, layout);
+      expect(mounted.boxes).toEqual([[280, 158], [70, 280], [280, 160]]);
       expect(mounted.text).not.toContain('Image 1');
       expect(mounted.computed).toBe(mounted.dom);
     }
   });
 
-  it('two files of one name each keep their own folder file, echoed or not', () => {
+  it('a folder file is drawn once by its link; the record\'s own pictures are drawn beside it, not matched by name', () => {
     const [wide, tall] = ['5d7f3c1a-0b2e-4c6d-8e9f-1a2b3c4d5e6f', '6e8a4d2b-1c3f-4d7e-9fa0-2b3c4d5e6f70'];
-    const text = `[image.png](gugu-file://${wide})\n[image.png](gugu-file://${tall})`;
-    const sent = [`gugu-file://${wide}`, `gugu-file://${tall}`];
-    // The echo is the sent file: the same folder file the row had before it, so the picture is not read again.
-    const echoed = normalizeMessage({ kind: 'message', id: 'u-echo', role: 'user', text,
-      attachments: [{ id: 'acp-0', name: 'image.png' }, { id: 'acp-1', name: 'image.png' }] });
-    expect(echoed.attachments?.map(each => each.id)).toEqual(sent);
-    // One echo of the two: the other file is still drawn.
-    const half = normalizeMessage({ kind: 'message', id: 'u-half', role: 'user', text, attachments: [{ id: 'acp-0', name: 'image.png' }] });
-    expect(half.attachments?.map(each => each.id)).toEqual(sent);
-    const live = normalizeMessage({ kind: 'message', id: 'u-live', role: 'user', text });
-    expect(live.attachments?.map(each => each.id)).toEqual(sent);
-    expect(live.text).toBe('');
+    const text = `![Image 1](gugu-file://${wide})\n\n[image.png](gugu-file://${wide})\n[image.png](gugu-file://${tall})`;
+    const item = normalizeMessage({ kind: 'message', id: 'u-once', role: 'user', text, attachments: [{ id: 'acp-0', name: 'image.png' }] });
+    expect(item.attachments?.map(each => each.id)).toEqual(['acp-0', `gugu-file://${wide}`, `gugu-file://${tall}`]);
+    expect(item.text).toBe('');
   });
 
   it('draws each comment sent beside the words as a row naming its place and comment; measure === offsetHeight', async () => {

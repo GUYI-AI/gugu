@@ -141,6 +141,8 @@ export type SegmentCtx = {
   viewerId?: string;
   nativePublicationFailures?: ReadonlySet<string>;
   deliveredMessage?: (id: string) => DeliveryMessagePresentation | undefined;
+  /** A chat-folder file's pixel size, once its host has read it (`ChatState.session.setFolderFileSizes`). */
+  folderFileSize?: (itemId: string) => { width: number; height: number } | undefined;
   agentConversation?: boolean;
   caches: ChatCaches;
   expanded: (id: string) => boolean;
