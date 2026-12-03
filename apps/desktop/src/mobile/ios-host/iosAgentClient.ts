@@ -1,5 +1,6 @@
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { redactSecrets } from '@gugu/session-shared/logger'
 import type { IOSOwnerBinding } from '../ios-runtime/iosOwnerClient'
 
 export type IOSHostStatus = 'starting' | 'ready' | 'failed' | 'stopped' | 'interrupted'
@@ -43,8 +44,15 @@ export interface IOSAgentClient {
 export class IOSAgentError extends Error {
   constructor(public readonly code: string, message: string) { super(message); this.name = 'IOSAgentError' }
 }
-export const iosHostFailure = (cause: unknown): IOSAgentError => cause instanceof IOSAgentError ? cause
-  : new IOSAgentError(typeof (cause as { code?: unknown } | null)?.code === 'string' ? (cause as { code: string }).code : 'host_failed', mobileWorkspaceText('ios.hostFailed'))
+export function iosHostFailure(cause: unknown): IOSAgentError {
+  if (cause instanceof IOSAgentError) return cause
+  const native = cause as { code?: unknown; message?: unknown } | null
+  // Coded native failures have already passed the host's safe error boundary.
+  // Uncoded exceptions may contain arbitrary bridge input and stay generic.
+  return typeof native?.code === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(native.code)
+    ? new IOSAgentError(native.code, typeof native.message === 'string' && native.message.trim() ? redactSecrets(native.message) : mobileWorkspaceText('ios.hostFailed'))
+    : new IOSAgentError('host_failed', mobileWorkspaceText('ios.hostFailed'))
+}
 const invalid = () => new IOSAgentError('invalid_native_reply', mobileWorkspaceText('ios.hostReplyInvalid'))
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export function sameIOSBinding(a: IOSOwnerBinding | null, b: IOSOwnerBinding | null): boolean {
