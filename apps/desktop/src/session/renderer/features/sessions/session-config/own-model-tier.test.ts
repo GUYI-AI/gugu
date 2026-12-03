@@ -73,8 +73,8 @@ it('lists both subscription accounts and restarts only when switching credential
   ];
   expect(ownModelTierOptions({ route: 'own', live: { same: { name: model.name } },
     catalog: catalog({ models: [model], subscriptionGroups: accounts }) })).toEqual({
-    [first]: { name: model.name, groupLabel: 'Personal' },
-    [second]: { name: model.name, groupLabel: 'Work' },
+    [first]: { name: model.name, groupLabel: 'Personal', subscriptionAccountId: 'a' },
+    [second]: { name: model.name, groupLabel: 'Work', subscriptionAccountId: 'b' },
   });
   expect(planModelSwitch({
     selection: { source: 'own', modelId: second }, currentModel: first,

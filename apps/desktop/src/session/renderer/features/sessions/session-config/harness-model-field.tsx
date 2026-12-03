@@ -54,6 +54,7 @@ export function harnessCatalogToOptions(
       name: model.name,
       ...(model.description ? { description: model.description } : {}),
       groupLabel: group.name,
+      subscriptionAccountId: group.connectionId,
     }])
   ));
   const options = { ...native, ...accounts };
