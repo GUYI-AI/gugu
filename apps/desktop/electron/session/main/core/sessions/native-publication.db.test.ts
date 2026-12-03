@@ -155,8 +155,8 @@ it('freezes the turn\'s bytes while admission and global ordering commit with th
 })
 
 
-const publicationDenied = () => Object.assign(Error('Native personal-message publication failed: native_conversation_publication_denied'), {
-  code: '42501', reason: 'native_conversation_publication_denied',
+const publicationDenied = () => new Error('Native personal-message publication failed: native_conversation_publication_denied', {
+  cause: { code: '42501', message: 'native_conversation_publication_denied' },
 });
 it('parks only an explicit publication denial across clocks, new admissions and ordinary flushes', async () => {
   vi.useFakeTimers();
@@ -189,8 +189,8 @@ it('allows one new attempt per identity notification and host restart, keeping t
   expect(publish.mock.calls.every(([sent]) => sent.id === entry.id)).toBe(true);
 });
 it.each([
-  Object.assign(Error('other denial'), { code: '42501', reason: 'other_denial' }),
-  Object.assign(Error('native_conversation_publication_denied'), { code: '500', reason: 'native_conversation_publication_denied' }),
+  new Error('other denial', { cause: { code: '42501', message: 'other_denial' } }),
+  new Error('native_conversation_publication_denied', { cause: { code: '500', message: 'native_conversation_publication_denied' } }),
   Error('native_conversation_publication_denied'),
   Error('fetch failed'),
 ])('keeps ordinary recovery for non-target errors: %s', async error => {

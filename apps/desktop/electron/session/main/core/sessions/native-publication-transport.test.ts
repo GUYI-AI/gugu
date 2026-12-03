@@ -11,6 +11,6 @@ it('preserves the RPC denial code and reason while retaining its diagnostic mess
   const transport = createNativePublicationTransport({ getAuth: async () => ({ userId: 'owner-a', accessToken: 'fixture', refreshToken: 'fixture' }),
     resolveDeviceId: async () => 'device-a', ensureAgentAddress: async () => ({ chatId: 'dm-a', agentUserId: 'agent-a' }), env: {} });
   await expect(transport.publish({ id: 'publication-a', order: 1, sessionId: 's', projectId: 'p', ownerUserId: 'owner-a', deviceId: 'device-a',
-    agentUserId: 'agent-a', chatId: 'dm-a', occurredAt: '2026-12-03T00:00:00Z' })).rejects.toMatchObject({ ...error, reason: error.message,
+    agentUserId: 'agent-a', chatId: 'dm-a', occurredAt: '2026-12-03T00:00:00Z' })).rejects.toMatchObject({ cause: error,
     message: 'Native personal-message publication failed: native_conversation_publication_denied' });
 });

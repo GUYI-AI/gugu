@@ -109,8 +109,8 @@ export function startNativeConversationPublicationHost(deps: {
           try {
             await publishEntry(original);
           } catch (error) {
-            const refusal = error as { code?: string; reason?: string } | null;
-            if (refusal?.code === '42501' && refusal.reason === 'native_conversation_publication_denied') {
+            const refusal = (error as { cause?: { code?: string; message?: string } } | null)?.cause;
+            if (refusal?.code === '42501' && refusal.message === 'native_conversation_publication_denied') {
               if (generation === identityGeneration) blocked.add(original.id);
               denied.set(original.id, { sessionId: original.sessionId, ids: [original.id, ...nativePublicationInputId(original.id)] });
               changed(original.sessionId);

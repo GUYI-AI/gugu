@@ -72,7 +72,7 @@ export function createNativePublicationTransport(deps: {
         p_device_id: entry.deviceId, p_agent_user_id: entry.agentUserId, p_session_id: entry.sessionId,
         p_message_id: entry.id, p_chat_id: entry.chatId, p_occurred_at: entry.occurredAt,
       });
-      if (error) throw Object.assign(new Error(`Native personal-message publication failed: ${error.message}`), { code: error.code, reason: error.message });
+      if (error) throw new Error(`Native personal-message publication failed: ${error.message}`, { cause: error });
       if (!data || data.chat_id !== entry.chatId || typeof data.already !== 'boolean'
         || typeof data.account_revision !== 'string' || !/^(0|[1-9][0-9]*)$/.test(data.account_revision)) throw new Error('Invalid native publication receipt');
       return { accountRevision: data.account_revision as string, already: data.already as boolean };
