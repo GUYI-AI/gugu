@@ -954,10 +954,12 @@ const server = http.createServer((_request, response) => {
   response.writeHead(404)
   response.end()
 })
-let upgradeCount = 0
-server.on('upgrade', (_request, socket) => {
-  upgradeCount += 1
-  if (upgradeCount === 1) {
+server.on('upgrade', (request, socket) => {
+  // 就绪探测超时会主动断开（macOS 上对端收到 ECONNRESET），真 codex 不会因此崩，假的也不能崩。
+  socket.on('error', () => {})
+  // 就绪探测和 RPC 客户端升级的是同一个 /rpc，按请求本身区分，❌ 按到达顺序：满载时探测超时会重试，
+  // 「第一个升级」就不一定是探测。探测是裸 http.request，头以 Connection 开头；ws 客户端以 Sec-WebSocket-Version 开头。
+  if (request.rawHeaders[0] === 'Connection') {
     socket.end('HTTP/1.1 101 Switching Protocols\\r\\nConnection: Upgrade\\r\\nUpgrade: websocket\\r\\n\\r\\n')
     return
   }

@@ -211,6 +211,8 @@ export interface PromptEditorProps {
   clearOnSubmit?: boolean;
   /** Called after a mention node is inserted. Raw insertText entries do not trigger this. */
   onMentionInsert?: (item: MentionItem) => void;
+  /** Reports whether the mention picker is visible. */
+  onMentionMenuOpenChange?: (open: boolean) => void;
   /**
    * Preferred: typed provider for @ mention suggestions.
    * When both `mentionProvider` and `queryMentions` are provided,

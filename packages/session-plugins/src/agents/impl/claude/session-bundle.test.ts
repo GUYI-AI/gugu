@@ -64,7 +64,8 @@ describe('Claude bundle materialization', () => {
     const run = (env: Record<string, string>) =>
       materializeClaudeSessionBundle({ surface: 'tui', lifecycle: 'fresh', cwd: home }, bundle({ env: { GUGU_HOME: home, ...env } })).env;
 
-    expect(run({ GUGU_MODEL_CONTEXT_WINDOW: '300000' }).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('300000');
+    expect(run({ GUGU_MODEL_CONTEXT_WINDOW_OVERRIDE: '300000' }).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('300000');
+    expect(run({ GUGU_MODEL_CONTEXT_WINDOW: '300000' }).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
     expect(run({ GUGU_MODEL_CONTEXT_WINDOW: '300000', GUGU_MODEL_CONTEXT_THRESHOLD: '200000' }).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('200000');
     expect(run({}).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
   });

@@ -1,4 +1,4 @@
-import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_ENV, type SessionContextLimit } from '@gugu/session-core/models/context-threshold'
+import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, type SessionContextLimit } from '@gugu/session-core/models/context-threshold'
 import { platformModelAccessEnv, resolveGuguHome } from '@gugu/core'
 import type {
   CapabilityPackage,
@@ -345,7 +345,8 @@ async function withSessionContextThreshold<T extends BuildSessionBootstrapBundle
     additionalEnv: {
       ...deps.additionalEnv,
       ...(threshold.tokens ? { [CONTEXT_THRESHOLD_ENV]: String(threshold.tokens) } : {}),
-      [CONTEXT_WINDOW_ENV]: String(threshold.maximum),
+      ...(threshold.maximum && { [CONTEXT_WINDOW_ENV]: String(threshold.maximum) }),
+      ...(threshold.window ? { [CONTEXT_WINDOW_OVERRIDE_ENV]: String(threshold.window) } : {}),
     },
   }
 }

@@ -51,7 +51,6 @@ export type {
   ComposerModelFact,
   ComposerModelItem,
   ComposerModelOption,
-  ComposerModelUnlock,
   ComposerModelUpgrade,
   ComposerNotice,
   ComposerNoticeVariant,
@@ -85,7 +84,6 @@ import type {
   ComposerEffortOption,
   ComposerModelItem,
   ComposerModelOption,
-  ComposerModelUnlock,
   ComposerModelUpgrade,
   ComposerNotice,
   ComposerPermissionModeItem,
@@ -100,7 +98,7 @@ import {
   readImageAttachment,
 } from './composer-attachment-file';
 import { ComposerAttachmentStrip } from './composer-attachment-strip';
-import { ComposerModelMenu, resolveComposerModelPanel } from './composer-model-menu';
+import { ComposerModelMenu, resolveComposerModelPanel, type ComposerModelMenuProps } from './composer-model-menu';
 import { ComposerAgentLoading, ComposerAgentSelector } from './composer-agent-selector';
 import { usePhoneComposer } from './use-phone-composer';
 import './phone-composer.css';
@@ -113,7 +111,7 @@ export type ComposerQueuedPromptEdit = { id: string; text: string; originalDraft
 export interface ChatComposerProps {
   /** The host owns audio, credentials and draft lifetime; this package only draws controls. */
   voice?: ComposerVoice;
-  editorOptions?: Pick<import('../prompt-editor/types').PromptEditorProps, 'inputTestId' | 'inputRef' | 'enterBehavior' | 'clearOnSubmit' | 'emptyHint'>;
+  editorOptions?: Pick<import('../prompt-editor/types').PromptEditorProps, 'inputTestId' | 'inputRef' | 'enterBehavior' | 'clearOnSubmit' | 'emptyHint' | 'onMentionMenuOpenChange'>;
   mobile?: boolean;
   /** Scope phone action behavior separately from a compact desktop preview. */
   phoneActions?: boolean;
@@ -152,16 +150,13 @@ export interface ChatComposerProps {
   modelMenuOpenRequest?: number;
   /** 宿主要把权限档菜单打开:每变一次开一次(#1878「这个模型不支持 Auto」那一行上的按钮)。 */
   permissionMenuOpenRequest?: number;
-  registerModelMenuCommand?: import('./composer-model-menu').ComposerModelMenuProps['registerOpenCommand'];
+  registerModelMenuCommand?: ComposerModelMenuProps['registerOpenCommand'];
   /** Failure/recovery copy stays inside the model setting; other settings remain usable. */
   modelSettingNotice?: string | null;
   /** A passing fact shown inside the open model menu only; unlike `modelSettingNotice` it does not replace the trigger. */
   modelMenuNotice?: string;
   onModelMenuOpen?: () => void;
-  /** Shows the model unlock row and keeps the panel available when there are no models. */
-  modelUnlock?: ComposerModelUnlock | null;
-  /** 点了那枚标签。宿主决定这一步做什么;composer 只知道「这一行的点击不是选中」。 */
-  onModelUnlock?: (anchor?: HTMLElement) => void;
+  modelCatalogRetry?: ComposerModelMenuProps['catalogRetry'];
   /** 模型面板底部「管理模型」—— 宿主打开设置里的「模型」那一页(#7056)。不给 = 不画。 */
   onManageModels?: () => void;
   manageModelsNotice?: string;
@@ -607,7 +602,7 @@ function dropComposerFiles(
 function composerMenuValues(props: ChatComposerProps) {
   const {
     modelOptions, agentOptions, selectedAgent, agentLocked = false, hideLockedAgent = false,
-    effortOptions, modelUnlock, modelMenuNotice, modelSettingNotice, contextThresholds,
+    effortOptions, modelCatalogRetry, modelMenuNotice, modelSettingNotice, contextThresholds,
     contextUsage, selectedModel, modelUnknown,
   } = props;
 
@@ -621,8 +616,7 @@ function composerMenuValues(props: ChatComposerProps) {
   const modelPanel = resolveComposerModelPanel({
     modelCount: modelItems.length,
     effortCount: effortItems.length,
-    unlock: Boolean(modelUnlock),
-    notice: Boolean(modelMenuNotice || modelSettingNotice),
+    notice: Boolean(modelMenuNotice || modelSettingNotice || modelCatalogRetry),
   });
   const findContextThreshold: ComposerContextThresholds = (model, window) =>
     contextThresholds?.(model, window ?? (model === selectedModel ? contextUsage?.size : undefined));
@@ -640,8 +634,8 @@ function renderComposerModel(
 ) {
   const {
     selectedModel, modelUnknown, onModelChange, effortOptionsForModel, modelMenuOpenRequest,
-    registerModelMenuCommand, modelSettingNotice, modelMenuNotice, onModelMenuOpen, modelUnlock,
-    onModelUnlock, onManageModels, manageModelsNotice, modelUpgrade, onModelUpgrade, selectedEffort, onEffortChange,
+    registerModelMenuCommand, modelSettingNotice, modelMenuNotice, onModelMenuOpen, modelCatalogRetry,
+    onManageModels, manageModelsNotice, modelUpgrade, onModelUpgrade, selectedEffort, onEffortChange,
     defaultEffort, pickedEffort, fastMode, onFastModeChange, renderFastModeHint,
   } = props;
   const {
@@ -665,8 +659,7 @@ function renderComposerModel(
       settingNotice={modelSettingNotice}
       menuNotice={modelMenuNotice}
       onOpen={onModelMenuOpen}
-      modelUnlock={modelUnlock}
-      onModelUnlock={onModelUnlock}
+      catalogRetry={modelCatalogRetry}
       onManageModels={onManageModels}
       manageModelsNotice={manageModelsNotice}
       modelUpgrade={modelUpgrade}
