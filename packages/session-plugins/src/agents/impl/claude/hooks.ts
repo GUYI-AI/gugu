@@ -11,7 +11,7 @@ import { claudePresenceFile } from './presence';
 const CLAUDE_SETTINGS_PATH = '.claude/settings.local.json';
 
 /** 停下来等人回答的工具。它们的对话框也报 `permission_prompt`,只有工具名分得开批准与问题。 */
-const QUESTION_TOOL_WAIT_KINDS: Readonly<Record<string, HookWaitKind>> = {
+const QUESTION_TOOL_WAIT_KINDS: Readonly<Partial<Record<string, HookWaitKind>>> = {
   AskUserQuestion: 'question',
   ExitPlanMode: 'plan',
 };
