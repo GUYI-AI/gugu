@@ -78,7 +78,7 @@ async function show(onBeforeSend?: () => void) {
 
 const picker = () => document.querySelector<HTMLInputElement>('input[type="file"][multiple]')!
 const status = () => document.querySelector<HTMLElement>('[data-slot="composer-attachment-status"]')
-const send = () => act(async () => { document.querySelector<HTMLButtonElement>('[data-slot="composer-actions-end"] > button')!.click() })
+const send = () => act(async () => { document.querySelector<HTMLButtonElement>(`button[aria-label="${translateSessionMessage('composer.sendMessage')}"]`)!.click() })
 async function pick(source: string | File) {
   await act(async () => {
     const files = new DataTransfer()
