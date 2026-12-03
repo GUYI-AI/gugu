@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { parseEmdashManifest } from '../../../apps/desktop/src/components/sessionpage/emdash-manifest'
 import { ENGINE_APIS, ENGINE_FLOOR, ENGINE_FLOOR_BUILD_TARGET } from '../../../scripts/build/engine-floor.mts'
 import { renderEngineFloorGate } from '../../../scripts/build/startup-first-frame.mts'
 
@@ -106,6 +107,11 @@ describe('engine floor gate', () => {
     const preload = '<link rel="modulepreload" href="/entry.js">'
     const html = renderEngineFloorGate(template('index.html').replace('<head>', '<head>\n' + preload), fragment)
     expect(gateOf(html)?.index).toBeLessThan(html.indexOf(preload))
+  })
+
+  it('preserves the application module for the host that reads the embedded HTML as a manifest', () => {
+    expect(parseEmdashManifest(entryHtml('session-embedded.html')).moduleScripts)
+      .toEqual(['./src/session/renderer/embedded.tsx'])
   })
 
   it.each(entries)('stops when lookbehind construction fails even with CSS layers and user activation in %s', (entry) => {
