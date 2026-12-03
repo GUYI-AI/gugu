@@ -1,4 +1,3 @@
-import { writeDevicePreferences } from '@/lib/devicePreferences';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { OpenSuperseded } from '@/lib/guguLinks';
 import { action, reaction, runInAction } from 'mobx';
@@ -256,8 +255,6 @@ export const openInfoTab = action(function openInfoTab(chatId: string, page?: Ch
   // One info tab: asked for another page, that tab goes there (its history keeps the one before).
   if (open && info !== open.info) paneHolding(layout, open.tabId)?.navigate(open.tabId, CHAT_INFO_TAB_KIND, info);
   layout.open(CHAT_INFO_TAB_KIND, info, { from: chatTabOf(layout) ?? null, intent: 'navigate' });
-  // Visiting group Details completes this device's entry tour; opening only the title card does not.
-  if (group) writeDevicePreferences({ groupDetailsEntryHint: false });
 });
 
 /** The info tab leaves the strip (its members' button pressed again). */

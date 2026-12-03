@@ -14,9 +14,11 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences';
 
-import { initializeGroupDetailsEntryHint } from '@/lib/messages/groupDetailsEntryHint';
+import { initializeGroupDetailsEntryHint, useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsEntryHint';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
-import { closeInfoTab, infoTabOf } from '@renderer/features/chats/chat-tabs/chat-layouts';
+import { closeInfoTab, infoTabOf, openInfoTab } from '@renderer/features/chats/chat-tabs/chat-layouts';
+
+import { useMobxReading } from '@/lib/mobxReadable';
 
 let harness: ReturnType<typeof createReactHarness>;
 beforeEach(() => writeDevicePreferences({ groupDetailsEntryHint: false }));
@@ -24,7 +26,9 @@ afterEach(() => { harness?.cleanup(); closeInfoTab(chat.id); publishChatSummarie
 
 const chat = { id: 'chat-1', kind: 'group', name: 'w' } as unknown as ChatItem;
 
-function Capsule({ kind = 'group' }: { kind?: 'group' | 'dm' | 'topic' }) {
+function Capsule({ kind = 'group', visible = true }: { kind?: 'group' | 'dm' | 'topic'; visible?: boolean }) {
+  const infoShown = useMobxReading(() => Boolean(infoTabOf(chat.id)?.shown), []);
+  useGroupDetailsEntryHintCompletion(visible && kind === 'group' && infoShown);
   // The chat's title slot (ChatPartSlot part="title"): the element the chat's head portals its name into.
   const [title, setTitle] = useState<HTMLElement | null>(null);
   return (
@@ -92,6 +96,27 @@ it.each(['group', 'dm', 'topic'] as const)('visiting Details completes the devic
     writeDevicePreferences({ groupDetailsEntryHint: true });
     await waitFor(() => document.querySelector('[data-testid="group-details-entry-dot"]'));
   }
+});
+
+it('retained Details in a hidden chat does not complete the tour until that chat becomes visible', async () => {
+  publishChatSummaries([{ id: chat.id, kind: 'group', name: 'w', calls: 0, first_unread: null }]);
+  openInfoTab(chat.id, 'main');
+  writeDevicePreferences({ groupDetailsEntryHint: true });
+  harness = createReactHarness();
+  await renderWithAppProviders(harness, <Capsule visible={false} />);
+  expect(readDevicePreferences().groupDetailsEntryHint).toBe(true);
+  await renderWithAppProviders(harness, <Capsule visible />);
+  await waitFor(() => readDevicePreferences().groupDetailsEntryHint === false);
+});
+
+it('a restored visible group Details tab completes the tour on mount', async () => {
+  publishChatSummaries([{ id: chat.id, kind: 'group', name: 'w', calls: 0, first_unread: null }]);
+  openInfoTab(chat.id, 'main');
+  writeDevicePreferences({ groupDetailsEntryHint: true });
+  harness = createReactHarness();
+  await renderWithAppProviders(harness, <Capsule />);
+  await waitFor(() => readDevicePreferences().groupDetailsEntryHint === false);
+  expect(document.querySelector('[data-testid="group-details-entry-dot"]')).toBeNull();
 });
 
 it('turning the switch off removes both cues from an already open group card, and back on restores them', async () => {
