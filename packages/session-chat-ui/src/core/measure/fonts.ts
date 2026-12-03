@@ -7,4 +7,4 @@
  * directly when adding new code; these re-exports preserve existing importers.
  */
 
-export type { FontConfig, VariantMetrics } from '@session-chat/core/config';
+export type { FontConfig } from '@session-chat/core/config';

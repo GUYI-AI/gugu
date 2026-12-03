@@ -169,7 +169,7 @@ const CODEX_NATIVE_HOME = {
  * Where Codex reads skills. `builtIn` is the one rule for "Codex's own, not the person's": the skill library skips it, the
  * Data import of Codex skills skips it, and the managed-home copy leaves it out (Codex writes it again itself).
  */
-export const CODEX_SKILLS = {
+const CODEX_SKILLS = {
   configRoot: ['skills'],
   home: ['.agents/skills'],
   project: ['.agents/skills'],

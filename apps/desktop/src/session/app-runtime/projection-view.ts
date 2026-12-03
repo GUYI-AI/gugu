@@ -4,7 +4,7 @@ import { projectionClient } from './projection-client';
 import type { ProjectionHost } from './projection-source';
 import { installLocalTouchViewing } from './projection-local-touch';
 import { installProjectionPresentation } from './projection-presentation-view';
-export type PendingProjectionText = { id: number; text: string; state: 'not-sent' | 'unconfirmed'; reason?: string };
+type PendingProjectionText = { id: number; text: string; state: 'not-sent' | 'unconfirmed'; reason?: string };
 export type ProjectionViewState = 'connecting' | 'live' | 'input-paused' | 'closed';
 
 /** The shared picture/input surface. Its App owns surrounding chrome, target selection, and driver code. */

@@ -36,7 +36,7 @@ export function placeTarget(file: FileReference, place: SelectionPlace): string 
 }
 
 /** Where the page's selection is, in the page's CSS px, and the page's size. */
-export interface SelectionBox { rect: { x: number; y: number; width: number; height: number }; viewport: { width: number; height: number } }
+interface SelectionBox { rect: { x: number; y: number; width: number; height: number }; viewport: { width: number; height: number } }
 
 /** Main → the window that draws the page: the person pressed Cite or Comment (wire name `send`) on this selection. */
 export interface FileSelectionAsk extends SelectionBox {
@@ -64,7 +64,7 @@ const WORDS = {
   'zh-CN': { copy: '复制', cite: '引用', send: '评论' },
   'en-US': { copy: 'Copy', cite: 'Cite', send: 'Comment' },
 } as const;
-export function selectionWords(locale: string): (typeof WORDS)[keyof typeof WORDS] {
+function selectionWords(locale: string): (typeof WORDS)[keyof typeof WORDS] {
   return locale.startsWith('zh') ? WORDS['zh-CN'] : WORDS['en-US'];
 }
 

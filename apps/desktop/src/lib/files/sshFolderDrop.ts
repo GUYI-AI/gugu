@@ -6,7 +6,7 @@ import { transfersFor } from '@/session/renderer/features/remote-hosts/workspace
 import { entryUploadItems, type DropEntry } from '@/session/renderer/features/remote-hosts/workspace/remote-drop-items'
 
 /** The workspace a folder dropped into a session composer goes to, on the session's machine. */
-export type FolderDropTarget = { deviceId: string; projectId?: string; workspaceId?: string | null }
+type FolderDropTarget = { deviceId: string; projectId?: string; workspaceId?: string | null }
 
 /** Only this computer's explicit SSH mapping can carry a dropped folder. A tunnel is a different route. */
 export function usesSshLink(deviceId: string): boolean {

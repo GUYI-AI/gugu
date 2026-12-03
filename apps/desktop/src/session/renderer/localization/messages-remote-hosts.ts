@@ -187,7 +187,7 @@ export const enUSRemoteHostMessages = {
   'machinePicker.linkTunnel': 'Remote tunnel',
 } as const;
 
-export type RemoteHostMessageKey = keyof typeof enUSRemoteHostMessages;
+type RemoteHostMessageKey = keyof typeof enUSRemoteHostMessages;
 
 export const zhCNRemoteHostMessages: Record<RemoteHostMessageKey, string> = {
   'remoteHost.ssh.disconnected': '本机已断开连接',

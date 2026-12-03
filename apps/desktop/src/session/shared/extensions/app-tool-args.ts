@@ -52,7 +52,7 @@ export const APP_PACK_ARGS = {
  * F102 The chat's data file: a file on this computer put in the chat ({file_path}, as file_put puts it — its name is its
  * format, the App's file type included) or a file already in the chat ({item_id}), opened as it is.
  */
-export const appInstallDataSchema = z.object({
+const appInstallDataSchema = z.object({
   file_path: z.string().min(1).describe('A file on this computer, named with the App\'s file type (poll.vote.json); a .json App: an object — text people type in together as {"$text": ""}.').optional(),
   file_name: z.string().min(1).describe('The name it goes in under, if not the file\'s own.').optional(),
   item_id: z.string().min(1).describe('Instead: a file already in the chat, opened as it is (claimed by its name or suffix), never copied.').optional(),

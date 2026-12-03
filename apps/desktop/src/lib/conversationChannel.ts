@@ -24,7 +24,7 @@ export type RoomVersions = Record<RoomKind, number>
 export type NumberedEvent =
   | { kind: 'message'; ev: number; message: ChannelMessage }
   | { kind: 'hidden'; ev: number; seq: number }
-export type ConversationEvent = NumberedEvent
+type ConversationEvent = NumberedEvent
   | { kind: 'read'; user_id: string; last_read_seq: number }
   | { kind: 'room'; room: RoomKind; v: number }
 
@@ -68,7 +68,7 @@ export function readConversationEvent(chatId: string, event: string, payload: un
   }
 }
 
-export type ConversationPorts = {
+type ConversationPorts = {
   /** Read the conversation once (open_chat), landing what it answers; resolves to the number and room versions it is as of. */
   open: () => Promise<{ ev: number; room: RoomVersions }>
   /** Land events from just after `from` through `to`, gapless, in order. */

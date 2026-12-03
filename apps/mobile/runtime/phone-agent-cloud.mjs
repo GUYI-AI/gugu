@@ -5,7 +5,7 @@ import { phoneRequestFailure, phoneRequestOperation } from './phone-agent-networ
 import { anySignal } from '../../../packages/core/src/shared/anySignal.ts'
 import { serverNow, withServerClock } from '../../../packages/core/src/shared/serverClock.ts'
 
-export function jwtClaims(token) {
+function jwtClaims(token) {
   try { return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) } catch { throw new Error('owner access token is malformed') }
 }
 /** A session's `expires_at` is on this device's clock, like the WebView sessions it is handed to; a JWT's `exp` is on the backend's. */

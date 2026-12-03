@@ -18,7 +18,7 @@ import { icon } from './icon';
 
 const sessionBundle = continueSessionBundleDescriptor satisfies SessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'continue',
     name: 'Continue',

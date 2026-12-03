@@ -20,7 +20,7 @@ export type ProjectFileMessage = Omit<CommitArgs, 'staging_key'>
 export type SelectedProjectFile = { name: string; path: string; size: number; contentType: string; data?: ArrayBuffer }
 /** The file this publication is new content for, and the update stamp the writer read it at. */
 export type ProjectFileReplacement = { itemId: string; expectedAt?: string }
-export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileReplacement }
+type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileReplacement }
 type Publisher = NonNullable<FilesPlatform['publishFile']>
 type AppUpload = Parameters<Publisher>[1]
 /** Hash the imported copy, rejecting changes between reads. The first image chunk supplies dimensions. */

@@ -18,7 +18,7 @@ export const MAX_QUEUED_PER_SESSION = 10;
 export const MAX_QUEUED_SESSIONS = 100;
 export const QUEUED_TTL_MS = 24 * 60 * 60_000;
 
-export type RemotePaneErrorCode = 'no_browser' | 'viewer_outdated' | 'open_failed' | 'viewer_timeout' | 'no_viewer';
+type RemotePaneErrorCode = 'no_browser' | 'viewer_outdated' | 'open_failed' | 'viewer_timeout' | 'no_viewer';
 
 export class RemotePaneError extends Error {
   constructor(readonly code: RemotePaneErrorCode) {
@@ -51,7 +51,7 @@ export const REMOTE_PANE_QUEUED_NOTE =
  * #6264 桌面还挂着订阅、却 10 秒没回话(合盖睡着 / 被杀而没来得及退订,订阅要 90 秒 + 清扫才拆):
  * 与「没人看着」同一个处理 —— 攒着,那台桌面醒来(下一次保活)或下一台打开会话时补开。❌ 报超时让 tab 永远不出现。
  */
-export const REMOTE_PANE_UNCONFIRMED_NOTE =
+const REMOTE_PANE_UNCONFIRMED_NOTE =
   'The Gugu window showing this session did not answer in time (it may be asleep). The tab will open in this session\'s workspace as soon as that window is back, or the next time someone opens the session.';
 
 export function remotePaneQueuedNote(outcome: { queued: true; unconfirmed?: true }): string {
@@ -83,7 +83,7 @@ export function isRemotePageTarget(target: SessionpagePaneTarget): boolean {
 export const REMOTE_PANE_NO_APPS =
   'cannot open this file in an App tab here: this session runs on a Gugu server, and a file of this machine opens only in the file tab of the desktop showing it. Open it with path alone.';
 
-export type RemotePaneOutcome = ({ opened: true } & SessionPaneTabsResult) | { queued: true; unconfirmed?: true };
+type RemotePaneOutcome = ({ opened: true } & SessionPaneTabsResult) | { queued: true; unconfirmed?: true };
 
 type Viewer = {
   subscriptionId: string;
@@ -121,7 +121,7 @@ type Waiter = {
 
 type Queued = { request: SessionpagePaneOpenRequest; at: number };
 
-export type RemotePaneRouteOptions = {
+type RemotePaneRouteOptions = {
   ackTimeoutMs?: number;
   now?: () => number;
   newId?: () => string;

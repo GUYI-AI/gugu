@@ -9,7 +9,7 @@ import { resolveCustomModel, type ResolvedCustomModel } from './custom-models';
 import { CLAUDE_CONNECTION_UNSET_ENV, CODEX_CONNECTION_UNSET_ENV, claudeApiKeyEnv, codexApiKeyConnectionArgs } from './harness-connection-launch';
 
 /** Where the session's Claude reads its settings: its env (the config root) and its folder (project and local files). */
-export type ClaudeSettingsScope = { env?: NodeJS.ProcessEnv; cwd?: string };
+type ClaudeSettingsScope = { env?: NodeJS.ProcessEnv; cwd?: string };
 
 /** Who reviews this connection session: the user's pick on any connection that can be reached, else its own default. */
 async function reviewResolution(custom: ResolvedCustomModel, scope: ClaudeSettingsScope): Promise<ClaudeReviewResolution> {

@@ -39,7 +39,7 @@ export async function receivePhoneArtifact({ first, args, read, agent, job, sign
   return { data, content: [{ type: 'text', text: JSON.stringify(data) }] }
 }
 
-export async function authorizedPhoneArtifact({ agent, job, store, authorize }, path) {
+async function authorizedPhoneArtifact({ agent, job, store, authorize }, path) {
     if (typeof path !== 'string') throw new Error('file_path must be a path returned by a phone tool or download_file')
     const file = Object.values(store.state.artifacts ?? {}).find((entry) => entry.file_path === path && entry.ownerId === store.state.ownerId && entry.agentUserId === agent.agentUserId)
     if (!file) throw new Error('You can only send complete files this phone Agent has read and registered; use a phone media read tool or download_file first')

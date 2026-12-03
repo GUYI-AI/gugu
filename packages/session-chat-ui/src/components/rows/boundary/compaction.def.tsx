@@ -52,7 +52,7 @@ import * as stepStyles from '../conversation-step/conversation-step.css';
 const COMPACTION_ROW_H = 24;
 
 /** 75888 → `76k`。压缩前后动辄几万,原样铺出来读不出量级差;千/兆的进位判据与消息区其它地方同一份。 */
-export function formatTokens(n: number): string {
+function formatTokens(n: number): string {
   return formatTokenCount(n);
 }
 

@@ -232,7 +232,7 @@ async function internalTryInjectSessionMessage(
   }
 }
 
-export function recordLocalSessionDeliveryFailureForTest(entry: {
+function recordLocalSessionDeliveryFailureForTest(entry: {
   sessionId: string
   providerId: string
   messageId: string

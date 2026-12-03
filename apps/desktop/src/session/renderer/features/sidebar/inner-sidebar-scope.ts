@@ -94,7 +94,7 @@ export function homeRoomOfContent(
  * its top-level session (a fork stays with its parent). A group or topic where it was created takes precedence
  * over the work folder. Sessions without a room of birth can still live in a listed project's group.
  */
-export function homeRoomOfSession(sessionId: string, summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarRoomAnchor | null {
+function homeRoomOfSession(sessionId: string, summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarRoomAnchor | null {
   const { byId } = sidebarFamilies.get();
   let entry = byId.get(sessionId);
   const seen = new Set<string>();
