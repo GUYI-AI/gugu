@@ -410,6 +410,30 @@ function imageFailureLine(error: unknown): string {
   return safeFailureLine(String((error as { message?: unknown } | null | undefined)?.message ?? error))
 }
 
+function ViewerZoomControls({ pswp, mobile }: { pswp: PhotoSwipe; mobile: boolean }) {
+  const { t } = useTranslation('main')
+  const [isFit, setIsFit] = useState(true)
+  useEffect(() => {
+    const update = () => setIsFit(pswp.currSlide?.currZoomLevel === pswp.currSlide?.zoomLevels.initial)
+    update()
+    pswp.on('zoomPanUpdate', update)
+    return () => pswp.off('zoomPanUpdate', update)
+  }, [pswp])
+  const zoomStep = (direction: 'zoomOut' | 'zoomIn') => {
+    const slide = pswp.currSlide
+    if (!slide) return
+    const anchor = { x: slide.panAreaSize.x / 4, y: VIEWER_BAR_HEIGHT + slide.panAreaSize.y / 4 }
+    slide.zoomTo(zoomForCommand(slide.currZoomLevel, direction), anchor, DUR_SLOW_MS)
+  }
+  return <>
+    {!mobile && <><span className="gg-image-viewer__divider" />
+      <ViewerButton aria-label={t('shell.titlebar.items.zoomOut')} onClick={() => zoomStep('zoomOut')}><Minus /></ViewerButton>
+      <ViewerButton aria-label={t('shell.titlebar.items.zoomIn')} onClick={() => zoomStep('zoomIn')}><Plus /></ViewerButton>
+    </>}
+    <ViewerButton aria-label={t(isFit ? 'shell.titlebar.items.actualSize' : 'shell.imagePreview.fit')} onClick={() => toggleImageSize(pswp.currSlide)}>{isFit ? <span className="gg-image-viewer__actual-size">1:1</span> : <Maximize2 />}</ViewerButton>
+  </>
+}
+
 function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mobile: boolean; onEdit: () => void }) {
   const { t } = useTranslation('main')
   const { t: fileText } = useTranslation('messaging')
@@ -418,14 +442,7 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
   const { pswp, items, index } = viewer
   const current = items[index]
   const [showGallery, setShowGallery] = useState(false)
-  const [isFit, setIsFit] = useState(true)
   const ownWindow = viewer.root.hasAttribute('data-own-window')
-  useEffect(() => {
-    const update = () => setIsFit(pswp.currSlide?.currZoomLevel === pswp.currSlide?.zoomLevels.initial)
-    update()
-    pswp.on('zoomPanUpdate', update)
-    return () => pswp.off('zoomPanUpdate', update)
-  }, [pswp])
   useLayoutEffect(() => {
     if (viewer.root.hasAttribute('data-gallery') === showGallery) return
     viewer.root.toggleAttribute('data-gallery', showGallery)
@@ -479,12 +496,6 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
   const close = <ViewerButton aria-label={t('shell.imagePreview.close')} data-testid={AUTOMATION_TEST_IDS.imagePreviewClose} onClick={() => pswp.close()}>
     {mobile ? <ChevronLeft /> : <X />}
   </ViewerButton>
-  const zoomStep = (direction: 'zoomOut' | 'zoomIn') => {
-    const slide = pswp.currSlide
-    if (!slide) return
-    const anchor = { x: slide.panAreaSize.x / 4, y: VIEWER_BAR_HEIGHT + slide.panAreaSize.y / 4 }
-    slide.zoomTo(zoomForCommand(slide.currZoomLevel, direction), anchor, DUR_SLOW_MS)
-  }
   const counter = items.length > 1 && <span className="gg-image-viewer__counter">{index + 1} / {items.length}</span>
   return (
     <div className="gg-image-viewer__chrome pswp__hide-on-close" data-mobile={mobile || undefined}>
@@ -494,11 +505,7 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
           <ViewerButton aria-label={t('shell.imagePreview.next')} data-testid={AUTOMATION_TEST_IDS.imagePreviewNext} disabled={index === items.length - 1} onClick={() => pswp.next()}><ArrowRight /></ViewerButton>
         </>}
         {items.length > 1 && <ViewerButton aria-label={t('shell.imagePreview.thumbnails')} aria-expanded={showGallery} on={showGallery} onClick={() => setShowGallery(!showGallery)}><LayoutGrid /></ViewerButton>}
-        {!mobile && <><span className="gg-image-viewer__divider" />
-          <ViewerButton aria-label={t('shell.titlebar.items.zoomOut')} onClick={() => zoomStep('zoomOut')}><Minus /></ViewerButton>
-          <ViewerButton aria-label={t('shell.titlebar.items.zoomIn')} onClick={() => zoomStep('zoomIn')}><Plus /></ViewerButton>
-        </>}
-        <ViewerButton aria-label={t(isFit ? 'shell.titlebar.items.actualSize' : 'shell.imagePreview.fit')} onClick={() => toggleImageSize(pswp.currSlide)}>{isFit ? <span className="gg-image-viewer__actual-size">1:1</span> : <Maximize2 />}</ViewerButton>
+        <ViewerZoomControls pswp={pswp} mobile={mobile} />
         <span className="gg-image-viewer__divider" />
         <ViewerButton aria-label={t('shell.imagePreview.rotate')} onClick={() => rotateViewedImage(pswp)}><RotateCcw /></ViewerButton>
         <ViewerButton aria-label={t('imageAnnotate.edit')} data-testid="image-preview-edit" onClick={onEdit}><Pencil /></ViewerButton>

@@ -228,7 +228,7 @@
     transform: translateY(-50%);
     opacity: 0;
   }
-  .gg-image-viewer__edge:hover, .gg-image-viewer__edge:focus-visible { opacity: 1; }
+  .gg-image-viewer__edge:hover, .gg-image-viewer__edge:focus-visible:not([data-pointer-focus]) { opacity: 1; }
   .gg-image-viewer__edge[data-side='prev'] { left: 12px; }
   .gg-image-viewer__edge[data-side='next'] { right: 12px; }
   .pswp[data-gallery] .gg-image-viewer__edge[data-side='next'] { right: calc(216px + 12px); }
