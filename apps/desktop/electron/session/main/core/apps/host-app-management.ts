@@ -7,16 +7,30 @@ import type { AppPicture } from '@shared/extensions/extension-check'
 import { appAgentRoster, appLocalSessionAgent, runAppInstallForSession } from '../session-extension-services'
 import { log } from '@main/lib/logger';
 import { appSourcesRoot, appDataRoot, appsService } from './apps-root'
-import { appProgramRegistry, type AppPrograms } from './app-programs'
+import { appProgramRegistry, stopAllAppPrograms, type AppPrograms } from './app-programs'
 import { bundleContentDigest, ensureSessionSnapshot, pruneSessionSnapshots, sessionSnapshotDir } from './app-session-snapshot'
-import { requestAppInstallConsent } from './app-bridge-relay'
+import { installAppBridgeRelay, requestAppInstallConsent, setAppHostWindowChannel as configureAppHostWindowChannel, type AppHostWindowChannel } from './app-bridge-relay'
+import { pushAppStateToAllSurfaces, pushContextToAllSurfaces } from './app-bridge'
 import { runAppAgentAction } from './app-agent-actions'
 import { askInstallInSession } from './consent-in-session'
 import { checkAppSurface } from './app-check'
 import { lookGalleryPicture } from './app-look-picture'
 import { ensurePreinstalledApps } from './preinstalled-apps'
-import { syncAppBackgrounds } from './app-background'
+import { stopAllAppBackgrounds, syncAppBackgrounds } from './app-background'
 import { autoUpdateAtBoot } from './auto-update-apps'
+
+export { installAppBridgeRelay, type AppHostWindowChannel }
+export const appHostShutdown = { stopBackgrounds: stopAllAppBackgrounds, stopPrograms: stopAllAppPrograms }
+
+// @@@2374 — 扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)最后一步必须回到宿主
+// 那个渲染器。宿主的 renderer 通道住在 main.js 里,会话页这一侧 import 不到它——相对 import
+// 只会把那个模块**再打一份**进本 bundle,而那一份的窗口永远是 null。所以走注入。
+export function setAppHostWindowChannel(channel: AppHostWindowChannel | null): void {
+  configureAppHostWindowChannel(channel, {
+    pushAppState: pushAppStateToAllSurfaces,
+    pushContext: pushContextToAllSurfaces,
+  })
+}
 
 /**
  * @@@2374 — `gugu_session` app_* 的动作分派。宿主(main.ts)只会把它当成一个不透明的

@@ -32,8 +32,7 @@ import '@shared/extensions/app-identity' // load order only: used by ./core/apps
 import './core/apps/preinstalled-apps' // load order only: used by ./boot-services
 import './core/apps/first-run-apps' // load order only: used by ./boot-prepare, including first-run-record
 import './core/agents/agent-homes' // load order only: used by ./boot-lifecycle
-import './core/apps/auto-update-apps' // load order only: used by ./boot-services
-import { stopAllAppPrograms } from './core/apps/app-programs' // also loaded here for ./core/apps/host-app-management
+import './core/apps/auto-update-apps' // load order only: boot services and App program, background and relay dependencies
 import './core/apps/app-session-snapshot' // load order only: used by ./core/apps/host-app-management
 // 每次检测前重新读用户当前 PATH 的注入口 —— 实现(refreshUserPath)住宿主,理由见
 // utils/userEnv.ts 的 setUserPathRefresher 注释:那个模块有模块级状态,跨 bundle
@@ -77,18 +76,13 @@ export { connectionLocal } from './core/app/connection-local'
 import '@main/app/webview-policy' // load order only: used by ./boot-prepare
 import '@main/core/files/preview-protocol' // load order only: used by ./boot-prepare
 import {
-  setAppHostWindowChannel as configureAppHostWindowChannel,
-  installAppBridgeRelay, type AppHostWindowChannel,
-} from '@main/core/apps/app-bridge-relay'
-import {
-  captureSessionpageProjectionViewer, notifyAppAgentsChanged, pushAppStateToAllSurfaces, pushContextToAllSurfaces,
+  captureSessionpageProjectionViewer, notifyAppAgentsChanged,
 } from '@main/core/apps/app-bridge' // also loads app-program-surface for ./boot-prepare
 import '@main/core/apps/app-agent-actions' // load order only: used by ./core/apps/host-app-management
 import { heardAgentEvent, spawnAgentForApp } from '@main/core/apps/app-agents'
 import '@main/core/apps/consent-in-session' // load order only: used by ./core/apps/host-app-management
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/apps/host-app-management
 import { closeCheckPages } from '@main/core/apps/app-check' // also loads app-look-picture for host App management
-import { stopAllAppBackgrounds } from '@main/core/apps/app-background' // also loaded here for ./boot-services
 import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
@@ -316,16 +310,7 @@ export {
   setEmdashLocalSessionSource,
   type LocalSessionSource,
 } from '@main/core/session-import/host-source'
-// @@@2374 — 扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)最后一步必须回到宿主
-// 那个渲染器。宿主的 renderer 通道住在 main.js 里,会话页这一侧 import 不到它——相对 import
-// 只会把那个模块**再打一份**进本 bundle,而那一份的窗口永远是 null。所以走注入。
-export type { AppHostWindowChannel }
-export function setAppHostWindowChannel(channel: AppHostWindowChannel | null): void {
-  configureAppHostWindowChannel(channel, {
-    pushAppState: pushAppStateToAllSurfaces,
-    pushContext: pushContextToAllSurfaces,
-  })
-}
+export { setAppHostWindowChannel, type AppHostWindowChannel }
 import '@main/core/resource-monitor/resource-sampler' // load order only: used by ./boot-lifecycle
 import '@main/core/dependencies/dependency-managers' // load order only: used by ./boot-lifecycle
 import '@main/core/dependencies/mise-installer' // load order only: used by ./boot-lifecycle
@@ -360,8 +345,9 @@ import { prepareSessionHost, type SessionHostBootOptions } from './boot-prepare'
 import { connectSessionHostServices, initializeSessionHostSettings, prepareSessionHostApps } from './boot-services'
 import { createSessionHostShutdown } from './boot-shutdown'
 import {
-  createHostAppManagement, prepareAppHostAtBoot,
+  createHostAppManagement, prepareAppHostAtBoot, appHostShutdown,
   emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture,
+  installAppBridgeRelay, setAppHostWindowChannel, type AppHostWindowChannel,
 } from './core/apps/host-app-management'
 import {
   installAppAgentChangeFeed,
@@ -464,7 +450,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   setStopDatabaseMaintenance(installDatabaseMaintenance(browserFeatures))
 }
 
-const { disposeEmdashModule, setStopActivityCollector, setStopDatabaseMaintenance } = createSessionHostShutdown(stopAllAppBackgrounds, stopAllAppPrograms)
+const { disposeEmdashModule, setStopActivityCollector, setStopDatabaseMaintenance } = createSessionHostShutdown(appHostShutdown.stopBackgrounds, appHostShutdown.stopPrograms)
 export { disposeEmdashModule }
 
 // @@@sessionpage TASKPAGE-FUSION — module-boundary CONTROL-CHANNEL entries (owner #43: the host reaches
